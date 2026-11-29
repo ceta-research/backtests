@@ -1896,12 +1896,6 @@ FACTOR_HAND = (
      "the shares trading ex-bonus that day in NSE's daily price file: adjClose and the close both step x0.499 and the "
      "vendor's row calls it a 2:1 split; close per original share, 2 x 1,266.50 against 2,075.10, no cash paid in the "
      "holding"),
-    ("CAL.L", "2001-04-01", "2001-07-01", "rebuilt", 0.076738, None, -0.990058, ("52-week-high/LSE",),
-     "Capital & Regional's bars run on two bases on alternating days (adjClose / close near 0.43 or near 0.0038), the "
-     "close on the second 1.041475 times the first (55 of its 129 such closes in 2001 divide back to a first-base "
-     "close to the penny); the entry bar is on the first and the exit bar on the second; close on one basis, 1174.27 / "
-     "1.041475 against 1047.15, with no cash ex in the window (final 3.25p ex 2001-03-28 and interim 2.5p ex "
-     "2001-09-19, per its RNS notices of 2001-03-19 and 2001-09-11)"),
     ("REL.L", "2008-01-01", "2008-04-01", "rebuilt", -0.018287, None, 0.129081, ("52-week-high/LSE",),
      "Reed Elsevier PLC's 82.0p special distribution with 58 new shares for every 67 (press release of 2007-12-13), ex "
      "and effective 2008-01-07: the close carries no consolidation (it falls 2.1% that day) and adjClose books the "
@@ -1913,11 +1907,6 @@ FACTOR_HAND = (
      "so the old share's last price is taken as the new shares' first open (865.35p) or close (816.86p) in the "
      "vendor's non-split series, which matches the company's 882.50p price in its RNS of 2009-01-15; the 305p and the "
      "13.7p interim (ex 2008-12-10) reinvested at their ex-date closes"),
-    ("AEP.L", "2026-04-01", "2026-07-01", "rebuilt", -0.138124, None, -0.915556, ("52-week-high/LSE",),
-     "AEP Plantations split each share into 10, the new shares dealing from 2026-06-25 (RNS of 2026-06-22); the "
-     "vendor's adjClose and close both divide by 10 from 2026-06-22 and not before, so the holding books the whole "
-     "fall; 10 new shares at 152p against 1800p, with the 33.0285p final dividend (RNS of 2026-06-23, record "
-     "2026-06-19, ex 2026-06-18 on the vendor's row) reinvested at that day's 1600p close"),
     ("DB1.DE", "2001-07-01", "2001-10-01", "rebuilt", -0.057072, None, -0.552972, ("52-week-high/XETRA",),
      "Deutsche Börse's close changes scale on 2001-07-24 with no corporate action: against the quarter closes in its "
      "2001 annual report, on the basis of its 1:10 split, it is half the price before (20.85 x 2 = 41.70 on "
