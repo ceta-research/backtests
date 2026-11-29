@@ -22,7 +22,8 @@ ur-2 is opt-in. Each new reason has a mutant.
 
 ur-2 is frozen at FROZEN_V2, ur-3 at FROZEN_V3 and ur-4 at FROZEN_V4, as ur-1 is at FROZEN: each version's config
 JSON, its SQL, an exercised block, and the rules, line_starts, line_ends and lookback_clip blocks of every committed
-results file of its topic (asset-growth, fcf-conversion, 52-week-high). ur-3 (cfg=UNIVERSE_RULES_V3) is ur-2 plus the
+results file of its topic (asset-growth, fcf-conversion, 52-week-high), with a file for each leg of the topic's
+comparison and the same block in both. Tampered copies of the files must fail. ur-3 (cfg=UNIVERSE_RULES_V3) is ur-2 plus the
 lines PROFILE_V3 holds (real profile rows: each new line reads known under ur-3 and None under ur-1 and
 ur-2, the lines beside them stay), the new line starts, each out of a screen before its first own day, and
 the line ends (COG, CLR, PEAK, GLT), each out of a screen after its last own day; ur-2 and ur-1 have no line ends.
@@ -41,6 +42,7 @@ BCE-PY.TO's line end, which acts on a keep-list line. Each has must-fail mutants
 
 Usage: python scripts/test_universe_rules.py
 """
+import copy
 import glob
 import json
 import os
@@ -692,10 +694,25 @@ def ur_cfg_run(m, v):
     return json.dumps(ur.block())
 
 
-def ur_freeze_failures(frozen, version, m=du):
-    """m's ur-2, ur-3 or ur-4 against its frozen commit's data_utils and its topic's committed results (diagnostics
-    files included)."""
+def committed_docs(topic):
+    """{basename: its JSON} of a topic's committed market files, diagnostics files and comparison."""
+    res = os.path.join(ROOT, topic, "results")
+    paths = (glob.glob(os.path.join(res, "returns_*.json")) + glob.glob(os.path.join(res, "diagnostics", "*.json"))
+             + [os.path.join(res, "exchange_comparison.json")])
+    out = {}
+    for path in sorted(paths):
+        with open(path) as fh:
+            out[os.path.basename(path)] = json.load(fh)
+    return out
+
+
+def ur_freeze_failures(frozen, version, m=du, docs=None):
+    """m's ur-2, ur-3 or ur-4 against its frozen commit's data_utils and its topic's committed results (market files,
+    diagnostics and the comparison; docs: committed_docs of the topic, or a tampered copy of it)."""
     v, at, topic = FROZEN_UR[version]
+    docs = committed_docs(topic) if docs is None else docs
+    comparison = docs.get("exchange_comparison.json", {})
+    files = {n: d for n, d in docs.items() if n != "exchange_comparison.json"}
     cfg, f = f"UNIVERSE_RULES_{v}", []
     conf = getattr(m, cfg)
     for a, kw in (((), {}), (("q",), {}), (("p", "prof"), {}), ((), {"known": ()})):
@@ -706,30 +723,76 @@ def ur_freeze_failures(frozen, version, m=du):
         f.append(f"{cfg}'s JSON differs from {at}'s")
     if ur_cfg_run(m, v) != ur_cfg_run(frozen, v):
         f.append(f"UniverseRules({cfg}).block() JSON differs from {at}'s")
-    files = sorted(glob.glob(os.path.join(ROOT, topic, "results", "returns_*.json"))
-                   + glob.glob(os.path.join(ROOT, topic, "results", "diagnostics", "*.json")))
+    for leg, node in comparison.items():
+        name = f"returns_{leg}.json"
+        if name not in files:
+            f.append(f"no committed {topic} {name}, which the comparison lists")
+        elif files[name]["universe_rules"] != node.get("universe_rules"):
+            f.append(f"{name}'s universe_rules block isn't the comparison's")
     rules = json.loads(json.dumps(getattr(m, f"ORDINARY_RULES_{v}")))
     lines = {"line_starts": (conf.get("line_start_rule", m.LINE_START_RULE), "first_day",
                              getattr(m, f"LINE_STARTS_{v}")),
              "line_ends": (conf.get("line_end_rule", getattr(m, "LINE_END_RULE", None)), "last_day",
                            getattr(m, f"LINE_ENDS_{v}", ()))}
-    clips = [{"symbol": s, "first_day": d} for s, d, _ in getattr(m, f"LINE_STARTS_{v}")
-             if s in conf.get("lookback_clip", ())]
-    for path in files:
-        with open(path) as fh:
-            stored = json.load(fh)["universe_rules"]
+    for name, doc in files.items():
+        stored = doc["universe_rules"]
         if stored["version"] != version or stored["ordinary_shares"]["rules"] != rules:
-            f.append(f"ORDINARY_RULES_{v} differs from {os.path.basename(path)}'s rules block")
+            f.append(f"ORDINARY_RULES_{v} differs from {name}'s rules block")
         for key, (rule, day, cfg_lines) in lines.items():
             listed = [{"symbol": s, day: d, "evidence": e} for s, d, e in cfg_lines]
             block = stored.get(key)
             if block and (block["rule"] != rule or any(x not in listed for x in block["lines"])):
-                f.append(f"{os.path.basename(path)}'s {key} are not {key.upper()}_{v}'s")
-        if any(x not in clips for x in (stored.get("lookback_clip") or {"lines": []})["lines"]):
-            f.append(f"{os.path.basename(path)}'s lookback_clip is not LOOKBACK_CLIP_{v}'s")
+                f.append(f"{name}'s {key} are not {key.upper()}_{v}'s")
+        starts = (stored.get("line_starts") or {"lines": []})["lines"]
+        want = [{"symbol": x["symbol"], "first_day": x["first_day"]} for x in starts
+                if x["symbol"] in conf.get("lookback_clip", ())]
+        if ((stored.get("lookback_clip") or {}).get("lines") or []) != want:
+            f.append(f"{name}'s lookback_clip is not its LOOKBACK_CLIP_{v} line starts")
     if not files:
         f.append(f"no committed {topic} results file")
     return f
+
+
+def ur_file_tampers(docs):
+    """One copy of docs per tamper of a committed file, each of which the freeze must fail: {label: docs}. The edits
+    to a market file are made to its comparison node too, unless the tamper is that the two disagree."""
+    comp = "exchange_comparison.json"
+    market = lambda key: next((n for n in sorted(docs) if n.startswith("returns_")
+                               and key in docs[n]["universe_rules"]), None)
+    leg = lambda n: n[len("returns_"):-len(".json")]
+    first = market("version")
+
+    def edit(fn, *names):
+        d = dict(docs)
+        for n in names:
+            d[n] = copy.deepcopy(docs[n])
+        fn(d)
+        return d
+
+    def both(n, fn):
+        return edit(lambda d: (fn(d[n]["universe_rules"]), fn(d[comp][leg(n)]["universe_rules"])), n, comp)
+
+    out = {"a version changed": both(first, lambda u: u.update(version="ur-0")),
+           "a rules block changed": both(first, lambda u: u["ordinary_shares"]["rules"].update(mut="x")),
+           "a committed file missing": {n: d for n, d in docs.items() if n != first},
+           "a comparison node that differs":
+               edit(lambda d: d[comp][leg(first)]["universe_rules"].update(version="ur-0"), comp)}
+    for key in ("line_starts", "line_ends"):
+        n = market(key)
+        if n:
+            out[f"a {key} line dropped from the file"] = edit(lambda d, n=n, key=key: d[n]["universe_rules"][key]["lines"].pop(), n)
+            out[f"a {key} rule text changed"] = both(n, lambda u, key=key: u[key].update(rule="changed"))
+            out[f"a {key} line the list never held"] = both(n, lambda u, key=key: u[key]["lines"].append(
+                {"symbol": "XMUT", "first_day" if key == "line_starts" else "last_day": "2025-01-02", "evidence": "x"}))
+    n = market("lookback_clip")
+    if n:
+        clip = lambda u, change: u["lookback_clip"].update(lines=change(u["lookback_clip"]["lines"]))
+        out["a lookback_clip line dropped"] = both(n, lambda u: clip(u, lambda xs: xs[1:]))
+        out["a lookback_clip emptied"] = both(n, lambda u: clip(u, lambda xs: []))
+        out["a lookback_clip block removed"] = both(n, lambda u: u.pop("lookback_clip"))
+        out["a lookback_clip line added"] = both(
+            n, lambda u: clip(u, lambda xs: xs + [{"symbol": "XMUT", "first_day": "2025-01-02"}]))
+    return out
 
 
 def ur_freeze_mutants(v):
@@ -749,7 +812,7 @@ def ur_freeze_mutants(v):
                 du_with(**{f"LINE_ENDS_{v}": more, f"UNIVERSE_RULES_{v}": dict(cfg, line_ends=more)}))
     clip = {}
     if v == "V4":
-        longer = du.LOOKBACK_CLIP_V4 + ("COG",)
+        longer = du.LOOKBACK_CLIP_V4 + ("L1G.AX",)   # a line start the committed ASX file lists unclipped
         clip = {"a line appended to LOOKBACK_CLIP_V4": du_with(
             LOOKBACK_CLIP_V4=longer, UNIVERSE_RULES_V4=dict(cfg, lookback_clip=longer))}
     return {
@@ -1731,10 +1794,13 @@ def main():
     for version, (v, at, topic) in FROZEN_UR.items():
         with tempfile.TemporaryDirectory() as tmp:
             frozen = load_base(tmp, at)[0]
+        docs = committed_docs(topic)
         expect(f"{version} frozen at {at}: config JSON, SQL text, an exercised block, every committed {topic}"
-               " rules block", ur_freeze_failures(frozen, version))
+               " rules block", ur_freeze_failures(frozen, version, docs=docs))
         for label, m in ur_freeze_mutants(v).items():
-            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, m))
+            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, m, docs))
+        for label, tampered in ur_file_tampers(docs).items():
+            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, docs=tampered))
     expect("ur-3: the added lines known, the lines beside them kept, ur-2's reasons on ur-2's rows; ur-1 and ur-2"
            " unchanged on the same rows", v3_failures())
     expect("ur-3 on the ur-1 cases, pasted as a filter too", ordinary_failures(v3_sql))
