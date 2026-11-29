@@ -1,0 +1,4939 @@
+{
+ "bar": 0.15,
+ "not_artifact": [],
+ "legs": {
+  "SAO": {
+   "file": "52-week-high/results/returns_SAO.json",
+   "universe": "SAO",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    10.34,
+    1.2
+   ],
+   "recompounded": [
+    10.34,
+    1.2
+   ],
+   "rebuilt": [
+    10.42,
+    1.28
+   ],
+   "net_move": 0.0742,
+   "net_move_every_candidate": 0.0742,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2006-07-01",
+      "symbol": "CSAN3.SA",
+      "return": 1.19583,
+      "entry_bar": {
+       "date": "2006-07-03",
+       "adjClose": 2.4,
+       "close": 4.28,
+       "volume": 11361698.0
+      },
+      "exit_bar": {
+       "date": "2006-10-02",
+       "adjClose": 5.27,
+       "close": 9.41,
+       "volume": 4168012.0
+      }
+     },
+     {
+      "rebalance_date": "2007-10-01",
+      "symbol": "ELET6.SA",
+      "return": 1.27887,
+      "entry_bar": {
+       "date": "2007-10-02",
+       "adjClose": 3.55,
+       "close": 10.11,
+       "volume": 1751007.0
+      },
+      "exit_bar": {
+       "date": "2008-01-02",
+       "adjClose": 8.09,
+       "close": 23.02,
+       "volume": 865397.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "CSAN3.SA",
+      "return": -0.548673,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 4.52,
+       "close": 7.91,
+       "volume": 13731475.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 2.04,
+       "close": 3.57,
+       "volume": 4094624.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "ENEV3.SA",
+      "return": -0.76213,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 149.666855,
+       "close": 155.544235,
+       "volume": 44003.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 35.601227,
+       "close": 36.999279,
+       "volume": 28249.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "LPSB3.SA",
+      "return": -0.595138,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 11.93,
+       "close": 14.89,
+       "volume": 44634.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 4.83,
+       "close": 6.03,
+       "volume": 1476778.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "SLCE3.SA",
+      "return": -0.549853,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 6.82,
+       "close": 11.71,
+       "volume": 5669798.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 3.07,
+       "close": 5.27,
+       "volume": 1897030.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "TEND3.SA",
+      "return": -0.8875,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 9.6,
+       "close": 10.6,
+       "volume": 175400.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 1.08,
+       "close": 1.19,
+       "volume": 2354400.0
+      }
+     },
+     {
+      "rebalance_date": "2008-10-01",
+      "symbol": "MRFG3.SA",
+      "return": -0.547569,
+      "entry_bar": {
+       "date": "2008-10-02",
+       "adjClose": 9.46,
+       "close": 18.04,
+       "volume": 436327.0
+      },
+      "exit_bar": {
+       "date": "2009-01-02",
+       "adjClose": 4.28,
+       "close": 8.16,
+       "volume": 201040.0
+      }
+     },
+     {
+      "rebalance_date": "2015-01-01",
+      "symbol": "SEER3.SA",
+      "return": -0.506837,
+      "entry_bar": {
+       "date": "2015-01-02",
+       "adjClose": 22.67,
+       "close": 26.06,
+       "volume": 275196.0
+      },
+      "exit_bar": {
+       "date": "2015-04-02",
+       "adjClose": 11.18,
+       "close": 12.84,
+       "volume": 563536.0
+      }
+     },
+     {
+      "rebalance_date": "2015-07-01",
+      "symbol": "VIIA3.SA",
+      "return": -0.68052,
+      "entry_bar": {
+       "date": "2015-07-03",
+       "adjClose": 7.655103,
+       "close": 7.7,
+       "volume": 3500.0
+      },
+      "exit_bar": {
+       "date": "2015-10-02",
+       "adjClose": 2.445656,
+       "close": 2.46,
+       "volume": 8000.0
+      }
+     },
+     {
+      "rebalance_date": "2017-07-01",
+      "symbol": "MGLU3.SA",
+      "return": 1.39542,
+      "entry_bar": {
+       "date": "2017-07-03",
+       "adjClose": 9.61,
+       "close": 10.09,
+       "volume": 1548227.0
+      },
+      "exit_bar": {
+       "date": "2017-10-02",
+       "adjClose": 23.02,
+       "close": 24.18,
+       "volume": 10804818.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "ALSO3.SA",
+      "return": -0.506299,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 47.303562,
+       "close": 50.009998,
+       "volume": 1627800.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 23.353828,
+       "close": 24.690001,
+       "volume": 3415300.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "AMAR3.SA",
+      "return": -0.717636,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 54.15,
+       "close": 54.15,
+       "volume": 414385.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 15.29,
+       "close": 15.29,
+       "volume": 2475032.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "BPAC3.SA",
+      "return": -0.52093,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 8.6,
+       "close": 9.38,
+       "volume": 3828.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 4.12,
+       "close": 4.47,
+       "volume": 1691.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "DXCO3.SA",
+      "return": -0.527451,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 10.2,
+       "close": 12.77,
+       "volume": 3653278.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 4.82,
+       "close": 6.04,
+       "volume": 7204868.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "EZTC3.SA",
+      "return": -0.531411,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 35.02,
+       "close": 45.14,
+       "volume": 1527180.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 16.41,
+       "close": 21.15,
+       "volume": 7010188.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "GGBR4.SA",
+      "return": -0.515426,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 11.02,
+       "close": 16.48,
+       "volume": 17125164.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 5.34,
+       "close": 7.97,
+       "volume": 21288582.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "GUAR3.SA",
+      "return": -0.579551,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 21.81,
+       "close": 24.48,
+       "volume": 781900.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 9.17,
+       "close": 10.29,
+       "volume": 1393300.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "LIGT3.SA",
+      "return": -0.619929,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 22.68,
+       "close": 23.91,
+       "volume": 4620613.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 8.62,
+       "close": 9.09,
+       "volume": 6007745.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "MOVI3.SA",
+      "return": -0.595921,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 13.24,
+       "close": 16.12,
+       "volume": 2309927.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 5.35,
+       "close": 6.47,
+       "volume": 8647411.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "STBP3.SA",
+      "return": -0.526012,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 3.46,
+       "close": 5.67,
+       "volume": 3750214.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 1.64,
+       "close": 2.69,
+       "volume": 10380631.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "TGMA3.SA",
+      "return": -0.54816,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 25.54,
+       "close": 38.73,
+       "volume": 286100.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 11.54,
+       "close": 17.5,
+       "volume": 841600.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "VBBR3.SA",
+      "return": -0.53297,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 20.17,
+       "close": 28.69,
+       "volume": 4109142.86
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 9.42,
+       "close": 13.39,
+       "volume": 9374892.86
+      }
+     },
+     {
+      "rebalance_date": "2020-10-01",
+      "symbol": "CSNA3.SA",
+      "return": 1.03663,
+      "entry_bar": {
+       "date": "2020-10-02",
+       "adjClose": 10.92,
+       "close": 17.6,
+       "volume": 22571388.0
+      },
+      "exit_bar": {
+       "date": "2021-01-04",
+       "adjClose": 22.24,
+       "close": 35.84,
+       "volume": 23338346.0
+      }
+     },
+     {
+      "rebalance_date": "2023-07-01",
+      "symbol": "AALR3.SA",
+      "return": -0.599161,
+      "entry_bar": {
+       "date": "2023-07-03",
+       "adjClose": 23.85,
+       "close": 23.85,
+       "volume": 229400.0
+      },
+      "exit_bar": {
+       "date": "2023-10-02",
+       "adjClose": 9.56,
+       "close": 9.56,
+       "volume": 122100.0
+      }
+     },
+     {
+      "rebalance_date": "2026-04-01",
+      "symbol": "SBSP3.SA",
+      "return": -0.810216,
+      "entry_bar": {
+       "date": "2026-04-02",
+       "adjClose": 157.6,
+       "close": 157.6,
+       "volume": 2231700.0
+      },
+      "exit_bar": {
+       "date": "2026-07-02",
+       "adjClose": 29.91,
+       "close": 29.91,
+       "volume": 9087800.0
+      }
+     },
+     {
+      "rebalance_date": "2026-07-01",
+      "symbol": "ORVR3.SA",
+      "return": -0.774336,
+      "entry_bar": {
+       "date": "2026-07-02",
+       "adjClose": 79.1,
+       "close": 79.1,
+       "volume": 874300.0
+      },
+      "exit_bar": {
+       "date": "2026-10-02",
+       "adjClose": 17.85,
+       "close": 17.85,
+       "volume": 4225500.0
+      }
+     }
+    ],
+    "ltp_large_moves": [
+     {
+      "rebalance_date": "2026-01-01",
+      "symbol": "EQPA5.SA",
+      "return": -0.532353,
+      "entry_bar": "2026-01-05",
+      "entry_price": 17.0,
+      "last_bar": "2026-03-02",
+      "ltp": 7.95
+     }
+    ]
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "PETR3.SA",
+     "price_ratio": 687843.714956
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "price_ratio": 280420.171317
+    },
+    {
+     "symbol": "GUAR3.SA",
+     "price_ratio": 177661.316738
+    },
+    {
+     "symbol": "VALE3.SA",
+     "price_ratio": 166926.630791
+    },
+    {
+     "symbol": "TASA4.SA",
+     "price_ratio": 112246.918469
+    },
+    {
+     "symbol": "GGBR4.SA",
+     "price_ratio": 90542.971039
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "price_ratio": 86700.062889
+    },
+    {
+     "symbol": "OIBR4.SA",
+     "price_ratio": 53092.147059
+    },
+    {
+     "symbol": "GFSA3.SA",
+     "price_ratio": 47923.0
+    },
+    {
+     "symbol": "ELET6.SA",
+     "price_ratio": 36261.325211
+    },
+    {
+     "symbol": "ATMP3.SA",
+     "price_ratio": 19802.152941
+    },
+    {
+     "symbol": "BSLI3.SA",
+     "price_ratio": 13981.001892
+    },
+    {
+     "symbol": "BBAS3.SA",
+     "price_ratio": 5763.97938
+    },
+    {
+     "symbol": "AMER3.SA",
+     "price_ratio": 3924.329073
+    },
+    {
+     "symbol": "PMAM3.SA",
+     "price_ratio": 2743.789167
+    },
+    {
+     "symbol": "USIM3.SA",
+     "price_ratio": 2197.340612
+    },
+    {
+     "symbol": "FRAS3.SA",
+     "price_ratio": 2006.389411
+    },
+    {
+     "symbol": "BHIA3.SA",
+     "price_ratio": 1369.647059
+    },
+    {
+     "symbol": "CSNA3.SA",
+     "price_ratio": 1339.040823
+    }
+   ],
+   "ratio_over_100": 46,
+   "held_lines": 189,
+   "held_line_periods": 2507,
+   "line_periods_priced": 2507,
+   "steps": [
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-04",
+     "prev": "2006-04-03",
+     "adj_step": 2.118852,
+     "close_step": 1.038511,
+     "volume": [
+      750.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-05",
+     "prev": "2006-04-04",
+     "adj_step": 0.471954,
+     "close_step": 0.962917,
+     "volume": [
+      0.0,
+      612.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-12",
+     "prev": "2006-04-11",
+     "adj_step": 2.11811,
+     "close_step": 1.038238,
+     "volume": [
+      350.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-13",
+     "prev": "2006-04-12",
+     "adj_step": 0.464684,
+     "close_step": 0.948359,
+     "volume": [
+      0.0,
+      302.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-14",
+     "prev": "2006-04-13",
+     "adj_step": 2.12,
+     "close_step": 1.038413,
+     "volume": [
+      302.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-17",
+     "prev": "2006-04-14",
+     "adj_step": 0.479245,
+     "close_step": 0.978862,
+     "volume": [
+      0.0,
+      365.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-21",
+     "prev": "2006-04-20",
+     "adj_step": 1.830116,
+     "close_step": 1.038226,
+     "volume": [
+      6600.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-24",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-24",
+     "prev": "2006-04-21",
+     "adj_step": 0.542194,
+     "close_step": 0.954091,
+     "volume": [
+      0.0,
+      334.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-27",
+     "prev": "2006-04-26",
+     "adj_step": 1.830258,
+     "close_step": 1.038375,
+     "volume": [
+      34160.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-02",
+     "prev": "2006-05-01",
+     "adj_step": 0.532258,
+     "close_step": 0.937826,
+     "volume": [
+      0.0,
+      250.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-04",
+     "prev": "2006-05-03",
+     "adj_step": 1.830258,
+     "close_step": 1.038375,
+     "volume": [
+      550.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-05",
+     "prev": "2006-05-04",
+     "adj_step": 0.522177,
+     "close_step": 0.921304,
+     "volume": [
+      0.0,
+      505.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-15",
+     "prev": "2006-05-12",
+     "adj_step": 1.833887,
+     "close_step": 1.03854,
+     "volume": [
+      355.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-16",
+     "prev": "2006-05-15",
+     "adj_step": 0.554348,
+     "close_step": 0.978125,
+     "volume": [
+      0.0,
+      200.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-22",
+     "prev": "2006-05-19",
+     "adj_step": 1.830065,
+     "close_step": 1.038339,
+     "volume": [
+      250.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-24",
+     "prev": "2006-05-23",
+     "adj_step": 1.827893,
+     "close_step": 1.038489,
+     "volume": [
+      142.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-30",
+     "prev": "2006-05-29",
+     "adj_step": 0.496753,
+     "close_step": 0.875524,
+     "volume": [
+      0.0,
+      350.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-02",
+     "prev": "2006-06-01",
+     "adj_step": 1.828947,
+     "close_step": 1.038229,
+     "volume": [
+      2300.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-08",
+     "prev": "2006-06-07",
+     "adj_step": 0.508993,
+     "close_step": 0.895736,
+     "volume": [
+      0.0,
+      750.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-09",
+     "prev": "2006-06-08",
+     "adj_step": 1.826855,
+     "close_step": 1.038511,
+     "volume": [
+      750.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-15",
+     "prev": "2006-06-14",
+     "adj_step": 1.830065,
+     "close_step": 1.038339,
+     "volume": [
+      2050.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-16",
+     "prev": "2006-06-15",
+     "adj_step": 0.546429,
+     "close_step": 0.963077,
+     "volume": [
+      0.0,
+      500.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-19",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-19",
+     "prev": "2006-06-16",
+     "adj_step": 1.830065,
+     "close_step": 1.038339,
+     "volume": [
+      500.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-21",
+     "prev": "2006-06-20",
+     "adj_step": 0.5375,
+     "close_step": 0.948077,
+     "volume": [
+      0.0,
+      50.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-22",
+     "prev": "2006-06-21",
+     "adj_step": 1.833887,
+     "close_step": 1.03854,
+     "volume": [
+      50.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-23",
+     "prev": "2006-06-22",
+     "adj_step": 0.54529,
+     "close_step": 0.962891,
+     "volume": [
+      0.0,
+      50.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-06-27",
+     "prev": "2006-06-26",
+     "adj_step": 1.833887,
+     "close_step": 1.03854,
+     "volume": [
+      2450.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "CSAN3.SA",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 28,
+     "date": "2006-09-01",
+     "prev": "2006-08-31",
+     "adj_step": 3.026455,
+     "close_step": 3.029674,
+     "volume": [
+      15505046.0,
+      2623769.0
+     ],
+     "split_rows": [
+      [
+       "2006-09-01",
+       3.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-01-04",
+     "prev": "2007-01-03",
+     "adj_step": 1.82996,
+     "close_step": 1.038576,
+     "volume": [
+      78.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-01-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-01-05",
+     "prev": "2007-01-04",
+     "adj_step": 0.537611,
+     "close_step": 0.944762,
+     "volume": [
+      0.0,
+      1600.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-01-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-01-09",
+     "prev": "2007-01-08",
+     "adj_step": 1.82996,
+     "close_step": 1.038576,
+     "volume": [
+      400.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-01-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-01-17",
+     "prev": "2007-01-16",
+     "adj_step": 1.829457,
+     "close_step": 1.038407,
+     "volume": [
+      400.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-01-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-01-18",
+     "prev": "2007-01-17",
+     "adj_step": 0.54661,
+     "close_step": 0.9621,
+     "volume": [
+      0.0,
+      151.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-01-30",
+     "prev": "2007-01-29",
+     "adj_step": 1.825279,
+     "close_step": 1.038251,
+     "volume": [
+      4350.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-01-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-01",
+     "prev": "2007-01-31",
+     "adj_step": 1.831502,
+     "close_step": 1.038496,
+     "volume": [
+      4000.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-02-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-02",
+     "prev": "2007-02-01",
+     "adj_step": 0.548,
+     "close_step": 0.967241,
+     "volume": [
+      0.0,
+      50.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-02-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-09",
+     "prev": "2007-02-08",
+     "adj_step": 1.830189,
+     "close_step": 1.038302,
+     "volume": [
+      71.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-02-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-13",
+     "prev": "2007-02-12",
+     "adj_step": 0.548454,
+     "close_step": 0.967111,
+     "volume": [
+      0.0,
+      250.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-02-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-15",
+     "prev": "2007-02-14",
+     "adj_step": 1.828467,
+     "close_step": 1.038393,
+     "volume": [
+      10000.0,
+      5.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-02-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-23",
+     "prev": "2007-02-22",
+     "adj_step": 0.526946,
+     "close_step": 0.929063,
+     "volume": [
+      0.0,
+      100.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-02-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-02-26",
+     "prev": "2007-02-23",
+     "adj_step": 1.829545,
+     "close_step": 1.038408,
+     "volume": [
+      100.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-02",
+     "prev": "2007-03-01",
+     "adj_step": 0.548654,
+     "close_step": 0.965686,
+     "volume": [
+      0.0,
+      300.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-12",
+     "prev": "2007-03-09",
+     "adj_step": 1.831418,
+     "close_step": 1.038354,
+     "volume": [
+      1550.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-13",
+     "prev": "2007-03-12",
+     "adj_step": 0.554393,
+     "close_step": 0.976126,
+     "volume": [
+      0.0,
+      100.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-14",
+     "prev": "2007-03-13",
+     "adj_step": 1.830189,
+     "close_step": 1.038302,
+     "volume": [
+      100.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-15",
+     "prev": "2007-03-14",
+     "adj_step": 0.542268,
+     "close_step": 0.954667,
+     "volume": [
+      0.0,
+      100.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-27",
+     "prev": "2007-03-26",
+     "adj_step": 1.830065,
+     "close_step": 1.038339,
+     "volume": [
+      1000.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-28",
+     "prev": "2007-03-27",
+     "adj_step": 0.546429,
+     "close_step": 0.963077,
+     "volume": [
+      0.0,
+      50.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-29",
+     "prev": "2007-03-28",
+     "adj_step": 1.830065,
+     "close_step": 1.038339,
+     "volume": [
+      50.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-03-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-30",
+     "prev": "2007-03-29",
+     "adj_step": 0.541071,
+     "close_step": 0.951923,
+     "volume": [
+      0.0,
+      1000.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-04-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-04-02",
+     "prev": "2007-03-30",
+     "adj_step": 1.828383,
+     "close_step": 1.038384,
+     "volume": [
+      1000.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-04-03",
+     "prev": "2007-04-02",
+     "adj_step": 0.552347,
+     "close_step": 0.974319,
+     "volume": [
+      0.0,
+      1201.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-04-12",
+     "prev": "2007-04-11",
+     "adj_step": 1.827485,
+     "close_step": 1.03831,
+     "volume": [
+      550.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-04-13",
+     "prev": "2007-04-12",
+     "adj_step": 0.528,
+     "close_step": 0.929655,
+     "volume": [
+      0.0,
+      113.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELET6.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2008-01-02",
+     "prev": "2007-12-28",
+     "adj_step": 2.609677,
+     "close_step": 2.609977,
+     "volume": [
+      1341943.0,
+      865397.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-10-08",
+     "prev": "2007-10-05",
+     "adj_step": 0.393172,
+     "close_step": 0.391849,
+     "volume": [
+      843.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-10-17",
+     "prev": "2007-10-16",
+     "adj_step": 2.543415,
+     "close_step": 2.552003,
+     "volume": [
+      0.0,
+      1818.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-10-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-10-18",
+     "prev": "2007-10-17",
+     "adj_step": 0.393172,
+     "close_step": 0.391849,
+     "volume": [
+      1818.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-10-30",
+     "prev": "2007-10-29",
+     "adj_step": 2.543415,
+     "close_step": 2.541003,
+     "volume": [
+      0.0,
+      843.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-10-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-10-31",
+     "prev": "2007-10-30",
+     "adj_step": 0.393172,
+     "close_step": 0.393545,
+     "volume": [
+      843.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-11-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-01",
+     "prev": "2007-10-31",
+     "adj_step": 2.543415,
+     "close_step": 2.541003,
+     "volume": [
+      0.0,
+      1818.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-11-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-07",
+     "prev": "2007-11-06",
+     "adj_step": 0.531632,
+     "close_step": 0.531632,
+     "volume": [
+      4670.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-11-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-09",
+     "prev": "2007-11-08",
+     "adj_step": 1.881002,
+     "close_step": 1.881002,
+     "volume": [
+      0.0,
+      4670.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-11-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-12",
+     "prev": "2007-11-09",
+     "adj_step": 0.531632,
+     "close_step": 0.531632,
+     "volume": [
+      4670.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-11-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-14",
+     "prev": "2007-11-13",
+     "adj_step": 2.079013,
+     "close_step": 2.079002,
+     "volume": [
+      0.0,
+      16109.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-11-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-22",
+     "prev": "2007-11-21",
+     "adj_step": 0.396421,
+     "close_step": 0.396983,
+     "volume": [
+      843.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-30",
+     "prev": "2007-11-29",
+     "adj_step": 2.2307,
+     "close_step": 2.222002,
+     "volume": [
+      0.0,
+      7532.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-12-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-12-04",
+     "prev": "2007-12-03",
+     "adj_step": 0.493121,
+     "close_step": 0.49505,
+     "volume": [
+      843.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-12-26",
+     "prev": "2007-12-21",
+     "adj_step": 1.819991,
+     "close_step": 1.82,
+     "volume": [
+      0.0,
+      5633.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2007-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2012-01-01",
+     "exit": "2012-04-01",
+     "n": 29,
+     "date": "2012-02-22",
+     "prev": "2012-02-17",
+     "adj_step": 0.548902,
+     "close_step": 0.549189,
+     "volume": [
+      380482.0,
+      10318003.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2012-02-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2013-01-01",
+     "exit": "2013-04-01",
+     "n": 28,
+     "date": "2013-02-15",
+     "prev": "2013-02-14",
+     "adj_step": 1.813268,
+     "close_step": 1.81108,
+     "volume": [
+      11512720.0,
+      10346349.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "GRND3.SA",
+     "rebalance": "2013-01-01",
+     "exit": "2013-04-01",
+     "n": 28,
+     "date": "2013-02-13",
+     "prev": "2013-02-08",
+     "adj_step": 0.494983,
+     "close_step": 0.49654,
+     "volume": [
+      883200.0,
+      1522466.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2013-02-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "GRND3.SA",
+     "rebalance": "2013-01-01",
+     "exit": "2013-04-01",
+     "n": 28,
+     "date": "2013-02-15",
+     "prev": "2013-02-14",
+     "adj_step": 2.100671,
+     "close_step": 2.107639,
+     "volume": [
+      4083807.0,
+      912900.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "WHRL4.SA",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 29,
+     "date": "2014-03-05",
+     "prev": "2014-02-28",
+     "adj_step": 0.435711,
+     "close_step": 0.434568,
+     "volume": [
+      2600.0,
+      920.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2014-03-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "WHRL4.SA",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 29,
+     "date": "2014-03-06",
+     "prev": "2014-03-05",
+     "adj_step": 2.3291,
+     "close_step": 2.329545,
+     "volume": [
+      920.0,
+      23000.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-07-01",
+     "exit": "2015-10-01",
+     "n": 29,
+     "date": "2015-09-16",
+     "prev": "2015-09-15",
+     "adj_step": 0.553785,
+     "close_step": 0.555844,
+     "volume": [
+      436.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-09-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-05",
+     "prev": "2015-11-04",
+     "adj_step": 0.446945,
+     "close_step": 0.447699,
+     "volume": [
+      3334.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-11-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-06",
+     "prev": "2015-11-05",
+     "adj_step": 2.151079,
+     "close_step": 2.14486,
+     "volume": [
+      0.0,
+      587.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-11-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-10",
+     "prev": "2015-11-09",
+     "adj_step": 0.464883,
+     "close_step": 0.466231,
+     "volume": [
+      2262.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-11-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-11",
+     "prev": "2015-11-10",
+     "adj_step": 2.18705,
+     "close_step": 2.182243,
+     "volume": [
+      0.0,
+      2873.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-11-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-12",
+     "prev": "2015-11-11",
+     "adj_step": 0.457237,
+     "close_step": 0.458244,
+     "volume": [
+      2873.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-11-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-17",
+     "prev": "2015-11-16",
+     "adj_step": 2.402878,
+     "close_step": 2.397196,
+     "volume": [
+      0.0,
+      10349.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-27",
+     "prev": "2015-11-26",
+     "adj_step": 0.40407,
+     "close_step": 0.405303,
+     "volume": [
+      434.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-12-09",
+     "prev": "2015-12-08",
+     "adj_step": 2.47482,
+     "close_step": 2.46729,
+     "volume": [
+      0.0,
+      125.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-12-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-12-10",
+     "prev": "2015-12-09",
+     "adj_step": 0.40407,
+     "close_step": 0.405303,
+     "volume": [
+      125.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-12-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-12-17",
+     "prev": "2015-12-16",
+     "adj_step": 2.23741,
+     "close_step": 2.233645,
+     "volume": [
+      0.0,
+      4247.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-12-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-12-18",
+     "prev": "2015-12-17",
+     "adj_step": 0.446945,
+     "close_step": 0.447699,
+     "volume": [
+      4247.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-12-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-12-21",
+     "prev": "2015-12-18",
+     "adj_step": 2.453237,
+     "close_step": 2.448598,
+     "volume": [
+      0.0,
+      125.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2015-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-12-28",
+     "prev": "2015-12-23",
+     "adj_step": 0.38292,
+     "close_step": 0.384201,
+     "volume": [
+      125.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-01-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2016-01-04",
+     "prev": "2015-12-30",
+     "adj_step": 2.76259,
+     "close_step": 2.757009,
+     "volume": [
+      0.0,
+      2873.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "GRND3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-10",
+     "prev": "2016-02-05",
+     "adj_step": 0.528481,
+     "close_step": 0.527514,
+     "volume": [
+      249000.0,
+      949575.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "GRND3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-11",
+     "prev": "2016-02-10",
+     "adj_step": 1.802395,
+     "close_step": 1.809353,
+     "volume": [
+      949575.0,
+      396900.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-01-08",
+     "prev": "2016-01-07",
+     "adj_step": 0.38292,
+     "close_step": 0.384201,
+     "volume": [
+      1497.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-01-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-01-11",
+     "prev": "2016-01-08",
+     "adj_step": 2.151079,
+     "close_step": 2.14486,
+     "volume": [
+      0.0,
+      1038.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-01-21",
+     "prev": "2016-01-20",
+     "adj_step": 0.464883,
+     "close_step": 0.466231,
+     "volume": [
+      736.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-01-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-01-27",
+     "prev": "2016-01-26",
+     "adj_step": 1.848921,
+     "close_step": 1.841121,
+     "volume": [
+      0.0,
+      434.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-01-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-01-28",
+     "prev": "2016-01-27",
+     "adj_step": 0.540856,
+     "close_step": 0.543147,
+     "volume": [
+      434.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-02",
+     "prev": "2016-02-01",
+     "adj_step": 2.122302,
+     "close_step": 2.11215,
+     "volume": [
+      0.0,
+      1957.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-04",
+     "prev": "2016-02-03",
+     "adj_step": 0.464883,
+     "close_step": 0.466231,
+     "volume": [
+      1497.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-05",
+     "prev": "2016-02-04",
+     "adj_step": 2.064748,
+     "close_step": 2.060748,
+     "volume": [
+      0.0,
+      2714.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-12",
+     "prev": "2016-02-11",
+     "adj_step": 0.42638,
+     "close_step": 0.428,
+     "volume": [
+      431.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-15",
+     "prev": "2016-02-12",
+     "adj_step": 2.345324,
+     "close_step": 2.336449,
+     "volume": [
+      0.0,
+      125.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-16",
+     "prev": "2016-02-15",
+     "adj_step": 0.42638,
+     "close_step": 0.428,
+     "volume": [
+      125.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-18",
+     "prev": "2016-02-17",
+     "adj_step": 2.374101,
+     "close_step": 2.369159,
+     "volume": [
+      0.0,
+      1492.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-19",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-19",
+     "prev": "2016-02-18",
+     "adj_step": 0.421212,
+     "close_step": 0.422091,
+     "volume": [
+      1492.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-23",
+     "prev": "2016-02-22",
+     "adj_step": 2.374101,
+     "close_step": 2.369159,
+     "volume": [
+      0.0,
+      125.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-24",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-24",
+     "prev": "2016-02-23",
+     "adj_step": 0.421212,
+     "close_step": 0.422091,
+     "volume": [
+      125.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-26",
+     "prev": "2016-02-25",
+     "adj_step": 2.467626,
+     "close_step": 2.457944,
+     "volume": [
+      0.0,
+      279.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-29",
+     "prev": "2016-02-26",
+     "adj_step": 0.405248,
+     "close_step": 0.406844,
+     "volume": [
+      279.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-03-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-03-07",
+     "prev": "2016-03-04",
+     "adj_step": 2.158273,
+     "close_step": 2.149533,
+     "volume": [
+      0.0,
+      279.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-03-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-03-10",
+     "prev": "2016-03-09",
+     "adj_step": 0.507299,
+     "close_step": 0.508314,
+     "volume": [
+      1035.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-03-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-03-14",
+     "prev": "2016-03-11",
+     "adj_step": 2.007194,
+     "close_step": 2.0,
+     "volume": [
+      0.0,
+      279.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-03-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-03-21",
+     "prev": "2016-03-18",
+     "adj_step": 0.433022,
+     "close_step": 0.434077,
+     "volume": [
+      3020.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-03-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-03-23",
+     "prev": "2016-03-22",
+     "adj_step": 2.467626,
+     "close_step": 2.457944,
+     "volume": [
+      0.0,
+      125.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-03-29",
+     "prev": "2016-03-28",
+     "adj_step": 0.416168,
+     "close_step": 0.417154,
+     "volume": [
+      2714.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "TAEE11.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-10",
+     "prev": "2016-02-05",
+     "adj_step": 0.348226,
+     "close_step": 0.348459,
+     "volume": [
+      366300.0,
+      924502.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2016-02-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "TAEE11.SA",
+     "rebalance": "2016-01-01",
+     "exit": "2016-04-01",
+     "n": 29,
+     "date": "2016-02-11",
+     "prev": "2016-02-10",
+     "adj_step": 2.849057,
+     "close_step": 2.844051,
+     "volume": [
+      924502.0,
+      295800.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2018-01-01",
+     "exit": "2018-04-01",
+     "n": 30,
+     "date": "2018-01-25",
+     "prev": "2018-01-24",
+     "adj_step": 1.997755,
+     "close_step": 1.0,
+     "volume": [
+      2100.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2018-01-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2018-01-01",
+     "exit": "2018-04-01",
+     "n": 30,
+     "date": "2018-01-26",
+     "prev": "2018-01-25",
+     "adj_step": 0.498315,
+     "close_step": 0.995455,
+     "volume": [
+      0.0,
+      3500.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2021-01-01",
+     "exit": "2021-04-01",
+     "n": 30,
+     "date": "2021-02-17",
+     "prev": "2021-02-12",
+     "adj_step": 1.998131,
+     "close_step": 1.0,
+     "volume": [
+      100.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2021-02-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2021-01-01",
+     "exit": "2021-04-01",
+     "n": 30,
+     "date": "2021-02-18",
+     "prev": "2021-02-17",
+     "adj_step": 0.500468,
+     "close_step": 1.0,
+     "volume": [
+      0.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2022-01-01",
+     "exit": "2022-04-01",
+     "n": 30,
+     "date": "2022-03-02",
+     "prev": "2022-02-25",
+     "adj_step": 1.981268,
+     "close_step": 1.0,
+     "volume": [
+      0.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2022-03-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "EKTR4.SA",
+     "rebalance": "2022-01-01",
+     "exit": "2022-04-01",
+     "n": 30,
+     "date": "2022-03-03",
+     "prev": "2022-03-02",
+     "adj_step": 0.504364,
+     "close_step": 0.999273,
+     "volume": [
+      0.0,
+      1100.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PETR3.SA",
+     "rebalance": "2022-01-01",
+     "exit": "2022-04-01",
+     "n": 30,
+     "date": "2022-03-02",
+     "prev": "2022-02-25",
+     "adj_step": 0.423754,
+     "close_step": 0.423426,
+     "volume": [
+      20527100.0,
+      39524272.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2022-03-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PETR3.SA",
+     "rebalance": "2022-01-01",
+     "exit": "2022-04-01",
+     "n": 30,
+     "date": "2022-03-03",
+     "prev": "2022-03-02",
+     "adj_step": 2.415225,
+     "close_step": 2.416883,
+     "volume": [
+      39524272.0,
+      15435300.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "JBSS3.SA",
+     "rebalance": "2025-04-01",
+     "exit": "2025-07-01",
+     "n": 28,
+     "date": "2025-06-10",
+     "prev": "2025-06-06",
+     "adj_step": 1.954906,
+     "close_step": 1.954906,
+     "volume": [
+      94541100.0,
+      2323433.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same"
+    },
+    {
+     "symbol": "SBSP3.SA",
+     "rebalance": "2026-04-01",
+     "exit": "2026-07-01",
+     "n": 30,
+     "date": "2026-04-29",
+     "prev": "2026-04-28",
+     "adj_step": 0.197545,
+     "close_step": 0.197545,
+     "volume": [
+      2462100.0,
+      9470600.0
+     ],
+     "split_rows": [
+      [
+       "2026-04-29",
+       5.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "ORVR3.SA",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-08-11",
+     "prev": "2026-08-10",
+     "adj_step": 0.242604,
+     "close_step": 0.242604,
+     "volume": [
+      2011600.0,
+      2959900.0
+     ],
+     "split_rows": [
+      [
+       "2026-08-11",
+       4.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    }
+   ],
+   "split_rows_in_windows": [
+    {
+     "symbol": "EGIE3.SA",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 19,
+     "date": "2005-05-23",
+     "bar": "2005-05-23",
+     "ratio": "1:1000",
+     "price_factor": 1000.0,
+     "close_step": 1.026567,
+     "adj_step": 1.02619,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GGBR4.SA",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 19,
+     "date": "2005-04-12",
+     "bar": "2005-04-12",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.993271,
+     "adj_step": 0.994334,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 22,
+     "date": "2005-10-03",
+     "bar": "2005-10-03",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.033408,
+     "adj_step": 1.032558,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LIGT3.SA",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 22,
+     "date": "2005-07-26",
+     "bar": "2005-07-26",
+     "ratio": "1099:500",
+     "price_factor": 0.454959,
+     "close_step": 0.993939,
+     "adj_step": 0.993548,
+     "unadjusted": false
+    },
+    {
+     "symbol": "OIBR4.SA",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 22,
+     "date": "2005-08-29",
+     "bar": "2005-08-29",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "PETR3.SA",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 22,
+     "date": "2005-09-01",
+     "bar": "2005-09-01",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.988704,
+     "adj_step": 0.989429,
+     "unadjusted": false
+    },
+    {
+     "symbol": "UGPA3.SA",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 22,
+     "date": "2005-08-23",
+     "bar": "2005-08-23",
+     "ratio": "1:1000",
+     "price_factor": 1000.0,
+     "close_step": 1.017857,
+     "adj_step": 1.016807,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 23,
+     "date": "2005-11-23",
+     "bar": "2005-11-23",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.016863,
+     "adj_step": 1.018315,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LIGT3.SA",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 23,
+     "date": "2005-10-17",
+     "bar": "2005-10-17",
+     "ratio": "1013:1000",
+     "price_factor": 0.987167,
+     "close_step": 0.986526,
+     "adj_step": 0.986339,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BRFS3.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-12",
+     "bar": "2006-04-12",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.99292,
+     "adj_step": 0.993258,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GGBR4.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-04-13",
+     "bar": "2006-04-13",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.007184,
+     "adj_step": 1.007123,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VALE3.SA",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 27,
+     "date": "2006-05-22",
+     "bar": "2006-05-22",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.983476,
+     "adj_step": 0.983498,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CSAN3.SA",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 28,
+     "date": "2006-09-01",
+     "bar": "2006-09-01",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 3.029674,
+     "adj_step": 3.026455,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RAIL3.SA",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 28,
+     "date": "2006-09-06",
+     "bar": "2006-09-06",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.000521,
+     "adj_step": 1.000548,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CYRE3.SA",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 27,
+     "date": "2006-12-08",
+     "bar": "2006-12-08",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.00849,
+     "adj_step": 1.008155,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 28,
+     "date": "2007-03-26",
+     "bar": "2007-03-26",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.007282,
+     "adj_step": 1.007895,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBAS3.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-06-04",
+     "bar": "2007-06-04",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.009624,
+     "adj_step": 1.010046,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CMIG3.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-06-04",
+     "bar": "2007-06-04",
+     "ratio": "1:500",
+     "price_factor": 500.0,
+     "close_step": 0.995012,
+     "adj_step": 0.994406,
+     "unadjusted": false
+    },
+    {
+     "symbol": "COCE5.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-06-04",
+     "bar": "2007-06-04",
+     "ratio": "1:2000",
+     "price_factor": 2000.0,
+     "close_step": 0.996154,
+     "adj_step": 0.996637,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RENT3.SA",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 28,
+     "date": "2007-04-25",
+     "bar": "2007-04-25",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.048855,
+     "adj_step": 1.049145,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ABEV3.SA",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-08-02",
+     "bar": "2007-08-02",
+     "ratio": "1:20",
+     "price_factor": 20.0,
+     "close_step": 0.996748,
+     "adj_step": 0.994475,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CPLE6.SA",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-08-06",
+     "bar": "2007-08-06",
+     "ratio": "1:1000",
+     "price_factor": 1000.0,
+     "close_step": 1.035197,
+     "adj_step": 1.032407,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ELET6.SA",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-08-20",
+     "bar": "2007-08-20",
+     "ratio": "1:500",
+     "price_factor": 500.0,
+     "close_step": 1.043839,
+     "adj_step": 1.043771,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-10-01",
+     "bar": "2007-10-01",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.028659,
+     "adj_step": 1.027778,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VALE3.SA",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-09-03",
+     "bar": "2007-09-03",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.009898,
+     "adj_step": 1.010121,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LIGT3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-12-03",
+     "bar": "2007-12-03",
+     "ratio": "1:1000",
+     "price_factor": 1000.0,
+     "close_step": 0.992968,
+     "adj_step": 0.993342,
+     "unadjusted": false
+    },
+    {
+     "symbol": "USIM3.SA",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-11-27",
+     "bar": "2007-11-27",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CSNA3.SA",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 28,
+     "date": "2008-01-23",
+     "bar": "2008-01-23",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.95903,
+     "adj_step": 0.959097,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CTKA4.SA",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 26,
+     "date": "2008-04-16",
+     "bar": "2008-04-16",
+     "ratio": "1:100",
+     "price_factor": 100.0,
+     "close_step": 0.920121,
+     "adj_step": 0.920121,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GGBR4.SA",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 26,
+     "date": "2008-06-13",
+     "bar": "2008-06-13",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.986177,
+     "adj_step": 0.986103,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 26,
+     "date": "2008-06-02",
+     "bar": "2008-06-02",
+     "ratio": "5:4",
+     "price_factor": 0.8,
+     "close_step": 1.198763,
+     "adj_step": 1.199262,
+     "unadjusted": false
+    },
+    {
+     "symbol": "PETR3.SA",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 26,
+     "date": "2008-04-28",
+     "bar": "2008-04-28",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.006796,
+     "adj_step": 1.00687,
+     "unadjusted": false
+    },
+    {
+     "symbol": "USIM3.SA",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 26,
+     "date": "2008-04-30",
+     "bar": "2008-04-30",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.103896,
+     "adj_step": 1.103821,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2009-07-01",
+     "exit": "2009-10-01",
+     "n": 26,
+     "date": "2009-08-31",
+     "bar": "2009-08-31",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.093074,
+     "adj_step": 1.092954,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HYPE3.SA",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 27,
+     "date": "2010-01-04",
+     "bar": "2010-01-04",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.024462,
+     "adj_step": 1.024648,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2010-01-01",
+     "exit": "2010-04-01",
+     "n": 27,
+     "date": "2010-01-20",
+     "bar": "2010-01-20",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.968433,
+     "adj_step": 0.968539,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "BRFS3.SA",
+     "rebalance": "2010-01-01",
+     "exit": "2010-04-01",
+     "n": 27,
+     "date": "2010-04-01",
+     "bar": "2010-04-01",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.987432,
+     "adj_step": 0.987328,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DASA3.SA",
+     "rebalance": "2010-01-01",
+     "exit": "2010-04-01",
+     "n": 27,
+     "date": "2010-02-02",
+     "bar": "2010-02-02",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.040068,
+     "adj_step": 1.040068,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 29,
+     "date": "2010-07-14",
+     "bar": "2010-07-14",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.003601,
+     "adj_step": 1.00237,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "ABEV3.SA",
+     "rebalance": "2010-10-01",
+     "exit": "2011-01-01",
+     "n": 30,
+     "date": "2010-12-20",
+     "bar": "2010-12-20",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.010587,
+     "adj_step": 1.011006,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RAIL3.SA",
+     "rebalance": "2010-10-01",
+     "exit": "2011-01-01",
+     "n": 30,
+     "date": "2010-10-22",
+     "bar": "2010-10-22",
+     "ratio": "1:5",
+     "price_factor": 5.0,
+     "close_step": 0.957602,
+     "adj_step": 0.957594,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TOTS3.SA",
+     "rebalance": "2011-01-01",
+     "exit": "2011-04-01",
+     "n": 29,
+     "date": "2011-03-22",
+     "bar": "2011-03-22",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.015588,
+     "adj_step": 1.015576,
+     "unadjusted": false
+    },
+    {
+     "symbol": "UGPA3.SA",
+     "rebalance": "2011-01-01",
+     "exit": "2011-04-01",
+     "n": 29,
+     "date": "2011-02-17",
+     "bar": "2011-02-17",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.017652,
+     "adj_step": 1.017422,
+     "unadjusted": false
+    },
+    {
+     "symbol": "APER3.SA",
+     "rebalance": "2011-07-01",
+     "exit": "2011-10-01",
+     "n": 30,
+     "date": "2011-07-07",
+     "bar": "2011-07-07",
+     "ratio": "100:1",
+     "price_factor": 0.01,
+     "close_step": 1.005926,
+     "adj_step": 1.005926,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CIEL3.SA",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 29,
+     "date": "2012-04-23",
+     "bar": "2012-04-23",
+     "ratio": "6:5",
+     "price_factor": 0.833333,
+     "close_step": 1.037846,
+     "adj_step": 1.038217,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CMIG3.SA",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 29,
+     "date": "2012-04-30",
+     "bar": "2012-04-30",
+     "ratio": "5:4",
+     "price_factor": 0.8,
+     "close_step": 0.951333,
+     "adj_step": 0.950673,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ENBR3.SA",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 29,
+     "date": "2012-04-11",
+     "bar": "2012-04-11",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.960455,
+     "adj_step": 0.995535,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HBOR3.SA",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 29,
+     "date": "2012-04-23",
+     "bar": "2012-04-23",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.975565,
+     "adj_step": 0.97541,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TAEE11.SA",
+     "rebalance": "2012-10-01",
+     "exit": "2013-01-01",
+     "n": 29,
+     "date": "2012-12-05",
+     "bar": "2012-12-05",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.987058,
+     "adj_step": 0.986395,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2013-01-01",
+     "exit": "2013-04-01",
+     "n": 28,
+     "date": "2013-03-26",
+     "bar": "2013-03-26",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.01403,
+     "adj_step": 1.013441,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CIEL3.SA",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 29,
+     "date": "2013-04-25",
+     "bar": "2013-04-25",
+     "ratio": "6:5",
+     "price_factor": 0.833333,
+     "close_step": 0.995628,
+     "adj_step": 0.995392,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DXCO3.SA",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 29,
+     "date": "2013-04-23",
+     "bar": "2013-04-23",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.041131,
+     "adj_step": 1.041754,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HBOR3.SA",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 29,
+     "date": "2013-04-22",
+     "bar": "2013-04-22",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.949664,
+     "adj_step": 0.999356,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RENT3.SA",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 29,
+     "date": "2013-05-02",
+     "bar": "2013-05-02",
+     "ratio": "21:20",
+     "price_factor": 0.952381,
+     "close_step": 0.990879,
+     "adj_step": 0.991257,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SBSP3.SA",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 29,
+     "date": "2013-04-23",
+     "bar": "2013-04-23",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.984952,
+     "adj_step": 0.984758,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ABEV3.SA",
+     "rebalance": "2013-10-01",
+     "exit": "2014-01-01",
+     "n": 30,
+     "date": "2013-11-11",
+     "bar": "2013-11-11",
+     "ratio": "1:5",
+     "price_factor": 5.0,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VIIA3.SA",
+     "rebalance": "2013-10-01",
+     "exit": "2014-01-01",
+     "n": 30,
+     "date": "2013-11-25",
+     "bar": "2013-11-25",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CIEL3.SA",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 29,
+     "date": "2014-04-01",
+     "bar": "2014-04-01",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.006934,
+     "adj_step": 1.007634,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AMER3.SA",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-06",
+     "bar": "2014-06-06",
+     "ratio": "139:125",
+     "price_factor": 0.899281,
+     "close_step": 0.990069,
+     "adj_step": 0.99007,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-06",
+     "bar": "2014-06-06",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.038978,
+     "adj_step": 1.039859,
+     "unadjusted": false
+    },
+    {
+     "symbol": "COGN3.SA",
+     "rebalance": "2014-07-01",
+     "exit": "2014-10-01",
+     "n": 29,
+     "date": "2014-09-03",
+     "bar": "2014-09-03",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.979009,
+     "adj_step": 0.979054,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2015-01-01",
+     "exit": "2015-04-01",
+     "n": 30,
+     "date": "2015-03-27",
+     "bar": "2015-03-27",
+     "ratio": "6:5",
+     "price_factor": 0.833333,
+     "close_step": 0.962331,
+     "adj_step": 0.963243,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CIEL3.SA",
+     "rebalance": "2015-04-01",
+     "exit": "2015-07-01",
+     "n": 28,
+     "date": "2015-04-13",
+     "bar": "2015-04-13",
+     "ratio": "6:5",
+     "price_factor": 0.833333,
+     "close_step": 1.003865,
+     "adj_step": 1.003138,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-04-18",
+     "bar": "2016-04-18",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.996658,
+     "adj_step": 0.997006,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "CSMG3.SA",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-05-20",
+     "bar": "2016-05-20",
+     "ratio": "127:125",
+     "price_factor": 0.984252,
+     "close_step": 1.015476,
+     "adj_step": 1.015873,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EZTC3.SA",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-05-02",
+     "bar": "2016-05-02",
+     "ratio": "21:20",
+     "price_factor": 0.952381,
+     "close_step": 1.038372,
+     "adj_step": 1.140845,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2016-10-01",
+     "exit": "2017-01-01",
+     "n": 30,
+     "date": "2016-10-18",
+     "bar": "2016-10-18",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.014788,
+     "adj_step": 1.015025,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SMTO3.SA",
+     "rebalance": "2016-10-01",
+     "exit": "2017-01-01",
+     "n": 30,
+     "date": "2016-12-12",
+     "bar": "2016-12-12",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.998284,
+     "adj_step": 0.997673,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 30,
+     "date": "2017-05-02",
+     "bar": "2017-05-02",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.034442,
+     "adj_step": 1.035305,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FLRY3.SA",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 30,
+     "date": "2017-06-27",
+     "bar": "2017-06-27",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.998376,
+     "adj_step": 0.998259,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RENT3.SA",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 30,
+     "date": "2017-05-03",
+     "bar": "2017-05-03",
+     "ratio": "21:20",
+     "price_factor": 0.952381,
+     "close_step": 1.013204,
+     "adj_step": 1.013212,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MGLU3.SA",
+     "rebalance": "2017-07-01",
+     "exit": "2017-10-01",
+     "n": 30,
+     "date": "2017-09-05",
+     "bar": "2017-09-05",
+     "ratio": "8:1",
+     "price_factor": 0.125,
+     "close_step": 1.055556,
+     "adj_step": 1.05529,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EGIE3.SA",
+     "rebalance": "2018-10-01",
+     "exit": "2019-01-01",
+     "n": 30,
+     "date": "2018-12-12",
+     "bar": "2018-12-12",
+     "ratio": "5:4",
+     "price_factor": 0.8,
+     "close_step": 0.981034,
+     "adj_step": 0.981058,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2018-10-01",
+     "exit": "2019-01-01",
+     "n": 30,
+     "date": "2018-11-21",
+     "bar": "2018-11-21",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.987028,
+     "adj_step": 0.986607,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TEND3.SA",
+     "rebalance": "2019-01-01",
+     "exit": "2019-04-01",
+     "n": 30,
+     "date": "2019-03-26",
+     "bar": "2019-03-26",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.028626,
+     "adj_step": 1.028256,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EZTC3.SA",
+     "rebalance": "2019-04-01",
+     "exit": "2019-07-01",
+     "n": 30,
+     "date": "2019-04-29",
+     "bar": "2019-04-29",
+     "ratio": "121:100",
+     "price_factor": 0.826446,
+     "close_step": 0.99732,
+     "adj_step": 1.004871,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MGLU3.SA",
+     "rebalance": "2019-07-01",
+     "exit": "2019-10-01",
+     "n": 30,
+     "date": "2019-08-06",
+     "bar": "2019-08-06",
+     "ratio": "8:1",
+     "price_factor": 0.125,
+     "close_step": 1.060917,
+     "adj_step": 1.060914,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RADL3.SA",
+     "rebalance": "2020-07-01",
+     "exit": "2020-10-01",
+     "n": 29,
+     "date": "2020-09-21",
+     "bar": "2020-09-21",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.990052,
+     "adj_step": 0.98993,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HAPV3.SA",
+     "rebalance": "2020-10-01",
+     "exit": "2021-01-01",
+     "n": 30,
+     "date": "2020-11-25",
+     "bar": "2020-11-25",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.009455,
+     "adj_step": 1.009452,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MGLU3.SA",
+     "rebalance": "2020-10-01",
+     "exit": "2021-01-01",
+     "n": 30,
+     "date": "2020-10-14",
+     "bar": "2020-10-14",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.984285,
+     "adj_step": 0.984264,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CPLE6.SA",
+     "rebalance": "2021-01-01",
+     "exit": "2021-04-01",
+     "n": 30,
+     "date": "2021-03-12",
+     "bar": "2021-03-12",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.026906,
+     "adj_step": 1.027088,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ENEV3.SA",
+     "rebalance": "2021-01-01",
+     "exit": "2021-04-01",
+     "n": 30,
+     "date": "2021-03-12",
+     "bar": "2021-03-12",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.015892,
+     "adj_step": 1.015892,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LWSA3.SA",
+     "rebalance": "2021-01-01",
+     "exit": "2021-04-01",
+     "n": 30,
+     "date": "2021-02-01",
+     "bar": "2021-02-01",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.043373,
+     "adj_step": 1.043388,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-04-19",
+     "bar": "2021-04-19",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.987441,
+     "adj_step": 0.987747,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "CSAN3.SA",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-06",
+     "bar": "2021-05-06",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.964748,
+     "adj_step": 0.97741,
+     "unadjusted": false
+    },
+    {
+     "symbol": "PRIO3.SA",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-06",
+     "bar": "2021-05-06",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.989691,
+     "adj_step": 0.989675,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BRAP4.SA",
+     "rebalance": "2021-07-01",
+     "exit": "2021-10-01",
+     "n": 29,
+     "date": "2021-09-21",
+     "bar": "2021-09-21",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.006511,
+     "adj_step": 1.006112,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SIMH3.SA",
+     "rebalance": "2021-07-01",
+     "exit": "2021-10-01",
+     "n": 29,
+     "date": "2021-08-11",
+     "bar": "2021-08-11",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.983686,
+     "adj_step": 0.984064,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VAMO3.SA",
+     "rebalance": "2021-07-01",
+     "exit": "2021-10-01",
+     "n": 29,
+     "date": "2021-08-16",
+     "bar": "2021-08-16",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.914405,
+     "adj_step": 0.914308,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CEBR3.SA",
+     "rebalance": "2021-10-01",
+     "exit": "2022-01-01",
+     "n": 30,
+     "date": "2021-10-18",
+     "bar": "2021-10-18",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.982283,
+     "adj_step": 0.982833,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CMIG3.SA",
+     "rebalance": "2022-04-01",
+     "exit": "2022-07-01",
+     "n": 30,
+     "date": "2022-05-02",
+     "bar": "2022-05-02",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.924978,
+     "adj_step": 0.955224,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GGBR4.SA",
+     "rebalance": "2023-01-01",
+     "exit": "2023-04-01",
+     "n": 30,
+     "date": "2023-03-22",
+     "bar": "2023-03-22",
+     "ratio": "21:20",
+     "price_factor": 0.952381,
+     "close_step": 1.004427,
+     "adj_step": 1.004502,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ALUP3.SA",
+     "rebalance": "2023-04-01",
+     "exit": "2023-07-01",
+     "n": 30,
+     "date": "2023-04-18",
+     "bar": "2023-04-18",
+     "ratio": "26:25",
+     "price_factor": 0.961538,
+     "close_step": 0.954338,
+     "adj_step": 1.005222,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RADL3.SA",
+     "rebalance": "2023-04-01",
+     "exit": "2023-07-01",
+     "n": 30,
+     "date": "2023-05-22",
+     "bar": "2023-05-22",
+     "ratio": "26:25",
+     "price_factor": 0.961538,
+     "close_step": 1.013383,
+     "adj_step": 1.013456,
+     "unadjusted": false
+    },
+    {
+     "symbol": "KLBN3.SA",
+     "rebalance": "2024-04-01",
+     "exit": "2024-07-01",
+     "n": 30,
+     "date": "2024-05-07",
+     "bar": "2024-05-07",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.017544,
+     "adj_step": 1.016901,
+     "unadjusted": false
+    },
+    {
+     "symbol": "COGN3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.88674,
+     "adj_step": 0.88674,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "COGN3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.88674,
+     "adj_step": 0.88674,
+     "unadjusted": true
+    },
+    {
+     "symbol": "ENGI11.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-11-28",
+     "bar": "2025-11-28",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.994355,
+     "adj_step": 0.994355,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "FIQE3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-30",
+     "bar": "2025-12-30",
+     "ratio": "539:489",
+     "price_factor": 0.907236,
+     "close_step": 0.96124,
+     "adj_step": 1.08061,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FIQE3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-30",
+     "bar": "2025-12-30",
+     "ratio": "539:489",
+     "price_factor": 0.907236,
+     "close_step": 0.96124,
+     "adj_step": 1.08061,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GGPS3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-17",
+     "bar": "2025-12-17",
+     "ratio": "138423:125000",
+     "price_factor": 0.903029,
+     "close_step": 0.851007,
+     "adj_step": 0.851007,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "GGPS3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-17",
+     "bar": "2025-12-17",
+     "ratio": "138423:125000",
+     "price_factor": 0.903029,
+     "close_step": 0.851007,
+     "adj_step": 0.851007,
+     "unadjusted": true
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "103:100",
+     "price_factor": 0.970874,
+     "close_step": 0.971187,
+     "adj_step": 0.971187,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITUB4.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "103:100",
+     "price_factor": 0.970874,
+     "close_step": 0.971187,
+     "adj_step": 0.971187,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SBSP3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "1.02965e+06:1e+06",
+     "price_factor": 0.971207,
+     "close_step": 0.950507,
+     "adj_step": 0.950507,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SBSP3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "1.02965e+06:1e+06",
+     "price_factor": 0.971207,
+     "close_step": 0.950507,
+     "adj_step": 0.950507,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VBBR3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-11-26",
+     "bar": "2025-11-26",
+     "ratio": "1.88303e+06:1.75803e+06",
+     "price_factor": 0.933618,
+     "close_step": 0.965891,
+     "adj_step": 0.994217,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "VBBR3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-11-26",
+     "bar": "2025-11-26",
+     "ratio": "1.88303e+06:1.75803e+06",
+     "price_factor": 0.933618,
+     "close_step": 0.965891,
+     "adj_step": 0.994217,
+     "unadjusted": true
+    },
+    {
+     "symbol": "BLAU3.SA",
+     "rebalance": "2026-01-01",
+     "exit": "2026-04-01",
+     "n": 30,
+     "date": "2026-01-06",
+     "bar": "2026-01-06",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.719671,
+     "adj_step": 0.719671,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "BLAU3.SA",
+     "rebalance": "2026-01-01",
+     "exit": "2026-04-01",
+     "n": 30,
+     "date": "2026-01-06",
+     "bar": "2026-01-06",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.719671,
+     "adj_step": 0.719671,
+     "unadjusted": true
+    },
+    {
+     "symbol": "SBSP3.SA",
+     "rebalance": "2026-04-01",
+     "exit": "2026-07-01",
+     "n": 30,
+     "date": "2026-04-29",
+     "bar": "2026-04-29",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.197545,
+     "adj_step": 0.197545,
+     "unadjusted": true
+    },
+    {
+     "symbol": "ORVR3.SA",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-08-11",
+     "bar": "2026-08-11",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.242604,
+     "adj_step": 0.242604,
+     "unadjusted": true
+    }
+   ],
+   "rebuilds": [
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2010-01-01",
+     "exit": "2010-04-01",
+     "n": 27,
+     "date": "2010-01-20",
+     "bar": "2010-01-20",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.968433,
+     "adj_step": 0.968539,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "BBDC3.SA:2010-01-01:2010-01-20",
+     "r_booked": -0.054945,
+     "r_rebuilt": 0.039446,
+     "leg_excess_move": 0.0143
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 29,
+     "date": "2010-07-14",
+     "bar": "2010-07-14",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.003601,
+     "adj_step": 1.00237,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "BBDC3.SA:2010-07-01:2010-07-14",
+     "r_booked": 0.224181,
+     "r_rebuilt": 0.225686,
+     "leg_excess_move": 0.0002
+    },
+    {
+     "symbol": "AMER3.SA",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-06",
+     "bar": "2014-06-06",
+     "ratio": "139:125",
+     "price_factor": 0.899281,
+     "close_step": 0.990069,
+     "adj_step": 0.99007,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "AMER3.SA:2014-04-01:2014-06-06",
+     "r_booked": 0.10809,
+     "r_rebuilt": 0.108088,
+     "leg_excess_move": -0.0
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-04-18",
+     "bar": "2016-04-18",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.996658,
+     "adj_step": 0.997006,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "BBDC3.SA:2016-04-01:2016-04-18",
+     "r_booked": 0.0,
+     "r_rebuilt": -0.000349,
+     "leg_excess_move": -0.0
+    },
+    {
+     "symbol": "BBDC3.SA",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-04-19",
+     "bar": "2021-04-19",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.987441,
+     "adj_step": 0.987747,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "BBDC3.SA:2021-04-01:2021-04-19",
+     "r_booked": 0.054147,
+     "r_rebuilt": 0.05382,
+     "leg_excess_move": -0.0
+    },
+    {
+     "symbol": "COGN3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-26",
+     "bar": "2025-12-26",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.88674,
+     "adj_step": 0.88674,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "COGN3.SA:2025-10-01:2025-12-26",
+     "r_booked": -0.009494,
+     "r_rebuilt": 0.089557,
+     "leg_excess_move": 0.0126
+    },
+    {
+     "symbol": "ENGI11.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-11-28",
+     "bar": "2025-11-28",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.994355,
+     "adj_step": 0.994355,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "ENGI11.SA:2025-10-01:2025-11-28",
+     "r_booked": -0.044246,
+     "r_rebuilt": -0.044246,
+     "leg_excess_move": 0.0
+    },
+    {
+     "symbol": "GGPS3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-12-17",
+     "bar": "2025-12-17",
+     "ratio": "138423:125000",
+     "price_factor": 0.903029,
+     "close_step": 0.851007,
+     "adj_step": 0.851007,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "GGPS3.SA:2025-10-01:2025-12-17",
+     "r_booked": -0.158722,
+     "r_rebuilt": -0.068382,
+     "leg_excess_move": 0.0115
+    },
+    {
+     "symbol": "VBBR3.SA",
+     "rebalance": "2025-10-01",
+     "exit": "2026-01-01",
+     "n": 30,
+     "date": "2025-11-26",
+     "bar": "2025-11-26",
+     "ratio": "1.88303e+06:1.75803e+06",
+     "price_factor": 0.933618,
+     "close_step": 0.965891,
+     "adj_step": 0.994217,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "VBBR3.SA:2025-10-01:2025-11-26",
+     "r_booked": 0.194805,
+     "r_rebuilt": 0.243297,
+     "leg_excess_move": 0.0062
+    },
+    {
+     "symbol": "BLAU3.SA",
+     "rebalance": "2026-01-01",
+     "exit": "2026-04-01",
+     "n": 30,
+     "date": "2026-01-06",
+     "bar": "2026-01-06",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.719671,
+     "adj_step": 0.719671,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "BLAU3.SA:2026-01-01:2026-01-06",
+     "r_booked": -0.238677,
+     "r_rebuilt": -0.01028,
+     "leg_excess_move": 0.0295
+    }
+   ],
+   "not_artifact": [],
+   "hand_booked": [
+    {
+     "symbol": "CSAN3.SA",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 28,
+     "date": "2006-09-01",
+     "prev": "2006-08-31",
+     "adj_step": 3.026455,
+     "close_step": 3.029674,
+     "volume": [
+      15505046.0,
+      2623769.0
+     ],
+     "split_rows": [
+      [
+       "2006-09-01",
+       3.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "CSAN3.SA:2006-07-01:2006-09-01",
+     "hand_kind": "rebuilt",
+     "r_booked": 1.195833,
+     "r_rebuilt": -0.274454,
+     "leg_excess_move": -0.218
+    },
+    {
+     "symbol": "JBSS3.SA",
+     "rebalance": "2025-04-01",
+     "exit": "2025-07-01",
+     "n": 28,
+     "date": "2025-06-10",
+     "prev": "2025-06-06",
+     "adj_step": 1.954906,
+     "close_step": 1.954906,
+     "volume": [
+      94541100.0,
+      2323433.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same",
+     "kind": "step",
+     "key": "JBSS3.SA:2025-04-01:2025-06-10",
+     "hand_kind": "rebuilt",
+     "r_booked": 0.886816,
+     "r_rebuilt": -0.03483,
+     "leg_excess_move": -0.1226
+    },
+    {
+     "symbol": "SBSP3.SA",
+     "rebalance": "2026-04-01",
+     "exit": "2026-07-01",
+     "n": 30,
+     "date": "2026-04-29",
+     "prev": "2026-04-28",
+     "adj_step": 0.197545,
+     "close_step": 0.197545,
+     "volume": [
+      2462100.0,
+      9470600.0
+     ],
+     "split_rows": [
+      [
+       "2026-04-29",
+       5.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "SBSP3.SA:2026-04-01:2026-04-29",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.810216,
+     "r_rebuilt": -0.039285,
+     "leg_excess_move": 0.1104
+    },
+    {
+     "symbol": "ORVR3.SA",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-08-11",
+     "prev": "2026-08-10",
+     "adj_step": 0.242604,
+     "close_step": 0.242604,
+     "volume": [
+      2011600.0,
+      2959900.0
+     ],
+     "split_rows": [
+      [
+       "2026-08-11",
+       4.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "ORVR3.SA:2026-07-01:2026-08-11",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.774336,
+     "r_rebuilt": -0.069825,
+     "leg_excess_move": 0.0914
+    }
+   ]
+  }
+ }
+}

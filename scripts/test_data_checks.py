@@ -7,12 +7,12 @@ tolerance is hand_stale, and a quarterly span, a filled name, the uncapped mode,
 add nothing; the list agrees with the committed results, each entry's span a band flag, a check L listing (not an
 LTP fill's) or a confirmed or hand-booked candidate of the leg's split_check record, results/split_check/<leg>.json
 (on test trees, each basis passes, check_leg's record of test_split_check's leg after its hand entry books among
-them, and each near miss fails, each basis on another symbol among them); factor_review finds the 24 flags at
+them, and each near miss fails, each basis on another symbol among them); factor_review finds the 35 flags at
 0.1pp or more with their recorded effects and nothing left against the list; gate 15 refuses a dc-3 file with an
 unreviewed flag, a stale entry, an unbooked entry or a CAGR that doesn't reproduce; a found_in and the review read
 a diagnostics file (results/diagnostics/<name>.json); each of the six topics books a listed holding end to end in
-drop, ltp and both; and source mutants of data_utils, factor_review and three topics each fail. 52-week-high's
-committed files predate its data checks and carry no block (NO_BLOCK_FILES).
+drop, ltp and both; and source mutants of data_utils, factor_review and three topics each fail. No topic's
+committed files lack a data_checks block (NO_BLOCK_FILES).
 
 Each opted-in topic runs end to end on its synthetic leg with its own data checks version (DC_VERSIONS:
 fcf-conversion and 52-week-high on dc-3, the other four on dc-1; the quarterly topics, FREQ, on the quarterly
@@ -3061,6 +3061,13 @@ HAND_ROWS = {"KINV-B.ST": (date(2014, 7, 1), date(2015, 7, 1), 3.45, 5.88),     
              "DLAR.L": (date(2008, 7, 1), date(2009, 7, 1), 192.861, 485.433)}   # bars 2008-07-02, 2009-07-02
 # Each band flag that moves its leg's excess by 0.1pp or more on a close-basis swap, at the committed results
 REVIEW_EFFECTS = {
+    ("52-week-high", "JNB", "TKG.JO", "2009-04-01"): -0.1084,
+    ("52-week-high", "KSC", "000120.KS", "2009-04-01"): -0.2489,
+    ("52-week-high", "LSE", "DLAR.L", "2008-10-01"): -0.1711,
+    ("52-week-high", "SHZ_SHH", "000601.SZ", "2005-10-01"): 0.2515,
+    ("52-week-high", "STO", "KINV-B.ST", "2018-04-01"): -0.1043,
+    ("52-week-high", "TSX", "OVV.TO", "2002-04-01"): -0.1171,
+    ("52-week-high", "XETRA", "SDF.DE", "2001-10-01"): 0.1214,
     ("asset-growth", "HKSE", "0127.HK", "2016-07-01"): -0.1375,
     ("asset-growth", "HKSE", "1428.HK", "2024-07-01"): -0.1251,
     ("asset-growth", "LSE", "CRDA.L", "2005-07-01"): -0.1376,
@@ -3253,8 +3260,8 @@ def hand_list_failures(root=ROOT, entries=None):
     return f
 
 
-# The data-checks topics' committed files with no data_checks block, by topic: 52-week-high's predate its data checks.
-NO_BLOCK_FILES = {"52-week-high": 18}
+# The data-checks topics' committed files with no data_checks block, by topic: none.
+NO_BLOCK_FILES = {}
 
 
 def review_failures(root=ROOT, effects=None, entries=None, no_block=None):
@@ -3312,7 +3319,8 @@ def diagnostics_failures(tmp):
     os.makedirs(os.path.dirname(arm))
     shutil.copy(os.path.join(ROOT, "asset-growth", "results", "returns_STO.json"), arm)
     blockless(os.path.join(root, "fcf-conversion", "results", "returns_SET.json"))
-    kinv = [e for e in du.DATA_CHECKS_V3["factor_hand"]["entries"] if e["symbol"] == "KINV-B.ST"]
+    kinv = [e for e in du.DATA_CHECKS_V3["factor_hand"]["entries"]
+            if e["symbol"] == "KINV-B.ST" and "asset-growth/STO" in e["found_in"]]
     leg = ARM.split("/", 1)[1]
     effects = {("fcf-conversion", leg, "KINV-B.ST", "2014-07-01"): REVIEW_EFFECTS[("asset-growth", "STO", "KINV-B.ST", "2014-07-01")],
                ("fcf-conversion", leg, "KINV-B.ST", "2020-07-01"): REVIEW_EFFECTS[("asset-growth", "STO", "KINV-B.ST", "2020-07-01")]}
@@ -3974,7 +3982,7 @@ def main():
     expect("H hand list on real rows: rebuilt, real, a range, stale, spans, fills, uncapped, record, cash, block",
            hand_unit_failures())
     expect("H hand list agrees with the committed results", hand_list_failures())
-    expect("H review: the 28 effects, nothing else at 0.1pp, nothing left against the list", review_failures())
+    expect("H review: the 35 effects, nothing else at 0.1pp, nothing left against the list", review_failures())
     expect("H gate 15 on a dc-3 file: unreviewed, stale, unbooked entry, unreproduced, threshold",
            gate_dc3_failures())
     with tempfile.TemporaryDirectory() as tmp:

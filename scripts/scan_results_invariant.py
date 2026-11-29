@@ -90,9 +90,10 @@ EXPECT_PAIRS = 1
 # per-market files and 87 comparison nodes); 762 with B005 stage B wave 3: 160 from
 # its six topics (52-week-high 36, defensive-quality 33, pairs-fundamentals 27,
 # pairs-zscore 24, pairs-multi-pair 24, dcf-discount 16) and 27 from the 13 Norway
-# repairs (two each, three in oversold-quality). A mismatch prints a note, not a
+# repairs (two each, three in oversold-quality); 766 with 52-week-high's ASX and SAO
+# (two per-market files and two comparison nodes). A mismatch prints a note, not a
 # failure: it rises with every rerun.
-EXPECT_B006_REGIME = 762
+EXPECT_B006_REGIME = 766
 
 
 def check(rec, naive=False):

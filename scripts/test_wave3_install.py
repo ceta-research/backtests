@@ -29,7 +29,7 @@ DOC = os.path.join(ROOT, "scripts", "LTP_GATE.md")
 LEGS = os.path.join(ROOT, "scripts", "gate_legs", "wave3.json")
 REBUILD = os.path.join(ROOT, "scripts", "rebuild_comparison.py")
 RENAMED = {"BSE_NSE": "NSE"}   # the india legs run NSE alone where the live key was BSE_NSE
-ADDED = {"52-week-high": {"ASX", "SAO"}}   # legs with no node in the live comparison, which the rebuild adds
+ADDED = {"52-week-high": {"ASX", "SAO"}}   # legs the rebuild added, in the live comparison since that rerun
 
 
 def section(text):

@@ -97,13 +97,12 @@ A topic on the run window (METHODOLOGY.md, "Run Window": cyclical-timing, deleve
 defensive-quality, asset-growth, fcf-conversion and 52-week-high so far) runs to the latest close
 unless told otherwise, and an unpinned run writes the time of its check, so its gate runs are pinned.
 Every one of its legs carries `--end-date <date>` or `--end-year <year>`, before the exchange args.
-`scripts/test_gate_ltp.py` checks that. In the wave files those six topics' legs carry
-`--end-year 2025`. For the first three that reproduces their committed results. asset-growth's
+`scripts/test_gate_ltp.py` checks that. In the wave files those topics' legs carry `--end-year 2025`,
+except 52-week-high's. For the first three that reproduces their committed results. asset-growth's
 committed files run to 2026-11-09: its wave 1 legs stop at July 2025, and its README's per-market
 commands carry `--end-date 2026-11-09`. fcf-conversion's committed files run to 2026-11-12 in the
 same way, and its README's commands carry `--end-date 2026-11-12`. 52-week-high's committed files
-are its October 2026 wave 3 run, made before its data checks, universe rules and run window, so its
-wave 3 legs run the current code on that window and don't reproduce them. Each of its legs also ends
+run to 2026-11-19, the date its wave 3 legs and its README's commands carry. Each of its legs also ends
 with `--full-holdings`: its code charges trades, not a round trip a period (METHODOLOGY.md,
 "Transaction Costs"), and gate 15 recomputes every committed row from the file's `holdings_full` lists
 (`scripts/cost_conventions.py`), so it refuses a costed leg file written without the flag. A rerun for
@@ -251,8 +250,8 @@ python3 scripts/gate_ltp.py run scripts/gate_legs/wave3_osl.json --check det --d
 Installing `wave3.json`: per leg, copy `<out-dir>/<topic>/<leg>.ltp.json` to `<topic>/results/` under
 its `_outputs` name, as in wave 2 (never `both`). `git add -f` each file with no earlier version: at
 the first install `pairs-fundamentals/results/returns_NSE.json` and
-`pairs-multi-pair/results/returns_NSE.json`, now `52-week-high/results/returns_ASX.json` and
-`52-week-high/results/returns_SAO.json`. Then
+`pairs-multi-pair/results/returns_NSE.json`, and at 52-week-high's rerun
+`52-week-high/results/returns_ASX.json` and `52-week-high/results/returns_SAO.json`. Then
 remove the pre-LTP per-market files no leg replaces and rebuild each comparison, each rebuild followed
 by the same command with `--check`:
 
@@ -274,11 +273,10 @@ python3 scripts/rebuild_comparison.py pairs-multi-pair --check
 ```
 
 - 52-week-high and pairs-multi-pair: a plain rebuild. pairs-multi-pair's 12 installed files are the
-  live comparison's keys one to one (its `NSE` node has had no file until now). 52-week-high's 20 are
-  its 18 keys plus `ASX` and `SAO`, the markets it ranks since its data checks and ur-4, which the
-  rebuild adds after them. Its leg files carry `holdings_full`, up to about 0.9 MB a leg (30 names in
-  every quarter); the rebuild leaves those lists out of the comparison file, so they are committed
-  once, in the leg files.
+  live comparison's keys one to one (its `NSE` node has had no file until now). So are 52-week-high's
+  20, with `ASX` and `SAO` last: the markets it ranks since its data checks and ur-4. Its leg files
+  carry `holdings_full`, up to about 0.9 MB a leg (30 names in every quarter); the rebuild leaves
+  those lists out of the comparison file, so they are committed once, in the leg files.
 - defensive-quality: `--keep`, the live 16 with `NSE` in `BSE_NSE`'s place (its charts label `NSE`, and
   the India charts read `returns_NSE.json`). `SHH` is installed but not kept: `returns_SHH.json` is the
   comparison post's China row, and the charts' China is `SHZ_SHH`. A plain rebuild would add it, and

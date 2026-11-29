@@ -1,0 +1,5119 @@
+{
+ "bar": 0.15,
+ "not_artifact": [
+  "ELUX-A.ST:2001-01-01:2001-03-30"
+ ],
+ "legs": {
+  "STO": {
+   "file": "52-week-high/results/returns_STO.json",
+   "universe": "STO",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    8.56,
+    4.81
+   ],
+   "recompounded": [
+    8.56,
+    4.81
+   ],
+   "rebuilt": [
+    8.68,
+    4.94
+   ],
+   "net_move": 0.1227,
+   "net_move_every_candidate": -0.249,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2002-04-01",
+      "symbol": "ERIC-A.ST",
+      "return": -0.618605,
+      "entry_bar": {
+       "date": "2002-04-03",
+       "adjClose": 118.25,
+       "close": 215.0,
+       "volume": 12774.0
+      },
+      "exit_bar": {
+       "date": "2002-07-02",
+       "adjClose": 45.1,
+       "close": 82.0,
+       "volume": 41914.0
+      }
+     },
+     {
+      "rebalance_date": "2002-04-01",
+      "symbol": "ERIC-B.ST",
+      "return": -0.6511,
+      "entry_bar": {
+       "date": "2002-04-02",
+       "adjClose": 85.01,
+       "close": 154.19,
+       "volume": 8928977.0
+      },
+      "exit_bar": {
+       "date": "2002-07-02",
+       "adjClose": 29.66,
+       "close": 53.81,
+       "volume": 34882750.0
+      }
+     },
+     {
+      "rebalance_date": "2002-07-01",
+      "symbol": "ABB.ST",
+      "return": -0.662102,
+      "entry_bar": {
+       "date": "2002-07-02",
+       "adjClose": 29.21,
+       "close": 65.05,
+       "volume": 824593.0
+      },
+      "exit_bar": {
+       "date": "2002-10-02",
+       "adjClose": 9.87,
+       "close": 21.98,
+       "volume": 5188257.0
+      }
+     },
+     {
+      "rebalance_date": "2002-07-01",
+      "symbol": "ERIC-A.ST",
+      "return": -0.692018,
+      "entry_bar": {
+       "date": "2002-07-02",
+       "adjClose": 45.1,
+       "close": 82.0,
+       "volume": 41914.0
+      },
+      "exit_bar": {
+       "date": "2002-10-02",
+       "adjClose": 13.89,
+       "close": 25.25,
+       "volume": 51348.0
+      }
+     },
+     {
+      "rebalance_date": "2002-07-01",
+      "symbol": "ERIC-B.ST",
+      "return": -0.606878,
+      "entry_bar": {
+       "date": "2002-07-02",
+       "adjClose": 29.66,
+       "close": 53.81,
+       "volume": 34882750.0
+      },
+      "exit_bar": {
+       "date": "2002-10-02",
+       "adjClose": 11.66,
+       "close": 21.15,
+       "volume": 39715801.0
+      }
+     },
+     {
+      "rebalance_date": "2002-07-01",
+      "symbol": "NEWA-B.ST",
+      "return": -0.546092,
+      "entry_bar": {
+       "date": "2002-07-02",
+       "adjClose": 19.96,
+       "close": 32.5,
+       "volume": 4376.0
+      },
+      "exit_bar": {
+       "date": "2002-10-02",
+       "adjClose": 9.06,
+       "close": 14.75,
+       "volume": 183904.0
+      }
+     },
+     {
+      "rebalance_date": "2009-01-01",
+      "symbol": "STE-R.ST",
+      "return": -0.512686,
+      "entry_bar": {
+       "date": "2009-01-02",
+       "adjClose": 34.29,
+       "close": 63.0,
+       "volume": 208428.0
+      },
+      "exit_bar": {
+       "date": "2009-04-02",
+       "adjClose": 16.71,
+       "close": 30.7,
+       "volume": 1935763.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "SHOT.ST",
+      "return": -0.721283,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 68.6,
+       "close": 73.42,
+       "volume": 194461.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 19.12,
+       "close": 20.47,
+       "volume": 3186451.0
+      }
+     }
+    ],
+    "ltp_large_moves": []
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "COALA.ST",
+     "price_ratio": 10062245.454545
+    },
+    {
+     "symbol": "KINV-B.ST",
+     "price_ratio": 757723.272795
+    },
+    {
+     "symbol": "ENRO.ST",
+     "price_ratio": 16892.106228
+    },
+    {
+     "symbol": "HEXA-B.ST",
+     "price_ratio": 5763.675754
+    },
+    {
+     "symbol": "VIT-B.ST",
+     "price_ratio": 2038.862773
+    },
+    {
+     "symbol": "ANOD-B.ST",
+     "price_ratio": 2012.452055
+    }
+   ],
+   "ratio_over_100": 38,
+   "held_lines": 199,
+   "held_line_periods": 2983,
+   "line_periods_priced": 2983,
+   "steps": [
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-04",
+     "prev": "2000-10-03",
+     "adj_step": 0.470277,
+     "close_step": 0.470169,
+     "volume": [
+      0.0,
+      1068.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-05",
+     "prev": "2000-10-04",
+     "adj_step": 2.144663,
+     "close_step": 2.144917,
+     "volume": [
+      1068.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-10",
+     "prev": "2000-10-09",
+     "adj_step": 0.456419,
+     "close_step": 0.456529,
+     "volume": [
+      0.0,
+      256.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-11",
+     "prev": "2000-10-10",
+     "adj_step": 2.136406,
+     "close_step": 2.136133,
+     "volume": [
+      256.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-13",
+     "prev": "2000-10-12",
+     "adj_step": 0.470145,
+     "close_step": 0.470081,
+     "volume": [
+      0.0,
+      726.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-17",
+     "prev": "2000-10-16",
+     "adj_step": 2.136406,
+     "close_step": 2.136133,
+     "volume": [
+      0.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-23",
+     "prev": "2000-10-20",
+     "adj_step": 0.496037,
+     "close_step": 0.495932,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-25",
+     "prev": "2000-10-24",
+     "adj_step": 2.152258,
+     "close_step": 2.152674,
+     "volume": [
+      3417.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-10-26",
+     "prev": "2000-10-25",
+     "adj_step": 0.439448,
+     "close_step": 0.439385,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-08",
+     "prev": "2000-11-07",
+     "adj_step": 2.135723,
+     "close_step": 2.13605,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-09",
+     "prev": "2000-11-08",
+     "adj_step": 0.484412,
+     "close_step": 0.484385,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-10",
+     "prev": "2000-11-09",
+     "adj_step": 2.016914,
+     "close_step": 2.016833,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-13",
+     "prev": "2000-11-10",
+     "adj_step": 0.468194,
+     "close_step": 0.468189,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-14",
+     "prev": "2000-11-13",
+     "adj_step": 2.076889,
+     "close_step": 2.077027,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-21",
+     "prev": "2000-11-20",
+     "adj_step": 0.473815,
+     "close_step": 0.473785,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-23",
+     "prev": "2000-11-22",
+     "adj_step": 2.144205,
+     "close_step": 2.144587,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-27",
+     "prev": "2000-11-24",
+     "adj_step": 0.484993,
+     "close_step": 0.48494,
+     "volume": [
+      0.0,
+      854.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-11-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-11-30",
+     "prev": "2000-11-29",
+     "adj_step": 2.004423,
+     "close_step": 2.004334,
+     "volume": [
+      26166.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-01",
+     "prev": "2000-11-30",
+     "adj_step": 0.480843,
+     "close_step": 0.480849,
+     "volume": [
+      0.0,
+      854.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-07",
+     "prev": "2000-12-06",
+     "adj_step": 1.965822,
+     "close_step": 1.96564,
+     "volume": [
+      1068.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-08",
+     "prev": "2000-12-07",
+     "adj_step": 0.512375,
+     "close_step": 0.512362,
+     "volume": [
+      0.0,
+      1495.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-15",
+     "prev": "2000-12-14",
+     "adj_step": 2.170532,
+     "close_step": 2.170868,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-18",
+     "prev": "2000-12-15",
+     "adj_step": 0.47203,
+     "close_step": 0.471935,
+     "volume": [
+      0.0,
+      19651.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-25",
+     "prev": "2000-12-22",
+     "adj_step": 2.13557,
+     "close_step": 2.13609,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2000-12-28",
+     "prev": "2000-12-27",
+     "adj_step": 0.468263,
+     "close_step": 0.468174,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2001-01-01",
+     "prev": "2000-12-29",
+     "adj_step": 2.13546,
+     "close_step": 2.135991,
+     "volume": [
+      640.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 14,
+     "date": "2001-01-02",
+     "prev": "2001-01-01",
+     "adj_step": 0.468283,
+     "close_step": 0.468167,
+     "volume": [
+      0.0,
+      320.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-03",
+     "prev": "2001-01-02",
+     "adj_step": 2.13546,
+     "close_step": 2.135991,
+     "volume": [
+      320.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-04",
+     "prev": "2001-01-03",
+     "adj_step": 0.503356,
+     "close_step": 0.50325,
+     "volume": [
+      0.0,
+      1708.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-05",
+     "prev": "2001-01-04",
+     "adj_step": 2.152258,
+     "close_step": 2.152674,
+     "volume": [
+      1708.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-08",
+     "prev": "2001-01-05",
+     "adj_step": 0.47542,
+     "close_step": 0.475385,
+     "volume": [
+      0.0,
+      6621.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-09",
+     "prev": "2001-01-08",
+     "adj_step": 2.135771,
+     "close_step": 2.135922,
+     "volume": [
+      6621.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-10",
+     "prev": "2001-01-09",
+     "adj_step": 0.468215,
+     "close_step": 0.468182,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-16",
+     "prev": "2001-01-15",
+     "adj_step": 2.025072,
+     "close_step": 2.025316,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-17",
+     "prev": "2001-01-16",
+     "adj_step": 0.48285,
+     "close_step": 0.482812,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-18",
+     "prev": "2001-01-17",
+     "adj_step": 2.119798,
+     "close_step": 2.119741,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-19",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-19",
+     "prev": "2001-01-18",
+     "adj_step": 0.468174,
+     "close_step": 0.468168,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-22",
+     "prev": "2001-01-19",
+     "adj_step": 2.062262,
+     "close_step": 2.062612,
+     "volume": [
+      640.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-23",
+     "prev": "2001-01-22",
+     "adj_step": 0.484904,
+     "close_step": 0.484822,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-26",
+     "prev": "2001-01-25",
+     "adj_step": 2.136003,
+     "close_step": 2.13586,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-01-30",
+     "prev": "2001-01-29",
+     "adj_step": 0.453971,
+     "close_step": 0.453916,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-05",
+     "prev": "2001-02-02",
+     "adj_step": 2.030871,
+     "close_step": 2.030686,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-07",
+     "prev": "2001-02-06",
+     "adj_step": 0.482009,
+     "close_step": 0.482,
+     "volume": [
+      0.0,
+      854.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-08",
+     "prev": "2001-02-07",
+     "adj_step": 2.066667,
+     "close_step": 2.067005,
+     "volume": [
+      854.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-09",
+     "prev": "2001-02-08",
+     "adj_step": 0.504732,
+     "close_step": 0.504684,
+     "volume": [
+      0.0,
+      3204.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-19",
+     "prev": "2001-02-16",
+     "adj_step": 2.06342,
+     "close_step": 2.063354,
+     "volume": [
+      1281.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-20",
+     "prev": "2001-02-19",
+     "adj_step": 0.491218,
+     "close_step": 0.491268,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-21",
+     "prev": "2001-02-20",
+     "adj_step": 2.09311,
+     "close_step": 2.09289,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-02-26",
+     "prev": "2001-02-23",
+     "adj_step": 0.47446,
+     "close_step": 0.474459,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-01",
+     "prev": "2001-02-28",
+     "adj_step": 2.051844,
+     "close_step": 2.051714,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-02",
+     "prev": "2001-03-01",
+     "adj_step": 0.464947,
+     "close_step": 0.464932,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-13",
+     "prev": "2001-03-12",
+     "adj_step": 2.070315,
+     "close_step": 2.070227,
+     "volume": [
+      854.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-14",
+     "prev": "2001-03-13",
+     "adj_step": 0.446668,
+     "close_step": 0.446643,
+     "volume": [
+      0.0,
+      9612.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-19",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-19",
+     "prev": "2001-03-16",
+     "adj_step": 1.904647,
+     "close_step": 1.904688,
+     "volume": [
+      2776.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-20",
+     "prev": "2001-03-19",
+     "adj_step": 0.507993,
+     "close_step": 0.507935,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-22",
+     "prev": "2001-03-21",
+     "adj_step": 1.901218,
+     "close_step": 1.901491,
+     "volume": [
+      2349.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-23",
+     "prev": "2001-03-22",
+     "adj_step": 0.515679,
+     "close_step": 0.515595,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-26",
+     "prev": "2001-03-23",
+     "adj_step": 2.255215,
+     "close_step": 2.255639,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-27",
+     "prev": "2001-03-26",
+     "adj_step": 0.478843,
+     "close_step": 0.478788,
+     "volume": [
+      0.0,
+      1174.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-28",
+     "prev": "2001-03-27",
+     "adj_step": 1.993424,
+     "close_step": 1.993671,
+     "volume": [
+      1174.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-29",
+     "prev": "2001-03-28",
+     "adj_step": 0.483093,
+     "close_step": 0.483016,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-30",
+     "prev": "2001-03-29",
+     "adj_step": 1.971404,
+     "close_step": 1.971738,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-05",
+     "prev": "2001-10-04",
+     "adj_step": 0.472268,
+     "close_step": 0.472342,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-10",
+     "prev": "2001-10-09",
+     "adj_step": 2.089675,
+     "close_step": 2.089552,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-11",
+     "prev": "2001-10-10",
+     "adj_step": 0.497564,
+     "close_step": 0.497411,
+     "volume": [
+      0.0,
+      2136.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-12",
+     "prev": "2001-10-11",
+     "adj_step": 2.081585,
+     "close_step": 2.082211,
+     "volume": [
+      2136.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-18",
+     "prev": "2001-10-17",
+     "adj_step": 0.481752,
+     "close_step": 0.481736,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-22",
+     "prev": "2001-10-19",
+     "adj_step": 1.843403,
+     "close_step": 1.843354,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-26",
+     "prev": "2001-10-25",
+     "adj_step": 0.482274,
+     "close_step": 0.482232,
+     "volume": [
+      0.0,
+      1708.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-29",
+     "prev": "2001-10-26",
+     "adj_step": 2.242256,
+     "close_step": 2.242791,
+     "volume": [
+      1708.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-10-30",
+     "prev": "2001-10-29",
+     "adj_step": 0.434845,
+     "close_step": 0.434762,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-05",
+     "prev": "2001-11-02",
+     "adj_step": 2.015436,
+     "close_step": 2.015417,
+     "volume": [
+      1068.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-06",
+     "prev": "2001-11-05",
+     "adj_step": 0.481267,
+     "close_step": 0.481195,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-07",
+     "prev": "2001-11-06",
+     "adj_step": 2.127312,
+     "close_step": 2.127836,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-14",
+     "prev": "2001-11-13",
+     "adj_step": 0.500959,
+     "close_step": 0.500959,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-15",
+     "prev": "2001-11-14",
+     "adj_step": 2.06238,
+     "close_step": 2.062463,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-16",
+     "prev": "2001-11-15",
+     "adj_step": 0.474856,
+     "close_step": 0.474857,
+     "volume": [
+      0.0,
+      854.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-20",
+     "prev": "2001-11-19",
+     "adj_step": 2.029227,
+     "close_step": 2.029336,
+     "volume": [
+      1559.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-21",
+     "prev": "2001-11-20",
+     "adj_step": 0.502644,
+     "close_step": 0.502667,
+     "volume": [
+      0.0,
+      897.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-22",
+     "prev": "2001-11-21",
+     "adj_step": 2.024664,
+     "close_step": 2.024291,
+     "volume": [
+      897.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-28",
+     "prev": "2001-11-27",
+     "adj_step": 0.464923,
+     "close_step": 0.464966,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-11-30",
+     "prev": "2001-11-29",
+     "adj_step": 2.106803,
+     "close_step": 2.106803,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-03",
+     "prev": "2001-11-30",
+     "adj_step": 0.481147,
+     "close_step": 0.481181,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-04",
+     "prev": "2001-12-03",
+     "adj_step": 2.164979,
+     "close_step": 2.164815,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-10",
+     "prev": "2001-12-07",
+     "adj_step": 0.472883,
+     "close_step": 0.472862,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-11",
+     "prev": "2001-12-10",
+     "adj_step": 2.057714,
+     "close_step": 2.057818,
+     "volume": [
+      640.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-19",
+     "prev": "2001-12-18",
+     "adj_step": 0.468104,
+     "close_step": 0.468163,
+     "volume": [
+      0.0,
+      213.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-24",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-24",
+     "prev": "2001-12-21",
+     "adj_step": 2.136167,
+     "close_step": 2.13604,
+     "volume": [
+      320.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-28",
+     "prev": "2001-12-27",
+     "adj_step": 0.46158,
+     "close_step": 0.461608,
+     "volume": [
+      0.0,
+      709.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2001-12-31",
+     "prev": "2001-12-28",
+     "adj_step": 2.136167,
+     "close_step": 2.13604,
+     "volume": [
+      709.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 15,
+     "date": "2002-01-02",
+     "prev": "2002-01-01",
+     "adj_step": 0.468128,
+     "close_step": 0.468156,
+     "volume": [
+      0.0,
+      709.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-05-01",
+     "prev": "2002-04-30",
+     "adj_step": 2.034655,
+     "close_step": 2.034478,
+     "volume": [
+      2200.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-05-02",
+     "prev": "2002-05-01",
+     "adj_step": 0.491484,
+     "close_step": 0.491526,
+     "volume": [
+      0.0,
+      2200.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-05-09",
+     "prev": "2002-05-08",
+     "adj_step": 2.01561,
+     "close_step": 2.015465,
+     "volume": [
+      2200.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-05-10",
+     "prev": "2002-05-09",
+     "adj_step": 0.496128,
+     "close_step": 0.496164,
+     "volume": [
+      0.0,
+      2200.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-05-20",
+     "prev": "2002-05-17",
+     "adj_step": 2.174507,
+     "close_step": 2.174755,
+     "volume": [
+      5340.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-05-21",
+     "prev": "2002-05-20",
+     "adj_step": 0.459874,
+     "close_step": 0.459822,
+     "volume": [
+      0.0,
+      5340.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-06-21",
+     "prev": "2002-06-20",
+     "adj_step": 2.13552,
+     "close_step": 2.135947,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-06-24",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 16,
+     "date": "2002-06-24",
+     "prev": "2002-06-21",
+     "adj_step": 0.46827,
+     "close_step": 0.468176,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NEWA-B.ST",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 18,
+     "date": "2002-07-30",
+     "prev": "2002-07-29",
+     "adj_step": 0.496092,
+     "close_step": 0.496,
+     "volume": [
+      400.0,
+      2920.0
+     ],
+     "split_rows": [
+      [
+       "2002-07-30",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "ABB.ST",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 18,
+     "date": "2002-10-22",
+     "prev": "2002-10-21",
+     "adj_step": 0.397109,
+     "close_step": 0.396868,
+     "volume": [
+      6752941.0,
+      77834048.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 18,
+     "date": "2002-12-24",
+     "prev": "2002-12-23",
+     "adj_step": 2.13617,
+     "close_step": 2.136014,
+     "volume": [
+      1281.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 18,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 0.468127,
+     "close_step": 0.468162,
+     "volume": [
+      0.0,
+      1281.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 18,
+     "date": "2002-12-31",
+     "prev": "2002-12-30",
+     "adj_step": 2.136009,
+     "close_step": 2.136076,
+     "volume": [
+      2990.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 18,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 0.471629,
+     "close_step": 0.47163,
+     "volume": [
+      0.0,
+      1495.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-01-01",
+     "exit": "2003-04-01",
+     "n": 18,
+     "date": "2003-01-06",
+     "prev": "2003-01-03",
+     "adj_step": 2.13617,
+     "close_step": 2.136014,
+     "volume": [
+      6835.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-01-01",
+     "exit": "2003-04-01",
+     "n": 18,
+     "date": "2003-01-07",
+     "prev": "2003-01-06",
+     "adj_step": 0.450924,
+     "close_step": 0.450956,
+     "volume": [
+      0.0,
+      4485.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-04-18",
+     "prev": "2003-04-17",
+     "adj_step": 2.098141,
+     "close_step": 2.098113,
+     "volume": [
+      1495.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-04-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-04-22",
+     "prev": "2003-04-21",
+     "adj_step": 0.468108,
+     "close_step": 0.468129,
+     "volume": [
+      0.0,
+      854.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-05-01",
+     "prev": "2003-04-30",
+     "adj_step": 2.136035,
+     "close_step": 2.136031,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-05-02",
+     "prev": "2003-05-01",
+     "adj_step": 0.455802,
+     "close_step": 0.455855,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-05-29",
+     "prev": "2003-05-28",
+     "adj_step": 2.120396,
+     "close_step": 2.120842,
+     "volume": [
+      427.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-05-30",
+     "prev": "2003-05-29",
+     "adj_step": 0.47161,
+     "close_step": 0.471511,
+     "volume": [
+      0.0,
+      427.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-06-09",
+     "prev": "2003-06-06",
+     "adj_step": 2.121688,
+     "close_step": 2.121434,
+     "volume": [
+      1495.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-06-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-06-10",
+     "prev": "2003-06-09",
+     "adj_step": 0.471323,
+     "close_step": 0.471379,
+     "volume": [
+      0.0,
+      1495.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-06-20",
+     "prev": "2003-06-19",
+     "adj_step": 2.135944,
+     "close_step": 2.136144,
+     "volume": [
+      640.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-06-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 18,
+     "date": "2003-06-23",
+     "prev": "2003-06-20",
+     "adj_step": 0.468177,
+     "close_step": 0.468133,
+     "volume": [
+      0.0,
+      640.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-24",
+     "prev": "2003-12-23",
+     "adj_step": 0.153712,
+     "close_step": 1.002897,
+     "volume": [
+      31777.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-29",
+     "prev": "2003-12-26",
+     "adj_step": 6.5,
+     "close_step": 0.995667,
+     "volume": [
+      0.0,
+      367846.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-31",
+     "prev": "2003-12-30",
+     "adj_step": 0.152972,
+     "close_step": 1.002418,
+     "volume": [
+      148891.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 6.657143,
+     "close_step": 1.015919,
+     "volume": [
+      0.0,
+      50367.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-24",
+     "prev": "2003-12-23",
+     "adj_step": 0.133858,
+     "close_step": 0.966747,
+     "volume": [
+      23494990.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-29",
+     "prev": "2003-12-26",
+     "adj_step": 7.457516,
+     "close_step": 1.032403,
+     "volume": [
+      0.0,
+      24688262.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-31",
+     "prev": "2003-12-30",
+     "adj_step": 0.13345,
+     "close_step": 0.966634,
+     "volume": [
+      28551131.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 7.651316,
+     "close_step": 1.055528,
+     "volume": [
+      0.0,
+      14561242.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-01-01",
+     "exit": "2004-04-01",
+     "n": 30,
+     "date": "2004-01-06",
+     "prev": "2004-01-05",
+     "adj_step": 0.153191,
+     "close_step": 1.002825,
+     "volume": [
+      68107.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-01-01",
+     "exit": "2004-04-01",
+     "n": 30,
+     "date": "2004-01-07",
+     "prev": "2004-01-06",
+     "adj_step": 6.416667,
+     "close_step": 0.980751,
+     "volume": [
+      0.0,
+      239672.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-01-01",
+     "exit": "2004-04-01",
+     "n": 30,
+     "date": "2004-01-06",
+     "prev": "2004-01-05",
+     "adj_step": 0.133333,
+     "close_step": 0.966573,
+     "volume": [
+      15087766.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-01-01",
+     "exit": "2004-04-01",
+     "n": 30,
+     "date": "2004-01-07",
+     "prev": "2004-01-06",
+     "adj_step": 7.378205,
+     "close_step": 1.017535,
+     "volume": [
+      0.0,
+      31233347.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-09",
+     "prev": "2004-04-08",
+     "adj_step": 0.176423,
+     "close_step": 1.002756,
+     "volume": [
+      25524.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-13",
+     "prev": "2004-04-12",
+     "adj_step": 5.75,
+     "close_step": 1.011452,
+     "volume": [
+      0.0,
+      162376.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-20",
+     "prev": "2004-05-19",
+     "adj_step": 0.177281,
+     "close_step": 1.002957,
+     "volume": [
+      15739.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-05-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-21",
+     "prev": "2004-05-20",
+     "adj_step": 5.582524,
+     "close_step": 0.986732,
+     "volume": [
+      0.0,
+      13825.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-31",
+     "prev": "2004-05-28",
+     "adj_step": 0.177281,
+     "close_step": 1.002957,
+     "volume": [
+      23397.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-06-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-01",
+     "prev": "2004-05-31",
+     "adj_step": 5.640777,
+     "close_step": 0.997052,
+     "volume": [
+      0.0,
+      106606.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-25",
+     "prev": "2004-06-24",
+     "adj_step": 0.177119,
+     "close_step": 1.002426,
+     "volume": [
+      293528.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-06-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-28",
+     "prev": "2004-06-25",
+     "adj_step": 5.578947,
+     "close_step": 0.985479,
+     "volume": [
+      0.0,
+      45433.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-09",
+     "prev": "2004-04-08",
+     "adj_step": 0.154781,
+     "close_step": 0.966713,
+     "volume": [
+      15640676.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-13",
+     "prev": "2004-04-12",
+     "adj_step": 6.565445,
+     "close_step": 1.051172,
+     "volume": [
+      0.0,
+      20980178.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-20",
+     "prev": "2004-05-19",
+     "adj_step": 0.155247,
+     "close_step": 0.966864,
+     "volume": [
+      37550622.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-05-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-21",
+     "prev": "2004-05-20",
+     "adj_step": 6.430168,
+     "close_step": 1.032737,
+     "volume": [
+      0.0,
+      11855817.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-31",
+     "prev": "2004-05-28",
+     "adj_step": 0.15471,
+     "close_step": 0.966979,
+     "volume": [
+      58198596.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-06-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-01",
+     "prev": "2004-05-31",
+     "adj_step": 6.463687,
+     "close_step": 1.034149,
+     "volume": [
+      0.0,
+      58804940.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-25",
+     "prev": "2004-06-24",
+     "adj_step": 0.155099,
+     "close_step": 0.966781,
+     "volume": [
+      24156223.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-06-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-28",
+     "prev": "2004-06-25",
+     "adj_step": 6.392265,
+     "close_step": 1.025265,
+     "volume": [
+      0.0,
+      27498568.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NEWA-B.ST",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 30,
+     "date": "2004-07-29",
+     "prev": "2004-07-28",
+     "adj_step": 0.502571,
+     "close_step": 0.502737,
+     "volume": [
+      0.0,
+      6576.0
+     ],
+     "split_rows": [
+      [
+       "2004-07-28",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-24",
+     "prev": "2004-12-23",
+     "adj_step": 0.176976,
+     "close_step": 1.002459,
+     "volume": [
+      196281.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 5.592233,
+     "close_step": 0.987242,
+     "volume": [
+      0.0,
+      81677.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-31",
+     "prev": "2004-12-30",
+     "adj_step": 0.177083,
+     "close_step": 1.002485,
+     "volume": [
+      61683.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2005-01-03",
+     "prev": "2004-12-31",
+     "adj_step": 5.656863,
+     "close_step": 0.999008,
+     "volume": [
+      0.0,
+      123324.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-24",
+     "prev": "2004-12-23",
+     "adj_step": 0.154585,
+     "close_step": 0.966633,
+     "volume": [
+      28425953.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 6.468927,
+     "close_step": 1.034518,
+     "volume": [
+      0.0,
+      24547376.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-31",
+     "prev": "2004-12-30",
+     "adj_step": 0.154793,
+     "close_step": 0.966901,
+     "volume": [
+      11442249.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2005-01-03",
+     "prev": "2004-12-31",
+     "adj_step": 6.505682,
+     "close_step": 1.041494,
+     "volume": [
+      0.0,
+      13284091.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NOBI.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 1.953066,
+     "close_step": 2.235355,
+     "volume": [
+      61620.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NOBI.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 0.515934,
+     "close_step": 0.450805,
+     "volume": [
+      0.0,
+      687776.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-06",
+     "prev": "2005-01-05",
+     "adj_step": 0.176471,
+     "close_step": 1.002476,
+     "volume": [
+      40626.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-07",
+     "prev": "2005-01-06",
+     "adj_step": 5.686275,
+     "close_step": 1.000988,
+     "volume": [
+      0.0,
+      34712.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-01",
+     "prev": "2005-02-28",
+     "adj_step": 0.175325,
+     "close_step": 0.997342,
+     "volume": [
+      2445648.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-02",
+     "prev": "2005-03-01",
+     "adj_step": 5.746032,
+     "close_step": 1.010128,
+     "volume": [
+      0.0,
+      689154.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 0.176525,
+     "close_step": 1.002648,
+     "volume": [
+      29778.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 5.65445,
+     "close_step": 0.995774,
+     "volume": [
+      0.0,
+      25524.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-06",
+     "prev": "2005-01-05",
+     "adj_step": 0.154793,
+     "close_step": 0.966901,
+     "volume": [
+      14807362.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-07",
+     "prev": "2005-01-06",
+     "adj_step": 6.517045,
+     "close_step": 1.043568,
+     "volume": [
+      0.0,
+      18321259.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 0.154995,
+     "close_step": 0.966454,
+     "volume": [
+      22825462.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 6.439759,
+     "close_step": 1.032507,
+     "volume": [
+      0.0,
+      78889943.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-06",
+     "prev": "2006-01-05",
+     "adj_step": 0.209188,
+     "close_step": 1.002937,
+     "volume": [
+      56408.0,
+      63321.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-01-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-09",
+     "prev": "2006-01-06",
+     "adj_step": 4.768627,
+     "close_step": 0.995608,
+     "volume": [
+      63321.0,
+      173139.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-24",
+     "prev": "2006-01-23",
+     "adj_step": 0.207686,
+     "close_step": 0.997561,
+     "volume": [
+      948013.0,
+      101118.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-01-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-25",
+     "prev": "2006-01-24",
+     "adj_step": 4.807087,
+     "close_step": 1.000978,
+     "volume": [
+      101118.0,
+      25524.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-06",
+     "prev": "2006-01-05",
+     "adj_step": 0.18445,
+     "close_step": 0.966601,
+     "volume": [
+      21540324.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-01-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-09",
+     "prev": "2006-01-06",
+     "adj_step": 5.452915,
+     "close_step": 1.040142,
+     "volume": [
+      0.0,
+      60984369.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-24",
+     "prev": "2006-01-23",
+     "adj_step": 0.18369,
+     "close_step": 0.961821,
+     "volume": [
+      60256554.0,
+      60569919.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-01-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 29,
+     "date": "2006-01-25",
+     "prev": "2006-01-24",
+     "adj_step": 5.434978,
+     "close_step": 1.038168,
+     "volume": [
+      60569919.0,
+      72006785.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NOBI.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-14",
+     "prev": "2006-04-13",
+     "adj_step": 1.953026,
+     "close_step": 2.235516,
+     "volume": [
+      71136.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NOBI.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-18",
+     "prev": "2006-04-17",
+     "adj_step": 0.516878,
+     "close_step": 0.451549,
+     "volume": [
+      0.0,
+      384685.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-14",
+     "prev": "2006-04-13",
+     "adj_step": 0.239193,
+     "close_step": 1.002665,
+     "volume": [
+      8563513.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-18",
+     "prev": "2006-04-17",
+     "adj_step": 4.186747,
+     "close_step": 0.998671,
+     "volume": [
+      0.0,
+      102224.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-01",
+     "prev": "2006-04-28",
+     "adj_step": 0.23931,
+     "close_step": 1.00255,
+     "volume": [
+      448333.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-02",
+     "prev": "2006-05-01",
+     "adj_step": 4.273775,
+     "close_step": 1.0195,
+     "volume": [
+      0.0,
+      658908.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-25",
+     "prev": "2006-05-24",
+     "adj_step": 0.238602,
+     "close_step": 1.002342,
+     "volume": [
+      70021.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-26",
+     "prev": "2006-05-25",
+     "adj_step": 4.210191,
+     "close_step": 1.002336,
+     "volume": [
+      0.0,
+      113029.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-06",
+     "prev": "2006-06-05",
+     "adj_step": 0.239394,
+     "close_step": 1.002334,
+     "volume": [
+      8559982.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-07",
+     "prev": "2006-06-06",
+     "adj_step": 4.094937,
+     "close_step": 0.977643,
+     "volume": [
+      0.0,
+      181817.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-23",
+     "prev": "2006-06-22",
+     "adj_step": 0.239283,
+     "close_step": 1.002402,
+     "volume": [
+      18249.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-26",
+     "prev": "2006-06-23",
+     "adj_step": 4.136808,
+     "close_step": 0.987542,
+     "volume": [
+      0.0,
+      15995.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-29",
+     "prev": "2006-06-28",
+     "adj_step": 0.241325,
+     "close_step": 1.011181,
+     "volume": [
+      177521.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-30",
+     "prev": "2006-06-29",
+     "adj_step": 4.202614,
+     "close_step": 1.002404,
+     "volume": [
+      0.0,
+      704256.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-14",
+     "prev": "2006-04-13",
+     "adj_step": 0.212735,
+     "close_step": 0.966681,
+     "volume": [
+      53266088.0,
+      59210733.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-04-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-18",
+     "prev": "2006-04-17",
+     "adj_step": 4.714286,
+     "close_step": 1.037684,
+     "volume": [
+      57851547.0,
+      34075201.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-01",
+     "prev": "2006-04-28",
+     "adj_step": 0.2125,
+     "close_step": 0.966752,
+     "volume": [
+      87894773.0,
+      55133175.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-02",
+     "prev": "2006-05-01",
+     "adj_step": 4.777778,
+     "close_step": 1.049824,
+     "volume": [
+      55133175.0,
+      48646195.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-25",
+     "prev": "2006-05-24",
+     "adj_step": 0.212423,
+     "close_step": 0.966573,
+     "volume": [
+      43137921.0,
+      49696431.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-05-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-05-26",
+     "prev": "2006-05-25",
+     "adj_step": 4.841155,
+     "close_step": 1.063809,
+     "volume": [
+      49696431.0,
+      56038669.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-06",
+     "prev": "2006-06-05",
+     "adj_step": 0.212815,
+     "close_step": 0.966745,
+     "volume": [
+      16880852.0,
+      38822944.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-07",
+     "prev": "2006-06-06",
+     "adj_step": 4.598566,
+     "close_step": 1.012112,
+     "volume": [
+      38822944.0,
+      44151832.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-23",
+     "prev": "2006-06-22",
+     "adj_step": 0.212598,
+     "close_step": 0.966634,
+     "volume": [
+      32404955.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-06-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-26",
+     "prev": "2006-06-23",
+     "adj_step": 4.725926,
+     "close_step": 1.03952,
+     "volume": [
+      0.0,
+      39271831.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NOBI.ST",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-25",
+     "prev": "2006-12-22",
+     "adj_step": 1.952976,
+     "close_step": 2.235128,
+     "volume": [
+      999293.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "NOBI.ST",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-27",
+     "prev": "2006-12-26",
+     "adj_step": 0.519963,
+     "close_step": 0.45437,
+     "volume": [
+      0.0,
+      568992.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-25",
+     "prev": "2006-12-22",
+     "adj_step": 0.239213,
+     "close_step": 1.002346,
+     "volume": [
+      44242.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-27",
+     "prev": "2006-12-26",
+     "adj_step": 4.185676,
+     "close_step": 0.998829,
+     "volume": [
+      0.0,
+      61938.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-25",
+     "prev": "2006-12-22",
+     "adj_step": 0.212655,
+     "close_step": 0.96676,
+     "volume": [
+      32001799.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2006-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-27",
+     "prev": "2006-12-26",
+     "adj_step": 4.822086,
+     "close_step": 1.060481,
+     "volume": [
+      0.0,
+      37667064.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 30,
+     "date": "2008-06-24",
+     "prev": "2008-06-23",
+     "adj_step": 0.316225,
+     "close_step": 0.993973,
+     "volume": [
+      40450.0,
+      66882.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2008-06-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 30,
+     "date": "2008-06-25",
+     "prev": "2008-06-24",
+     "adj_step": 3.198953,
+     "close_step": 1.017641,
+     "volume": [
+      66882.0,
+      34597.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 30,
+     "date": "2008-06-24",
+     "prev": "2008-06-23",
+     "adj_step": 0.287625,
+     "close_step": 0.963636,
+     "volume": [
+      19764854.0,
+      17075970.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2008-06-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 30,
+     "date": "2008-06-25",
+     "prev": "2008-06-24",
+     "adj_step": 3.497093,
+     "close_step": 1.043453,
+     "volume": [
+      17075970.0,
+      11586439.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    }
+   ],
+   "split_rows_in_windows": [
+    {
+     "symbol": "ERIC-B.ST",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 18,
+     "date": "2002-08-09",
+     "bar": "2002-08-09",
+     "ratio": "18:13",
+     "price_factor": 0.722222,
+     "close_step": 0.971817,
+     "adj_step": 0.971798,
+     "unadjusted": false
+    },
+    {
+     "symbol": "NEWA-B.ST",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 18,
+     "date": "2002-07-30",
+     "bar": "2002-07-30",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.496,
+     "adj_step": 0.496092,
+     "unadjusted": true
+    },
+    {
+     "symbol": "GETI-B.ST",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-11-27",
+     "bar": "2003-11-27",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.01375,
+     "adj_step": 1.013805,
+     "unadjusted": false
+    },
+    {
+     "symbol": "NEWA-B.ST",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 30,
+     "date": "2004-07-28",
+     "bar": "2004-07-28",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CLAS-B.ST",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-10-05",
+     "bar": "2004-10-05",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.013953,
+     "adj_step": 1.014081,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HUSQ-B.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-05-14",
+     "bar": "2007-05-14",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.811627,
+     "adj_step": 0.811678,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "INDU-C.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-04-25",
+     "bar": "2007-04-25",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.021201,
+     "adj_step": 1.021101,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LATO-B.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-06-01",
+     "bar": "2007-06-01",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.021467,
+     "adj_step": 1.021361,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SCA-A.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-05-07",
+     "bar": "2007-05-07",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.013672,
+     "adj_step": 1.014128,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SCA-B.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-05-07",
+     "bar": "2007-05-07",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VOLV-A.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-04-26",
+     "bar": "2007-04-26",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.19361,
+     "adj_step": 1.19367,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VOLV-B.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-04-26",
+     "bar": "2007-04-26",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.188388,
+     "adj_step": 1.188506,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SSAB-A.ST",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-07-26",
+     "bar": "2007-07-26",
+     "ratio": "273:250",
+     "price_factor": 0.915751,
+     "close_step": 0.957001,
+     "adj_step": 0.957005,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "SSAB-B.ST",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-07-26",
+     "bar": "2007-07-26",
+     "ratio": "271:250",
+     "price_factor": 0.922509,
+     "close_step": 0.945785,
+     "adj_step": 0.94577,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "GETI-B.ST",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 29,
+     "date": "2008-02-26",
+     "bar": "2008-02-26",
+     "ratio": "507:500",
+     "price_factor": 0.986193,
+     "close_step": 1.014737,
+     "adj_step": 1.014843,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GETI-B.ST",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 30,
+     "date": "2008-11-26",
+     "bar": "2008-11-26",
+     "ratio": "1019:1000",
+     "price_factor": 0.981354,
+     "close_step": 0.989559,
+     "adj_step": 0.989529,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HM-B.ST",
+     "rebalance": "2010-04-01",
+     "exit": "2010-07-01",
+     "n": 29,
+     "date": "2010-06-01",
+     "bar": "2010-06-01",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.997976,
+     "adj_step": 0.998008,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LUND-B.ST",
+     "rebalance": "2011-04-01",
+     "exit": "2011-07-01",
+     "n": 29,
+     "date": "2011-05-11",
+     "bar": "2011-05-11",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.000164,
+     "adj_step": 1.00019,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WALL-B.ST",
+     "rebalance": "2011-04-01",
+     "exit": "2011-07-01",
+     "n": 29,
+     "date": "2011-05-23",
+     "bar": "2011-05-23",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.986698,
+     "adj_step": 0.987161,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EKTA-B.ST",
+     "rebalance": "2012-07-01",
+     "exit": "2012-10-01",
+     "n": 29,
+     "date": "2012-09-12",
+     "bar": "2012-09-12",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.012344,
+     "adj_step": 1.012403,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BILL.ST",
+     "rebalance": "2012-10-01",
+     "exit": "2013-01-01",
+     "n": 30,
+     "date": "2012-12-04",
+     "bar": "2012-12-04",
+     "ratio": "621:500",
+     "price_factor": 0.805153,
+     "close_step": 1.025152,
+     "adj_step": 1.025227,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITAB.ST",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 30,
+     "date": "2014-05-21",
+     "bar": "2014-05-21",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.079917,
+     "adj_step": 1.080397,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ASSA-B.ST",
+     "rebalance": "2015-04-01",
+     "exit": "2015-07-01",
+     "n": 30,
+     "date": "2015-06-02",
+     "bar": "2015-06-02",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.000415,
+     "adj_step": 1.000423,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SWEC-A.ST",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 30,
+     "date": "2015-11-06",
+     "bar": "2015-11-06",
+     "ratio": "1047:1000",
+     "price_factor": 0.95511,
+     "close_step": 1.030456,
+     "adj_step": 1.03063,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SWEC-B.ST",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 30,
+     "date": "2015-11-06",
+     "bar": "2015-11-06",
+     "ratio": "1041:1000",
+     "price_factor": 0.960615,
+     "close_step": 1.010184,
+     "adj_step": 1.010157,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CAST.ST",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-05-23",
+     "bar": "2016-05-23",
+     "ratio": "144:125",
+     "price_factor": 0.868056,
+     "close_step": 1.014396,
+     "adj_step": 1.014309,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INDT.ST",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-05-26",
+     "bar": "2016-05-26",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.995602,
+     "adj_step": 0.995748,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FAG.ST",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 30,
+     "date": "2017-06-15",
+     "bar": "2017-06-15",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.005274,
+     "adj_step": 1.005213,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ACAD.ST",
+     "rebalance": "2017-10-01",
+     "exit": "2018-01-01",
+     "n": 30,
+     "date": "2017-11-27",
+     "bar": "2017-11-27",
+     "ratio": "207:200",
+     "price_factor": 0.966184,
+     "close_step": 1.005222,
+     "adj_step": 1.00509,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AAK.ST",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-06-13",
+     "bar": "2018-06-13",
+     "ratio": "6:1",
+     "price_factor": 0.166667,
+     "close_step": 1.016925,
+     "adj_step": 1.0169,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FABG.ST",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-04-26",
+     "bar": "2018-04-26",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.030466,
+     "adj_step": 1.03048,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FPAR-A.ST",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-05-28",
+     "bar": "2018-05-28",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.986916,
+     "adj_step": 0.98683,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HOLM-B.ST",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-04-30",
+     "bar": "2018-04-30",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.004172,
+     "adj_step": 1.00414,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WIHL.ST",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-05-23",
+     "bar": "2018-05-23",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.000776,
+     "adj_step": 1.001071,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SAAB-B.ST",
+     "rebalance": "2018-10-01",
+     "exit": "2019-01-01",
+     "n": 30,
+     "date": "2018-11-23",
+     "bar": "2018-11-23",
+     "ratio": "1083:1000",
+     "price_factor": 0.923361,
+     "close_step": 1.013181,
+     "adj_step": 1.013223,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "SAGA-B.ST",
+     "rebalance": "2019-04-01",
+     "exit": "2019-07-01",
+     "n": 30,
+     "date": "2019-05-31",
+     "bar": "2019-05-31",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.978531,
+     "adj_step": 0.978479,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INDT.ST",
+     "rebalance": "2020-10-01",
+     "exit": "2021-01-01",
+     "n": 30,
+     "date": "2020-12-17",
+     "bar": "2020-12-17",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.012317,
+     "adj_step": 1.012341,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HEXA-B.ST",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-19",
+     "bar": "2021-05-19",
+     "ratio": "7:1",
+     "price_factor": 0.142857,
+     "close_step": 0.964677,
+     "adj_step": 0.964707,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INVE-A.ST",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-19",
+     "bar": "2021-05-19",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.001339,
+     "adj_step": 1.001335,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INVE-B.ST",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-19",
+     "bar": "2021-05-19",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.990389,
+     "adj_step": 0.990383,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BIOG-B.ST",
+     "rebalance": "2022-04-01",
+     "exit": "2022-07-01",
+     "n": 30,
+     "date": "2022-05-18",
+     "bar": "2022-05-18",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.995108,
+     "adj_step": 0.995113,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BOL.ST",
+     "rebalance": "2022-04-01",
+     "exit": "2022-07-01",
+     "n": 30,
+     "date": "2022-05-11",
+     "bar": "2022-05-11",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.016314,
+     "adj_step": 1.016327,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HEBA-B.ST",
+     "rebalance": "2022-04-01",
+     "exit": "2022-07-01",
+     "n": 30,
+     "date": "2022-04-29",
+     "bar": "2022-04-29",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.979814,
+     "adj_step": 0.992071,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HEBA-B.ST",
+     "rebalance": "2022-04-01",
+     "exit": "2022-07-01",
+     "n": 30,
+     "date": "2022-05-18",
+     "bar": "2022-05-18",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.025458,
+     "adj_step": 1.025399,
+     "unadjusted": false
+    }
+   ],
+   "rebuilds": [
+    {
+     "symbol": "NEWA-B.ST",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 30,
+     "date": "2004-07-29",
+     "prev": "2004-07-28",
+     "adj_step": 0.502571,
+     "close_step": 0.502737,
+     "volume": [
+      0.0,
+      6576.0
+     ],
+     "split_rows": [
+      [
+       "2004-07-28",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "NEWA-B.ST:2004-07-01:2004-07-29",
+     "r_booked": -0.497545,
+     "r_rebuilt": -0.000231,
+     "leg_excess_move": 0.0649
+    },
+    {
+     "symbol": "HUSQ-B.ST",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-05-14",
+     "bar": "2007-05-14",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.811627,
+     "adj_step": 0.811678,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "HUSQ-B.ST:2007-04-01:2007-05-14",
+     "r_booked": -0.158691,
+     "r_rebuilt": 0.093633,
+     "leg_excess_move": 0.0344
+    },
+    {
+     "symbol": "SSAB-A.ST",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-07-26",
+     "bar": "2007-07-26",
+     "ratio": "273:250",
+     "price_factor": 0.915751,
+     "close_step": 0.957001,
+     "adj_step": 0.957005,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "SSAB-A.ST:2007-07-01:2007-07-26",
+     "r_booked": -0.070833,
+     "r_rebuilt": 0.014646,
+     "leg_excess_move": 0.0122
+    },
+    {
+     "symbol": "SSAB-B.ST",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-07-26",
+     "bar": "2007-07-26",
+     "ratio": "271:250",
+     "price_factor": 0.922509,
+     "close_step": 0.945785,
+     "adj_step": 0.94577,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "SSAB-B.ST:2007-07-01:2007-07-26",
+     "r_booked": -0.072168,
+     "r_rebuilt": 0.005786,
+     "leg_excess_move": 0.0112
+    },
+    {
+     "symbol": "SAAB-B.ST",
+     "rebalance": "2018-10-01",
+     "exit": "2019-01-01",
+     "n": 30,
+     "date": "2018-11-23",
+     "bar": "2018-11-23",
+     "ratio": "1083:1000",
+     "price_factor": 0.923361,
+     "close_step": 1.013181,
+     "adj_step": 1.013223,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "SAAB-B.ST:2018-10-01:2018-11-23",
+     "r_booked": -0.271297,
+     "r_rebuilt": -0.271327,
+     "leg_excess_move": -0.0
+    }
+   ],
+   "not_artifact": [
+    {
+     "symbol": "ELUX-A.ST",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 14,
+     "date": "2001-03-30",
+     "prev": "2001-03-29",
+     "adj_step": 1.971404,
+     "close_step": 1.971738,
+     "volume": [
+      213.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same",
+     "kind": "step",
+     "key": "ELUX-A.ST:2001-01-01:2001-03-30",
+     "r_booked": 1.162275,
+     "r_rebuilt": 0.09682,
+     "leg_excess_move": -0.3712
+    }
+   ],
+   "hand_booked": [
+    {
+     "symbol": "NEWA-B.ST",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 18,
+     "date": "2002-07-30",
+     "prev": "2002-07-29",
+     "adj_step": 0.496092,
+     "close_step": 0.496,
+     "volume": [
+      400.0,
+      2920.0
+     ],
+     "split_rows": [
+      [
+       "2002-07-30",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "NEWA-B.ST:2002-07-01:2002-07-30",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.546092,
+     "r_rebuilt": -0.085032,
+     "leg_excess_move": 0.1416
+    }
+   ]
+  }
+ }
+}

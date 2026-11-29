@@ -83,7 +83,7 @@ run window, with test_latest_window_topics' 2026 bars: pinned to 2026-11-06, the
 --end-date, and --end-year 2025 books the 103 periods. Their mutants must trip these checks.
 
 The gate's legs: scripts/gate_legs/wave3.json holds one 52-week-high leg per --global preset and no other, ASX and SAO
-among them, each pinned to --end-year 2025, ending with --full-holdings (a leg without it, with it before its
+among them, each pinned to --end-date 2026-11-19, ending with --full-holdings (a leg without it, with it before its
 exchange args, with it twice or with an argument after it must fail on the leg's own message) and installed as the
 file the global run writes.
 
@@ -1215,7 +1215,7 @@ RULE_MUTANTS = {
 
 # The gate's legs (scripts/gate_legs/wave3.json) are --global's presets_to_run, both ways, ASX and SAO among them.
 LEGS_FILE = os.path.join(ROOT, "scripts", "gate_legs", "wave3.json")
-LEG_PIN = ["--end-year", "2025"]
+LEG_PIN = ["--end-date", "2026-11-19"]
 # last on every leg: the topic states its cost convention, and a committed leg's rows are recomputed from its
 # holdings_full (scripts/cost_conventions.py, gate 15)
 LEG_LAST = ["--full-holdings"]
@@ -1243,7 +1243,7 @@ def legs_spec():
 
 def legs_failures(src, spec=None):
     """wave3.json's 52-week-high legs, one per --global preset and no other: each runs the preset's exchanges pinned to
-    --end-year 2025 before its exchange args, ends with --full-holdings, and installs as the returns_<exchanges>.json
+    --end-date 2026-11-19 before its exchange args, ends with --full-holdings, and installs as the returns_<exchanges>.json
     the global run writes. spec: the topic's legs block to read (default the file's)."""
     try:
         want = global_presets(src)
