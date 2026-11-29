@@ -1,0 +1,1789 @@
+{
+ "bar": 0.15,
+ "not_artifact": [
+  "0412.HK:2025-07-01:2025-09-19"
+ ],
+ "legs": {
+  "HKSE": {
+   "file": "52-week-high/results/returns_HKSE.json",
+   "universe": "HKSE",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    6.9,
+    5.87
+   ],
+   "recompounded": [
+    6.9,
+    5.87
+   ],
+   "rebuilt": [
+    6.96,
+    5.94
+   ],
+   "net_move": 0.0662,
+   "net_move_every_candidate": 0.1808,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2002-04-01",
+      "symbol": "0004.HK",
+      "return": 2.36644,
+      "entry_bar": {
+       "date": "2002-04-02",
+       "adjClose": 2.92,
+       "close": 5.41,
+       "volume": 14783842.0
+      },
+      "exit_bar": {
+       "date": "2002-07-02",
+       "adjClose": 9.83,
+       "close": 16.83,
+       "volume": 15839951.0
+      }
+     },
+     {
+      "rebalance_date": "2003-10-01",
+      "symbol": "2600.HK",
+      "return": 1.18026,
+      "entry_bar": {
+       "date": "2003-10-02",
+       "adjClose": 2.33,
+       "close": 2.8,
+       "volume": 100454225.0
+      },
+      "exit_bar": {
+       "date": "2004-01-02",
+       "adjClose": 5.08,
+       "close": 6.1,
+       "volume": 24810000.0
+      }
+     },
+     {
+      "rebalance_date": "2006-04-01",
+      "symbol": "1168.HK",
+      "return": -0.509245,
+      "entry_bar": {
+       "date": "2006-04-03",
+       "adjClose": 31.91,
+       "close": 36.97,
+       "volume": 5032962.0
+      },
+      "exit_bar": {
+       "date": "2006-07-03",
+       "adjClose": 15.66,
+       "close": 17.82,
+       "volume": 1041562.5
+      }
+     },
+     {
+      "rebalance_date": "2007-04-01",
+      "symbol": "3323.HK",
+      "return": 1.71282,
+      "entry_bar": {
+       "date": "2007-04-02",
+       "adjClose": 1.95,
+       "close": 3.39,
+       "volume": 1304000.0
+      },
+      "exit_bar": {
+       "date": "2007-07-03",
+       "adjClose": 5.29,
+       "close": 9.2,
+       "volume": 19788000.0
+      }
+     },
+     {
+      "rebalance_date": "2007-07-01",
+      "symbol": "0388.HK",
+      "return": 1.10328,
+      "entry_bar": {
+       "date": "2007-07-03",
+       "adjClose": 73.49,
+       "close": 118.7,
+       "volume": 13414178.0
+      },
+      "exit_bar": {
+       "date": "2007-10-02",
+       "adjClose": 154.57,
+       "close": 246.6,
+       "volume": 12754556.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "0276.HK",
+      "return": -0.701881,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 552.799988,
+       "close": 552.799988,
+       "volume": 285622.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 164.800003,
+       "close": 164.800003,
+       "volume": 181950.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "1393.HK",
+      "return": -0.725926,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 12.723503,
+       "close": 13.5,
+       "volume": 8177138.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 3.487182,
+       "close": 3.7,
+       "volume": 11837152.0
+      }
+     },
+     {
+      "rebalance_date": "2008-10-01",
+      "symbol": "0945.HK",
+      "return": -0.524437,
+      "entry_bar": {
+       "date": "2008-10-02",
+       "adjClose": 131.36,
+       "close": 274.0,
+       "volume": 83468.0
+      },
+      "exit_bar": {
+       "date": "2009-01-02",
+       "adjClose": 62.47,
+       "close": 130.3,
+       "volume": 36955.0
+      }
+     },
+     {
+      "rebalance_date": "2009-04-01",
+      "symbol": "1211.HK",
+      "return": 1.24612,
+      "entry_bar": {
+       "date": "2009-04-02",
+       "adjClose": 4.51,
+       "close": 4.79,
+       "volume": 20327100.0
+      },
+      "exit_bar": {
+       "date": "2009-07-02",
+       "adjClose": 10.13,
+       "close": 10.77,
+       "volume": 19105128.0
+      }
+     },
+     {
+      "rebalance_date": "2014-01-01",
+      "symbol": "0745.HK",
+      "return": -0.573685,
+      "entry_bar": {
+       "date": "2014-01-02",
+       "adjClose": 589.94,
+       "close": 589.94,
+       "volume": 110680.0
+      },
+      "exit_bar": {
+       "date": "2014-04-08",
+       "adjClose": 251.5,
+       "close": 251.5,
+       "volume": 960523.0
+      }
+     },
+     {
+      "rebalance_date": "2017-04-01",
+      "symbol": "3333.HK",
+      "return": 1.08731,
+      "entry_bar": {
+       "date": "2017-04-03",
+       "adjClose": 6.178209,
+       "close": 7.33,
+       "volume": 49422088.0
+      },
+      "exit_bar": {
+       "date": "2017-07-03",
+       "adjClose": 12.895853,
+       "close": 15.3,
+       "volume": 75518860.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "0200.HK",
+      "return": -0.503571,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 22.360571,
+       "close": 22.4,
+       "volume": 2271200.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 11.100426,
+       "close": 11.12,
+       "volume": 4862000.0
+      }
+     },
+     {
+      "rebalance_date": "2020-07-01",
+      "symbol": "2163.HK",
+      "return": 1.24969,
+      "entry_bar": {
+       "date": "2020-07-02",
+       "adjClose": 16.379999,
+       "close": 16.379999,
+       "volume": 6284500.0
+      },
+      "exit_bar": {
+       "date": "2020-10-05",
+       "adjClose": 36.849998,
+       "close": 36.849998,
+       "volume": 1495800.0
+      }
+     },
+     {
+      "rebalance_date": "2020-07-01",
+      "symbol": "2798.HK",
+      "return": 1.7393,
+      "entry_bar": {
+       "date": "2020-07-02",
+       "adjClose": 2.57,
+       "close": 3.04,
+       "volume": 165000.0
+      },
+      "exit_bar": {
+       "date": "2020-10-05",
+       "adjClose": 7.04,
+       "close": 8.31,
+       "volume": 1070000.0
+      }
+     },
+     {
+      "rebalance_date": "2020-07-01",
+      "symbol": "6865.HK",
+      "return": 1.6816,
+      "entry_bar": {
+       "date": "2020-07-02",
+       "adjClose": 8.26,
+       "close": 9.01,
+       "volume": 14315000.0
+      },
+      "exit_bar": {
+       "date": "2020-10-05",
+       "adjClose": 22.15,
+       "close": 24.15,
+       "volume": 16026219.0
+      }
+     },
+     {
+      "rebalance_date": "2021-04-01",
+      "symbol": "2798.HK",
+      "return": -0.866171,
+      "entry_bar": {
+       "date": "2021-04-07",
+       "adjClose": 13.45,
+       "close": 15.88,
+       "volume": 1900000.0
+      },
+      "exit_bar": {
+       "date": "2021-07-02",
+       "adjClose": 1.8,
+       "close": 2.1,
+       "volume": 18650108.0
+      }
+     },
+     {
+      "rebalance_date": "2021-07-01",
+      "symbol": "2096.HK",
+      "return": -0.518519,
+      "entry_bar": {
+       "date": "2021-07-02",
+       "adjClose": 12.69,
+       "close": 13.86,
+       "volume": 8943772.0
+      },
+      "exit_bar": {
+       "date": "2021-10-04",
+       "adjClose": 6.11,
+       "close": 6.67,
+       "volume": 755000.0
+      }
+     },
+     {
+      "rebalance_date": "2022-01-01",
+      "symbol": "6616.HK",
+      "return": -0.55,
+      "entry_bar": {
+       "date": "2022-01-03",
+       "adjClose": 9.912718,
+       "close": 10.0,
+       "volume": 2757000.0
+      },
+      "exit_bar": {
+       "date": "2022-04-04",
+       "adjClose": 4.460723,
+       "close": 4.5,
+       "volume": 2230000.0
+      }
+     },
+     {
+      "rebalance_date": "2022-04-01",
+      "symbol": "2255.HK",
+      "return": 1.0101,
+      "entry_bar": {
+       "date": "2022-04-04",
+       "adjClose": 1.98,
+       "close": 1.98,
+       "volume": 27785070.0
+      },
+      "exit_bar": {
+       "date": "2022-07-04",
+       "adjClose": 3.98,
+       "close": 3.98,
+       "volume": 8474500.0
+      }
+     },
+     {
+      "rebalance_date": "2022-10-01",
+      "symbol": "2255.HK",
+      "return": -0.5625,
+      "entry_bar": {
+       "date": "2022-10-03",
+       "adjClose": 3.68,
+       "close": 3.68,
+       "volume": 15654200.0
+      },
+      "exit_bar": {
+       "date": "2023-01-03",
+       "adjClose": 1.61,
+       "close": 1.61,
+       "volume": 52613928.0
+      }
+     },
+     {
+      "rebalance_date": "2024-04-01",
+      "symbol": "1931.HK",
+      "return": -0.587656,
+      "entry_bar": {
+       "date": "2024-04-02",
+       "adjClose": 1.86,
+       "close": 1.99,
+       "volume": 133000.0
+      },
+      "exit_bar": {
+       "date": "2024-07-02",
+       "adjClose": 0.76696,
+       "close": 0.82,
+       "volume": 243000.0
+      }
+     },
+     {
+      "rebalance_date": "2024-07-01",
+      "symbol": "2453.HK",
+      "return": -0.666234,
+      "entry_bar": {
+       "date": "2024-07-02",
+       "adjClose": 46.2,
+       "close": 46.2,
+       "volume": 162600.0
+      },
+      "exit_bar": {
+       "date": "2024-10-02",
+       "adjClose": 15.42,
+       "close": 15.42,
+       "volume": 200400.0
+      }
+     },
+     {
+      "rebalance_date": "2025-01-01",
+      "symbol": "2522.HK",
+      "return": -0.61668,
+      "entry_bar": {
+       "date": "2025-01-02",
+       "adjClose": 62.35,
+       "close": 62.35,
+       "volume": 68000.0
+      },
+      "exit_bar": {
+       "date": "2025-04-02",
+       "adjClose": 23.9,
+       "close": 23.9,
+       "volume": 17890808.0
+      }
+     },
+     {
+      "rebalance_date": "2025-07-01",
+      "symbol": "0412.HK",
+      "return": -0.709091,
+      "entry_bar": {
+       "date": "2025-07-02",
+       "adjClose": 15.4,
+       "close": 15.4,
+       "volume": 5961156.0
+      },
+      "exit_bar": {
+       "date": "2025-10-02",
+       "adjClose": 4.48,
+       "close": 4.48,
+       "volume": 20374081.0
+      }
+     },
+     {
+      "rebalance_date": "2025-07-01",
+      "symbol": "0917.HK",
+      "return": -0.565779,
+      "entry_bar": {
+       "date": "2025-07-02",
+       "adjClose": 131.5,
+       "close": 131.5,
+       "volume": 952600.0
+      },
+      "exit_bar": {
+       "date": "2025-10-02",
+       "adjClose": 57.1,
+       "close": 57.1,
+       "volume": 713000.0
+      }
+     },
+     {
+      "rebalance_date": "2026-01-01",
+      "symbol": "0290.HK",
+      "return": 1.03019,
+      "entry_bar": {
+       "date": "2026-01-02",
+       "adjClose": 2.65,
+       "close": 2.65,
+       "volume": 5692000.0
+      },
+      "exit_bar": {
+       "date": "2026-04-02",
+       "adjClose": 5.38,
+       "close": 5.38,
+       "volume": 15840200.0
+      }
+     },
+     {
+      "rebalance_date": "2026-04-01",
+      "symbol": "0290.HK",
+      "return": -0.63197,
+      "entry_bar": {
+       "date": "2026-04-02",
+       "adjClose": 5.38,
+       "close": 5.38,
+       "volume": 15840200.0
+      },
+      "exit_bar": {
+       "date": "2026-07-02",
+       "adjClose": 1.98,
+       "close": 1.98,
+       "volume": 33641278.0
+      }
+     },
+     {
+      "rebalance_date": "2026-04-01",
+      "symbol": "2517.HK",
+      "return": -0.586517,
+      "entry_bar": {
+       "date": "2026-04-02",
+       "adjClose": 4.45,
+       "close": 4.45,
+       "volume": 7006484.0
+      },
+      "exit_bar": {
+       "date": "2026-07-02",
+       "adjClose": 1.84,
+       "close": 1.84,
+       "volume": 21868800.0
+      }
+     },
+     {
+      "rebalance_date": "2026-07-01",
+      "symbol": "0580.HK",
+      "return": -0.528226,
+      "entry_bar": {
+       "date": "2026-07-02",
+       "adjClose": 2.48,
+       "close": 2.48,
+       "volume": 18362000.0
+      },
+      "exit_bar": {
+       "date": "2026-10-02",
+       "adjClose": 1.17,
+       "close": 1.17,
+       "volume": 1374000.0
+      }
+     },
+     {
+      "rebalance_date": "2026-07-01",
+      "symbol": "3986.HK",
+      "return": -0.530892,
+      "entry_bar": {
+       "date": "2026-07-02",
+       "adjClose": 969.5,
+       "close": 969.5,
+       "volume": 3051888.0
+      },
+      "exit_bar": {
+       "date": "2026-10-02",
+       "adjClose": 454.8,
+       "close": 454.8,
+       "volume": 257799.0
+      }
+     }
+    ],
+    "ltp_large_moves": []
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "0639.HK",
+     "price_ratio": 10313.901345
+    },
+    {
+     "symbol": "0745.HK",
+     "price_ratio": 10273.745211
+    },
+    {
+     "symbol": "0276.HK",
+     "price_ratio": 6398.354359
+    },
+    {
+     "symbol": "0412.HK",
+     "price_ratio": 3579.759953
+    },
+    {
+     "symbol": "0330.HK",
+     "price_ratio": 3038.84375
+    },
+    {
+     "symbol": "0653.HK",
+     "price_ratio": 2395.714286
+    },
+    {
+     "symbol": "0607.HK",
+     "price_ratio": 1580.135135
+    },
+    {
+     "symbol": "0813.HK",
+     "price_ratio": 1247.758714
+    },
+    {
+     "symbol": "0700.HK",
+     "price_ratio": 1173.209096
+    }
+   ],
+   "ratio_over_100": 115,
+   "held_lines": 686,
+   "held_line_periods": 2911,
+   "line_periods_priced": 2911,
+   "steps": [
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 24,
+     "date": "2002-06-27",
+     "prev": "2002-06-26",
+     "adj_step": 3.210863,
+     "close_step": 3.216822,
+     "volume": [
+      15494671.0,
+      8406813.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-07-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 24,
+     "date": "2002-07-01",
+     "prev": "2002-06-28",
+     "adj_step": 0.315055,
+     "close_step": 0.315268,
+     "volume": [
+      9130996.0,
+      14589037.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-07-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 24,
+     "date": "2002-07-02",
+     "prev": "2002-07-01",
+     "adj_step": 3.110759,
+     "close_step": 3.110906,
+     "volume": [
+      14589037.0,
+      15839951.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 19,
+     "date": "2002-10-01",
+     "prev": "2002-09-30",
+     "adj_step": 0.315204,
+     "close_step": 0.314801,
+     "volume": [
+      8066270.0,
+      13683403.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-10-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 19,
+     "date": "2002-10-02",
+     "prev": "2002-10-01",
+     "adj_step": 3.203922,
+     "close_step": 3.208716,
+     "volume": [
+      13683403.0,
+      12532747.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2002-10-14",
+     "prev": "2002-10-11",
+     "adj_step": 0.320849,
+     "close_step": 0.315098,
+     "volume": [
+      10784428.0,
+      11872136.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-10-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2002-10-15",
+     "prev": "2002-10-14",
+     "adj_step": 3.229572,
+     "close_step": 3.226852,
+     "volume": [
+      11872136.0,
+      26055501.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2002-10-31",
+     "prev": "2002-10-30",
+     "adj_step": 0.306818,
+     "close_step": 0.307172,
+     "volume": [
+      5119504.0,
+      8249602.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-11-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2002-11-01",
+     "prev": "2002-10-31",
+     "adj_step": 3.177778,
+     "close_step": 3.174009,
+     "volume": [
+      8249602.0,
+      9685152.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2002-12-25",
+     "prev": "2002-12-24",
+     "adj_step": 0.31462,
+     "close_step": 0.314067,
+     "volume": [
+      3484303.0,
+      8497295.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 3.107807,
+     "close_step": 3.113082,
+     "volume": [
+      8744988.0,
+      4937401.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2003-01-01",
+     "prev": "2002-12-31",
+     "adj_step": 0.315789,
+     "close_step": 0.315828,
+     "volume": [
+      4275385.0,
+      9240374.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 19,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 3.197674,
+     "close_step": 3.198614,
+     "volume": [
+      9240374.0,
+      7148096.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0737.HK",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 20,
+     "date": "2003-08-06",
+     "prev": "2003-08-05",
+     "adj_step": 0.46789,
+     "close_step": 0.467857,
+     "volume": [
+      2869700.0,
+      104667000.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 26,
+     "date": "2003-12-25",
+     "prev": "2003-12-24",
+     "adj_step": 0.314948,
+     "close_step": 0.315251,
+     "volume": [
+      2093986.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 26,
+     "date": "2003-12-29",
+     "prev": "2003-12-26",
+     "adj_step": 3.159898,
+     "close_step": 3.155844,
+     "volume": [
+      0.0,
+      2302995.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 26,
+     "date": "2004-01-01",
+     "prev": "2003-12-31",
+     "adj_step": 0.315421,
+     "close_step": 0.315212,
+     "volume": [
+      3069345.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 26,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 3.207407,
+     "close_step": 3.208861,
+     "volume": [
+      0.0,
+      4125777.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-10-22",
+     "prev": "2004-10-21",
+     "adj_step": 0.31491,
+     "close_step": 0.314901,
+     "volume": [
+      10036949.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-10-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-10-25",
+     "prev": "2004-10-22",
+     "adj_step": 3.093878,
+     "close_step": 3.093834,
+     "volume": [
+      0.0,
+      21918408.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 0.315101,
+     "close_step": 0.315234,
+     "volume": [
+      4505212.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-12-28",
+     "prev": "2004-12-27",
+     "adj_step": 3.149057,
+     "close_step": 3.148699,
+     "volume": [
+      0.0,
+      4980289.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0124.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-10-22",
+     "prev": "2004-10-21",
+     "adj_step": 1.825233,
+     "close_step": 0.942273,
+     "volume": [
+      1240990.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-10-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0124.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-10-25",
+     "prev": "2004-10-22",
+     "adj_step": 0.529303,
+     "close_step": 1.025591,
+     "volume": [
+      0.0,
+      535356.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0124.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 1.813705,
+     "close_step": 0.932099,
+     "volume": [
+      1313500.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0124.HK",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 25,
+     "date": "2004-12-28",
+     "prev": "2004-12-27",
+     "adj_step": 0.541769,
+     "close_step": 1.049825,
+     "volume": [
+      0.0,
+      1204212.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0945.HK",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 28,
+     "date": "2006-05-23",
+     "prev": "2006-05-22",
+     "adj_step": 2.01536,
+     "close_step": 2.015326,
+     "volume": [
+      398934.0,
+      166930.0
+     ],
+     "split_rows": [
+      [
+       "2006-05-23",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": true,
+     "undone_by": "2006-05-24",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "0945.HK",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 28,
+     "date": "2006-05-24",
+     "prev": "2006-05-23",
+     "adj_step": 0.501533,
+     "close_step": 0.501521,
+     "volume": [
+      166930.0,
+      369420.0
+     ],
+     "split_rows": [
+      [
+       "2006-05-23",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "2798.HK",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-28",
+     "prev": "2021-05-27",
+     "adj_step": 0.314529,
+     "close_step": 0.314136,
+     "volume": [
+      83452042.0,
+      43838800.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same"
+    },
+    {
+     "symbol": "2255.HK",
+     "rebalance": "2022-10-01",
+     "exit": "2023-01-01",
+     "n": 29,
+     "date": "2022-12-01",
+     "prev": "2022-11-30",
+     "adj_step": 0.4613,
+     "close_step": 0.4613,
+     "volume": [
+      277050812.0,
+      1474107332.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "0412.HK",
+     "rebalance": "2025-07-01",
+     "exit": "2025-10-01",
+     "n": 30,
+     "date": "2025-09-19",
+     "prev": "2025-09-18",
+     "adj_step": 0.239829,
+     "close_step": 0.239829,
+     "volume": [
+      7122001.0,
+      1295621089.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same"
+    }
+   ],
+   "split_rows_in_windows": [
+    {
+     "symbol": "0902.HK",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 26,
+     "date": "2004-04-07",
+     "bar": "2004-04-07",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.765487,
+     "adj_step": 0.784067,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0945.HK",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 28,
+     "date": "2006-05-23",
+     "bar": "2006-05-23",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 2.015326,
+     "adj_step": 2.01536,
+     "unadjusted": false
+    },
+    {
+     "symbol": "2866.HK",
+     "rebalance": "2007-07-01",
+     "exit": "2007-10-01",
+     "n": 29,
+     "date": "2007-08-29",
+     "bar": "2007-08-29",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.962733,
+     "adj_step": 0.962069,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 27,
+     "date": "2008-05-05",
+     "bar": "2008-05-05",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.987805,
+     "adj_step": 0.986083,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "0493.HK",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 27,
+     "date": "2008-05-23",
+     "bar": "2008-05-23",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0763.HK",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 27,
+     "date": "2009-04-16",
+     "bar": "2009-04-16",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 0.983568,
+     "adj_step": 0.992218,
+     "unadjusted": false
+    },
+    {
+     "symbol": "2342.HK",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 27,
+     "date": "2009-05-27",
+     "bar": "2009-05-27",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 1.089744,
+     "adj_step": 1.093525,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2010-04-01",
+     "exit": "2010-07-01",
+     "n": 28,
+     "date": "2010-05-14",
+     "bar": "2010-05-14",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.988406,
+     "adj_step": 0.987474,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "2778.HK",
+     "rebalance": "2010-04-01",
+     "exit": "2010-07-01",
+     "n": 28,
+     "date": "2010-04-19",
+     "bar": "2010-04-19",
+     "ratio": "103741:100000",
+     "price_factor": 0.963939,
+     "close_step": 0.955959,
+     "adj_step": 0.954802,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2011-01-01",
+     "exit": "2011-04-01",
+     "n": 28,
+     "date": "2011-02-21",
+     "bar": "2011-02-21",
+     "ratio": "33:32",
+     "price_factor": 0.969697,
+     "close_step": 0.992446,
+     "adj_step": 0.992364,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0631.HK",
+     "rebalance": "2011-04-01",
+     "exit": "2011-07-01",
+     "n": 30,
+     "date": "2011-05-05",
+     "bar": "2011-05-05",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.985619,
+     "adj_step": 0.990881,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0763.HK",
+     "rebalance": "2011-04-01",
+     "exit": "2011-07-01",
+     "n": 30,
+     "date": "2011-04-14",
+     "bar": "2011-04-14",
+     "ratio": "6:5",
+     "price_factor": 0.833333,
+     "close_step": 0.964211,
+     "adj_step": 0.974046,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 30,
+     "date": "2012-06-07",
+     "bar": "2012-06-07",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.98212,
+     "adj_step": 0.981949,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "0432.HK",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 30,
+     "date": "2012-05-28",
+     "bar": "2012-05-28",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0432.HK",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 30,
+     "date": "2012-06-25",
+     "bar": "2012-06-25",
+     "ratio": "1:5",
+     "price_factor": 5.0,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 30,
+     "date": "2013-06-07",
+     "bar": "2013-06-07",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.967164,
+     "adj_step": 0.968188,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "0745.HK",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 29,
+     "date": "2014-03-20",
+     "bar": "2014-03-20",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.880011,
+     "adj_step": 0.880011,
+     "unadjusted": false
+    },
+    {
+     "symbol": "1109.HK",
+     "rebalance": "2015-01-01",
+     "exit": "2015-04-01",
+     "n": 30,
+     "date": "2015-01-13",
+     "bar": "2015-01-13",
+     "ratio": "1033:1000",
+     "price_factor": 0.968054,
+     "close_step": 0.96347,
+     "adj_step": 0.96323,
+     "unadjusted": false
+    },
+    {
+     "symbol": "1177.HK",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-11-13",
+     "bar": "2015-11-13",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.9967,
+     "adj_step": 0.996269,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 30,
+     "date": "2017-06-09",
+     "bar": "2017-06-09",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.981659,
+     "adj_step": 0.981609,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "1513.HK",
+     "rebalance": "2017-07-01",
+     "exit": "2017-10-01",
+     "n": 30,
+     "date": "2017-07-05",
+     "bar": "2017-07-05",
+     "ratio": "13:10",
+     "price_factor": 0.769231,
+     "close_step": 1.025197,
+     "adj_step": 1.035587,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 29,
+     "date": "2018-06-08",
+     "bar": "2018-06-08",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.985328,
+     "adj_step": 0.98506,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2019-04-01",
+     "exit": "2019-07-01",
+     "n": 28,
+     "date": "2019-05-30",
+     "bar": "2019-05-30",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.97116,
+     "adj_step": 0.970681,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "1858.HK",
+     "rebalance": "2020-04-01",
+     "exit": "2020-07-01",
+     "n": 30,
+     "date": "2020-04-20",
+     "bar": "2020-04-20",
+     "ratio": "5:2",
+     "price_factor": 0.4,
+     "close_step": 1.13312,
+     "adj_step": 1.134275,
+     "unadjusted": false
+    },
+    {
+     "symbol": "0373.HK",
+     "rebalance": "2020-07-01",
+     "exit": "2020-10-01",
+     "n": 30,
+     "date": "2020-09-07",
+     "bar": "2020-09-07",
+     "ratio": "20:1",
+     "price_factor": 0.05,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "1177.HK",
+     "rebalance": "2020-07-01",
+     "exit": "2020-10-01",
+     "n": 30,
+     "date": "2020-07-20",
+     "bar": "2020-07-20",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.997027,
+     "adj_step": 0.996718,
+     "unadjusted": false
+    },
+    {
+     "symbol": "2255.HK",
+     "rebalance": "2022-10-01",
+     "exit": "2023-01-01",
+     "n": 29,
+     "date": "2022-11-10",
+     "bar": "2022-11-10",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.049226,
+     "adj_step": 1.049226,
+     "unadjusted": false
+    }
+   ],
+   "rebuilds": [
+    {
+     "symbol": "2798.HK",
+     "rebalance": "2021-04-01",
+     "exit": "2021-07-01",
+     "n": 30,
+     "date": "2021-05-28",
+     "prev": "2021-05-27",
+     "adj_step": 0.314529,
+     "close_step": 0.314136,
+     "volume": [
+      83452042.0,
+      43838800.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same",
+     "kind": "step",
+     "key": "2798.HK:2021-04-01:2021-05-28",
+     "r_booked": -0.866171,
+     "r_rebuilt": -0.574509,
+     "leg_excess_move": 0.0389
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 27,
+     "date": "2008-05-05",
+     "bar": "2008-05-05",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.987805,
+     "adj_step": 0.986083,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "0003.HK:2008-04-01:2008-05-05",
+     "r_booked": -0.118,
+     "r_rebuilt": -0.11646,
+     "leg_excess_move": 0.0002
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2010-04-01",
+     "exit": "2010-07-01",
+     "n": 28,
+     "date": "2010-05-14",
+     "bar": "2010-05-14",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.988406,
+     "adj_step": 0.987474,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "0003.HK:2010-04-01:2010-05-14",
+     "r_booked": 0.096639,
+     "r_rebuilt": 0.097674,
+     "leg_excess_move": 0.0002
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 30,
+     "date": "2012-06-07",
+     "bar": "2012-06-07",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.98212,
+     "adj_step": 0.981949,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "0003.HK:2012-04-01:2012-06-07",
+     "r_booked": -0.083893,
+     "r_rebuilt": -0.083733,
+     "leg_excess_move": 0.0
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 30,
+     "date": "2013-06-07",
+     "bar": "2013-06-07",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.967164,
+     "adj_step": 0.968188,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "0003.HK:2013-04-01:2013-06-07",
+     "r_booked": -0.084321,
+     "r_rebuilt": 0.006181,
+     "leg_excess_move": 0.0123
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 30,
+     "date": "2017-06-09",
+     "bar": "2017-06-09",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.981659,
+     "adj_step": 0.981609,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "0003.HK:2017-04-01:2017-06-09",
+     "r_booked": 0.028678,
+     "r_rebuilt": 0.028731,
+     "leg_excess_move": 0.0
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 29,
+     "date": "2018-06-08",
+     "bar": "2018-06-08",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.985328,
+     "adj_step": 0.98506,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "0003.HK:2018-04-01:2018-06-08",
+     "r_booked": 0.036677,
+     "r_rebuilt": 0.03696,
+     "leg_excess_move": 0.0
+    },
+    {
+     "symbol": "0003.HK",
+     "rebalance": "2019-04-01",
+     "exit": "2019-07-01",
+     "n": 28,
+     "date": "2019-05-30",
+     "bar": "2019-05-30",
+     "ratio": "11:10",
+     "price_factor": 0.909091,
+     "close_step": 0.97116,
+     "adj_step": 0.970681,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "0003.HK:2019-04-01:2019-05-30",
+     "r_booked": 0.020276,
+     "r_rebuilt": 0.122856,
+     "leg_excess_move": 0.0146
+    }
+   ],
+   "not_artifact": [
+    {
+     "symbol": "0412.HK",
+     "rebalance": "2025-07-01",
+     "exit": "2025-10-01",
+     "n": 30,
+     "date": "2025-09-19",
+     "prev": "2025-09-18",
+     "adj_step": 0.239829,
+     "close_step": 0.239829,
+     "volume": [
+      7122001.0,
+      1295621089.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same",
+     "kind": "step",
+     "key": "0412.HK:2025-07-01:2025-09-19",
+     "r_booked": -0.709091,
+     "r_rebuilt": 0.212987,
+     "leg_excess_move": 0.1145
+    }
+   ],
+   "hand_booked": [
+    {
+     "symbol": "0004.HK",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 24,
+     "date": "2002-07-02",
+     "prev": "2002-07-01",
+     "adj_step": 3.110759,
+     "close_step": 3.110906,
+     "volume": [
+      14589037.0,
+      15839951.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same",
+     "kind": "step",
+     "key": "0004.HK:2002-04-01:2002-07-02",
+     "hand_kind": "rebuilt",
+     "r_booked": 2.366438,
+     "r_rebuilt": 0.082192,
+     "leg_excess_move": -0.3734
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,1959 @@
+{
+ "bar": 0.15,
+ "not_artifact": [],
+ "legs": {
+  "NSE": {
+   "file": "52-week-high/results/returns_NSE.json",
+   "universe": "NSE",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    12.27,
+    1.55
+   ],
+   "recompounded": [
+    12.27,
+    1.55
+   ],
+   "rebuilt": [
+    12.27,
+    1.55
+   ],
+   "net_move": 0.0,
+   "net_move_every_candidate": 0.0,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2006-04-01",
+      "symbol": "MCDOWELL-N.NS",
+      "return": -0.519319,
+      "entry_bar": {
+       "date": "2006-04-03",
+       "adjClose": 170.82,
+       "close": 174.38,
+       "volume": 11725445.0
+      },
+      "exit_bar": {
+       "date": "2006-07-03",
+       "adjClose": 82.11,
+       "close": 83.82,
+       "volume": 1214130.0
+      }
+     },
+     {
+      "rebalance_date": "2007-04-01",
+      "symbol": "DIVISLAB.NS",
+      "return": 1.06898,
+      "entry_bar": {
+       "date": "2007-04-02",
+       "adjClose": 128.73,
+       "close": 150.68,
+       "volume": 2889080.0
+      },
+      "exit_bar": {
+       "date": "2007-07-02",
+       "adjClose": 266.34,
+       "close": 311.76,
+       "volume": 6412500.0
+      }
+     },
+     {
+      "rebalance_date": "2007-07-01",
+      "symbol": "RELINFRA.NS",
+      "return": 1.31933,
+      "entry_bar": {
+       "date": "2007-07-02",
+       "adjClose": 532.232849,
+       "close": 624.75,
+       "volume": 1590867.0
+      },
+      "exit_bar": {
+       "date": "2007-10-03",
+       "adjClose": 1234.422241,
+       "close": 1449.0,
+       "volume": 13273448.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "GTLINFRA.NS",
+      "return": -0.542464,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 101.85,
+       "close": 101.85,
+       "volume": 13945242.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 46.6,
+       "close": 46.6,
+       "volume": 508333.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "HFCL.NS",
+      "return": -0.59287,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 50.77,
+       "close": 51.7,
+       "volume": 27408781.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 20.67,
+       "close": 21.05,
+       "volume": 6712053.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "JMFINANCIL.NS",
+      "return": -0.663553,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 108.13,
+       "close": 151.92,
+       "volume": 1301075.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 36.38,
+       "close": 51.11,
+       "volume": 39675.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "MTNL.NS",
+      "return": -0.510049,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 201.089355,
+       "close": 210.649994,
+       "volume": 8254354.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 98.523857,
+       "close": 100.699997,
+       "volume": 4235014.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "PARSVNATH.NS",
+      "return": -0.560337,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 231.500656,
+       "close": 237.625,
+       "volume": 2744054.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 101.782349,
+       "close": 104.474998,
+       "volume": 372158.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "TTML.NS",
+      "return": -0.548878,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 52.63871,
+       "close": 52.63871,
+       "volume": 28311630.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 23.746469,
+       "close": 23.746469,
+       "volume": 8735866.0
+      }
+     },
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "UCOBANK.NS",
+      "return": -0.5538,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 63.94,
+       "close": 81.9,
+       "volume": 44918792.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 28.53,
+       "close": 36.55,
+       "volume": 533114.0
+      }
+     },
+     {
+      "rebalance_date": "2008-10-01",
+      "symbol": "JUBLPHARMA.NS",
+      "return": -0.501803,
+      "entry_bar": {
+       "date": "2008-10-03",
+       "adjClose": 219.13,
+       "close": 263.15,
+       "volume": 26233.0
+      },
+      "exit_bar": {
+       "date": "2009-01-02",
+       "adjClose": 109.17,
+       "close": 131.1,
+       "volume": 222633.0
+      }
+     },
+     {
+      "rebalance_date": "2013-01-01",
+      "symbol": "DBREALTY.NS",
+      "return": -0.586326,
+      "entry_bar": {
+       "date": "2013-01-02",
+       "adjClose": 158.699997,
+       "close": 158.699997,
+       "volume": 955642.0
+      },
+      "exit_bar": {
+       "date": "2013-04-02",
+       "adjClose": 65.650002,
+       "close": 65.650002,
+       "volume": 521901.0
+      }
+     },
+     {
+      "rebalance_date": "2017-07-01",
+      "symbol": "GRAPHITE.NS",
+      "return": 1.23899,
+      "entry_bar": {
+       "date": "2017-07-03",
+       "adjClose": 144.15,
+       "close": 184.5,
+       "volume": 3632587.0
+      },
+      "exit_bar": {
+       "date": "2017-10-03",
+       "adjClose": 322.75,
+       "close": 408.85,
+       "volume": 5272443.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "AVANTIFEED.NS",
+      "return": -0.532056,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 570.41,
+       "close": 613.8,
+       "volume": 979306.0
+      },
+      "exit_bar": {
+       "date": "2020-04-03",
+       "adjClose": 266.92,
+       "close": 283.85,
+       "volume": 402701.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "CUB.NS",
+      "return": -0.506527,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 223.68,
+       "close": 231.8,
+       "volume": 510686.0
+      },
+      "exit_bar": {
+       "date": "2020-04-03",
+       "adjClose": 110.38,
+       "close": 113.95,
+       "volume": 2383409.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "FMGOETZE.NS",
+      "return": -0.537095,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 658.450012,
+       "close": 658.450012,
+       "volume": 956594.0
+      },
+      "exit_bar": {
+       "date": "2020-04-03",
+       "adjClose": 304.799988,
+       "close": 304.799988,
+       "volume": 3204.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "HINDALCO.NS",
+      "return": -0.596626,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 212.78,
+       "close": 220.15,
+       "volume": 15238841.0
+      },
+      "exit_bar": {
+       "date": "2020-04-03",
+       "adjClose": 85.83,
+       "close": 88.8,
+       "volume": 8216768.0
+      }
+     },
+     {
+      "rebalance_date": "2021-07-01",
+      "symbol": "JSWENERGY.NS",
+      "return": 1.2717,
+      "entry_bar": {
+       "date": "2021-07-02",
+       "adjClose": 163.23,
+       "close": 168.3,
+       "volume": 4392760.0
+      },
+      "exit_bar": {
+       "date": "2021-10-04",
+       "adjClose": 370.81,
+       "close": 379.15,
+       "volume": 987497.0
+      }
+     },
+     {
+      "rebalance_date": "2024-04-01",
+      "symbol": "COCHINSHIP.NS",
+      "return": 1.29495,
+      "entry_bar": {
+       "date": "2024-04-02",
+       "adjClose": 974.63,
+       "close": 985.05,
+       "volume": 6207391.0
+      },
+      "exit_bar": {
+       "date": "2024-07-02",
+       "adjClose": 2236.73,
+       "close": 2260.65,
+       "volume": 2498510.0
+      }
+     },
+     {
+      "rebalance_date": "2025-01-01",
+      "symbol": "ORCHPHARMA.NS",
+      "return": -0.576214,
+      "entry_bar": {
+       "date": "2025-01-02",
+       "adjClose": 1873.35,
+       "close": 1873.35,
+       "volume": 59382.0
+      },
+      "exit_bar": {
+       "date": "2025-04-02",
+       "adjClose": 793.9,
+       "close": 793.9,
+       "volume": 92639.0
+      }
+     },
+     {
+      "rebalance_date": "2026-07-01",
+      "symbol": "MBAPL.NS",
+      "return": -0.729174,
+      "entry_bar": {
+       "date": "2026-07-02",
+       "adjClose": 604.3,
+       "close": 604.3,
+       "volume": 403332.0
+      },
+      "exit_bar": {
+       "date": "2026-10-05",
+       "adjClose": 163.66,
+       "close": 163.66,
+       "volume": 721109.0
+      }
+     }
+    ],
+    "ltp_large_moves": []
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "ADANIENT.NS",
+     "price_ratio": 152028.228493
+    },
+    {
+     "symbol": "WIPRO.NS",
+     "price_ratio": 139912.580748
+    },
+    {
+     "symbol": "RADICO.NS",
+     "price_ratio": 7770.699591
+    },
+    {
+     "symbol": "MOTHERSON.NS",
+     "price_ratio": 6619.462725
+    },
+    {
+     "symbol": "BAJFINANCE.NS",
+     "price_ratio": 6200.438761
+    },
+    {
+     "symbol": "SRF.NS",
+     "price_ratio": 5214.227842
+    },
+    {
+     "symbol": "BEL.NS",
+     "price_ratio": 4531.340685
+    },
+    {
+     "symbol": "BSOFT.NS",
+     "price_ratio": 4252.530934
+    },
+    {
+     "symbol": "SHRIRAMFIN.NS",
+     "price_ratio": 4041.799504
+    },
+    {
+     "symbol": "INFY.NS",
+     "price_ratio": 3921.99269
+    },
+    {
+     "symbol": "TITAN.NS",
+     "price_ratio": 3745.797101
+    },
+    {
+     "symbol": "BERGEPAINT.NS",
+     "price_ratio": 3040.941747
+    },
+    {
+     "symbol": "VEDL.NS",
+     "price_ratio": 2877.658408
+    },
+    {
+     "symbol": "AEGISLOG.NS",
+     "price_ratio": 2726.290736
+    },
+    {
+     "symbol": "UNITECH.NS",
+     "price_ratio": 2706.271795
+    },
+    {
+     "symbol": "TTKPRESTIG.NS",
+     "price_ratio": 2536.106593
+    },
+    {
+     "symbol": "AJANTPHARM.NS",
+     "price_ratio": 2430.196078
+    },
+    {
+     "symbol": "AARTIIND.NS",
+     "price_ratio": 2409.139602
+    },
+    {
+     "symbol": "SUPREMEIND.NS",
+     "price_ratio": 2292.860902
+    },
+    {
+     "symbol": "SHREECEM.NS",
+     "price_ratio": 2271.370423
+    },
+    {
+     "symbol": "MAHSCOOTER.NS",
+     "price_ratio": 2158.454106
+    },
+    {
+     "symbol": "TORNTPHARM.NS",
+     "price_ratio": 2152.436975
+    },
+    {
+     "symbol": "HAVELLS.NS",
+     "price_ratio": 1970.628571
+    },
+    {
+     "symbol": "SCHAEFFLER.NS",
+     "price_ratio": 1826.374046
+    },
+    {
+     "symbol": "KSB.NS",
+     "price_ratio": 1825.077879
+    },
+    {
+     "symbol": "ASTRAL.NS",
+     "price_ratio": 1756.364964
+    },
+    {
+     "symbol": "POLYPLEX.NS",
+     "price_ratio": 1701.774194
+    },
+    {
+     "symbol": "SUNPHARMA.NS",
+     "price_ratio": 1667.583333
+    },
+    {
+     "symbol": "DIVISLAB.NS",
+     "price_ratio": 1659.560907
+    },
+    {
+     "symbol": "TVSMOTOR.NS",
+     "price_ratio": 1658.273381
+    },
+    {
+     "symbol": "RCOM.NS",
+     "price_ratio": 1651.145455
+    },
+    {
+     "symbol": "EDUCOMP.NS",
+     "price_ratio": 1459.132975
+    },
+    {
+     "symbol": "JAICORPLTD.NS",
+     "price_ratio": 1445.679164
+    },
+    {
+     "symbol": "GAEL.NS",
+     "price_ratio": 1381.870911
+    },
+    {
+     "symbol": "AVANTIFEED.NS",
+     "price_ratio": 1342.321429
+    },
+    {
+     "symbol": "KAJARIACER.NS",
+     "price_ratio": 1293.805085
+    },
+    {
+     "symbol": "KPIL.NS",
+     "price_ratio": 1235.932203
+    },
+    {
+     "symbol": "VAKRANGEE.NS",
+     "price_ratio": 1116.474346
+    },
+    {
+     "symbol": "BLUESTARCO.NS",
+     "price_ratio": 1113.100478
+    },
+    {
+     "symbol": "HDFCBANK.NS",
+     "price_ratio": 1083.315508
+    },
+    {
+     "symbol": "APOLLOHOSP.NS",
+     "price_ratio": 1067.738232
+    },
+    {
+     "symbol": "NATCOPHARM.NS",
+     "price_ratio": 1063.563758
+    },
+    {
+     "symbol": "TATAELXSI.NS",
+     "price_ratio": 1044.465795
+    },
+    {
+     "symbol": "CHOLAHLDNG.NS",
+     "price_ratio": 1020.995283
+    }
+   ],
+   "ratio_over_100": 251,
+   "held_lines": 593,
+   "held_line_periods": 2711,
+   "line_periods_priced": 2711,
+   "steps": [
+    {
+     "symbol": "LT.NS",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 11,
+     "date": "2004-05-19",
+     "prev": "2004-05-18",
+     "adj_step": 0.548808,
+     "close_step": 0.548878,
+     "volume": [
+      15843762.0,
+      32499792.0
+     ],
+     "split_rows": [
+      [
+       "2004-05-19",
+       1.0,
+       2.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "SIEMENS.NS",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 30,
+     "date": "2009-10-13",
+     "prev": "2009-10-12",
+     "adj_step": 1.974372,
+     "close_step": 1.924864,
+     "volume": [
+      1497132.0,
+      875017.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2009-10-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SIEMENS.NS",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 30,
+     "date": "2009-10-14",
+     "prev": "2009-10-13",
+     "adj_step": 0.512244,
+     "close_step": 0.525414,
+     "volume": [
+      875017.0,
+      590047.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SIEMENS.NS",
+     "rebalance": "2019-10-01",
+     "exit": "2020-01-01",
+     "n": 30,
+     "date": "2019-10-27",
+     "prev": "2019-10-25",
+     "adj_step": 1.926093,
+     "close_step": 1.925553,
+     "volume": [
+      1217544.0,
+      39096.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2019-10-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SIEMENS.NS",
+     "rebalance": "2019-10-01",
+     "exit": "2020-01-01",
+     "n": 30,
+     "date": "2019-10-29",
+     "prev": "2019-10-27",
+     "adj_step": 0.524671,
+     "close_step": 0.524818,
+     "volume": [
+      39096.0,
+      908463.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SIEMENS.NS",
+     "rebalance": "2023-04-01",
+     "exit": "2023-07-01",
+     "n": 30,
+     "date": "2023-06-29",
+     "prev": "2023-06-28",
+     "adj_step": 1.903935,
+     "close_step": 1.895599,
+     "volume": [
+      837794.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2023-06-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SIEMENS.NS",
+     "rebalance": "2023-04-01",
+     "exit": "2023-07-01",
+     "n": 30,
+     "date": "2023-06-30",
+     "prev": "2023-06-29",
+     "adj_step": 0.525465,
+     "close_step": 0.527775,
+     "volume": [
+      0.0,
+      376005.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ANANDRATHI.NS",
+     "rebalance": "2026-04-01",
+     "exit": "2026-07-01",
+     "n": 30,
+     "date": "2026-06-03",
+     "prev": "2026-06-02",
+     "adj_step": 0.504394,
+     "close_step": 0.504394,
+     "volume": [
+      881576.0,
+      686802.0
+     ],
+     "split_rows": [
+      [
+       "2026-06-03",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "MBAPL.NS",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-07-03",
+     "prev": "2026-07-02",
+     "adj_step": 0.207099,
+     "close_step": 0.207099,
+     "volume": [
+      403332.0,
+      1010038.0
+     ],
+     "split_rows": [
+      [
+       "2026-07-03",
+       5.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    },
+    {
+     "symbol": "PGIL.NS",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-09-11",
+     "prev": "2026-09-10",
+     "adj_step": 0.499369,
+     "close_step": 0.499369,
+     "volume": [
+      293155.0,
+      130820.0
+     ],
+     "split_rows": [
+      [
+       "2026-09-11",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    }
+   ],
+   "split_rows_in_windows": [
+    {
+     "symbol": "INFY.NS",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 11,
+     "date": "2004-07-01",
+     "bar": "2004-07-01",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 1.02016,
+     "adj_step": 1.020148,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LT.NS",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 11,
+     "date": "2004-05-19",
+     "bar": "2004-05-19",
+     "ratio": "1:2",
+     "price_factor": 2.0,
+     "close_step": 0.548878,
+     "adj_step": 0.548808,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BOSCHLTD.NS",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 30,
+     "date": "2004-07-08",
+     "bar": "2004-07-08",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 0.961273,
+     "adj_step": 0.961277,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ABAN.NS",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-04",
+     "bar": "2005-05-04",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.033432,
+     "adj_step": 1.033432,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITC.NS",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-09-21",
+     "bar": "2005-09-21",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.089674,
+     "adj_step": 1.089571,
+     "unadjusted": false
+    },
+    {
+     "symbol": "M&M.NS",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-09-01",
+     "bar": "2005-09-01",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.996468,
+     "adj_step": 0.996424,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WIPRO.NS",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-22",
+     "bar": "2005-08-22",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.00716,
+     "adj_step": 1.007101,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DABUR.NS",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 30,
+     "date": "2006-01-19",
+     "bar": "2006-01-19",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.978007,
+     "adj_step": 0.977953,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JUBLPHARMA.NS",
+     "rebalance": "2006-01-01",
+     "exit": "2006-04-01",
+     "n": 30,
+     "date": "2006-03-17",
+     "bar": "2006-03-17",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.039488,
+     "adj_step": 1.039495,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CIPLA.NS",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-04-24",
+     "bar": "2006-04-24",
+     "ratio": "5:2",
+     "price_factor": 0.4,
+     "close_step": 0.984458,
+     "adj_step": 0.984481,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EIHOTEL.NS",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 30,
+     "date": "2006-09-12",
+     "bar": "2006-09-12",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.116101,
+     "adj_step": 1.116161,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GODREJCP.NS",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 30,
+     "date": "2006-08-24",
+     "bar": "2006-08-24",
+     "ratio": "4:1",
+     "price_factor": 0.25,
+     "close_step": 0.995868,
+     "adj_step": 0.995849,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INFY.NS",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 30,
+     "date": "2006-07-13",
+     "bar": "2006-07-13",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.993573,
+     "adj_step": 0.993573,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TCS.NS",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 30,
+     "date": "2006-07-28",
+     "bar": "2006-07-28",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.97747,
+     "adj_step": 0.977482,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GESHIP.NS",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-10-16",
+     "bar": "2006-10-16",
+     "ratio": "4:5",
+     "price_factor": 1.25,
+     "close_step": 0.811955,
+     "adj_step": 0.811931,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LAXMIMACH.NS",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-12-13",
+     "bar": "2006-12-13",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.045472,
+     "adj_step": 1.050009,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ABB.NS",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 30,
+     "date": "2007-06-28",
+     "bar": "2007-06-28",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.086789,
+     "adj_step": 1.086786,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ANANTRAJ.NS",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-10-08",
+     "bar": "2007-10-08",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.926232,
+     "adj_step": 0.92623,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JPASSOCIAT.NS",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 30,
+     "date": "2007-12-17",
+     "bar": "2007-12-17",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.926553,
+     "adj_step": 0.926553,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INDHOTEL.NS",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 30,
+     "date": "2008-02-21",
+     "bar": "2008-02-21",
+     "ratio": "217:200",
+     "price_factor": 0.921659,
+     "close_step": 1.019495,
+     "adj_step": 1.019415,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TV18BRDCST.NS",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 30,
+     "date": "2008-02-21",
+     "bar": "2008-02-21",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.019367,
+     "adj_step": 1.019367,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VEDL.NS",
+     "rebalance": "2008-07-01",
+     "exit": "2008-10-01",
+     "n": 30,
+     "date": "2008-08-08",
+     "bar": "2008-08-08",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.063025,
+     "adj_step": 1.062868,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GAIL.NS",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 30,
+     "date": "2008-10-06",
+     "bar": "2008-10-06",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.959366,
+     "adj_step": 0.959302,
+     "unadjusted": false
+    },
+    {
+     "symbol": "UPL.NS",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 30,
+     "date": "2008-10-29",
+     "bar": "2008-10-29",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.020574,
+     "adj_step": 1.020527,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JINDALSTEL.NS",
+     "rebalance": "2009-07-01",
+     "exit": "2009-10-01",
+     "n": 30,
+     "date": "2009-09-14",
+     "bar": "2009-09-14",
+     "ratio": "6:1",
+     "price_factor": 0.166667,
+     "close_step": 1.023314,
+     "adj_step": 1.024994,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EDUCOMP.NS",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 30,
+     "date": "2009-10-27",
+     "bar": "2009-10-27",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.98174,
+     "adj_step": 0.98174,
+     "unadjusted": false
+    },
+    {
+     "symbol": "M&M.NS",
+     "rebalance": "2010-01-01",
+     "exit": "2010-04-01",
+     "n": 30,
+     "date": "2010-03-29",
+     "bar": "2010-03-29",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.024313,
+     "adj_step": 1.024322,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CASTROLIND.NS",
+     "rebalance": "2010-04-01",
+     "exit": "2010-07-01",
+     "n": 30,
+     "date": "2010-04-09",
+     "bar": "2010-04-09",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.005299,
+     "adj_step": 1.005393,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BAJAJ-AUTO.NS",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 30,
+     "date": "2010-09-08",
+     "bar": "2010-09-08",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.987923,
+     "adj_step": 0.987923,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BRITANNIA.NS",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 30,
+     "date": "2010-09-08",
+     "bar": "2010-09-08",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.136815,
+     "adj_step": 1.136842,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DABUR.NS",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 30,
+     "date": "2010-09-08",
+     "bar": "2010-09-08",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.994905,
+     "adj_step": 0.994938,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITC.NS",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 30,
+     "date": "2010-08-03",
+     "bar": "2010-08-03",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.987198,
+     "adj_step": 0.987144,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LUPIN.NS",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 30,
+     "date": "2010-08-27",
+     "bar": "2010-08-27",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.998635,
+     "adj_step": 0.998635,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SUNPHARMA.NS",
+     "rebalance": "2010-10-01",
+     "exit": "2011-01-01",
+     "n": 30,
+     "date": "2010-11-25",
+     "bar": "2010-11-25",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.998504,
+     "adj_step": 0.99854,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AUROPHARMA.NS",
+     "rebalance": "2011-01-01",
+     "exit": "2011-04-01",
+     "n": 30,
+     "date": "2011-02-10",
+     "bar": "2011-02-10",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.039392,
+     "adj_step": 1.039423,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HINDZINC.NS",
+     "rebalance": "2011-01-01",
+     "exit": "2011-04-01",
+     "n": 30,
+     "date": "2011-03-07",
+     "bar": "2011-03-07",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.973794,
+     "adj_step": 0.973785,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TITAN.NS",
+     "rebalance": "2011-04-01",
+     "exit": "2011-07-01",
+     "n": 30,
+     "date": "2011-06-23",
+     "bar": "2011-06-23",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.066536,
+     "adj_step": 1.066502,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CRISIL.NS",
+     "rebalance": "2011-07-01",
+     "exit": "2011-10-01",
+     "n": 30,
+     "date": "2011-09-28",
+     "bar": "2011-09-28",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.023576,
+     "adj_step": 1.023575,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HDFCBANK.NS",
+     "rebalance": "2011-07-01",
+     "exit": "2011-10-01",
+     "n": 30,
+     "date": "2011-07-14",
+     "bar": "2011-07-14",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.003969,
+     "adj_step": 1.003922,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RALLIS.NS",
+     "rebalance": "2011-07-01",
+     "exit": "2011-10-01",
+     "n": 30,
+     "date": "2011-07-15",
+     "bar": "2011-07-15",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.020367,
+     "adj_step": 1.020415,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ASIANPAINT.NS",
+     "rebalance": "2013-07-01",
+     "exit": "2013-10-01",
+     "n": 30,
+     "date": "2013-07-30",
+     "bar": "2013-07-30",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 0.998498,
+     "adj_step": 0.998506,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TORNTPHARM.NS",
+     "rebalance": "2013-07-01",
+     "exit": "2013-10-01",
+     "n": 30,
+     "date": "2013-07-23",
+     "bar": "2013-07-23",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.008018,
+     "adj_step": 1.007991,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MOTHERSON.NS",
+     "rebalance": "2013-10-01",
+     "exit": "2014-01-01",
+     "n": 30,
+     "date": "2013-12-20",
+     "bar": "2013-12-20",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.030476,
+     "adj_step": 1.030792,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ASTRAL.NS",
+     "rebalance": "2014-07-01",
+     "exit": "2014-10-01",
+     "n": 30,
+     "date": "2014-09-25",
+     "bar": "2014-09-25",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.952198,
+     "adj_step": 0.952158,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INFY.NS",
+     "rebalance": "2014-10-01",
+     "exit": "2015-01-01",
+     "n": 30,
+     "date": "2014-12-02",
+     "bar": "2014-12-02",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.977783,
+     "adj_step": 0.977794,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AUROPHARMA.NS",
+     "rebalance": "2015-07-01",
+     "exit": "2015-10-01",
+     "n": 30,
+     "date": "2015-07-20",
+     "bar": "2015-07-20",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.017418,
+     "adj_step": 1.01742,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FEDERALBNK.NS",
+     "rebalance": "2015-07-01",
+     "exit": "2015-10-01",
+     "n": 30,
+     "date": "2015-07-08",
+     "bar": "2015-07-08",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.980494,
+     "adj_step": 0.980531,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MOTHERSON.NS",
+     "rebalance": "2015-07-01",
+     "exit": "2015-10-01",
+     "n": 30,
+     "date": "2015-07-23",
+     "bar": "2015-07-23",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.002361,
+     "adj_step": 1.011581,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JKIL.NS",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 30,
+     "date": "2015-12-10",
+     "bar": "2015-12-10",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.003068,
+     "adj_step": 1.00307,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ITC.NS",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 30,
+     "date": "2016-07-01",
+     "bar": "2016-07-01",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.027477,
+     "adj_step": 1.027448,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BAJFINANCE.NS",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 30,
+     "date": "2016-09-08",
+     "bar": "2016-09-08",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.020802,
+     "adj_step": 1.02082,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BPCL.NS",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 30,
+     "date": "2016-07-13",
+     "bar": "2016-07-13",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.973817,
+     "adj_step": 0.973807,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HINDPETRO.NS",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 30,
+     "date": "2016-09-14",
+     "bar": "2016-09-14",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.9982,
+     "adj_step": 0.998178,
+     "unadjusted": false
+    },
+    {
+     "symbol": "KAJARIACER.NS",
+     "rebalance": "2016-10-01",
+     "exit": "2017-01-01",
+     "n": 30,
+     "date": "2016-10-04",
+     "bar": "2016-10-04",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.0001,
+     "adj_step": 1.000093,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GAIL.NS",
+     "rebalance": "2017-01-01",
+     "exit": "2017-04-01",
+     "n": 30,
+     "date": "2017-03-09",
+     "bar": "2017-03-09",
+     "ratio": "4:3",
+     "price_factor": 0.75,
+     "close_step": 0.97471,
+     "adj_step": 0.974779,
+     "unadjusted": false
+    },
+    {
+     "symbol": "OIL.NS",
+     "rebalance": "2017-01-01",
+     "exit": "2017-04-01",
+     "n": 30,
+     "date": "2017-01-12",
+     "bar": "2017-01-12",
+     "ratio": "4:3",
+     "price_factor": 0.75,
+     "close_step": 0.940122,
+     "adj_step": 0.940123,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SUNTECK.NS",
+     "rebalance": "2017-07-01",
+     "exit": "2017-10-01",
+     "n": 30,
+     "date": "2017-07-25",
+     "bar": "2017-07-25",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.017845,
+     "adj_step": 1.017867,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BALKRISIND.NS",
+     "rebalance": "2017-10-01",
+     "exit": "2018-01-01",
+     "n": 30,
+     "date": "2017-12-21",
+     "bar": "2017-12-21",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.966002,
+     "adj_step": 0.965999,
+     "unadjusted": false
+    },
+    {
+     "symbol": "IGL.NS",
+     "rebalance": "2017-10-01",
+     "exit": "2018-01-01",
+     "n": 30,
+     "date": "2017-11-09",
+     "bar": "2017-11-09",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.989087,
+     "adj_step": 0.989099,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JUBLFOOD.NS",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-06-21",
+     "bar": "2018-06-21",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.996438,
+     "adj_step": 0.996432,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GLAXO.NS",
+     "rebalance": "2018-07-01",
+     "exit": "2018-10-01",
+     "n": 30,
+     "date": "2018-09-11",
+     "bar": "2018-09-11",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.974095,
+     "adj_step": 0.974091,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GODREJCP.NS",
+     "rebalance": "2018-07-01",
+     "exit": "2018-10-01",
+     "n": 30,
+     "date": "2018-09-12",
+     "bar": "2018-09-12",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 1.039872,
+     "adj_step": 1.039878,
+     "unadjusted": false
+    },
+    {
+     "symbol": "INFY.NS",
+     "rebalance": "2018-07-01",
+     "exit": "2018-10-01",
+     "n": 30,
+     "date": "2018-09-04",
+     "bar": "2018-09-04",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.027917,
+     "adj_step": 1.027919,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ZENSARTECH.NS",
+     "rebalance": "2018-07-01",
+     "exit": "2018-10-01",
+     "n": 30,
+     "date": "2018-09-07",
+     "bar": "2018-09-07",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.973362,
+     "adj_step": 0.973362,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WIPRO.NS",
+     "rebalance": "2019-01-01",
+     "exit": "2019-04-01",
+     "n": 30,
+     "date": "2019-03-06",
+     "bar": "2019-03-06",
+     "ratio": "4:3",
+     "price_factor": 0.75,
+     "close_step": 1.017455,
+     "adj_step": 1.017443,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HDFCBANK.NS",
+     "rebalance": "2019-07-01",
+     "exit": "2019-10-01",
+     "n": 30,
+     "date": "2019-09-19",
+     "bar": "2019-09-19",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.006564,
+     "adj_step": 1.006583,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SIS.NS",
+     "rebalance": "2020-01-01",
+     "exit": "2020-04-01",
+     "n": 30,
+     "date": "2020-01-15",
+     "bar": "2020-01-15",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.003205,
+     "adj_step": 1.003205,
+     "unadjusted": false
+    },
+    {
+     "symbol": "APLAPOLLO.NS",
+     "rebalance": "2020-10-01",
+     "exit": "2021-01-01",
+     "n": 30,
+     "date": "2020-12-15",
+     "bar": "2020-12-15",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.023042,
+     "adj_step": 1.023049,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SRF.NS",
+     "rebalance": "2021-10-01",
+     "exit": "2022-01-01",
+     "n": 30,
+     "date": "2021-10-13",
+     "bar": "2021-10-13",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.965573,
+     "adj_step": 0.965572,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SCHAEFFLER.NS",
+     "rebalance": "2022-01-01",
+     "exit": "2022-04-01",
+     "n": 30,
+     "date": "2022-02-08",
+     "bar": "2022-02-09",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.943286,
+     "adj_step": 0.943287,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RATNAMANI.NS",
+     "rebalance": "2022-04-01",
+     "exit": "2022-07-01",
+     "n": 30,
+     "date": "2022-06-30",
+     "bar": "2022-06-30",
+     "ratio": "3:2",
+     "price_factor": 0.666667,
+     "close_step": 0.984469,
+     "adj_step": 0.984471,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VBL.NS",
+     "rebalance": "2023-04-01",
+     "exit": "2023-07-01",
+     "n": 30,
+     "date": "2023-06-15",
+     "bar": "2023-06-15",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.024396,
+     "adj_step": 1.024387,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SAFARI.NS",
+     "rebalance": "2023-10-01",
+     "exit": "2024-01-01",
+     "n": 30,
+     "date": "2023-12-12",
+     "bar": "2023-12-12",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.087479,
+     "adj_step": 1.08748,
+     "unadjusted": false
+    },
+    {
+     "symbol": "NESTLEIND.NS",
+     "rebalance": "2024-01-01",
+     "exit": "2024-04-01",
+     "n": 30,
+     "date": "2024-01-05",
+     "bar": "2024-01-05",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 0.983316,
+     "adj_step": 0.983318,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TARIL.NS",
+     "rebalance": "2025-01-01",
+     "exit": "2025-04-01",
+     "n": 30,
+     "date": "2025-02-14",
+     "bar": "2025-02-14",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.95,
+     "adj_step": 0.94998,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AMIORG.NS",
+     "rebalance": "2025-04-01",
+     "exit": "2025-07-01",
+     "n": 30,
+     "date": "2025-04-25",
+     "bar": "2025-04-25",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.971442,
+     "adj_step": 0.971442,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ANANDRATHI.NS",
+     "rebalance": "2026-04-01",
+     "exit": "2026-07-01",
+     "n": 30,
+     "date": "2026-06-03",
+     "bar": "2026-06-03",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.504394,
+     "adj_step": 0.504394,
+     "unadjusted": true
+    },
+    {
+     "symbol": "MBAPL.NS",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-07-03",
+     "bar": "2026-07-03",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 0.207099,
+     "adj_step": 0.207099,
+     "unadjusted": true
+    },
+    {
+     "symbol": "PGIL.NS",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-09-11",
+     "bar": "2026-09-11",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.499369,
+     "adj_step": 0.499369,
+     "unadjusted": true
+    }
+   ],
+   "rebuilds": [],
+   "not_artifact": [],
+   "hand_booked": [
+    {
+     "symbol": "LT.NS",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 11,
+     "date": "2004-05-19",
+     "prev": "2004-05-18",
+     "adj_step": 0.548808,
+     "close_step": 0.548878,
+     "volume": [
+      15843762.0,
+      32499792.0
+     ],
+     "split_rows": [
+      [
+       "2004-05-19",
+       1.0,
+       2.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "LT.NS:2004-04-01:2004-05-19",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.384654,
+     "r_rebuilt": 0.121241,
+     "leg_excess_move": 0.2082
+    },
+    {
+     "symbol": "ANANDRATHI.NS",
+     "rebalance": "2026-04-01",
+     "exit": "2026-07-01",
+     "n": 30,
+     "date": "2026-06-03",
+     "prev": "2026-06-02",
+     "adj_step": 0.504394,
+     "close_step": 0.504394,
+     "volume": [
+      881576.0,
+      686802.0
+     ],
+     "split_rows": [
+      [
+       "2026-06-03",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "ANANDRATHI.NS:2026-04-01:2026-06-03",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.379808,
+     "r_rebuilt": 0.22958,
+     "leg_excess_move": 0.0719
+    },
+    {
+     "symbol": "MBAPL.NS",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-07-03",
+     "prev": "2026-07-02",
+     "adj_step": 0.207099,
+     "close_step": 0.207099,
+     "volume": [
+      403332.0,
+      1010038.0
+     ],
+     "split_rows": [
+      [
+       "2026-07-03",
+       5.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "MBAPL.NS:2026-07-01:2026-07-03",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.729174,
+     "r_rebuilt": 0.307711,
+     "leg_excess_move": 0.1392
+    },
+    {
+     "symbol": "PGIL.NS",
+     "rebalance": "2026-07-01",
+     "exit": "2026-10-01",
+     "n": 30,
+     "date": "2026-09-11",
+     "prev": "2026-09-10",
+     "adj_step": 0.499369,
+     "close_step": 0.499369,
+     "volume": [
+      293155.0,
+      130820.0
+     ],
+     "split_rows": [
+      [
+       "2026-09-11",
+       2.0,
+       1.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "PGIL.NS:2026-07-01:2026-09-11",
+     "hand_kind": "rebuilt",
+     "r_booked": -0.389668,
+     "r_rebuilt": 0.222206,
+     "leg_excess_move": 0.0827
+    }
+   ]
+  }
+ }
+}

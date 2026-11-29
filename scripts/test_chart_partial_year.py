@@ -19,7 +19,7 @@ A run on the run window keeps full years in annual_returns and a short final yea
               and its own window text, and types no window in its source
   5 MUTANTS   each rule above, broken in a copy of chart_utils.py or a topic's generate_charts.py, fails a check
 
-52-week-high's committed results predate its run window, so its legacy file is its typed-year comparison at
+52-week-high's first results predated its run window, so its legacy file is its typed-year comparison at
 the ref the port branched from, as fcf-conversion's was until its rerun. Its base script is pinned there too
 (base_ref), since wh52_legacy turns that script's charts into the port's.
 

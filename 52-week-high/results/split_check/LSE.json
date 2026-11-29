@@ -1,0 +1,7999 @@
+{
+ "bar": 0.15,
+ "not_artifact": [],
+ "legs": {
+  "LSE": {
+   "file": "52-week-high/results/returns_LSE.json",
+   "universe": "LSE",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    6.81,
+    5.12
+   ],
+   "recompounded": [
+    6.81,
+    5.12
+   ],
+   "rebuilt": [
+    6.67,
+    4.99
+   ],
+   "net_move": -0.1362,
+   "net_move_every_candidate": -0.1362,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "STCM.L",
+      "return": -0.525621,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 166.66,
+       "close": 321.5,
+       "volume": 381507.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 79.06,
+       "close": 152.5,
+       "volume": 12215.0
+      }
+     },
+     {
+      "rebalance_date": "2008-10-01",
+      "symbol": "DLAR.L",
+      "return": 1.44724,
+      "entry_bar": {
+       "date": "2008-10-02",
+       "adjClose": 203.558975,
+       "close": 647.86261,
+       "volume": 2173001.0
+      },
+      "exit_bar": {
+       "date": "2009-01-02",
+       "adjClose": 498.157318,
+       "close": 841.570618,
+       "volume": 387597.0
+      }
+     },
+     {
+      "rebalance_date": "2010-04-01",
+      "symbol": "BP.L",
+      "return": -0.501764,
+      "entry_bar": {
+       "date": "2010-04-06",
+       "adjClose": 280.65,
+       "close": 646.3,
+       "volume": 31943393.0
+      },
+      "exit_bar": {
+       "date": "2010-07-02",
+       "adjClose": 139.83,
+       "close": 322.0,
+       "volume": 50124040.0
+      }
+     },
+     {
+      "rebalance_date": "2016-07-01",
+      "symbol": "MRO.L",
+      "return": 1.21713,
+      "entry_bar": {
+       "date": "2016-07-04",
+       "adjClose": 141.48,
+       "close": 167.41,
+       "volume": 1756844.0
+      },
+      "exit_bar": {
+       "date": "2016-10-03",
+       "adjClose": 313.68,
+       "close": 370.01,
+       "volume": 1560212.0
+      }
+     },
+     {
+      "rebalance_date": "2018-10-01",
+      "symbol": "HBR.L",
+      "return": -0.530643,
+      "entry_bar": {
+       "date": "2018-10-02",
+       "adjClose": 2146.32,
+       "close": 2872.0,
+       "volume": 552679.0
+      },
+      "exit_bar": {
+       "date": "2019-01-02",
+       "adjClose": 1007.39,
+       "close": 1348.0,
+       "volume": 791285.0
+      }
+     },
+     {
+      "rebalance_date": "2018-10-01",
+      "symbol": "KOS.L",
+      "return": -0.559942,
+      "entry_bar": {
+       "date": "2018-10-03",
+       "adjClose": 701.34,
+       "close": 734.0,
+       "volume": 1829.0
+      },
+      "exit_bar": {
+       "date": "2019-01-02",
+       "adjClose": 308.63,
+       "close": 323.0,
+       "volume": 16520.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "IBST.L",
+      "return": -0.512708,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 269.9,
+       "close": 322.0,
+       "volume": 1221793.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 131.52,
+       "close": 156.9,
+       "volume": 2210139.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "JD.L",
+      "return": -0.507322,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 161.16,
+       "close": 166.28,
+       "volume": 7360400.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 79.4,
+       "close": 81.92,
+       "volume": 12052720.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "RNK.L",
+      "return": -0.548836,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 268.55,
+       "close": 280.0,
+       "volume": 275007.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 121.16,
+       "close": 125.2,
+       "volume": 221355.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "VTY.L",
+      "return": -0.580512,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 1136.98,
+       "close": 1330.2,
+       "volume": 333096.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 476.95,
+       "close": 558.0,
+       "volume": 899601.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "WOSG.L",
+      "return": -0.511282,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 390.0,
+       "close": 390.0,
+       "volume": 1488673.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 190.600006,
+       "close": 190.600006,
+       "volume": 1248266.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "WPP.L",
+      "return": -0.51708,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 836.06,
+       "close": 1068.5,
+       "volume": 2065307.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 403.75,
+       "close": 516.0,
+       "volume": 6724736.0
+      }
+     },
+     {
+      "rebalance_date": "2020-04-01",
+      "symbol": "GGP.L",
+      "return": 1.75,
+      "entry_bar": {
+       "date": "2020-04-02",
+       "adjClose": 88.0,
+       "close": 88.0,
+       "volume": 1580131.45
+      },
+      "exit_bar": {
+       "date": "2020-07-02",
+       "adjClose": 242.0,
+       "close": 242.0,
+       "volume": 855551.95
+      }
+     },
+     {
+      "rebalance_date": "2026-04-01",
+      "symbol": "CMCX.L",
+      "return": 1.01729,
+      "entry_bar": {
+       "date": "2026-04-02",
+       "adjClose": 347.0,
+       "close": 347.0,
+       "volume": 243636.0
+      },
+      "exit_bar": {
+       "date": "2026-07-02",
+       "adjClose": 700.0,
+       "close": 700.0,
+       "volume": 2364124.0
+      }
+     }
+    ],
+    "ltp_large_moves": []
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "MRO.L",
+     "price_ratio": 792735.390554
+    },
+    {
+     "symbol": "PDL.L",
+     "price_ratio": 375798.82813
+    },
+    {
+     "symbol": "ASC.L",
+     "price_ratio": 2378.461538
+    },
+    {
+     "symbol": "FXPO.L",
+     "price_ratio": 1410.251924
+    },
+    {
+     "symbol": "CAL.L",
+     "price_ratio": 1144.840456
+    }
+   ],
+   "ratio_over_100": 58,
+   "held_lines": 357,
+   "held_line_periods": 3229,
+   "line_periods_priced": 3229,
+   "steps": [
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-01-04",
+     "prev": "2000-01-03",
+     "adj_step": 0.458107,
+     "close_step": 1.064838,
+     "volume": [
+      819880.0,
+      5130226.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-01-04",
+     "prev": "2000-01-03",
+     "adj_step": 0.40393,
+     "close_step": 0.912643,
+     "volume": [
+      0.0,
+      279934681.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-01-04",
+     "prev": "2000-01-03",
+     "adj_step": 0.34488,
+     "close_step": 1.015668,
+     "volume": [
+      0.0,
+      7578987.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-01-04",
+     "prev": "2000-01-03",
+     "adj_step": 0.411357,
+     "close_step": 1.010502,
+     "volume": [
+      0.0,
+      1753778.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-01-04",
+     "prev": "2000-01-03",
+     "adj_step": 0.290768,
+     "close_step": 0.985944,
+     "volume": [
+      0.0,
+      3519507.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "SPT.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-01-04",
+     "prev": "2000-01-03",
+     "adj_step": 0.297959,
+     "close_step": 0.311316,
+     "volume": [
+      0.0,
+      363690.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-21",
+     "prev": "2000-04-20",
+     "adj_step": 2.274823,
+     "close_step": 1.026836,
+     "volume": [
+      120625584.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-25",
+     "prev": "2000-04-24",
+     "adj_step": 0.450873,
+     "close_step": 0.998863,
+     "volume": [
+      0.0,
+      214794894.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-01",
+     "prev": "2000-04-28",
+     "adj_step": 2.274838,
+     "close_step": 1.026835,
+     "volume": [
+      317161584.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-03",
+     "prev": "2000-05-02",
+     "adj_step": 0.442274,
+     "close_step": 0.979801,
+     "volume": [
+      235399233.0,
+      225330167.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-29",
+     "prev": "2000-05-26",
+     "adj_step": 2.27472,
+     "close_step": 1.026829,
+     "volume": [
+      359449486.0,
+      252525277.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-30",
+     "prev": "2000-05-29",
+     "adj_step": 0.453203,
+     "close_step": 1.004022,
+     "volume": [
+      252525277.0,
+      333843246.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-19",
+     "prev": "2000-04-18",
+     "adj_step": 2.971981,
+     "close_step": 1.009182,
+     "volume": [
+      12435259.0,
+      15864056.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-20",
+     "prev": "2000-04-19",
+     "adj_step": 0.333782,
+     "close_step": 0.982952,
+     "volume": [
+      15864056.0,
+      5126292.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-21",
+     "prev": "2000-04-20",
+     "adj_step": 2.945596,
+     "close_step": 1.000234,
+     "volume": [
+      5126292.0,
+      15752382.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-25",
+     "prev": "2000-04-24",
+     "adj_step": 0.358432,
+     "close_step": 1.04828,
+     "volume": [
+      15640709.0,
+      13676625.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-01",
+     "prev": "2000-04-28",
+     "adj_step": 2.924902,
+     "close_step": 1.0,
+     "volume": [
+      12745931.0,
+      15417363.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-02",
+     "prev": "2000-05-01",
+     "adj_step": 0.344894,
+     "close_step": 1.008779,
+     "volume": [
+      15417363.0,
+      9252138.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-29",
+     "prev": "2000-05-26",
+     "adj_step": 2.925461,
+     "close_step": 1.000245,
+     "volume": [
+      7558029.0,
+      14970671.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-30",
+     "prev": "2000-05-29",
+     "adj_step": 0.332509,
+     "close_step": 0.972544,
+     "volume": [
+      14970671.0,
+      26228975.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-21",
+     "prev": "2000-04-20",
+     "adj_step": 2.411237,
+     "close_step": 0.98714,
+     "volume": [
+      2636167.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-25",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-25",
+     "prev": "2000-04-24",
+     "adj_step": 0.439142,
+     "close_step": 1.072683,
+     "volume": [
+      0.0,
+      1320497.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-26",
+     "prev": "2000-04-25",
+     "adj_step": 2.393916,
+     "close_step": 0.980038,
+     "volume": [
+      1320497.0,
+      886948.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-04-27",
+     "prev": "2000-04-26",
+     "adj_step": 0.411319,
+     "close_step": 1.004711,
+     "volume": [
+      886948.0,
+      1612259.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-01",
+     "prev": "2000-04-28",
+     "adj_step": 2.411231,
+     "close_step": 0.987139,
+     "volume": [
+      1662202.0,
+      1122602.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-02",
+     "prev": "2000-05-01",
+     "adj_step": 0.437797,
+     "close_step": 1.069389,
+     "volume": [
+      1122602.0,
+      1732656.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-29",
+     "prev": "2000-05-26",
+     "adj_step": 2.411233,
+     "close_step": 0.987138,
+     "volume": [
+      2064377.0,
+      1358256.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-05-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 30,
+     "date": "2000-05-30",
+     "prev": "2000-05-29",
+     "adj_step": 0.434739,
+     "close_step": 1.061923,
+     "volume": [
+      1358256.0,
+      2979332.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-08-28",
+     "prev": "2000-08-25",
+     "adj_step": 2.246092,
+     "close_step": 1.026829,
+     "volume": [
+      364574018.0,
+      269651322.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-08-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-08-29",
+     "prev": "2000-08-28",
+     "adj_step": 0.453809,
+     "close_step": 0.99264,
+     "volume": [
+      269651322.0,
+      313814305.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-12",
+     "prev": "2000-09-11",
+     "adj_step": 2.232968,
+     "close_step": 1.020871,
+     "volume": [
+      156996493.0,
+      303903412.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-14",
+     "prev": "2000-09-13",
+     "adj_step": 0.450619,
+     "close_step": 0.985666,
+     "volume": [
+      377806485.0,
+      236758569.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-21",
+     "prev": "2000-09-20",
+     "adj_step": 2.248684,
+     "close_step": 1.028008,
+     "volume": [
+      206521579.0,
+      342793389.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-22",
+     "prev": "2000-09-21",
+     "adj_step": 0.460108,
+     "close_step": 1.006443,
+     "volume": [
+      342793389.0,
+      426465809.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-08-28",
+     "prev": "2000-08-25",
+     "adj_step": 2.160589,
+     "close_step": 1.0,
+     "volume": [
+      4616126.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-08-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-08-29",
+     "prev": "2000-08-28",
+     "adj_step": 0.461274,
+     "close_step": 0.996593,
+     "volume": [
+      0.0,
+      9491708.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-13",
+     "prev": "2000-09-12",
+     "adj_step": 2.162424,
+     "close_step": 1.000858,
+     "volume": [
+      11309979.0,
+      6388039.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-15",
+     "prev": "2000-09-14",
+     "adj_step": 0.46165,
+     "close_step": 0.997425,
+     "volume": [
+      7041878.0,
+      14241491.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-25",
+     "prev": "2000-09-22",
+     "adj_step": 2.158765,
+     "close_step": 0.999156,
+     "volume": [
+      9598735.0,
+      7826407.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-26",
+     "prev": "2000-09-25",
+     "adj_step": 0.462053,
+     "close_step": 0.998311,
+     "volume": [
+      7826407.0,
+      8065214.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-07-17",
+     "prev": "2000-07-14",
+     "adj_step": 3.88982,
+     "close_step": 0.996558,
+     "volume": [
+      5250183.0,
+      946059.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-07-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-07-18",
+     "prev": "2000-07-17",
+     "adj_step": 0.251322,
+     "close_step": 0.981002,
+     "volume": [
+      946059.0,
+      965610.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-08-28",
+     "prev": "2000-08-25",
+     "adj_step": 3.903331,
+     "close_step": 1.0,
+     "volume": [
+      1094246.0,
+      1607862.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-08-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-08-29",
+     "prev": "2000-08-28",
+     "adj_step": 0.255321,
+     "close_step": 0.996564,
+     "volume": [
+      1607862.0,
+      860571.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-07",
+     "prev": "2000-09-06",
+     "adj_step": 3.767282,
+     "close_step": 0.999056,
+     "volume": [
+      3375643.0,
+      2269665.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-08",
+     "prev": "2000-09-07",
+     "adj_step": 0.258184,
+     "close_step": 0.973535,
+     "volume": [
+      2269665.0,
+      1288060.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-12",
+     "prev": "2000-09-11",
+     "adj_step": 3.759664,
+     "close_step": 0.997059,
+     "volume": [
+      4674581.0,
+      4219872.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-14",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-14",
+     "prev": "2000-09-13",
+     "adj_step": 0.265722,
+     "close_step": 1.001965,
+     "volume": [
+      3458648.0,
+      2703818.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-26",
+     "prev": "2000-09-25",
+     "adj_step": 3.760277,
+     "close_step": 0.997222,
+     "volume": [
+      3057709.0,
+      2195311.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-09-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-07-01",
+     "exit": "2000-10-01",
+     "n": 30,
+     "date": "2000-09-27",
+     "prev": "2000-09-26",
+     "adj_step": 0.269889,
+     "close_step": 1.017642,
+     "volume": [
+      2195311.0,
+      2251750.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-12",
+     "prev": "2000-12-11",
+     "adj_step": 2.048414,
+     "close_step": 0.912401,
+     "volume": [
+      19711893.0,
+      12255553.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-13",
+     "prev": "2000-12-12",
+     "adj_step": 0.470418,
+     "close_step": 1.05612,
+     "volume": [
+      12255553.0,
+      21692439.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-25",
+     "prev": "2000-12-22",
+     "adj_step": 2.049437,
+     "close_step": 0.912863,
+     "volume": [
+      3577709.0,
+      11067660.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-27",
+     "prev": "2000-12-26",
+     "adj_step": 0.503221,
+     "close_step": 1.129778,
+     "volume": [
+      9879768.0,
+      3126327.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-01",
+     "prev": "2000-12-29",
+     "adj_step": 2.049462,
+     "close_step": 0.912874,
+     "volume": [
+      2569206.0,
+      7503983.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-02",
+     "prev": "2001-01-01",
+     "adj_step": 0.485946,
+     "close_step": 1.090996,
+     "volume": [
+      7503983.0,
+      4965584.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-25",
+     "prev": "2000-12-22",
+     "adj_step": 2.246046,
+     "close_step": 1.026836,
+     "volume": [
+      119090684.0,
+      321714728.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-27",
+     "prev": "2000-12-26",
+     "adj_step": 0.45113,
+     "close_step": 0.986815,
+     "volume": [
+      300636068.0,
+      91088355.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-01",
+     "prev": "2000-12-29",
+     "adj_step": 2.24605,
+     "close_step": 1.026846,
+     "volume": [
+      56169483.0,
+      258478748.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-02",
+     "prev": "2001-01-01",
+     "adj_step": 0.447585,
+     "close_step": 0.979039,
+     "volume": [
+      258478748.0,
+      323352800.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-10-16",
+     "prev": "2000-10-13",
+     "adj_step": 2.120816,
+     "close_step": 1.001585,
+     "volume": [
+      16857144.0,
+      22841874.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-10-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-10-17",
+     "prev": "2000-10-16",
+     "adj_step": 0.481226,
+     "close_step": 1.018987,
+     "volume": [
+      22841874.0,
+      14283317.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-25",
+     "prev": "2000-12-22",
+     "adj_step": 2.117514,
+     "close_step": 1.0,
+     "volume": [
+      8097966.0,
+      20511408.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-27",
+     "prev": "2000-12-26",
+     "adj_step": 0.482356,
+     "close_step": 1.021379,
+     "volume": [
+      18180943.0,
+      6432529.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-01",
+     "prev": "2000-12-29",
+     "adj_step": 2.117493,
+     "close_step": 1.0,
+     "volume": [
+      2496153.0,
+      13520012.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-02",
+     "prev": "2001-01-01",
+     "adj_step": 0.471625,
+     "close_step": 0.998667,
+     "volume": [
+      13520012.0,
+      8665501.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-25",
+     "prev": "2000-12-22",
+     "adj_step": 3.770809,
+     "close_step": 1.0,
+     "volume": [
+      116593.0,
+      2327883.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-27",
+     "prev": "2000-12-26",
+     "adj_step": 0.277567,
+     "close_step": 1.046645,
+     "volume": [
+      2460455.0,
+      1368117.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-01",
+     "prev": "2000-12-29",
+     "adj_step": 3.770691,
+     "close_step": 1.0,
+     "volume": [
+      549085.0,
+      2725599.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-02",
+     "prev": "2001-01-01",
+     "adj_step": 0.268194,
+     "close_step": 1.01129,
+     "volume": [
+      2725599.0,
+      1466157.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-10-03",
+     "prev": "2000-10-02",
+     "adj_step": 2.067845,
+     "close_step": 1.299,
+     "volume": [
+      554078.0,
+      266975.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-25",
+     "prev": "2000-12-22",
+     "adj_step": 0.468821,
+     "close_step": 0.746273,
+     "volume": [
+      363867.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2000-12-27",
+     "prev": "2000-12-26",
+     "adj_step": 2.133009,
+     "close_step": 1.339992,
+     "volume": [
+      0.0,
+      39990.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-01",
+     "prev": "2000-12-29",
+     "adj_step": 0.46882,
+     "close_step": 0.746267,
+     "volume": [
+      81097.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 30,
+     "date": "2001-01-02",
+     "prev": "2001-01-01",
+     "adj_step": 2.138413,
+     "close_step": 1.343389,
+     "volume": [
+      0.0,
+      120478.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-02-19",
+     "prev": "2001-02-16",
+     "adj_step": 2.244218,
+     "close_step": 1.025947,
+     "volume": [
+      458983047.0,
+      174164108.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-02-20",
+     "prev": "2001-02-19",
+     "adj_step": 0.437875,
+     "close_step": 0.957824,
+     "volume": [
+      174164108.0,
+      457571194.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-02-26",
+     "prev": "2001-02-23",
+     "adj_step": 2.120513,
+     "close_step": 1.001425,
+     "volume": [
+      17361258.0,
+      4198150.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-02-28",
+     "prev": "2001-02-27",
+     "adj_step": 0.469921,
+     "close_step": 0.995042,
+     "volume": [
+      12160850.0,
+      17322388.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELM.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-02-09",
+     "prev": "2001-02-08",
+     "adj_step": 0.555471,
+     "close_step": 0.965379,
+     "volume": [
+      152116.0,
+      132467.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-02-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "ELM.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-21",
+     "prev": "2001-03-20",
+     "adj_step": 0.551476,
+     "close_step": 0.958371,
+     "volume": [
+      169427.0,
+      696325.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-19",
+     "prev": "2001-03-16",
+     "adj_step": 3.669186,
+     "close_step": 0.986949,
+     "volume": [
+      4778381.0,
+      3255887.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-20",
+     "prev": "2001-03-19",
+     "adj_step": 0.266327,
+     "close_step": 0.990083,
+     "volume": [
+      3255887.0,
+      4070654.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-21",
+     "prev": "2001-03-20",
+     "adj_step": 3.720636,
+     "close_step": 1.000835,
+     "volume": [
+      4070654.0,
+      2042537.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-22",
+     "prev": "2001-03-21",
+     "adj_step": 0.275041,
+     "close_step": 1.022519,
+     "volume": [
+      2042537.0,
+      4322140.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-23",
+     "prev": "2001-03-22",
+     "adj_step": 3.766206,
+     "close_step": 1.013051,
+     "volume": [
+      4322140.0,
+      1598966.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-03-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-03-26",
+     "prev": "2001-03-23",
+     "adj_step": 0.265095,
+     "close_step": 0.985507,
+     "volume": [
+      1598966.0,
+      9079181.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-01-22",
+     "prev": "2001-01-19",
+     "adj_step": 0.468562,
+     "close_step": 0.745877,
+     "volume": [
+      700430.0,
+      264660.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-01-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2001-01-01",
+     "exit": "2001-04-01",
+     "n": 30,
+     "date": "2001-01-23",
+     "prev": "2001-01-22",
+     "adj_step": 2.133072,
+     "close_step": 1.340002,
+     "volume": [
+      264660.0,
+      243484.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-13",
+     "prev": "2001-04-12",
+     "adj_step": 2.208886,
+     "close_step": 1.026843,
+     "volume": [
+      216021969.0,
+      190168613.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-18",
+     "prev": "2001-04-17",
+     "adj_step": 0.469768,
+     "close_step": 1.010537,
+     "volume": [
+      238182131.0,
+      306300750.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-07",
+     "prev": "2001-05-04",
+     "adj_step": 2.208866,
+     "close_step": 1.026841,
+     "volume": [
+      196624613.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-08",
+     "prev": "2001-05-07",
+     "adj_step": 0.465562,
+     "close_step": 1.001486,
+     "volume": [
+      0.0,
+      306817533.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-28",
+     "prev": "2001-05-25",
+     "adj_step": 2.208835,
+     "close_step": 1.02683,
+     "volume": [
+      173647601.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-29",
+     "prev": "2001-05-28",
+     "adj_step": 0.443542,
+     "close_step": 0.954125,
+     "volume": [
+      0.0,
+      290303813.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-13",
+     "prev": "2001-04-12",
+     "adj_step": 2.090693,
+     "close_step": 1.0,
+     "volume": [
+      11521376.0,
+      12268068.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-17",
+     "prev": "2001-04-16",
+     "adj_step": 0.487066,
+     "close_step": 1.01831,
+     "volume": [
+      12375286.0,
+      11356403.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-07",
+     "prev": "2001-05-04",
+     "adj_step": 2.092085,
+     "close_step": 1.000673,
+     "volume": [
+      8682896.0,
+      12589722.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-08",
+     "prev": "2001-05-07",
+     "adj_step": 0.482494,
+     "close_step": 1.008748,
+     "volume": [
+      12589722.0,
+      9142602.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-28",
+     "prev": "2001-05-25",
+     "adj_step": 2.092118,
+     "close_step": 1.000669,
+     "volume": [
+      5790527.0,
+      13018595.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-29",
+     "prev": "2001-05-28",
+     "adj_step": 0.486618,
+     "close_step": 1.01738,
+     "volume": [
+      13018595.0,
+      9945215.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-13",
+     "prev": "2001-04-12",
+     "adj_step": 3.207296,
+     "close_step": 1.000009,
+     "volume": [
+      6922975.0,
+      5933983.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-17",
+     "prev": "2001-04-16",
+     "adj_step": 0.315322,
+     "close_step": 1.011327,
+     "volume": [
+      4894684.0,
+      3081321.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-01",
+     "prev": "2001-04-30",
+     "adj_step": 3.214106,
+     "close_step": 1.00212,
+     "volume": [
+      4788408.0,
+      2816085.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-02",
+     "prev": "2001-05-01",
+     "adj_step": 0.308275,
+     "close_step": 0.988722,
+     "volume": [
+      2816085.0,
+      20212623.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-07",
+     "prev": "2001-05-04",
+     "adj_step": 3.207345,
+     "close_step": 1.0,
+     "volume": [
+      2588232.0,
+      2550682.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-08",
+     "prev": "2001-05-07",
+     "adj_step": 0.305499,
+     "close_step": 0.979828,
+     "volume": [
+      2550682.0,
+      7107398.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-28",
+     "prev": "2001-05-25",
+     "adj_step": 3.207328,
+     "close_step": 1.000009,
+     "volume": [
+      4236763.0,
+      2285279.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-29",
+     "prev": "2001-05-28",
+     "adj_step": 0.307124,
+     "close_step": 0.985041,
+     "volume": [
+      2285279.0,
+      3108985.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-06",
+     "prev": "2001-04-05",
+     "adj_step": 3.465163,
+     "close_step": 1.2932,
+     "volume": [
+      2069891.0,
+      1374318.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-09",
+     "prev": "2001-04-06",
+     "adj_step": 0.290236,
+     "close_step": 0.777694,
+     "volume": [
+      1374318.0,
+      3704025.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-13",
+     "prev": "2001-04-12",
+     "adj_step": 3.455686,
+     "close_step": 1.289513,
+     "volume": [
+      1317725.0,
+      1361581.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-17",
+     "prev": "2001-04-16",
+     "adj_step": 0.29023,
+     "close_step": 0.777709,
+     "volume": [
+      1348845.0,
+      2273835.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-07",
+     "prev": "2001-05-04",
+     "adj_step": 3.455619,
+     "close_step": 1.289488,
+     "volume": [
+      1519999.0,
+      1323373.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-08",
+     "prev": "2001-05-07",
+     "adj_step": 0.312033,
+     "close_step": 0.83612,
+     "volume": [
+      1323373.0,
+      3615147.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-28",
+     "prev": "2001-05-25",
+     "adj_step": 3.455473,
+     "close_step": 1.289474,
+     "volume": [
+      7850481.0,
+      1272428.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-29",
+     "prev": "2001-05-28",
+     "adj_step": 0.286857,
+     "close_step": 0.768707,
+     "volume": [
+      1272428.0,
+      3707614.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-13",
+     "prev": "2001-04-12",
+     "adj_step": 3.717755,
+     "close_step": 1.0,
+     "volume": [
+      4088353.0,
+      1676940.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-04-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-04-17",
+     "prev": "2001-04-16",
+     "adj_step": 0.271196,
+     "close_step": 1.008224,
+     "volume": [
+      1754914.0,
+      2305753.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-07",
+     "prev": "2001-05-04",
+     "adj_step": 3.717698,
+     "close_step": 1.0,
+     "volume": [
+      5193616.0,
+      1910862.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-08",
+     "prev": "2001-05-07",
+     "adj_step": 0.271667,
+     "close_step": 1.009934,
+     "volume": [
+      1910862.0,
+      3965023.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-28",
+     "prev": "2001-05-25",
+     "adj_step": 3.717663,
+     "close_step": 1.0,
+     "volume": [
+      2063479.0,
+      2222758.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-05-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 30,
+     "date": "2001-05-29",
+     "prev": "2001-05-28",
+     "adj_step": 0.266,
+     "close_step": 0.988906,
+     "volume": [
+      2222758.0,
+      2950401.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-27",
+     "prev": "2001-08-24",
+     "adj_step": 2.186439,
+     "close_step": 1.026834,
+     "volume": [
+      202898622.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-08-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-28",
+     "prev": "2001-08-27",
+     "adj_step": 0.451435,
+     "close_step": 0.961247,
+     "volume": [
+      0.0,
+      346696735.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-27",
+     "prev": "2001-08-24",
+     "adj_step": 2.090678,
+     "close_step": 1.0,
+     "volume": [
+      6652812.0,
+      13876341.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-08-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-28",
+     "prev": "2001-08-27",
+     "adj_step": 0.472391,
+     "close_step": 0.987637,
+     "volume": [
+      13876341.0,
+      7998460.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-27",
+     "prev": "2001-08-24",
+     "adj_step": 3.455467,
+     "close_step": 1.289476,
+     "volume": [
+      1802825.0,
+      1170539.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-08-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-28",
+     "prev": "2001-08-27",
+     "adj_step": 0.287945,
+     "close_step": 0.7716,
+     "volume": [
+      1170539.0,
+      3210633.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-09",
+     "prev": "2001-08-08",
+     "adj_step": 3.726045,
+     "close_step": 1.002261,
+     "volume": [
+      2990057.0,
+      2846550.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-08-10",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-10",
+     "prev": "2001-08-09",
+     "adj_step": 0.269798,
+     "close_step": 1.003008,
+     "volume": [
+      2846550.0,
+      4264857.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-27",
+     "prev": "2001-08-24",
+     "adj_step": 3.717577,
+     "close_step": 1.0,
+     "volume": [
+      8844558.0,
+      4400686.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-08-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-08-28",
+     "prev": "2001-08-27",
+     "adj_step": 0.270183,
+     "close_step": 1.004464,
+     "volume": [
+      4400686.0,
+      7092015.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-09-18",
+     "prev": "2001-09-17",
+     "adj_step": 3.622461,
+     "close_step": 1.005582,
+     "volume": [
+      4188586.0,
+      5954822.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-09-19",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 30,
+     "date": "2001-09-19",
+     "prev": "2001-09-18",
+     "adj_step": 0.274738,
+     "close_step": 0.989691,
+     "volume": [
+      5954822.0,
+      6992858.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-03",
+     "prev": "2001-10-02",
+     "adj_step": 0.009226,
+     "close_step": 1.040895,
+     "volume": [
+      17451.0,
+      2530.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-04",
+     "prev": "2001-10-03",
+     "adj_step": 109.771493,
+     "close_step": 0.972978,
+     "volume": [
+      2530.0,
+      7185.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-11",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-11",
+     "prev": "2001-10-10",
+     "adj_step": 0.009155,
+     "close_step": 1.034745,
+     "volume": [
+      189423.0,
+      2915.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-15",
+     "prev": "2001-10-12",
+     "adj_step": 110.451327,
+     "close_step": 0.977258,
+     "volume": [
+      716.0,
+      3258.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-16",
+     "prev": "2001-10-15",
+     "adj_step": 0.009194,
+     "close_step": 1.038806,
+     "volume": [
+      3258.0,
+      368725.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-18",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-18",
+     "prev": "2001-10-17",
+     "adj_step": 108.721133,
+     "close_step": 0.962231,
+     "volume": [
+      736735.0,
+      173876.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-23",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-23",
+     "prev": "2001-10-22",
+     "adj_step": 0.009278,
+     "close_step": 1.048154,
+     "volume": [
+      1025.0,
+      1788.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-30",
+     "prev": "2001-10-29",
+     "adj_step": 109.166667,
+     "close_step": 0.966297,
+     "volume": [
+      9106.0,
+      5137.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-31",
+     "prev": "2001-10-30",
+     "adj_step": 0.00914,
+     "close_step": 1.032678,
+     "volume": [
+      5137.0,
+      795.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-06",
+     "prev": "2001-11-05",
+     "adj_step": 107.32538,
+     "close_step": 0.949967,
+     "volume": [
+      2514.0,
+      742.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-08",
+     "prev": "2001-11-07",
+     "adj_step": 0.009258,
+     "close_step": 1.045925,
+     "volume": [
+      4474.0,
+      1749.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-12",
+     "prev": "2001-11-09",
+     "adj_step": 107.32538,
+     "close_step": 0.949967,
+     "volume": [
+      985.0,
+      9099.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-15",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-15",
+     "prev": "2001-11-14",
+     "adj_step": 0.00914,
+     "close_step": 1.032669,
+     "volume": [
+      13644.0,
+      1646.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-16",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-16",
+     "prev": "2001-11-15",
+     "adj_step": 107.78913,
+     "close_step": 0.954031,
+     "volume": [
+      1646.0,
+      3479.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-20",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-20",
+     "prev": "2001-11-19",
+     "adj_step": 0.0093,
+     "close_step": 1.050149,
+     "volume": [
+      152777.0,
+      101042.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-21",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-21",
+     "prev": "2001-11-20",
+     "adj_step": 107.522105,
+     "close_step": 0.952246,
+     "volume": [
+      101042.0,
+      255642.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-22",
+     "prev": "2001-11-21",
+     "adj_step": 0.009261,
+     "close_step": 1.045812,
+     "volume": [
+      255642.0,
+      50656.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-26",
+     "prev": "2001-11-23",
+     "adj_step": 108.763214,
+     "close_step": 0.963164,
+     "volume": [
+      898.0,
+      127851.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-28",
+     "prev": "2001-11-27",
+     "adj_step": 0.009203,
+     "close_step": 1.039302,
+     "volume": [
+      60.0,
+      12567.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-29",
+     "prev": "2001-11-28",
+     "adj_step": 108.553191,
+     "close_step": 0.96118,
+     "volume": [
+      12567.0,
+      46500.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-11-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-11-30",
+     "prev": "2001-11-29",
+     "adj_step": 0.009232,
+     "close_step": 1.042563,
+     "volume": [
+      46500.0,
+      139676.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-03",
+     "prev": "2001-11-30",
+     "adj_step": 108.887473,
+     "close_step": 0.964177,
+     "volume": [
+      139676.0,
+      2192.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-05",
+     "prev": "2001-12-04",
+     "adj_step": 0.009261,
+     "close_step": 1.045812,
+     "volume": [
+      34082.0,
+      32725.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-06",
+     "prev": "2001-12-05",
+     "adj_step": 109.775899,
+     "close_step": 0.97213,
+     "volume": [
+      32725.0,
+      60978.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-12",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-12",
+     "prev": "2001-12-11",
+     "adj_step": 0.009322,
+     "close_step": 1.052012,
+     "volume": [
+      7308.0,
+      30951.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-17",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-17",
+     "prev": "2001-12-14",
+     "adj_step": 107.922449,
+     "close_step": 0.956336,
+     "volume": [
+      3398.0,
+      23189.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-24",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-24",
+     "prev": "2001-12-21",
+     "adj_step": 0.009226,
+     "close_step": 1.041475,
+     "volume": [
+      7390.0,
+      7097.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-31",
+     "prev": "2001-12-28",
+     "adj_step": 107.950104,
+     "close_step": 0.956258,
+     "volume": [
+      376.0,
+      15397.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-01",
+     "prev": "2001-12-31",
+     "adj_step": 0.009264,
+     "close_step": 1.045743,
+     "volume": [
+      15397.0,
+      99860.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-02",
+     "prev": "2002-01-01",
+     "adj_step": 109.49896,
+     "close_step": 0.969978,
+     "volume": [
+      99860.0,
+      450.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-25",
+     "prev": "2001-12-24",
+     "adj_step": 2.873839,
+     "close_step": 1.0,
+     "volume": [
+      654029.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-27",
+     "prev": "2001-12-26",
+     "adj_step": 0.36336,
+     "close_step": 1.0442,
+     "volume": [
+      0.0,
+      5827571.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-01",
+     "prev": "2001-12-31",
+     "adj_step": 2.873975,
+     "close_step": 1.0,
+     "volume": [
+      409568.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-02",
+     "prev": "2002-01-01",
+     "adj_step": 0.344821,
+     "close_step": 0.990983,
+     "volume": [
+      0.0,
+      10557799.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-05",
+     "prev": "2001-10-04",
+     "adj_step": 2.039199,
+     "close_step": 0.994211,
+     "volume": [
+      22574392.0,
+      15591833.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-08",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-08",
+     "prev": "2001-10-05",
+     "adj_step": 0.47904,
+     "close_step": 0.982533,
+     "volume": [
+      15591833.0,
+      14505320.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-25",
+     "prev": "2001-12-24",
+     "adj_step": 2.051044,
+     "close_step": 1.0,
+     "volume": [
+      645237.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-27",
+     "prev": "2001-12-26",
+     "adj_step": 0.487866,
+     "close_step": 1.000639,
+     "volume": [
+      0.0,
+      2245561.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-01",
+     "prev": "2001-12-31",
+     "adj_step": 2.05025,
+     "close_step": 0.999618,
+     "volume": [
+      752299.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-02",
+     "prev": "2002-01-01",
+     "adj_step": 0.485076,
+     "close_step": 0.994904,
+     "volume": [
+      0.0,
+      6345186.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-26",
+     "prev": "2001-10-25",
+     "adj_step": 3.619144,
+     "close_step": 1.00463,
+     "volume": [
+      9673722.0,
+      2148008.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-10-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-10-29",
+     "prev": "2001-10-26",
+     "adj_step": 0.280151,
+     "close_step": 1.009217,
+     "volume": [
+      2148008.0,
+      3800997.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-25",
+     "prev": "2001-12-24",
+     "adj_step": 3.602372,
+     "close_step": 1.0,
+     "volume": [
+      220266.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2001-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2001-12-27",
+     "prev": "2001-12-26",
+     "adj_step": 0.287537,
+     "close_step": 1.035833,
+     "volume": [
+      0.0,
+      740046.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-01",
+     "prev": "2001-12-31",
+     "adj_step": 3.602369,
+     "close_step": 1.0,
+     "volume": [
+      154845.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2001-10-01",
+     "exit": "2002-01-01",
+     "n": 30,
+     "date": "2002-01-02",
+     "prev": "2002-01-01",
+     "adj_step": 0.276449,
+     "close_step": 0.995902,
+     "volume": [
+      0.0,
+      1768926.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-03-29",
+     "prev": "2002-03-28",
+     "adj_step": 2.14247,
+     "close_step": 1.026843,
+     "volume": [
+      246934470.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-04-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-04-02",
+     "prev": "2002-04-01",
+     "adj_step": 0.465887,
+     "close_step": 0.972063,
+     "volume": [
+      0.0,
+      297518619.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-01-31",
+     "prev": "2002-01-30",
+     "adj_step": 0.009398,
+     "close_step": 1.061123,
+     "volume": [
+      8605.0,
+      199344.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-02-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-02-01",
+     "prev": "2002-01-31",
+     "adj_step": 111.420755,
+     "close_step": 0.98685,
+     "volume": [
+      199344.0,
+      27716.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-03-29",
+     "prev": "2002-03-28",
+     "adj_step": 0.009208,
+     "close_step": 1.039562,
+     "volume": [
+      19525.0,
+      150755.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-04-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-04-02",
+     "prev": "2002-04-01",
+     "adj_step": 107.001876,
+     "close_step": 0.947799,
+     "volume": [
+      102166.0,
+      61501.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-03-29",
+     "prev": "2002-03-28",
+     "adj_step": 2.028962,
+     "close_step": 1.0,
+     "volume": [
+      21923050.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-04-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-04-02",
+     "prev": "2002-04-01",
+     "adj_step": 0.483998,
+     "close_step": 0.982026,
+     "volume": [
+      0.0,
+      17997350.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-03-29",
+     "prev": "2002-03-28",
+     "adj_step": 3.110886,
+     "close_step": 1.0,
+     "volume": [
+      5159092.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-04-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-04-02",
+     "prev": "2002-04-01",
+     "adj_step": 0.321919,
+     "close_step": 1.001439,
+     "volume": [
+      0.0,
+      5367463.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-03-29",
+     "prev": "2002-03-28",
+     "adj_step": 3.379986,
+     "close_step": 1.289488,
+     "volume": [
+      2440536.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-04-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-04-02",
+     "prev": "2002-04-01",
+     "adj_step": 0.302934,
+     "close_step": 0.794029,
+     "volume": [
+      0.0,
+      4769403.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-04-08",
+     "prev": "2002-04-05",
+     "adj_step": 0.009172,
+     "close_step": 1.035648,
+     "volume": [
+      48602.0,
+      4988.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-04-09",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-04-09",
+     "prev": "2002-04-08",
+     "adj_step": 109.030189,
+     "close_step": 0.965579,
+     "volume": [
+      4988.0,
+      57366.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-06",
+     "prev": "2002-05-03",
+     "adj_step": 0.009219,
+     "close_step": 1.040572,
+     "volume": [
+      224158.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-07",
+     "prev": "2002-05-06",
+     "adj_step": 107.055944,
+     "close_step": 0.948489,
+     "volume": [
+      0.0,
+      5557.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-03",
+     "prev": "2002-05-31",
+     "adj_step": 0.009259,
+     "close_step": 1.045215,
+     "volume": [
+      9576.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-06-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-05",
+     "prev": "2002-06-04",
+     "adj_step": 107.422662,
+     "close_step": 0.951585,
+     "volume": [
+      0.0,
+      31872.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-06",
+     "prev": "2002-05-03",
+     "adj_step": 2.028989,
+     "close_step": 1.0,
+     "volume": [
+      18963842.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-07",
+     "prev": "2002-05-06",
+     "adj_step": 0.484457,
+     "close_step": 0.982961,
+     "volume": [
+      0.0,
+      12301900.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-03",
+     "prev": "2002-05-31",
+     "adj_step": 2.029015,
+     "close_step": 1.0,
+     "volume": [
+      11768390.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-06-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-05",
+     "prev": "2002-06-04",
+     "adj_step": 0.487697,
+     "close_step": 0.989535,
+     "volume": [
+      0.0,
+      10333480.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-06",
+     "prev": "2002-05-03",
+     "adj_step": 3.28526,
+     "close_step": 1.289508,
+     "volume": [
+      7388561.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-07",
+     "prev": "2002-05-06",
+     "adj_step": 0.302709,
+     "close_step": 0.771252,
+     "volume": [
+      0.0,
+      2397938.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-03",
+     "prev": "2002-05-31",
+     "adj_step": 3.285252,
+     "close_step": 1.289492,
+     "volume": [
+      3481019.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-06-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-05",
+     "prev": "2002-06-04",
+     "adj_step": 0.311047,
+     "close_step": 0.792476,
+     "volume": [
+      0.0,
+      2879656.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-06",
+     "prev": "2002-05-03",
+     "adj_step": 3.548229,
+     "close_step": 1.0,
+     "volume": [
+      2314245.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-05-07",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-05-07",
+     "prev": "2002-05-06",
+     "adj_step": 0.279794,
+     "close_step": 0.992764,
+     "volume": [
+      0.0,
+      3465650.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-03",
+     "prev": "2002-05-31",
+     "adj_step": 3.548219,
+     "close_step": 1.0,
+     "volume": [
+      8412831.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-06-05",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-05",
+     "prev": "2002-06-04",
+     "adj_step": 0.277379,
+     "close_step": 0.984195,
+     "volume": [
+      0.0,
+      4326181.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-26",
+     "prev": "2002-08-23",
+     "adj_step": 2.112461,
+     "close_step": 1.026833,
+     "volume": [
+      19601353.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-08-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-27",
+     "prev": "2002-08-26",
+     "adj_step": 0.483323,
+     "close_step": 0.994337,
+     "volume": [
+      0.0,
+      15502577.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-26",
+     "prev": "2002-08-23",
+     "adj_step": 0.009251,
+     "close_step": 1.044253,
+     "volume": [
+      504.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-08-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-27",
+     "prev": "2002-08-26",
+     "adj_step": 109.35,
+     "close_step": 0.968709,
+     "volume": [
+      0.0,
+      9442.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-26",
+     "prev": "2002-08-23",
+     "adj_step": 2.03031,
+     "close_step": 1.000661,
+     "volume": [
+      8590068.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-08-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-27",
+     "prev": "2002-08-26",
+     "adj_step": 0.501969,
+     "close_step": 1.018494,
+     "volume": [
+      0.0,
+      11071600.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-26",
+     "prev": "2002-08-23",
+     "adj_step": 3.548291,
+     "close_step": 1.0,
+     "volume": [
+      2428638.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-08-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-27",
+     "prev": "2002-08-26",
+     "adj_step": 0.284328,
+     "close_step": 1.008876,
+     "volume": [
+      0.0,
+      3199498.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-26",
+     "prev": "2002-08-23",
+     "adj_step": 0.499731,
+     "close_step": 0.74626,
+     "volume": [
+      246048.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-08-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-08-27",
+     "prev": "2002-08-26",
+     "adj_step": 1.974316,
+     "close_step": 1.322157,
+     "volume": [
+      0.0,
+      448433.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-25",
+     "prev": "2002-12-24",
+     "adj_step": 0.009135,
+     "close_step": 1.04315,
+     "volume": [
+      12318.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 109.828201,
+     "close_step": 0.961727,
+     "volume": [
+      0.0,
+      14474.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-01",
+     "prev": "2002-12-31",
+     "adj_step": 0.009089,
+     "close_step": 1.037791,
+     "volume": [
+      3273.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 111.35387,
+     "close_step": 0.975253,
+     "volume": [
+      0.0,
+      63268.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-25",
+     "prev": "2002-12-24",
+     "adj_step": 1.993408,
+     "close_step": 1.0,
+     "volume": [
+      2295274.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 0.487189,
+     "close_step": 0.971154,
+     "volume": [
+      0.0,
+      3724773.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-01",
+     "prev": "2002-12-31",
+     "adj_step": 1.993428,
+     "close_step": 1.0,
+     "volume": [
+      1754465.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 0.518746,
+     "close_step": 1.034074,
+     "volume": [
+      0.0,
+      7954956.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-25",
+     "prev": "2002-12-24",
+     "adj_step": 3.232214,
+     "close_step": 1.289478,
+     "volume": [
+      420398.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 0.324301,
+     "close_step": 0.812882,
+     "volume": [
+      0.0,
+      4614020.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-01",
+     "prev": "2002-12-31",
+     "adj_step": 3.232432,
+     "close_step": 1.289493,
+     "volume": [
+      350957.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 0.304729,
+     "close_step": 0.763859,
+     "volume": [
+      0.0,
+      1573669.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-25",
+     "prev": "2002-12-24",
+     "adj_step": 3.427676,
+     "close_step": 1.0,
+     "volume": [
+      1653173.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 0.286254,
+     "close_step": 0.981175,
+     "volume": [
+      0.0,
+      534644.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-01",
+     "prev": "2002-12-31",
+     "adj_step": 3.427719,
+     "close_step": 1.0,
+     "volume": [
+      352505.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 0.287452,
+     "close_step": 0.985294,
+     "volume": [
+      0.0,
+      2398887.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-25",
+     "prev": "2002-12-24",
+     "adj_step": 0.510514,
+     "close_step": 0.746279,
+     "volume": [
+      73326.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2002-12-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2002-12-27",
+     "prev": "2002-12-26",
+     "adj_step": 1.928899,
+     "close_step": 1.319551,
+     "volume": [
+      0.0,
+      66692.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-01",
+     "prev": "2002-12-31",
+     "adj_step": 0.510516,
+     "close_step": 0.746257,
+     "volume": [
+      124712.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2002-10-01",
+     "exit": "2003-01-01",
+     "n": 30,
+     "date": "2003-01-02",
+     "prev": "2003-01-01",
+     "adj_step": 1.929093,
+     "close_step": 1.319705,
+     "volume": [
+      0.0,
+      279140.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-18",
+     "prev": "2003-04-17",
+     "adj_step": 0.009197,
+     "close_step": 1.049539,
+     "volume": [
+      26.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-04-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-22",
+     "prev": "2003-04-21",
+     "adj_step": 109.156673,
+     "close_step": 0.956492,
+     "volume": [
+      0.0,
+      9238.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-05",
+     "prev": "2003-05-02",
+     "adj_step": 0.009126,
+     "close_step": 1.041478,
+     "volume": [
+      80815.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-06",
+     "prev": "2003-05-05",
+     "adj_step": 112.60274,
+     "close_step": 0.986745,
+     "volume": [
+      0.0,
+      138710.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-26",
+     "prev": "2003-05-23",
+     "adj_step": 0.009098,
+     "close_step": 1.037967,
+     "volume": [
+      29843.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-27",
+     "prev": "2003-05-26",
+     "adj_step": 109.543478,
+     "close_step": 0.960178,
+     "volume": [
+      0.0,
+      167161.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-18",
+     "prev": "2003-04-17",
+     "adj_step": 3.012807,
+     "close_step": 1.0,
+     "volume": [
+      4576924.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-04-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-22",
+     "prev": "2003-04-21",
+     "adj_step": 0.329499,
+     "close_step": 0.992702,
+     "volume": [
+      0.0,
+      2889404.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-05",
+     "prev": "2003-05-02",
+     "adj_step": 3.012844,
+     "close_step": 1.0,
+     "volume": [
+      5916773.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-06",
+     "prev": "2003-05-05",
+     "adj_step": 0.327751,
+     "close_step": 0.98745,
+     "volume": [
+      0.0,
+      6725897.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-26",
+     "prev": "2003-05-23",
+     "adj_step": 3.012783,
+     "close_step": 1.0,
+     "volume": [
+      6724632.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RIO.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-27",
+     "prev": "2003-05-26",
+     "adj_step": 0.332766,
+     "close_step": 1.002566,
+     "volume": [
+      0.0,
+      4942822.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-18",
+     "prev": "2003-04-17",
+     "adj_step": 3.125076,
+     "close_step": 1.2895,
+     "volume": [
+      2361071.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-04-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-22",
+     "prev": "2003-04-21",
+     "adj_step": 0.321686,
+     "close_step": 0.779533,
+     "volume": [
+      0.0,
+      6378617.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-05",
+     "prev": "2003-05-02",
+     "adj_step": 3.124887,
+     "close_step": 1.289485,
+     "volume": [
+      3913141.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-06",
+     "prev": "2003-05-05",
+     "adj_step": 0.332549,
+     "close_step": 0.805884,
+     "volume": [
+      0.0,
+      4931842.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-26",
+     "prev": "2003-05-23",
+     "adj_step": 3.125035,
+     "close_step": 1.2895,
+     "volume": [
+      3747656.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-27",
+     "prev": "2003-05-26",
+     "adj_step": 0.308934,
+     "close_step": 0.74865,
+     "volume": [
+      0.0,
+      6548950.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-18",
+     "prev": "2003-04-17",
+     "adj_step": 3.370729,
+     "close_step": 1.0,
+     "volume": [
+      2175363.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-04-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-22",
+     "prev": "2003-04-21",
+     "adj_step": 0.297808,
+     "close_step": 1.003794,
+     "volume": [
+      0.0,
+      1032133.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-05",
+     "prev": "2003-05-02",
+     "adj_step": 3.370594,
+     "close_step": 1.0,
+     "volume": [
+      1934266.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-06",
+     "prev": "2003-05-05",
+     "adj_step": 0.293234,
+     "close_step": 0.988381,
+     "volume": [
+      0.0,
+      3322665.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-26",
+     "prev": "2003-05-23",
+     "adj_step": 3.370722,
+     "close_step": 1.0,
+     "volume": [
+      3083662.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-27",
+     "prev": "2003-05-26",
+     "adj_step": 0.297365,
+     "close_step": 1.002333,
+     "volume": [
+      0.0,
+      4619030.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-18",
+     "prev": "2003-04-17",
+     "adj_step": 0.527327,
+     "close_step": 0.746266,
+     "volume": [
+      1481217.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-04-22",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-22",
+     "prev": "2003-04-21",
+     "adj_step": 1.910841,
+     "close_step": 1.350278,
+     "volume": [
+      0.0,
+      627217.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-05",
+     "prev": "2003-05-02",
+     "adj_step": 0.527329,
+     "close_step": 0.746279,
+     "volume": [
+      1433600.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-06",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-06",
+     "prev": "2003-05-05",
+     "adj_step": 1.936519,
+     "close_step": 1.368381,
+     "volume": [
+      0.0,
+      1229431.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-26",
+     "prev": "2003-05-23",
+     "adj_step": 0.52733,
+     "close_step": 0.746269,
+     "volume": [
+      712859.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-05-27",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-05-27",
+     "prev": "2003-05-26",
+     "adj_step": 1.911704,
+     "close_step": 1.350861,
+     "volume": [
+      0.0,
+      949780.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-25",
+     "prev": "2003-08-22",
+     "adj_step": 0.009195,
+     "close_step": 1.049067,
+     "volume": [
+      32926.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-08-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-26",
+     "prev": "2003-08-25",
+     "adj_step": 109.385387,
+     "close_step": 0.958785,
+     "volume": [
+      0.0,
+      29892.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-25",
+     "prev": "2003-08-22",
+     "adj_step": 2.781487,
+     "close_step": 1.000056,
+     "volume": [
+      11104477.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-08-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-26",
+     "prev": "2003-08-25",
+     "adj_step": 0.354514,
+     "close_step": 0.986033,
+     "volume": [
+      0.0,
+      12905738.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-25",
+     "prev": "2003-08-22",
+     "adj_step": 3.370626,
+     "close_step": 1.0,
+     "volume": [
+      28692240.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-08-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-26",
+     "prev": "2003-08-25",
+     "adj_step": 0.295531,
+     "close_step": 0.996109,
+     "volume": [
+      0.0,
+      3154016.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-25",
+     "prev": "2003-08-22",
+     "adj_step": 0.527348,
+     "close_step": 0.746261,
+     "volume": [
+      327748.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-08-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "VANQ.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-08-26",
+     "prev": "2003-08-25",
+     "adj_step": 1.854698,
+     "close_step": 1.310634,
+     "volume": [
+      0.0,
+      932344.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-25",
+     "prev": "2003-12-24",
+     "adj_step": 2.014751,
+     "close_step": 1.026837,
+     "volume": [
+      5334802.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-29",
+     "prev": "2003-12-26",
+     "adj_step": 0.498092,
+     "close_step": 0.977324,
+     "volume": [
+      0.0,
+      6271752.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-01",
+     "prev": "2003-12-31",
+     "adj_step": 2.014852,
+     "close_step": 1.026839,
+     "volume": [
+      4778113.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 0.502045,
+     "close_step": 0.985095,
+     "volume": [
+      0.0,
+      13625793.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-25",
+     "prev": "2003-12-24",
+     "adj_step": 0.00919,
+     "close_step": 1.049455,
+     "volume": [
+      204027.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-29",
+     "prev": "2003-12-26",
+     "adj_step": 109.78882,
+     "close_step": 0.961396,
+     "volume": [
+      0.0,
+      1980.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-01",
+     "prev": "2003-12-31",
+     "adj_step": 0.009093,
+     "close_step": 1.037607,
+     "volume": [
+      9166.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CAL.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 109.562576,
+     "close_step": 0.96018,
+     "volume": [
+      0.0,
+      7075.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-25",
+     "prev": "2003-12-24",
+     "adj_step": 2.757862,
+     "close_step": 1.000239,
+     "volume": [
+      3438215.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-29",
+     "prev": "2003-12-26",
+     "adj_step": 0.361343,
+     "close_step": 0.99622,
+     "volume": [
+      0.0,
+      3464121.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-01",
+     "prev": "2003-12-31",
+     "adj_step": 2.757171,
+     "close_step": 1.0,
+     "volume": [
+      2132357.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 0.363562,
+     "close_step": 1.002396,
+     "volume": [
+      0.0,
+      6272239.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RKT.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2003-12-25",
+     "prev": "2003-12-24",
+     "adj_step": 1.804174,
+     "close_step": 0.9774,
+     "volume": [
+      611230.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2003-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RKT.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-01",
+     "prev": "2003-12-31",
+     "adj_step": 1.804179,
+     "close_step": 0.977405,
+     "volume": [
+      421004.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-01-02",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RKT.L",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 30,
+     "date": "2004-01-02",
+     "prev": "2004-01-01",
+     "adj_step": 0.554708,
+     "close_step": 1.023927,
+     "volume": [
+      0.0,
+      1812003.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-09",
+     "prev": "2004-04-08",
+     "adj_step": 2.756346,
+     "close_step": 0.999782,
+     "volume": [
+      15961140.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-13",
+     "prev": "2004-04-12",
+     "adj_step": 0.358481,
+     "close_step": 0.98835,
+     "volume": [
+      0.0,
+      13768736.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-03",
+     "prev": "2004-04-30",
+     "adj_step": 2.712331,
+     "close_step": 1.0,
+     "volume": [
+      15701190.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-05-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-04",
+     "prev": "2004-05-03",
+     "adj_step": 0.376256,
+     "close_step": 1.020589,
+     "volume": [
+      0.0,
+      17598220.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-31",
+     "prev": "2004-05-28",
+     "adj_step": 2.713133,
+     "close_step": 1.000238,
+     "volume": [
+      18809555.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-06-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-01",
+     "prev": "2004-05-31",
+     "adj_step": 0.365124,
+     "close_step": 0.990356,
+     "volume": [
+      0.0,
+      16079402.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-09",
+     "prev": "2004-04-08",
+     "adj_step": 2.987296,
+     "close_step": 1.289504,
+     "volume": [
+      8572937.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-04-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-04-13",
+     "prev": "2004-04-12",
+     "adj_step": 0.341306,
+     "close_step": 0.790652,
+     "volume": [
+      0.0,
+      12159600.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-03",
+     "prev": "2004-04-30",
+     "adj_step": 2.987231,
+     "close_step": 1.289497,
+     "volume": [
+      7277046.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-05-04",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-04",
+     "prev": "2004-05-03",
+     "adj_step": 0.33633,
+     "close_step": 0.779154,
+     "volume": [
+      0.0,
+      2974339.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-05-31",
+     "prev": "2004-05-28",
+     "adj_step": 2.987347,
+     "close_step": 1.289481,
+     "volume": [
+      5913544.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-06-01",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "RNK.L",
+     "rebalance": "2004-04-01",
+     "exit": "2004-07-01",
+     "n": 30,
+     "date": "2004-06-01",
+     "prev": "2004-05-31",
+     "adj_step": 0.336115,
+     "close_step": 0.778653,
+     "volume": [
+      0.0,
+      7170213.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 30,
+     "date": "2004-08-30",
+     "prev": "2004-08-27",
+     "adj_step": 2.712939,
+     "close_step": 1.000246,
+     "volume": [
+      11660385.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-08-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 30,
+     "date": "2004-08-31",
+     "prev": "2004-08-30",
+     "adj_step": 0.367487,
+     "close_step": 0.996723,
+     "volume": [
+      0.0,
+      20021254.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 1.929164,
+     "close_step": 1.025732,
+     "volume": [
+      20226252.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-29",
+     "prev": "2004-12-28",
+     "adj_step": 0.518696,
+     "close_step": 0.975545,
+     "volume": [
+      0.0,
+      13914700.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2005-01-03",
+     "prev": "2004-12-31",
+     "adj_step": 1.931246,
+     "close_step": 1.026822,
+     "volume": [
+      2650330.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 2.377361,
+     "close_step": 0.989577,
+     "volume": [
+      6336999.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-29",
+     "prev": "2004-12-28",
+     "adj_step": 0.419952,
+     "close_step": 1.00889,
+     "volume": [
+      0.0,
+      9752807.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2005-01-03",
+     "prev": "2004-12-31",
+     "adj_step": 2.402351,
+     "close_step": 1.0,
+     "volume": [
+      1825766.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 3.085171,
+     "close_step": 1.002308,
+     "volume": [
+      370467.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-29",
+     "prev": "2004-12-28",
+     "adj_step": 0.325994,
+     "close_step": 1.003454,
+     "volume": [
+      0.0,
+      1690436.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2005-01-03",
+     "prev": "2004-12-31",
+     "adj_step": 3.078056,
+     "close_step": 1.0,
+     "volume": [
+      500607.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-27",
+     "prev": "2004-12-24",
+     "adj_step": 2.845828,
+     "close_step": 1.002776,
+     "volume": [
+      1657474.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2004-12-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-12-29",
+     "prev": "2004-12-28",
+     "adj_step": 0.353041,
+     "close_step": 1.001889,
+     "volume": [
+      0.0,
+      1963044.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-01-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2005-01-03",
+     "prev": "2004-12-31",
+     "adj_step": 2.83259,
+     "close_step": 0.998127,
+     "volume": [
+      679362.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-04",
+     "prev": "2005-01-03",
+     "adj_step": 0.523154,
+     "close_step": 0.983928,
+     "volume": [
+      0.0,
+      41576022.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 1.881406,
+     "close_step": 1.026832,
+     "volume": [
+      85381527.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "BARC.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 0.531023,
+     "close_step": 0.972985,
+     "volume": [
+      0.0,
+      74816396.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "INVP.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-04",
+     "prev": "2005-01-03",
+     "adj_step": 0.381528,
+     "close_step": 0.97601,
+     "volume": [
+      0.0,
+      1311003.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "INVP.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 2.56675,
+     "close_step": 1.00335,
+     "volume": [
+      515721.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "INVP.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 0.379818,
+     "close_step": 0.971663,
+     "volume": [
+      0.0,
+      3225044.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-04",
+     "prev": "2005-01-03",
+     "adj_step": 0.325993,
+     "close_step": 1.003438,
+     "volume": [
+      0.0,
+      3765103.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 3.036345,
+     "close_step": 1.0,
+     "volume": [
+      10374416.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 0.327677,
+     "close_step": 0.994955,
+     "volume": [
+      0.0,
+      4651115.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-01-04",
+     "prev": "2005-01-03",
+     "adj_step": 0.3553,
+     "close_step": 1.008285,
+     "volume": [
+      0.0,
+      9333719.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "trading resumed after zero-volume days: a repricing"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-25",
+     "prev": "2005-03-24",
+     "adj_step": 2.832597,
+     "close_step": 0.998122,
+     "volume": [
+      5403008.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-03-29",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-03-29",
+     "prev": "2005-03-28",
+     "adj_step": 0.355584,
+     "close_step": 1.009118,
+     "volume": [
+      0.0,
+      4934672.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-02",
+     "prev": "2005-04-29",
+     "adj_step": 1.817583,
+     "close_step": 1.0,
+     "volume": [
+      10388315.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-05-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-30",
+     "prev": "2005-05-27",
+     "adj_step": 1.817593,
+     "close_step": 1.0,
+     "volume": [
+      10734033.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-05-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-31",
+     "prev": "2005-05-30",
+     "adj_step": 0.546386,
+     "close_step": 0.99309,
+     "volume": [
+      0.0,
+      23514496.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PAGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-02",
+     "prev": "2005-04-29",
+     "adj_step": 2.199309,
+     "close_step": 1.0,
+     "volume": [
+      752969.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-05-03",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PAGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-03",
+     "prev": "2005-05-02",
+     "adj_step": 0.465368,
+     "close_step": 1.023438,
+     "volume": [
+      0.0,
+      1774623.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PAGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-30",
+     "prev": "2005-05-27",
+     "adj_step": 2.168754,
+     "close_step": 1.0,
+     "volume": [
+      6319223.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-05-31",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PAGE.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-31",
+     "prev": "2005-05-30",
+     "adj_step": 0.467246,
+     "close_step": 1.013423,
+     "volume": [
+      0.0,
+      3095477.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-29",
+     "prev": "2005-08-26",
+     "adj_step": 1.817573,
+     "close_step": 1.0,
+     "volume": [
+      8947980.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-08-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DGE.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-30",
+     "prev": "2005-08-29",
+     "adj_step": 0.545331,
+     "close_step": 0.991184,
+     "volume": [
+      0.0,
+      10233524.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-29",
+     "prev": "2005-08-26",
+     "adj_step": 2.043473,
+     "close_step": 1.0,
+     "volume": [
+      1309371.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-08-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "PSON.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-30",
+     "prev": "2005-08-29",
+     "adj_step": 0.483498,
+     "close_step": 0.988024,
+     "volume": [
+      0.0,
+      3738031.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-29",
+     "prev": "2005-08-26",
+     "adj_step": 2.945493,
+     "close_step": 1.0,
+     "volume": [
+      1091833.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-08-30",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-08-30",
+     "prev": "2005-08-29",
+     "adj_step": 0.33776,
+     "close_step": 0.994872,
+     "volume": [
+      0.0,
+      1526455.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "III.L",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 30,
+     "date": "2005-12-26",
+     "prev": "2005-12-23",
+     "adj_step": 2.056588,
+     "close_step": 1.149751,
+     "volume": [
+      648807.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "III.L",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 30,
+     "date": "2005-12-28",
+     "prev": "2005-12-27",
+     "adj_step": 0.489676,
+     "close_step": 0.875895,
+     "volume": [
+      0.0,
+      2147926.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "INVP.L",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 30,
+     "date": "2005-12-26",
+     "prev": "2005-12-23",
+     "adj_step": 2.56956,
+     "close_step": 1.040086,
+     "volume": [
+      990626.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "INVP.L",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 30,
+     "date": "2005-12-28",
+     "prev": "2005-12-27",
+     "adj_step": 0.395051,
+     "close_step": 0.976019,
+     "volume": [
+      0.0,
+      371640.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 30,
+     "date": "2005-12-26",
+     "prev": "2005-12-23",
+     "adj_step": 2.945442,
+     "close_step": 1.0,
+     "volume": [
+      341311.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2005-12-28",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "SSE.L",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 30,
+     "date": "2005-12-28",
+     "prev": "2005-12-27",
+     "adj_step": 0.341181,
+     "close_step": 1.004926,
+     "volume": [
+      0.0,
+      1137921.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "DLAR.L",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 30,
+     "date": "2008-11-17",
+     "prev": "2008-11-14",
+     "adj_step": 2.289607,
+     "close_step": 1.234457,
+     "volume": [
+      1352316.0,
+      316892.0
+     ],
+     "split_rows": [
+      [
+       "2008-11-17",
+       25.0,
+       39.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row"
+    }
+   ],
+   "split_rows_in_windows": [
+    {
+     "symbol": "DLAR.L",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 30,
+     "date": "2000-02-01",
+     "bar": "2000-02-01",
+     "ratio": "17:20",
+     "price_factor": 1.176471,
+     "close_step": 0.866404,
+     "adj_step": 0.866403,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MKS.L",
+     "rebalance": "2002-01-01",
+     "exit": "2002-04-01",
+     "n": 30,
+     "date": "2002-03-19",
+     "bar": "2002-03-26",
+     "ratio": "17:21",
+     "price_factor": 1.235294,
+     "close_step": 1.042716,
+     "adj_step": 1.042685,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EZJ.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-18",
+     "bar": "2002-06-18",
+     "ratio": "1129:1000",
+     "price_factor": 0.88574,
+     "close_step": 0.838719,
+     "adj_step": 0.838745,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "IMB.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-04-09",
+     "bar": "2002-04-09",
+     "ratio": "599:500",
+     "price_factor": 0.834725,
+     "close_step": 1.024084,
+     "adj_step": 1.024057,
+     "unadjusted": false
+    },
+    {
+     "symbol": "PNN.L",
+     "rebalance": "2002-07-01",
+     "exit": "2002-10-01",
+     "n": 30,
+     "date": "2002-09-04",
+     "bar": "2002-09-04",
+     "ratio": "9:10",
+     "price_factor": 1.111111,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CCL.L",
+     "rebalance": "2003-04-01",
+     "exit": "2003-07-01",
+     "n": 30,
+     "date": "2003-04-22",
+     "bar": "2003-04-22",
+     "ratio": "1:3",
+     "price_factor": 3.0,
+     "close_step": 1.003143,
+     "adj_step": 1.003142,
+     "unadjusted": false
+    },
+    {
+     "symbol": "KGF.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-07-07",
+     "bar": "2003-07-07",
+     "ratio": "7:8",
+     "price_factor": 1.142857,
+     "close_step": 1.035448,
+     "adj_step": 1.035476,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "CNA.L",
+     "rebalance": "2004-10-01",
+     "exit": "2005-01-01",
+     "n": 30,
+     "date": "2004-10-25",
+     "bar": "2004-10-25",
+     "ratio": "9:10",
+     "price_factor": 1.111111,
+     "close_step": 0.89145,
+     "adj_step": 0.997097,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GRI.L",
+     "rebalance": "2005-01-01",
+     "exit": "2005-04-01",
+     "n": 30,
+     "date": "2005-02-25",
+     "bar": "2005-02-25",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.029693,
+     "adj_step": 1.029762,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BNZL.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-06-06",
+     "bar": "2005-06-06",
+     "ratio": "7:9",
+     "price_factor": 1.285714,
+     "close_step": 0.767051,
+     "adj_step": 0.767038,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WTB.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-16",
+     "bar": "2005-05-16",
+     "ratio": "6:7",
+     "price_factor": 1.166667,
+     "close_step": 0.990435,
+     "adj_step": 1.18118,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "SHEL.L",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 30,
+     "date": "2005-07-15",
+     "bar": "2005-07-15",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.985429,
+     "adj_step": 0.985429,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ANTO.L",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 30,
+     "date": "2006-06-19",
+     "bar": "2006-06-19",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.015295,
+     "adj_step": 1.015271,
+     "unadjusted": false
+    },
+    {
+     "symbol": "EMG.L",
+     "rebalance": "2006-07-01",
+     "exit": "2006-10-01",
+     "n": 30,
+     "date": "2006-08-14",
+     "bar": "2006-08-14",
+     "ratio": "6:1",
+     "price_factor": 0.166667,
+     "close_step": 1.00204,
+     "adj_step": 1.00197,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MAB.L",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 30,
+     "date": "2006-10-18",
+     "bar": "2006-10-18",
+     "ratio": "34:41",
+     "price_factor": 1.205882,
+     "close_step": 0.857307,
+     "adj_step": 0.997098,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WTB.L",
+     "rebalance": "2007-01-01",
+     "exit": "2007-04-01",
+     "n": 30,
+     "date": "2007-01-08",
+     "bar": "2007-01-08",
+     "ratio": "42:47",
+     "price_factor": 1.119048,
+     "close_step": 0.998811,
+     "adj_step": 0.998802,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 30,
+     "date": "2007-07-02",
+     "bar": "2007-07-02",
+     "ratio": "91:100",
+     "price_factor": 1.098901,
+     "close_step": 1.020448,
+     "adj_step": 1.020449,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "REL.L",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 30,
+     "date": "2008-01-07",
+     "bar": "2008-01-07",
+     "ratio": "58:67",
+     "price_factor": 1.155172,
+     "close_step": 0.979244,
+     "adj_step": 1.11476,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "UU.L",
+     "rebalance": "2008-07-01",
+     "exit": "2008-10-01",
+     "n": 30,
+     "date": "2008-07-28",
+     "bar": "2008-07-28",
+     "ratio": "193:250",
+     "price_factor": 1.295337,
+     "close_step": 0.974913,
+     "adj_step": 0.974902,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DLAR.L",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 30,
+     "date": "2008-11-17",
+     "bar": "2008-11-17",
+     "ratio": "25:39",
+     "price_factor": 1.56,
+     "close_step": 1.234457,
+     "adj_step": 2.289607,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GRI.L",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 30,
+     "date": "2009-12-01",
+     "bar": "2009-12-01",
+     "ratio": "1753:1000",
+     "price_factor": 0.570451,
+     "close_step": 0.921971,
+     "adj_step": 0.921971,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RR.L",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 30,
+     "date": "2013-04-24",
+     "bar": "2013-04-24",
+     "ratio": "1:120",
+     "price_factor": 120.0,
+     "close_step": 0.983478,
+     "adj_step": 0.993748,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VOD.L",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 30,
+     "date": "2014-02-24",
+     "bar": "2014-02-24",
+     "ratio": "6:11",
+     "price_factor": 1.833333,
+     "close_step": 1.048716,
+     "adj_step": 1.048707,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LSEG.L",
+     "rebalance": "2014-07-01",
+     "exit": "2014-10-01",
+     "n": 30,
+     "date": "2014-09-11",
+     "bar": "2014-09-11",
+     "ratio": "217:200",
+     "price_factor": 0.921659,
+     "close_step": 0.911176,
+     "adj_step": 0.911174,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "DTY.L",
+     "rebalance": "2014-10-01",
+     "exit": "2015-01-01",
+     "n": 30,
+     "date": "2014-11-03",
+     "bar": "2014-11-03",
+     "ratio": "11:12",
+     "price_factor": 1.090909,
+     "close_step": 0.913164,
+     "adj_step": 0.913164,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SPX.L",
+     "rebalance": "2015-04-01",
+     "exit": "2015-07-01",
+     "n": 30,
+     "date": "2015-06-15",
+     "bar": "2015-06-15",
+     "ratio": "27:28",
+     "price_factor": 1.037037,
+     "close_step": 0.982446,
+     "adj_step": 0.982444,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CAPC.L",
+     "rebalance": "2015-07-01",
+     "exit": "2015-10-01",
+     "n": 30,
+     "date": "2015-09-03",
+     "bar": "2015-09-03",
+     "ratio": "940:939",
+     "price_factor": 0.998936,
+     "close_step": 1.002038,
+     "adj_step": 1.003175,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MRO.L",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 30,
+     "date": "2016-08-09",
+     "bar": "2016-08-09",
+     "ratio": "1061:200",
+     "price_factor": 0.188501,
+     "close_step": 0.951716,
+     "adj_step": 0.951744,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JD.L",
+     "rebalance": "2016-10-01",
+     "exit": "2017-01-01",
+     "n": 30,
+     "date": "2016-11-28",
+     "bar": "2016-11-28",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.041014,
+     "adj_step": 1.041,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SGRO.L",
+     "rebalance": "2017-01-01",
+     "exit": "2017-04-01",
+     "n": 30,
+     "date": "2017-03-13",
+     "bar": "2017-03-13",
+     "ratio": "209:200",
+     "price_factor": 0.956938,
+     "close_step": 1.020312,
+     "adj_step": 1.020329,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RMV.L",
+     "rebalance": "2018-07-01",
+     "exit": "2018-10-01",
+     "n": 30,
+     "date": "2018-08-31",
+     "bar": "2018-08-31",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 0.997062,
+     "adj_step": 0.997072,
+     "unadjusted": false
+    },
+    {
+     "symbol": "PNN.L",
+     "rebalance": "2021-07-01",
+     "exit": "2021-10-01",
+     "n": 30,
+     "date": "2021-07-05",
+     "bar": "2021-07-05",
+     "ratio": "2:3",
+     "price_factor": 1.5,
+     "close_step": 1.038347,
+     "adj_step": 1.512566,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "GSK.L",
+     "rebalance": "2022-07-01",
+     "exit": "2022-10-01",
+     "n": 28,
+     "date": "2022-07-19",
+     "bar": "2022-07-19",
+     "ratio": "4:5",
+     "price_factor": 1.25,
+     "close_step": 1.026565,
+     "adj_step": 1.026567,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MRO.L",
+     "rebalance": "2023-04-01",
+     "exit": "2023-07-01",
+     "n": 29,
+     "date": "2023-04-20",
+     "bar": "2023-04-20",
+     "ratio": "1:3",
+     "price_factor": 3.0,
+     "close_step": 1.216566,
+     "adj_step": 1.216553,
+     "unadjusted": false
+    },
+    {
+     "symbol": "PPHC.L",
+     "rebalance": "2025-07-01",
+     "exit": "2025-10-01",
+     "n": 29,
+     "date": "2025-10-02",
+     "bar": "2025-10-02",
+     "ratio": "1:5",
+     "price_factor": 5.0,
+     "close_step": 1.07,
+     "adj_step": 1.07,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RKT.L",
+     "rebalance": "2026-01-01",
+     "exit": "2026-04-01",
+     "n": 30,
+     "date": "2026-02-02",
+     "bar": "2026-02-02",
+     "ratio": "24:25",
+     "price_factor": 1.041667,
+     "close_step": 1.014773,
+     "adj_step": 1.055489,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RKT.L",
+     "rebalance": "2026-01-01",
+     "exit": "2026-04-01",
+     "n": 30,
+     "date": "2026-02-02",
+     "bar": "2026-02-02",
+     "ratio": "24:25",
+     "price_factor": 1.041667,
+     "close_step": 1.014773,
+     "adj_step": 1.055489,
+     "unadjusted": false
+    }
+   ],
+   "rebuilds": [
+    {
+     "symbol": "EZJ.L",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 30,
+     "date": "2002-06-18",
+     "bar": "2002-06-18",
+     "ratio": "1129:1000",
+     "price_factor": 0.88574,
+     "close_step": 0.838719,
+     "adj_step": 0.838745,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "EZJ.L:2002-04-01:2002-06-18",
+     "r_booked": -0.379235,
+     "r_rebuilt": -0.299178,
+     "leg_excess_move": 0.0108
+    },
+    {
+     "symbol": "KGF.L",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 30,
+     "date": "2003-07-07",
+     "bar": "2003-07-07",
+     "ratio": "7:8",
+     "price_factor": 1.142857,
+     "close_step": 1.035448,
+     "adj_step": 1.035476,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "KGF.L:2003-07-01:2003-07-07",
+     "r_booked": 0.002125,
+     "r_rebuilt": -0.123165,
+     "leg_excess_move": -0.0151
+    },
+    {
+     "symbol": "WTB.L",
+     "rebalance": "2005-04-01",
+     "exit": "2005-07-01",
+     "n": 30,
+     "date": "2005-05-16",
+     "bar": "2005-05-16",
+     "ratio": "6:7",
+     "price_factor": 1.166667,
+     "close_step": 0.990435,
+     "adj_step": 1.18118,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "WTB.L:2005-04-01:2005-05-16",
+     "r_booked": 0.235118,
+     "r_rebuilt": 0.035663,
+     "leg_excess_move": -0.0259
+    },
+    {
+     "symbol": "AAL.L",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 30,
+     "date": "2007-07-02",
+     "bar": "2007-07-02",
+     "ratio": "91:100",
+     "price_factor": 1.098901,
+     "close_step": 1.020448,
+     "adj_step": 1.020449,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "AAL.L:2007-04-01:2007-07-02",
+     "r_booked": 0.121347,
+     "r_rebuilt": 0.020425,
+     "leg_excess_move": -0.0135
+    },
+    {
+     "symbol": "LSEG.L",
+     "rebalance": "2014-07-01",
+     "exit": "2014-10-01",
+     "n": 30,
+     "date": "2014-09-11",
+     "bar": "2014-09-11",
+     "ratio": "217:200",
+     "price_factor": 0.921659,
+     "close_step": 0.911176,
+     "adj_step": 0.911174,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "LSEG.L:2014-07-01:2014-09-11",
+     "r_booked": -0.092413,
+     "r_rebuilt": -0.015266,
+     "leg_excess_move": 0.0107
+    },
+    {
+     "symbol": "PNN.L",
+     "rebalance": "2021-07-01",
+     "exit": "2021-10-01",
+     "n": 30,
+     "date": "2021-07-05",
+     "bar": "2021-07-05",
+     "ratio": "2:3",
+     "price_factor": 1.5,
+     "close_step": 1.038347,
+     "adj_step": 1.512566,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "PNN.L:2021-07-01:2021-07-05",
+     "r_booked": 0.479796,
+     "r_rebuilt": -0.322766,
+     "leg_excess_move": -0.1032
+    }
+   ],
+   "not_artifact": [],
+   "hand_booked": [
+    {
+     "symbol": "DLAR.L",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 30,
+     "date": "2008-11-17",
+     "prev": "2008-11-14",
+     "adj_step": 2.289607,
+     "close_step": 1.234457,
+     "volume": [
+      1352316.0,
+      316892.0
+     ],
+     "split_rows": [
+      [
+       "2008-11-17",
+       25.0,
+       39.0
+      ]
+     ],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "split row",
+     "kind": "step",
+     "key": "DLAR.L:2008-10-01:2008-11-17",
+     "hand_kind": "rebuilt",
+     "r_booked": 1.447238,
+     "r_rebuilt": 0.068846,
+     "leg_excess_move": -0.2063
+    },
+    {
+     "symbol": "REL.L",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 30,
+     "date": "2008-01-07",
+     "bar": "2008-01-07",
+     "ratio": "58:67",
+     "price_factor": 1.155172,
+     "close_step": 0.979244,
+     "adj_step": 1.11476,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "REL.L:2008-01-01:2008-01-07",
+     "hand_kind": "rebuilt",
+     "r_booked": 0.129081,
+     "r_rebuilt": -0.141406,
+     "leg_excess_move": -0.0396
+    }
+   ]
+  }
+ }
+}

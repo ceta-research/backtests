@@ -1,0 +1,1117 @@
+{
+ "bar": 0.15,
+ "not_artifact": [],
+ "legs": {
+  "ASX": {
+   "file": "52-week-high/results/returns_ASX.json",
+   "universe": "ASX",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    5.99,
+    2.06
+   ],
+   "recompounded": [
+    5.99,
+    2.06
+   ],
+   "rebuilt": [
+    6.1,
+    2.16
+   ],
+   "net_move": 0.1024,
+   "net_move_every_candidate": 0.1024,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2008-01-01",
+      "symbol": "MAY.AX",
+      "return": -0.84369,
+      "entry_bar": {
+       "date": "2008-01-02",
+       "adjClose": 1.58,
+       "close": 1.58,
+       "volume": 2580791.0
+      },
+      "exit_bar": {
+       "date": "2008-04-02",
+       "adjClose": 0.24697,
+       "close": 0.24697,
+       "volume": 1114072.0
+      }
+     },
+     {
+      "rebalance_date": "2008-07-01",
+      "symbol": "EWC.AX",
+      "return": -0.501586,
+      "entry_bar": {
+       "date": "2008-07-02",
+       "adjClose": 1.11,
+       "close": 1.11,
+       "volume": 687621.0
+      },
+      "exit_bar": {
+       "date": "2008-10-02",
+       "adjClose": 0.55324,
+       "close": 0.55324,
+       "volume": 1850652.0
+      }
+     },
+     {
+      "rebalance_date": "2008-10-01",
+      "symbol": "MIN.AX",
+      "return": -0.611621,
+      "entry_bar": {
+       "date": "2008-10-02",
+       "adjClose": 3.27,
+       "close": 5.9,
+       "volume": 259558.0
+      },
+      "exit_bar": {
+       "date": "2009-01-02",
+       "adjClose": 1.27,
+       "close": 2.29,
+       "volume": 24678.0
+      }
+     },
+     {
+      "rebalance_date": "2010-07-01",
+      "symbol": "PNR.AX",
+      "return": 1.18939,
+      "entry_bar": {
+       "date": "2010-07-02",
+       "adjClose": 2.64,
+       "close": 2.64,
+       "volume": 8411.76
+      },
+      "exit_bar": {
+       "date": "2010-10-04",
+       "adjClose": 5.78,
+       "close": 5.78,
+       "volume": 38916.06
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "DOW.AX",
+      "return": -0.554348,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 6.44,
+       "close": 7.9,
+       "volume": 394004.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 2.87,
+       "close": 3.45,
+       "volume": 5449951.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "KMD.AX",
+      "return": -0.647519,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 1.85,
+       "close": 2.16,
+       "volume": 101265.0
+      },
+      "exit_bar": {
+       "date": "2020-04-03",
+       "adjClose": 0.65209,
+       "close": 0.76,
+       "volume": 3968910.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "STO.AX",
+      "return": -0.511521,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 6.51,
+       "close": 8.22,
+       "volume": 1716819.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 3.18,
+       "close": 3.97,
+       "volume": 12865143.0
+      }
+     },
+     {
+      "rebalance_date": "2022-04-01",
+      "symbol": "LTR.AX",
+      "return": -0.533019,
+      "entry_bar": {
+       "date": "2022-04-04",
+       "adjClose": 2.12,
+       "close": 2.12,
+       "volume": 16944149.0
+      },
+      "exit_bar": {
+       "date": "2022-07-04",
+       "adjClose": 0.99,
+       "close": 0.99,
+       "volume": 12307304.0
+      }
+     },
+     {
+      "rebalance_date": "2022-10-01",
+      "symbol": "RBD.AX",
+      "return": -0.522928,
+      "entry_bar": {
+       "date": "2022-10-11",
+       "adjClose": 11.34,
+       "close": 12.4,
+       "volume": 3.0
+      },
+      "exit_bar": {
+       "date": "2023-01-03",
+       "adjClose": 5.41,
+       "close": 5.91,
+       "volume": 1.0
+      }
+     },
+     {
+      "rebalance_date": "2026-07-01",
+      "symbol": "WTN.AX",
+      "return": -0.609091,
+      "entry_bar": {
+       "date": "2026-07-02",
+       "adjClose": 2.2,
+       "close": 2.2,
+       "volume": 4545.0
+      },
+      "exit_bar": {
+       "date": "2026-10-05",
+       "adjClose": 0.86,
+       "close": 0.86,
+       "volume": 5122.0
+      }
+     }
+    ],
+    "ltp_large_moves": []
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "TAH.AX",
+     "price_ratio": 850476.121247
+    },
+    {
+     "symbol": "BLY.AX",
+     "price_ratio": 104706.798986
+    },
+    {
+     "symbol": "REA.AX",
+     "price_ratio": 6621.465295
+    },
+    {
+     "symbol": "MND.AX",
+     "price_ratio": 6236.631969
+    },
+    {
+     "symbol": "NST.AX",
+     "price_ratio": 5371.120199
+    },
+    {
+     "symbol": "SHL.AX",
+     "price_ratio": 3972.35531
+    },
+    {
+     "symbol": "PME.AX",
+     "price_ratio": 2155.664381
+    },
+    {
+     "symbol": "FTC.AX",
+     "price_ratio": 2020.0
+    },
+    {
+     "symbol": "DYL.AX",
+     "price_ratio": 1716.666667
+    },
+    {
+     "symbol": "VTI.AX",
+     "price_ratio": 1375.0
+    },
+    {
+     "symbol": "ARB.AX",
+     "price_ratio": 1316.065707
+    },
+    {
+     "symbol": "DTL.AX",
+     "price_ratio": 1312.315537
+    },
+    {
+     "symbol": "ALU.AX",
+     "price_ratio": 1158.606105
+    },
+    {
+     "symbol": "SNL.AX",
+     "price_ratio": 1146.676598
+    }
+   ],
+   "ratio_over_100": 89,
+   "held_lines": 342,
+   "held_line_periods": 3038,
+   "line_periods_priced": 3038,
+   "steps": [
+    {
+     "symbol": "HT1.AX",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 27,
+     "date": "2000-04-21",
+     "prev": "2000-04-20",
+     "adj_step": 2.612567,
+     "close_step": 1.078531,
+     "volume": [
+      35345.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-04-26",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "HT1.AX",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 27,
+     "date": "2000-04-26",
+     "prev": "2000-04-25",
+     "adj_step": 0.374175,
+     "close_step": 0.906188,
+     "volume": [
+      0.0,
+      13383.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "HT1.AX",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 27,
+     "date": "2000-06-12",
+     "prev": "2000-06-09",
+     "adj_step": 2.612561,
+     "close_step": 1.078376,
+     "volume": [
+      59843.0,
+      0.0
+     ],
+     "split_rows": [],
+     "reverses": true,
+     "undone_by": "2000-06-13",
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "HT1.AX",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 27,
+     "date": "2000-06-13",
+     "prev": "2000-06-12",
+     "adj_step": 0.37884,
+     "close_step": 0.917355,
+     "volume": [
+      0.0,
+      13513.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": true,
+     "artifact": false,
+     "why": "reverses inside the window, nets out"
+    },
+    {
+     "symbol": "QBE.AX",
+     "rebalance": "2001-07-01",
+     "exit": "2001-10-01",
+     "n": 25,
+     "date": "2001-09-18",
+     "prev": "2001-09-14",
+     "adj_step": 0.553525,
+     "close_step": 0.553238,
+     "volume": [
+      2735444.0,
+      14094214.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": false,
+     "why": "no split signature"
+    },
+    {
+     "symbol": "MAY.AX",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 27,
+     "date": "2008-01-21",
+     "prev": "2008-01-18",
+     "adj_step": 0.25454,
+     "close_step": 0.25454,
+     "volume": [
+      2262287.0,
+      48901251.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same"
+    }
+   ],
+   "split_rows_in_windows": [
+    {
+     "symbol": "WOW.AX",
+     "rebalance": "2000-01-01",
+     "exit": "2000-04-01",
+     "n": 27,
+     "date": "2000-02-17",
+     "bar": "2000-02-17",
+     "ratio": "1:1",
+     "price_factor": 1.0,
+     "close_step": 0.993304,
+     "adj_step": 0.991701,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HTA.AX",
+     "rebalance": "2000-04-01",
+     "exit": "2000-07-01",
+     "n": 27,
+     "date": "2000-05-11",
+     "bar": "2000-05-11",
+     "ratio": "1.0043:1",
+     "price_factor": 0.995718,
+     "close_step": 1.037464,
+     "adj_step": 1.037464,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AIZ.AX",
+     "rebalance": "2000-10-01",
+     "exit": "2001-01-01",
+     "n": 29,
+     "date": "2000-10-08",
+     "bar": "2000-10-09",
+     "ratio": "11221:10000",
+     "price_factor": 0.891186,
+     "close_step": 1.008333,
+     "adj_step": 1.008439,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BHP.AX",
+     "rebalance": "2001-04-01",
+     "exit": "2001-07-01",
+     "n": 24,
+     "date": "2001-06-29",
+     "bar": "2001-06-29",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.002558,
+     "adj_step": 1.002786,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BHP.AX",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 27,
+     "date": "2002-07-02",
+     "bar": "2002-07-02",
+     "ratio": "10697:10000",
+     "price_factor": 0.934842,
+     "close_step": 1.02381,
+     "adj_step": 1.021798,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "SOL.AX",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 27,
+     "date": "2002-06-27",
+     "bar": "2002-06-27",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BOQ.AX",
+     "rebalance": "2003-07-01",
+     "exit": "2003-10-01",
+     "n": 27,
+     "date": "2003-08-21",
+     "bar": "2003-08-21",
+     "ratio": "2039:2000",
+     "price_factor": 0.980873,
+     "close_step": 1.006165,
+     "adj_step": 1.007435,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DOW.AX",
+     "rebalance": "2003-10-01",
+     "exit": "2004-01-01",
+     "n": 27,
+     "date": "2003-11-21",
+     "bar": "2003-11-21",
+     "ratio": "1:4",
+     "price_factor": 4.0,
+     "close_step": 0.92437,
+     "adj_step": 0.926554,
+     "unadjusted": false
+    },
+    {
+     "symbol": "FPH.AX",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 28,
+     "date": "2004-09-27",
+     "bar": "2004-09-27",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RMD.AX",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 29,
+     "date": "2005-09-09",
+     "bar": "2005-09-09",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 1.008475,
+     "adj_step": 1.009852,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ORI.AX",
+     "rebalance": "2005-10-01",
+     "exit": "2006-01-01",
+     "n": 29,
+     "date": "2005-11-22",
+     "bar": "2005-11-22",
+     "ratio": "644:625",
+     "price_factor": 0.970497,
+     "close_step": 0.976453,
+     "adj_step": 0.976309,
+     "unadjusted": false
+    },
+    {
+     "symbol": "APA.AX",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 27,
+     "date": "2006-11-19",
+     "bar": "2006-11-20",
+     "ratio": "651:625",
+     "price_factor": 0.960061,
+     "close_step": 0.92967,
+     "adj_step": 0.933333,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TCL.AX",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 27,
+     "date": "2006-10-24",
+     "bar": "2006-10-24",
+     "ratio": "99:100",
+     "price_factor": 1.010101,
+     "close_step": 0.997211,
+     "adj_step": 0.996875,
+     "unadjusted": false
+    },
+    {
+     "symbol": "CSL.AX",
+     "rebalance": "2007-10-01",
+     "exit": "2008-01-01",
+     "n": 28,
+     "date": "2007-10-18",
+     "bar": "2007-10-18",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 0.998545,
+     "adj_step": 0.998577,
+     "unadjusted": false
+    },
+    {
+     "symbol": "WES.AX",
+     "rebalance": "2008-04-01",
+     "exit": "2008-07-01",
+     "n": 30,
+     "date": "2008-04-28",
+     "bar": "2008-04-28",
+     "ratio": "2049:2000",
+     "price_factor": 0.976086,
+     "close_step": 0.989412,
+     "adj_step": 0.988816,
+     "unadjusted": false
+    },
+    {
+     "symbol": "IPL.AX",
+     "rebalance": "2008-07-01",
+     "exit": "2008-10-01",
+     "n": 29,
+     "date": "2008-09-17",
+     "bar": "2008-09-17",
+     "ratio": "20:1",
+     "price_factor": 0.05,
+     "close_step": 1.049404,
+     "adj_step": 1.049669,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ORI.AX",
+     "rebalance": "2008-07-01",
+     "exit": "2008-10-01",
+     "n": 29,
+     "date": "2008-07-28",
+     "bar": "2008-07-28",
+     "ratio": "2041:2000",
+     "price_factor": 0.979912,
+     "close_step": 0.846954,
+     "adj_step": 0.846972,
+     "unadjusted": false
+    },
+    {
+     "symbol": "STO.AX",
+     "rebalance": "2009-01-01",
+     "exit": "2009-04-01",
+     "n": 29,
+     "date": "2009-03-12",
+     "bar": "2009-03-12",
+     "ratio": "10831:10000",
+     "price_factor": 0.923276,
+     "close_step": 1.005469,
+     "adj_step": 1.004981,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "STO.AX",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 27,
+     "date": "2009-05-13",
+     "bar": "2009-05-13",
+     "ratio": "1083:1000",
+     "price_factor": 0.923361,
+     "close_step": 0.917031,
+     "adj_step": 0.916473,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "ALQ.AX",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 28,
+     "date": "2009-10-05",
+     "bar": "2009-10-05",
+     "ratio": "5211:5000",
+     "price_factor": 0.959509,
+     "close_step": 1.026643,
+     "adj_step": 1.02611,
+     "unadjusted": false
+    },
+    {
+     "symbol": "GNC.AX",
+     "rebalance": "2009-10-01",
+     "exit": "2010-01-01",
+     "n": 28,
+     "date": "2009-10-07",
+     "bar": "2009-10-08",
+     "ratio": "1183:1000",
+     "price_factor": 0.845309,
+     "close_step": 1.006645,
+     "adj_step": 1.003402,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RMD.AX",
+     "rebalance": "2010-07-01",
+     "exit": "2010-10-01",
+     "n": 28,
+     "date": "2010-08-12",
+     "bar": "2010-08-12",
+     "ratio": "2:1",
+     "price_factor": 0.5,
+     "close_step": 0.991573,
+     "adj_step": 0.993464,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SGR.AX",
+     "rebalance": "2012-04-01",
+     "exit": "2012-07-01",
+     "n": 28,
+     "date": "2012-06-18",
+     "bar": "2012-06-18",
+     "ratio": "523:500",
+     "price_factor": 0.956023,
+     "close_step": 1.063014,
+     "adj_step": 1.0625,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ASX.AX",
+     "rebalance": "2013-04-01",
+     "exit": "2013-07-01",
+     "n": 26,
+     "date": "2013-06-13",
+     "bar": "2013-06-13",
+     "ratio": "203:200",
+     "price_factor": 0.985222,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AIA.AX",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 28,
+     "date": "2014-03-31",
+     "bar": "2014-03-31",
+     "ratio": "9:10",
+     "price_factor": 1.111111,
+     "close_step": 0.99169,
+     "adj_step": 0.992278,
+     "unadjusted": false
+    },
+    {
+     "symbol": "URF.AX",
+     "rebalance": "2014-01-01",
+     "exit": "2014-04-01",
+     "n": 28,
+     "date": "2014-01-30",
+     "bar": "2014-01-30",
+     "ratio": "51:50",
+     "price_factor": 0.980392,
+     "close_step": 1.005236,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BOQ.AX",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 29,
+     "date": "2014-04-15",
+     "bar": "2014-04-15",
+     "ratio": "203:200",
+     "price_factor": 0.985222,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "TCL.AX",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 29,
+     "date": "2014-05-01",
+     "bar": "2014-05-01",
+     "ratio": "1013:1000",
+     "price_factor": 0.987167,
+     "close_step": 1.002882,
+     "adj_step": 1.002242,
+     "unadjusted": false
+    },
+    {
+     "symbol": "HVN.AX",
+     "rebalance": "2014-10-01",
+     "exit": "2015-01-01",
+     "n": 28,
+     "date": "2014-11-27",
+     "bar": "2014-11-27",
+     "ratio": "507:500",
+     "price_factor": 0.986193,
+     "close_step": 0.986111,
+     "adj_step": 0.98324,
+     "unadjusted": false
+    },
+    {
+     "symbol": "NAB.AX",
+     "rebalance": "2015-04-01",
+     "exit": "2015-07-01",
+     "n": 30,
+     "date": "2015-05-12",
+     "bar": "2015-05-12",
+     "ratio": "507:500",
+     "price_factor": 0.986193,
+     "close_step": 0.993729,
+     "adj_step": 0.993953,
+     "unadjusted": false
+    },
+    {
+     "symbol": "QAN.AX",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-10-26",
+     "bar": "2015-10-26",
+     "ratio": "939:1000",
+     "price_factor": 1.064963,
+     "close_step": 1.009732,
+     "adj_step": 1.008475,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "TWE.AX",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-10-18",
+     "bar": "2015-10-19",
+     "ratio": "1017:1000",
+     "price_factor": 0.983284,
+     "close_step": 1.161905,
+     "adj_step": 1.162218,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SKC.AX",
+     "rebalance": "2016-04-01",
+     "exit": "2016-07-01",
+     "n": 29,
+     "date": "2016-05-16",
+     "bar": "2016-05-16",
+     "ratio": "1011:1000",
+     "price_factor": 0.98912,
+     "close_step": 0.988987,
+     "adj_step": 0.990566,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JBH.AX",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 30,
+     "date": "2016-09-16",
+     "bar": "2016-09-16",
+     "ratio": "253:250",
+     "price_factor": 0.988142,
+     "close_step": 1.052632,
+     "adj_step": 1.052632,
+     "unadjusted": false
+    },
+    {
+     "symbol": "DOW.AX",
+     "rebalance": "2017-01-01",
+     "exit": "2017-04-01",
+     "n": 29,
+     "date": "2017-03-23",
+     "bar": "2017-03-23",
+     "ratio": "53:50",
+     "price_factor": 0.943396,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "OML.AX",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 27,
+     "date": "2018-06-27",
+     "bar": "2018-06-27",
+     "ratio": "261:250",
+     "price_factor": 0.957854,
+     "close_step": 0.918224,
+     "adj_step": 0.918994,
+     "unadjusted": false
+    },
+    {
+     "symbol": "REH.AX",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 27,
+     "date": "2018-05-09",
+     "bar": "2018-05-09",
+     "ratio": "1011:1000",
+     "price_factor": 0.98912,
+     "close_step": 1.147727,
+     "adj_step": 1.147213,
+     "unadjusted": false
+    },
+    {
+     "symbol": "RWC.AX",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 27,
+     "date": "2018-05-28",
+     "bar": "2018-05-28",
+     "ratio": "1031:1000",
+     "price_factor": 0.969932,
+     "close_step": 1.266968,
+     "adj_step": 1.265583,
+     "unadjusted": false
+    },
+    {
+     "symbol": "COF.AX",
+     "rebalance": "2018-10-01",
+     "exit": "2019-01-01",
+     "n": 27,
+     "date": "2018-10-10",
+     "bar": "2018-10-10",
+     "ratio": "85:84",
+     "price_factor": 0.988235,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "IFT.AX",
+     "rebalance": "2019-04-01",
+     "exit": "2019-07-01",
+     "n": 30,
+     "date": "2019-05-22",
+     "bar": "2019-05-22",
+     "ratio": "253:250",
+     "price_factor": 0.988142,
+     "close_step": 0.978571,
+     "adj_step": 0.977591,
+     "unadjusted": false
+    },
+    {
+     "symbol": "KMD.AX",
+     "rebalance": "2019-10-01",
+     "exit": "2020-01-01",
+     "n": 29,
+     "date": "2019-10-04",
+     "bar": "2019-10-04",
+     "ratio": "61:59",
+     "price_factor": 0.967213,
+     "close_step": 1.010204,
+     "adj_step": 0.988372,
+     "unadjusted": false
+    },
+    {
+     "symbol": "KMD.AX",
+     "rebalance": "2020-01-01",
+     "exit": "2020-04-01",
+     "n": 27,
+     "date": "2020-04-02",
+     "bar": "2020-04-02",
+     "ratio": "179:125",
+     "price_factor": 0.698324,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BOQ.AX",
+     "rebalance": "2021-01-01",
+     "exit": "2021-04-01",
+     "n": 29,
+     "date": "2021-02-22",
+     "bar": "2021-02-22",
+     "ratio": "1029:1000",
+     "price_factor": 0.971817,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": false
+    },
+    {
+     "symbol": "VEA.AX",
+     "rebalance": "2021-10-01",
+     "exit": "2022-01-01",
+     "n": 30,
+     "date": "2021-10-18",
+     "bar": "2021-10-18",
+     "ratio": "97:100",
+     "price_factor": 1.030928,
+     "close_step": 0.991667,
+     "adj_step": 0.994819,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ALX.AX",
+     "rebalance": "2022-07-01",
+     "exit": "2022-10-01",
+     "n": 29,
+     "date": "2022-09-15",
+     "bar": "2022-09-15",
+     "ratio": "107:100",
+     "price_factor": 0.934579,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    }
+   ],
+   "rebuilds": [
+    {
+     "symbol": "MAY.AX",
+     "rebalance": "2008-01-01",
+     "exit": "2008-04-01",
+     "n": 27,
+     "date": "2008-01-21",
+     "prev": "2008-01-18",
+     "adj_step": 0.25454,
+     "close_step": 0.25454,
+     "volume": [
+      2262287.0,
+      48901251.0
+     ],
+     "split_rows": [],
+     "reverses": false,
+     "undone_by": null,
+     "netted": false,
+     "artifact": true,
+     "why": "round ratio with the close moving the same",
+     "kind": "step",
+     "key": "MAY.AX:2008-01-01:2008-01-21",
+     "r_booked": -0.84369,
+     "r_rebuilt": -0.385911,
+     "leg_excess_move": 0.082
+    },
+    {
+     "symbol": "BHP.AX",
+     "rebalance": "2002-04-01",
+     "exit": "2002-07-01",
+     "n": 27,
+     "date": "2002-07-02",
+     "bar": "2002-07-02",
+     "ratio": "10697:10000",
+     "price_factor": 0.934842,
+     "close_step": 1.02381,
+     "adj_step": 1.021798,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "BHP.AX:2002-04-01:2002-07-02",
+     "r_booked": -0.067164,
+     "r_rebuilt": -0.000181,
+     "leg_excess_move": 0.0097
+    },
+    {
+     "symbol": "STO.AX",
+     "rebalance": "2009-01-01",
+     "exit": "2009-04-01",
+     "n": 29,
+     "date": "2009-03-12",
+     "bar": "2009-03-12",
+     "ratio": "10831:10000",
+     "price_factor": 0.923276,
+     "close_step": 1.005469,
+     "adj_step": 1.004981,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "STO.AX:2009-01-01:2009-03-12",
+     "r_booked": 0.168493,
+     "r_rebuilt": 0.16906,
+     "leg_excess_move": 0.0001
+    },
+    {
+     "symbol": "STO.AX",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 27,
+     "date": "2009-05-13",
+     "bar": "2009-05-13",
+     "ratio": "1083:1000",
+     "price_factor": 0.923361,
+     "close_step": 0.917031,
+     "adj_step": 0.916473,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "STO.AX:2009-04-01:2009-05-13",
+     "r_booked": -0.078546,
+     "r_rebuilt": -0.001459,
+     "leg_excess_move": 0.0104
+    },
+    {
+     "symbol": "QAN.AX",
+     "rebalance": "2015-10-01",
+     "exit": "2016-01-01",
+     "n": 29,
+     "date": "2015-10-26",
+     "bar": "2015-10-26",
+     "ratio": "939:1000",
+     "price_factor": 1.064963,
+     "close_step": 1.009732,
+     "adj_step": 1.008475,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "QAN.AX:2015-10-01:2015-10-26",
+     "r_booked": 0.005714,
+     "r_rebuilt": 0.006969,
+     "leg_excess_move": 0.0002
+    },
+    {
+     "symbol": "DOW.AX",
+     "rebalance": "2017-01-01",
+     "exit": "2017-04-01",
+     "n": 29,
+     "date": "2017-03-23",
+     "bar": "2017-03-23",
+     "ratio": "53:50",
+     "price_factor": 0.943396,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "DOW.AX:2017-01-01:2017-03-23",
+     "r_booked": -0.090909,
+     "r_rebuilt": -0.090909,
+     "leg_excess_move": 0.0
+    },
+    {
+     "symbol": "ALX.AX",
+     "rebalance": "2022-07-01",
+     "exit": "2022-10-01",
+     "n": 29,
+     "date": "2022-09-15",
+     "bar": "2022-09-15",
+     "ratio": "107:100",
+     "price_factor": 0.934579,
+     "close_step": 1.0,
+     "adj_step": 1.0,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "ALX.AX:2022-07-01:2022-09-15",
+     "r_booked": -0.147513,
+     "r_rebuilt": -0.147513,
+     "leg_excess_move": 0.0
+    }
+   ],
+   "not_artifact": [],
+   "hand_booked": []
+  }
+ }
+}

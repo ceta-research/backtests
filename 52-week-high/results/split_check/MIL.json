@@ -1,0 +1,472 @@
+{
+ "bar": 0.15,
+ "not_artifact": [
+  "AD.MI:2016-07-01:2016-07-18"
+ ],
+ "legs": {
+  "MIL": {
+   "file": "52-week-high/results/returns_MIL.json",
+   "universe": "MIL",
+   "frequency": "quarterly",
+   "periods_per_year": 4,
+   "stored": [
+    8.21,
+    0.28
+   ],
+   "recompounded": [
+    8.21,
+    0.28
+   ],
+   "rebuilt": [
+    8.22,
+    0.29
+   ],
+   "net_move": 0.0117,
+   "net_move_every_candidate": 0.0037,
+   "verdict": "under the bar",
+   "over_bar": [],
+   "check_L": {
+    "large_moves": [
+     {
+      "rebalance_date": "2008-10-01",
+      "symbol": "BAMI.MI",
+      "return": -0.501344,
+      "entry_bar": {
+       "date": "2008-10-02",
+       "adjClose": 26.05,
+       "close": 40.83,
+       "volume": 1507419.0
+      },
+      "exit_bar": {
+       "date": "2009-01-02",
+       "adjClose": 12.99,
+       "close": 20.36,
+       "volume": 432809.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "AGL.MI",
+      "return": -0.533333,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 9.3,
+       "close": 9.3,
+       "volume": 354014.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 4.34,
+       "close": 4.344,
+       "volume": 2128850.0
+      }
+     },
+     {
+      "rebalance_date": "2020-01-01",
+      "symbol": "TGYM.MI",
+      "return": -0.50555,
+      "entry_bar": {
+       "date": "2020-01-02",
+       "adjClose": 9.91,
+       "close": 11.7,
+       "volume": 398484.0
+      },
+      "exit_bar": {
+       "date": "2020-04-02",
+       "adjClose": 4.9,
+       "close": 5.78,
+       "volume": 1306007.0
+      }
+     },
+     {
+      "rebalance_date": "2026-04-01",
+      "symbol": "STMMI.MI",
+      "return": 1.12655,
+      "entry_bar": {
+       "date": "2026-04-02",
+       "adjClose": 29.08,
+       "close": 29.08,
+       "volume": 7999607.0
+      },
+      "exit_bar": {
+       "date": "2026-07-02",
+       "adjClose": 61.84,
+       "close": 61.84,
+       "volume": 4809563.0
+      }
+     }
+    ],
+    "ltp_large_moves": []
+   },
+   "ratio_over_1000": [
+    {
+     "symbol": "BMPS.MI",
+     "price_ratio": 671782.971014
+    },
+    {
+     "symbol": "BIE.MI",
+     "price_ratio": 50483.93552
+    },
+    {
+     "symbol": "GO.MI",
+     "price_ratio": 2020.528571
+    }
+   ],
+   "ratio_over_100": 9,
+   "held_lines": 120,
+   "held_line_periods": 2510,
+   "line_periods_priced": 2510,
+   "steps": [],
+   "split_rows_in_windows": [
+    {
+     "symbol": "BZU.MI",
+     "rebalance": "2004-07-01",
+     "exit": "2004-10-01",
+     "n": 16,
+     "date": "2004-07-05",
+     "bar": "2004-07-05",
+     "ratio": "1023:1000",
+     "price_factor": 0.977517,
+     "close_step": 0.97723,
+     "adj_step": 0.97786,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LDO.MI",
+     "rebalance": "2005-07-01",
+     "exit": "2005-10-01",
+     "n": 25,
+     "date": "2005-07-18",
+     "bar": "2005-07-18",
+     "ratio": "1:20",
+     "price_factor": 20.0,
+     "close_step": 1.018464,
+     "adj_step": 1.019231,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AMP.MI",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 28,
+     "date": "2006-05-08",
+     "bar": "2006-05-08",
+     "ratio": "10:1",
+     "price_factor": 0.1,
+     "close_step": 0.967908,
+     "adj_step": 0.971599,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BPE.MI",
+     "rebalance": "2006-04-01",
+     "exit": "2006-07-01",
+     "n": 28,
+     "date": "2006-06-26",
+     "bar": "2006-06-26",
+     "ratio": "3:1",
+     "price_factor": 0.333333,
+     "close_step": 1.022801,
+     "adj_step": 1.02253,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BPE.MI",
+     "rebalance": "2006-10-01",
+     "exit": "2007-01-01",
+     "n": 25,
+     "date": "2006-10-30",
+     "bar": "2006-10-30",
+     "ratio": "203:200",
+     "price_factor": 0.985222,
+     "close_step": 1.02011,
+     "adj_step": 1.020438,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BPSO.MI",
+     "rebalance": "2007-04-01",
+     "exit": "2007-07-01",
+     "n": 29,
+     "date": "2007-05-07",
+     "bar": "2007-05-07",
+     "ratio": "129:100",
+     "price_factor": 0.775194,
+     "close_step": 1.017176,
+     "adj_step": 1.016051,
+     "unadjusted": false
+    },
+    {
+     "symbol": "LDO.MI",
+     "rebalance": "2008-10-01",
+     "exit": "2009-01-01",
+     "n": 26,
+     "date": "2008-10-20",
+     "bar": "2008-10-20",
+     "ratio": "277:250",
+     "price_factor": 0.902527,
+     "close_step": 1.009649,
+     "adj_step": 1.008949,
+     "unadjusted": false
+    },
+    {
+     "symbol": "ENEL.MI",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 22,
+     "date": "2009-06-01",
+     "bar": "2009-06-01",
+     "ratio": "233:200",
+     "price_factor": 0.858369,
+     "close_step": 1.019022,
+     "adj_step": 1.021127,
+     "unadjusted": false
+    },
+    {
+     "symbol": "G.MI",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 22,
+     "date": "2009-05-18",
+     "bar": "2009-05-18",
+     "ratio": "26:25",
+     "price_factor": 0.961538,
+     "close_step": 1.071721,
+     "adj_step": 1.081805,
+     "unadjusted": false
+    },
+    {
+     "symbol": "SRG.MI",
+     "rebalance": "2009-04-01",
+     "exit": "2009-07-01",
+     "n": 22,
+     "date": "2009-04-27",
+     "bar": "2009-04-27",
+     "ratio": "157:125",
+     "price_factor": 0.796178,
+     "close_step": 1.011628,
+     "adj_step": 1.011377,
+     "unadjusted": false
+    },
+    {
+     "symbol": "MB.MI",
+     "rebalance": "2009-07-01",
+     "exit": "2009-10-01",
+     "n": 26,
+     "date": "2009-09-28",
+     "bar": "2009-09-28",
+     "ratio": "21:20",
+     "price_factor": 0.952381,
+     "close_step": 0.987328,
+     "adj_step": 0.98778,
+     "unadjusted": false
+    },
+    {
+     "symbol": "UCG.MI",
+     "rebalance": "2010-01-01",
+     "exit": "2010-04-01",
+     "n": 27,
+     "date": "2010-01-11",
+     "bar": "2010-01-11",
+     "ratio": "523:500",
+     "price_factor": 0.956023,
+     "close_step": 0.957543,
+     "adj_step": 0.957663,
+     "unadjusted": false
+    },
+    {
+     "symbol": "JUVE.MI",
+     "rebalance": "2011-10-01",
+     "exit": "2012-01-01",
+     "n": 25,
+     "date": "2011-12-19",
+     "bar": "2011-12-19",
+     "ratio": "2391:1000",
+     "price_factor": 0.418235,
+     "close_step": 1.211268,
+     "adj_step": 1.211268,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BMPS.MI",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-05-05",
+     "bar": "2014-05-05",
+     "ratio": "1:100",
+     "price_factor": 100.0,
+     "close_step": 1.031715,
+     "adj_step": 1.031715,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BMPS.MI",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-09",
+     "bar": "2014-06-09",
+     "ratio": "1597:100",
+     "price_factor": 0.062617,
+     "close_step": 1.200212,
+     "adj_step": 1.200213,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BPE.MI",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-23",
+     "bar": "2014-06-23",
+     "ratio": "1107:1000",
+     "price_factor": 0.903342,
+     "close_step": 0.973451,
+     "adj_step": 0.975,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "BPSO.MI",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-09",
+     "bar": "2014-06-09",
+     "ratio": "243:200",
+     "price_factor": 0.823045,
+     "close_step": 0.990909,
+     "adj_step": 0.990066,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AD.MI",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 28,
+     "date": "2016-07-18",
+     "bar": "2016-07-18",
+     "ratio": "16:17",
+     "price_factor": 1.0625,
+     "close_step": 1.0,
+     "adj_step": 1.060708,
+     "unadjusted": true,
+     "kind": "factor step, close flat"
+    },
+    {
+     "symbol": "AVIO.MI",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 29,
+     "date": "2017-04-05",
+     "bar": "2017-04-05",
+     "ratio": "1:2",
+     "price_factor": 2.0,
+     "close_step": 1.075407,
+     "adj_step": 1.075655,
+     "unadjusted": false
+    },
+    {
+     "symbol": "BRE.MI",
+     "rebalance": "2017-04-01",
+     "exit": "2017-07-01",
+     "n": 29,
+     "date": "2017-05-29",
+     "bar": "2017-05-29",
+     "ratio": "5:1",
+     "price_factor": 0.2,
+     "close_step": 1.009161,
+     "adj_step": 1.009182,
+     "unadjusted": false
+    },
+    {
+     "symbol": "AZM.MI",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-05-21",
+     "bar": "2018-05-21",
+     "ratio": "19:18",
+     "price_factor": 0.947368,
+     "close_step": 0.943586,
+     "adj_step": 1.005488,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose"
+    },
+    {
+     "symbol": "UNI.MI",
+     "rebalance": "2026-10-01",
+     "exit": "2026-11-19",
+     "n": 29,
+     "date": "2026-10-12",
+     "bar": "2026-10-12",
+     "ratio": "257:250",
+     "price_factor": 0.972763,
+     "close_step": 0.981102,
+     "adj_step": 0.981102,
+     "unadjusted": false
+    }
+   ],
+   "rebuilds": [
+    {
+     "symbol": "BPE.MI",
+     "rebalance": "2014-04-01",
+     "exit": "2014-07-01",
+     "n": 28,
+     "date": "2014-06-23",
+     "bar": "2014-06-23",
+     "ratio": "1107:1000",
+     "price_factor": 0.903342,
+     "close_step": 0.973451,
+     "adj_step": 0.975,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "BPE.MI:2014-04-01:2014-06-23",
+     "r_booked": -0.18932,
+     "r_rebuilt": -0.104003,
+     "leg_excess_move": 0.0128
+    },
+    {
+     "symbol": "AZM.MI",
+     "rebalance": "2018-04-01",
+     "exit": "2018-07-01",
+     "n": 30,
+     "date": "2018-05-21",
+     "bar": "2018-05-21",
+     "ratio": "19:18",
+     "price_factor": 0.947368,
+     "close_step": 0.943586,
+     "adj_step": 1.005488,
+     "unadjusted": true,
+     "kind": "bonus or split not in adjClose",
+     "key": "AZM.MI:2018-04-01:2018-05-21",
+     "r_booked": -0.151639,
+     "r_rebuilt": -0.159639,
+     "leg_excess_move": -0.0011
+    }
+   ],
+   "not_artifact": [
+    {
+     "symbol": "AD.MI",
+     "rebalance": "2016-07-01",
+     "exit": "2016-10-01",
+     "n": 28,
+     "date": "2016-07-18",
+     "bar": "2016-07-18",
+     "ratio": "16:17",
+     "price_factor": 1.0625,
+     "close_step": 1.0,
+     "adj_step": 1.060708,
+     "unadjusted": true,
+     "kind": "factor step, close flat",
+     "key": "AD.MI:2016-07-01:2016-07-18",
+     "r_booked": 0.008318,
+     "r_rebuilt": -0.049391,
+     "leg_excess_move": -0.008
+    }
+   ],
+   "hand_booked": []
+  }
+ }
+}
