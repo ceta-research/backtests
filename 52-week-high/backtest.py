@@ -35,7 +35,7 @@ Academic basis:
 Usage:
     python3 52-week-high/backtest.py                           # US default, to the latest close
     python3 52-week-high/backtest.py --preset india --end-date YYYY-MM-DD --full-holdings --output 52-week-high/results/returns_NSE.json
-    python3 52-week-high/backtest.py --global --end-year 2025 --full-holdings --output 52-week-high/results/exchange_comparison.json
+    python3 52-week-high/backtest.py --global --end-date 2026-11-19 --full-holdings --output results/52wh_global.json  # not the committed comparison
     python3 52-week-high/backtest.py --preset us --no-costs --verbose
 
     # --end-year YYYY ends the grid in that year with no partial period. A results file needs --full-holdings:

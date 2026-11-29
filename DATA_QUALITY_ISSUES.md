@@ -840,7 +840,8 @@ CAGR fell in 10 of 18 markets and rose in 8. The US went from 12.52% to 4.57% a 
 cash quarter in either file, Japan from 8.43% to 2.56% and Germany from 8.23% to 5.01%, a tie
 with the DAX. China's maximum drawdown, -92.34% in the published file, is -72.47% and runs
 from October 2007 to January 2025: the book never regained its 2007 value. No market is too
-thin to test.
+thin to test. These are the October 2026 run's figures: the November 2026 rerun replaced its
+files (52-week-high/README.md, "Rerun November 2026").
 
 **dcf-discount: latest filing first and a 50% cap (fixed 2026-10, #16; rerun).** The fetch
 loaded only cash-flow rows with positive free cash flow in the market's currency, so a
@@ -1146,8 +1147,8 @@ Not fixed yet, found in the third wave:
   of 3% to 5%). No yield cap was added.
 - Lines that aren't ordinary shares are a material part of several third-wave books (5% or
   more of the slots counted), recognised by ticker pattern and a hand list, not checked against
-  `profile`. dcf-discount, over
-  the ten names listed per year: Brazil 47.4% (preferred lines and units), Thailand 36.5%,
+  `profile`. dcf-discount, over the
+  ten names listed per year: Brazil 47.4% (preferred lines and units), Thailand 36.5%,
   Canada 31.2%, Korea 22.6%, the UK 10.5% and Germany 8.6%. defensive-quality, over every held
   line: Thailand 40.7% (NVDR lines, most beside the same company's ordinary line), Korea 26.1%,
   Germany 14.9%, the US 12.4% (utility notes, preferred ADRs and units, 10 to 12 of 24 to 28

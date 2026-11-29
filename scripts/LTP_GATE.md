@@ -274,9 +274,9 @@ python3 scripts/rebuild_comparison.py pairs-multi-pair --check
 
 - 52-week-high and pairs-multi-pair: a plain rebuild. pairs-multi-pair's 12 installed files are the
   live comparison's keys one to one (its `NSE` node has had no file until now). So are 52-week-high's
-  20, with `ASX` and `SAO` last: the markets it ranks since its data checks and ur-4. Its leg files carry `holdings_full`, up to about 0.9 MB a leg (30 names in
-  every quarter); the rebuild leaves those lists out of the comparison file, so they are committed
-  once, in the leg files.
+  20, with `ASX` and `SAO` last: the markets it ranks since its data checks and ur-4. Its leg files
+  carry `holdings_full`, up to about 0.9 MB a leg (30 names in every quarter); the rebuild leaves
+  those lists out of the comparison file, so they are committed once, in the leg files.
 - defensive-quality: `--keep`, the live 16 with `NSE` in `BSE_NSE`'s place (its charts label `NSE`, and
   the India charts read `returns_NSE.json`). `SHH` is installed but not kept: `returns_SHH.json` is the
   comparison post's China row, and the charts' China is `SHZ_SHH`. A plain rebuild would add it, and
