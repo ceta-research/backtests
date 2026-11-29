@@ -706,12 +706,11 @@ def committed_docs(topic):
     return out
 
 
-def ur_freeze_failures(frozen, version, m=du, docs=None):
+def ur_freeze_failures(frozen, version, docs, m=du):
     """m's ur-2, ur-3 or ur-4 against its frozen commit's data_utils and its topic's committed results (market files,
     diagnostics and the comparison; docs: committed_docs of the topic, or a tampered copy of it)."""
     v, at, topic = FROZEN_UR[version]
-    docs = committed_docs(topic) if docs is None else docs
-    comparison = docs.get("exchange_comparison.json", {})
+    comparison = docs["exchange_comparison.json"]
     files = {n: d for n, d in docs.items() if n != "exchange_comparison.json"}
     cfg, f = f"UNIVERSE_RULES_{v}", []
     conf = getattr(m, cfg)
@@ -723,11 +722,13 @@ def ur_freeze_failures(frozen, version, m=du, docs=None):
         f.append(f"{cfg}'s JSON differs from {at}'s")
     if ur_cfg_run(m, v) != ur_cfg_run(frozen, v):
         f.append(f"UniverseRules({cfg}).block() JSON differs from {at}'s")
-    for leg, node in comparison.items():
-        name = f"returns_{leg}.json"
-        if name not in files:
-            f.append(f"no committed {topic} {name}, which the comparison lists")
-        elif files[name]["universe_rules"] != node.get("universe_rules"):
+    f += [f"no committed {topic} returns_{leg}.json, which the comparison lists"
+          for leg in comparison if f"returns_{leg}.json" not in files]
+    for name, doc in files.items():   # a diagnostics file's name ends in its leg, whose block it stores
+        leg = next((x for x in comparison if name.endswith(f"_{x}.json")), None)
+        if leg is None:
+            f.append(f"{name} has no node in {topic}'s comparison")
+        elif doc["universe_rules"] != comparison[leg].get("universe_rules"):
             f.append(f"{name}'s universe_rules block isn't the comparison's")
     rules = json.loads(json.dumps(getattr(m, f"ORDINARY_RULES_{v}")))
     lines = {"line_starts": (conf.get("line_start_rule", m.LINE_START_RULE), "first_day",
@@ -776,22 +777,29 @@ def ur_file_tampers(docs):
            "a rules block changed": both(first, lambda u: u["ordinary_shares"]["rules"].update(mut="x")),
            "a committed file missing": {n: d for n, d in docs.items() if n != first},
            "a comparison node that differs":
-               edit(lambda d: d[comp][leg(first)]["universe_rules"].update(version="ur-0"), comp)}
+               edit(lambda d: d[comp][leg(first)]["universe_rules"].update(version="ur-0"), comp),
+           "a comparison node missing": edit(lambda d: d[comp].pop(leg(first)), comp)}
+    other = next((n for n in sorted(docs) if n != comp and not n.startswith("returns_")), None)
+    if other:
+        out["a diagnostics block changed"] = edit(
+            lambda d: d[other]["universe_rules"]["ordinary_shares"].update(lines=-1), other)
     for key in ("line_starts", "line_ends"):
         n = market(key)
         if n:
-            out[f"a {key} line dropped from the file"] = edit(lambda d, n=n, key=key: d[n]["universe_rules"][key]["lines"].pop(), n)
+            out[f"a {key} line dropped from the file"] = edit(
+                lambda d, n=n, key=key: d[n]["universe_rules"][key]["lines"].pop(), n)
             out[f"a {key} rule text changed"] = both(n, lambda u, key=key: u[key].update(rule="changed"))
             out[f"a {key} line the list never held"] = both(n, lambda u, key=key: u[key]["lines"].append(
                 {"symbol": "XMUT", "first_day" if key == "line_starts" else "last_day": "2025-01-02", "evidence": "x"}))
-    n = market("lookback_clip")
-    if n:
+    clipped = sorted((n for n in docs if n.startswith("returns_") and "lookback_clip" in docs[n]["universe_rules"]),
+                     key=lambda n: len(docs[n]["universe_rules"]["lookback_clip"]["lines"]))
+    if clipped:
+        n, other_leg = clipped[-1], docs[clipped[0]]["universe_rules"]["lookback_clip"]["lines"][0]
         clip = lambda u, change: u["lookback_clip"].update(lines=change(u["lookback_clip"]["lines"]))
-        out["a lookback_clip line dropped"] = both(n, lambda u: clip(u, lambda xs: xs[1:]))
+        out["one of several lookback_clip lines dropped"] = both(n, lambda u: clip(u, lambda xs: xs[1:]))
         out["a lookback_clip emptied"] = both(n, lambda u: clip(u, lambda xs: []))
         out["a lookback_clip block removed"] = both(n, lambda u: u.pop("lookback_clip"))
-        out["a lookback_clip line added"] = both(
-            n, lambda u: clip(u, lambda xs: xs + [{"symbol": "XMUT", "first_day": "2025-01-02"}]))
+        out["another market's lookback_clip line added"] = both(n, lambda u: clip(u, lambda xs: xs + [other_leg]))
     return out
 
 
@@ -1796,11 +1804,11 @@ def main():
             frozen = load_base(tmp, at)[0]
         docs = committed_docs(topic)
         expect(f"{version} frozen at {at}: config JSON, SQL text, an exercised block, every committed {topic}"
-               " rules block", ur_freeze_failures(frozen, version, docs=docs))
+               " rules block", ur_freeze_failures(frozen, version, docs))
         for label, m in ur_freeze_mutants(v).items():
-            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, m, docs))
+            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, docs, m))
         for label, tampered in ur_file_tampers(docs).items():
-            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, docs=tampered))
+            expect_fail(f"{version} freeze, {label}", ur_freeze_failures(frozen, version, tampered))
     expect("ur-3: the added lines known, the lines beside them kept, ur-2's reasons on ur-2's rows; ur-1 and ur-2"
            " unchanged on the same rows", v3_failures())
     expect("ur-3 on the ur-1 cases, pasted as a filter too", ordinary_failures(v3_sql))
