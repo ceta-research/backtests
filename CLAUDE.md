@@ -20,7 +20,7 @@ Ceta Research's reproducible quantitative strategy backtests (MIT). Each topic f
 ## Layout
 
 - `cr_client.py`: the API client `CetaResearch`, with Data Explorer SQL (`query()`, formats json, csv, parquet), Code Execution (`execute_code()`) and Projects (`create_project()`, `upsert_file()`, `run_project()`). The README's "API surface" table lists the main methods; `cr_client.py` holds the rest and the endpoint paths.
-- `data_utils.py` (200 KB, search it): data loading, prices, rebalance dates and the run window (`RunWindow`), benchmarks, `DEFAULT_EXIT_METHOD`, `LtpExits`, the data checks (`DataChecks`) and the universe rules (`UniverseRules`: ur-1 for defensive-quality, ur-2 for asset-growth, ur-3 for fcf-conversion; each is frozen, since its topic's committed results store it, so a new list entry goes in a new version: METHODOLOGY.md, "Universe Rules").
+- `data_utils.py` (300 KB, search it): data loading, prices, rebalance dates and the run window (`RunWindow`), benchmarks, `DEFAULT_EXIT_METHOD`, `LtpExits`, the data checks (`DataChecks`) and the universe rules (`UniverseRules`: ur-1 for defensive-quality, ur-2 for asset-growth, ur-3 for fcf-conversion, ur-4 for 52-week-high; each is frozen, since its topic's committed results store it, so a new list entry goes in a new version: METHODOLOGY.md, "Universe Rules").
 - `metrics.py` (`compute_metrics`, stdlib only), `costs.py` (transaction costs), `cli_utils.py` (shared flags, `EXCHANGE_PRESETS`, `save_results`), `cloud_runner.py` (`--cloud` through the Projects API), `chart_utils.py` (chart benchmark helpers, and the partial-year helpers that read a run-window topic's window from its results).
 - `pairs_universe.py`: the per-year universe and pair exits of pairs-fundamentals, pairs-zscore and pairs-multi-pair.
 - `<topic>/` (95 folders): `backtest.py`, `screen.py`, `generate_charts.py`, `README.md` and `results/`. Only 43 track a `charts/` and 8 have a `run_all_exchanges.py`. Gaps: gap-up-scalp and trending-value hold only `backtest.py`; etf-overlap and pairs-screening have no `backtest.py`; etf-crowding and etf-underowned have no `screen.py`; etf-overlap has no `generate_charts.py`; pairs-cointegration has no `results/`; rd-efficiency has no README.
@@ -65,7 +65,7 @@ export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; th
 There is no CI, Makefile or pre-commit hook: nothing runs on a pull request. Run these from the root before you push; neither needs a key or the network.
 
 ```bash
-for t in scripts/test_*.py; do .venv/bin/python "$t" > /dev/null 2>&1 || echo "FAIL $t"; done   # offline tests, about 20 minutes
+for t in scripts/test_*.py; do .venv/bin/python "$t" > /dev/null 2>&1 || echo "FAIL $t"; done   # offline tests, about 35 minutes
 .venv/bin/python scripts/verify_floor_guard.py                                                   # static gates over every topic
 ```
 
