@@ -756,7 +756,8 @@ def ur_freeze_failures(frozen, version, docs, m=du):
 
 def ur_file_tampers(docs):
     """One copy of docs per tamper of a committed file, each of which the freeze must fail: {label: docs}. The edits
-    to a market file are made to its comparison node too, unless the tamper is that the two disagree."""
+    to a market file are made to its diagnostics file and comparison node too, unless the tamper is that they
+    disagree."""
     comp = "exchange_comparison.json"
     market = lambda key: next((n for n in sorted(docs) if n.startswith("returns_")
                                and key in docs[n]["universe_rules"]), None)
@@ -770,11 +771,12 @@ def ur_file_tampers(docs):
         fn(d)
         return d
 
-    def both(n, fn):
-        return edit(lambda d: (fn(d[n]["universe_rules"]), fn(d[comp][leg(n)]["universe_rules"])), n, comp)
+    def every(n, fn):
+        names = [x for x in docs if x.endswith(f"_{leg(n)}.json")]
+        return edit(lambda d: [fn(x["universe_rules"]) for x in [d[k] for k in names] + [d[comp][leg(n)]]], comp, *names)
 
-    out = {"a version changed": both(first, lambda u: u.update(version="ur-0")),
-           "a rules block changed": both(first, lambda u: u["ordinary_shares"]["rules"].update(mut="x")),
+    out = {"a version changed": every(first, lambda u: u.update(version="ur-0")),
+           "a rules block changed": every(first, lambda u: u["ordinary_shares"]["rules"].update(mut="x")),
            "a committed file missing": {n: d for n, d in docs.items() if n != first},
            "a comparison node that differs":
                edit(lambda d: d[comp][leg(first)]["universe_rules"].update(version="ur-0"), comp),
@@ -788,18 +790,20 @@ def ur_file_tampers(docs):
         if n:
             out[f"a {key} line dropped from the file"] = edit(
                 lambda d, n=n, key=key: d[n]["universe_rules"][key]["lines"].pop(), n)
-            out[f"a {key} rule text changed"] = both(n, lambda u, key=key: u[key].update(rule="changed"))
-            out[f"a {key} line the list never held"] = both(n, lambda u, key=key: u[key]["lines"].append(
+            out[f"a {key} rule text changed"] = every(n, lambda u, key=key: u[key].update(rule="changed"))
+            out[f"a {key} line the list never held"] = every(n, lambda u, key=key: u[key]["lines"].append(
                 {"symbol": "XMUT", "first_day" if key == "line_starts" else "last_day": "2025-01-02", "evidence": "x"}))
     clipped = sorted((n for n in docs if n.startswith("returns_") and "lookback_clip" in docs[n]["universe_rules"]),
                      key=lambda n: len(docs[n]["universe_rules"]["lookback_clip"]["lines"]))
     if clipped:
-        n, other_leg = clipped[-1], docs[clipped[0]]["universe_rules"]["lookback_clip"]["lines"][0]
+        n, other_line = clipped[-1], docs[clipped[0]]["universe_rules"]["lookback_clip"]["lines"][0]
         clip = lambda u, change: u["lookback_clip"].update(lines=change(u["lookback_clip"]["lines"]))
-        out["one of several lookback_clip lines dropped"] = both(n, lambda u: clip(u, lambda xs: xs[1:]))
-        out["a lookback_clip emptied"] = both(n, lambda u: clip(u, lambda xs: []))
-        out["a lookback_clip block removed"] = both(n, lambda u: u.pop("lookback_clip"))
-        out["another market's lookback_clip line added"] = both(n, lambda u: clip(u, lambda xs: xs + [other_leg]))
+        out["one of several lookback_clip lines dropped"] = every(n, lambda u: clip(u, lambda xs: xs[1:]))
+        out["a lookback_clip emptied"] = every(n, lambda u: clip(u, lambda xs: []))
+        out["a lookback_clip block removed"] = every(n, lambda u: u.pop("lookback_clip"))
+        out["a lookback_clip date changed"] = every(
+            n, lambda u: clip(u, lambda xs: [dict(xs[0], first_day="1999-01-01")] + xs[1:]))
+        out["another market's lookback_clip line added"] = every(n, lambda u: clip(u, lambda xs: xs + [other_line]))
     return out
 
 
