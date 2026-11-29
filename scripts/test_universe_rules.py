@@ -20,9 +20,9 @@ longer hand list, Brazil's ISIN class with the ticker digit when there is no ISI
 LPs on US exchanges only, and ser only at a name's end. Every row also carries its ur-1 reason, so
 ur-2 is opt-in. Each new reason has a mutant.
 
-ur-2 is frozen at FROZEN_V2 and ur-3 at FROZEN_V3, as ur-1 is at FROZEN: each version's config JSON, its SQL,
-an exercised block, and the rules, line_starts and line_ends blocks of every committed results file of its topic
-(asset-growth, fcf-conversion). ur-3 (cfg=UNIVERSE_RULES_V3) is ur-2 plus the
+ur-2 is frozen at FROZEN_V2, ur-3 at FROZEN_V3 and ur-4 at FROZEN_V4, as ur-1 is at FROZEN: each version's config
+JSON, its SQL, an exercised block, and the rules, line_starts, line_ends and lookback_clip blocks of every committed
+results file of its topic (asset-growth, fcf-conversion, 52-week-high). ur-3 (cfg=UNIVERSE_RULES_V3) is ur-2 plus the
 lines PROFILE_V3 holds (real profile rows: each new line reads known under ur-3 and None under ur-1 and
 ur-2, the lines beside them stay), the new line starts, each out of a screen before its first own day, and
 the line ends (COG, CLR, PEAK, GLT), each out of a screen after its last own day; ur-2 and ur-1 have no line ends.
@@ -30,7 +30,7 @@ without_lines_sql (the line-start and line-end filter), RowGuard (a screen guard
 guard's paired or unranked candidates) are checked here too, with asset growth and fcf-conversion running data_utils'
 copies, as they run its load_universe (the universe fetch).
 
-ur-4 (cfg=UNIVERSE_RULES_V4, no topic's results store it yet, so it isn't in FROZEN_UR) is ur-3 plus the lines
+ur-4 (cfg=UNIVERSE_RULES_V4) is ur-3 plus the lines
 PROFILE_V4 holds (real profile rows: each added line reads known under ur-4 and None under ur-3), jpx_reit (a JPX
 line whose profile industry starts with REIT; JPX's other lines and REITs on other exchanges stay), its own rule,
 kept, line-start and line-end texts, the new line starts (de-SPAC lines, spin-offs, LUMI.ST, US receipt switches and
@@ -61,6 +61,7 @@ from test_data_checks import load_base, load_topic   # noqa: E402
 FROZEN = "9b72870"   # the commit defensive-quality's published ur-1 results ran on
 FROZEN_V2 = "2a741b7"   # ur-2 as asset-growth's committed results ran it
 FROZEN_V3 = "3f10fd6"   # ur-3 as fcf-conversion's committed results ran it (their merge)
+FROZEN_V4 = "dca4c66"   # ur-4 as 52-week-high's committed results ran it (their merge)
 
 
 def check(cond, what):
@@ -658,22 +659,27 @@ def du_with(**names):
     return SimpleNamespace(**{**{k: getattr(du, k) for k in dir(du) if not k.startswith("__")}, **names})
 
 
-# ---------------------------------------------------------------- ur-2 and ur-3 frozen
+# ---------------------------------------------------------------- ur-2, ur-3 and ur-4 frozen
 
 # version: (data_utils suffix, the commit its committed results ran on, the topic whose results store it)
-FROZEN_UR = {"ur-2": ("V2", FROZEN_V2, "asset-growth"), "ur-3": ("V3", FROZEN_V3, "fcf-conversion")}
+FROZEN_UR = {"ur-2": ("V2", FROZEN_V2, "asset-growth"), "ur-3": ("V3", FROZEN_V3, "fcf-conversion"),
+             "ur-4": ("V4", FROZEN_V4, "52-week-high")}
 
 
 def ur_cfg_run(m, v):
     """m.UniverseRules(m.UNIVERSE_RULES_<v>) after one sector query (PROFILE_V2 with its ur-2 reasons, AZZA3.SA
-    beside ARZZ3.SA, BF-A beside BF-B, L1G.AX beside PTM.AX, COG beside CTRA) and one screen's class twins, as
-    the JSON text a results file would hold."""
+    beside ARZZ3.SA, BF-A beside BF-B, L1G.AX beside PTM.AX, COG beside CTRA, and for ur-4 a clipped line start,
+    a J-REIT and a keep-list line's end) and one screen's class twins, as the JSON text a results file would hold."""
     rows = [(s, ex, n, cik, w) for s, ex, n, _, cik, _, _, _, w, _ in PROFILE_V2]
     rows += [("AZZA3.SA", "SAO", "Azzas 2154 S.A.", None, None), ("ARZZ3.SA", "SAO", "Arezzo", None, None),
              ("BF-A", "NYSE", "Brown-Forman Corporation", "0000014693", None),
              ("BF-B", "NYSE", "Brown-Forman Corporation", "0000014693", None),
              ("L1G.AX", "ASX", "L1 Group Limited", None, None), ("PTM.AX", "ASX", "Platinum", None, None),
              ("COG", "NYSE", "Cabot Oil & Gas", None, None), ("CTRA", "NYSE", "Coterra Energy", None, None)]
+    if v == "V4":
+        rows += [("1972.HK", "HKSE", "Swire Properties Limited", None, None),
+                 ("8951.T", "JPX", "Nippon Building Fund Inc", None, "jpx_reit"),
+                 ("BCE-PY.TO", "TSX", "BCE Inc.", None, None)]
     ur = m.UniverseRules(getattr(m, f"UNIVERSE_RULES_{v}"))
     ur.sector_rows([{"symbol": s, "exchange": ex, "cik": cik, "companyName": n, "non_ordinary": w}
                     for s, ex, n, cik, w in rows])
@@ -687,10 +693,11 @@ def ur_cfg_run(m, v):
 
 
 def ur_freeze_failures(frozen, version, m=du):
-    """m's ur-2 or ur-3 against its frozen commit's data_utils and its topic's committed results (diagnostics
+    """m's ur-2, ur-3 or ur-4 against its frozen commit's data_utils and its topic's committed results (diagnostics
     files included)."""
     v, at, topic = FROZEN_UR[version]
     cfg, f = f"UNIVERSE_RULES_{v}", []
+    conf = getattr(m, cfg)
     for a, kw in (((), {}), (("q",), {}), (("p", "prof"), {}), ((), {"known": ()})):
         if m.non_ordinary_sql(*a, cfg=getattr(m, cfg), **kw) != \
                 frozen.non_ordinary_sql(*a, cfg=getattr(frozen, cfg), **kw):
@@ -702,8 +709,12 @@ def ur_freeze_failures(frozen, version, m=du):
     files = sorted(glob.glob(os.path.join(ROOT, topic, "results", "returns_*.json"))
                    + glob.glob(os.path.join(ROOT, topic, "results", "diagnostics", "*.json")))
     rules = json.loads(json.dumps(getattr(m, f"ORDINARY_RULES_{v}")))
-    lines = {"line_starts": (m.LINE_START_RULE, "first_day", getattr(m, f"LINE_STARTS_{v}")),
-             "line_ends": (getattr(m, "LINE_END_RULE", None), "last_day", getattr(m, f"LINE_ENDS_{v}", ()))}
+    lines = {"line_starts": (conf.get("line_start_rule", m.LINE_START_RULE), "first_day",
+                             getattr(m, f"LINE_STARTS_{v}")),
+             "line_ends": (conf.get("line_end_rule", getattr(m, "LINE_END_RULE", None)), "last_day",
+                           getattr(m, f"LINE_ENDS_{v}", ()))}
+    clips = [{"symbol": s, "first_day": d} for s, d, _ in getattr(m, f"LINE_STARTS_{v}")
+             if s in conf.get("lookback_clip", ())]
     for path in files:
         with open(path) as fh:
             stored = json.load(fh)["universe_rules"]
@@ -714,14 +725,16 @@ def ur_freeze_failures(frozen, version, m=du):
             block = stored.get(key)
             if block and (block["rule"] != rule or any(x not in listed for x in block["lines"])):
                 f.append(f"{os.path.basename(path)}'s {key} are not {key.upper()}_{v}'s")
+        if any(x not in clips for x in (stored.get("lookback_clip") or {"lines": []})["lines"]):
+            f.append(f"{os.path.basename(path)}'s lookback_clip is not LOOKBACK_CLIP_{v}'s")
     if not files:
         f.append(f"no committed {topic} results file")
     return f
 
 
 def ur_freeze_mutants(v):
-    """ur-2 or ur-3 grown in place: one line start, one hand-list entry, and for ur-2 ur-3's line ends, for
-    ur-3 one more line end."""
+    """ur-2, ur-3 or ur-4 grown in place: one line start, one hand-list entry, for ur-2 ur-3's line ends and for
+    the others one more line end, and for ur-4 one more clipped line."""
     cfg = getattr(du, f"UNIVERSE_RULES_{v}")
     starts = getattr(du, f"LINE_STARTS_{v}") + (("XMUT3.SA", "2025-01-02", "a line start the frozen list never held"),)
     extra = ("XMUT", "notes", "a line the frozen hand list never held")
@@ -731,10 +744,16 @@ def ur_freeze_mutants(v):
     if v == "V2":
         ends = ("ur-3's line ends on ur-2", du_with(UNIVERSE_RULES_V2=dict(cfg, line_ends=du.LINE_ENDS_V3)))
     else:
-        more = du.LINE_ENDS_V3 + (("XMUT", "2025-01-02", "a line end the frozen list never held"),)
-        ends = ("a line appended to LINE_ENDS_V3",
-                du_with(LINE_ENDS_V3=more, UNIVERSE_RULES_V3=dict(cfg, line_ends=more)))
+        more = getattr(du, f"LINE_ENDS_{v}") + (("XMUT", "2025-01-02", "a line end the frozen list never held"),)
+        ends = (f"a line appended to LINE_ENDS_{v}",
+                du_with(**{f"LINE_ENDS_{v}": more, f"UNIVERSE_RULES_{v}": dict(cfg, line_ends=more)}))
+    clip = {}
+    if v == "V4":
+        longer = du.LOOKBACK_CLIP_V4 + ("COG",)
+        clip = {"a line appended to LOOKBACK_CLIP_V4": du_with(
+            LOOKBACK_CLIP_V4=longer, UNIVERSE_RULES_V4=dict(cfg, lookback_clip=longer))}
     return {
+        **clip,
         f"a line appended to LINE_STARTS_{v}": du_with(
             **{f"LINE_STARTS_{v}": starts, f"UNIVERSE_RULES_{v}": dict(cfg, line_starts=starts)}),
         f"an entry appended to NON_ORDINARY_KNOWN_{v}": du_with(
