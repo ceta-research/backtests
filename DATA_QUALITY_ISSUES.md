@@ -8,7 +8,7 @@ Last updated: 2026-11-29
 
 ## ASX (Australian Securities Exchange)
 
-**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp.
+**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp. dividend-growth's ported code runs Australia as its 14th leg; the check runs on that leg at its rerun.
 **Issue:** FMP `adjClose` has incorrect stock split/consolidation adjustments
 **Severity:** Fatal (produces 58%+ CAGR artifacts)
 
@@ -221,7 +221,7 @@ Added 2026-03-03. `filter_returns()` in `data_utils.py` provides reusable price 
 
 Used by: asset-growth. Should be adopted by all future strategies. Existing strategies (qarp, low-pe, interest-coverage) can be retrofitted.
 
-Since 2026-10-30, `max_single_return=None` means no upper test. deleveraging, cyclical-timing, defensive-quality, and since November 2026 asset-growth, fcf-conversion and 52-week-high pass it and use the data checks instead (see "Data checks in place of the return cap" below); the default stays 2.0 for every other caller.
+Since 2026-10-30, `max_single_return=None` means no upper test. deleveraging, cyclical-timing, defensive-quality, and since November 2026 asset-growth, fcf-conversion and 52-week-high pass it and use the data checks instead, as dividend-growth's code does since its port (see "Data checks in place of the return cap" below); the default stays 2.0 for every other caller.
 
 ### How to check a new exchange
 Before adding an exchange to a backtest, run these checks:
@@ -743,6 +743,19 @@ to test (17, 20 and 15 cash years of 25): Germany through the listing rule, Swit
 through the listing rule and the cash guard together, Sweden through the cash guard in
 three years and the fix in one. South Africa is in cash in all 25 years.
 
+**dividend-growth: errors in the vendor's dividend rows (open; the port's streak rules, December
+2026).** The streak reads FMP's `adjDividend`, and five kinds of error in it can make or break a
+rise. Rounding in the adjustment factors reads as a rise of under 0.01%. Spin-off shares and specials
+are booked as dividends (HPQ's Agilent shares in 2000, ShawCor's special in 2009). A split the factor
+missed leaves the rows before it on the old basis (1414.T's 4:1 of 2025). The factor alone can rise
+with no rise in the raw dividend and no split to explain it. A single raw row can sit out of line with
+its neighbours (SHO-BOND's 2022 row reads 60.5 where its filings give 68). The port's streak rules
+(METHODOLOGY.md, "dividend-growth: the streak rules") handle each one and record what they changed
+under `dividend_streak`; the committed results predate them until the topic's rerun. Three things are
+flagged and never applied: a row over 20% of the close, a row three times the line's largest within
+two years, and a year whose raw dividend rose when `adjDividend` didn't. A small special the spike
+scan can't see, and a one-off payment with no public source, stay in the sums.
+
 **What the second wave's rerun showed (2026-10-13): the first six topics, 96 market
 legs.** The published files of deleveraging, fcf-compounders, fcf-yield, revenue-accel,
 dividend-sustainability and price-to-sales were written between March and August 2026. They
@@ -1226,6 +1239,7 @@ still hold every listed line; read them with the measurements earlier in this se
 topics' committed results were rerun with it in October 2026; defensive-quality joined in November
 2026 (see "Lines that aren't ordinary shares" below), asset-growth with its November 2026 rerun,
 and fcf-conversion and 52-week-high, both on data checks dc-3, with their own November 2026 reruns.
+dividend-growth's code runs dc-3 since its port; its committed results keep the 200% cap until its rerun.
 The other topics keep their existing cap (200%, 300% in three; qarp, low-pe and sector-correlation have none) until their
 own rerun.
 
@@ -1600,7 +1614,9 @@ days), so no hand-list entry takes them, and they stay in the code's Korea leg.
 ur-4 also ends BCE-PY.TO after 2025-09-30, so a quarterly screen from 2025-10-01 leaves it out; an
 annual book entered on 2025-07-01 still exits in 2026. 52-week-high runs ur-4 on the quarterly
 grid, so its 2025-10 book can't hold BCE-PY.TO: its committed TSX file holds the line in 20
-quarters, the last from 2021-07-01. Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
+quarters, the last from 2021-07-01. dividend-growth runs ur-4 on the annual July grid, so its 2025-07-01 screen
+can rank BCE-PY.TO; its payout ratio is over 0.8 in each fiscal year 2021 to 2024, so it fails the screen
+there. Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
 that holds BCE-PY.TO in a period exiting on or after 2026-01-01 (it reads `holdings` and
 `holdings_full`), so a run whose 2025 or 2026 book holds it can't be published as it stands.
 Nothing maps BCE's common to BCE.TO in 2026 yet.
@@ -2031,7 +2047,7 @@ among them).
 
 ## Cost tiers are USD but market caps are local currency (found 2026-08-17)
 
-**Status:** Capability added to `costs.py`; three callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included); 52-week-high also charges trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
+**Status:** Capability added to `costs.py`; four callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included, and dividend-growth's code, its results from its rerun); 52-week-high and dividend-growth also charge trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
 **Affects:** every backtest that calls `tiered_cost()` (77 of them)
 **Severity:** Minor. Understates costs outside the US, concentrated in Asia.
 
@@ -2099,6 +2115,8 @@ convention (`"turnover": "trades"` in `cost_model`; METHODOLOGY.md, "Transaction
 charges only real trades, each sized to the trade, where the topics that charge through
 `costs.apply_costs` charge each booked name a round trip every period. So `cost_rate` is the
 rate on what the name trades at that rebalance, and on its sale at the next one if it leaves.
+`dividend-growth` is the fourth (its code since its port, December 2026; its committed results from its
+rerun): the same conversion, keys and convention, through the same `costs.TradeWalk`.
 `scripts/cost_conventions.py` prints a leg's CAGR and excess under both conventions from its
 `--full-holdings` file. The same residual applies.
 

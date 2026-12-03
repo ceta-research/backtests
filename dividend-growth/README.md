@@ -116,6 +116,18 @@ The large moves:
 
 In June, 10 of the 13 markets had a positive excess. One of them, China, was already in cash for 14 of the 25 years. Three more, Germany (+0.92), Switzerland (+1.81) and Sweden (+1.98), are now too thin to test, and their raw excess is negative.
 
+## The code since its port (December 2026)
+
+The results above come from the code before its port, and the topic's rerun replaces them. The code now runs on the shared rules the newer topics use, and the screen's streak on its own rules:
+
+- **Run window:** the July grid runs from 2000 to the latest close, with a partial final period (`--end-date latest|YYYY-MM-DD`, or `--end-year YYYY` for a grid that ends in that year). See [METHODOLOGY.md](../METHODOLOGY.md#run-window).
+- **Universe:** ordinary shares under universe rules ur-4, with its line starts, line ends and lookback clips.
+- **Data checks dc-3** in place of the 200% return cap: the market-cap floor, the tie-break and the cost tier read the checked cap.
+- **Filing lag lr-1:** the payout, cash-flow and market-cap rows are read from the day their figures were due to be public, not 45 days after the period end.
+- **Costs:** the size tiers are converted to the leg's currency, and only real trades are charged (`"turnover": "trades"`), so a results file needs `--full-holdings`.
+- **The streak rules:** a rise must beat 0.01%, one-off payments on a sourced list keep only their ordinary part, a split the vendor's `adjDividend` missed is re-based, a factor-only rise counts only where a split explains it, and an isolated raw row is repaired from its neighbours. Every change is listed under `dividend_streak` in the results. [METHODOLOGY.md](../METHODOLOGY.md#filing-and-selection-rules-rerun-topics) has the rules.
+- **`screen.py`** runs the backtest's own fetch and screen on the day.
+
 ## Usage
 
 Run from the repository root. `--exit-method` defaults to `ltp`. The listing rules need no flag: they apply whenever XETRA, SIX or LSE is run as its own market.
@@ -124,8 +136,8 @@ Run from the repository root. `--exit-method` defaults to `ltp`. The listing rul
 # US (default universe: NYSE + NASDAQ + AMEX)
 python3 dividend-growth/backtest.py --verbose
 
-# One market, written to the committed results file
-python3 dividend-growth/backtest.py --exchange XETRA --output dividend-growth/results/returns_XETRA.json
+# One market, written to its results file: pin the end date (scripts/data_end.py) and list the holdings
+python3 dividend-growth/backtest.py --end-date <date> --exchange XETRA --full-holdings --output dividend-growth/results/returns_XETRA.json
 
 # After any market is rerun, rebuild the combined file the charts read, then check it
 python3 scripts/rebuild_comparison.py dividend-growth --keep NYSE_NASDAQ_AMEX NSE TSX LSE XETRA SIX STO HKSE JPX TAI SHZ_SHH KSC JNB
@@ -145,7 +157,7 @@ python3 dividend-growth/screen.py
 python3 dividend-growth/screen.py --preset india
 ```
 
-The committed files were made one market at a time, each with `--exchange <codes> --output dividend-growth/results/<file>`:
+The committed files were made by the code before its port, one market at a time, each with `--exchange <codes> --output dividend-growth/results/<file>`:
 
 | Market | `--exchange` | Output file | Listing rule |
 |--------|--------------|-------------|--------------|
@@ -170,28 +182,36 @@ Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` add
 
 ## Data Requirements
 
-- `dividend_calendar`: symbol, date (ex-date), adjDividend
+- `dividend_calendar`: symbol, date (ex-date), adjDividend and the raw dividend
+- `splits_calendar`: the split records the streak rules read
 - `financial_ratios` (FY): dividendPayoutRatio
-- `cash_flow_statement` (FY): freeCashFlow
+- `cash_flow_statement` (FY): freeCashFlow, reportedCurrency
 - `key_metrics` (FY): marketCap
-- `stock_eod`: adjClose after each rebalance date, and the last traded price for exits
-- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break), isin and isActivelyTrading (dedup)
+- `income_statement` (FY): filingDate, for lag rule lr-1 on US legs
+- `stock_eod`: adjClose, close and volume after each rebalance date, and the last traded price for exits
+- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the streak's currency test), isin and isActivelyTrading (dedup), and the columns universe rules ur-4 read
 
 ## Known Limits
 
+These describe the code since its port; the committed results also carry the old code's limits (the 45-day lag from the period end, the 200% return cap, the old `screen.py`).
+
 - The streak uses calendar years of ex-dates. A dividend cancelled in the spring of a year is seen only at the following July's rebalance, so the name is held one more year. An ex-date that moves across the year end reads as a missing year followed by a double year, and breaks the streak.
-- The filing date used is the fiscal period end, so the 45-day lag counts from the period end. A fiscal year that ended 45 to 90 days before a rebalance can be used before the annual report was public.
-- The payout, free cash flow and market cap rows are picked separately and can come from different fiscal years. There is no maximum filing age.
-- The size floor and the market-cap tie-break compare the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
+- The payout, free cash flow and market cap rows are picked separately and can come from different fiscal years. There is no maximum filing age. On a US leg, a row with no filing date within 180 days of its period end waits 105 days (lag rule lr-1).
+- The size floor and the market-cap tie-break compare the filing's checked market cap, in the company's reporting currency, with a threshold set in the listing currency.
+- A line whose fiscal-year figures report in another currency than it lists (cross-currency) is never re-based for a missed split: its adj/raw ratio can't show one.
+- **The adjDividend flag departs from a house rule.** The repo's rule for NSE data is to drop a dividend row over about 20% of the price, since `adjDividend` there is often corrupt. Here a row over 20% of the close at the entry bar is flagged and kept. The streak never reads a dividend's level, only whether each year's sum rose, and dropping a row can fabricate a break. The raw column carries the same corruption, so the factor-only rule can't catch it either. The flags are listed under `dividend_streak` for review.
+- A year whose raw dividend rose while `adjDividend` didn't is flagged, not counted as a rise (the reverse case).
+- A `lookback_clip` line's dividends before its first own day are cut, so its streak starts there.
+- The repair fixes only an isolated raw row: two bad rows in a row, or a bad row at either end of a line's history, stay as they are.
+- One-off payments are taken off only when they are on the list, each with a public source. A special the spike scan can't see, because it is under three times the line's largest other row, stays in the year's sum, and so does any candidate without a source.
 - With the same ISIN on two lines, the dedup keeps the line that is buyable, then actively trading, then in the home currency, then first by symbol, not the line with the longer streak.
-- `screen.py` (the current-day screen) still uses the old streak: it counts increases since the last recorded cut, skips missing years and doesn't require the run to reach the last complete year. It also lists every line on the exchange, without the listing rules or the dedup.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (TTM data), with the old streak and no listing rules or dedup (see Known Limits) |
+| `backtest.py` | Historical backtest, from 2000 to the latest close |
+| `screen.py` | The backtest's fetch and screen on today's date: the 30 names a rebalance today would pick |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` (13 markets) |
