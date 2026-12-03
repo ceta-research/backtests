@@ -357,14 +357,16 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
     for name in t.get("compared", ()):   # legs a typed-year file left off: ranked, or named in the not-ranked note
         if dd is None or not any(name in x for x in dd["axes"][0]["yticks"] + dd["footers"]):
             f.append(f"partial comparison: {name} neither ranked nor named")
-    if t.get("ranked"):   # the run-window CAGR chart: each ranked leg's CAGR and its own benchmark's, as bars
+    if t.get("ranked"):   # the run-window CAGR chart: each ranked leg's CAGR, then its own benchmark's, as bars
         with contextlib.redirect_stdout(io.StringIO()):
             ranked = getattr(mod, t["ranked"])("cagr")[0]
-        want = sorted(round(x, 6) for _, v in ranked for x in (v["portfolio"]["cagr"], v["spy"].get("cagr") or 0))
+        legs_by = sorted(ranked, key=lambda kv: -kv[1]["portfolio"]["cagr"])   # the chart's order, top bar first
+        want = [round(v["portfolio"]["cagr"], 6) for _, v in legs_by] + \
+               [round(v["spy"].get("cagr") or 0, 6) for _, v in legs_by]
         cagr = figs.get("1_comparison_cagr.png")
-        got = sorted(round(b[2], 6) for b in cagr["axes"][0]["bars"]) if cagr else None
+        got = [round(b[2], 6) for b in cagr["axes"][0]["bars"]] if cagr else None
         if not ranked or got != want:
-            f.append(f"partial comparison: CAGR bars {got}, want each ranked leg's CAGR and its benchmark's {want}")
+            f.append(f"partial comparison: CAGR bars {got}, want the ranked legs' CAGRs, then their benchmarks' {want}")
     src = open(path).read()
     typed = re.findall(r"\b(?:19|20)\d\d-(?:19|20)\d\d\b", src)
     if typed:
@@ -463,6 +465,8 @@ WH52_GC_MUTANTS = [
 
 RY_SLUGS = {"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}
 RY_SPY = 'spy_years, spy_vals = growth_series(data[exchanges[0]], "spy")'
+RY_BARS = ('    ax.barh([y - 0.2 for y in ys], cagrs, 0.4, color="#1a5276", alpha=0.85, label="Rising Yield")\n'
+           '    ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85, label="Its local benchmark")\n')
 RY_GC_MUTANTS = [
     ("cumulative benchmark without the partial point", RY_SPY,
      RY_SPY.replace("growth_series(data[exchanges[0]],", 'growth_series({**data[exchanges[0]], "partial_year": None},')),
@@ -481,6 +485,8 @@ RY_GC_MUTANTS = [
      "if k not in NOT_COMPARED]"),
     ("the benchmark bars from each leg's own CAGR", 'benches = [v["spy"].get("cagr") or 0 for _, v in ranked]',
      'benches = [v["portfolio"]["cagr"] for _, v in ranked]'),
+    ("the leg and benchmark bars swapped", RY_BARS, RY_BARS.replace("], cagrs,", "], _c,").replace("], benches,", "], cagrs,")
+     .replace("], _c,", "], benches,")),
 ]
 
 # What differs by topic: the legacy comparison file (ref) and the chart count it draws, the base script's ref when the

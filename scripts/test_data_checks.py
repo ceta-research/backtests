@@ -93,6 +93,7 @@ import ast
 import contextlib
 import copy
 import glob
+import hashlib
 import importlib.util
 import io
 import json
@@ -2760,6 +2761,12 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
         if held_at(s):
             f.append(f"{s} held at {sorted(held_at(s))}")
     y = drop["yield_guard"]
+    for m in ("ltp", "both"):   # rules_guard_failures' runs, read back from the files run_topic wrote
+        with open(os.path.join(tmp, f"rising-yield.{m}.on{tag}.json")) as fh:
+            if json.load(fh)["yield_guard"] != y:
+                f.append(f"yield_guard differs under {m}")
+    if y["hand_sha256"] != hashlib.sha256(json.dumps(y["hand"], sort_keys=True).encode()).hexdigest():
+        f.append("yield_guard hand_sha256 is not the sha of its hand entries")
     listed = ["2011-07-01", "2012-07-01", "2013-07-01"]
     want = {"above_ceiling": len(years) - 1, "cross_currency": 0, "unverifiable": 0, "same_currency": 0,
             "scale": len(listed), "class_cap": 0}
