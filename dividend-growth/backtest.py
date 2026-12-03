@@ -100,9 +100,10 @@ ONE_OFF_PAYMENTS = (
     ("MRK", "2003-08-20", 2.876, 0.0, "spin-off",
      "Medco Health Solutions shares, 0.1206 a share. Merck, Form 8-K, 3 Sep 2003, "
      "https://www.sec.gov/Archives/edgar/data/0000064978/000095012303010057/y89660e8vk.txt"),
-    ("SCL.TO", "2009-05-19", 0.26, 0.0, "special",
-     "A special dividend of C$0.26 a Class A share, beside regular dividends of C$0.275 for 2009. ShawCor, 2009 "
-     "Annual Report, https://s205.q4cdn.com/856650248/files/doc_financials/2009/ar/Shawcor-Annual-Report-2009.pdf"),
+    ("SCL.TO", "2009-05-19", 0.26, 0.07, "special",
+     "A special dividend of C$0.26 a Class A share, beside regular dividends of C$0.275 for 2009; the row holds the "
+     "special alone and that quarter's regular C$0.07 has no row, so the entry keeps 0.07. ShawCor, 2009 Annual "
+     "Report, https://s205.q4cdn.com/856650248/files/doc_financials/2009/ar/Shawcor-Annual-Report-2009.pdf"),
     ("MATR.TO", "2009-05-19", 0.33, 0.07, "special",
      "ShawCor's C$0.26 special beside its C$0.07 quarterly dividend, booked on one row. ShawCor, 2009 Annual "
      "Report, https://s205.q4cdn.com/856650248/files/doc_financials/2009/ar/Shawcor-Annual-Report-2009.pdf"),
