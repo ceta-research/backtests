@@ -12,6 +12,8 @@ July 2021 had paid nothing in 2020. Every mutant of the topic's source must trip
 Usage:
     python scripts/test_dividend_growth_selection.py [repo root]
 """
+import hashlib
+import json
 import os
 import sys
 import types
@@ -355,6 +357,94 @@ def streak_failures(src):
     return out
 
 
+# ---------------------------------------------------------------- the streak record (StreakRecord)
+# On the July 2021 screen, every line a candidate: ROUND's 2019 rise is under the tolerance (rules 1, vendor 11);
+# CROSS too, and its FY rows report in USD against its THB listing; FLAG's 2020 row is over 0.20 of its entry bar's
+# close (5.0), though not of its adjClose (20.0); SPIKE's 2014 row is a spike inside its streak window (it breaks
+# 2015, so both readings give 5); CLEAN and HPQ are clean and stay out; GBX.L lists in pence and reports in pounds,
+# which is the same currency. HPQ is the one line here on the one-off list, so its entry is the leg's only one.
+REC_LINES = {
+    "ROUND": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "THB"),
+    "CROSS": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "USD"),
+    "FLAG": (up(2009, 2020), "THB", "THB"),
+    "SPIKE": ({**up(2009, 2020), 2014: 10.0}, "THB", "THB"),
+    "CLEAN": (up(2009, 2020), "THB", "THB"),
+    "HPQ": (up(2009, 2020), "USD", "USD"),
+    "GBX.L": (up(2009, 2020), "GBp", "GBP"),
+}
+
+
+class _Rules:
+    starts, clips = {}, []
+
+
+def record_con():
+    con = duckdb.connect()
+    con.execute("CREATE TABLE div_calendar(symbol VARCHAR, date VARCHAR, adjDividend DOUBLE, dividend DOUBLE)")
+    con.execute("CREATE TABLE splits(symbol VARCHAR, split_epoch BIGINT, numerator DOUBLE, denominator DOUBLE)")
+    con.execute("CREATE TABLE cashflow_cache(symbol VARCHAR, filing_epoch BIGINT, reportedCurrency VARCHAR)")
+    con.execute("CREATE TABLE listing_ccy(symbol VARCHAR, currency VARCHAR)")
+    con.execute("CREATE TABLE universe(symbol VARCHAR)")
+    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
+                " volume DOUBLE)")
+    for s, (divs, listing, fy) in REC_LINES.items():
+        con.executemany("INSERT INTO div_calendar VALUES (?, ?, ?, ?)", [(s, f"{y}-05-15", v, v) for y, v in divs.items()])
+        con.execute("INSERT INTO cashflow_cache VALUES (?, ?, ?)", [s, ep(date(2020, 12, 31)), fy])
+        con.execute("INSERT INTO listing_ccy VALUES (?, ?)", [s, listing])
+        con.execute("INSERT INTO universe VALUES (?)", [s])
+        adj, close = (20.0, 5.0) if s == "FLAG" else (50.0, 50.0)
+        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(D21 + timedelta(days=1)), adj, close])
+    return con
+
+
+def record_failures(src):
+    try:
+        mod = load(src)
+        rec = mod.StreakRecord()
+        con = record_con()
+        rec.build(con, _Rules())
+        rec.record(con, D21, sorted(REC_LINES), 1)
+        blk = rec.block()
+    except Exception as e:
+        return [f"error: {type(e).__name__}: {e}"]
+    out, lines = [], {x["symbol"]: x for x in blk["periods"][0]["lines"]}
+    if list(lines) != ["CROSS", "FLAG", "ROUND", "SPIKE"]:
+        out.append(f"recorded {list(lines)}, want CROSS, FLAG, ROUND and SPIKE")
+    for s in ("ROUND", "CROSS"):
+        x = lines.get(s, {})
+        if (x.get("streak"), x.get("vendor_streak"), x.get("changed")) != (1, 11, [[2019, "rounding"]]):
+            out.append(f"{s}: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('changed')}")
+    if lines.get("CROSS", {}).get("cross_currency") is not True or "cross_currency" in lines.get("ROUND", {}):
+        out.append("only CROSS is marked cross_currency")
+    flags = lines.get("FLAG", {}).get("flags")
+    if not flags or [f[0] for f in flags] != ["2020-05-15"] or flags[0][2] != 5.0:
+        out.append(f"FLAG's flags {flags}, want its 2020 row against the close 5.0")
+    if lines.get("SPIKE", {}).get("spikes") != [["2014-05-15", 10.0]]:
+        out.append(f"SPIKE's spikes {lines.get('SPIKE', {}).get('spikes')}")
+    want = {"lines": 7, "cross_currency_lines": 1, "changed_line_years": {"rounding": 2}, "flagged_rows": 1,
+            "spike_rows": 1, "reverse_years": 0}
+    if blk["counts"] != want:
+        out.append(f"counts {blk['counts']}, want {want}")
+    entries = blk["one_off"]["entries"]
+    if [e[0] for e in entries] != ["HPQ"] or blk["one_off"]["entries_sha256"] != hashlib.sha256(
+            json.dumps(entries).encode()).hexdigest():
+        out.append(f"one-off entries {[e[0] for e in entries]} with their sha")
+    return out
+
+
+RECORD_MUTANTS = {
+    "flags read adjClose": ("SELECT symbol, close FROM prices_cache", "SELECT symbol, adjClose AS close FROM prices_cache"),
+    "the flag's share not applied": ("AND d.adjDividend > ? * p.close", "AND d.adjDividend > ? * p.close * 100"),
+    "every one-off entry recorded on every leg": ("self.entries = [e for e in ONE_OFF_PAYMENTS if e[0] in self.lines]",
+                                                  "self.entries = list(ONE_OFF_PAYMENTS)"),
+    "a minor unit read as another currency": ("MINOR_UNITS.get(fy, fy) != MINOR_UNITS.get(cur, cur)", "fy != cur"),
+    "a line the rules didn't move recorded": (
+        'and (run != vendor or any(entry[k] for k in ("spikes", "reverse", "flags")))', "and True"),
+    "a line with only a flag left out": ('any(entry[k] for k in ("spikes", "reverse", "flags"))', "False"),
+    "flagged rows not counted": ('"flagged_rows": sum(len(x["flags"]) for x in lines)', '"flagged_rows": 0'),
+}
+
+
 STREAK_MUTANTS = {
     "no rise tolerance": ("RISE_TOLERANCE = 1e-4 ", "RISE_TOLERANCE = 0.0 "),
     "the tolerance on adj only": ("not raw[y] > raw[y - 1] * (1 + tol)", "not raw[y] > raw[y - 1]"),
@@ -397,24 +487,32 @@ STREAK_MUTANTS = {
 }
 
 
+def checks(src):
+    return failures(src) + streak_failures(src) + record_failures(src)
+
+
 def main():
-    base = failures(SRC) + streak_failures(SRC)
+    base = checks(SRC)
     if base:
         print("test_dividend_growth_selection: FAIL", base)
         sys.exit(1)
-    survived = []
-    for name, (old, new) in {**MUTANTS, **STREAK_MUTANTS}.items():
+    survived, errored = [], []
+    mutants = {**MUTANTS, **STREAK_MUTANTS, **RECORD_MUTANTS}
+    for name, (old, new) in mutants.items():
         if SRC.count(old) != 1:
             print(f"test_dividend_growth_selection: FAIL (mutant anchor not unique: {name})")
             sys.exit(1)
-        mutant = SRC.replace(old, new)
-        if not (failures(mutant) + streak_failures(mutant)):
+        got = checks(SRC.replace(old, new))
+        if not got:
             survived.append(name)
-    if survived:
-        print("test_dividend_growth_selection: FAIL (mutants survived:", survived, ")")
+        elif all(f.startswith("error:") for f in got):
+            errored.append(name)
+    if survived or errored:
+        print("test_dividend_growth_selection: FAIL (mutants survived:", survived, "; caught only by an error:",
+              errored, ")")
         sys.exit(1)
     print(f"test_dividend_growth_selection: PASS ({len(COMPANIES)} companies, {len(STREAK_CASES)} streak cases, "
-          f"{len(MUTANTS) + len(STREAK_MUTANTS)} mutants caught)")
+          f"{len(REC_LINES)} recorded lines, {len(mutants)} mutants caught)")
 
 
 if __name__ == "__main__":
