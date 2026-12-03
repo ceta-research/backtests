@@ -30,7 +30,8 @@ Gates:
                DataChecks cfg (cfg=dc.cfg) to LtpExits, calls dc.hand after each filter_returns, and
                their committed results hold no data_checks block but mode "on" (on dc-3, also no
                unreviewed factor flag or stale hand entry: scripts/factor_review.py), none holds
-               BCE-PY.TO in a period exiting on or after BCE_PY_FROM, and one whose cost_model
+               BCE-PY.TO in a period exiting on or after BCE_PY_FROM or a stale one-off entry in its
+               dividend_streak block, and one whose cost_model
                states its turnover convention reproduces each row from its holdings_full
                (scripts/cost_conventions.py); where a topic's backtest.py writes that
                convention, each of its committed files with a cost_model states one; where it
@@ -106,6 +107,8 @@ SCOPE_ALLOW = {
     "fcf-conversion/screen.py",
     # The live screen runs 52-week-high's own fetch and screen: ur-4, check M's floor and the tie order.
     "52-week-high/screen.py",
+    # The live screen runs dividend-growth's own fetch and screen: ur-5, the streak rules and check M's floor.
+    "dividend-growth/screen.py",
     # Determinism pass (2026-10-10): the cluster LAG's new tie-break changes what
     # same-day duplicate rows compare against; the note records that and the prod
     # check to run before publishing.
@@ -674,7 +677,7 @@ def forward_hits(tree):
 # market-cap floors. The cap may go only where check M reads every floor (cap_used): without M an
 # inflated market cap lets a name into the book whose return only the cap used to drop (SOS, ZEST).
 DATA_CHECKS_TOPICS = {"deleveraging": 1, "cyclical-timing": 2, "defensive-quality": 1, "asset-growth": 1,
-                      "fcf-conversion": 1, "52-week-high": 1}
+                      "fcf-conversion": 1, "52-week-high": 1, "dividend-growth": 1}
 # BCE-PY.TO stands in for BCE's common line (ur-2's keep list), but from 2026 its series is a preferred's price: a
 # committed data-checks file may not hold it in a period that exits on or after this day.
 BCE_PY_FROM = "2026-01-01"
@@ -773,7 +776,8 @@ def lag_results_problem(res):
 def dc_results_problem(res, stated=False, lagged=False):
     """Why a results file of an opted-in topic can't be committed, or None. A file with no data_checks
     block predates the opt-in; the uncapped attribution arm is never published; BCE-PY.TO is held only in
-    periods that exit before BCE_PY_FROM (res and its rows may lack keys: the self-test probes do); a file
+    periods that exit before BCE_PY_FROM (res and its rows may lack keys: the self-test probes do); a
+    dividend_streak block lists no stale one-off entry; a file
     whose cost_model states its turnover convention carries holdings_full, and each row reproduces from it.
     stated: the topic's backtest.py writes that convention (writes_turnover), so a file of its with a cost_model
     must state one: a file that doesn't comes from older code. lagged: it writes lag_rule (writes_lag_rule), so a
@@ -792,6 +796,9 @@ def dc_results_problem(res, stated=False, lagged=False):
            if "BCE-PY.TO" in held_symbols(r) and (r.get("exit_date") or "") >= BCE_PY_FROM]
     if bce:
         return f"BCE-PY.TO held in a period exiting on or after {BCE_PY_FROM} (rebalance {', '.join(map(str, bce))})"
+    stale = ((res.get("dividend_streak") or {}).get("one_off") or {}).get("stale")
+    if stale:   # dividend-growth: a one-off entry whose vendor row moved or changed is a list to fix first
+        return f"dividend_streak lists one-off entries no vendor row matches: {stale[:3]}"
     cm = res.get("cost_model")
     if stated and cm is not None and not (isinstance(cm, dict) and "turnover" in cm):
         return ("cost_model states no turnover convention, and the topic's backtest.py writes one: the file comes "

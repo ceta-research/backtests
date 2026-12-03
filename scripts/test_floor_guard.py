@@ -115,7 +115,7 @@ NO_RETURN_CAP = {"qarp", "low-pe",
                  # data checks in place of the cap: filter_returns(max_single_return=None) keeps
                  # every return, so S5/S6b have no cap to trip (verify_floor_guard gate 15)
                  "deleveraging", "cyclical-timing", "defensive-quality", "asset-growth", "fcf-conversion",
-                 "52-week-high"}
+                 "52-week-high", "dividend-growth"}
 
 
 def load(topic):

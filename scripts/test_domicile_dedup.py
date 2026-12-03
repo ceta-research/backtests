@@ -575,9 +575,24 @@ def rows_fcf(src, latest_ccy=None):
         src.execute("UPDATE cash_flow_statement SET reportedCurrency = ? WHERE date = ?", [latest_ccy, FYS[-1]])
 
 
+def rows_dg(src, flat=False):
+    """The columns dividend-growth's fetch reads that the shared fixture lacks: ur-4's profile columns, the raw
+    dividend beside adjDividend (equal), an empty splits_calendar and the cash-flow rows' reportedCurrency. flat:
+    the last complete year's dividend down to the year before's, so no line's streak reaches the rebalance."""
+    rule_columns(src)
+    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    leg_currency(src, "cash_flow_statement")
+    src.execute("ALTER TABLE dividend_calendar ADD COLUMN dividend DOUBLE")
+    if flat:
+        src.execute("UPDATE dividend_calendar SET adjDividend = adjDividend - 0.1 WHERE year(date) = ?", [D.year - 1])
+    src.execute("UPDATE dividend_calendar SET dividend = adjDividend")
+    src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, date DATE, dateEpoch BIGINT, numerator DOUBLE,"
+                " denominator DOUBLE)")
+
+
 # What a screen needs that the shared fixture lacks. Each topic runs on its own source_db() plus these rows.
 WAVE3_ROWS = {"52-week-high": rows_52wh, "dcf-discount": rows_dcf, "defensive-quality": rows_defensive,
-              "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf}
+              "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf, "dividend-growth": rows_dg}
 # The same rows one step outside the topic's rule: the screen must stop holding the leg's lines.
 ROW_MUTANTS = {
     "52-week-high": ("a bar short", lambda src: rows_52wh(src, HISTORY_BARS - 1)),
@@ -585,6 +600,7 @@ ROW_MUTANTS = {
     "defensive-quality": ("only NOI1's second row is defensive", lambda src: rows_defensive(src, "Industrials")),
     "asset-growth": ("the newest filing in another currency", lambda src: rows_asset_growth(src, "JPY")),
     "fcf-conversion": ("the newest cash-flow row in another currency", lambda src: rows_fcf(src, "JPY")),
+    "dividend-growth": ("the last complete year's dividend flat", lambda src: rows_dg(src, flat=True)),
 }
 
 

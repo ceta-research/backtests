@@ -2489,8 +2489,8 @@ def run_topic(topic, src, run_mode, data_checks, tmp, full_holdings=False, win=N
 
 ITEM_KEYS = {"symbol", "entry_bar", "entry_price", "exit_bar", "exit_price", "exit", "return"}
 # each item also records its name's one-way cost tier (cost_rate); these topics charge trades (costs.trade_costs)
-COST_RATE_TOPICS = {"52-week-high"}
-LAG_RULE_TOPICS = {"52-week-high"}   # their results carry lag rule lr-1's block (data_utils.LagRule)
+COST_RATE_TOPICS = {"52-week-high", "dividend-growth"}
+LAG_RULE_TOPICS = {"52-week-high", "dividend-growth"}   # their results carry lag rule lr-1's block (data_utils.LagRule)
 
 
 def holdings_full_failures(topic, src, tmp):
@@ -2771,6 +2771,31 @@ def fcf_rules_failures(src, tmp, mod=None, tag=""):
     return f + stand_in_failures(drop)
 
 
+def dg_source(src=None):
+    """synthetic_source() as a dividend-growth leg (or src, a copy of it with more rows), its bars through vary():
+    ur-4's profile columns, a payout ratio of 0.4 on every FY ratios row, free cash flow equal to net income on THB
+    cash-flow rows, and a dividend on 15 May of each year from 1990 to 2025 on every line, rising 5% a year, in both
+    columns: A05.BK's raw twice its adjDividend before its 2019 2:1 split and A07.BK's a fifth of it before its 2019
+    1:5, both splits applied, so every line, the special names included, ranks from the 2000 screen on."""
+    src = synthetic_source() if src is None else src
+    rule_columns(src)
+    for col, typ in (("isAdr", "BOOLEAN"), ("industry", "VARCHAR")):
+        src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+    src.execute("UPDATE profile SET isAdr = FALSE")
+    src.execute("ALTER TABLE financial_ratios ADD COLUMN dividendPayoutRatio DOUBLE")
+    src.execute("UPDATE financial_ratios SET dividendPayoutRatio = 0.4")
+    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
+                " freeCashFlow DOUBLE, reportedCurrency VARCHAR)")
+    src.execute("INSERT INTO cash_flow_statement SELECT symbol, 'FY', date, dateEpoch, netIncome, 'THB'"
+                " FROM income_statement")
+    src.execute("CREATE TABLE dividend_calendar(symbol VARCHAR, date VARCHAR, adjDividend DOUBLE, dividend DOUBLE)")
+    raw_of = {"A05.BK": lambda y: 2.0 if y < 2019 else 1.0, "A07.BK": lambda y: 0.2 if y < 2020 else 1.0}
+    src.executemany("INSERT INTO dividend_calendar VALUES (?, ?, ?, ?)",
+                    [(s, f"{y}-05-15", 1.05 ** (y - 1990), 1.05 ** (y - 1990) * raw_of.get(s, lambda _: 1.0)(y))
+                     for s in FILLERS + SPECIAL for y in range(1990, 2026)])
+    return vary(src)
+
+
 # 52-week-high ranks on prices, so DLST.BK, with no bar after its delisting, is never screened then: WH52_UNPRICED
 # ranks every quarter and has no bar in any entry window, so each invested period lists it as unpriced
 WH52_UNPRICED = "UNP.BK"
@@ -2839,7 +2864,7 @@ def wh52_source(src=None):
 
 # The data checks each opted-in topic runs: its block's version, and its rules the version's config
 DC_VERSIONS = {"deleveraging": "dc-1", "cyclical-timing": "dc-1", "defensive-quality": "dc-1", "asset-growth": "dc-1",
-               "fcf-conversion": "dc-3", "52-week-high": "dc-3"}
+               "fcf-conversion": "dc-3", "52-week-high": "dc-3", "dividend-growth": "dc-3"}
 DC_CONFIGS = {"dc-1": du.DATA_CHECKS_V1, "dc-2": du.DATA_CHECKS_V2, "dc-3": du.DATA_CHECKS_V3}
 
 
@@ -3261,7 +3286,7 @@ def hand_list_failures(root=ROOT, entries=None):
 
 
 # The data-checks topics' committed files with no data_checks block, by topic: none.
-NO_BLOCK_FILES = {}
+NO_BLOCK_FILES = {"dividend-growth": 14}
 
 
 def review_failures(root=ROOT, effects=None, entries=None, no_block=None):
@@ -3625,6 +3650,11 @@ HAND_TOPIC_MUTANTS = {
         '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)',
         '            c_ltp = [(s, exit_ltp[s] / entry_prices[s] - 1, mc) for s, _, mc in c_ltp]\n'
         '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)'),
+    "dividend-growth's cost walk reads the returns from before the hand list": (
+        "dividend-growth",
+        'walk.book("portfolio_return", results[-1], clean, rates, port_return)',
+        'walk.book("portfolio_return", results[-1], [(s, booked[s] / entry_prices[s] - 1, mc) for s, _, mc in clean],'
+        ' rates, port_return)'),
 }
 
 
@@ -3795,6 +3825,7 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
     """Gate 15's results check: only a mode-on block may sit in a committed results file, on dc-3 one with no
     hand-list fault, and none holding BCE-PY.TO in a period that exits on or after 2026-01-01 (from then its
     series is a preferred's price): the 2025 book and the 2026 partial period are refused, the 2024 book isn't.
+    A dividend_streak block that lists a stale one-off entry is refused, and one with an empty stale list isn't.
     A file whose cost_model states its turnover convention must reproduce each row from its holdings_full under
     that convention (scripts/cost_conventions.py): a row on the other convention, a file without the lists
     (whatever its row stores: 0.0 reads as a cash row to a check that doesn't ask for the list), an item without
@@ -3828,7 +3859,9 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
             {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01"}]}, False),
         ({"data_checks": {"mode": "on"}, "period_data": [
             {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01", "holdings": "BCE.TO",
-             "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True))]
+             "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True),
+        ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": [["SCL.TO", "2009-05-19"]]}}}, True),
+        ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": []}}}, False))]
     probes += [(res, True, bad) for res, bad in (
         (trades_file(), False), (trades_file(stored=0.09), True),
         (trades_file(stored=0.09, turnover=None), True), (trades_file(full=False, turnover=None), True),
@@ -3888,6 +3921,7 @@ def lag_probes():
 STATED = "stated = src.exists() and writes_turnover(ast.parse(src.read_text()))"
 LAGGED = "lagged = src.exists() and writes_lag_rule(ast.parse(src.read_text()))"
 GATE15_RESULTS_MUTANTS = {
+    "a stale one-off entry let through": ("    if stale:   # dividend-growth", "    if False:   # dividend-growth"),
     "BCE-PY.TO tested on the entry date": ('(r.get("exit_date") or "") >= BCE_PY_FROM',
                                            '(r.get("rebalance_date") or "") >= BCE_PY_FROM'),
     "an exit on the day itself let through": ('(r.get("exit_date") or "") >= BCE_PY_FROM',
@@ -4046,7 +4080,7 @@ def main():
             expect(name, failures + ([stale] if failures else []))
     # every opted-in topic end to end, and gate 15
     srcs = {"defensive-quality": defensive_source(), "asset-growth": asset_growth_source(),
-            "fcf-conversion": fcf_source(), "52-week-high": wh52_source()}
+            "fcf-conversion": fcf_source(), "52-week-high": wh52_source(), "dividend-growth": dg_source()}
     src = synthetic_source()
     with tempfile.TemporaryDirectory() as tmp:
         for t in DATA_CHECKS_TOPICS:
