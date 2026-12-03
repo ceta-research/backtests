@@ -40,6 +40,11 @@ lookback_clip (the starts whose earlier bars are a shell's, another company's or
 listed in the block on a leg holding one) and
 BCE-PY.TO's line end, which acts on a keep-list line. Each has must-fail mutants.
 
+ur-5 (cfg=UNIVERSE_RULES_V5) is ur-4 plus the lines PROFILE_V5 holds (real profile rows: HFC and MLHR, old tickers
+whose renamed lines DINO and MLKN carry their history and stay, and the business development companies OBDE and MFIC;
+each reads known under ur-5 and as under ur-4 otherwise), with ur-4's texts, order, line starts, line ends and lookback
+clip. No topic stores it yet, so it has no freeze. Its rows and shape have must-fail mutants.
+
 Usage: python scripts/test_universe_rules.py
 """
 import copy
@@ -476,7 +481,7 @@ def v2_mutants():
 
 def reason_failures(m=du):
     """Every reason each CASE can emit, in CASE order, is its rules' order; ur-2's and ur-3's order is V2_ORDER,
-    ur-4's V4_ORDER, and their keep list is their first WHEN."""
+    ur-4's and ur-5's V4_ORDER, and their keep list is their first WHEN."""
     f = []
     sql = lambda v: m.non_ordinary_sql("p", cfg=getattr(m, f"UNIVERSE_RULES_{v}"))
     versions = (("ur-2", sql("V2"), m.ORDINARY_RULES_V2, V2_ORDER), ("ur-3", sql("V3"), m.ORDINARY_RULES_V3, V2_ORDER),
@@ -899,18 +904,35 @@ def v3_rows():
     return PROFILE_V3 + [(*r[:8], r[8], r[8], r[9]) for r in v2_rows()]
 
 
-def v3_failures(m=du):
-    """ur-3's, ur-2's and ur-1's reasons on v3_rows: each added line reads known under ur-3 alone."""
-    con, rows = profile_v2_con(v3_rows()), v3_rows()
+def version_reason_failures(m, rows, versions, industry=False):
+    """Each version's CASE on rows: versions is (label, its config's name in m, the rows' column holding the reason
+    wanted); a CASE with a ';' or a backspace fails too."""
+    con = profile_v2_con(rows, industry=industry)
     f = []
-    for label, cfg, col in (("ur-3", m.UNIVERSE_RULES_V3, 8), ("ur-2", m.UNIVERSE_RULES_V2, 9),
-                            ("ur-1", m.UNIVERSE_RULES_V1, 10)):
-        sql = m.non_ordinary_sql("p", cfg=cfg)
+    for label, name, col in versions:
+        sql = m.non_ordinary_sql("p", cfg=getattr(m, name))
         if ";" in sql or "\x08" in sql:
             f.append(f"{label} SQL carries a ';' or a backspace")
         got = dict(con.execute(f"SELECT p.i, {sql} FROM profile p").fetchall())
         f += [f"{label} {r[0]} ({r[3]!r}): {got[i]!r}, want {r[col]!r}" for i, r in enumerate(rows) if got[i] != r[col]]
     return f
+
+
+def hand_list_failures(label, known, keep):
+    """A version's hand list (symbol, kind, evidence): no symbol twice or on the keep list, no empty field."""
+    f = []
+    syms = [e[0] for e in known]
+    if len(set(syms)) != len(syms) or set(syms) & {s for s, _ in keep}:
+        f.append(f"{label}'s hand list repeats a symbol or shares one with the keep list")
+    if not all(len(e) == 3 and all(isinstance(x, str) and x.strip() for x in e) for e in known):
+        f.append(f"{label}'s hand list has an empty or missing field")
+    return f
+
+
+def v3_failures(m=du):
+    """ur-3's, ur-2's and ur-1's reasons on v3_rows: each added line reads known under ur-3 alone."""
+    return version_reason_failures(m, v3_rows(), (("ur-3", "UNIVERSE_RULES_V3", 8), ("ur-2", "UNIVERSE_RULES_V2", 9),
+                                                  ("ur-1", "UNIVERSE_RULES_V1", 10)))
 
 
 def v3_shape_failures(m=du):
@@ -922,11 +944,7 @@ def v3_shape_failures(m=du):
         f.append("ur-3's hand list does not start with ur-2's")
     if {s: k for s, k, _ in known[n2:]} != NEW_KNOWN_V3 or len(known) - n2 != len(NEW_KNOWN_V3):
         f.append(f"ur-3's added lines {[e[:2] for e in known[n2:]]}")
-    syms = [e[0] for e in known]
-    if len(set(syms)) != len(syms) or set(syms) & {s for s, _ in keep}:
-        f.append("ur-3's hand list repeats a symbol or shares one with the keep list")
-    if not all(len(e) == 3 and all(isinstance(x, str) and x.strip() for x in e) for e in known):
-        f.append("ur-3's hand list has an empty or missing field")
+    f += hand_list_failures("ur-3", known, keep)
     r, r2 = m.ORDINARY_RULES_V3, m.ORDINARY_RULES_V2
     if list(r) != list(r2) or r["rule"] != r2["rule"]:
         f.append(f"ORDINARY_RULES_V3 keys {list(r)}, or its rule is not ur-2's")
@@ -1356,15 +1374,8 @@ def v4_sql(p="p", profile="profile", **kw):
 def v4_failures(m=du):
     """ur-4's and ur-3's reasons on v4_rows: each added line reads known and a JPX line the profile files under a
     REIT industry reads jpx_reit under ur-4 alone; JPX's other lines and REITs on other exchanges stay."""
-    con, rows = profile_v2_con(v4_rows(), industry=True), v4_rows()
-    f = []
-    for label, cfg, col in (("ur-4", m.UNIVERSE_RULES_V4, 9), ("ur-3", m.UNIVERSE_RULES_V3, 10)):
-        sql = m.non_ordinary_sql("p", cfg=cfg)
-        if ";" in sql or "\x08" in sql:
-            f.append(f"{label} SQL carries a ';' or a backspace")
-        got = dict(con.execute(f"SELECT p.i, {sql} FROM profile p").fetchall())
-        f += [f"{label} {r[0]} ({r[3]!r}): {got[i]!r}, want {r[col]!r}" for i, r in enumerate(rows) if got[i] != r[col]]
-    return f
+    return version_reason_failures(m, v4_rows(), (("ur-4", "UNIVERSE_RULES_V4", 9), ("ur-3", "UNIVERSE_RULES_V3", 10)),
+                                   industry=True)
 
 
 def v4_shape_failures(m=du):
@@ -1379,11 +1390,7 @@ def v4_shape_failures(m=du):
         f.append("ur-4's hand list does not start with ur-3's less AZN and JHX")
     if {s: k for s, k, _ in known[n3:]} != NEW_KNOWN_V4 or len(known) - n3 != len(NEW_KNOWN_V4):
         f.append(f"ur-4's added lines {[e[:2] for e in known[n3:]]}")
-    syms = [e[0] for e in known]
-    if len(set(syms)) != len(syms) or set(syms) & {s for s, _ in keep}:
-        f.append("ur-4's hand list repeats a symbol or shares one with the keep list")
-    if not all(len(e) == 3 and all(isinstance(x, str) and x.strip() for x in e) for e in known):
-        f.append("ur-4's hand list has an empty or missing field")
+    f += hand_list_failures("ur-4", known, keep)
     r, r3 = m.ORDINARY_RULES_V4, m.ORDINARY_RULES_V3
     if list(r) != list(r3):
         f.append(f"ORDINARY_RULES_V4 keys {list(r)}")
@@ -1790,15 +1797,8 @@ def v5_rows():
 def v5_failures(m=du):
     """ur-5's and ur-4's reasons on v5_rows: each added line reads known under ur-5 alone, the line keeping its
     history stays, and every ur-4 case reads as it does under ur-4."""
-    con, rows = profile_v2_con(v5_rows(), industry=True), v5_rows()
-    f = []
-    for label, cfg, col in (("ur-5", m.UNIVERSE_RULES_V5, 9), ("ur-4", m.UNIVERSE_RULES_V4, 10)):
-        sql = m.non_ordinary_sql("p", cfg=cfg)
-        if ";" in sql or "\x08" in sql:
-            f.append(f"{label} SQL carries a ';' or a backspace")
-        got = dict(con.execute(f"SELECT p.i, {sql} FROM profile p").fetchall())
-        f += [f"{label} {r[0]} ({r[3]!r}): {got[i]!r}, want {r[col]!r}" for i, r in enumerate(rows) if got[i] != r[col]]
-    return f
+    return version_reason_failures(m, v5_rows(), (("ur-5", "UNIVERSE_RULES_V5", 9), ("ur-4", "UNIVERSE_RULES_V4", 10)),
+                                   industry=True)
 
 
 def v5_shape_failures(m=du):
@@ -1811,11 +1811,7 @@ def v5_shape_failures(m=du):
         f.append("ur-5's hand list does not start with ur-4's")
     if {s: k for s, k, _ in known[len(k4):]} != NEW_KNOWN_V5 or len(known) - len(k4) != len(NEW_KNOWN_V5):
         f.append(f"ur-5's added lines {[e[:2] for e in known[len(k4):]]}")
-    syms = [e[0] for e in known]
-    if len(set(syms)) != len(syms) or set(syms) & {s for s, _ in m.ORDINARY_KNOWN_V2}:
-        f.append("ur-5's hand list repeats a symbol or shares one with the keep list")
-    if not all(len(e) == 3 and all(isinstance(x, str) and x.strip() for x in e) for e in known):
-        f.append("ur-5's hand list has an empty or missing field")
+    f += hand_list_failures("ur-5", known, m.ORDINARY_KNOWN_V2)
     r, r4 = m.ORDINARY_RULES_V5, m.ORDINARY_RULES_V4
     if list(r) != list(r4) or {k: v for k, v in r.items() if k not in ("order", "known")} != \
             {k: v for k, v in r4.items() if k not in ("order", "known")}:
@@ -1947,6 +1943,12 @@ def main():
     for label, (m, checks) in v4_mutants().items():
         for fn in checks:
             expect_fail(f"ur-4 {fn.__name__}, {label}", fn(m))
+    for label, (cls, fn) in v4_rules_mutants().items():
+        expect_fail(f"ur-4 {fn.__name__}, {label}", fn(rules=cls))
+    for label, cls in line_start_mutants().items():
+        expect_fail(f"ur-4 line_starts, {label}", v4_line_start_failures(rules=cls))
+    for label, cls in line_end_mutants().items():
+        expect_fail(f"ur-4 line_ends, {label}", v4_line_end_failures(rules=cls))
     expect("ur-5: HFC, MLHR, OBDE and MFIC known, DINO and MLKN kept, every ur-4 case unchanged", v5_failures())
     expect("ur-5 on the ur-1 cases, pasted as a filter too",
            ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
@@ -1955,12 +1957,6 @@ def main():
     for label, (m, checks) in v5_mutants().items():
         for fn in checks:
             expect_fail(f"ur-5 {fn.__name__}, {label}", fn(m))
-    for label, (cls, fn) in v4_rules_mutants().items():
-        expect_fail(f"ur-4 {fn.__name__}, {label}", fn(rules=cls))
-    for label, cls in line_start_mutants().items():
-        expect_fail(f"ur-4 line_starts, {label}", v4_line_start_failures(rules=cls))
-    for label, cls in line_end_mutants().items():
-        expect_fail(f"ur-4 line_ends, {label}", v4_line_end_failures(rules=cls))
     expect("without_lines_sql: unchanged with no line out, the listed lines dropped", without_lines_failures())
     expect_fail("without_lines_sql, nothing dropped", without_lines_failures(lambda sql, lines: sql))
     expect("RowGuard: counts by reason, a date replaced, block keys and order", row_guard_failures())

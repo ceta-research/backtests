@@ -3163,7 +3163,7 @@ def _sql_list(values):
 
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None,
-    or UNIVERSE_RULES_V2, V3 or V4) the line is not a company's ordinary share, else NULL. `profile` is the table the
+    or UNIVERSE_RULES_V2 to V5) the line is not a company's ordinary share, else NULL. `profile` is the table the
     German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
     keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
