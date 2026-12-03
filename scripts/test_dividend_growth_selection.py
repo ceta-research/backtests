@@ -10,7 +10,7 @@ keep its streak for good and a skipped year count as an increase: 13 of Sweden's
 July 2021 had paid nothing in 2020.
 
 The screen runs on the topic's own fetch over a made-up NYSE warehouse: lag rule lr-1 on each of its three
-fiscal-year tables (LATE: a row filed after the July 2021 screen stays out), ur-4's hand list (AAC), the
+fiscal-year tables (LATE: a row filed after the July 2021 screen stays out), ur-5's hand list (AAC, MFIC), the
 payout, cash-flow and size tests, the tie order and the same-security dedup. The streak rules run one line at a
 time (STREAK_CASES: the rise tolerance, the one-off list, re-basing a missed split, the clip, the factor-only
 rule, the raw-row repair, the flags), StreakRecord on a made-up leg (REC_LINES), the results file on the
@@ -97,8 +97,10 @@ COMPANIES = {
     "LATE_PAYOUT": (up(2015, 2020), 2.4e9, *OK),
     "LATE_FCF": (up(2015, 2020), 2.3e9, *OK),
     "LATE_CAP": (up(2015, 2020), 2.2e9, *OK),
-    # 5 / 4: a blank-check shell on ur-4's hand list and not on ur-3's, so ur-4 removes it at the fetch
+    # 5 / 4: a blank-check shell on ur-4's hand list and not on ur-3's, and a business development company on ur-5's
+    # and not on ur-4's, so ur-5 removes both at the fetch
     "AAC": (up(2015, 2020), 1.6e9, *OK),
+    "MFIC": (up(2015, 2020), 1.7e9, *OK),
 }
 LATE = {"LATE_PAYOUT": {"payout": 0.95}, "LATE_FCF": {"fcf": -5.0}, "LATE_CAP": {"mcap": 5e8}}
 LATE_FY = [date(2019, 3, 31), date(2020, 3, 31), date(2021, 3, 31)]   # each filed 106 days after it ends
@@ -111,7 +113,7 @@ BOOK_2020 = [("STOPPED_2020", 8e9), ("FLAT_2020", 7e9), ("CUT_2020", 6e9), ("CLE
 
 
 def warehouse():
-    """A DuckDB stand-in for the warehouse holding COMPANIES on NYSE: profile (ur-4's columns, every line an
+    """A DuckDB stand-in for the warehouse holding COMPANIES on NYSE: profile (ur-5's columns, every line an
     ordinary share), FY rows for 2018 to 2020 filed 60 days after the year end (LATE's: LATE_FY, each filed 106
     days after it ends, the last with LATE's values), dividend_calendar (both columns equal), no splits, and a bar
     the day after each rebalance date."""
@@ -208,8 +210,10 @@ MUTANTS = {
     "the market cap read without the lag rule": ("WHERE m.avail_epoch <= ?", "WHERE ? IS NOT NULL"),
     "the cash flow read without the lag rule": ("FROM cashflow_cache WHERE avail_epoch <= ?",
                                                 "FROM cashflow_cache WHERE ? IS NOT NULL"),
-    "the universe on ur-3's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V4",
+    "the universe on ur-3's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V5",
                                      "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V3"),
+    "the universe on ur-4's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V5",
+                                     "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V4"),
     "no payout cap": ("AND fr.dividendPayoutRatio <= ?", "AND ? IS NOT NULL"),
     "no FCF test": ("AND cf.freeCashFlow > ?", "AND ? IS NOT NULL"),
     "no size floor": ('_passing_sql("km.cap_used > ?")', '_passing_sql("? IS NOT NULL")'),

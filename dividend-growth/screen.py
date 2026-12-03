@@ -3,7 +3,7 @@
 
 It runs the backtest's own fetch and screen on that one date (backtest.fetch_data_via_api, screen_stocks), with
 data checks dc-3 on, so it ranks as the backtest does:
-  - Universe: ordinary shares under universe rules ur-4, less the lines its line starts and line ends leave out.
+  - Universe: ordinary shares under universe rules ur-5, less the lines its line starts and line ends leave out.
   - Streak: a run of 5 or more calendar years of dividend rises ending the year before the day, under the
     backtest's streak rules (backtest.STREAK_RULE). On any day of a year it reads the year before's dividends.
   - Quality: payout 0 to 80%, free cash flow over 0 and market cap over the leg's threshold (check M's cap_used),
@@ -76,7 +76,7 @@ def main():
             print(f"{i},{s},{cap},{streak}")
         return
     print(f"Dividend Growth Screen: {', '.join(exchanges)} on {day}")
-    print(f"Universe: ordinary shares (universe rules ur-4), market cap over "
+    print(f"Universe: ordinary shares (universe rules ur-5), market cap over "
           f"{get_mktcap_threshold(exchanges) / 1e9:g}B in the reporting currency (data checks dc-3)")
     print(f"Signal: a run of yearly dividend rises ending in {day.year - 1}, payout 0-80%, FCF > 0\n")
     if not book:

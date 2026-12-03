@@ -9,7 +9,7 @@ Signal: a run of MIN_STREAK or more calendar years whose dividends rose, ending 
         read from the vendor's adjDividend under the streak rules (STREAK_RULE; METHODOLOGY.md, "dividend-growth:
         the streak rules"). Payout 0 to 80%, FCF > 0, MCap > the exchange threshold, each from the line's latest FY
         row readable on the rebalance date (lag rule lr-1; the floor and the tie-break read check M's cap_used).
-Universe: ordinary shares only (data_utils universe rules ur-4, METHODOLOGY.md, "Universe Rules").
+Universe: ordinary shares only (data_utils universe rules ur-5, METHODOLOGY.md, "Universe Rules").
 Portfolio: Top 30 by streak, then cap_used, then symbol; equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (July), from 2000 to the latest close (METHODOLOGY.md, "Run Window").
 Costs: costs.tiered_cost on each booked name's cap_used, its USD tiers converted at the leg's costs.get_fx_per_usd,
@@ -50,7 +50,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
-                        UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V4, without_lines_sql)
+                        UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V5, without_lines_sql)
 from metrics import compute_metrics, format_metrics, period_accounting
 from costs import tiered_cost, TradeWalk, get_fx_per_usd
 from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, print_header,
@@ -69,7 +69,7 @@ MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 # No return cap: data checks dc-3 (traded bars, NVDR twins, market-cap check at the floor, the reviewed hand list)
 # clean the inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V3
-UNIVERSE_RULES = UNIVERSE_RULES_V4
+UNIVERSE_RULES = UNIVERSE_RULES_V5
 LAG_RULES = LAG_RULES_V1
 FETCH_MEMORY_MB = 4096
 FETCH_THREADS = 2
@@ -501,7 +501,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
     if checks:   # check N: SET NVDR lines share their ordinary line's security key
         dc.record_twins_linked(mark_nvdr_twins(con))
-    ur.mark_twins(con)   # ur-4: an SAO preferred or unit line stands in for an unpriced ordinary line
+    ur.mark_twins(con)   # ur-5: an SAO preferred or unit line stands in for an unpriced ordinary line
 
     # 2. The dividend calendar, the streak's input: both columns (the raw dividend tests a factor-only rise)
     print("  Fetching dividend calendar...")
@@ -627,7 +627,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     security dedup. Ties rank by larger cap_used, then symbol.
 
     dc (data_utils.DataChecks): when on, NVDR twins share a security (check N); it also records the screen's twin
-    and market-cap events. ur-4's class twins share a security in every mode, so an SAO company holds one line.
+    and market-cap events. ur-5's class twins share a security in every mode, so an SAO company holds one line.
     ur: the leg's data_utils.UniverseRules (its removals act at the fetch, its line_starts and line_ends here; it
     records the class twins each screen picks). streak (StreakRecord) records the lines the streak rules moved.
     Returns list of (symbol, market_cap, streak), the market cap being cap_used.

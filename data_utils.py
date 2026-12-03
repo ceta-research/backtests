@@ -3163,7 +3163,7 @@ def _sql_list(values):
 
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None,
-    or UNIVERSE_RULES_V2, V3 or V4) the line is not a company's ordinary share, else NULL. `profile` is the table the
+    or UNIVERSE_RULES_V2 to V5) the line is not a company's ordinary share, else NULL. `profile` is the table the
     German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
     keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
@@ -3295,7 +3295,7 @@ def cik_shared(rows):
 
 
 class UniverseRules:
-    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2, V3 or V4): the
+    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V5): the
     ordinary-shares removals and, when cfg has the yield rule, the yield drops, for the results file's universe_rules
     block (screen inputs only: equal in drop, ltp and both). clips: the leg's lookback_clip lines (ur-4), whose price
     lookback starts on their first own day (starts)."""
@@ -4185,6 +4185,30 @@ UNIVERSE_RULES_V4 = {**UNIVERSE_RULES_V3, "version": "ur-4", "ordinary": ORDINAR
                      "known": NON_ORDINARY_KNOWN_V4, "line_starts": LINE_STARTS_V4, "line_ends": LINE_ENDS_V4,
                      "jpx_reit": True, "lookback_clip": LOOKBACK_CLIP_V4, "line_start_rule": LINE_START_RULE_V4,
                      "line_end_rule": LINE_END_RULE_V4}
+
+# Universe rules ur-5, opt-in through cfg: ur-4 with more hand-list lines. ur-4 stays as its results files ran it.
+NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
+    # old tickers whose new line holds bars no other line holds, so the new line keeps its whole history
+    ("HFC", "renamed line", "HollyFrontier's line, on its ISIN US4361061082: DINO (HF Sinclair) carries the same closes "
+                            "(2,686 of 2,693 shared days) from 2011-07 and bars of its own from 1970-12, and HFC's "
+                            "last bar is 2022-03-14"),
+    ("MLHR", "renamed line", "Herman Miller's line, with no ISIN: MLKN (MillerKnoll) carries the same closes (4,499 of "
+                             "4,568 shared days) from 2003-09 and bars of its own from 1972-04, and MLHR's last bar is "
+                             "2021-10-29"),
+    # business development companies the profile doesn't flag isFund, as MAIN and GBDC
+    ("OBDE", "fund", "Blue Owl Capital Corporation III, which elected to be regulated as a business development "
+                     "company under the Investment Company Act of 1940 (its Form 10-K for 2023, filed 2024-02-21), "
+                     "whose profile has no description, reads Asset Management and doesn't flag isFund"),
+    ("MFIC", "fund", "MidCap Financial Investment Corporation, which its profile calls a business development company, "
+                     "and doesn't flag isFund"),
+)
+LINE_STARTS_V5 = LINE_STARTS_V4
+LINE_ENDS_V5 = LINE_ENDS_V4
+ORDINARY_RULES_V5 = {**ORDINARY_RULES_V4,
+                     "order": {**ORDINARY_RULES_V4["order"], "known": "NON_ORDINARY_KNOWN_V5, the hand list below"},
+                     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V5]}
+UNIVERSE_RULES_V5 = {**UNIVERSE_RULES_V4, "version": "ur-5", "ordinary": ORDINARY_RULES_V5,
+                     "known": NON_ORDINARY_KNOWN_V5, "line_starts": LINE_STARTS_V5, "line_ends": LINE_ENDS_V5}
 
 
 def _sao_issuer_sql(t):
