@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
-"""Offline check that rising-yield tests each company's LATEST complete FY row (no network).
+"""Offline check of rising-yield's screen (no network): the topic's real fetch and screen run against made-up
+warehouses through test_data_checks' fake client, and every mutant of the topic's source must trip a check.
 
-The screen must first pick the newest FY row on or before the 45-day cutoff and no older than
-MAX_FILING_AGE_DAYS, whatever the year end, and only then require three consecutive fiscal
-years of rising, positive dividendYield plus the DPS-driver and payout tests on that row. Testing
-first (rising rows only, then the newest of them, no age limit) kept a company on its last rising
-year for decades: AJRD ranked in the 2024 top 30 on its FY1989 yield. Stopping at the calendar year before the
-rebalance did the same at one year's depth for January to mid-May year ends (March: most Indian
-and Japanese companies). A fiscal year with a NULL or non-positive yield, or with no row, breaks
-the run; the fetch used to drop those rows, so LAG skipped them. A row dated after the cutoff must
-not change the book.
-The topic's real fetch and screen run against a made-up warehouse, and every mutant of the
-topic's source must trip a check.
+It covers:
+- the current row: the latest FY row readable on the rebalance date under lag rule lr-1 (a US filing date, else
+  105 days; LSE's 120), on ratios and metrics alike, at most MAX_FILING_AGE_DAYS old (540 in, 541 out), tested only
+  after it is picked: a falling or zero latest row keeps the line out (AJRD ranked in 2024 on its FY1989 yield when
+  the test ran first);
+- fiscal keying: FY-1 and FY-2 each the latest row 300 to 430 days before the row after it, in its currency; a long
+  transition year pairs, Cookpad's short year doesn't (on either hop), 299 and 431 days don't, a currency switch on
+  either hop is recorded, NULL currencies pair; the prior_year_guard counts per hop;
+- the rising test: three strictly rising yields, the oldest positive, a NULL or zero year breaking the run, and the
+  current DPS above FY-1's; ROE, payout and the floor; one line per ISIN; the order by the two-year rise;
+- the yield rule on all three rows: above the ceiling, cross-currency and unverifiable rows drop their line, each
+  recorded with its row's period end and counted once per line; reach b's same-currency band; reach c's hand list
+  on its own leg only, and hand_stale; the rule runs before the top-30 cut, so rank 31 refills;
+- O3: a lookback_clip line's FY rows before its first own day leave, the receipt listings' and plain line starts'
+  stay;
+- the committed results: no hand_stale entry, and each leg's hand entries and sha equal the code's.
 
 Usage:
     python scripts/test_rising_yield_selection.py [repo root]
 """
+import contextlib
+import hashlib
+import io
+import json
 import os
 import sys
-import tempfile
 import types
 from datetime import date, datetime, timedelta, timezone
 
@@ -30,15 +39,14 @@ PATH = os.path.join(ROOT, "rising-yield", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import data_utils as du  # noqa: E402
+import test_data_checks as tdc  # noqa: E402
 
-D = date(2020, 4, 1)          # FY18 and FY19 rows (Dec 31) both sit inside [D-540, D-45]
-D_JAN = date(2020, 1, 20)     # FY19 rows (Dec 31) are still inside the 45-day lag
-D_JUL = date(2020, 7, 1)      # the production rebalance date: March year ends are past the lag
+D = date(2020, 7, 1)          # the production rebalance date
 FLOOR = 5e8
-AT_MAX_AGE = D - timedelta(days=540)
-TOO_OLD = AT_MAX_AGE - timedelta(days=1)
-AT_CUTOFF = D - timedelta(days=45)
-IN_LAG = D - timedelta(days=44)          # one day inside the 45-day lag
+CAP = 1e9
+EX, LEG = "NYSE", "NYSE"
 
 
 def ep(d):
@@ -49,181 +57,308 @@ def load(src):
     mod = types.ModuleType("rising_yield_selection")
     mod.__file__ = PATH
     exec(compile(src, PATH, "exec"), mod.__dict__)
+    mod.print = lambda *a, **k: None
+    mod.remove_price_oscillations = lambda *a, **k: None
     return mod
 
 
-def run(end, *rows):
-    """FY rows (dividendYield, dividendPerShare, dividendPayoutRatio), oldest first, the last one ending `end`."""
-    first = end.year - len(rows) + 1
-    return [(end.replace(year=first + i), *r) for i, r in enumerate(rows)]
+def ends(last, n, step=365):
+    """n period ends, the last on `last`, `step` days apart, oldest first."""
+    return [last - timedelta(days=step * (n - 1 - i)) for i in range(n)]
 
 
-FY19 = date(2019, 12, 31)
-RISING = run(FY19, (0.01, 1.0, 0.5), (0.02, 1.1, 0.5), (0.03, 1.2, 0.5), (0.04, 1.3, 0.5))
-GOOD_KM = run(FY19, (0.20, 1e9), (0.20, 1e9), (0.20, 1e9))
-# symbol: (financial_ratios FY rows, key_metrics FY rows [(period end, returnOnEquity, marketCap)])
-COMPANIES = {
-    "OK": (RISING, GOOD_KM),
-    "OKB": (RISING, GOOD_KM),                # second line of OK (same ISIN): collapses into it
-    # the AJRD shape: rising through FY18, FY19 falls. In at D_JAN (FY19 not out yet), out at D
-    "STALE": (run(FY19, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.06, 1.2, 0.5), (0.01, 1.3, 0.5)), GOOD_KM),
-    # dividend cut to zero in FY19: the zero row is the latest one, not a row to skip
-    "CUT": (run(FY19, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.055, 1.2, 0.5), (0.0, 0.0, 0.0)), GOOD_KM),
-    # FY17 has a NULL yield, a zero yield, or no row: FY16 is not "the year before FY18"
-    "NULL_YEAR": (run(FY19, (0.01, 0.9, 0.5), (0.02, 1.0, 0.5), (None, None, None), (0.03, 1.2, 0.5),
-                      (0.04, 1.3, 0.5)), GOOD_KM),
-    "ZERO_YEAR": (run(FY19, (0.02, 1.0, 0.5), (0.0, 0.0, 0.0), (0.03, 1.2, 0.5), (0.04, 1.3, 0.5)), GOOD_KM),
-    "MISSING_YEAR": ([r for r in RISING if r[0].year != 2017], GOOD_KM),
-    # FY19 yield still rises but DPS fell (price-decline driver), or payout left the band
-    "DPS_TURNED": (run(FY19, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.042, 1.2, 0.5), (0.07, 1.1, 0.5)), GOOD_KM),
-    "PAYOUT_TURNED": (run(FY19, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.044, 1.2, 0.5), (0.05, 1.3, 0.9)), GOOD_KM),
-    # newest row is 541 days old at D, in financial_ratios or in key_metrics
-    "OLD_R": (run(TOO_OLD, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.046, 1.2, 0.5)), GOOD_KM),
-    "OLD_M": (RISING, run(date(2017, 12, 31), (0.20, 1e9), (0.20, 1e9))),
-    # newest row exactly MAX_FILING_AGE_DAYS old at D: the bound is inclusive
-    "EDGE_AGE": (run(AT_MAX_AGE, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.045, 1.2, 0.5)), GOOD_KM),
-    # newest row exactly on the 45-day cutoff at D, and the run only completes there: the bound is inclusive
-    "EDGE_LAG": (run(AT_CUTOFF, (0.05, 1.0, 0.5), (0.02, 1.1, 0.5), (0.03, 1.2, 0.5), (0.056, 1.3, 0.5)), GOOD_KM),
-    # newest row is one day inside the lag at D and cuts to zero; the row before completes a run: in at D
-    # and D_JAN, out on 1 July
-    "LAG44": (run(IN_LAG, (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.048, 1.2, 0.5), (0.0, 0.0, 0.0)), GOOD_KM),
-    # January year end: the row ending 2020-01-31 is past the lag at D, so it is the one tested.
-    # FY_JAN's yield falls there (out at D); FY_JAN_UP's run only completes there (in at D)
-    "FY_JAN": (run(date(2020, 1, 31), (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.05, 1.2, 0.5), (0.01, 1.3, 0.5)),
-               GOOD_KM),
-    "FY_JAN_UP": (run(date(2020, 1, 31), (0.05, 1.0, 0.5), (0.02, 1.1, 0.5), (0.03, 1.2, 0.5), (0.055, 1.3, 0.5)),
-                  GOOD_KM),
-    # March year end, dividend cut to zero in the year to 2020-03-31: inside the lag at D, out on 1 July
-    "MAR_CUT": (run(date(2020, 3, 31), (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.052, 1.2, 0.5), (0.0, 0.0, 0.0)),
-                GOOD_KM),
-    # year end moved June -> December in 2019: at D_JAN the December stub is not known yet (the June row
-    # is tested), afterwards the stub is the latest row
-    "STUB": (run(date(2019, 6, 30), (0.05, 1.0, 0.5), (0.02, 1.1, 0.5), (0.03, 1.2, 0.5), (0.041, 1.3, 0.5))
-             + [(date(2019, 12, 31), 0.0, 0.0, 0.0)], GOOD_KM),
-    # two known rows in calendar 2019: the later one (dividend cut) is the latest, not the higher-yield one
-    "FY_CHANGE": (run(date(2019, 3, 31), (0.02, 1.0, 0.5), (0.03, 1.1, 0.5), (0.05, 1.2, 0.5))
-                  + [(date(2019, 9, 30), 0.0, 0.0, 0.0)], GOOD_KM),
-    # latest key_metrics row fails ROE or size
-    "ROE_TURNED": (RISING, run(FY19, (0.20, 1e9), (0.20, 1e9), (-0.05, 1e9))),
-    "SHRANK": (RISING, run(FY19, (0.20, 1e9), (0.20, 1e9), (0.20, 1e5))),
+def co(yields, last=date(2019, 12, 31), dps=None, payout=0.5, ccy="USD", periods=None, km=None, paid=None,
+       filed=(), isin=None):
+    """A company: FY ratios rows (period end, yield, DPS, payout, reportedCurrency), oldest first; key_metrics rows
+    (period end, ROE, cap), by default one per period end at ROE 20% and CAP; cash-flow rows {period end: (paid,
+    currency)}, by default paid = yield x cap in the row's currency; US filing dates [(period end, 'YYYY-MM-DD')]."""
+    periods = periods or ends(last, len(yields))
+    dps = dps or [1.0 + 0.1 * i for i in range(len(yields))]
+    payout = payout if isinstance(payout, list) else [payout] * len(yields)
+    ccys = ccy if isinstance(ccy, list) else [ccy] * len(yields)
+    rows = list(zip(periods, yields, dps, payout, ccys))
+    km = km if km is not None else [(p, 0.20, CAP) for p in periods]
+    cfs = {p: (-(y or 0) * CAP, c) for p, y, _, _, c in rows if y}
+    cfs.update(paid or {})
+    return {"rows": rows, "km": km, "cf": cfs, "filed": list(filed), "isin": isin}
+
+
+RISING = (0.01, 0.02, 0.03, 0.04)
+F17, F18, F19 = date(2017, 12, 31), date(2018, 12, 31), date(2019, 12, 31)
+C300, C430 = F19 - timedelta(days=300), F19 - timedelta(days=430)
+M_ENDS = [date(y, 3, 31) for y in range(2017, 2021)]
+MAIN = {
+    "OK": co(RISING),
+    "OKB": co(RISING, isin="US00000000OK"),                      # OK's second line: collapses into it
+    "FLAT": co((0.01, 0.02, 0.02, 0.04)),                          # FY-1 equals FY-2
+    "ZERO_YEAR": co((0.02, 0.0, 0.03, 0.04)),                      # FY-2 pays nothing
+    "NULL_YEAR": co((0.01, 0.02, None, 0.04)),                     # FY-1 has no yield
+    "MISSING_YEAR": co((0.01, 0.03, 0.04), periods=[date(2016, 12, 31), F18, F19]),   # no FY17 row
+    "DPS_TURNED": co((0.02, 0.03, 0.042, 0.07), dps=[1.0, 1.1, 1.2, 1.1]),
+    "PAYOUT_TURNED": co(RISING, payout=[0.5, 0.5, 0.5, 0.9]),
+    "ROE_TURNED": co(RISING, km=[(F18, 0.2, CAP), (F19, -0.05, CAP)]),
+    "SHRANK": co(RISING, km=[(F18, 0.2, CAP), (F19, 0.2, 1e5)]),
+    # January year ends, so the row before the latest is still inside the 540 days: the AJRD shape (rising, then the
+    # latest row falls) and a cut to zero, the latest row and not one to skip
+    "STALE": co((0.02, 0.03, 0.06, 0.01), last=date(2020, 1, 31)),
+    "CUT": co((0.02, 0.03, 0.055, 0.0), last=date(2020, 1, 31)),
+    "OLD_R": co((0.02, 0.03, 0.046), last=D - timedelta(days=541), km=[(F19, 0.2, CAP)]),   # metrics recent
+    "EDGE_AGE": co((0.02, 0.03, 0.045), last=D - timedelta(days=540)),
+    "OLD_M": co(RISING, km=[(F17, 0.2, CAP)]),
+    "LONG": co((0.02, 0.03, 0.05), periods=[F17, F18, date(2020, 2, 29)]),            # a 425-day transition year
+    "SHORT1": co((0.02, 0.03, 0.05), periods=[F17, F18, date(2019, 8, 31)]),          # Cookpad: FY-1 243 days back
+    "SHORT2": co((0.02, 0.03, 0.05), periods=[F17, date(2018, 8, 31), date(2019, 8, 31)]),   # FY-2 243 days back
+    "E300": co((0.02, 0.03, 0.05), periods=[C300 - timedelta(days=365), C300, F19]),
+    "E299": co((0.02, 0.03, 0.05), periods=[C300 - timedelta(days=364), C300 + timedelta(days=1), F19]),
+    "E430": co((0.02, 0.03, 0.05), periods=[C430 - timedelta(days=365), C430, F19]),
+    "E431": co((0.02, 0.03, 0.05), periods=[C430 - timedelta(days=366), C430 - timedelta(days=1), F19]),
+    "CCY1": co(RISING, ccy=["USD", "USD", "CAD", "USD"]),          # FY-1 reported in another currency
+    "CCY2": co(RISING, ccy=["USD", "CAD", "USD", "USD"]),          # FY-2 reported in another currency
+    "NULLCCY": co(RISING, ccy=None),
+    "CEIL": co((0.05, 0.10, 0.20, 0.30)),                          # the current row above 25%
+    "XCUR1": co(RISING, paid={F18: (-0.09 * CAP, "CAD")}),         # FY-1 in CAD, its yield a third of paid / cap
+    "UNVER2": co(RISING, paid={F17: (0.0, "CAD")}),                # FY-2 in CAD with nothing paid
+    "TWO": co((0.05, 0.10, 0.20, 0.30), paid={F18: (-0.6 * CAP, "CAD")}),   # current above 25%, FY-1 cross-currency
+    "SAME_B": co(RISING, paid={F19: (-0.04 * CAP / 3, "USD")}),    # same currency, vendor three times paid / cap
+    "NOPAID_B": {**co(RISING), "cf": {}},
+    "HAND": co(RISING),
+    "HAND_OTHER": co(RISING),
+    # lr-1: the year to 2020-03-31 filed the day after D (ratios and metrics alike), so the year before is current
+    "FILED_LATE": co((0.02, 0.03, 0.05, 0.01), periods=M_ENDS, km=[(M_ENDS[2], 0.2, CAP), (M_ENDS[3], -0.05, CAP)],
+                     filed=[(p, f"{p.year}-06-01") for p in M_ENDS[:3]] + [(M_ENDS[3], "2020-07-02")]),
+    # lr-1: no filing date, so 105 days: the year to 2020-03-31 is read from 2020-07-14
+    "NODATE": co((0.02, 0.03, 0.05, 0.01), last=date(2020, 3, 31)),
 }
-# yield_change_2yr descending, then symbol
-EXPECT = {
-    D: [("EDGE_LAG", 1e9), ("FY_JAN_UP", 1e9), ("MAR_CUT", 1e9), ("LAG44", 1e9), ("EDGE_AGE", 1e9), ("OK", 1e9)],
-    D_JAN: [("STALE", 1e9), ("CUT", 1e9), ("MAR_CUT", 1e9), ("FY_JAN", 1e9), ("LAG44", 1e9), ("OLD_R", 1e9),
-            ("EDGE_AGE", 1e9), ("PAYOUT_TURNED", 1e9), ("DPS_TURNED", 1e9), ("STUB", 1e9), ("OK", 1e9),
-            ("ROE_TURNED", 1e9), ("SHRANK", 1e9)],
-    D_JUL: [("EDGE_LAG", 1e9), ("FY_JAN_UP", 1e9), ("OK", 1e9)],
-}
+HAND_ENTRY = ("HAND", F18.isoformat(), LEG, "scale", 0.03, CAP, "made up")
+HAND_OTHER_ENTRY = ("HAND_OTHER", F18.isoformat(), "LSE", "scale", 0.03, CAP, "made up")
+STALE_ENTRIES = (("OK", F18.isoformat(), LEG, "scale", 0.0303, CAP, "1% off"),
+                 ("OK", "2010-12-31", LEG, "class_cap", 0.03, CAP, "row gone"),
+                 ("NULLCCY", F18.isoformat(), LEG, "scale", 0.03002, CAP, "within 0.5%"))
+# keys: the current yield minus FY-2's, in the SQL's floating point
+IN_C = {"OK": (0.04, 0.02), "EDGE_AGE": (0.045, 0.02), "LONG": (0.05, 0.02), "E300": (0.05, 0.02),
+        "E430": (0.05, 0.02), "NULLCCY": (0.04, 0.02), "SAME_B": (0.04, 0.02), "NOPAID_B": (0.04, 0.02),
+        "HAND_OTHER": (0.04, 0.02), "FILED_LATE": (0.05, 0.02), "NODATE": (0.05, 0.02)}
+IN_A = {**IN_C, "HAND": (0.04, 0.02)}                     # the hand list reads on reach c only
+IN_B = {k: v for k, v in IN_A.items() if k != "SAME_B"}
 
 
-def warehouse():
-    wh = duckdb.connect()
-    wh.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
-               " isActivelyTrading BOOLEAN, currency VARCHAR)")
-    wh.execute("CREATE TABLE financial_ratios(symbol VARCHAR, period VARCHAR, date DATE, dateEpoch BIGINT,"
-               " dividendYield DOUBLE, dividendPerShare DOUBLE, dividendPayoutRatio DOUBLE)")
-    wh.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT,"
-               " returnOnEquity DOUBLE, marketCap DOUBLE)")
-    wh.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
-    for s, (ratios, metrics) in COMPANIES.items():
-        isin = f"US{'OK' if s == 'OKB' else s:0>10}"
-        wh.execute("INSERT INTO profile VALUES (?, 'NYSE', 'US', ?, TRUE, 'USD')", [s, isin])
-        for d, dy, dps, payout in ratios:
-            wh.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, ?, ?, ?)", [s, d, ep(d), dy, dps, payout])
-        for d, roe, mcap in metrics:
-            wh.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, ep(d), roe, mcap])
-        for d in EXPECT:
-            bar = d + timedelta(days=1)
-            wh.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 5.0, 1e6)", [s, bar, ep(bar)])
-    return wh
+def book(keys):
+    return sorted(keys, key=lambda s: (-(keys[s][0] - keys[s][1]), s))
 
 
-class _Client:
-    """Stands in for CetaResearch: runs the topic's own SQL on the made-up warehouse."""
-
-    def __init__(self, wh):
-        self.wh = wh
-
-    def query(self, sql, format="json", **kw):
-        if format != "parquet":
-            cur = self.wh.execute(sql)
-            cols = [c[0] for c in cur.description]
-            return [dict(zip(cols, r)) for r in cur.fetchall()]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "q.parquet")
-            self.wh.execute(f"COPY ({sql}) TO '{path}' (FORMAT PARQUET)")
-            with open(path, "rb") as fh:
-                return fh.read()
+PRIOR_EXPECT = {"currency_switch_fy1": 1, "no_prior_in_window_fy1": 3, "currency_switch_fy2": 1,
+                "no_prior_in_window_fy2": 2}
+YIELD_EXPECT_C = {"above_ceiling": 2, "cross_currency": 1, "unverifiable": 1, "same_currency": 0, "scale": 1,
+                  "class_cap": 0}
+DROPS_C = [("CEIL", "above_ceiling", F19), ("HAND", "scale", F18), ("TWO", "cross_currency", F18),
+           ("TWO", "above_ceiling", F19), ("UNVER2", "unverifiable", F17), ("XCUR1", "cross_currency", F18)]
+# 30 refills under a line the rule drops: the 30th refill is rank 31 on the screen
+REFILL = {"BAD": co((0.05, 0.10, 0.20, 0.30)),
+          **{f"FILL{i:02d}": co((0.01, 0.02, 0.03, 0.04 + 0.001 * (40 - i))) for i in range(1, 32)}}
+# LSE: 120 days, so the year to 2020-03-31 is read from 2020-07-29
+LSE = {"MAR": co((0.02, 0.03, 0.05, 0.01), last=date(2020, 3, 31), ccy="GBP"),
+       **{f"L{i}": co(RISING, ccy="GBP") for i in range(9)}}
+CLIP_T = date(2025, 7, 1)
 
 
-WH = warehouse()
+def clip_lines():
+    """{line: first own day} for a cut lookback_clip line, a receipt listing that keeps its rows (AU) and a plain
+    line start, all from ur-5's lists."""
+    cfg = du.UNIVERSE_RULES_V5
+    starts = {s: d for s, d, _ in cfg["line_starts"]}
+    cut = next(s for s in cfg["lookback_clip"] if "." not in s and s not in ("AU", "JHX", "TTE", "AZN", "TEVA"))
+    plain = next(s for s in starts if "." not in s and s not in cfg["lookback_clip"])
+    return {s: date.fromisoformat(starts[s]) for s in (cut, "AU", plain)}
+
+
+CLIPS = clip_lines()
+CLIP = {s: co((0.01, 0.02, 0.03, 0.04, 0.05, 0.06), last=date(2024, 12, 31)) for s in CLIPS}
+
+
+def values(rows):
+    lit = lambda v: "NULL" if v is None else (f"'{v}'" if isinstance(v, (str, date)) else repr(v))
+    return ", ".join("(" + ", ".join(lit(v) for v in r) + ")" for r in rows)
+
+
+PROFILE = ("isin VARCHAR, isActivelyTrading BOOLEAN, currency VARCHAR, cik VARCHAR, companyName VARCHAR, "
+           "isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR")
+
+
+def seed(uni, ex, dates):
+    """The made-up warehouse on leg `ex`: profile, financial_ratios, key_metrics, cash_flow_statement,
+    income_statement (US filing dates) and a bar the day after each date."""
+    src = duckdb.connect()
+    src.execute(f"CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, {PROFILE})")
+    src.execute("CREATE TABLE financial_ratios(symbol VARCHAR, period VARCHAR, date DATE, dateEpoch BIGINT, "
+                "dividendYield DOUBLE, dividendPerShare DOUBLE, dividendPayoutRatio DOUBLE, reportedCurrency VARCHAR)")
+    src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, returnOnEquity DOUBLE, "
+                "marketCap DOUBLE)")
+    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, "
+                "commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
+    src.execute("CREATE TABLE income_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch BIGINT, "
+                "filingDate VARCHAR)")
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, close DOUBLE, "
+                "volume DOUBLE)")
+    ccy = du.leg_quote_currency([ex])
+    src.execute("INSERT INTO profile VALUES " + values(
+        (s, ex, x["isin"] or f"US{s:0>10}"[:12], True, ccy, None, s, False, False, False, None) for s, x in uni.items()))
+    src.execute("INSERT INTO financial_ratios VALUES " + values(
+        (s, "FY", p, ep(p), y, d, po, c) for s, x in uni.items() for p, y, d, po, c in x["rows"]))
+    src.execute("INSERT INTO key_metrics VALUES " + values(
+        (s, "FY", ep(p), roe, cap) for s, x in uni.items() for p, roe, cap in x["km"]))
+    cfs = [(s, "FY", ep(p), paid, None, c) for s, x in uni.items() for p, (paid, c) in x["cf"].items()]
+    if cfs:
+        src.execute("INSERT INTO cash_flow_statement VALUES " + values(cfs))
+    filed = [(s, "FY", p.isoformat(), ep(p), f) for s, x in uni.items() for p, f in x["filed"]]
+    if filed:
+        src.execute("INSERT INTO income_statement VALUES " + values(filed))
+    bars = [(s, d + timedelta(days=1), ep(d + timedelta(days=1)), 5.0, 5.0, 1e6) for s in uni for d in dates]
+    src.execute("INSERT INTO stock_eod VALUES " + values(bars))
+    return src
+
+
+def fetch(mod, uni, ex, dates):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return mod.fetch_data_via_api(tdc.FakeClient(seed(uni, ex, dates)), [ex], dates)
+
+
+def screen(mod, con, d, **kw):
+    return [s for s, _, _ in mod.screen_stocks(con, d, FLOOR, offset_days=1, **kw)]
+
+
+def early_rows(con, table):
+    """{line: its rows in `table` ending before its first own day}, for the clip fixture's lines."""
+    whens = " ".join(f"WHEN '{s}' THEN {ep(d)}" for s, d in CLIPS.items())
+    return dict(con.execute(f"SELECT symbol, COUNT(*) FROM {table} WHERE filing_epoch < CASE symbol {whens} END "
+                            "GROUP BY symbol").fetchall())
 
 
 def failures(src):
+    out = []
     try:
         mod = load(src)
-        mod.print = lambda *a, **k: None
-        con = mod.fetch_data_via_api(_Client(WH), ["NYSE"], sorted(EXPECT))
-        got = {d: [(r[0], r[1]) for r in mod.screen_stocks(con, d, FLOOR, offset_days=1)] for d in EXPECT}
-        unpaid = con.execute("SELECT COUNT(*) FROM ratios_cache"
-                             " WHERE dividendYield IS NULL OR dividendYield <= 0").fetchone()[0]
+        con = fetch(mod, MAIN, EX, [D])
+        guard, yc = mod.TrajectoryGuard(), mod.YieldGuard(LEG, reach="c", hand=(HAND_ENTRY, HAND_OTHER_ENTRY))
+        got_c = screen(mod, con, D, guard=guard, yields=yc)
+        got_b = screen(mod, con, D, yields=mod.YieldGuard(LEG, reach="b", hand=(HAND_ENTRY,)))
+        got_a = screen(mod, con, D, yields=mod.YieldGuard(LEG, reach="a", hand=(HAND_ENTRY,)))
+        stale = mod.YieldGuard(LEG, hand=STALE_ENTRIES)
+        stale.check_hand(con)
+        unpaid = con.execute("SELECT COUNT(*) FROM ratios_cache WHERE dividendYield IS NULL OR dividendYield <= 0"
+                             ).fetchone()[0]
         con.close()
+        refill = fetch(mod, REFILL, EX, [D])
+        got_refill = screen(mod, refill, D)
+        refill.close()
+        lse = fetch(mod, LSE, "LSE", [D])
+        got_lse = screen(mod, lse, D)
+        lse.close()
+        clip = fetch(mod, CLIP, EX, [CLIP_T])
+        early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
+        clip.close()
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]
-    out = [f"{d} book {got[d]} != {want}" for d, want in EXPECT.items() if got[d] != want]
-    # the old bug's other half: non-paying years dropped at fetch, so LAG never sees them
+    for name, got, want in (("reach c", got_c, book(IN_C)), ("reach b", got_b, book(IN_B)),
+                            ("reach a", got_a, book(IN_A))):
+        if got != want:
+            out.append(f"{name} book {got} != {want}")
+    g = guard.block()
+    if g["by_reason"] != PRIOR_EXPECT or g["dropped"] != sum(PRIOR_EXPECT.values()):
+        out.append(f"prior_year_guard {g['by_reason']} != {PRIOR_EXPECT}")
+    y = yc.block()
+    if y["by_reason"] != YIELD_EXPECT_C or y["dropped"] != sum(YIELD_EXPECT_C.values()):
+        out.append(f"yield_guard {y['by_reason']} != {YIELD_EXPECT_C}")
+    drops = [(d["symbol"], d["reason"], date.fromisoformat(d["fy"])) for d in y["drops"]]
+    if drops != DROPS_C:
+        out.append(f"yield drops {drops} != {DROPS_C}")
+    hand = [dict(zip(("symbol", "fy", "found_in", "kind", "vendor_yield", "raw_cap", "evidence"), HAND_ENTRY))]
+    if y["hand"] != hand or y["hand_sha256"] != hashlib.sha256(json.dumps(hand, sort_keys=True).encode()).hexdigest():
+        out.append(f"the leg's hand entries {y['hand']} or their sha")
+    if [(e["symbol"], e["fy"]) for e in stale.stale] != [("OK", "2010-12-31"), ("OK", F18.isoformat())]:
+        out.append(f"hand_stale {stale.stale}")
     if not unpaid:
         out.append("financial_ratios fetch drops NULL and non-positive dividendYield rows")
+    refills = [f"FILL{i:02d}" for i in range(1, 31)]
+    if got_refill != refills:
+        out.append(f"refill book {got_refill} != {refills}")
+    if got_lse != book({**{f"L{i}": (0.04, 0.02) for i in range(9)}, "MAR": (0.05, 0.02)}):
+        out.append(f"LSE book {got_lse}")
+    cut, kept, plain = CLIPS
+    if early.get(cut) or early_m.get(cut) or not early.get(kept) or not early_m.get(kept) or not early.get(plain):
+        out.append(f"O3: rows before the first own day {early} (metrics {early_m}): want none for {cut} only")
     return out
 
 
-WINDOW = "WHERE filing_epoch <= ? AND filing_epoch >= ?"
-NO_AGE = "WHERE filing_epoch <= ? AND ? IS NOT NULL"
-R_WHERE = "FROM yield_trajectory\n            " + WINDOW    # yield_trajectory rows
-M_WHERE = "FROM metrics_cache\n            " + WINDOW       # metrics_cache rows
-ALL_ROWS = "FROM deduped JOIN yearly USING (symbol, fiscal_year)"
-YEARS = "              AND fy_1yr = fiscal_year - 1 AND fy_2yr = fiscal_year - 2\n"
+def committed_failures():
+    """Each committed leg file with a yield_guard block: no hand_stale entry, and its hand entries and sha equal the
+    code's for that leg."""
+    mod = load(SRC)
+    out = []
+    res = os.path.join(ROOT, "rising-yield", "results")
+    for f in sorted(os.listdir(res)) if os.path.isdir(res) else ():
+        if not (f.startswith("returns_") and f.endswith(".json")):
+            continue
+        b = json.load(open(os.path.join(res, f))).get("yield_guard")
+        if not b:
+            continue
+        if b.get("hand_stale"):
+            out.append(f"{f}: hand_stale {b['hand_stale']}")
+        code = mod.YieldGuard(f[len("returns_"):-len(".json")], reach=b.get("reach", mod.YIELD_REACH)).block()
+        if (b.get("hand"), b.get("hand_sha256")) != (code["hand"], code["hand_sha256"]):
+            out.append(f"{f}: hand entries or sha differ from the code's")
+    return out
+
+
+C0 = "WHERE avail_epoch <= ? AND filing_epoch >= ?\n"
+KM = "WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?\n"
+RISE = ("               OR (c0.dividendYield > h1.dividendYield AND h1.dividendYield > h2.dividendYield\n"
+        "                   AND h2.dividendYield > 0\n"
+        "                   AND c0.dividendPerShare > h1.dividendPerShare))")
+FETCH_R = "        FROM financial_ratios\n        WHERE period = 'FY'\n"
+CUT = "cut = {s: ur.starts[s][0] for s in ur.clips if s not in CLIP_ROWS_KEPT}"
 MUTANTS = {
-    # the old bug: a test applied before picking the latest row
-    "rising test before latest": (ALL_ROWS + '\n    """)',
-                                  ALL_ROWS + "\n        WHERE yield_2yr IS NOT NULL\n"
-                                  '          AND dividendYield > yield_1yr\n          AND yield_1yr > yield_2yr\n    """)'),
-    "driver test before latest": (R_WHERE, R_WHERE + " AND yield_driver IN ('Consecutive DPS Growth',"
-                                                     " 'Partial DPS Growth')"),
-    "payout test before latest": (R_WHERE, R_WHERE + " AND dividendPayoutRatio <= 0.75"),
-    "no staleness bound (ratios)": (R_WHERE, R_WHERE.replace(WINDOW, NO_AGE)),
-    "no staleness bound (metrics)": (M_WHERE, M_WHERE.replace(WINDOW, NO_AGE)),
-    # the old bug at one year's depth: rows of the rebalance year ignored (every test date is in 2020)
-    "calendar-year bound": (R_WHERE, R_WHERE + " AND fiscal_year <= 2019"),
-    # look-ahead: a later row of the same calendar year, not known yet, replaces the known one
-    "year's newest row only": (ALL_ROWS, ALL_ROWS + " WHERE rn = 1"),
-    "latest by year, not date": ("PARTITION BY symbol ORDER BY filing_epoch DESC, dividendYield",
-                                 "PARTITION BY symbol ORDER BY fiscal_year DESC, dividendYield"),
-    "no lag": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-               "cutoff_epoch = utc_epoch(target_date)"),
-    # each window bound one day off
-    "filing a day too old allowed": ("MAX_FILING_AGE_DAYS = 540 ", "MAX_FILING_AGE_DAYS = 541 "),
-    "filing age measured from the cutoff": (
-        "earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))",
-        "earliest_epoch = cutoff_epoch - MAX_FILING_AGE_DAYS * 86400"),
-    "lag a day short": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                        "cutoff_epoch = utc_epoch(target_date - timedelta(days=44))"),
-    "lag a day long": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                       "cutoff_epoch = utc_epoch(target_date - timedelta(days=46))"),
-    "bounds swapped": ("[cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch,",
-                       "[earliest_epoch, cutoff_epoch, cutoff_epoch, earliest_epoch,"),
-    # the old bug's other half: years skipped instead of breaking the run
-    "positive-yield-only fetch": ("        WHERE period = 'FY'\n          AND {sym_filter_sql}\n",
-                                  "        WHERE period = 'FY'\n          AND dividendYield IS NOT NULL\n"
-                                  "          AND dividendYield > 0\n          AND {sym_filter_sql}\n"),
-    "skipped year allowed": (YEARS, ""),
-    "only the year before checked": (YEARS, "              AND fy_1yr = fiscal_year - 1\n"),
-    "zero-yield year allowed": (" AND yield_2yr > 0\n", "\n"),
-    "no driver test": ("              AND yield_driver IN ('Consecutive DPS Growth', 'Partial DPS Growth')\n", ""),
-    "no payout cap": ("lr.dividendPayoutRatio <= ?)", "? IS NOT NULL)"),
-    "no ROE test": ("          AND km.returnOnEquity > ?", "          AND ? IS NOT NULL"),
-    "no size floor": ("          AND km.marketCap > ?", "          AND ? IS NOT NULL"),
+    # the current row: picked first, then tested (the old bug tested first)
+    "a zero-yield latest row skipped": (C0, C0.replace("?\n", "? AND dividendYield > 0\n")),
+    "positive-yield-only fetch": (FETCH_R, FETCH_R + "          AND dividendYield > 0\n"),
+    "latest by yield, not date": ("PARTITION BY symbol ORDER BY filing_epoch DESC, {order}) = 1",
+                                  "PARTITION BY symbol ORDER BY dividendYield DESC NULLS LAST, filing_epoch DESC) = 1"),
+    "no lag on ratios": (C0, C0.replace("avail_epoch <= ?", "filing_epoch <= ?")),
+    "no lag on metrics": (KM, KM.replace("m.avail_epoch <= ?", "m.filing_epoch <= ?")),
+    "no age bound on ratios": (C0, C0.replace("filing_epoch >= ?", "? IS NOT NULL")),
+    "no age bound on metrics": (KM, KM.replace("m.filing_epoch >= ?", "? IS NOT NULL")),
+    "age a day long": ("MAX_FILING_AGE_DAYS = 540 ", "MAX_FILING_AGE_DAYS = 541 "),
+    "age a day short": ("MAX_FILING_AGE_DAYS = 540 ", "MAX_FILING_AGE_DAYS = 539 "),
+    # the hops
+    "hop floor 240 days (Cookpad pairs)": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 240 "),
+    "hop floor 299 days": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 299 "),
+    "hop ceiling 431 days": ("PRIOR_FY_MAX_DAYS = 430\n", "PRIOR_FY_MAX_DAYS = 431\n"),
+    "hop ceiling 800 days (a skipped year pairs)": ("PRIOR_FY_MAX_DAYS = 430\n", "PRIOR_FY_MAX_DAYS = 800\n"),
+    "hop 1's failure reads as paired": ("THEN h1.prior_guard || '_fy1'", "THEN NULL"),
+    "hop 2's failure reads as paired": ("THEN h2.prior_guard || '_fy2'", "THEN NULL"),
+    "guard counts the ranked": ("_paired(candidates, 'IS NOT NULL')", "_paired(candidates)"),
+    # the rising test
+    "FY-2 not compared": (" AND h1.dividendYield > h2.dividendYield\n", "\n"),
+    "a zero FY-2 allowed": ("                   AND h2.dividendYield > 0\n", ""),
+    "no DPS test": ("\n                   AND c0.dividendPerShare > h1.dividendPerShare))", "))"),
+    "rising not tested": (RISE, "               OR TRUE)"),
+    "no payout cap": ("AND c0.dividendPayoutRatio <= ?", "AND ? IS NOT NULL"),
+    "no ROE test": ("AND km.returnOnEquity > ?", "AND ? IS NOT NULL"),
+    "no size floor": ('sql("km.cap_used > ?")', 'sql("? IS NOT NULL")'),
+    # the yield rule
+    "the rule not applied": ("pool = _clean(paired)", "pool = paired"),
+    "the rule on the current row only": ("for i in range(CONSECUTIVE_YEARS))}) AS yield_guard",
+                                         "for i in range(1))}) AS yield_guard"),
+    "drops recorded on the current row": ('r[f"why{i}"], r[f"e{i}"]', 'r[f"why{i}"], r["e0"]'),
+    "hand on every leg": ("mine = sorted(e for e in hand if e[2] == leg)", "mine = sorted(hand)"),
+    "hand on every reach": ('if self.reach == "c" else []', "if True else []"),
+    "band on every reach": ('return SAME_CCY_BAND if self.reach == "b" else None', "return SAME_CCY_BAND"),
+    "band too wide": ("SAME_CCY_BAND = (0.5, 2.0)", "SAME_CCY_BAND = (0.3, 4.0)"),
+    "stale tolerance 5%": ("HAND_TOLERANCE = 0.005 ", "HAND_TOLERANCE = 0.05 "),
+    # O3
+    "no clip cut": ("    if cut:   # a lookback_clip", "    if False:   # a lookback_clip"),
+    "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),
+    "every line start cut": (CUT, CUT.replace("in ur.clips if", "in ur.starts if")),
+    "clip cut on ratios only": ('for t in ("ratios_cache", "metrics_cache"):', 'for t in ("ratios_cache",):'),
 }
 
 
@@ -232,17 +367,22 @@ def main():
     if base:
         print("test_rising_yield_selection: FAIL", base)
         sys.exit(1)
+    committed = committed_failures()
+    if committed:
+        print("test_rising_yield_selection: FAIL (committed results)", committed)
+        sys.exit(1)
     survived = []
     for name, (old, new) in MUTANTS.items():
         if SRC.count(old) != 1:
-            print(f"test_rising_yield_selection: FAIL (mutant anchor not unique: {name})")
+            print(f"test_rising_yield_selection: FAIL (mutant anchor not unique: {name}, {SRC.count(old)})")
             sys.exit(1)
         if not failures(SRC.replace(old, new)):
             survived.append(name)
     if survived:
         print("test_rising_yield_selection: FAIL (mutants survived:", survived, ")")
         sys.exit(1)
-    print(f"test_rising_yield_selection: PASS ({len(COMPANIES)} companies, {len(MUTANTS)} mutants caught)")
+    print(f"test_rising_yield_selection: PASS ({len(MAIN) + len(REFILL) + len(LSE) + len(CLIP)} lines, "
+          f"{len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":
