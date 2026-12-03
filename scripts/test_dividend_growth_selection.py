@@ -178,22 +178,239 @@ MUTANTS = {
 }
 
 
+# ---------------------------------------------------------------- the streak rules, one line at a time
+# streak_years(rows, splits, one_off, first_day, cross): rows are (ex-date, adjDividend, dividend), splits
+# (epoch, numerator, denominator), one_off the line's entries (ex-date, raw amount, raw kept, kind, source).
+
+def yearly(*spec, q=1.0, day="05-15"):
+    """One row a year: spec is (year, adj) pairs, raw = adj / q."""
+    return [(f"{y}-{day}", a, a / q) for y, a in spec]
+
+
+def rising(first, last, start=1.0, step=0.1, q=1.0):
+    return yearly(*[(y, start + step * (y - first)) for y in range(first, last + 1)], q=q)
+
+
+def ep_of(day):
+    return ep(date.fromisoformat(day))
+
+
+HPQ_ROW = ("2000-06-05", 7.0797, 31.179)
+HPQ_Q = 7.0797 / 31.179
+SPIN = ("2000-06-05", 31.179, 0.0, "spin-off", "a source")
+# 1414.T's shape: a 4:1 split on 2025-12-29 the vendor never applied, its split-day row on the new basis.
+MISSED = [("2023-06-28", 70.0, 70.0), ("2023-12-27", 70.0, 70.0), ("2024-06-27", 74.0, 74.0),
+          ("2024-12-26", 74.0, 74.0), ("2025-06-27", 111.5, 111.5), ("2025-12-29", 20.5, 20.5),
+          ("2026-06-26", 25.0, 25.0)]
+DUP_SPLITS = [(1766966000, 4.0, 1.0), (1766966400, 4.0, 1.0)]   # the same 4:1, 400 s apart (UTC 12-28 and 12-29)
+# A 2:1 split on 2010-06-01 with two rows a year: before it adj = raw / 2 when applied.
+def two_for_one(applied, record=(2.0, 1.0), raw_after=None, day_raw=None):
+    before = [("2009-05-01", 0.50, 0.50), ("2009-11-01", 0.52, 0.52), ("2010-03-01", 0.54, 0.54)]
+    after = [("2010-11-01", 0.28, 0.28), ("2011-05-01", 0.29, 0.29)] if raw_after is None else raw_after
+    rows = [(d, a / 2 if applied else a, w) for d, a, w in before] + after
+    if day_raw is not None:
+        rows.append(("2010-06-01", day_raw if not applied else day_raw / 2, day_raw))
+    return rows, [(ep_of("2010-06-01"), *record)]
+
+
+# name: (kwargs for streak_years, {year: (rose, rose under the vendor's adjDividend, reason)} wanted for the years
+# listed, other wanted keys)
+STREAK_CASES = {
+    "a rise under the tolerance is no rise; one over it is": (
+        {"rows": yearly((2015, 1.0), (2016, 1.1), (2017, 1.2), (2018, 1.3), (2019, 1.4), (2020, 1.40005),
+                        (2021, 1.4003))},
+        {2019: (True, True, "rise"), 2020: (False, True, "rounding"), 2021: (True, True, "rise")}, {}),
+    "a raw rise under the tolerance is no raw rise": (
+        {"rows": [("2015-05-15", 1.0, 1.0), ("2016-05-15", 1.0003, 1.00005)]},
+        {2016: (False, True, "factor_only")}, {}),
+    "a listed spin-off row leaves both columns": (
+        {"rows": [(f"{y}-0{m}-01", v * HPQ_Q, v) for y, v in ((1997, 0.14), (1998, 0.15), (1999, 0.16), (2000, 0.16),
+                                                               (2001, 0.17)) for m in (3, 9)] + [HPQ_ROW],
+         "one_off": [SPIN]},
+        {1999: (True, True, "rise"), 2000: (False, True, "one_off"), 2001: (True, False, "one_off")},
+        {"stale": [], "spikes": []}),
+    "a listed special that made a false break no longer breaks": (
+        {"rows": rising(1996, 2003, 0.20, 0.01) + [("2001-12-03", 0.972, 0.972)],
+         "one_off": [("2001-12-03", 0.972, 0.0, "spin-off", "a source")]},
+        {2001: (True, True, "rise"), 2002: (True, False, "one_off"), 2003: (True, True, "rise")}, {}),
+    "an entry's kept amount is booked at its row's adjustment": (
+        {"rows": [("2008-05-19", 0.13, 0.26), ("2009-05-19", 0.165, 0.33), ("2009-09-19", 0.105, 0.21),
+                  ("2010-05-19", 0.15, 0.30)],
+         "one_off": [("2009-05-19", 0.33, 0.07, "special", "a source")]},
+        {2009: (True, True, "rise"), 2010: (True, False, "one_off")}, {"sums": {2009: 0.14}}),
+    "an entry whose row moved or changed is stale and changes nothing": (
+        {"rows": rising(2010, 2014) + [("2012-07-01", 3.0, 3.0)],
+         "one_off": [("2012-07-01", 2.5, 0.0, "special", "a source"), ("2013-01-02", 1.0, 0.0, "special", "a")]},
+        {2012: (True, True, "rise"), 2013: (False, False, "adj")}, {"stale": ["2012-07-01", "2013-01-02"]}),
+    "a factor-only rise with a split that year counts, and is recorded": (
+        {"rows": [("2012-05-15", 1.2, 1.2), ("2013-05-15", 1.3, 1.3), ("2014-05-15", 1.4, 1.3)],
+         "splits": [(ep_of("2014-02-01"), 6.0, 5.0)]},
+        {2014: (True, True, "rise")}, {"explained": [(2014, 1.2, "split")]}),
+    "a factor-only rise with a split the year before counts": (
+        {"rows": [("2012-05-15", 1.2, 1.2), ("2013-05-15", 1.3, 1.3), ("2014-05-15", 1.4, 1.3)],
+         "splits": [(ep_of("2013-02-01"), 6.0, 5.0)]},
+        {2014: (True, True, "rise")}, {"explained": [(2014, 1.2, "split")]}),
+    "a factor-only rise with a split two years before breaks": (
+        {"rows": [("2012-05-15", 1.2, 1.2), ("2013-05-15", 1.3, 1.3), ("2014-05-15", 1.4, 1.3)],
+         "splits": [(ep_of("2012-02-01"), 6.0, 5.0)]},
+        {2014: (False, True, "factor_only")}, {"explained": []}),
+    "a factor-only rise with no split breaks": (
+        {"rows": [("2012-05-15", 1.2, 1.2), ("2013-05-15", 1.3, 1.3), ("2014-05-15", 1.4, 1.3)]},
+        {2014: (False, True, "factor_only")}, {}),
+    "a ratio with a term over 20 explains a rise and is not a plain split": (
+        {"rows": [("2012-05-15", 1.2, 1.2), ("2013-05-15", 1.3, 1.3), ("2014-05-15", 1.4, 1.3)],
+         "splits": [(ep_of("2014-02-01"), 2000.0, 1653.0)]},
+        {2014: (True, True, "rise")}, {"explained": [(2014, round(2000 / 1653, 6), "other")]}),
+    "years with no nonzero raw row let adj decide": (
+        {"rows": [(d, a, 0.0) for d, a, _ in rising(2010, 2013)] + rising(2014, 2016, 1.4)},
+        {2013: (True, True, "rise"), 2014: (True, True, "rise"), 2016: (True, True, "rise")}, {}),
+    "a split the vendor missed is applied once, its split-day row on the new basis": (
+        {"rows": MISSED, "splits": DUP_SPLITS},
+        {2024: (True, True, "rise"), 2025: (True, False, "rebased")},
+        {"sums": {2024: 37.0, 2025: 48.375}, "rebased": [("2025-12-29", 4.0, "missed", "new")]}),
+    "an applied split changes nothing": (
+        dict(zip(("rows", "splits"), two_for_one(True))), {}, {"rebased": [("2010-06-01", 2.0, "applied", None)],
+                                                               "sums": {2009: 0.51, 2010: 0.55}}),
+    "an applied split whose record is inverted changes nothing": (
+        dict(zip(("rows", "splits"), two_for_one(True, record=(1.0, 2.0)))), {},
+        {"rebased": [("2010-06-01", 0.5, "applied_inverted", None)], "sums": {2009: 0.51, 2010: 0.55}}),
+    "a missed split whose record is inverted is applied the right way round": (
+        dict(zip(("rows", "splits"), two_for_one(False, record=(1.0, 2.0)))), {},
+        {"rebased": [("2010-06-01", 0.5, "missed_inverted", None)], "sums": {2009: 0.51, 2010: 0.55}}),
+    "a split-day row on the old basis is re-based with the rows before it": (
+        dict(zip(("rows", "splits"), two_for_one(False, day_raw=0.54))), {},
+        {"rebased": [("2010-06-01", 2.0, "missed", "old")], "sums": {2009: 0.51, 2010: 0.82}}),
+    "a record whose adjustment and raw both stay flat is left alone": (
+        dict(zip(("rows", "splits"), two_for_one(False, raw_after=[("2010-11-01", 0.56, 0.56),
+                                                                   ("2011-05-01", 0.58, 0.58)]))), {},
+        {"rebased": [("2010-06-01", 2.0, "flat", None)], "sums": {2009: 1.02, 2010: 1.1}}),
+    "a ratio under 1.5 is left alone": (
+        dict(zip(("rows", "splits"), two_for_one(False, record=(21.0, 20.0)))), {},
+        {"rebased": [("2010-06-01", 1.05, "small", None)]}),
+    "a record outside the ratio bounds is skipped": (
+        dict(zip(("rows", "splits"), two_for_one(False, record=(0.0, 1.0)))), {},
+        {"rebased": [("2010-06-01", 0.0, "skipped", None)]}),
+    "a split with no row on one side is left alone": (
+        dict(zip(("rows", "splits"), two_for_one(False, raw_after=[]))), {},
+        {"rebased": [("2010-06-01", 2.0, "one_side", None)]}),
+    "each split's rows stop at its neighbour's date": (   # unbounded, the 2:1 would read 0.30 and 0.105 after it
+        {"rows": [("2009-05-01", 0.58, 0.58), ("2010-05-01", 0.60, 0.60), ("2010-12-01", 0.30, 0.30),
+                  ("2011-05-01", 0.105, 0.105), ("2012-05-01", 0.11, 0.11)],
+         "splits": [(ep_of("2010-11-01"), 2.0, 1.0), (ep_of("2011-02-01"), 3.0, 1.0)]}, {},
+        {"rebased": [("2010-11-01", 2.0, "missed", None), ("2011-02-01", 3.0, "missed", None)],
+         "sums": {2010: 0.2, 2011: 0.105, 2012: 0.11}}),
+    "a line that reports in another currency is left alone": (
+        {"rows": MISSED + [("2022-06-28", 60.0, 50.0), ("2021-06-28", 50.0, 50.0)], "splits": DUP_SPLITS,
+         "cross": True},
+        {2022: (False, True, "factor_only")},
+        {"rebased": [("2025-12-29", 4.0, "cross_currency", None)], "sums": {2024: 148.0}, "factor_only": [2022]}),
+    "exact duplicate rows count once": (
+        {"rows": rising(2015, 2018) + [("2018-05-15", 1.3, 1.3)]},
+        {2018: (True, True, "rise")}, {"sums": {2018: 1.3}}),
+    "a clipped line's rows before its first own day are cut": (
+        {"rows": rising(2012, 2020) + [("2017-11-15", 0.5, 0.5)], "first_day": "2017-06-01"},
+        {2016: (None, True, "clipped"), 2017: (None, True, "clipped"), 2018: (True, False, "clipped")},
+        {"sums": {2017: 0.5}}),
+    "a spike row off the list is flagged": (
+        {"rows": rising(2012, 2016) + [("2015-09-01", 6.0, 6.0)]}, {},
+        {"spikes": [("2015-09-01", 6.0)]}),
+    "a year whose adj didn't rise while raw did is recorded": (
+        {"rows": [("2015-05-15", 1.0, 1.0), ("2016-05-15", 0.99, 1.02)]},
+        {2016: (False, False, "adj")}, {"reverse": [2016]}),
+    "a year whose raw rose when adj didn't, with a split that year, is not recorded": (
+        {"rows": [("2015-05-15", 1.0, 1.0), ("2016-05-15", 0.99, 1.02)], "splits": [(ep_of("2016-03-01"), 21.0, 20.0)]},
+        {2016: (False, False, "adj")}, {"reverse": []}),
+}
+
+
+def streak_failures(src):
+    out = []
+    try:
+        mod = load(src)
+        got = {}
+        for name, (kw, _, _) in STREAK_CASES.items():
+            kw = {"splits": [], "one_off": (), "first_day": None, "cross": False, **kw}
+            got[name] = mod.streak_years(**kw)
+    except Exception as e:
+        return [f"error: {type(e).__name__}: {e}"]
+    for name, (_, years, other) in STREAK_CASES.items():
+        g = got[name]
+        for y, want in years.items():
+            have = g["years"].get(y)
+            have = (None, *have[1:]) if have and have[0] is None else have
+            if have != want:
+                out.append(f"{name}: {y} reads {have}, want {want}")
+        for key, want in other.items():
+            have = g.get(key)
+            if key == "sums":
+                bad = {y: (round(have.get(y, -1), 9), w) for y, w in want.items() if abs(have.get(y, -1) - w) > 1e-9}
+                if bad:
+                    out.append(f"{name}: sums {bad}")
+            elif have != want:
+                out.append(f"{name}: {key} {have}, want {want}")
+    return out
+
+
+STREAK_MUTANTS = {
+    "no rise tolerance": ("RISE_TOLERANCE = 1e-4 ", "RISE_TOLERANCE = 0.0 "),
+    "the tolerance on adj only": ("not raw[y] > raw[y - 1] * (1 + tol)", "not raw[y] > raw[y - 1]"),
+    "the vendor's verdict read with the tolerance": ("vendor = _rises(rows, by_year, 0.0, False)",
+                                                     "vendor = _rises(rows, by_year, RISE_TOLERANCE, False)"),
+    "exact duplicate rows counted twice": ("rows = sorted({(_day(d), float(a), float(x or 0.0)) for d, a, x in rows"
+                                           " if a and a > 0})",
+                                           "rows = sorted([(_day(d), float(a), float(x or 0.0)) for d, a, x in rows"
+                                           " if a and a > 0])"),
+    "a listed payment left in raw": ("out[i] = (d, a * kept / x, kept)", "out[i] = (d, a * kept / x, x)"),
+    "a kept amount booked unadjusted": ("out[i] = (d, a * kept / x, kept)", "out[i] = (d, kept, kept)"),
+    "a listed payment left whole": ("out[i] = (d, a * kept / x, kept)", "out[i] = (d, a, x)"),
+    "an entry matched on its date alone": (" and abs(x - amount) <= ONE_OFF_TOLERANCE * amount", ""),
+    "a stale entry not recorded": ("            stale.append(day)\n", "            pass\n"),
+    "no factor-only rule": ("final, sums, raw, nraw = _rises(clip, by_year, RISE_TOLERANCE, True)",
+                            "final, sums, raw, nraw = _rises(clip, by_year, RISE_TOLERANCE, False)"),
+    "a split two years back explains a rise": ("return splits_by_year.get(y) or splits_by_year.get(y - 1) or []",
+                                              "return splits_by_year.get(y) or splits_by_year.get(y - 1)"
+                                              " or splits_by_year.get(y - 2) or []"),
+    "years with no nonzero raw row read on raw": ("elif rule2 and nraw[y] and nraw[y - 1] and not raw",
+                                                  "elif rule2 and not raw"),
+    "only a plain split explains a rise": ("        if _is_split(r):\n            by_year",
+                                           "        if _is_split(r) and max(n, m) <= ODD_TERM:\n            by_year"),
+    "an odd ratio recorded as a plain split": ('"split" if max(n, m) <= ODD_TERM else "other"', '"split"'),
+    "duplicate split records each applied": ("if out and abs(out[-1][1] - n / d) < 1e-9", "if False"),
+    "a duplicate split kept on its earlier date": ("            out[-1] = (day, n / d, n, d)\n", "            pass\n"),
+    "no floor on the ratio re-basing reads": ("REBASE_MIN_RATIO = 1.5 ", "REBASE_MIN_RATIO = 1.0 "),
+    "applied and inverted swapped": ('{"down": "applied", "up": "applied_inverted"',
+                                     '{"down": "applied_inverted", "up": "applied"'),
+    "a missed inverted record divided by its own ratio": ('"up": ("missed_inverted", 1 / r)', '"up": ("missed_inverted", r)'),
+    "each split's rows not stopped at its neighbours": ("lo, hi = max(day - w, lo or day - w), min(day + w, hi or day + w)",
+                                                        "lo, hi = day - w, day + w"),
+    "a split-day row's basis read the wrong way round": ('return "new" if abs(m + math.log(f)) < abs(m) else "old"',
+                                                         'return "old" if abs(m + math.log(f)) < abs(m) else "new"'),
+    "a line in another currency re-based": ('("cross_currency", None) if cross else', '("cross_currency", None) if False else'),
+    "no clip": ("first_day is None or str(t[0]) >= first_day", "True"),
+    "a spike needs ten times the other rows": ("SPIKE_RATIO = 3.0 ", "SPIKE_RATIO = 10.0 "),
+    "a listed row flagged as a spike": ("for d, a in _spikes(rows) if str(d) not in listed]", "for d, a in _spikes(rows)]"),
+    "the reverse case recorded where a split explains it": (" and not _explaining(by_year, y)],", "],"),
+}
+
+
 def main():
-    base = failures(SRC)
+    base = failures(SRC) + streak_failures(SRC)
     if base:
         print("test_dividend_growth_selection: FAIL", base)
         sys.exit(1)
     survived = []
-    for name, (old, new) in MUTANTS.items():
+    for name, (old, new) in {**MUTANTS, **STREAK_MUTANTS}.items():
         if SRC.count(old) != 1:
             print(f"test_dividend_growth_selection: FAIL (mutant anchor not unique: {name})")
             sys.exit(1)
-        if not failures(SRC.replace(old, new)):
+        mutant = SRC.replace(old, new)
+        if not (failures(mutant) + streak_failures(mutant)):
             survived.append(name)
     if survived:
         print("test_dividend_growth_selection: FAIL (mutants survived:", survived, ")")
         sys.exit(1)
-    print(f"test_dividend_growth_selection: PASS ({len(COMPANIES)} companies, {len(MUTANTS)} mutants caught)")
+    print(f"test_dividend_growth_selection: PASS ({len(COMPANIES)} companies, {len(STREAK_CASES)} streak cases, "
+          f"{len(MUTANTS) + len(STREAK_MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

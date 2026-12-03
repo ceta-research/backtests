@@ -24,10 +24,13 @@ Usage:
 import argparse
 import duckdb
 import json
+import math
 import os
+import statistics
 import sys
 import time
-from datetime import date, datetime, timedelta
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
@@ -53,6 +56,197 @@ DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (full prior year dividends + financials available)
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+# --- The streak rules (streak_years) ---
+RISE_TOLERANCE = 1e-4      # a yearly sum must beat the year before by this share to count as a rise
+ONE_OFF_TOLERANCE = 0.005  # a listed payment matches its vendor row's raw amount within this share
+DIV_FLAG_SHARE = 0.20      # an adjDividend row over this share of the close is flagged, never dropped
+SPIKE_RATIO = 3.0          # a row this many times the line's largest other row within SPIKE_DAYS is flagged
+SPIKE_DAYS = 730
+REBASE_MIN_RATIO = 1.5     # a split record under this ratio either way is left alone
+REBASE_WINDOW_DAYS = 400   # the rows each side of a split that tell whether the vendor applied it
+SPLIT_DUP_DAYS = 120       # the same ratio again within this many days is the same split
+SPLIT_RATIO_MAX = 1e4      # a record past this ratio either way is not a split (a cash-out or a bad row)
+ODD_TERM = 20              # a ratio with a term over this is recorded as not a plain split or bonus
+
+
+def _day(s):
+    return date.fromisoformat(str(s)[:10])
+
+
+def _dedup_splits(splits):
+    """[(date, ratio, numerator, denominator)] from splits_calendar's (epoch, numerator, denominator), in date
+    order: the same ratio again within SPLIT_DUP_DAYS counts once, on the later calendar date."""
+    out = []
+    for day, n, d in sorted((datetime.fromtimestamp(e, timezone.utc).date(), n, d) for e, n, d in splits
+                            if n is not None and d):
+        if out and abs(out[-1][1] - n / d) < 1e-9 and (day - out[-1][0]).days <= SPLIT_DUP_DAYS:
+            out[-1] = (day, n / d, n, d)
+        else:
+            out.append((day, n / d, n, d))
+    return out
+
+
+def _is_split(r):
+    return 1 / SPLIT_RATIO_MAX <= r <= SPLIT_RATIO_MAX and r != 1
+
+
+def _nearest(x, lr):
+    """'down' for x near -lr, 'up' near +lr, 'flat' near 0, or None when none is within half of |lr|."""
+    dist, name = min((abs(x + lr), "down"), (abs(x - lr), "up"), (abs(x), "flat"))
+    return name if dist <= abs(lr) / 2 else None
+
+
+def _rebase_outcome(rows, day, r, lo, hi):
+    """Whether the vendor applied a split of ratio r on day to a line's rows (date, adj, raw), read from the
+    median adj/raw and raw over the rows within REBASE_WINDOW_DAYS each side, strictly between the neighbouring
+    records lo and hi, the split-day row left out: (outcome, the divisor for the rows before day when missed)."""
+    if not _is_split(r):
+        return "skipped", None
+    lr = math.log(r)
+    if abs(lr) < math.log(REBASE_MIN_RATIO):
+        return "small", None
+    w = timedelta(days=REBASE_WINDOW_DAYS)
+    lo, hi = max(day - w, lo or day - w), min(day + w, hi or day + w)
+    before = [(a, x) for d, a, x in rows if lo < d < day and x > 0]
+    after = [(a, x) for d, a, x in rows if day < d < hi and x > 0]
+    if not before or not after:
+        return "one_side", None
+    step = _nearest(math.log(statistics.median(a / x for a, x in before)
+                             / statistics.median(a / x for a, x in after)), lr)
+    if step != "flat":
+        return {"down": "applied", "up": "applied_inverted", None: "other"}[step], None
+    raw = _nearest(math.log(statistics.median(x for _, x in after) / statistics.median(x for _, x in before)), lr)
+    return {"down": ("missed", r), "up": ("missed_inverted", 1 / r)}.get(raw, ("flat", None))
+
+
+def _day_basis(rows, day, f):
+    """A split-day row's basis, its raw against the last raw before it: 'new' nearer the split f, else 'old'."""
+    prev = [x for d, _, x in rows if d < day and x > 0]
+    today = [x for d, _, x in rows if d == day and x > 0]
+    if not prev or not today:
+        return None
+    m = math.log(today[0] / prev[-1])
+    return "new" if abs(m + math.log(f)) < abs(m) else "old"
+
+
+def _explaining(splits_by_year, y):
+    """The splits (ratio, split or other) that explain a factor-only rise in year y: y's, else the year before's."""
+    return splits_by_year.get(y) or splits_by_year.get(y - 1) or []
+
+
+def _rises(rows, splits_by_year, tol, rule2):
+    """({year: (rose, why)}, adj sums, raw sums, raw row counts) for each year whose prior calendar year has a
+    row. why: 'rise'; 'adj', the adj sum didn't rise; under rule2, a rise of adj with no raw rise is 'explained'
+    by a split (_explaining), else 'factor_only' (a year with no nonzero raw row lets adj decide)."""
+    adj, raw, nraw = defaultdict(float), defaultdict(float), defaultdict(int)
+    for d, a, x in sorted(rows):
+        adj[d.year] += a
+        if x > 0:
+            raw[d.year] += x
+            nraw[d.year] += 1
+    out = {}
+    for y in sorted(adj):
+        if y - 1 not in adj:
+            continue
+        if not adj[y] > adj[y - 1] * (1 + tol):
+            out[y] = (False, "adj")
+        elif rule2 and nraw[y] and nraw[y - 1] and not raw[y] > raw[y - 1] * (1 + tol):
+            out[y] = (True, "explained") if _explaining(splits_by_year, y) else (False, "factor_only")
+        else:
+            out[y] = (True, "rise")
+    return out, adj, raw, nraw
+
+
+def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
+    """One line's yearly verdicts under the streak rules, and what each rule did.
+
+    rows: (ex-date, adjDividend, dividend); splits: splits_calendar's (epoch, numerator, denominator); one_off: the
+    line's ONE_OFF_PAYMENTS entries (ex-date, raw amount, raw kept, kind, source); first_day: a lookback_clip line's
+    first own day, its rows before it cut; cross: the line reports in another currency than it lists, so its splits
+    are left alone. The rules, in order: exact duplicate rows count once; a rise must beat RISE_TOLERANCE; a listed
+    payment keeps only its kept amount in both columns; a split the vendor missed re-bases the rows before it; the
+    clip; a factor-only rise counts only where a split that year or the year before explains it.
+    Returns years {year: (rose, rose on the vendor's adjDividend, reason)}, rose None for a year the clip cut and
+    reason the last rule that changed the vendor's verdict (rounding, one_off, rebased, clipped, factor_only) or
+    else rise or adj; sums (the adj sums the verdicts read); rebased (each record's outcome); stale (entries with no
+    matching row); explained (year, ratio, split or other); factor_only; spikes (rows off the list at SPIKE_RATIO);
+    reverse (years whose raw rose when adj didn't and no split explains it)."""
+    rows = sorted({(_day(d), float(a), float(x or 0.0)) for d, a, x in rows if a and a > 0})
+    sp = _dedup_splits(splits)
+    by_year = defaultdict(list)
+    for d, r, n, m in sp:
+        if _is_split(r):
+            by_year[d.year].append((round(r, 6), "split" if max(n, m) <= ODD_TERM else "other"))
+    one, stale = _one_off(rows, one_off)
+    reb, rebased = _rebase(one, sp, cross)
+    clip = [t for t in reb if first_day is None or str(t[0]) >= first_day]
+    vendor = _rises(rows, by_year, 0.0, False)[0]
+    final, sums, raw, nraw = _rises(clip, by_year, RISE_TOLERANCE, True)
+    stages = [("rounding", _rises(rows, by_year, RISE_TOLERANCE, False)[0]),
+              ("one_off", _rises(one, by_year, RISE_TOLERANCE, False)[0]),
+              ("rebased", _rises(reb, by_year, RISE_TOLERANCE, False)[0]),
+              ("clipped", _rises(clip, by_year, RISE_TOLERANCE, False)[0]), ("factor_only", final)]
+    listed = {e[0] for e in one_off}
+    return {
+        "years": _reasons(vendor, stages), "sums": dict(sums), "rebased": rebased, "stale": stale,
+        "explained": [(y, *_explaining(by_year, y)[0]) for y, (_, w) in final.items() if w == "explained"],
+        "factor_only": [y for y, (_, w) in final.items() if w == "factor_only"],
+        "spikes": [(str(d), a) for d, a in _spikes(rows) if str(d) not in listed],
+        "reverse": [y for y, (_, w) in final.items() if w == "adj" and nraw[y] and nraw[y - 1]
+                    and raw[y] > raw[y - 1] * (1 + RISE_TOLERANCE) and not _explaining(by_year, y)],
+    }
+
+
+def _one_off(rows, one_off):
+    """rows with each listed payment matched on its ex-date and raw amount (within ONE_OFF_TOLERANCE) cut to its
+    kept amount in both columns, the adj one at the row's own adjustment; and the entries that matched no row."""
+    out, stale = list(rows), []
+    for day, amount, kept, *_ in one_off:
+        i = next((i for i, (d, _, x) in enumerate(out)
+                  if str(d) == day and abs(x - amount) <= ONE_OFF_TOLERANCE * amount), None)
+        if i is None:
+            stale.append(day)
+            continue
+        d, a, x = out[i]
+        out[i] = (d, a * kept / x, kept)
+    return [t for t in out if t[1] > 0], stale
+
+
+def _rebase(rows, splits, cross):
+    """rows on one basis: each split the vendor missed (_rebase_outcome, every record read on the rows as given)
+    divides the adj of the rows before it, and of its split-day row when that row is on the old basis; and each
+    record's (date, ratio, outcome, split-day basis). A line in another currency is left as it is."""
+    out, outcomes, days = list(rows), [], [d for d, *_ in splits]
+    for i, (day, r, _, _) in enumerate(splits):
+        lo, hi = days[i - 1] if i else None, days[i + 1] if i + 1 < len(days) else None
+        kind, f = ("cross_currency", None) if cross else _rebase_outcome(rows, day, r, lo, hi)
+        basis = _day_basis(rows, day, f) if f else None
+        outcomes.append((str(day), round(r, 6), kind, basis))
+        if f:
+            out = [(d, a / f if d < day or (d == day and basis == "old") else a, x) for d, a, x in out]
+    return out, outcomes
+
+
+def _reasons(vendor, stages):
+    """{year: (rose, rose on the vendor's rows, reason)}: the last stage that changed the verdict, where the final
+    verdict differs from the vendor's."""
+    final = stages[-1][1]
+    years = {}
+    for y in sorted(set(vendor) | set(final)):
+        was = prev = vendor.get(y, (None,))[0]
+        why = None
+        for name, verdicts in stages:
+            now = verdicts.get(y, (None,))[0]
+            why, prev = (name if now != prev else why), now
+        years[y] = (prev, was, why if prev != was else ("rise" if prev else "adj"))
+    return years
+
+
+def _spikes(rows):
+    """The rows SPIKE_RATIO times or more the line's largest other row within SPIKE_DAYS."""
+    return [(d, a) for d, a, _ in rows
+            if a >= SPIKE_RATIO * max([b for e, b, _ in rows if e != d and abs((e - d).days) <= SPIKE_DAYS],
+                                      default=math.inf)]
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
