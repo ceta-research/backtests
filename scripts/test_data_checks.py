@@ -3825,6 +3825,7 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
     """Gate 15's results check: only a mode-on block may sit in a committed results file, on dc-3 one with no
     hand-list fault, and none holding BCE-PY.TO in a period that exits on or after 2026-01-01 (from then its
     series is a preferred's price): the 2025 book and the 2026 partial period are refused, the 2024 book isn't.
+    A dividend_streak block that lists a stale one-off entry is refused, and one with an empty stale list isn't.
     A file whose cost_model states its turnover convention must reproduce each row from its holdings_full under
     that convention (scripts/cost_conventions.py): a row on the other convention, a file without the lists
     (whatever its row stores: 0.0 reads as a cash row to a check that doesn't ask for the list), an item without
@@ -3858,7 +3859,9 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
             {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01"}]}, False),
         ({"data_checks": {"mode": "on"}, "period_data": [
             {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01", "holdings": "BCE.TO",
-             "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True))]
+             "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True),
+        ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": [["SCL.TO", "2009-05-19"]]}}}, True),
+        ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": []}}}, False))]
     probes += [(res, True, bad) for res, bad in (
         (trades_file(), False), (trades_file(stored=0.09), True),
         (trades_file(stored=0.09, turnover=None), True), (trades_file(full=False, turnover=None), True),
@@ -3918,6 +3921,7 @@ def lag_probes():
 STATED = "stated = src.exists() and writes_turnover(ast.parse(src.read_text()))"
 LAGGED = "lagged = src.exists() and writes_lag_rule(ast.parse(src.read_text()))"
 GATE15_RESULTS_MUTANTS = {
+    "a stale one-off entry let through": ("    if stale:   # dividend-growth", "    if False:   # dividend-growth"),
     "BCE-PY.TO tested on the entry date": ('(r.get("exit_date") or "") >= BCE_PY_FROM',
                                            '(r.get("rebalance_date") or "") >= BCE_PY_FROM'),
     "an exit on the day itself let through": ('(r.get("exit_date") or "") >= BCE_PY_FROM',

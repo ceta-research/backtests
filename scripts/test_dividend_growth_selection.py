@@ -517,7 +517,8 @@ def on_file_failures(on):
 def results_failures(src):
     """run_single on the synthetic SET leg (test_data_checks.dg_source), ltp, --end-year 2025: the file ends with
     RESULT_KEYS in that order; cost_model is costs.tiered_cost at the leg's rate on the trades convention, and null
-    on a no-costs run, which never walks a series; the streak rules give every line the same yearly verdicts with
+    on a no-costs run, which never walks a series; dividend_streak is the same under both as under ltp; the streak
+    rules give every line the same yearly verdicts with
     the data checks on and off, since the splits load in every mode (A05.BK's 2019 rise explained by its split in
     both arms)."""
     built = []
@@ -531,9 +532,13 @@ def results_failures(src):
 
         mod.StreakRecord = Kept
         with tempfile.TemporaryDirectory() as tmp:
-            f = on_file_failures(tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod)[0])
-            if f:   # a wrong answer already: the other two runs would add nothing
+            on = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod)[0]
+            f = on_file_failures(on)
+            if f:   # a wrong answer already: the other runs would add nothing
                 return f
+            both = tdc.run_topic(TOPIC, dg_leg(), "both", "on", tmp, mod=mod)[0]
+            if both["dividend_streak"] != on["dividend_streak"]:
+                return ["dividend_streak differs between exit methods ltp and both"]
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
             mod.TradeWalk = wh.NoWalk
             try:
@@ -545,7 +550,7 @@ def results_failures(src):
     if free["cost_model"] is not None:
         f.append(f"a no-costs run's cost_model {free['cost_model']}, want null")
     verdicts = [{s: x["years"] for s, x in b.lines.items()} for b in built]
-    if len(verdicts) != 3 or verdicts[0] != verdicts[1]:
+    if len(verdicts) != 4 or any(v != verdicts[0] for v in verdicts):   # ltp, both, uncapped, no costs
         f.append("the streak verdicts differ between the data checks on and off")
     if not built or built[0].lines.get("A05.BK", {}).get("explained") != [(2019, 2.0, "split")]:
         f.append(f"A05.BK's explained years {built[0].lines.get('A05.BK', {}).get('explained') if built else None}")
@@ -558,6 +563,8 @@ RESULTS_MUTANTS = {
         "    load_splits(client, con, sym_filter_sql if checks else '1=0', verbose=verbose)"),
     "a no-costs run walks the series": ("TradeWalk.for_run(exit_method, use_costs)", "TradeWalk.for_run(exit_method, True)"),
     "cost_model written on a no-costs run": ('"turnover": "trades"} if use_costs else None,', '"turnover": "trades"},'),
+    "dividend_streak depends on the exit method": ('        "dividend_streak": sb,',
+                                                   '        "dividend_streak": {**sb, "exit_method": exit_method},'),
     "dividend_streak after lag_rule": (
         '        "dividend_streak": sb,           # the screen only: equal in drop, ltp and both\n'
         '        "lag_rule": lag.block(),         # the screen\'s FY reads: equal in drop, ltp and both\n',
