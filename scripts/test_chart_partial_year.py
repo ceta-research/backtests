@@ -246,6 +246,7 @@ def snapshot(fig):
             "points": [[tuple(map(float, p)) for p in c.get_offsets()] for c in ax.collections],
             "texts": [(t.get_text(), tuple(map(float, getattr(t, "xy", t.get_position())))) for t in ax.texts],
             "xticks": [t.get_text() for t in ax.get_xticklabels()],
+            "yticks": [t.get_text() for t in ax.get_yticklabels()],
             "legend": [t.get_text() for t in legend.get_texts()] if legend else [],
         })
     return {"axes": axes, "footers": [t.get_text() for t in fig.texts]}
@@ -352,6 +353,10 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
                 f.append(f"partial {name}: hatched bars {hatched}, not the two partial ones")
             if not any(cu.partial_note(leg) in x for x in fig["footers"]):
                 f.append(f"partial {name}: footer lacks the partial note")
+    dd = figs.get("2_comparison_drawdown.png")
+    for name in t.get("compared", ()):   # legs a typed-year file left off: ranked, or named in the not-ranked note
+        if dd is None or not any(name in x for x in dd["axes"][0]["yticks"] + dd["footers"]):
+            f.append(f"partial comparison: {name} neither ranked nor named")
     src = open(path).read()
     typed = re.findall(r"\b(?:19|20)\d\d-(?:19|20)\d\d\b", src)
     if typed:
@@ -448,6 +453,26 @@ WH52_GC_MUTANTS = [
      '        if False:\n            cut.append'),
 ]
 
+RY_SLUGS = {"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}
+RY_SPY = 'spy_years, spy_vals = growth_series(data[exchanges[0]], "spy")'
+RY_GC_MUTANTS = [
+    ("cumulative benchmark without the partial point", RY_SPY,
+     RY_SPY.replace("growth_series(data[exchanges[0]],", 'growth_series({**data[exchanges[0]], "partial_year": None},')),
+    ("cumulative series on the old axis", 'years, vals = growth_series(ex, "portfolio")',
+     'years, vals = growth_series(ex, "portfolio")\n        years = [y - 1 for y in years]'),
+    ("annual bars without the partial year", 'years, spy_returns = annual_bars(data[exchanges[0]], "spy")',
+     'years, spy_returns = annual_bars({**data[exchanges[0]], "partial_year": None}, "spy")'),
+    ("partial bars not hatched", "    hatch_partial(groups, data[exchanges[0]])\n", ""),
+    ("annual footer without the partial note", "    note = partial_note(data[exchanges[0]])\n", '    note = ""\n'),
+    ("cumulative title without the window", 'vs {bench} ({win(key)})"', 'vs {bench}"'),
+    ("annual title without the window", 'Year-by-Year Returns ({win(key, bars=True)})"', 'Year-by-Year Returns"'),
+    ("CAGR title without the window", "Local Benchmark ({windows_text(data, keys)})", "Local Benchmark"),
+    ("drawdown title without the window", "Max Drawdown by Exchange ({windows_text(data, keys)})",
+     "Max Drawdown by Exchange"),
+    ("Australia and Brazil off a run-window file's comparison", "if on_window() or k not in NOT_COMPARED]",
+     "if k not in NOT_COMPARED]"),
+]
+
 # What differs by topic: the legacy comparison file (ref) and the chart count it draws, the base script's ref when the
 # legacy transform assumes one (base_ref; else the run's base), how a file name names its
 # leg (slugs, the name's part at slug_at), how the partial legs reach the script (module data set after import, or
@@ -466,6 +491,9 @@ CHART_TOPICS = {
                      "title_end": ("{}", "{})"), "leg_footer": False, "end_label": False,
                      "bar_order": ("portfolio", "spy"), "initial": 1.0, "legacy": wh52_legacy,
                      "mutants": WH52_GC_MUTANTS},
+    "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
+                     "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
+                     "compared": ("Australia (ASX)", "Brazil (SAO)"), "mutants": RY_GC_MUTANTS},
 }
 
 
