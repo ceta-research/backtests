@@ -480,7 +480,7 @@ def reason_failures(m=du):
     f = []
     sql = lambda v: m.non_ordinary_sql("p", cfg=getattr(m, f"UNIVERSE_RULES_{v}"))
     versions = (("ur-2", sql("V2"), m.ORDINARY_RULES_V2, V2_ORDER), ("ur-3", sql("V3"), m.ORDINARY_RULES_V3, V2_ORDER),
-                ("ur-4", sql("V4"), m.ORDINARY_RULES_V4, V4_ORDER))
+                ("ur-4", sql("V4"), m.ORDINARY_RULES_V4, V4_ORDER), ("ur-5", sql("V5"), m.ORDINARY_RULES_V5, V4_ORDER))
     for name, text, rules in (("ur-1", m.non_ordinary_sql("p"), m.ORDINARY_RULES), *(v[:3] for v in versions)):
         emitted = re.findall(r"THEN '([a-z_]+)'", text)
         if emitted != list(rules["order"]):
@@ -1762,6 +1762,115 @@ def one_copy_failures():
     return f
 
 
+# ---------------------------------------------------------------- ur-5
+
+NEW_KNOWN_V5 = {"HFC": "renamed line", "MLHR": "renamed line", "OBDE": "fund", "MFIC": "fund"}
+# symbol, exchange, companyName, isin, cik, isFund, isEtf, isAdr, industry, then the ur-5 and ur-4 reasons wanted.
+# Real profile rows (cik not read): ur-5's added lines and the lines that keep their history.
+PROFILE_V5 = [
+    ("HFC", "NYSE", "HF Sinclair Corporation", "US4361061082", None, F, F, F, "Oil & Gas Refining & Marketing",
+     "known", None),
+    ("DINO", "NYSE", "HF Sinclair Corporation", "US4039491000", None, F, F, F, "Oil & Gas Refining & Marketing",
+     None, None),
+    ("MLHR", "NASDAQ", "MillerKnoll, Inc.", None, None, F, F, F, "Home Improvement", "known", None),
+    ("MLKN", "NASDAQ", "MillerKnoll, Inc.", "US6005441000", None, F, F, F, "Furnishings, Fixtures & Appliances",
+     None, None),
+    ("OBDE", "NYSE", "Blue Owl Capital Corporation III", "US69122G1022", None, F, F, F, "Asset Management",
+     "known", None),
+    ("MFIC", "NASDAQ", "MidCap Financial Investment Corporation", "US03761U5020", None, F, F, F, "Asset Management",
+     "known", None),
+]
+
+
+def v5_rows():
+    """PROFILE_V5, then every v4_rows case wanting its ur-4 reason under ur-5 too."""
+    return PROFILE_V5 + [(*r[:9], r[9], r[9]) for r in v4_rows()]
+
+
+def v5_failures(m=du):
+    """ur-5's and ur-4's reasons on v5_rows: each added line reads known under ur-5 alone, the line keeping its
+    history stays, and every ur-4 case reads as it does under ur-4."""
+    con, rows = profile_v2_con(v5_rows(), industry=True), v5_rows()
+    f = []
+    for label, cfg, col in (("ur-5", m.UNIVERSE_RULES_V5, 9), ("ur-4", m.UNIVERSE_RULES_V4, 10)):
+        sql = m.non_ordinary_sql("p", cfg=cfg)
+        if ";" in sql or "\x08" in sql:
+            f.append(f"{label} SQL carries a ';' or a backspace")
+        got = dict(con.execute(f"SELECT p.i, {sql} FROM profile p").fetchall())
+        f += [f"{label} {r[0]} ({r[3]!r}): {got[i]!r}, want {r[col]!r}" for i, r in enumerate(rows) if got[i] != r[col]]
+    return f
+
+
+def v5_shape_failures(m=du):
+    """ur-5 is ur-4's hand list plus NEW_KNOWN_V5, ur-4's texts and order with its own hand list named, and ur-4's
+    config with ur-5's objects (its line starts and ends ur-4's, under their own names); no text cites an issue, a
+    decision or a call."""
+    f = []
+    known, k4 = m.NON_ORDINARY_KNOWN_V5, m.NON_ORDINARY_KNOWN_V4
+    if known[:len(k4)] != k4:
+        f.append("ur-5's hand list does not start with ur-4's")
+    if {s: k for s, k, _ in known[len(k4):]} != NEW_KNOWN_V5 or len(known) - len(k4) != len(NEW_KNOWN_V5):
+        f.append(f"ur-5's added lines {[e[:2] for e in known[len(k4):]]}")
+    syms = [e[0] for e in known]
+    if len(set(syms)) != len(syms) or set(syms) & {s for s, _ in m.ORDINARY_KNOWN_V2}:
+        f.append("ur-5's hand list repeats a symbol or shares one with the keep list")
+    if not all(len(e) == 3 and all(isinstance(x, str) and x.strip() for x in e) for e in known):
+        f.append("ur-5's hand list has an empty or missing field")
+    r, r4 = m.ORDINARY_RULES_V5, m.ORDINARY_RULES_V4
+    if list(r) != list(r4) or {k: v for k, v in r.items() if k not in ("order", "known")} != \
+            {k: v for k, v in r4.items() if k not in ("order", "known")}:
+        f.append(f"ORDINARY_RULES_V5 differs from ur-4's beyond its order and hand list: keys {list(r)}")
+    if list(r["order"]) != V4_ORDER or {k: v for k, v in r["order"].items() if k != "known"} != \
+            {k: v for k, v in r4["order"].items() if k != "known"} or \
+            r["order"]["known"] != "NON_ORDINARY_KNOWN_V5, the hand list below":
+        f.append(f"ur-5's order {r['order']}")
+    if r["known"] != [{"symbol": s, "kind": k, "evidence": e} for s, k, e in known]:
+        f.append("ORDINARY_RULES_V5's hand list is not NON_ORDINARY_KNOWN_V5")
+    if m.LINE_STARTS_V5 != m.LINE_STARTS_V4 or m.LINE_ENDS_V5 != m.LINE_ENDS_V4:
+        f.append("ur-5's line starts or ends differ from ur-4's")
+    v5, v4 = m.UNIVERSE_RULES_V5, m.UNIVERSE_RULES_V4
+    want = {**v4, "version": "ur-5", "ordinary": r, "known": known, "line_starts": m.LINE_STARTS_V5,
+            "line_ends": m.LINE_ENDS_V5}
+    if v5 != want or list(v5) != list(want) or v5["ordinary"] is not r or v5["known"] is not known or \
+            v5["line_starts"] is not m.LINE_STARTS_V5 or v5["line_ends"] is not m.LINE_ENDS_V5:
+        f.append("UNIVERSE_RULES_V5 is not ur-4's config with ur-5's objects")
+    if REFS.search(json.dumps(v5)):
+        f.append("ur-5's config cites an issue, a decision or a call")
+    b = m.UniverseRules(v5).block()
+    if list(b) != ["version", "ordinary_shares", "class_stand_ins"] or b["version"] != "ur-5" or \
+            b["ordinary_shares"]["rules"] is not r:
+        f.append(f"UniverseRules(V5).block() keys {list(b)}, version {b.get('version')}")
+    if {x[0] for x in PROFILE_V5 if x[9:] == ("known", None)} != set(NEW_KNOWN_V5):
+        f.append("PROFILE_V5 lacks a row for an added hand-list line")
+    return f
+
+
+def v5_mutants():
+    """name: (data_utils with ur-5 changed, the checks each of which must fail)."""
+    v5, r5 = du.UNIVERSE_RULES_V5, du.ORDINARY_RULES_V5
+    known = tuple(e for e in du.NON_ORDINARY_KNOWN_V5 if e[0] != "MLHR")
+    rules = dict(r5, known=[x for x in r5["known"] if x["symbol"] != "MLHR"])
+    shape, rows = (v5_shape_failures,), (v5_failures,)
+    swapped = (du.NON_ORDINARY_KNOWN_V4 + (du.NON_ORDINARY_KNOWN_V5[-4],) + (("MLKN",) + du.NON_ORDINARY_KNOWN_V5[-3][1:],)
+               + du.NON_ORDINARY_KNOWN_V5[-2:])
+    rules_sw = dict(r5, known=[{"symbol": s, "kind": k, "evidence": e} for s, k, e in swapped])
+    return {
+        "a ur-5 entry dropped": (du_with(NON_ORDINARY_KNOWN_V5=known, ORDINARY_RULES_V5=rules,
+                                         UNIVERSE_RULES_V5=dict(v5, ordinary=rules, known=known)), shape + rows),
+        "the new ticker removed for the old": (du_with(NON_ORDINARY_KNOWN_V5=swapped, ORDINARY_RULES_V5=rules_sw,
+                                                       UNIVERSE_RULES_V5=dict(v5, ordinary=rules_sw, known=swapped)),
+                                               shape + rows),
+        "ur-4's config under the ur-5 name": (du_with(UNIVERSE_RULES_V5=dict(du.UNIVERSE_RULES_V4, version="ur-5")),
+                                              shape + rows),
+        "ur-4's order text": (du_with(ORDINARY_RULES_V5=dict(r5, order=du.ORDINARY_RULES_V4["order"]),
+                                      UNIVERSE_RULES_V5=dict(v5, ordinary=dict(r5, order=du.ORDINARY_RULES_V4["order"]))),
+                              shape),
+        "a line start added in ur-5": (du_with(LINE_STARTS_V5=du.LINE_STARTS_V4 + (("DINO", "2022-03-15", "x"),),
+                                               UNIVERSE_RULES_V5=dict(v5, line_starts=du.LINE_STARTS_V4 + (
+                                                   ("DINO", "2022-03-15", "x"),))), shape),
+    }
+
+
 def main():
     ran = []
 
@@ -1838,6 +1947,14 @@ def main():
     for label, (m, checks) in v4_mutants().items():
         for fn in checks:
             expect_fail(f"ur-4 {fn.__name__}, {label}", fn(m))
+    expect("ur-5: HFC, MLHR, OBDE and MFIC known, DINO and MLKN kept, every ur-4 case unchanged", v5_failures())
+    expect("ur-5 on the ur-1 cases, pasted as a filter too",
+           ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
+               p, profile, cfg=du.UNIVERSE_RULES_V5, **kw)))
+    expect("ur-5 hand list, texts, order, config and empty block", v5_shape_failures())
+    for label, (m, checks) in v5_mutants().items():
+        for fn in checks:
+            expect_fail(f"ur-5 {fn.__name__}, {label}", fn(m))
     for label, (cls, fn) in v4_rules_mutants().items():
         expect_fail(f"ur-4 {fn.__name__}, {label}", fn(rules=cls))
     for label, cls in line_start_mutants().items():
