@@ -52,7 +52,8 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V1, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
-                        UniverseRules, non_ordinary_sql, yield_rule_sql)
+                        UniverseRules, non_ordinary_sql, load_paid_cache, load_line_ccy, YIELD_INPUT_CTES,
+                        yield_row_sql)
 from metrics import (compute_metrics, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -73,7 +74,6 @@ MIN_ENTRY_PRICE = 1.0       # Skip stocks with entry price < $1 (price data arti
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at the floor) clean the
 # inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V1
-PAID_CACHE_DDL = "CREATE TABLE paid_cache(symbol VARCHAR, filing_epoch BIGINT, paid DOUBLE, reportedCurrency VARCHAR)"
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
@@ -154,11 +154,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     con.execute("CREATE TABLE sector_map(symbol VARCHAR, sector VARCHAR, exchange VARCHAR)")
     con.executemany("INSERT INTO sector_map VALUES (?, ?, ?)",
                     sorted({(r["symbol"], r["sector"], r["exchange"]) for r in kept}))
-    ccy = {}   # one trading currency per line: its first non-null profile currency
-    for r in sorted(kept, key=lambda r: (r["symbol"], r["currency"] is None, str(r["currency"]))):
-        ccy.setdefault(r["symbol"], r["currency"])
-    con.execute("CREATE TABLE line_ccy(symbol VARCHAR, currency VARCHAR)")
-    con.executemany("INSERT INTO line_ccy VALUES (?, ?)", sorted(ccy.items()))
+    load_line_ccy(con, kept)
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
     if checks:   # check N: SET NVDR lines share their ordinary line's security key
@@ -199,17 +195,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
     # 3b. FY dividends paid, for the yield rule's cross-currency check
     print("  Fetching dividends paid (cash flow statement)...")
-    cf_sql = f"""
-        SELECT symbol, dateEpoch AS filing_epoch,
-               COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid, reportedCurrency
-        FROM cash_flow_statement
-        WHERE period = 'FY'
-          AND {sector_sym_sql}
-    """
-    count = query_parquet(client, cf_sql, con, "paid_cache", verbose=verbose)
-    if not count:   # query_parquet's empty-result placeholder has none of the columns
-        con.execute("DROP TABLE paid_cache")
-        con.execute(PAID_CACHE_DDL)
+    count = load_paid_cache(client, con, sector_sym_sql, verbose=verbose)
     print(f"    -> {count} rows")
 
     # 4. Prices (at rebalance dates + SPY)
@@ -245,7 +231,8 @@ def _candidates_sql(cap_test):
     the raw cap. cap_test is the floor clause ("km.cap_used > ?", or CAP_FAIL_TEST for M's events, which
     also read km_epoch and raw_cap). The yield rule's paid yield reads the same FY's dividends paid and its
     key_metrics cap; the reporting currency is that FY's cash-flow row's, else the ratios row's."""
-    report_ccy = "COALESCE(cf.reportedCurrency, fr.reportedCurrency)"
+    joins, report_ccy, rule = yield_row_sql("", "sm.symbol", "fr.filing_epoch", "fr.dividendYield",
+                                            "fr.reportedCurrency")
     return f"""
         WITH km AS (
             SELECT m.symbol, m.returnOnEquity, m.marketCap, m.filing_epoch,
@@ -265,23 +252,15 @@ def _candidates_sql(cap_test):
             FROM ratios_cache
             WHERE filing_epoch <= ? AND filing_epoch >= ?
         ),
-        cf AS (
-            SELECT symbol, filing_epoch, paid, reportedCurrency,
-                ROW_NUMBER() OVER (PARTITION BY symbol, filing_epoch ORDER BY ABS(paid) DESC NULLS LAST,
-                    reportedCurrency) AS rn
-            FROM paid_cache
-        ),
-        mc AS (SELECT symbol, filing_epoch, MAX(marketCap) AS marketCap FROM metrics_cache GROUP BY ALL)
+        {YIELD_INPUT_CTES}
         SELECT sm.symbol, km.cap_used AS marketCap, fr.dividendYield,
                km.filing_epoch AS km_epoch, km.marketCap AS raw_cap,
                fr.filing_epoch AS fy_epoch, cf.paid AS fy_paid, mc.marketCap AS fy_cap,
-               lc.currency AS trade_ccy, {report_ccy} AS report_ccy,
-               {yield_rule_sql("fr.dividendYield", "cf.paid", "mc.marketCap", "lc.currency", report_ccy)} AS yield_rule
+               lc.currency AS trade_ccy, {report_ccy} AS report_ccy, {rule} AS yield_rule
         FROM sector_map sm
         JOIN km ON sm.symbol = km.symbol AND km.rn = 1
         JOIN fr ON sm.symbol = fr.symbol AND fr.rn = 1
-        LEFT JOIN cf ON cf.symbol = sm.symbol AND cf.filing_epoch = fr.filing_epoch AND cf.rn = 1
-        LEFT JOIN mc ON mc.symbol = sm.symbol AND mc.filing_epoch = fr.filing_epoch
+        {joins}
         LEFT JOIN line_ccy lc ON lc.symbol = sm.symbol
         WHERE km.returnOnEquity > ?
           AND fr.operatingProfitMargin > ?
