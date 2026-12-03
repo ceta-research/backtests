@@ -73,8 +73,7 @@ last invested row, both's halves equal the single runs, a no-costs run never cal
 the keys of the same row run without costs. The same run with two more quarters ends in cash: a quarter where the
 drop series books one name and the LTP series two, one of them a name carried into its fill, so each series' row
 shows whose book it was charged on; then a cash quarter, whose sale lands on the last invested row though no
-quarter follows. The
---verbose line says its return and its excess are before costs when costs are on. A value the walk refuses (a
+quarter follows. The --verbose line says its return and its excess are before costs when costs are on. A value the walk refuses (a
 price that is not a number, as an exit bar and as an LTP fill) stops the run with a message that names the
 quarter's rebalance date and the series' key, the row after a cash quarter and the LTP series among them. The quarterly
 run window, with test_latest_window_topics' 2026 bars: pinned to 2026-11-06, the last row is the partial
