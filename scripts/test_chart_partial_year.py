@@ -12,7 +12,8 @@ A run on the run window keeps full years in annual_returns and a short final yea
               and the close its last exit used in the window text
   3 LEGACY    a file with no end_date (asset-growth's results at LEGACY_REF, before the run window)
               gives the same series and the same window text as before, and no title suffix
-  4 CHARTS    for each topic in CHART_TOPICS (asset-growth, fcf-conversion, 52-week-high, dividend-growth), its
+  4 CHARTS    for each topic in CHART_TOPICS (asset-growth, fcf-conversion, 52-week-high, dividend-growth,
+              rising-yield), its
               generate_charts.py draws every chart of its typed-year comparison file (pinned at the topic's
               legacy ref) as the base ref did (same files, titles, footers, lines and bars; 52-week-high's
               with the port's one named change, wh52_legacy), draws a partial leg with the helpers' series
@@ -247,6 +248,7 @@ def snapshot(fig):
             "points": [[tuple(map(float, p)) for p in c.get_offsets()] for c in ax.collections],
             "texts": [(t.get_text(), tuple(map(float, getattr(t, "xy", t.get_position())))) for t in ax.texts],
             "xticks": [t.get_text() for t in ax.get_xticklabels()],
+            "yticks": [t.get_text() for t in ax.get_yticklabels()],
             "legend": [t.get_text() for t in legend.get_texts()] if legend else [],
         })
     return {"axes": axes, "footers": [t.get_text() for t in fig.texts]}
@@ -353,6 +355,22 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
                 f.append(f"partial {name}: hatched bars {hatched}, not the two partial ones")
             if not any(cu.partial_note(leg) in x for x in fig["footers"]):
                 f.append(f"partial {name}: footer lacks the partial note")
+    dd = figs.get("2_comparison_drawdown.png")
+    for name in t.get("compared", ()):   # legs a typed-year file left off: ranked, or named in the not-ranked note
+        if dd is None or not any(name in x for x in dd["axes"][0]["yticks"] + dd["footers"]):
+            f.append(f"partial comparison: {name} neither ranked nor named")
+    if t.get("ranked"):   # the run-window CAGR chart: row i holds leg i's CAGR at i - 0.2, its benchmark's at i + 0.2
+        with contextlib.redirect_stdout(io.StringIO()):
+            ranked = getattr(mod, t["ranked"])("cagr")[0]
+        legs_by = sorted(ranked, key=lambda kv: -kv[1]["portfolio"]["cagr"])   # the chart's order, top bar first
+        want = [(round(i - 0.2, 6), round(v["portfolio"]["cagr"], 6)) for i, (_, v) in enumerate(legs_by)] + \
+               [(round(i + 0.2, 6), round(v["spy"].get("cagr") or 0, 6)) for i, (_, v) in enumerate(legs_by)]
+        cagr = figs.get("1_comparison_cagr.png")
+        got = [(round(b[1] + b[3] / 2, 6), round(b[2], 6)) for b in cagr["axes"][0]["bars"]] if cagr else None
+        legend = cagr["axes"][0]["legend"] if cagr else None
+        if not ranked or got != want or legend != ["Rising Yield", "Its local benchmark"]:
+            f.append(f"partial comparison: CAGR bars (centre, value) {got} and legend {legend}, want each ranked"
+                     f" leg's then each benchmark's {want} and the legend Rising Yield, Its local benchmark")
     src = open(path).read()
     typed = re.findall(r"\b(?:19|20)\d\d-(?:19|20)\d\d\b", src)
     if typed:
@@ -449,6 +467,36 @@ WH52_GC_MUTANTS = [
      '        if False:\n            cut.append'),
 ]
 
+RY_SLUGS = {"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}
+RY_SPY = 'spy_years, spy_vals = growth_series(data[exchanges[0]], "spy")'
+RY_BARS = ('    ax.barh([y - 0.2 for y in ys], cagrs, 0.4, color="#1a5276", alpha=0.85, label="Rising Yield")\n'
+           '    ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85, label="Its local benchmark")\n')
+RY_GC_MUTANTS = [
+    ("cumulative benchmark without the partial point", RY_SPY,
+     RY_SPY.replace("growth_series(data[exchanges[0]],", 'growth_series({**data[exchanges[0]], "partial_year": None},')),
+    ("cumulative series on the old axis", 'years, vals = growth_series(ex, "portfolio")',
+     'years, vals = growth_series(ex, "portfolio")\n        years = [y - 1 for y in years]'),
+    ("annual bars without the partial year", 'years, spy_returns = annual_bars(data[exchanges[0]], "spy")',
+     'years, spy_returns = annual_bars({**data[exchanges[0]], "partial_year": None}, "spy")'),
+    ("partial bars not hatched", "    hatch_partial(groups, data[exchanges[0]])\n", ""),
+    ("annual footer without the partial note", "    note = partial_note(data[exchanges[0]])\n", '    note = ""\n'),
+    ("cumulative title without the window", 'vs {bench} ({win(key)})"', 'vs {bench}"'),
+    ("annual title without the window", 'Year-by-Year Returns ({win(key, bars=True)})"', 'Year-by-Year Returns"'),
+    ("CAGR title without the window", "Local Benchmark ({windows_text(data, keys)})", "Local Benchmark"),
+    ("drawdown title without the window", "Max Drawdown by Exchange ({windows_text(data, keys)})",
+     "Max Drawdown by Exchange"),
+    ("Australia and Brazil off a run-window file's comparison", "if on_window() or k not in NOT_COMPARED]",
+     "if k not in NOT_COMPARED]"),
+    ("the benchmark bars from each leg's own CAGR", 'benches = [v["spy"].get("cagr") or 0 for _, v in ranked]',
+     'benches = [v["portfolio"]["cagr"] for _, v in ranked]'),
+    ("the leg and benchmark bars swapped", RY_BARS, RY_BARS.replace("], cagrs,", "], _c,").replace("], benches,", "], cagrs,")
+     .replace("], _c,", "], benches,")),
+    ("the leg and benchmark offsets swapped", RY_BARS,
+     RY_BARS.replace("y - 0.2", "@").replace("y + 0.2", "y - 0.2").replace("@", "y + 0.2")),
+    ("the legend labels swapped", RY_BARS, RY_BARS.replace('"Rising Yield"', "@")
+     .replace('"Its local benchmark"', '"Rising Yield"').replace("@", '"Its local benchmark"')),
+]
+
 DG_SLUGS = {"us": US, "india": "NSE", "canada": "TSX", "uk": "LSE", "germany": "XETRA", "switzerland": "SIX",
             "sweden": "STO", "hong": "HKSE", "japan": "JPX", "taiwan": "TAI", "china": "SHZ_SHH", "korea": "KSC",
             "south": "JNB"}
@@ -490,6 +538,10 @@ CHART_TOPICS = {
     "dividend-growth": {"legacy_ref": "ecbac25", "base_ref": "ecbac25", "charts": 25, "slugs": DG_SLUGS, "slug_at": 1,
                         "partial": "results", "title_end": "{})", "leg_footer": False, "end_label": False,
                         "bar_order": ("portfolio", "spy"), "initial": 1.0, "mutants": DG_GC_MUTANTS},
+    "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
+                     "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
+                     "compared": ("Australia (ASX)", "Brazil (SAO)"), "ranked": "comparison_legs",
+                     "mutants": RY_GC_MUTANTS},
 }
 
 

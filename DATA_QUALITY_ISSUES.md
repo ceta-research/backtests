@@ -221,7 +221,7 @@ Added 2026-03-03. `filter_returns()` in `data_utils.py` provides reusable price 
 
 Used by: asset-growth. Should be adopted by all future strategies. Existing strategies (qarp, low-pe, interest-coverage) can be retrofitted.
 
-Since 2026-10-30, `max_single_return=None` means no upper test. deleveraging, cyclical-timing, defensive-quality, and since November 2026 asset-growth, fcf-conversion and 52-week-high pass it and use the data checks instead, as dividend-growth's code does since its port (see "Data checks in place of the return cap" below); the default stays 2.0 for every other caller.
+Since 2026-10-30, `max_single_return=None` means no upper test. deleveraging, cyclical-timing, defensive-quality, and since November 2026 asset-growth, fcf-conversion and 52-week-high pass it and use the data checks instead, as dividend-growth's and rising-yield's code do since their ports (see "Data checks in place of the return cap" below); the default stays 2.0 for every other caller.
 
 ### How to check a new exchange
 Before adding an exchange to a backtest, run these checks:
@@ -657,6 +657,16 @@ India and Japan, it tested in July the year that ended 15 months earlier where t
 tests the one that ended 3 months earlier. Its cash years differ from the rerun's in 9 of
 17 markets and its counts by up to 2 a market (224 against 227 in all), and it is weakest
 for India and Japan, the two largest CAGR moves among the eight markets still tested.
+
+**rising-yield: the three years keyed by fiscal period, and the yield checked on all three
+(code ported 2026-12; rerun pending).** The October rerun still keyed the three years by
+calendar year, so a fiscal-year change could pair two rows from one year or skip one, and it
+read the vendor's dividend yield unchecked. The port pairs each year with the latest row 300
+to 430 days before it in the same reporting currency, counting a line with none in
+`prior_year_guard`, and runs the yield rule on all three rows, recorded in `yield_guard`
+(rising-yield's README, Signal). It also takes lag rule lr-1, data checks dc-3, universe rules
+ur-5 and the trades cost convention. The committed files stay the October ones until the
+rerun.
 
 **pe-mean-revert: the band is tested on the latest filing (fixed 2026-10, #11; rerun).** The
 P/E band (3 to 50) was applied before the latest-row pick, so the row used was
@@ -1239,7 +1249,8 @@ still hold every listed line; read them with the measurements earlier in this se
 topics' committed results were rerun with it in October 2026; defensive-quality joined in November
 2026 (see "Lines that aren't ordinary shares" below), asset-growth with its November 2026 rerun,
 and fcf-conversion and 52-week-high, both on data checks dc-3, with their own November 2026 reruns.
-dividend-growth's code runs dc-3 since its port; its committed results keep the 200% cap until its rerun.
+dividend-growth's and rising-yield's code run dc-3 since their ports; their committed results keep the 200% cap
+until their reruns.
 The other topics keep their existing cap (200%, 300% in three; qarp, low-pe and sector-correlation have none) until their
 own rerun.
 
@@ -1614,9 +1625,9 @@ days), so no hand-list entry takes them, and they stay in the code's Korea leg.
 ur-4 also ends BCE-PY.TO after 2025-09-30, so a quarterly screen from 2025-10-01 leaves it out; an
 annual book entered on 2025-07-01 still exits in 2026. 52-week-high runs ur-4 on the quarterly
 grid, so its 2025-10 book can't hold BCE-PY.TO: its committed TSX file holds the line in 20
-quarters, the last from 2021-07-01. dividend-growth runs ur-5, which keeps that line end, on the annual July grid, so its 2025-07-01 screen
-can rank BCE-PY.TO; its payout ratio is over 0.8 in each fiscal year 2021 to 2024, so it fails the screen
-there. Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
+quarters, the last from 2021-07-01. dividend-growth and rising-yield run ur-5, which keeps that line end, on
+the annual July grid, so their 2025-07-01 screens can rank BCE-PY.TO; its payout ratio is over 0.8 in each
+fiscal year 2021 to 2024, so it fails both screens there (rising-yield's payout cap is 0.75). Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
 that holds BCE-PY.TO in a period exiting on or after 2026-01-01 (it reads `holdings` and
 `holdings_full`), so a run whose 2025 or 2026 book holds it can't be published as it stands.
 Nothing maps BCE's common to BCE.TO in 2026 yet.
@@ -2047,7 +2058,7 @@ among them).
 
 ## Cost tiers are USD but market caps are local currency (found 2026-08-17)
 
-**Status:** Capability added to `costs.py`; four callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included, and dividend-growth's code, its results from its rerun); 52-week-high and dividend-growth also charge trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
+**Status:** Capability added to `costs.py`; five callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included, and dividend-growth's and rising-yield's code, their results from their reruns); 52-week-high, dividend-growth and rising-yield also charge trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
 **Affects:** every backtest that calls `tiered_cost()` (77 of them)
 **Severity:** Minor. Understates costs outside the US, concentrated in Asia.
 
@@ -2115,8 +2126,9 @@ convention (`"turnover": "trades"` in `cost_model`; METHODOLOGY.md, "Transaction
 charges only real trades, each sized to the trade, where the topics that charge through
 `costs.apply_costs` charge each booked name a round trip every period. So `cost_rate` is the
 rate on what the name trades at that rebalance, and on its sale at the next one if it leaves.
-`dividend-growth` is the fourth (its code since its port, December 2026; its committed results from its
-rerun): the same conversion, keys and convention, through the same `costs.TradeWalk`.
+`dividend-growth` and `rising-yield` are the fourth and fifth (their code since their ports, December 2026;
+their committed results from their reruns): the same conversion, keys and convention, through the same
+`costs.TradeWalk`.
 `scripts/cost_conventions.py` prints a leg's CAGR and excess under both conventions from its
 `--full-holdings` file. The same residual applies.
 

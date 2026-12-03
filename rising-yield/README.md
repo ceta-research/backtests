@@ -11,31 +11,37 @@ Rising yield is not the same as dividend growth. A company can raise its dividen
 
 ## Signal
 
-On each rebalance date, for every company on the market's exchanges:
+This section describes `backtest.py` as it stands. The committed results below come from the code before its port to the shared rules (October 2026); "Results" says what differs.
 
-1. Take the company's latest fiscal-year row in `financial_ratios` whose fiscal year ended at least 45 days before the rebalance date and at most 540 days before it. A company with no row in that window is out for the year.
-2. **Rising yield.** That row's dividend yield must be above the previous fiscal year's, and that one above the year before, on three consecutive fiscal years with none missing. The earliest of the three must be above zero, so a zero or missing yield breaks the run.
-3. **Driver.** Dividend per share on that row must be above the previous fiscal year's.
-4. **Payout.** The row's payout ratio must be between 0% and 75%.
-5. **Quality and size.** On the latest `key_metrics` row in the same window, return on equity must be above 10% and market cap above the market's floor in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, ₹20B on NSE, ¥100B on JPX, £500M on LSE, C$500M on TSX, €500M on XETRA.
-6. Keep one line per ISIN.
-7. Rank by the two-year change in dividend yield (the latest yield minus the yield two fiscal years earlier), largest first, then symbol, and buy the top 30 at equal weight.
+On each rebalance date, for every ordinary-share line on the market's exchanges (universe rules ur-5, METHODOLOGY.md "Universe Rules"):
+
+1. **The current row.** The company's latest fiscal-year row in `financial_ratios` readable on the rebalance date under lag rule lr-1 (METHODOLOGY.md "Filing Lag": on US exchanges the filing date, else 105 days after the period end; on other markets their deadline), with a period end at most 540 days before the rebalance date. A company with no such row is out for the year.
+2. **The two years before it.** FY-1 is the latest row ending 300 to 430 days before the current row, in the same reporting currency; FY-2 is the latest ending as far before FY-1. A company with no FY-1 or FY-2 is not ranked, and `prior_year_guard` in the results counts it, per year (`currency_switch` when the window holds rows only in another currency, `no_prior_in_window` when it holds none).
+3. **Rising yield.** The current yield must be above FY-1's, and FY-1's above FY-2's, and FY-2's above zero, so a zero or missing yield breaks the run.
+4. **Driver.** The current dividend per share must be above FY-1's.
+5. **Payout.** The current row's payout ratio must be between 0% and 75%.
+6. **Quality and size.** On the latest `key_metrics` row readable the same way and within the same 540 days, return on equity must be above 10% and the checked market cap (data checks dc-3's check M) above the market's floor in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, ₹20B on NSE, ¥100B on JPX, £500M on LSE, C$500M on TSX, €500M on XETRA.
+7. **Yield rule.** Each of the three rows passes `data_utils.yield_rule_sql`: a yield above 25% drops the line, and so does a row whose trading and reporting currencies differ when its yield disagrees with dividends paid over the raw market cap (outside 0.8 to 1.25) or has none to check against. `YIELD_REACH` "c", the default, also drops a row on the leg's reviewed hand list (`YIELD_HAND`); "b" instead drops a same-currency row outside 0.5 to 2. `yield_guard` in the results records every drop.
+8. Keep one line per security (ISIN, and on SAO a company's share classes as one).
+9. Rank by the two-year change in dividend yield (the current yield minus FY-2's), largest first, then symbol, and buy the top 30 at equal weight.
 
 ## Parameters
 
-- **Rebalancing:** Annual, on July 1, executed at the next available close. 25 periods, July 2000 to July 2025.
+- **Rebalancing:** Annual, on July 1, executed at the next available close, from July 2000 to the latest close (METHODOLOGY.md "Run Window"): a partial final period is priced at the run's end date. The committed files hold 25 periods, July 2000 to July 2025.
 - **Min stocks:** 10. The portfolio holds cash for the year if fewer than 10 names pass the screen, or if fewer than 10 of those have a usable entry price (a close of at least 1.00 in local units in the 10-day entry window). A cash year earns 0%. The floor is checked at entry only.
 - **Max stocks:** 30
 - **Weighting:** Equal weight
-- **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
-- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** 45 days after the fiscal year end (point-in-time).
+- **Return cap:** None. Data checks dc-3 check the bars, security keys and market caps a return is built from, and the results list every kept move over +100% or under -50%. The committed files left out a holding's yearly return above 200%.
+- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, on each booked name's checked cap, the tiers converted to the leg's currency (`costs.get_fx_per_usd`). Only real trades pay: an entry, an exit, a kept name's drift back to equal weight and a cash year's sale (`costs.TradeWalk`, `cost_model.turnover = "trades"`). The committed files charged entry and exit on every booked name, at tiers in dollars.
+- **Data lag:** lag rule lr-1 (above). The committed files used 45 days after the fiscal year end.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. China (SHZ + SHH) is measured against the SSE Composite. South Africa has no local index configured and is measured against the S&P 500 (SPY) in USD.
 - **Risk-free rate (Sharpe):** Fixed per market, from `REGIONAL_RISK_FREE_RATES` in `cli_utils.py` (2.0% US, 6.5% India, 0.1% Japan, 3.5% UK, 2.5% Canada).
 
 ## Results (July 2000 to July 2025)
+
+These are the October 2026 files, from the code before the port: the 45-day lag, the three years keyed by calendar year, a 200% return cap, round-trip costs at dollar tiers, no universe rules and no yield rule. The port's rerun replaces them.
 
 Of 17 markets, 8 were invested in at least half of the 25 years. In those 8 the strategy beat its own market's index in 5 (the US, Canada, China, the UK and Hong Kong), tied it in 1 (Japan, +0.19pp, under the 0.2pp that counts as a difference) and trailed it in 2 (India and Taiwan). The other 9 markets are too thin to test and are reported separately below.
 
@@ -111,11 +117,13 @@ The fix removes most of what the earlier results reported. Cash years across the
 
 Run from the repository root. `--exit-method` defaults to `ltp`. The listing rules need no flag: they apply whenever XETRA, SIX or LSE is run as its own market, as in the table below.
 
-The committed files were made one market at a time, each with `--exchange` and an explicit `--output`:
+A run goes to the latest close unless pinned: `--end-date YYYY-MM-DD` pins the run window's end, as a rerun does (`scripts/data_end.py` prints the date), and `--end-year 2025` runs the old window with no partial period. A results file needs `--full-holdings`: gate 15 of `scripts/verify_floor_guard.py` recomputes its rows from the lists. The committed files come from the code before the port, so no command here rebuilds them.
+
+The rerun makes its files one market at a time, each with `--exchange` and an explicit `--output`:
 
 ```bash
-# One market, written to the committed results file
-python3 rising-yield/backtest.py --exchange XETRA --output rising-yield/results/returns_XETRA.json
+# One market, written to its results file
+python3 rising-yield/backtest.py --end-date YYYY-MM-DD --exchange XETRA --full-holdings --output rising-yield/results/returns_XETRA.json
 
 # After all 17: rebuild the comparison file the charts read, then check it against the per-market files
 python3 scripts/rebuild_comparison.py rising-yield
@@ -124,10 +132,10 @@ python3 scripts/rebuild_comparison.py rising-yield --check
 # Charts from results/exchange_comparison.json
 python3 rising-yield/generate_charts.py
 
-# The old exit rule (doesn't reproduce old results: the fix, listing rules, dedup and cash rule still apply)
-python3 rising-yield/backtest.py --exchange LSE --exit-method drop
+# The old exit rule on the old window (doesn't reproduce old results: every rule above still applies)
+python3 rising-yield/backtest.py --end-year 2025 --exchange LSE --exit-method drop
 
-# Current screen (see Known limits)
+# Today's picks: the backtest's own fetch and screen on today's date, before the entry test
 python3 rising-yield/screen.py
 python3 rising-yield/screen.py --preset india
 ```
@@ -152,37 +160,43 @@ python3 rising-yield/screen.py --preset india
 | South Africa | `JNB` | `returns_JNB.json` | |
 | Singapore | `SES` | `returns_SES.json` | |
 
-Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect.
+Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect. The yield rule's hand list keys each entry to a leg by its `--exchange` name (`found_in`, the output file's name in the table). `backtest.py` names five legs otherwise and applies none of their entries: no flag and `--preset us` (`US_MAJOR`), `china` (`China`), `southafrica` (`JSE`), `canada` (`Canada`) and `taiwan` (`Taiwan`). Its other presets name the leg as `--exchange` does. `screen.py` names a leg by its exchanges, so it applies them on every preset but `canada` (`TSX_TSXV`) and `taiwan` (`TAI_TWO`).
 
-`--global` isn't how these files were made. It loops over the same 17 exchange sets and writes the per-market files next to whatever path `--output` gives, so from the repository root it needs `--output rising-yield/results/exchange_comparison.json`. A market that raises an error in the loop is recorded in the combined file and its earlier per-market file stays on disk.
+`--global` isn't how these files are made. It loops over the same 17 exchange sets and writes the per-market files next to whatever path `--output` gives, so from the repository root it needs `--output rising-yield/results/exchange_comparison.json`. A market that raises an error in the loop is recorded in the combined file and its earlier per-market file stays on disk.
 
 The committed charts were drawn with matplotlib's default backend on macOS. Under `MPLBACKEND=Agg` the same charts come out 1 to 2 pixels narrower.
 
 ## Known limits
 
-- The 45-day lag counts from the fiscal year end. Many companies publish annual results later than that, so a row can be used before it was public.
+The first points describe the code; the rest describe the committed October 2026 files, until the rerun.
+
+- Lag rule lr-1 dates a US row from its filing date when the vendor holds one; a US row with none waits 105 days, which can be later or earlier than it was really public. Other markets' rows wait their deadline, not their real publication day.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency.
-- The ranking key is the absolute two-year change in yield with no cap, so a one-off distribution or a wrong yield in the data can take a top slot.
-- The screen has no fund filter. A fund whose ticker carries company fundamentals in the data can pass and be held. The US file holds mutual-fund-style tickers (five letters ending in X) in 6 of the 25 years: FMIHX, ICMAX and FTEMX in 2016, TGABX and FTEMX in 2017, TGABX and DHLYX in 2018, FLCSX in 2019, FLATX in 2022, and JTSSX, SMTAX, FNILX and ICMAX in 2023. These were picked out by ticker, not by a fund flag in the data. The backtest has no option to leave funds out, so their effect on the results isn't measured.
+- The ranking key is the absolute two-year change in yield with no cap. The yield rule catches a yield over 25% and a cross-currency row that disagrees with dividends paid; a wrong yield under 25% in a row whose currencies match, and which the hand list doesn't name, can still take a top slot. Reach "c" relies on that list being reviewed at each rerun.
+- The universe rules read today's profile: a line's exchange, name and flags as they are now, carried back to every year.
+- Some lines stay that the universe rules don't name: ordinary shares listed first elsewhere (0945.HK, 0005.HK, OVV.TO, NGT.TO, CIA.TO, DEC.L), IPC.L, PAH3.DE, a preference line with no listed ordinary share, and two lines of one group: BBU-UN.TO with BBUC.TO, and INVR.L with INVP.L. IPC.L's bars from 2010 to 2021 hold one flat close a year on zero volume, so check T leaves its window with no traded row and the line unpriced in those years; it trades from 2023.
+- The screen has no fund filter in the committed files (ur-5 now removes funds). A fund whose ticker carries company fundamentals in the data can pass and be held. The US file holds mutual-fund-style tickers (five letters ending in X) in 6 of the 25 years: FMIHX, ICMAX and FTEMX in 2016, TGABX and FTEMX in 2017, TGABX and DHLYX in 2018, FLCSX in 2019, FLATX in 2022, and JTSSX, SMTAX, FNILX and ICMAX in 2023. These were picked out by ticker, not by a fund flag in the data. The backtest has no option to leave funds out, so their effect on the results isn't measured.
 - One line per ISIN isn't one line per company. Preference shares, second share classes and Thai non-voting depositary receipts have their own ISINs, so they are held beside the ordinary share and each takes one of the 30 slots. Grouped by ticker root, two or more lines of one issuer appear in all 18 of Canada's invested years, all 8 of Sweden's, all 6 of Thailand's, 10 of Korea's 11, 8 of Germany's 10, 4 of Brazil's 5, 4 of the US's 25 and 2 of the UK's 17. Canada 2019 held 20 lines on 11 roots: GWO.TO with GWO-PI.TO, GWO-PM.TO and GWO-PN.TO, MFC.TO with MFC-PB.TO, MFC-PC.TO and MFC-PM.TO, NA.TO with NA-PC.TO and NA-PE.TO, and CCL-A.TO with CCL-B.TO. Korea 2024 held 25 lines on 18 roots, four of them one issuer's (005380.KS with its preference lines 005385.KS, 005387.KS and 005389.KS). Germany 2019 held BMW.DE with BMW3.DE, HEN.DE with HEN3.DE and VOW.DE with VOW3.DE. The US 2024 book holds three preference lines of one issuer (AHL-PC, AHL-PD, AHL-PE). Avg stocks counts lines, not companies.
 - Lines are grouped by ticker root, so the counts in the point above are lower bounds, and a shared root isn't proof of one issuer.
 - South Africa has no local index in the data, so its file compares a rand portfolio with the S&P 500 in USD. It was never invested, so nothing rests on that comparison here.
-- `generate_charts.py` leaves Australia and Brazil off the two comparison charts by name, and leaves every too-thin market out of the ranking with a note under the chart. Germany's two charts are stamped "TOO THIN TO TEST".
-- `screen.py` (the current-day screen) still has the old shape: it drops non-paying years, takes each company's newest row that passes the rising test with no age limit, and applies neither the listing rules nor the dedup.
+- `generate_charts.py` leaves Australia and Brazil off a typed-year file's two comparison charts by name, and leaves every too-thin market out of the ranking with a note under the chart. Germany's two charts are stamped "TOO THIN TO TEST". On a run-window file it ranks every market fit to rank, Australia and Brazil included, and its CAGR chart draws each market beside its own benchmark, without the rough USD estimates, whose currency moves cover July 2000 to July 2025 only.
 
 ## Data Requirements
 
-- `financial_ratios` (FY): dividendYield, dividendPerShare, dividendPayoutRatio (every fiscal-year row, paying or not)
-- `key_metrics` (FY): returnOnEquity, marketCap
-- `stock_eod`: adjClose after each rebalance date, and the last traded price for exits
-- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break), isin and isActivelyTrading (dedup)
+- `financial_ratios` (FY): dividendYield, dividendPerShare, dividendPayoutRatio, reportedCurrency (every fiscal-year row, paying or not)
+- `key_metrics` (FY): returnOnEquity, marketCap (the floor, check M and the yield rule's raw cap)
+- `cash_flow_statement` (FY): commonDividendsPaid, else netDividendsPaid, and reportedCurrency (the yield rule)
+- `income_statement` (FY, US legs): filingDate (lag rule lr-1)
+- `stock_eod`: adjClose and close after each rebalance date, and the last traded price for exits
+- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
+- check M's and check F's inputs (data checks dc-3, METHODOLOGY.md)
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (see Known limits) |
+| `backtest.py` | Historical backtest, July 2000 to the latest close |
+| `screen.py` | Today's picks: the backtest's fetch and screen on one date |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

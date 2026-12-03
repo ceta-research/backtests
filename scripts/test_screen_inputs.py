@@ -161,7 +161,13 @@ ROWS = {
     "CFCCY": (0.03, "USD", "USD", [(-1e7, "CAD")], [1e9], "cross_currency", "CAD", -1e7, 1e9),
     "NOPAID": (0.03, "HKD", "CNY", [], [1e9], "unverifiable", "CNY", None, 1e9),
     "CEILING": (0.30, "USD", "USD", [(-3e8, "USD")], [1e9], "above_ceiling", "USD", -3e8, 1e9),
+    "BANDOUT": (0.03, "USD", "USD", [(-1e7, "USD")], [1e9], None, "USD", -1e7, 1e9),          # 3x paid / cap
+    "BANDNOPAID": (0.03, "USD", "USD", [], [1e9], None, "USD", None, 1e9),
+    "SUBUNIT": (0.03, "GBp", "GBP", [(-1e7, "GBP")], [1e9], None, "GBP", -1e7, 1e9),         # pence: the same currency
 }
+# with same_band (0.5, 2): the reasons that change (a same-currency row outside it); cross-currency rows keep theirs
+SAME_BAND = (0.5, 2.0)
+BAND_WANT = {"BANDOUT": "same_currency", "SUBUNIT": "same_currency"}
 
 
 def row_failures(mod):
@@ -179,19 +185,22 @@ def row_failures(mod):
         for cap in caps:
             con.execute("INSERT INTO metrics_cache VALUES (?, 100, ?)", [s, cap])
         con.execute("INSERT INTO metrics_cache VALUES (?, 200, 5.0)", [s])
-    joins, report_ccy, rule = mod.yield_row_sql("0", "fr.symbol", "fr.filing_epoch", "fr.dividendYield",
-                                                "fr.reportedCurrency")
-    got = con.execute(f"""
-        WITH {mod.YIELD_INPUT_CTES}
-        SELECT fr.symbol, {rule}, {report_ccy}, cf0.paid, mc0.marketCap
-        FROM fr {joins}
-        LEFT JOIN line_ccy lc ON lc.symbol = fr.symbol
-    """).fetchall()
-    f = [] if len(got) == len(ROWS) else [f"yield rows {len(got)}, want {len(ROWS)} (a join fans out)"]
-    for s, why, rc, p, cap in got:
-        want = ROWS[s][5:]
-        if (why, rc, p, cap) != want:
-            f.append(f"yield row {s}: {why} {rc} {p} {cap}, want {want}")
+    f = []
+    for band in (None, SAME_BAND):
+        joins, report_ccy, rule = mod.yield_row_sql("0", "fr.symbol", "fr.filing_epoch", "fr.dividendYield",
+                                                    "fr.reportedCurrency", **({"same_band": band} if band else {}))
+        got = con.execute(f"""
+            WITH {mod.YIELD_INPUT_CTES}
+            SELECT fr.symbol, {rule}, {report_ccy}, cf0.paid, mc0.marketCap
+            FROM fr {joins}
+            LEFT JOIN line_ccy lc ON lc.symbol = fr.symbol
+        """).fetchall()
+        if len(got) != len(ROWS):
+            f.append(f"yield rows {len(got)}, want {len(ROWS)} (a join fans out)")
+        for s, why, rc, p, cap in got:
+            want = (BAND_WANT.get(s, ROWS[s][5]) if band else ROWS[s][5], *ROWS[s][6:])
+            if (why, rc, p, cap) != want:
+                f.append(f"yield row {s} (band {band}): {why} {rc} {p} {cap}, want {want}")
     return f
 
 
@@ -254,6 +263,11 @@ MUTANTS = {
                                     'rc = f"COALESCE({report_ccy}, {cf}.reportedCurrency)"'),
     "the drop's year from the rebalance": ('"fy": utc_date(fy_epoch).isoformat()', '"fy": target_date.isoformat()'),
     "the drop's paid yield unrounded": ('"paid_yield": _sig(paid_yield(paid, cap))', '"paid_yield": paid_yield(paid, cap)'),
+    "the band on cross-currency rows too": (" WHEN {t} = {r} AND {paid} <> 0 AND {cap} > 0", " WHEN {paid} <> 0 AND {cap} > 0"),
+    "the band's bounds swapped": ("NOT BETWEEN {same_band[0]} AND {same_band[1]}",
+                                  "NOT BETWEEN {same_band[1]} AND {same_band[0]}"),
+    "the band left off the row": ("trade_ccy, rc, same_band)", "trade_ccy, rc)"),
+    "the band on by default": ('trade_ccy="lc.currency", same_band=None):', 'trade_ccy="lc.currency", same_band=(0.5, 2)):'),
 }
 
 

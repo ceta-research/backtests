@@ -590,9 +590,26 @@ def rows_dg(src, flat=False):
                 " denominator DOUBLE)")
 
 
+def rows_ry(src, latest_ccy=None):
+    """The columns rising-yield's universe rules (ur-5) read, ratios and cash-flow rows in the leg's currency, and
+    each FY's dividends paid at its yield times its cap, so a line quoted in another currency agrees with the yield
+    rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
+    rule_columns(src)
+    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    leg_currency(src, "financial_ratios")
+    leg_currency(src, "cash_flow_statement")
+    src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")
+    src.execute("UPDATE cash_flow_statement c SET commonDividendsPaid = -r.dividendYield * k.marketCap"
+                " FROM financial_ratios r, key_metrics k WHERE r.symbol = c.symbol AND r.dateEpoch = c.dateEpoch"
+                " AND k.symbol = c.symbol AND k.dateEpoch = c.dateEpoch")
+    if latest_ccy:
+        src.execute("UPDATE financial_ratios SET reportedCurrency = ? WHERE date = ?", [latest_ccy, FYS[-1]])
+
+
 # What a screen needs that the shared fixture lacks. Each topic runs on its own source_db() plus these rows.
 WAVE3_ROWS = {"52-week-high": rows_52wh, "dcf-discount": rows_dcf, "defensive-quality": rows_defensive,
-              "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf, "dividend-growth": rows_dg}
+              "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf, "dividend-growth": rows_dg,
+              "rising-yield": rows_ry}
 # The same rows one step outside the topic's rule: the screen must stop holding the leg's lines.
 ROW_MUTANTS = {
     "52-week-high": ("a bar short", lambda src: rows_52wh(src, HISTORY_BARS - 1)),
@@ -601,6 +618,7 @@ ROW_MUTANTS = {
     "asset-growth": ("the newest filing in another currency", lambda src: rows_asset_growth(src, "JPY")),
     "fcf-conversion": ("the newest cash-flow row in another currency", lambda src: rows_fcf(src, "JPY")),
     "dividend-growth": ("the last complete year's dividend flat", lambda src: rows_dg(src, flat=True)),
+    "rising-yield": ("the newest ratios row in another currency", lambda src: rows_ry(src, "JPY")),
 }
 
 

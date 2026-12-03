@@ -3207,14 +3207,18 @@ def _ccy_sql(x):
     return f"(CASE {x} {subs} ELSE UPPER({x}) END)"
 
 
-def yield_rule_sql(vendor, paid, cap, trade_ccy, report_ccy):
+def yield_rule_sql(vendor, paid, cap, trade_ccy, report_ccy, same_band=None):
     """A CASE over SQL expressions for one screened FY row: the YIELD_RULES reason it drops, else NULL.
-    paid is the FY's dividends paid (any sign), cap its key_metrics marketCap."""
+    paid is the FY's dividends paid (any sign), cap its key_metrics marketCap. same_band (lo, hi): a row whose two
+    currencies match, with dividends paid and a positive cap, also drops when the vendor yield over |paid| / cap
+    falls outside it (same_currency)."""
     t, r = _ccy_sql(trade_ccy), _ccy_sql(report_ccy)
     lo, hi = YIELD_AGREE
     ratio = f"{vendor} / (ABS({paid}) / {cap})"
+    same = (f" WHEN {t} = {r} AND {paid} <> 0 AND {cap} > 0 AND {ratio} NOT BETWEEN {same_band[0]} AND {same_band[1]}"
+            f" THEN 'same_currency'") if same_band else ""
     return (f"CASE WHEN {vendor} IS NULL THEN NULL"
-            f" WHEN {vendor} > {YIELD_CEILING} THEN 'above_ceiling'"
+            f" WHEN {vendor} > {YIELD_CEILING} THEN 'above_ceiling'{same}"
             f" WHEN {t} IS NULL OR {r} IS NULL OR {t} = {r} THEN NULL"
             f" WHEN {paid} IS NULL OR {paid} = 0 OR {cap} IS NULL OR {cap} <= 0 THEN 'unverifiable'"
             f" WHEN {ratio} NOT BETWEEN {lo} AND {hi} THEN 'cross_currency' END")
@@ -3272,16 +3276,16 @@ YIELD_INPUT_CTES = """cf AS (
         mc AS (SELECT symbol, filing_epoch, MAX(marketCap) AS marketCap FROM metrics_cache GROUP BY ALL)"""
 
 
-def yield_row_sql(alias, symbol, epoch, vendor, report_ccy, trade_ccy="lc.currency"):
+def yield_row_sql(alias, symbol, epoch, vendor, report_ccy, trade_ccy="lc.currency", same_band=None):
     """The yield rule on one FY row (symbol and epoch, its period end, as SQL): (the LEFT JOINs of its dividends paid
     and cap as cf<alias> and mc<alias>, its reporting currency (that cash-flow row's, else report_ccy), and
-    yield_rule_sql's CASE). The screen's WITH holds YIELD_INPUT_CTES; the default trade_ccy reads line_ccy, which the
-    screen joins as lc."""
+    yield_rule_sql's CASE, with same_band if given). The screen's WITH holds YIELD_INPUT_CTES; the default trade_ccy
+    reads line_ccy, which the screen joins as lc."""
     cf, mc = f"cf{alias}", f"mc{alias}"
     joins = (f"LEFT JOIN cf {cf} ON {cf}.symbol = {symbol} AND {cf}.filing_epoch = {epoch} AND {cf}.rn = 1\n"
              f"        LEFT JOIN mc {mc} ON {mc}.symbol = {symbol} AND {mc}.filing_epoch = {epoch}")
     rc = f"COALESCE({cf}.reportedCurrency, {report_ccy})"
-    return joins, rc, yield_rule_sql(vendor, f"{cf}.paid", f"{mc}.marketCap", trade_ccy, rc)
+    return joins, rc, yield_rule_sql(vendor, f"{cf}.paid", f"{mc}.marketCap", trade_ccy, rc, same_band)
 
 
 def cik_shared(rows):
