@@ -97,7 +97,8 @@ HAND_KINDS = ("scale", "class_cap")
 # as one of its three rows, on its own leg only.
 YIELD_HAND = ()
 HAND_TOLERANCE = 0.005     # an entry whose row is gone or moved more than 0.5% is hand_stale
-# lookback_clip lines whose receipts before the direct listing paid the same dividend per share: their FY rows stay
+# lookback_clip lines whose earlier bars were the same company's depositary receipts, before its direct listing: their
+# FY rows are the company's own and stay (AU, AZN and TTE kept one dividend-per-share basis; JHX and TEVA paid none)
 CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")
 DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V5
@@ -238,6 +239,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
             )
           )
     """, con, "prices_cache", verbose=verbose, limit=5000000, timeout=600, memory_mb=4096, threads=2)
+    if not count:   # no bar yet (screen.py before the day's bars): query_parquet's placeholder has none of the columns
+        con.execute("DROP TABLE prices_cache")
+        con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
+                    " volume DOUBLE)")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     if checks:   # check T: closed days, zero-volume and flat lines, non-positive prices, sibling-class gaps
         dc.record_clean(clean_price_cache(con, bench_symbols, rebalance_dates, dc.cfg, siblings="cap_inputs"))
@@ -281,7 +286,9 @@ class YieldGuard(RowGuard):
             "leg's hand list (its kind); counted per line under its first failing row's reason, over the ranked "
             "candidates before the security dedup and the top-N cut")
 
-    def __init__(self, leg=None, reach=YIELD_REACH, hand=YIELD_HAND):
+    def __init__(self, leg=None, reach=None, hand=None):
+        reach = YIELD_REACH if reach is None else reach
+        hand = YIELD_HAND if hand is None else hand
         if reach not in ("a", "b", "c"):
             raise ValueError(f"YIELD_REACH must be a, b or c, not {reach!r}")
         super().__init__(self.RULE, YIELD_GUARD_REASONS)

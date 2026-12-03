@@ -17,8 +17,8 @@ It covers:
   cap_used; reach b's same-currency band; reach c's hand list on its own leg only and on the listed row only, and
   hand_stale; the rule runs before the top-30 cut, so rank 31 refills;
 - lr-1's longest lag stays under the hops' 300-day floor;
-- O3: a lookback_clip line's FY rows before its first own day leave, the receipt listings' and plain line starts'
-  stay;
+- the clip cut: a lookback_clip line's FY rows before its first own day leave, the five receipt listings' and a
+  plain line start's stay;
 - screen.py ranks the backtest's names on one date;
 - the committed results: no hand_stale entry, and each leg's hand entries and sha equal the code's (checked on
   made-up files too).
@@ -142,7 +142,8 @@ HAND_OTHER_ENTRY = ("HAND_OTHER", F18.isoformat(), "LSE", "scale", 0.03, CAP, "m
 HAND_OLD_ENTRY = ("HAND_OLD", "2016-12-31", LEG, "class_cap", 0.01, CAP, "made up")
 STALE_ENTRIES = (("OK", F18.isoformat(), LEG, "scale", 0.0303, CAP, "1% off"),
                  ("OK", "2010-12-31", LEG, "class_cap", 0.03, CAP, "row gone"),
-                 ("NULLCCY", F18.isoformat(), LEG, "scale", 0.03002, CAP, "within 0.5%"))
+                 ("NULLCCY", F18.isoformat(), LEG, "scale", 0.03002, CAP, "within 0.5%"),
+                 ("OKB", F18.isoformat(), LEG, "scale", 0.03, CAP * 1.01, "raw cap 1% off"))
 # keys: the current yield minus FY-2's, in the SQL's floating point
 IN_C = {"OK": (0.04, 0.02), "EDGE_AGE": (0.045, 0.02), "LONG": (0.05, 0.02), "E300": (0.05, 0.02),
         "E430": (0.05, 0.02), "NULLCCY": (0.04, 0.02), "SAME_B": (0.04, 0.02), "NOPAID_B": (0.04, 0.02),
@@ -171,14 +172,17 @@ LSE = {"MAR": co((0.02, 0.03, 0.05, 0.01), last=date(2020, 3, 31), ccy="GBP"),
 CLIP_T = date(2025, 7, 1)
 
 
+RECEIPTS = ("AU", "JHX", "TTE", "AZN", "TEVA")   # the receipt direct listings whose earlier FY rows stay
+
+
 def clip_lines():
-    """{line: first own day} for a cut lookback_clip line, a receipt listing that keeps its rows (AU) and a plain
-    line start, all from ur-5's lists."""
+    """{line: first own day} for a cut lookback_clip line, a plain line start and the five receipt listings, all from
+    ur-5's lists."""
     cfg = du.UNIVERSE_RULES_V5
     starts = {s: d for s, d, _ in cfg["line_starts"]}
-    cut = next(s for s in cfg["lookback_clip"] if "." not in s and s not in ("AU", "JHX", "TTE", "AZN", "TEVA"))
+    cut = next(s for s in cfg["lookback_clip"] if "." not in s and s not in RECEIPTS)
     plain = next(s for s in starts if "." not in s and s not in cfg["lookback_clip"])
-    return {s: date.fromisoformat(starts[s]) for s in (cut, "AU", plain)}
+    return {s: date.fromisoformat(starts[s]) for s in (cut, plain, *RECEIPTS)}
 
 
 CLIPS = clip_lines()
@@ -232,9 +236,10 @@ def seed(uni, ex, dates):
 SCREEN_PATH = os.path.join(ROOT, "rising-yield", "screen.py")
 
 
-def screen_book(src):
-    """screen.py's picks on D on the MAIN warehouse: it imports the backtest built from src, check M's server query
-    standing in as an empty cap_check, so the cap is the raw one."""
+def screen_book(src, bars_on=D):
+    """screen.py's picks on D on the MAIN warehouse whose one bar a line is the day after bars_on: it imports the
+    backtest built from src, check M's server query standing in as an empty cap_check, so the cap is the raw one.
+    The client returns no bytes for an empty result, as the API does, so a day with no bar yet reads none."""
     mod = load(src)
 
     def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg, verbose=False, require_roe=True):
@@ -250,7 +255,7 @@ def screen_book(src):
         scr.__file__ = SCREEN_PATH
         exec(compile(open(SCREEN_PATH).read(), SCREEN_PATH, "exec"), scr.__dict__)
         with contextlib.redirect_stdout(io.StringIO()):
-            return [s for s, _, _ in scr.screen(tdc.FakeClient(seed(MAIN, EX, [D])), [EX], D)]
+            return [s for s, _, _ in scr.screen(tdc.EmptyBytesClient(seed(MAIN, EX, [bars_on])), [EX], D)]
     finally:
         if saved is None:
             sys.modules.pop("backtest", None)
@@ -326,12 +331,14 @@ def failures(src):
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
         got_screen = screen_book(src)
+        got_screen_early = screen_book(src, bars_on=D - timedelta(days=8))   # the day's bar not in yet
         out += committed_check_failures(src) + lag_pin_failures(mod)
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]
     for name, got, want in (("reach c", got_c, book(IN_C)), ("reach b", got_b, book(IN_B)),
                             ("reach a", got_a, book(IN_A)),
-                            ("screen.py, reach c with no hand entry", got_screen, book(IN_A))):
+                            ("screen.py, reach c with no hand entry", got_screen, book(IN_A)),
+                            ("screen.py before the day's bar", got_screen_early, book(IN_A))):
         if got != want:
             out.append(f"{name} book {got} != {want}")
     g = guard.block()
@@ -347,7 +354,8 @@ def failures(src):
             for e in (HAND_ENTRY, HAND_OLD_ENTRY)]
     if y["hand"] != hand or y["hand_sha256"] != hashlib.sha256(json.dumps(hand, sort_keys=True).encode()).hexdigest():
         out.append(f"the leg's hand entries {y['hand']} or their sha")
-    if [(e["symbol"], e["fy"]) for e in stale.stale] != [("OK", "2010-12-31"), ("OK", F18.isoformat())]:
+    if [(e["symbol"], e["fy"]) for e in stale.stale] != [("OK", "2010-12-31"), ("OK", F18.isoformat()),
+                                                          ("OKB", F18.isoformat())]:
         out.append(f"hand_stale {stale.stale}")
     if not unpaid:
         out.append("financial_ratios fetch drops NULL and non-positive dividendYield rows")
@@ -356,9 +364,9 @@ def failures(src):
         out.append(f"refill book {got_refill} != {refills}")
     if got_lse != book({**{f"L{i}": (0.04, 0.02) for i in range(9)}, "MAR": (0.05, 0.02)}):
         out.append(f"LSE book {got_lse}")
-    cut, kept, plain = CLIPS
-    if early.get(cut) or early_m.get(cut) or not early.get(kept) or not early_m.get(kept) or not early.get(plain):
-        out.append(f"O3: rows before the first own day {early} (metrics {early_m}): want none for {cut} only")
+    cut, *kept = CLIPS
+    if early.get(cut) or early_m.get(cut) or not all(early.get(s) and early_m.get(s) for s in kept):
+        out.append(f"the clip cut: rows before the first own day {early} (metrics {early_m}): want none for {cut} only")
     return out
 
 
@@ -426,15 +434,19 @@ MUTANTS = {
     "band on every reach": ('return SAME_CCY_BAND if self.reach == "b" else None', "return SAME_CCY_BAND"),
     "band too wide": ("SAME_CCY_BAND = (0.5, 2.0)", "SAME_CCY_BAND = (0.3, 4.0)"),
     "stale tolerance 5%": ("HAND_TOLERANCE = 0.005 ", "HAND_TOLERANCE = 0.05 "),
+    "stale check reads the yield only": (' or off(got[1], e["raw_cap"]):', ":"),
     "hand keyed on the symbol alone": ("AND {epoch} = {utc_epoch(date.fromisoformat(e['fy']))} ",
                                        "AND {epoch} IS NOT NULL "),
     "the rule's cap from cap_used": ("        {YIELD_INPUT_CTES}\n",
                                      "        {YIELD_INPUT_CTES.replace('MAX(marketCap) AS marketCap FROM metrics_cache', "
                                      "'MAX(cap_used) AS marketCap FROM km')}\n"),
     "hop floor 180 days (lr-1's US window)": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 180 "),
-    # O3
+    # the clip cut
     "no clip cut": ("    if cut:   # a lookback_clip", "    if False:   # a lookback_clip"),
     "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),
+    "four receipt listings cut": ('CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")', 'CLIP_ROWS_KEPT = ("AU",)'),
+    # screen.py before the day's bar
+    "no typed empty price table": ("    if not count:   # no bar yet", "    if False:   # no bar yet"),
     "every line start cut": (CUT, CUT.replace("in ur.clips if", "in ur.starts if")),
     "clip cut on ratios only": ('for t in ("ratios_cache", "metrics_cache"):', 'for t in ("ratios_cache",):'),
 }

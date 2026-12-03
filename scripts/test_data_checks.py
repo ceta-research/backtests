@@ -2464,8 +2464,8 @@ def ry_source(src=None):
     """synthetic_source() as a rising-yield leg, or src, a copy of it with more rows (the run window's), its bars
     through vary(): the universe rules' profile columns with isAdr and industry, RY_ADDED's lines; on every FY row a
     yield rising each year at a slope distinct per line (from 0.03 at 1998, so every line, the special names
-    included, ranks apart and stays under the 25% ceiling), DPS rising, payout 50% and reportedCurrency THB; and FY
-    dividends paid that agree with the yield, in THB."""
+    included, ranks apart and stays under the 25% ceiling), or RY_ROWS' yields on its lines, DPS rising, payout 50%
+    and reportedCurrency THB; and FY dividends paid that agree with the yield, in THB."""
     src = synthetic_source() if src is None else src
     rule_columns(src)
     src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
@@ -2477,14 +2477,15 @@ def ry_source(src=None):
     for s, (name, isin, cap) in RY_ADDED.items():
         src.execute("INSERT INTO profile VALUES (?, 'SET', 'TH', ?, 'Industrials', 5e10, TRUE, 'THB', ?, NULL, FALSE,"
                     " FALSE, FALSE, NULL)", [s, isin, name])
-        for y in range(1998, 2025):
+        for y in RY_ROWS.get(s, (None, range(1998, 2025)))[1]:
             fy = date(y, 12, 31)
             src.execute("INSERT INTO financial_ratios (symbol, period, date, dateEpoch) VALUES (?, 'FY', ?, ?)",
                         [s, fy.isoformat(), ep(fy)])
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
         if s != AG_BR_ORD:
             window_bars(src, s)
-    names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall())
+    names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall()
+                   if r[0] not in RY_ROWS)
     src.execute("CREATE TEMP TABLE _ry_slope(symbol VARCHAR, slope DOUBLE)")
     src.executemany("INSERT INTO _ry_slope VALUES (?, ?)", [(s, 0.001 + 0.00002 * i) for i, s in enumerate(names)])
     src.execute("""UPDATE financial_ratios r SET reportedCurrency = 'THB', dividendPayoutRatio = 0.5,
@@ -2492,6 +2493,10 @@ def ry_source(src=None):
                    dividendPerShare = 1.0 + 0.1 * (CAST(LEFT(r.date, 4) AS INTEGER) - 1998)
                    FROM _ry_slope s WHERE s.symbol = r.symbol""")
     src.execute("DROP TABLE _ry_slope")
+    src.executemany("UPDATE financial_ratios SET reportedCurrency = 'THB', dividendPayoutRatio = 0.5, dividendYield = ?,"
+                    " dividendPerShare = ? WHERE symbol = ? AND date = ?",
+                    [(f(y), 1.0 + 0.1 * (y - 1998), s, date(y, 12, 31).isoformat())
+                     for s, (f, years) in RY_ROWS.items() for y in years])
     src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
                 " commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
     src.execute("INSERT INTO cash_flow_statement SELECT r.symbol, 'FY', r.date, r.dateEpoch, -r.dividendYield * k.marketCap,"
@@ -2717,17 +2722,56 @@ def asset_growth_rules_failures(src, tmp, mod=None, tag=""):
     return f + stand_in_failures(drop)
 
 
+# run_single's wiring of the guards to the screen, each broken in rising-yield's source: ry_rules_failures must fail
+RY_WIRING_MUTANTS = {
+    "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, verbose",
+                                            "guard=guard,\n                                  verbose"),
+    "the screen records no prior-year guard": ("dc=dc, ur=ur, guard=guard,\n", "dc=dc, ur=ur,\n"),
+    "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
+    "the hand list never checked for stale entries": ("    yields.check_hand(con)\n", ""),
+}
+# rising-yield's synthetic run, at --end-year 2025: the July rebalances 2000 to 2024; every line's FY rows start in
+# 1998, so at the first no line but RY_GAPPY (with no current row yet) has an FY-2
+RY_FIRST_FY2 = 32
+
+
 def ry_rules_failures(src, tmp, mod=None, tag=""):
-    """rising-yield's universe rules ur-5 end to end on ry_source(): MFIC is removed under ur-5's hand list (reason
-    known) and never held, and AG_BR_PREF holds its SAO company's slot as a class twin (stand_in_failures)."""
-    res, _ = run_topic("rising-yield", src, "drop", "on", tmp, mod=mod, tag=tag)
-    ur = res["universe_rules"]
-    held_at, _ = held_dates(res["period_data"])
-    removed = {r["symbol"]: r["reason"] for r in ur["ordinary_shares"]["removed"]}
-    f = [] if ur.get("version") == "ur-5" else [f"rising-yield universe_rules version {ur.get('version')}"]
-    if removed.get("MFIC") != "known" or held_at("MFIC"):
-        f.append(f"MFIC removed as {removed.get('MFIC')}, held at {sorted(held_at('MFIC'))}")
-    return f + stand_in_failures(res)
+    """rising-yield's universe rules ur-5, prior-year guard and yield rule end to end on ry_source(), the leg's hand
+    list RY_HAND: the blocks follow data_checks in order and agree across exit methods; MFIC is removed under ur-5's
+    hand list and never held; AG_BR_PREF holds its SAO company's slot (stand_in_failures); the prior-year guard counts
+    every line's missing FY-2 at the first rebalance and RY_GAPPY's missing FY-1 at each odd year's; the yield rule
+    drops RY_HIGH above the ceiling at each later rebalance and RY_LISTED at the three that read its listed FY2010 row,
+    records the leg's two entries and their sha, and names the entry whose row is gone hand_stale. mod: the topic
+    module to run (a mutant; its YIELD_HAND is set to RY_HAND), tag names its files apart."""
+    mod = mod or load_topic("rising-yield")
+    mod.YIELD_HAND = RY_HAND
+    years = range(2000, 2025)
+    f, drop = rules_guard_failures(
+        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard"], du.UNIVERSE_RULES_V5,
+        du.UNIVERSE_RULES_V4, [("MFIC", "known", RY_ADDED["MFIC"][0])], "prior_year_guard",
+        lambda d: {"currency_switch_fy1": 0, "no_prior_in_window_fy1": int(d[:4]) % 2, "currency_switch_fy2": 0,
+                   "no_prior_in_window_fy2": RY_FIRST_FY2 * (d == "2000-07-01")},
+        {"currency_switch_fy1": 0, "no_prior_in_window_fy1": sum(y % 2 for y in years), "currency_switch_fy2": 0,
+         "no_prior_in_window_fy2": RY_FIRST_FY2})
+    if drop is None:
+        return f
+    held_at, _ = held_dates(drop["period_data"])
+    for s in ("MFIC", RY_HIGH, RY_GAPPY):
+        if held_at(s):
+            f.append(f"{s} held at {sorted(held_at(s))}")
+    y = drop["yield_guard"]
+    listed = ["2011-07-01", "2012-07-01", "2013-07-01"]
+    want = {"above_ceiling": len(years) - 1, "cross_currency": 0, "unverifiable": 0, "same_currency": 0,
+            "scale": len(listed), "class_cap": 0}
+    if y["by_reason"] != want:
+        f.append(f"yield_guard by_reason {y['by_reason']}, want {want}")
+    got = [(d["rebalance_date"], d["fy"]) for d in y["drops"] if d["symbol"] == RY_LISTED]
+    if got != [(d, "2010-12-31") for d in listed] or held_at(RY_LISTED) & set(listed):
+        f.append(f"{RY_LISTED}'s drops {got}, held at {sorted(held_at(RY_LISTED) & set(listed))}")
+    if [e["fy"] for e in y["hand"]] != ["1990-12-31", "2010-12-31"] or \
+            [(e["symbol"], e["fy"]) for e in y["hand_stale"]] != [(RY_LISTED, "1990-12-31")]:
+        f.append(f"yield_guard hand {y['hand']}, hand_stale {y['hand_stale']}")
+    return f + stand_in_failures(drop)
 
 
 def stand_in_failures(res):
@@ -2832,9 +2876,21 @@ WH52_ADDED = {AG_BR_ORD: (AG_RULES[AG_BR_ORD][0], AG_RULES[AG_BR_ORD][2], 5.04e1
               AG_BR_PREF: (AG_RULES[AG_BR_PREF][0], AG_RULES[AG_BR_PREF][2], 5.05e10),
               WH52_UNPRICED: ("Unpriced Holdings PCL", "TH3000060001", 5.06e10)}
 # the lines ry_source adds, in the same form. AG_BR_ORD gets no bar, so AG_BR_PREF holds the SAO company's slot as
-# a class twin; MFIC is on ur-5's hand list (a business development company) and not on ur-4's.
+# a class twin; MFIC is on ur-5's hand list (a business development company) and not on ur-4's. RY_HIGH, RY_GAPPY and
+# RY_LISTED carry their own FY rows (RY_ROWS).
+RY_HIGH, RY_GAPPY, RY_LISTED = "HIGH.BK", "GAPPY.BK", "LISTED.BK"
 RY_ADDED = {AG_BR_ORD: WH52_ADDED[AG_BR_ORD], AG_BR_PREF: WH52_ADDED[AG_BR_PREF],
-            "MFIC": ("MidCap Financial Investment Corporation", "TH6000010001", 5.07e10)}
+            "MFIC": ("MidCap Financial Investment Corporation", "TH6000010001", 5.07e10),
+            RY_HIGH: ("High Yield PCL", "TH6000020001", 5.08e10), RY_GAPPY: ("Gappy Dividends PCL", "TH6000030001", 5.09e10),
+            RY_LISTED: ("Listed Yield PCL", "TH6000040001", 5.10e10)}
+# line: (its yield in year y, the years it files): RY_HIGH's yields rise above the 25% ceiling, so the yield rule drops
+# it at every rebalance whose years pair; RY_GAPPY files even years only, so no FY-1 pairs at an odd year's rebalance
+# (its even years' rows are too old by then); RY_LISTED's FY2010 row is on the test's hand list (RY_HAND).
+RY_ROWS = {RY_HIGH: (lambda y: 0.26 + 0.005 * (y - 1998), range(1998, 2025)),
+           RY_GAPPY: (lambda y: 0.03 + 0.001 * (y - 1998), range(1998, 2025, 2)),
+           RY_LISTED: (lambda y: 0.03 + 0.0015 * (y - 1998), range(1998, 2025))}
+RY_HAND = ((RY_LISTED, "2010-12-31", "SET", "scale", 0.03 + 0.0015 * 12, 5.10e10, "test entry"),
+           (RY_LISTED, "1990-12-31", "SET", "scale", 0.05, 5.10e10, "test entry, its row gone"))
 WH52_THIN = "A07.BK"   # its added bars trade 10 shares, as its FY2010 December bars do: check M finds no evidence
 # no added bars: two fillers that never reach 100 bars in a lookback, so the uncapped arm, which ranks the NVDR lines
 # and INFL.BK too, still fits the top 30 (else A07.BK's thin 2010 closes cut it there on 2011-01-01)
@@ -4136,12 +4192,17 @@ def main():
         ur2.UNIVERSE_RULES = du.UNIVERSE_RULES_V2
         expect_fail(f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)",
                     fcf_rules_failures(srcs["fcf-conversion"], tmp, mod=ur2, tag=".ur2"))
-        expect("rising-yield universe rules ur-5 and its SAO class twin end to end",
+        expect("rising-yield universe rules ur-5, its SAO class twin, prior-year guard and yield rule end to end",
                ry_rules_failures(srcs["rising-yield"], tmp))
         ur4 = load_topic("rising-yield")
         ur4.UNIVERSE_RULES = du.UNIVERSE_RULES_V4
         expect_fail("rising-yield on ur-4's rules (MFIC held)",
                     ry_rules_failures(srcs["rising-yield"], tmp, mod=ur4, tag=".ur4"))
+        ry_text = open(os.path.join(ROOT, "rising-yield", "backtest.py")).read()
+        for i, (label, (old, new)) in enumerate(RY_WIRING_MUTANTS.items()):
+            check(ry_text.count(old) == 1, f"rising-yield wiring mutant anchor once: {label}")
+            m = topic_from_text(ry_text.replace(old, new), tmp, f"ry_wiring_{i}")
+            expect_fail(f"rising-yield, {label}", ry_rules_failures(srcs["rising-yield"], tmp, mod=m, tag=f".w{i}"))
         # without the call a run with data checks on still completes (the uncapped arm raises): its book must fail
         call, text = "ur.mark_twins(con)", open(os.path.join(ROOT, "fcf-conversion", "backtest.py")).read()
         check(text.count(call) == 1, f"fcf-conversion calls {call} once (the mutant's anchor)")

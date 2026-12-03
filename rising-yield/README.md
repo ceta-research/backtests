@@ -160,7 +160,7 @@ python3 rising-yield/screen.py --preset india
 | South Africa | `JNB` | `returns_JNB.json` | |
 | Singapore | `SES` | `returns_SES.json` | |
 
-Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect.
+Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect. The yield rule's hand list keys each entry to a leg by that name too (`found_in`), so such a run, and `screen.py` on those presets, applies none of the leg's entries.
 
 `--global` isn't how these files are made. It loops over the same 17 exchange sets and writes the per-market files next to whatever path `--output` gives, so from the repository root it needs `--output rising-yield/results/exchange_comparison.json`. A market that raises an error in the loop is recorded in the combined file and its earlier per-market file stays on disk.
 

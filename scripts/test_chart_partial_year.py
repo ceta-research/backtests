@@ -357,6 +357,14 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
     for name in t.get("compared", ()):   # legs a typed-year file left off: ranked, or named in the not-ranked note
         if dd is None or not any(name in x for x in dd["axes"][0]["yticks"] + dd["footers"]):
             f.append(f"partial comparison: {name} neither ranked nor named")
+    if t.get("ranked"):   # the run-window CAGR chart: each ranked leg's CAGR and its own benchmark's, as bars
+        with contextlib.redirect_stdout(io.StringIO()):
+            ranked = getattr(mod, t["ranked"])("cagr")[0]
+        want = sorted(round(x, 6) for _, v in ranked for x in (v["portfolio"]["cagr"], v["spy"].get("cagr") or 0))
+        cagr = figs.get("1_comparison_cagr.png")
+        got = sorted(round(b[2], 6) for b in cagr["axes"][0]["bars"]) if cagr else None
+        if not ranked or got != want:
+            f.append(f"partial comparison: CAGR bars {got}, want each ranked leg's CAGR and its benchmark's {want}")
     src = open(path).read()
     typed = re.findall(r"\b(?:19|20)\d\d-(?:19|20)\d\d\b", src)
     if typed:
@@ -471,6 +479,8 @@ RY_GC_MUTANTS = [
      "Max Drawdown by Exchange"),
     ("Australia and Brazil off a run-window file's comparison", "if on_window() or k not in NOT_COMPARED]",
      "if k not in NOT_COMPARED]"),
+    ("the benchmark bars from each leg's own CAGR", 'benches = [v["spy"].get("cagr") or 0 for _, v in ranked]',
+     'benches = [v["portfolio"]["cagr"] for _, v in ranked]'),
 ]
 
 # What differs by topic: the legacy comparison file (ref) and the chart count it draws, the base script's ref when the
@@ -493,7 +503,8 @@ CHART_TOPICS = {
                      "mutants": WH52_GC_MUTANTS},
     "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
                      "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
-                     "compared": ("Australia (ASX)", "Brazil (SAO)"), "mutants": RY_GC_MUTANTS},
+                     "compared": ("Australia (ASX)", "Brazil (SAO)"), "ranked": "comparison_legs",
+                     "mutants": RY_GC_MUTANTS},
 }
 
 

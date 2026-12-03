@@ -2041,7 +2041,7 @@ among them).
 
 ## Cost tiers are USD but market caps are local currency (found 2026-08-17)
 
-**Status:** Capability added to `costs.py`; three callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included); 52-week-high also charges trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
+**Status:** Capability added to `costs.py`; four callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included, and rising-yield's code, whose results follow at its rerun); 52-week-high and rising-yield also charge trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
 **Affects:** every backtest that calls `tiered_cost()` (77 of them)
 **Severity:** Minor. Understates costs outside the US, concentrated in Asia.
 
