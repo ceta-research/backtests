@@ -73,8 +73,6 @@ MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V4
 LAG_RULES = LAG_RULES_V1
-# The booked series, each with its own book: the main one, and under --exit-method both the LTP one.
-SERIES = ("portfolio_return", "portfolio_return_ltp")
 FETCH_MEMORY_MB = 4096
 FETCH_THREADS = 2
 # --- The streak rules (streak_years) ---
@@ -671,13 +669,12 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
     (the caller marks the rows: RunWindow.mark). fx: the leg's costs.get_fx_per_usd, which converts the USD cost
     tiers; each booked name's tier is its cap_used's, recorded as cost_rate in holdings_full.
 
-    Costs follow the "trades" convention (costs.trade_costs): each series pays for the trades its own books make.
-    The loop notes each series' book and mean return per row on a costs.TradeWalk, and the costs come off after it
-    (TradeWalk.apply). A value the walk refuses raises ValueError with its row's rebalance date and its series' key."""
+    Costs follow the "trades" convention: the loop notes each series' book and mean return per row on a
+    costs.TradeWalk, which takes each series' costs off its rows after the loop."""
     results = []
     dc = dc if dc is not None else DataChecks("uncapped", DATA_CHECKS)
     win = win if win is not None else RunWindow.typed()
-    walk = TradeWalk(SERIES[:1 + (exit_method == "both")] if use_costs else ())
+    walk = TradeWalk.for_run(exit_method, use_costs)
 
     for i in range(len(rebalance_dates) - 1):
         entry_date = rebalance_dates[i]
@@ -702,7 +699,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 **dc.row(entry_date, screened=True, priced=False),
                 "holdings": f"CASH ({len(portfolio)} passed, need {MIN_STOCKS})",
             })
-            walk.cash(results[-1])
+            walk.cash()
             if verbose:
                 print(f"    {entry_date}: {len(portfolio)} passed (< {MIN_STOCKS}), CASH")
             continue
@@ -757,7 +754,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 **dc.row(entry_date, screened=True, priced=True),
                 "holdings": f"CASH ({buyable} buyable at entry of {len(portfolio)} screened)",
             })
-            walk.cash(results[-1])
+            walk.cash()
             if verbose:
                 print(f"    {entry_date}: only {buyable} of {len(portfolio)} screened "
                       f"names were buyable at entry (< {MIN_STOCKS}), CASH")
@@ -800,7 +797,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                   f"port={port_return * 100:.1f}%{note}, "
                   f"bench={bench_return * 100 if bench_return else 0:.1f}%{excess}")
 
-    walk.apply()   # each series' rows less the cost of its trades
+    walk.apply()
     return results
 
 
