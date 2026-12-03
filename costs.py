@@ -207,3 +207,46 @@ def trade_costs(books):
         held = {s: ((1.0 + r) / total, rate) for s, (r, rate) in book.items()} if total > 0 else {}
         last = i
     return [math.fsum(t) for t in terms]
+
+
+SERIES = ("portfolio_return", "portfolio_return_ltp")   # a run's row keys: the main series, then exit method both's LTP
+
+
+class TradeWalk:
+    """One run's booked series under the "trades" convention. A topic's loop notes each series' book, or a cash
+    period, as it makes the row; apply() then takes each series' trade_costs off its own rows, once every cost that
+    lands on a row is known: its rebalance's trades, and its book's sale when the next period is cash or books no
+    name. keys: the series' row keys, none on a no-costs run, which then charges nothing."""
+
+    def __init__(self, keys=()):
+        self.series = {k: [] for k in keys}
+
+    @classmethod
+    def for_run(cls, exit_method, use_costs):
+        """A run's walk: the main series, and the LTP series too under exit method both; none on a no-costs run."""
+        return cls(SERIES[:1 + (exit_method == "both")] if use_costs else ())
+
+    def cash(self):
+        """A cash period, in each series' walk."""
+        for periods in self.series.values():
+            periods.append((None, None, 0.0))
+
+    def book(self, key, row, clean, rates, mean):
+        """One series' invested period: clean's (symbol, return before costs, cap) items, each at its one-way rate
+        in rates, mean the row's return before costs. A book for a key the walk doesn't keep is left alone."""
+        if key in self.series:
+            self.series[key].append((row, {s: (rr, rates[s]) for s, rr, _ in clean}, mean))
+
+    def apply(self):
+        """Each series' rows less the cost of its trades, a row rounded once from its mean before costs. A value
+        trade_costs refuses raises ValueError naming its row's rebalance date and its series' key."""
+        for key, periods in self.series.items():
+            try:
+                costs = trade_costs([b for _, b, _ in periods])
+            except ValueError as e:   # trade_costs says "period N: why", N the book's place in its series
+                place, why = str(e).split(": ", 1)
+                day = periods[int(place.split()[1])][0]["rebalance_date"]
+                raise ValueError(f"{day}, {key}: {why}") from None
+            for (row, b, mean), cost in zip(periods, costs):
+                if b:
+                    row[key] = round(mean - cost, 6) + 0.0   # + 0.0: a flat row less float noise is 0.0, not -0.0

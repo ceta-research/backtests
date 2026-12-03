@@ -66,7 +66,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         RowGuard, guarded_sql)
 from metrics import (compute_metrics, format_metrics,
                      period_accounting)
-from costs import tiered_cost, trade_costs, get_fx_per_usd
+from costs import tiered_cost, TradeWalk, get_fx_per_usd
 from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold)
 
@@ -85,8 +85,6 @@ MIN_ENTRY_PRICE = 1.0        # Skip sub-$1 entry prices (price data artifacts)
 DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V4
 LAG_RULES = LAG_RULES_V1
-# The booked series, each with its own book: the main one, and under --exit-method both the LTP one.
-SERIES = ("portfolio_return", "portfolio_return_ltp")
 
 # Development compute (max resources)
 FETCH_MEMORY_MB = 4096
@@ -403,23 +401,12 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
     (the caller marks the rows: RunWindow.mark). fx: the leg's costs.get_fx_per_usd, which converts the USD cost
     tiers; each booked name's tier is its cap_used's, recorded as cost_rate in holdings_full.
 
-    Costs follow the "trades" convention (costs.trade_costs): each series pays for the trades its own books make.
-    The loop keeps each series' book and mean return per row, and the costs come off after it, when every cost
-    that lands on a row is known: its rebalance's trades, and its book's sale when the next period is cash or
-    books no name. A value the walk refuses raises ValueError with its row's rebalance date and its series' key."""
+    Costs follow the "trades" convention: the loop notes each series' book and mean return per row on a
+    costs.TradeWalk, which takes each series' costs off its rows after the loop."""
     results = []
     dc = dc if dc is not None else DataChecks("uncapped", DATA_CHECKS)
     win = win if win is not None else RunWindow.typed()
-    # With costs on, each series' periods for costs.trade_costs: (row, book or None in cash, mean before costs)
-    series = {k: [] for k in SERIES[:1 + (exit_method == "both")]} if use_costs else {}
-
-    def note_cash():   # a cash period, in each series' walk
-        for periods in series.values():
-            periods.append((results[-1], None, 0.0))
-
-    def note_book(key, clean, rates, mean):   # an invested period's book, in one series' walk
-        if key in series:
-            series[key].append((results[-1], {s: (rr, rates[s]) for s, rr, _ in clean}, mean))
+    walk = TradeWalk.for_run(exit_method, use_costs)
 
     for i in range(len(rebalance_dates) - 1):
         entry_date = rebalance_dates[i]
@@ -446,7 +433,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 **dc.row(entry_date, screened=True, priced=False),
                 "holdings": f"CASH ({len(portfolio)} passed, need {MIN_STOCKS})",
             })
-            note_cash()
+            walk.cash()
             if verbose:
                 print(f"    {entry_date}: {len(portfolio)} passed (< {MIN_STOCKS}), CASH")
             continue
@@ -514,7 +501,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 **dc.row(entry_date, screened=True, priced=True),
                 "holdings": f"CASH ({buyable} buyable at entry of {len(portfolio)} screened)",
             })
-            note_cash()
+            walk.cash()
             if verbose:
                 print(f"    {entry_date}: only {buyable} of {len(portfolio)} screened "
                       f"names were buyable at entry (< {MIN_STOCKS}), CASH")
@@ -542,13 +529,13 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
             **dc.holdings_full(con, clean, entry_prices, booked, ltp_fill if exit_method == "ltp" else {},
                                entry_date, exit_date, offset_days, ltp, exit_offset_days=x_off, cost_rates=rates),
         })
-        note_book("portfolio_return", clean, rates, port_return)
+        walk.book("portfolio_return", results[-1], clean, rates, port_return)
         if exit_method == "both":
             c_ltp, r_ltp, rates_ltp = book(exit_ltp, verbose=False, record=False)
             mean_ltp = sum(r_ltp) / len(r_ltp) if r_ltp else 0.0
             results[-1].update({"portfolio_return_ltp": round(mean_ltp, 6),
                                 "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
-            note_book("portfolio_return_ltp", c_ltp, rates_ltp, mean_ltp)
+            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)
 
         if verbose:
             note = " before costs" if use_costs else ""   # a row's costs are known only after the loop
@@ -559,17 +546,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                   f"port={port_return * 100:.1f}%{note}, "
                   f"bench={bench_return * 100 if bench_return else 0:.1f}%{excess}")
 
-    # Costs: each series' rows less the cost of its trades. A row is rounded once, from its mean before costs.
-    for key, periods in series.items():
-        try:
-            costs = trade_costs([b for _, b, _ in periods])
-        except ValueError as e:   # the walk says "period N: why", N the book's place in its series
-            place, why = str(e).split(": ", 1)
-            day = periods[int(place.split()[1])][0]["rebalance_date"]
-            raise ValueError(f"{day}, {key}: {why}") from None
-        for (row, b, mean), cost in zip(periods, costs):
-            if b:
-                row[key] = round(mean - cost, 6) + 0.0   # + 0.0: a flat row less float noise is 0.0, not -0.0
+    walk.apply()
     return results
 
 

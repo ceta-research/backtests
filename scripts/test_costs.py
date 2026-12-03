@@ -23,6 +23,17 @@ finite): each must raise ValueError, as the book's first name and as its second.
 rate of 0.0 are values a book can hold, so a ValueError on RUN or SHORT is a failure with its own message. The
 run's books given as an iterator cost what the list costs.
 
+costs.TradeWalk keeps each booked series' periods while a topic's loop makes its rows, and apply() takes each
+series' trade_costs off its own rows after the loop. WALK_STEPS is two series over six periods, each row typed:
+a first book whose mean has a seventh decimal (a row is rounded once, from its mean before costs), a cash period
+in both series (each sells its own book, charged to its last invested row, and the cash row gains no key), a
+series that books no name (its book is sold, and its row is not rewritten), a row whose mean is 0.0 and whose only
+cost is the drift back to equal weight (under 0.0001, still charged), a flat row less float noise stored 0.0, not
+-0.0, and a last book that is not sold, whose 0.0 mean pays its drift, the last two in each series. TAIL_STEPS ends
+in cash. WALK_REFUSED: a value the walk refuses raises ValueError naming its row's rebalance date and its series'
+key. A walk with no series charges nothing, and a book noted for a series the walk doesn't keep is left alone.
+TradeWalk.for_run walks the main series, and the LTP series too under exit method both; none with costs off.
+
 Every mutant of costs.py must fail a check, and by a wrong answer, not an error.
 
 Usage:
@@ -143,6 +154,106 @@ def off_range(walk, bad):
     return "; ".join(out)
 
 
+MAIN, LTP = "portfolio_return", "portfolio_return_ltp"
+
+
+def ten(ret):
+    """Ten names on the lowest tier, name i returning ret(i)."""
+    return {f"C{i:02d}": (ret(i), LO) for i in range(10)}
+
+
+# (rebalance date, main book, LTP book): a book is {symbol: (return before costs, rate)}, None a cash period, and
+# {} a period the series books no name in.
+WALK_STEPS = [
+    ("2020-01-01", {"A": (0.2000009, HI), "B": (0.0, MID)}, {"A": (0.2, HI), "B": (-0.5, MID)}),
+    ("2020-04-01", None, None),
+    ("2020-07-01", ten(lambda i: 0.2 if i < 5 else 0.0), {"C00": (0.1, LO)}),
+    ("2020-10-01", ten(lambda i: 0.0), {}),
+    ("2021-01-01", ten(lambda i: 0.2), ten(lambda i: 0.2)),
+    ("2021-04-01", ten(lambda i: 0.0), ten(lambda i: 0.0)),
+    ("2021-07-01", ten(lambda i: 0.2 if i < 5 else 0.0), ten(lambda i: 0.2 if i < 5 else 0.0)),
+    ("2021-10-01", ten(lambda i: 0.0), ten(lambda i: 0.0)),
+]
+# Each row after apply(), typed: 0 pays its entries and its book's sale in the cash period after it (main
+# 0.10000045 - 0.0080909095 = 0.09191; the rounded mean 0.1 would give 0.091909); 1 is cash; 2 the main series'
+# entries, the LTP series' entry and its sale when it books no name in 3 (0.1 - 0.002); 3 the main series' drift
+# only (1/11 at 0.1%), the LTP row not rewritten; 4 carried with no trade (main) and the LTP series' re-entry; 5 a
+# flat row whose drift is float noise, 0.0, in each series; 6 carried; 7 each series' drift only, on a mean of 0.0.
+WALK_ROWS = [{MAIN: 0.09191, LTP: -0.158412}, {MAIN: 0.0}, {MAIN: 0.099, LTP: 0.098}, {MAIN: -9.1e-05, LTP: 0.0},
+             {MAIN: 0.2, LTP: 0.199}, {MAIN: 0.0, LTP: 0.0}, {MAIN: 0.1, LTP: 0.1}, {MAIN: -9.1e-05, LTP: -9.1e-05}]
+# The rows as the loop makes them, before any cost: each series' mean rounded, a cash row 0.0 alone.
+WALK_GROSS = [{MAIN: 0.1, LTP: -0.15}, {MAIN: 0.0}, {MAIN: 0.1, LTP: 0.1}, {MAIN: 0.0, LTP: 0.0}, {MAIN: 0.2, LTP: 0.2},
+              {MAIN: 0.0, LTP: 0.0}, {MAIN: 0.1, LTP: 0.1}, {MAIN: 0.0, LTP: 0.0}]
+TAIL_STEPS = [("2020-01-01", {"A": (0.2, HI), "B": (0.0, MID)}, None), ("2020-04-01", None, None)]
+TAIL_ROWS = [{MAIN: 0.091909}, {MAIN: 0.0}]
+# costs.TradeWalk.for_run's series: (exit method, costs on) -> the keys it walks
+FOR_RUN = {("drop", True): (MAIN,), ("ltp", True): (MAIN,), ("both", True): (MAIN, LTP),
+           ("drop", False): (), ("both", False): ()}
+WALK_REFUSAL = "a booked return under -100% or not finite"
+WALK_REFUSED = [
+    ([("2020-01-01", {"A": (float("nan"), HI)}, {"A": (0.1, HI)})], f"2020-01-01, {MAIN}: {WALK_REFUSAL}"),
+    (WALK_STEPS[:2] + [("2020-07-01", {"A": (0.1, HI)}, {"A": (float("nan"), HI)})],
+     f"2020-07-01, {LTP}: {WALK_REFUSAL}"),
+]
+
+
+def walk_rows(mod, steps, keys=(MAIN, LTP)):
+    """The rows a topic's loop would make over steps, each series noted on a TradeWalk of keys, after apply()."""
+    walk, rows = mod.TradeWalk(keys), []
+    for i, (day, main, ltp) in enumerate(steps):
+        row = {"rebalance_date": day, "exit_date": steps[i + 1][0] if i + 1 < len(steps) else "end", MAIN: 0.0}
+        rows.append(row)
+        if main is None:
+            walk.cash()
+            continue
+        for key, book in ((MAIN, main), (LTP, ltp)):
+            if book is None:   # a series the run doesn't book (an LTP series outside exit method both)
+                continue
+            mean = sum(r for r, _ in book.values()) / len(book) if book else 0.0
+            row[key] = round(mean, 6)
+            walk.book(key, row, [(s, r, None) for s, (r, _) in book.items()], {s: x for s, (_, x) in book.items()},
+                      mean)
+    walk.apply()
+    return [{k: v for k, v in r.items() if k not in ("rebalance_date", "exit_date")} for r in rows]
+
+
+def typed(rows):
+    """Rows by repr, so -0.0 isn't 0.0."""
+    return [{k: repr(v) for k, v in r.items()} for r in rows]
+
+
+def walk_failures(src):
+    out = []
+    try:
+        mod = load(src)
+        got = walk_rows(mod, WALK_STEPS)
+        tail = walk_rows(mod, TAIL_STEPS)
+        main_only = walk_rows(mod, WALK_STEPS, keys=(MAIN,))
+        free = walk_rows(mod, WALK_STEPS, keys=())
+        runs = {k: tuple(mod.TradeWalk.for_run(*k).series) for k in FOR_RUN}
+        refused = []
+        for steps, want in WALK_REFUSED:
+            try:
+                walk_rows(mod, steps)
+                refused.append(("no raise", want))
+            except Exception as e:
+                refused.append((f"{type(e).__name__}: {e}", f"ValueError: {want}"))
+    except Exception as e:
+        return [f"error: {type(e).__name__}: {e}"]
+    if typed(got) != typed(WALK_ROWS):
+        out.append(f"the walk's rows {typed(got)}, want {typed(WALK_ROWS)}")
+    if typed(tail) != typed(TAIL_ROWS):
+        out.append(f"the run that ends in cash: {typed(tail)}, want {typed(TAIL_ROWS)}")
+    want_main = [{**r, **({LTP: g[LTP]} if LTP in g else {})} for r, g in zip(WALK_ROWS, WALK_GROSS)]
+    if typed(main_only) != typed(want_main):
+        out.append(f"a walk of the main series only: {typed(main_only)}, want {typed(want_main)}")
+    if free != WALK_GROSS:
+        out.append(f"a walk with no series: {free}, want the rows as the loop made them, {WALK_GROSS}")
+    out += [f"for_run{k} walks {runs[k]}, want {want}" for k, want in FOR_RUN.items() if runs[k] != want]
+    out += [f"a refused value: {g}, want {w}" for g, w in refused if g != w]
+    return out
+
+
 def failures(src):
     try:
         walk = load(src).trade_costs
@@ -178,6 +289,12 @@ TARGET = "target = 1.0 / len(book)"
 RANGE = "math.isfinite(r) and r >= -1.0"
 RATE = "math.isfinite(rate) and rate >= 0.0"
 END ="    return [math.fsum(t) for t in terms]"
+WALKED = "trade_costs([b for _, b, _ in periods])"
+WALK_ROW = "row[key] = round(mean - cost, 6)"
+COSTED = "                if b:\n"
+FOR_RUN_SERIES = 'SERIES[:1 + (exit_method == "both")] if use_costs else ()'
+REFUSAL_DAY = 'day = periods[int(place.split()[1])][0]["rebalance_date"]'
+REFUSAL_SAYS = 'raise ValueError(f"{day}, {key}: {why}") from None'
 MUTANTS = {
     "an entry charged nothing": ("held.get(s, (0.0, 0.0))[0]", "held.get(s, (target, 0.0))[0]"),
     "end weights not drifted": ("{s: ((1.0 + r) / total, rate) for", "{s: (target, rate) for"),
@@ -226,11 +343,46 @@ MUTANTS = {
     "the end values added in book order": (
         "math.fsum(1.0 + r for r, _ in book.values())",
         "__import__('functools').reduce(float.__add__, [1.0 + r for r, _ in book.values()], 0.0)"),
+    # TradeWalk
+    "a cash period in the first series' walk only": (
+        "        for periods in self.series.values():\n            periods.append(",
+        "        for periods in list(self.series.values())[:1]:\n            periods.append("),
+    "a period that books no name left out of its series' walk": (
+        "        if key in self.series:\n", "        if key in self.series and clean:\n"),
+    "a book noted for a series the walk doesn't keep": (
+        "        if key in self.series:\n", "        if self.series.setdefault(key, []) is not None:\n"),
+    "the costs taken off the rounded row": (WALK_ROW, "row[key] = round(row[key] - cost, 6)"),
+    "a flat row less float noise stored -0.0": (f"{WALK_ROW} + 0.0", WALK_ROW),
+    "a sale charged at the run's end": (WALKED, "trade_costs([b for _, b, _ in periods] + [None])"),
+    "the cash periods that end a run left out of the walk": (
+        WALKED, "trade_costs([b for j, (_, b, _) in enumerate(periods) if any(x for _, x, _ in periods[j:])])"),
+    "the main series charged on the last series' books whenever its own holds a name": (
+        WALKED, "trade_costs([(l if b else b) for (_, b, _), (_, l, _) in zip(periods, list(self.series.values())[-1])])"),
+    "a row whose mean before costs is 0.0 pays nothing": (COSTED, "                if b and mean:\n"),
+    "a row of the LTP series whose mean before costs is 0.0 pays nothing": (
+        COSTED, "                if b and (mean or key == next(iter(self.series))):\n"),
+    "a flat row of the LTP series less float noise stored -0.0": (
+        f"{WALK_ROW} + 0.0", f"{WALK_ROW} + (0.0 if key == next(iter(self.series)) else -0.0)"),
+    "for_run walks a series on a no-costs run": (FOR_RUN_SERIES, 'SERIES[:1 + (exit_method == "both")]'),
+    "for_run leaves the LTP series out under both": (FOR_RUN_SERIES, "SERIES[:1] if use_costs else ()"),
+    "for_run walks the LTP series under ltp": (FOR_RUN_SERIES, 'SERIES[:1 + (exit_method != "drop")] if use_costs else ()'),
+    "a row whose cost is under 0.0001 pays nothing": (COSTED, "                if b and cost >= 1e-4:\n"),
+    "a cost key added to each costed row": (COSTED, COSTED + '                    row["cost" + key[16:]] = cost\n'),
+    "a refused value left named by its place in the series": (REFUSAL_SAYS, "raise"),
+    "a refused value named for the first series, whichever series held it": (
+        REFUSAL_SAYS, REFUSAL_SAYS.replace("{key}", "{next(iter(self.series))}")),
+    "a refused value dated by its row's exit": (REFUSAL_DAY, REFUSAL_DAY.replace("rebalance_date", "exit_date")),
+    "a refused value dated by its place among the invested periods": (
+        REFUSAL_DAY, REFUSAL_DAY.replace("periods[", "[p for p in periods if p[1]][")),
 }
 
 
+def checks(src):
+    return failures(src) + walk_failures(src)
+
+
 def main():
-    base = failures(SRC)
+    base = checks(SRC)
     if base:
         print("test_costs: FAIL", base)
         sys.exit(1)
@@ -242,7 +394,7 @@ def main():
                 print(f"test_costs: FAIL (mutant anchor not unique: {name})")
                 sys.exit(1)
             src = src.replace(old, new)
-        got = failures(src)
+        got = checks(src)
         if not got:
             survived.append(name)
         elif all(f.startswith("error:") for f in got):
@@ -251,7 +403,8 @@ def main():
         print("test_costs: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
     print(f"test_costs: PASS ({len(RUN)} periods, {len(SHORT)} short runs, one book in two orders and "
-          f"{len(OFF_RANGE)} values refused; {len(MUTANTS)} mutants caught)")
+          f"{len(OFF_RANGE)} values refused; the walk of two series over {len(WALK_STEPS)} periods, a run that "
+          f"ends in cash and {len(WALK_REFUSED)} refused runs; {len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":
