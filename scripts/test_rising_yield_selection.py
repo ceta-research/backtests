@@ -13,11 +13,15 @@ It covers:
 - the rising test: three strictly rising yields, the oldest positive, a NULL or zero year breaking the run, and the
   current DPS above FY-1's; ROE, payout and the floor; one line per ISIN; the order by the two-year rise;
 - the yield rule on all three rows: above the ceiling, cross-currency and unverifiable rows drop their line, each
-  recorded with its row's period end and counted once per line; reach b's same-currency band; reach c's hand list
-  on its own leg only, and hand_stale; the rule runs before the top-30 cut, so rank 31 refills;
+  recorded with its row's period end and counted once per line; it reads the raw key_metrics cap, not check M's
+  cap_used; reach b's same-currency band; reach c's hand list on its own leg only and on the listed row only, and
+  hand_stale; the rule runs before the top-30 cut, so rank 31 refills;
+- lr-1's longest lag stays under the hops' 300-day floor;
 - O3: a lookback_clip line's FY rows before its first own day leave, the receipt listings' and plain line starts'
   stay;
-- the committed results: no hand_stale entry, and each leg's hand entries and sha equal the code's.
+- screen.py ranks the backtest's names on one date;
+- the committed results: no hand_stale entry, and each leg's hand entries and sha equal the code's (checked on
+  made-up files too).
 
 Usage:
     python scripts/test_rising_yield_selection.py [repo root]
@@ -28,6 +32,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import types
 from datetime import date, datetime, timedelta, timezone
 
@@ -123,6 +128,9 @@ MAIN = {
     "NOPAID_B": {**co(RISING), "cf": {}},
     "HAND": co(RISING),
     "HAND_OTHER": co(RISING),
+    "HAND_OLD": co((0.005, 0.01, 0.02, 0.03, 0.04)),              # listed on its 2016 row, which D doesn't read
+    # FY19 in CAD, its yield equal to paid over the raw cap; check M halves its cap, and the rule reads the raw one
+    "RAWCAP": co(RISING, paid={F19: (-0.04 * CAP, "CAD")}),
     # lr-1: the year to 2020-03-31 filed the day after D (ratios and metrics alike), so the year before is current
     "FILED_LATE": co((0.02, 0.03, 0.05, 0.01), periods=M_ENDS, km=[(M_ENDS[2], 0.2, CAP), (M_ENDS[3], -0.05, CAP)],
                      filed=[(p, f"{p.year}-06-01") for p in M_ENDS[:3]] + [(M_ENDS[3], "2020-07-02")]),
@@ -131,13 +139,15 @@ MAIN = {
 }
 HAND_ENTRY = ("HAND", F18.isoformat(), LEG, "scale", 0.03, CAP, "made up")
 HAND_OTHER_ENTRY = ("HAND_OTHER", F18.isoformat(), "LSE", "scale", 0.03, CAP, "made up")
+HAND_OLD_ENTRY = ("HAND_OLD", "2016-12-31", LEG, "class_cap", 0.01, CAP, "made up")
 STALE_ENTRIES = (("OK", F18.isoformat(), LEG, "scale", 0.0303, CAP, "1% off"),
                  ("OK", "2010-12-31", LEG, "class_cap", 0.03, CAP, "row gone"),
                  ("NULLCCY", F18.isoformat(), LEG, "scale", 0.03002, CAP, "within 0.5%"))
 # keys: the current yield minus FY-2's, in the SQL's floating point
 IN_C = {"OK": (0.04, 0.02), "EDGE_AGE": (0.045, 0.02), "LONG": (0.05, 0.02), "E300": (0.05, 0.02),
         "E430": (0.05, 0.02), "NULLCCY": (0.04, 0.02), "SAME_B": (0.04, 0.02), "NOPAID_B": (0.04, 0.02),
-        "HAND_OTHER": (0.04, 0.02), "FILED_LATE": (0.05, 0.02), "NODATE": (0.05, 0.02)}
+        "HAND_OTHER": (0.04, 0.02), "FILED_LATE": (0.05, 0.02), "NODATE": (0.05, 0.02), "HAND_OLD": (0.04, 0.02),
+        "RAWCAP": (0.04, 0.02)}
 IN_A = {**IN_C, "HAND": (0.04, 0.02)}                     # the hand list reads on reach c only
 IN_B = {k: v for k, v in IN_A.items() if k != "SAME_B"}
 
@@ -264,12 +274,40 @@ def early_rows(con, table):
                             "GROUP BY symbol").fetchall())
 
 
+def committed_check_failures(src):
+    """committed_failures on made-up leg files: it passes one whose hand entries and sha are the code's, and refuses
+    one that records a hand_stale entry and one whose sha differs."""
+    code = load(src).YieldGuard(LEG).block()
+    good = {"reach": "c", "hand": code["hand"], "hand_sha256": code["hand_sha256"], "hand_stale": []}
+    files = {"returns_NYSE.json": good, "returns_SET.json": {**good, "hand_sha256": "0" * 64},
+             "returns_LSE.json": {**good, "hand_stale": [{"symbol": "X", "fy": "2020-12-31"}]}}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, block in files.items():
+            with open(os.path.join(tmp, name), "w") as fh:
+                json.dump({"yield_guard": block}, fh)
+        got = sorted(x.split(":")[0] for x in committed_failures(src, tmp))
+    return [] if got == ["returns_LSE.json", "returns_SET.json"] else [f"committed check refused {got}"]
+
+
+def lag_pin_failures(mod):
+    """lr-1's longest lag (a US filing date's window, a market's days, an era's) stays under the hops' 300-day floor,
+    so FY-1 and FY-2 are readable whenever the current row is."""
+    cfg = mod.LAG_RULES
+    markets = cfg["markets"].values()
+    longest = max([cfg["us"]["window_days"], cfg["us"]["no_date_days"]] + [m["days"] for m in markets]
+                  + [e["days"] for m in markets for e in m.get("eras", ())])
+    return [] if longest < mod.PRIOR_FY_MIN_DAYS else [f"lr-1's longest lag {longest} days reaches the hop floor"]
+
+
 def failures(src):
     out = []
     try:
         mod = load(src)
         con = fetch(mod, MAIN, EX, [D])
-        guard, yc = mod.TrajectoryGuard(), mod.YieldGuard(LEG, reach="c", hand=(HAND_ENTRY, HAND_OTHER_ENTRY))
+        con.execute("INSERT INTO cap_check (symbol, filing_epoch, rule, cap_div) VALUES ('RAWCAP', ?, 'checked', 2.0)",
+                    [ep(F19)])
+        guard = mod.TrajectoryGuard()
+        yc = mod.YieldGuard(LEG, reach="c", hand=(HAND_ENTRY, HAND_OLD_ENTRY, HAND_OTHER_ENTRY))
         got_c = screen(mod, con, D, guard=guard, yields=yc)
         got_b = screen(mod, con, D, yields=mod.YieldGuard(LEG, reach="b", hand=(HAND_ENTRY,)))
         got_a = screen(mod, con, D, yields=mod.YieldGuard(LEG, reach="a", hand=(HAND_ENTRY,)))
@@ -288,6 +326,7 @@ def failures(src):
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
         got_screen = screen_book(src)
+        out += committed_check_failures(src) + lag_pin_failures(mod)
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]
     for name, got, want in (("reach c", got_c, book(IN_C)), ("reach b", got_b, book(IN_B)),
@@ -304,7 +343,8 @@ def failures(src):
     drops = [(d["symbol"], d["reason"], date.fromisoformat(d["fy"])) for d in y["drops"]]
     if drops != DROPS_C:
         out.append(f"yield drops {drops} != {DROPS_C}")
-    hand = [dict(zip(("symbol", "fy", "found_in", "kind", "vendor_yield", "raw_cap", "evidence"), HAND_ENTRY))]
+    hand = [dict(zip(("symbol", "fy", "found_in", "kind", "vendor_yield", "raw_cap", "evidence"), e))
+            for e in (HAND_ENTRY, HAND_OLD_ENTRY)]
     if y["hand"] != hand or y["hand_sha256"] != hashlib.sha256(json.dumps(hand, sort_keys=True).encode()).hexdigest():
         out.append(f"the leg's hand entries {y['hand']} or their sha")
     if [(e["symbol"], e["fy"]) for e in stale.stale] != [("OK", "2010-12-31"), ("OK", F18.isoformat())]:
@@ -322,12 +362,11 @@ def failures(src):
     return out
 
 
-def committed_failures():
-    """Each committed leg file with a yield_guard block: no hand_stale entry, and its hand entries and sha equal the
-    code's for that leg."""
-    mod = load(SRC)
+def committed_failures(src=SRC, res=os.path.join(ROOT, "rising-yield", "results")):
+    """Each committed leg file in res with a yield_guard block: no hand_stale entry, and its hand entries and sha
+    equal the code's (src's) for that leg."""
+    mod = load(src)
     out = []
-    res = os.path.join(ROOT, "rising-yield", "results")
     for f in sorted(os.listdir(res)) if os.path.isdir(res) else ():
         if not (f.startswith("returns_") and f.endswith(".json")):
             continue
@@ -387,6 +426,12 @@ MUTANTS = {
     "band on every reach": ('return SAME_CCY_BAND if self.reach == "b" else None', "return SAME_CCY_BAND"),
     "band too wide": ("SAME_CCY_BAND = (0.5, 2.0)", "SAME_CCY_BAND = (0.3, 4.0)"),
     "stale tolerance 5%": ("HAND_TOLERANCE = 0.005 ", "HAND_TOLERANCE = 0.05 "),
+    "hand keyed on the symbol alone": ("AND {epoch} = {utc_epoch(date.fromisoformat(e['fy']))} ",
+                                       "AND {epoch} IS NOT NULL "),
+    "the rule's cap from cap_used": ("        {YIELD_INPUT_CTES}\n",
+                                     "        {YIELD_INPUT_CTES.replace('MAX(marketCap) AS marketCap FROM metrics_cache', "
+                                     "'MAX(cap_used) AS marketCap FROM km')}\n"),
+    "hop floor 180 days (lr-1's US window)": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 180 "),
     # O3
     "no clip cut": ("    if cut:   # a lookback_clip", "    if False:   # a lookback_clip"),
     "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),

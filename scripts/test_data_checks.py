@@ -2462,10 +2462,10 @@ def defensive_source():
 
 def ry_source(src=None):
     """synthetic_source() as a rising-yield leg, or src, a copy of it with more rows (the run window's), its bars
-    through vary(): the universe rules' profile columns with isAdr and industry; on every FY row a yield rising each
-    year at a slope distinct per line (from 0.03 at 1998, so every line, the special names included, ranks apart
-    and stays under the 25% ceiling), DPS rising, payout 50% and reportedCurrency THB; and FY dividends paid that
-    agree with the yield, in THB."""
+    through vary(): the universe rules' profile columns with isAdr and industry, RY_ADDED's lines; on every FY row a
+    yield rising each year at a slope distinct per line (from 0.03 at 1998, so every line, the special names
+    included, ranks apart and stays under the 25% ceiling), DPS rising, payout 50% and reportedCurrency THB; and FY
+    dividends paid that agree with the yield, in THB."""
     src = synthetic_source() if src is None else src
     rule_columns(src)
     src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
@@ -2474,6 +2474,16 @@ def ry_source(src=None):
     for col, typ in (("dividendYield", "DOUBLE"), ("dividendPerShare", "DOUBLE"), ("dividendPayoutRatio", "DOUBLE"),
                      ("reportedCurrency", "VARCHAR")):
         src.execute(f"ALTER TABLE financial_ratios ADD COLUMN {col} {typ}")
+    for s, (name, isin, cap) in RY_ADDED.items():
+        src.execute("INSERT INTO profile VALUES (?, 'SET', 'TH', ?, 'Industrials', 5e10, TRUE, 'THB', ?, NULL, FALSE,"
+                    " FALSE, FALSE, NULL)", [s, isin, name])
+        for y in range(1998, 2025):
+            fy = date(y, 12, 31)
+            src.execute("INSERT INTO financial_ratios (symbol, period, date, dateEpoch) VALUES (?, 'FY', ?, ?)",
+                        [s, fy.isoformat(), ep(fy)])
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
+        if s != AG_BR_ORD:
+            window_bars(src, s)
     names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall())
     src.execute("CREATE TEMP TABLE _ry_slope(symbol VARCHAR, slope DOUBLE)")
     src.executemany("INSERT INTO _ry_slope VALUES (?, ?)", [(s, 0.001 + 0.00002 * i) for i, s in enumerate(names)])
@@ -2707,6 +2717,19 @@ def asset_growth_rules_failures(src, tmp, mod=None, tag=""):
     return f + stand_in_failures(drop)
 
 
+def ry_rules_failures(src, tmp, mod=None, tag=""):
+    """rising-yield's universe rules ur-5 end to end on ry_source(): MFIC is removed under ur-5's hand list (reason
+    known) and never held, and AG_BR_PREF holds its SAO company's slot as a class twin (stand_in_failures)."""
+    res, _ = run_topic("rising-yield", src, "drop", "on", tmp, mod=mod, tag=tag)
+    ur = res["universe_rules"]
+    held_at, _ = held_dates(res["period_data"])
+    removed = {r["symbol"]: r["reason"] for r in ur["ordinary_shares"]["removed"]}
+    f = [] if ur.get("version") == "ur-5" else [f"rising-yield universe_rules version {ur.get('version')}"]
+    if removed.get("MFIC") != "known" or held_at("MFIC"):
+        f.append(f"MFIC removed as {removed.get('MFIC')}, held at {sorted(held_at('MFIC'))}")
+    return f + stand_in_failures(res)
+
+
 def stand_in_failures(res):
     """AG_BR_PREF holds its SAO company's slot as a class twin in res (a run with data checks on): held in every
     invested book and listed there by class_stand_ins (one line keyed), AG_BR_ORD never held."""
@@ -2808,6 +2831,10 @@ WH52_UNPRICED = "UNP.BK"
 WH52_ADDED = {AG_BR_ORD: (AG_RULES[AG_BR_ORD][0], AG_RULES[AG_BR_ORD][2], 5.04e10),
               AG_BR_PREF: (AG_RULES[AG_BR_PREF][0], AG_RULES[AG_BR_PREF][2], 5.05e10),
               WH52_UNPRICED: ("Unpriced Holdings PCL", "TH3000060001", 5.06e10)}
+# the lines ry_source adds, in the same form. AG_BR_ORD gets no bar, so AG_BR_PREF holds the SAO company's slot as
+# a class twin; MFIC is on ur-5's hand list (a business development company) and not on ur-4's.
+RY_ADDED = {AG_BR_ORD: WH52_ADDED[AG_BR_ORD], AG_BR_PREF: WH52_ADDED[AG_BR_PREF],
+            "MFIC": ("MidCap Financial Investment Corporation", "TH6000010001", 5.07e10)}
 WH52_THIN = "A07.BK"   # its added bars trade 10 shares, as its FY2010 December bars do: check M finds no evidence
 # no added bars: two fillers that never reach 100 bars in a lookback, so the uncapped arm, which ranks the NVDR lines
 # and INFL.BK too, still fits the top 30 (else A07.BK's thin 2010 closes cut it there on 2011-01-01)
@@ -4109,6 +4136,12 @@ def main():
         ur2.UNIVERSE_RULES = du.UNIVERSE_RULES_V2
         expect_fail(f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)",
                     fcf_rules_failures(srcs["fcf-conversion"], tmp, mod=ur2, tag=".ur2"))
+        expect("rising-yield universe rules ur-5 and its SAO class twin end to end",
+               ry_rules_failures(srcs["rising-yield"], tmp))
+        ur4 = load_topic("rising-yield")
+        ur4.UNIVERSE_RULES = du.UNIVERSE_RULES_V4
+        expect_fail("rising-yield on ur-4's rules (MFIC held)",
+                    ry_rules_failures(srcs["rising-yield"], tmp, mod=ur4, tag=".ur4"))
         # without the call a run with data checks on still completes (the uncapped arm raises): its book must fail
         call, text = "ur.mark_twins(con)", open(os.path.join(ROOT, "fcf-conversion", "backtest.py")).read()
         check(text.count(call) == 1, f"fcf-conversion calls {call} once (the mutant's anchor)")
