@@ -52,9 +52,11 @@ import scan_results_invariant as sri   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 from gate_ltp import check_stage_a, first_diff   # noqa: E402
 
-TOPICS = ("defensive-quality", "cyclical-timing", "deleveraging", "asset-growth", "fcf-conversion", "52-week-high")
+TOPICS = ("defensive-quality", "cyclical-timing", "deleveraging", "asset-growth", "fcf-conversion", "52-week-high",
+          "rising-yield")
 FREQ = tdc.FREQ   # the quarterly topics: deleveraging and 52-week-high
-UNPRICED_TOPICS = ("defensive-quality", "asset-growth", "fcf-conversion", "52-week-high")   # cash rows: None, or the list
+UNPRICED_TOPICS = ("defensive-quality", "asset-growth", "fcf-conversion", "52-week-high",   # cash rows: None, or the list
+                   "rising-yield")
 # the partial period's unpriced names: DLST.BK (delisted in 2018, no entry price), and on 52-week-high, which ranks on
 # prices and never screens DLST.BK then, its leg's line with no entry bar
 UNPRICED = {"52-week-high": [tdc.WH52_UNPRICED]}
@@ -225,7 +227,8 @@ def sources():
     return {"defensive-quality": extend(tdc.defensive_source()), "cyclical-timing": synthetic, "deleveraging": synthetic,
             "asset-growth": extend(tdc.asset_growth_source()),
             "fcf-conversion": tdc.vary(extend(tdc.fcf_source())),   # dc-3's rule S: the 2026 bars vary too
-            "52-week-high": tdc.wh52_source(extend(tdc.synthetic_source()))}   # its daily bars added after 2026's
+            "52-week-high": tdc.wh52_source(extend(tdc.synthetic_source())),   # its daily bars added after 2026's
+            "rising-yield": tdc.ry_source(extend(tdc.synthetic_source()))}     # its yields set on the 2025 rows too
 
 
 _WINDOWS = {}   # one window per fixture and kind: run_single copies it (for_leg) before grid() changes it

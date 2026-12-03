@@ -2460,6 +2460,36 @@ def defensive_source():
     return src
 
 
+def ry_source(src=None):
+    """synthetic_source() as a rising-yield leg, or src, a copy of it with more rows (the run window's), its bars
+    through vary(): the universe rules' profile columns with isAdr and industry; on every FY row a yield rising each
+    year at a slope distinct per line (from 0.03 at 1998, so every line, the special names included, ranks apart
+    and stays under the 25% ceiling), DPS rising, payout 50% and reportedCurrency THB; and FY dividends paid that
+    agree with the yield, in THB."""
+    src = synthetic_source() if src is None else src
+    rule_columns(src)
+    src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
+    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    src.execute("UPDATE profile SET isAdr = FALSE")
+    for col, typ in (("dividendYield", "DOUBLE"), ("dividendPerShare", "DOUBLE"), ("dividendPayoutRatio", "DOUBLE"),
+                     ("reportedCurrency", "VARCHAR")):
+        src.execute(f"ALTER TABLE financial_ratios ADD COLUMN {col} {typ}")
+    names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall())
+    src.execute("CREATE TEMP TABLE _ry_slope(symbol VARCHAR, slope DOUBLE)")
+    src.executemany("INSERT INTO _ry_slope VALUES (?, ?)", [(s, 0.001 + 0.00002 * i) for i, s in enumerate(names)])
+    src.execute("""UPDATE financial_ratios r SET reportedCurrency = 'THB', dividendPayoutRatio = 0.5,
+                   dividendYield = 0.03 + s.slope * (CAST(LEFT(r.date, 4) AS INTEGER) - 1998),
+                   dividendPerShare = 1.0 + 0.1 * (CAST(LEFT(r.date, 4) AS INTEGER) - 1998)
+                   FROM _ry_slope s WHERE s.symbol = r.symbol""")
+    src.execute("DROP TABLE _ry_slope")
+    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
+                " commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
+    src.execute("INSERT INTO cash_flow_statement SELECT r.symbol, 'FY', r.date, r.dateEpoch, -r.dividendYield * k.marketCap,"
+                " -r.dividendYield * k.marketCap, 'THB' FROM financial_ratios r"
+                " JOIN key_metrics k ON k.symbol = r.symbol AND k.dateEpoch = r.dateEpoch")
+    return vary(src)
+
+
 # Each data-checks topic's rebalance frequency: the quarterly ones' expectations differ from the annual ones'
 FREQ = {"deleveraging": "quarterly", "52-week-high": "quarterly"}
 
@@ -2489,8 +2519,8 @@ def run_topic(topic, src, run_mode, data_checks, tmp, full_holdings=False, win=N
 
 ITEM_KEYS = {"symbol", "entry_bar", "entry_price", "exit_bar", "exit_price", "exit", "return"}
 # each item also records its name's one-way cost tier (cost_rate); these topics charge trades (costs.trade_costs)
-COST_RATE_TOPICS = {"52-week-high"}
-LAG_RULE_TOPICS = {"52-week-high"}   # their results carry lag rule lr-1's block (data_utils.LagRule)
+COST_RATE_TOPICS = {"52-week-high", "rising-yield"}
+LAG_RULE_TOPICS = {"52-week-high", "rising-yield"}   # their results carry lag rule lr-1's block (data_utils.LagRule)
 
 
 def holdings_full_failures(topic, src, tmp):
@@ -2839,7 +2869,7 @@ def wh52_source(src=None):
 
 # The data checks each opted-in topic runs: its block's version, and its rules the version's config
 DC_VERSIONS = {"deleveraging": "dc-1", "cyclical-timing": "dc-1", "defensive-quality": "dc-1", "asset-growth": "dc-1",
-               "fcf-conversion": "dc-3", "52-week-high": "dc-3"}
+               "fcf-conversion": "dc-3", "52-week-high": "dc-3", "rising-yield": "dc-3"}
 DC_CONFIGS = {"dc-1": du.DATA_CHECKS_V1, "dc-2": du.DATA_CHECKS_V2, "dc-3": du.DATA_CHECKS_V3}
 
 
@@ -3260,8 +3290,8 @@ def hand_list_failures(root=ROOT, entries=None):
     return f
 
 
-# The data-checks topics' committed files with no data_checks block, by topic: none.
-NO_BLOCK_FILES = {}
+# The data-checks topics' committed files with no data_checks block, by topic: rising-yield's 17 legs until its rerun.
+NO_BLOCK_FILES = {"rising-yield": 17}
 
 
 def review_failures(root=ROOT, effects=None, entries=None, no_block=None):
@@ -3625,6 +3655,15 @@ HAND_TOPIC_MUTANTS = {
         '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)',
         '            c_ltp = [(s, exit_ltp[s] / entry_prices[s] - 1, mc) for s, _, mc in c_ltp]\n'
         '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)'),
+    "rising-yield's cost walk reads the returns from before the hand list": (
+        "rising-yield",
+        'walk.book("portfolio_return", results[-1], clean, rates, port_return)',
+        'walk.book("portfolio_return", results[-1], [(s, booked[s] / entry_prices[s] - 1, mc) for s, _, mc in clean],'
+        ' rates, port_return)'),
+    "rising-yield's hand list skipped": (
+        "rising-yield",
+        "            clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)   # dc-3's hand list\n",
+        ""),
 }
 
 
@@ -4046,7 +4085,7 @@ def main():
             expect(name, failures + ([stale] if failures else []))
     # every opted-in topic end to end, and gate 15
     srcs = {"defensive-quality": defensive_source(), "asset-growth": asset_growth_source(),
-            "fcf-conversion": fcf_source(), "52-week-high": wh52_source()}
+            "fcf-conversion": fcf_source(), "52-week-high": wh52_source(), "rising-yield": ry_source()}
     src = synthetic_source()
     with tempfile.TemporaryDirectory() as tmp:
         for t in DATA_CHECKS_TOPICS:
