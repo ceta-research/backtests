@@ -1625,9 +1625,9 @@ days), so no hand-list entry takes them, and they stay in the code's Korea leg.
 ur-4 also ends BCE-PY.TO after 2025-09-30, so a quarterly screen from 2025-10-01 leaves it out; an
 annual book entered on 2025-07-01 still exits in 2026. 52-week-high runs ur-4 on the quarterly
 grid, so its 2025-10 book can't hold BCE-PY.TO: its committed TSX file holds the line in 20
-quarters, the last from 2021-07-01. dividend-growth runs ur-5, which keeps that line end, on the annual July grid, so its 2025-07-01 screen
-can rank BCE-PY.TO; its payout ratio is over 0.8 in each fiscal year 2021 to 2024, so it fails the screen
-there. Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
+quarters, the last from 2021-07-01. dividend-growth and rising-yield run ur-5, which keeps that line end, on
+the annual July grid, so their 2025-07-01 screens can rank BCE-PY.TO; its payout ratio is over 0.8 in each
+fiscal year 2021 to 2024, so it fails both screens there (rising-yield's payout cap is 0.75). Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
 that holds BCE-PY.TO in a period exiting on or after 2026-01-01 (it reads `holdings` and
 `holdings_full`), so a run whose 2025 or 2026 book holds it can't be published as it stands.
 Nothing maps BCE's common to BCE.TO in 2026 yet.

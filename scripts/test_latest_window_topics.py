@@ -14,7 +14,8 @@
              test_data_checks.py, with the shared modules checked to load from there
   2 WINDOW   with FY2025 rows and 2026 bars to 2026-11-10 added, each topic runs pinned to 2026-11-06
              and through RunWindow.latest (run day 2026-11-09), 52-week-high on its own copy of the leg
-             with daily bars (quarterly), dividend-growth on its own copy with dividends to 2025:
+             with daily bars (quarterly), dividend-growth on its own copy with dividends to 2025, rising-yield
+             on its own copy with its yields set on the 2025 rows:
                the leg's keys and values, every row marked and only the last partial
                the partial row's window exits on the end date, and the benchmark's too
                a held name that stops trading before the end date (and trades again after it) fills

@@ -12,7 +12,8 @@ A run on the run window keeps full years in annual_returns and a short final yea
               and the close its last exit used in the window text
   3 LEGACY    a file with no end_date (asset-growth's results at LEGACY_REF, before the run window)
               gives the same series and the same window text as before, and no title suffix
-  4 CHARTS    for each topic in CHART_TOPICS (asset-growth, fcf-conversion, 52-week-high, dividend-growth), its
+  4 CHARTS    for each topic in CHART_TOPICS (asset-growth, fcf-conversion, 52-week-high, dividend-growth,
+              rising-yield), its
               generate_charts.py draws every chart of its typed-year comparison file (pinned at the topic's
               legacy ref) as the base ref did (same files, titles, footers, lines and bars; 52-week-high's
               with the port's one named change, wh52_legacy), draws a partial leg with the helpers' series
@@ -466,7 +467,7 @@ WH52_GC_MUTANTS = [
      '        if False:\n            cut.append'),
 ]
 
-RY_SLUGS ={"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}
+RY_SLUGS = {"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}
 RY_SPY = 'spy_years, spy_vals = growth_series(data[exchanges[0]], "spy")'
 RY_BARS = ('    ax.barh([y - 0.2 for y in ys], cagrs, 0.4, color="#1a5276", alpha=0.85, label="Rising Yield")\n'
            '    ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85, label="Its local benchmark")\n')
@@ -495,6 +496,7 @@ RY_GC_MUTANTS = [
     ("the legend labels swapped", RY_BARS, RY_BARS.replace('"Rising Yield"', "@")
      .replace('"Its local benchmark"', '"Rising Yield"').replace("@", '"Its local benchmark"')),
 ]
+
 DG_SLUGS = {"us": US, "india": "NSE", "canada": "TSX", "uk": "LSE", "germany": "XETRA", "switzerland": "SIX",
             "sweden": "STO", "hong": "HKSE", "japan": "JPX", "taiwan": "TAI", "china": "SHZ_SHH", "korea": "KSC",
             "south": "JNB"}
