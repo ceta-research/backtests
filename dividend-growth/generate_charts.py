@@ -11,6 +11,10 @@ Cash years are marked on the per-exchange charts. A market invested in fewer
 than half its years is labelled mostly cash, too thin to test. A market with no
 results or no invested year gets no chart, and its old PNG is deleted.
 
+A run-window file's partial final year is the last point and the last, hatched
+bar, and its titles carry the window the file records. A typed-year file charts
+as before.
+
 Usage:
     cd backtests
     python3 dividend-growth/generate_charts.py
@@ -19,8 +23,8 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (money, money_axis_label, money_formatter, currency_prefix, localize_money_title,
-                         benchmark_legend, is_usd_benchmark_proxy)
+from chart_utils import (money_formatter, currency_prefix, benchmark_legend, is_usd_benchmark_proxy, annual_bars,
+                         growth_series, hatch_partial, leg_window, partial_note, run_window)
 import os
 import sys
 
@@ -41,7 +45,7 @@ EXCHANGE_LABELS = {
     "STO": "Sweden", "TSX": "Canada", "SHZ_SHH": "China",
     "HKSE": "Hong Kong", "JPX": "Japan", "LSE": "UK", "ASX": "Australia",
     "KSC": "Korea", "SIX": "Switzerland", "TAI": "Taiwan",
-    "JNB": "South Africa", "PAR": "France",
+    "JNB": "South Africa",
 }
 
 STRATEGY_NAME = "Dividend Growth"
@@ -78,7 +82,7 @@ def skip_charts(what, why, *names):
 
 
 def cash_years(data):
-    """Years the portfolio sat in cash (too few qualifying stocks): 0%, still compounded."""
+    """Years the portfolio sat in cash (too few qualifying stocks): 0%, still compounded. The full years only."""
     annual = data.get("annual_returns") or []
     held = {}
     for p in data.get("period_data") or []:
@@ -119,13 +123,9 @@ def plot_cumulative(data, exchange_key, label, bench_name):
         return
 
     years = [a["year"] for a in annual]
-    port_vals = [1.0]
-    spy_vals = [1.0]
-    for a in annual:
-        port_vals.append(port_vals[-1] * (1 + a["portfolio"] / 100))
-        spy_vals.append(spy_vals[-1] * (1 + a["spy"] / 100))
-    # "year" is the year a holding period starts: 1 at the first start, each value at its period's end
-    x = [years[0]] + [y + 1 for y in years]
+    # 1 at the first period's start, each value at its period's end, then the partial year's
+    x, port_vals = growth_series(data, "portfolio", initial=1.0)
+    spy_vals = growth_series(data, "spy", initial=1.0)[1]
     cash = cash_years(data)
 
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -133,7 +133,7 @@ def plot_cumulative(data, exchange_key, label, bench_name):
         ax.axvspan(y, y + 1, color=CASH_COLOR, linewidth=0, zorder=0)
     ax.plot(x, port_vals, "b-", linewidth=2, label=STRATEGY_NAME)
     ax.plot(x, spy_vals, "r--", linewidth=1.5, label=bench_name)
-    set_title(ax, f"{STRATEGY_NAME}: Cumulative Growth ({label})", data)
+    set_title(ax, f"{STRATEGY_NAME}: Cumulative Growth ({label}{leg_window(data)})", data)
     ax.set_xlabel("Year")
     ax.set_ylabel("Growth of " + currency_prefix(exchange_key) + "1")
     if cash:
@@ -160,34 +160,34 @@ def plot_annual(data, exchange_key, label, bench_name):
     if not annual:
         return
 
-    years = [str(a["year"]) for a in annual]
-    port_ret = [a["portfolio"] for a in annual]
-    spy_ret = [a["spy"] for a in annual]
+    years, port_ret = annual_bars(data, "portfolio")
+    spy_ret = annual_bars(data, "spy")[1]
 
     x = np.arange(len(years))
     width = 0.35
     cash = cash_years(data)
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    ax.bar(x - width/2, port_ret, width, label=STRATEGY_NAME, color="#2196F3")
-    ax.bar(x + width/2, spy_ret, width, label=bench_name, color="#FF5722", alpha=0.7)
+    groups = [ax.bar(x - width/2, port_ret, width, label=STRATEGY_NAME, color="#2196F3"),
+              ax.bar(x + width/2, spy_ret, width, label=bench_name, color="#FF5722", alpha=0.7)]
+    hatch_partial(groups, data)
     # A cash year has no bar: label it so it does not read as a 0% invested year.
     for i, a in enumerate(annual):
         if a["year"] in cash:
             ax.text(i - width/2, 0, "cash", rotation=90, ha="center", va="bottom", fontsize=7,
                     color="#2196F3")
-    set_title(ax, f"{STRATEGY_NAME}: Annual Returns ({label})", data)
+    set_title(ax, f"{STRATEGY_NAME}: Annual Returns ({label}{leg_window(data, bars=True)})", data)
     ax.set_xlabel("Year")
     ax.set_ylabel("Return (%)")
     ax.set_xticks(x)
-    ax.set_xticklabels(years, rotation=45, ha="right")
+    ax.set_xticklabels([str(y) for y in years], rotation=45, ha="right")
     ax.legend()
     ax.grid(True, alpha=0.3, axis="y")
     ax.axhline(y=0, color="black", linewidth=0.5)
-    if cash:
-        fig.text(0.5, -0.02, "\"cash\": too few qualifying stocks at that rebalance. The portfolio held "
-                             f"cash (0%) in {len(cash)} of {len(years)} years.",
-                 ha="center", va="top", fontsize=8, color="gray")
+    notes = [f"\"cash\": too few qualifying stocks at that rebalance. The portfolio held cash (0%) in {len(cash)} "
+             f"of {len(annual)} years." if cash else "", partial_note(data)]
+    if any(notes):
+        fig.text(0.5, -0.02, "\n".join(n for n in notes if n), ha="center", va="top", fontsize=8, color="gray")
 
     os.makedirs(CHARTS_DIR, exist_ok=True)
     path = os.path.join(CHARTS_DIR, market_charts(label)[1])
@@ -243,7 +243,7 @@ def plot_cagr_comparison(legs, left_out, all_results):
     ax.set_yticks(y_pos)
     ax.set_yticklabels(exchanges)
     ax.set_xlabel("CAGR (%)")
-    ax.set_title(f"{STRATEGY_NAME}: CAGR by Exchange", fontsize=14)
+    ax.set_title(f"{STRATEGY_NAME}: CAGR by Exchange{run_window(all_results, [k for k, _, _ in legs])}", fontsize=14)
     ax.grid(True, alpha=0.3, axis="x")
     handles = [Patch(color="#4CAF50", label="Beat its benchmark"),
                Patch(color="#F44336", label="Trailed its benchmark")]
