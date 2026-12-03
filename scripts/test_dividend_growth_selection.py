@@ -440,9 +440,12 @@ def streak_failures(src):
 # SPLIT's raw stays flat in 2014 across a 6:5 split the vendor applied to its earlier rows: a factor-only rise the
 # split explains, so both readings give 11 and it is recorded for that alone; the split is listed as small.
 # CLIP and START begin on 2016-01-01 (line starts), and only CLIP is a lookback clip: its rows before then are cut.
-REC_RAW = {**{("FIXED", 2015): 0.8}, **{("SPLIT", y): 1.2 for y in range(2009, 2014)}}
-REC_SPLITS = {"SPLIT": [(ep(date(2014, 2, 1)), 6.0, 5.0)]}
-REC_PRICES = {"FLAG": (60.0, 15.0)}   # (adjClose, close) at each entry bar; (50.0, 50.0) otherwise
+# HALVED's 2:1 in 2015 is one the vendor applied: counted, not listed, and its 2015 rise is explained.
+# SHORT's streak is 7 (cuts in 2011 and 2013), and its one flagged row, 2010's, is outside that window.
+REC_RAW = {**{("FIXED", 2015): 0.8}, **{("SPLIT", y): 1.2 for y in range(2009, 2014)},
+           **{("HALVED", y): 2.0 for y in range(2009, 2015)}}
+REC_SPLITS = {"SPLIT": [(ep(date(2014, 2, 1)), 6.0, 5.0)], "HALVED": [(ep(date(2015, 2, 1)), 2.0, 1.0)]}
+REC_PRICES = {"FLAG": (60.0, 15.0), "SHORT": (40.0, 40.0)}   # (adjClose, close) at each entry bar; 50.0 otherwise
 REC_LINES = {
     "FIXED": (up(2009, 2020), "THB", "THB"),
     "ROUND": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "THB"),
@@ -456,6 +459,9 @@ REC_LINES = {
                for y, v in up(2009, 2020).items()}, "THB", "THB"),
     "CLIP": (up(2009, 2020), "THB", "THB"),
     "START": (up(2009, 2020), "THB", "THB"),
+    "HALVED": (up(2009, 2020), "THB", "THB"),
+    "SHORT": ({2009: 1.0, 2010: 9.0, 2011: 1.1, 2012: 1.2, **{y: 1.0 + 0.1 * (y - 2013) for y in range(2013, 2021)}},
+              "THB", "THB"),
 }
 
 
@@ -482,25 +488,28 @@ def record_con(lines=REC_LINES, prices=REC_PRICES, days=(D21,)):
         con.execute("INSERT INTO universe VALUES (?)", [s])
         for d in days:
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)",
-                        [s, ep(d + timedelta(days=1)), *prices.get(s, (50.0, 50.0))])
+                        [s, ep(d + timedelta(days=1)), *prices.get((s, d), prices.get(s, (50.0, 50.0)))])
     return con
 
 
 # Two screens, July 2020 and July 2021. LAGGED (ROUND's shape: its window reaches back to 2009, though the rules'
 # run is 1) is no candidate in 2020 and its close is 7.25 at both entry bars. Each screen tests every line on the
-# years no earlier screen tested on it, so each of its rows over 1.45, from 2014 on, is flagged once.
-LAG_LINES = {"LAGGED": (REC_LINES["ROUND"][0], "THB", "THB"), "CLEAN": REC_LINES["CLEAN"]}
+# years no earlier screen tested on it, so each of its rows over 1.45, from 2014 on, is flagged once. DROPPED has
+# no row over 0.20 of its 2020 close (50.0) and closes at 7.25 in 2021: only its 2020 row is tested then.
+LAG_LINES = {"LAGGED": (REC_LINES["ROUND"][0], "THB", "THB"), "DROPPED": REC_LINES["CLEAN"],
+             "CLEAN": REC_LINES["CLEAN"]}
+LAG_FLAGS = {"LAGGED": [f"{y}-05-15" for y in range(2014, 2021)], "DROPPED": ["2020-05-15"]}
 
 
 def flag_failures(mod):
     rec = mod.StreakRecord()
-    con = record_con(LAG_LINES, {"LAGGED": (7.25, 7.25)}, (D20, D21))
+    con = record_con(LAG_LINES, {"LAGGED": (7.25, 7.25), ("DROPPED", D21): (7.25, 7.25)}, (D20, D21))
     rec.build(con, _Rules())
     rec.record(con, D20, ["CLEAN"], 1)
     rec.record(con, D21, sorted(LAG_LINES), 1)
-    flags = {x["symbol"]: x for x in rec.periods[1]["lines"]}.get("LAGGED", {}).get("flags")
-    want = [f"{y}-05-15" for y in range(2014, 2021)]
-    return [] if flags and [f[0] for f in flags] == want else [f"LAGGED's flags in July 2021 {flags}, want {want}"]
+    lines = {x["symbol"]: x for x in rec.periods[1]["lines"]}
+    have = {s: [f[0] for f in lines.get(s, {}).get("flags", [])] for s in LAG_FLAGS}
+    return [] if have == LAG_FLAGS else [f"the flags in July 2021 {have}, want {LAG_FLAGS}"]
 
 
 def record_failures(src):
@@ -515,8 +524,8 @@ def record_failures(src):
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
     lines = {x["symbol"]: x for x in blk["periods"][0]["lines"]}
-    if list(lines) != ["CLIP", "CROSS", "FIXED", "FLAG", "ROUND", "SPIKE", "SPLIT"]:
-        out.append(f"recorded {list(lines)}, want CLIP, CROSS, FIXED, FLAG, ROUND, SPIKE and SPLIT")
+    if list(lines) != ["CLIP", "CROSS", "FIXED", "FLAG", "HALVED", "ROUND", "SPIKE", "SPLIT"]:
+        out.append(f"recorded {list(lines)}, want CLIP, CROSS, FIXED, FLAG, HALVED, ROUND, SPIKE and SPLIT")
     x = lines.get("CLIP", {})
     if (x.get("streak"), x.get("vendor_streak")) != (4, 11) or {w for _, w in x.get("changed", [])} != {"clipped"}:
         out.append(f"CLIP: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('changed')}")
@@ -542,8 +551,9 @@ def record_failures(src):
         out.append(f"FLAG's flags {flags}, want its 2020 row against the close 15.0")
     if lines.get("SPIKE", {}).get("spikes") != [["2014-05-15", 10.0]]:
         out.append(f"SPIKE's spikes {lines.get('SPIKE', {}).get('spikes')}")
-    want = {"lines": 11, "cross_currency_lines": 1, "changed_line_years": {"clipped": 7, "rounding": 2},
-            "flagged_rows": 1, "spike_rows": 1, "reverse_years": 0, "repaired_rows": 1, "split_outcomes": {"small": 1}}
+    want = {"lines": 13, "cross_currency_lines": 1, "changed_line_years": {"clipped": 7, "rounding": 2},
+            "flagged_rows": 1, "spike_rows": 1, "reverse_years": 0, "repaired_rows": 1,
+            "split_outcomes": {"applied": 1, "small": 1}}
     if blk["counts"] != want:
         out.append(f"counts {blk['counts']}, want {want}")
     entries = blk["one_off"]["entries"]
@@ -703,6 +713,12 @@ RECORD_MUTANTS = {
         '"splits": sorted([s, *o] for s, x in self.lines.items() for o in x["rebased"] if o[2] != "applied"),',
         '"splits": [],'),
     "split outcomes not counted": ('"split_outcomes": dict(sorted(', '"split_outcomes": dict() and dict(sorted('),
+    "applied records not counted": ('for o in x["rebased"]).items()))}',
+                                    'for o in x["rebased"] if o[2] != "applied").items()))}'),
+    "applied records listed": (' for o in x["rebased"] if o[2] != "applied"),', ' for o in x["rebased"]),'),
+    "a line with no flagged row left untested": ("FROM p LEFT JOIN div_calendar d", "FROM p JOIN div_calendar d"),
+    "a flagged row outside the window listed": ("for x in self.flagged.get(s, []) if read(x)]",
+                                                "for x in self.flagged.get(s, [])]"),
     "the lookback clips not passed": ("clips = {s: ur.starts[s][0] for s in ur.clips}", "clips = {}"),
     "every line start clipped": ("for s in ur.clips}", "for s in ur.starts}"),
     "only the screen's last year tested for flags": ("int(str(d)[:4]) > self.read_to.get(s, 0)",
