@@ -17,12 +17,15 @@ import sys
 import types
 from datetime import date, datetime, timedelta, timezone
 
+import duckdb
+
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATH = os.path.join(ROOT, "dividend-growth", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
-sys.path.insert(0, ROOT)
+sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+import test_data_checks as tdc  # noqa: E402
 
 D21, D20 = date(2021, 7, 1), date(2020, 7, 1)   # last complete years: 2020 and 2019
 FLOOR = 1e9
@@ -68,6 +71,8 @@ COMPANIES = {
     "HIGH_PAYOUT": (up(2009, 2020), 8e9, 0.95, 100.0),              # 11, payout over the cap
     "NEG_FCF": (up(2009, 2020), 8e9, 0.40, -5.0),                   # 11, negative FCF
     "SMALL": (up(2009, 2020), 5e8, *OK),                            # 11, under the size floor
+    # 1 / 0 under the rules, 11 / 10 on the vendor's rows: its 2019 rise is under the tolerance
+    "ROUNDED": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: up(2009, 2018)[2018] * 1.1}, 8.5e9, *OK),
 }
 # streak DESC, marketCap DESC, symbol; one line per ISIN
 BOOK_2021 = [("CLEAN", 5e9), ("FUTURE_CUT", 4e9), ("RESTART", 9e9), ("TWIN_A", 3e9),
@@ -77,49 +82,46 @@ BOOK_2020 = [("STOPPED_2020", 8e9), ("FLAT_2020", 7e9), ("CUT_2020", 6e9), ("CLE
              ("RESTART", 9e9), ("TWIN_A", 3e9), ("TIE_A", 2e9), ("TIE_B", 2e9)]
 
 
-def tables():
-    """{cache table: [columns, rows]} of what the topic's fetch loads."""
-    fin = "filing_epoch BIGINT, period VARCHAR"
-    t = {"div_calendar": ["symbol VARCHAR, date VARCHAR, adjDividend DOUBLE", []],
-         "ratios_cache": [f"symbol VARCHAR, dividendPayoutRatio DOUBLE, {fin}", []],
-         "metrics_cache": [f"symbol VARCHAR, marketCap DOUBLE, {fin}", []],
-         "cashflow_cache": [f"symbol VARCHAR, freeCashFlow DOUBLE, {fin}", []],
-         "prices_cache": ["symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE", []],
-         "isin_map": ["symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN", []]}
+def warehouse():
+    """A DuckDB stand-in for the warehouse holding COMPANIES on NYSE: profile (ur-4's columns, every line an
+    ordinary share), FY rows for 2018 to 2020 filed 60 days after the year end, dividend_calendar (both columns
+    equal), no splits, and a bar the day after each rebalance date."""
+    src = duckdb.connect()
+    src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR, "
+                "sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, companyName VARCHAR, "
+                "cik VARCHAR, isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR)")
+    for t, cols in (("financial_ratios", "dividendPayoutRatio DOUBLE"), ("key_metrics", "marketCap DOUBLE"),
+                    ("cash_flow_statement", "freeCashFlow DOUBLE, reportedCurrency VARCHAR"),
+                    ("income_statement", "filingDate VARCHAR")):
+        src.execute(f"CREATE TABLE {t}(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch BIGINT, {cols})")
+    src.execute("CREATE TABLE dividend_calendar(symbol VARCHAR, date VARCHAR, adjDividend DOUBLE, dividend DOUBLE)")
+    src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, date VARCHAR, dateEpoch BIGINT, numerator DOUBLE, "
+                "denominator DOUBLE)")
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, dateEpoch BIGINT, adjClose DOUBLE, "
+                "close DOUBLE, volume DOUBLE)")
     for s, (divs, mcap, payout, fcf) in COMPANIES.items():
-        t["div_calendar"][1] += [(s, f"{y}-05-15", v) for y, v in divs.items()]
+        isin = "XX000TWIN" if s.startswith("TWIN") else f"XX000{s}"
+        src.execute("INSERT INTO profile VALUES (?, 'NYSE', 'US', ?, 'Industrials', ?, TRUE, 'USD', ?, NULL, "
+                    "FALSE, FALSE, FALSE, 'Machinery')", [s, isin, mcap, f"{s.title()} Corp"])
+        src.executemany("INSERT INTO dividend_calendar VALUES (?, ?, ?, ?)",
+                        [(s, f"{y}-05-15", v, v) for y, v in divs.items()])
         for fy in (2018, 2019, 2020):
-            e = ep(date(fy, 12, 31))
-            t["ratios_cache"][1].append((s, payout, e, "FY"))
-            t["metrics_cache"][1].append((s, mcap, e, "FY"))
-            t["cashflow_cache"][1].append((s, fcf, e, "FY"))
-        t["prices_cache"][1] += [(s, ep(d + timedelta(days=1)), 50.0, 1e6) for d in (D20, D21)]
-        t["isin_map"][1].append((s, "XX000TWIN" if s.startswith("TWIN") else f"XX000{s}", True, True))
-    return t
-
-
-class _Client:
-    """Stands in for CetaResearch in fetch_data_via_api: the profile rows, nothing else."""
-
-    def query(self, sql, **kw):
-        return [{"symbol": s, "exchange": "NYSE"} for s in COMPANIES]
+            d = date(fy, 12, 31)
+            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, ?)", [s, d.isoformat(), ep(d), payout])
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, d.isoformat(), ep(d), mcap])
+            src.execute("INSERT INTO cash_flow_statement VALUES (?, 'FY', ?, ?, ?, 'USD')", [s, d.isoformat(), ep(d), fcf])
+            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?)",
+                        [s, d.isoformat(), ep(d), (d + timedelta(days=60)).isoformat()])
+        for d in (D20, D21):
+            day = d + timedelta(days=1)
+            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 50.0, 50.0, 1e6)", [s, day.isoformat(), ep(day)])
+    return src
 
 
 def fetch(mod):
-    """The topic's own fetch_data_via_api over the made-up rows: div_annual and div_yoy are built by its SQL."""
-    t = tables()
-
-    def fill(con, name):
-        cols, rows = t[name]
-        con.execute(f"CREATE TABLE {name}({cols})")
-        con.executemany(f"INSERT INTO {name} VALUES ({', '.join('?' * len(rows[0]))})", rows)
-        return len(rows)
-
-    mod.query_parquet = lambda client, sql, con, table_name, **kw: fill(con, table_name)
-    mod.load_isin_map = lambda client, con, *a, **kw: fill(con, "isin_map")
-    mod.remove_price_oscillations = lambda *a, **k: None
+    """The topic's own fetch_data_via_api over the warehouse, data checks off: div_yoy is built by its rules."""
     mod.print = lambda *a, **k: None
-    return mod.fetch_data_via_api(_Client(), ["NYSE"], [D20, D21])
+    return mod.fetch_data_via_api(tdc.FakeClient(warehouse()), ["NYSE"], [D20, D21])
 
 
 def failures(src):
@@ -135,46 +137,45 @@ def failures(src):
     out = []
     for label, got, want in (("July 2021 book", got21, BOOK_2021), ("July 2020 book", got20, BOOK_2020),
                              (f"July 2021 top {CUT}", cut21, BOOK_2021[:CUT])):
-        if got != want:
-            out.append(f"{label} {[s for s, _ in got]} != {[s for s, _ in want]}")
+        if [(s, c) for s, c, _ in got] != want:
+            out.append(f"{label} {[s for s, _, _ in got]} != {[s for s, _ in want]}")
     return out
 
 
 HAVING = "HAVING COUNT(*) >= ? AND MAX(d.yr) = ?"
-ORDER = "ORDER BY consecutive_years DESC, marketCap DESC, symbol"
-MAX_YEAR = "max_year = target_date.year - 1"
+ORDER = "ORDER BY consecutive_years DESC, marketCap DESC NULLS LAST, symbol"
+MAX_YEAR = "max_year = target_date.year - 1\n"
 MUTANTS = {
-    # the old bug, half one: LAG over paid years only, so a skipped year reads as an increase
-    "gap year counted as an increase": (
-        "                  AND LAG(yr) OVER (PARTITION BY symbol ORDER BY yr) = yr - 1\n", ""),
-    "year after a gap dropped, not a break": ('"DELETE FROM div_yoy WHERE prev_div IS NULL"',
-                                              '"DELETE FROM div_yoy WHERE prev_div IS NULL'
-                                              ' OR (increased = 0 AND total_div > prev_div)"'),
+    # the old bug, half one: a skipped year read as an increase
+    "the year after a gap not a break": ('            out[y] = (False, "gap")\n', "            continue\n"),
+    "a gap year compared with the last paid year": ("        if y - 1 not in adj:\n", "        if False:\n"),
     # the old bug, half two: the run need not end at the last complete year
     "streak not anchored": (HAVING, "HAVING COUNT(*) >= ? AND ? IS NOT NULL"),
     "anchored a year early": (HAVING, "HAVING COUNT(*) >= ? AND MAX(d.yr) >= ? - 1"),
-    "reads the rebalance year": (MAX_YEAR, "max_year = target_date.year"),
-    "last complete year a year stale": (MAX_YEAR, "max_year = target_date.year - 2"),
+    "reads the rebalance year": (MAX_YEAR, "max_year = target_date.year\n"),
+    "last complete year a year stale": (MAX_YEAR, "max_year = target_date.year - 2\n"),
     "a later cut hides the streak": ("WHERE increased = 0 AND yr <= ?", "WHERE increased = 0 AND ? IS NOT NULL"),
-    "later increases counted": ("              AND d.yr <= ?\n", "              AND ? IS NOT NULL\n"),
+    "later increases counted": ("d.increased = 1 AND d.yr <= ?", "d.increased = 1 AND ? IS NOT NULL"),
     # threshold, ranking, tie-break and the wiring around them stay as they were
-    "flat year counted as an increase": ("CASE WHEN total_div > LAG(total_div)",
-                                         "CASE WHEN total_div >= LAG(total_div)"),
+    "flat year counted as an increase": ("elif not adj[y] > adj[y - 1] * (1 + tol):", "elif not adj[y] >= adj[y - 1]:"),
     "no minimum streak": (HAVING, "HAVING ? IS NOT NULL AND MAX(d.yr) = ?"),
     "minimum streak exclusive": (HAVING, "HAVING COUNT(*) > ? AND MAX(d.yr) = ?"),
-    "floor and anchor parameters swapped": ("[max_year, max_year, MIN_STREAK, max_year,",
-                                            "[max_year, max_year, max_year, MIN_STREAK,"),
+    "floor and anchor parameters swapped": ("streak_params = [max_year, max_year, MIN_STREAK, max_year]",
+                                            "streak_params = [max_year, max_year, max_year, MIN_STREAK]"),
     "ranked by size first": (ORDER, "ORDER BY marketCap DESC, consecutive_years DESC, symbol"),
     "shortest streak first": (ORDER, "ORDER BY consecutive_years, marketCap DESC, symbol"),
     "tie-break reversed": (ORDER, ORDER + " DESC"),
-    "no same-security dedup": ("FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})",
-                               "FROM ({candidates})"),
-    "cut before the dedup": ('          AND km.marketCap > ?\n    """',
-                             "          AND km.marketCap > ?\n        ORDER BY s.consecutive_years DESC,"
-                             f' km.marketCap DESC, s.symbol LIMIT {CUT}\n    """'),
+    "no same-security dedup": ("FROM ({isin_dedup_sql(candidates, target_date,",
+                               "FROM ({(lambda *a, **k: candidates)(candidates, target_date,"),
+    "cut before the dedup": ("FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol\n",
+                             "FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol ORDER BY"
+                             f" s.consecutive_years DESC, p.marketCap DESC, s.symbol LIMIT {CUT}\n"),
     "no payout cap": ("AND fr.dividendPayoutRatio <= ?", "AND ? IS NOT NULL"),
     "no FCF test": ("AND cf.freeCashFlow > ?", "AND ? IS NOT NULL"),
-    "no size floor": ("AND km.marketCap > ?", "AND ? IS NOT NULL"),
+    "no size floor": ('_passing_sql("km.cap_used > ?")', '_passing_sql("? IS NOT NULL")'),
+    "the screen reads the vendor's verdicts": (
+        'rows += [(s, y, int(v[0])) for y, v in self.lines[s]["years"].items() if v[0] is not None]',
+        'rows += [(s, y, int(v[1])) for y, v in self.lines[s]["years"].items() if v[1] is not None]'),
 }
 
 
@@ -304,6 +305,9 @@ STREAK_CASES = {
          "cross": True},
         {2022: (False, True, "factor_only")},
         {"rebased": [("2025-12-29", 4.0, "cross_currency", None)], "sums": {2024: 148.0}, "factor_only": [2022]}),
+    "the first paid year after a gap is a break": (
+        {"rows": yearly((2010, 1.0), (2011, 1.1), (2013, 1.3), (2014, 1.4))},
+        {2011: (True, True, "rise"), 2013: (False, False, "adj"), 2014: (True, True, "rise")}, {}),
     "exact duplicate rows count once": (
         {"rows": rising(2015, 2018) + [("2018-05-15", 1.3, 1.3)]},
         {2018: (True, True, "rise")}, {"sums": {2018: 1.3}}),

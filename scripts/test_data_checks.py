@@ -2489,8 +2489,8 @@ def run_topic(topic, src, run_mode, data_checks, tmp, full_holdings=False, win=N
 
 ITEM_KEYS = {"symbol", "entry_bar", "entry_price", "exit_bar", "exit_price", "exit", "return"}
 # each item also records its name's one-way cost tier (cost_rate); these topics charge trades (costs.trade_costs)
-COST_RATE_TOPICS = {"52-week-high"}
-LAG_RULE_TOPICS = {"52-week-high"}   # their results carry lag rule lr-1's block (data_utils.LagRule)
+COST_RATE_TOPICS = {"52-week-high", "dividend-growth"}
+LAG_RULE_TOPICS = {"52-week-high", "dividend-growth"}   # their results carry lag rule lr-1's block (data_utils.LagRule)
 
 
 def holdings_full_failures(topic, src, tmp):
@@ -2771,6 +2771,31 @@ def fcf_rules_failures(src, tmp, mod=None, tag=""):
     return f + stand_in_failures(drop)
 
 
+def dg_source(src=None):
+    """synthetic_source() as a dividend-growth leg (or src, a copy of it with more rows), its bars through vary():
+    ur-4's profile columns, a payout ratio of 0.4 on every FY ratios row, free cash flow equal to net income on THB
+    cash-flow rows, and a dividend on 15 May of each year from 1990 to 2025 on every line, rising 5% a year, in both
+    columns: A05.BK's raw twice its adjDividend before its 2019 2:1 split and A07.BK's a fifth of it before its 2019
+    1:5, both splits applied, so every line, the special names included, ranks from the 2000 screen on."""
+    src = synthetic_source() if src is None else src
+    rule_columns(src)
+    for col, typ in (("isAdr", "BOOLEAN"), ("industry", "VARCHAR")):
+        src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+    src.execute("UPDATE profile SET isAdr = FALSE")
+    src.execute("ALTER TABLE financial_ratios ADD COLUMN dividendPayoutRatio DOUBLE")
+    src.execute("UPDATE financial_ratios SET dividendPayoutRatio = 0.4")
+    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
+                " freeCashFlow DOUBLE, reportedCurrency VARCHAR)")
+    src.execute("INSERT INTO cash_flow_statement SELECT symbol, 'FY', date, dateEpoch, netIncome, 'THB'"
+                " FROM income_statement")
+    src.execute("CREATE TABLE dividend_calendar(symbol VARCHAR, date VARCHAR, adjDividend DOUBLE, dividend DOUBLE)")
+    raw_of = {"A05.BK": lambda y: 2.0 if y < 2019 else 1.0, "A07.BK": lambda y: 0.2 if y < 2020 else 1.0}
+    src.executemany("INSERT INTO dividend_calendar VALUES (?, ?, ?, ?)",
+                    [(s, f"{y}-05-15", 1.05 ** (y - 1990), 1.05 ** (y - 1990) * raw_of.get(s, lambda _: 1.0)(y))
+                     for s in FILLERS + SPECIAL for y in range(1990, 2026)])
+    return vary(src)
+
+
 # 52-week-high ranks on prices, so DLST.BK, with no bar after its delisting, is never screened then: WH52_UNPRICED
 # ranks every quarter and has no bar in any entry window, so each invested period lists it as unpriced
 WH52_UNPRICED = "UNP.BK"
@@ -2839,7 +2864,7 @@ def wh52_source(src=None):
 
 # The data checks each opted-in topic runs: its block's version, and its rules the version's config
 DC_VERSIONS = {"deleveraging": "dc-1", "cyclical-timing": "dc-1", "defensive-quality": "dc-1", "asset-growth": "dc-1",
-               "fcf-conversion": "dc-3", "52-week-high": "dc-3"}
+               "fcf-conversion": "dc-3", "52-week-high": "dc-3", "dividend-growth": "dc-3"}
 DC_CONFIGS = {"dc-1": du.DATA_CHECKS_V1, "dc-2": du.DATA_CHECKS_V2, "dc-3": du.DATA_CHECKS_V3}
 
 
@@ -3261,7 +3286,7 @@ def hand_list_failures(root=ROOT, entries=None):
 
 
 # The data-checks topics' committed files with no data_checks block, by topic: none.
-NO_BLOCK_FILES = {}
+NO_BLOCK_FILES = {"dividend-growth": 14}
 
 
 def review_failures(root=ROOT, effects=None, entries=None, no_block=None):
@@ -4046,7 +4071,7 @@ def main():
             expect(name, failures + ([stale] if failures else []))
     # every opted-in topic end to end, and gate 15
     srcs = {"defensive-quality": defensive_source(), "asset-growth": asset_growth_source(),
-            "fcf-conversion": fcf_source(), "52-week-high": wh52_source()}
+            "fcf-conversion": fcf_source(), "52-week-high": wh52_source(), "dividend-growth": dg_source()}
     src = synthetic_source()
     with tempfile.TemporaryDirectory() as tmp:
         for t in DATA_CHECKS_TOPICS:
