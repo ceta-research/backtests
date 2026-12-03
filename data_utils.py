@@ -3225,6 +3225,65 @@ def paid_yield(paid, cap):
     return abs(paid) / cap if paid and cap and cap > 0 else None
 
 
+def yield_drop(target_date, symbol, reason, fy_epoch, vendor, paid, cap, trade_ccy, report_ccy):
+    """One yield-rule drop as a results file records it: the FY row's period end, both yields, both currencies."""
+    return {"rebalance_date": target_date.isoformat(), "symbol": symbol, "reason": reason,
+            "fy": utc_date(fy_epoch).isoformat(), "vendor_yield": _sig(vendor),
+            "paid_yield": _sig(paid_yield(paid, cap)), "trade_ccy": trade_ccy, "report_ccy": report_ccy}
+
+
+PAID_CACHE_DDL = "CREATE TABLE paid_cache(symbol VARCHAR, filing_epoch BIGINT, paid DOUBLE, reportedCurrency VARCHAR)"
+
+
+def load_paid_cache(client, con, sym_sql, verbose=False):
+    """paid_cache, the yield rule's dividends paid: each FY cash_flow_statement row of sym_sql's lines, its
+    commonDividendsPaid (else netDividendsPaid) and reportedCurrency; typed and empty when none. Returns the row
+    count."""
+    count = query_parquet(client, f"""
+        SELECT symbol, dateEpoch AS filing_epoch,
+               COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid, reportedCurrency
+        FROM cash_flow_statement
+        WHERE period = 'FY'
+          AND {sym_sql}
+    """, con, "paid_cache", verbose=verbose)
+    if not count:   # query_parquet's empty-result placeholder has none of the columns
+        con.execute("DROP TABLE paid_cache")
+        con.execute(PAID_CACHE_DDL)
+    return count
+
+
+def load_line_ccy(con, rows):
+    """line_ccy, the yield rule's trading currency: one per line of rows (profile dicts), its first non-null one."""
+    ccy = {}
+    for r in sorted(rows, key=lambda r: (r["symbol"], r["currency"] is None, str(r["currency"]))):
+        ccy.setdefault(r["symbol"], r["currency"])
+    con.execute("CREATE TABLE line_ccy(symbol VARCHAR, currency VARCHAR)")
+    con.executemany("INSERT INTO line_ccy VALUES (?, ?)", sorted(ccy.items()))
+
+
+# A screen's WITH entries for yield_row_sql: each FY row's dividends paid (the largest |paid| on its symbol and period
+# end) and raw key_metrics cap (the largest), the inputs of yield_rule_sql's paid yield.
+YIELD_INPUT_CTES = """cf AS (
+            SELECT symbol, filing_epoch, paid, reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY symbol, filing_epoch ORDER BY ABS(paid) DESC NULLS LAST,
+                    reportedCurrency) AS rn
+            FROM paid_cache
+        ),
+        mc AS (SELECT symbol, filing_epoch, MAX(marketCap) AS marketCap FROM metrics_cache GROUP BY ALL)"""
+
+
+def yield_row_sql(alias, symbol, epoch, vendor, report_ccy, trade_ccy="lc.currency"):
+    """The yield rule on one FY row (symbol and epoch, its period end, as SQL): (the LEFT JOINs of its dividends paid
+    and cap as cf<alias> and mc<alias>, its reporting currency (that cash-flow row's, else report_ccy), and
+    yield_rule_sql's CASE). The screen's WITH holds YIELD_INPUT_CTES; the default trade_ccy reads line_ccy, which the
+    screen joins as lc."""
+    cf, mc = f"cf{alias}", f"mc{alias}"
+    joins = (f"LEFT JOIN cf {cf} ON {cf}.symbol = {symbol} AND {cf}.filing_epoch = {epoch} AND {cf}.rn = 1\n"
+             f"        LEFT JOIN mc {mc} ON {mc}.symbol = {symbol} AND {mc}.filing_epoch = {epoch}")
+    rc = f"COALESCE({cf}.reportedCurrency, {report_ccy})"
+    return joins, rc, yield_rule_sql(vendor, f"{cf}.paid", f"{mc}.marketCap", trade_ccy, rc)
+
+
 def cik_shared(rows):
     """Report only: kept US lines (non_ordinary None) that share a CIK, as [{"cik", "symbols"}]. A rerun
     reads them for plain-named notes or units the rule missed (share classes like BF-A/BF-B recur)."""
@@ -3288,10 +3347,7 @@ class UniverseRules:
 
     def yield_drops(self, rows, target_date):
         """rows: (symbol, reason, fy_epoch, vendor, paid, cap, trade_ccy, report_ccy) of one screen's drops."""
-        for s, why, fe, v, pd, cap, t, r in rows:
-            self.drops.append({"rebalance_date": target_date.isoformat(), "symbol": s, "reason": why,
-                               "fy": utc_date(fe).isoformat(), "vendor_yield": _sig(v),
-                               "paid_yield": _sig(paid_yield(pd, cap)), "trade_ccy": t, "report_ccy": r})
+        self.drops.extend(yield_drop(target_date, *r) for r in rows)
 
     def block(self):
         count = lambda items: dict(sorted(Counter(i["reason"] for i in items).items()))
@@ -4223,6 +4279,36 @@ def without_lines_sql(candidates_sql, lines):
     if not lines:
         return candidates_sql
     return f"SELECT * FROM ({candidates_sql}) _s WHERE _s.symbol NOT IN ({_sql_list(lines)})"
+
+
+PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
+
+
+def prior_fy_sql(table, current, cols, order, min_days, max_days):
+    """One prior-year hop as a SELECT: each row of `current` (symbol, curr_epoch, curr_ccy; one a symbol) with its
+    latest `table` row min_days to max_days before curr_epoch in the same reportedCurrency (NULL matches NULL), a tie
+    on one day broken by `order`. Columns: symbol, prior_epoch, cols, and prior_guard: NULL when a row pairs, else a
+    PRIOR_GUARD_REASONS reason: currency_switch when the window holds rows only in another currency,
+    no_prior_in_window when it holds none."""
+    lo, hi = int(min_days) * 86400, int(max_days) * 86400
+    switch, none = PRIOR_GUARD_REASONS
+    return f"""
+        WITH cur AS ({current}),
+        win AS (
+            SELECT t.*, cur.curr_ccy
+            FROM {table} t JOIN cur ON cur.symbol = t.symbol
+            WHERE t.filing_epoch <= cur.curr_epoch - {lo} AND t.filing_epoch >= cur.curr_epoch - {hi}
+        ),
+        pick AS (
+            SELECT w.*, ROW_NUMBER() OVER (PARTITION BY w.symbol ORDER BY w.filing_epoch DESC, {order}) AS rn
+            FROM win w
+            WHERE w.reportedCurrency IS NOT DISTINCT FROM w.curr_ccy
+        )
+        SELECT cur.symbol, p.filing_epoch AS prior_epoch{"".join(f", p.{c}" for c in cols)},
+            CASE WHEN p.symbol IS NOT NULL THEN NULL
+                 WHEN cur.symbol IN (SELECT symbol FROM win) THEN '{switch}'
+                 ELSE '{none}' END AS prior_guard
+        FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol AND p.rn = 1"""
 
 
 def guarded_sql(column, candidates_sql, rule="IS NULL"):

@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Offline check of data_utils' shared screen inputs (no network): the prior-year pairing and the yield rule's inputs.
+
+prior_fy_sql pairs each company's current FY row with its latest row min_days to max_days before it, in the same
+reportedCurrency (NULL matches NULL). On typed rows, with UINTEGER and BIGINT epochs: a row 300 days back pairs and one
+299 days back doesn't; 430 pairs and 431 doesn't; of two rows in the window the later wins; a later row in another
+currency doesn't stop an earlier one in the current row's currency from pairing; a window holding rows only in another
+currency is currency_switch, an empty one no_prior_in_window; a NULL currency pairs with NULL and not with USD; a tie on
+one day goes to the `order` argument; each current line gives one row, carrying the asked columns; and a second hop
+from the first hop's prior row reaches the year before it.
+
+load_paid_cache reads each FY row's dividends paid (commonDividendsPaid, else netDividendsPaid when that is zero or
+null) with its reportedCurrency, and leaves a typed empty table when the query returns no bytes. load_line_ccy keeps
+each line's first non-null profile currency. yield_row_sql joins one FY row to its own dividends paid (the largest
+|paid| on that symbol and period end) and raw cap (the largest), takes the cash-flow row's currency before the
+fallback, and drops the row by yield_rule_sql's reasons. yield_drop writes the record UniverseRules.yield_drops keeps.
+
+Each mutant of data_utils.py must fail a check on a wrong value.
+
+Usage:
+    python scripts/test_screen_inputs.py [repo root]
+"""
+import os
+import sys
+import tempfile
+from datetime import date, timedelta
+
+import duckdb
+
+ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
+        else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DU_PATH = os.path.join(ROOT, "data_utils.py")
+sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+import data_utils as du   # noqa: E402
+import test_data_checks as tdc   # noqa: E402  (its fake clients and topic_from_text)
+
+C = date(2020, 3, 31)          # the current rows' period end
+DAY = 86400
+
+
+def ep(d):
+    return int(du.utc_epoch(d))
+
+
+def back(days):
+    return C - timedelta(days=days)
+
+
+# symbol: (current row's currency, [(days back, value, currency), ...]), the prior pair wanted (days back, value) or
+# the reason wanted
+PAIRS = {
+    "AT300": ("USD", [(300, 1.0, "USD")], (300, 1.0)),
+    "AT299": ("USD", [(299, 1.0, "USD")], "no_prior_in_window"),
+    "AT430": ("USD", [(430, 1.0, "USD")], (430, 1.0)),
+    "AT431": ("USD", [(431, 1.0, "USD")], "no_prior_in_window"),
+    "LATEST": ("USD", [(400, 1.0, "USD"), (330, 2.0, "USD")], (330, 2.0)),
+    "OTHERLATER": ("USD", [(400, 1.0, "USD"), (330, 2.0, "EUR")], (400, 1.0)),
+    "SWITCH": ("CNY", [(365, 1.0, "HKD")], "currency_switch"),
+    "EMPTY": ("USD", [(100, 1.0, "USD"), (700, 1.0, "USD")], "no_prior_in_window"),
+    "NULLNULL": (None, [(365, 3.0, None)], (365, 3.0)),
+    "NULLUSD": (None, [(365, 3.0, "USD")], "currency_switch"),
+    "TIE": ("USD", [(365, 1.0, "USD"), (365, 5.0, "USD")], (365, 5.0)),
+}
+
+
+def pair_con(epoch_type):
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE fy(symbol VARCHAR, filing_epoch {epoch_type}, v DOUBLE, reportedCurrency VARCHAR)")
+    for s, (ccy, rows, _) in PAIRS.items():
+        con.execute("INSERT INTO fy VALUES (?, ?, 9.0, ?)", [s, ep(C), ccy])
+        for d, v, c in rows:
+            con.execute("INSERT INTO fy VALUES (?, ?, ?, ?)", [s, ep(back(d)), v, c])
+    return con
+
+
+CURRENT = (f"SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM fy "
+           f"WHERE filing_epoch = {ep(C)}")
+
+
+def pair_failures(mod, epoch_type):
+    con = pair_con(epoch_type)
+    f = []
+    sql = mod.prior_fy_sql("fy", CURRENT, ("v", "reportedCurrency"), "v DESC NULLS LAST", 300, 430)
+    if ";" in sql:
+        f.append("prior_fy_sql carries a ';'")
+    rows = con.execute(f"SELECT symbol, prior_epoch, v, prior_guard FROM ({sql}) ORDER BY symbol").fetchall()
+    got = {r[0]: r[1:] for r in rows}
+    if len(rows) != len(PAIRS) or set(got) != set(PAIRS):
+        f.append(f"{epoch_type}: one row per current line wanted, got {[r[0] for r in rows]}")
+    for s, (_, _, want) in PAIRS.items():
+        if s not in got:
+            continue
+        pe, v, why = got[s]
+        if isinstance(want, tuple):
+            if (pe, v, why) != (ep(back(want[0])), want[1], None):
+                f.append(f"{epoch_type} {s}: paired {pe} {v} {why}, want {want}")
+        elif (pe, v, why) != (None, None, want):
+            f.append(f"{epoch_type} {s}: {pe} {v} {why}, want {want}")
+    # a second hop, from the first hop's prior row, in the current row's currency
+    hop1 = mod.prior_fy_sql("fy", CURRENT, ("reportedCurrency",), "v DESC NULLS LAST", 300, 430)
+    con.execute("INSERT INTO fy VALUES ('AT300', ?, 7.0, 'USD'), ('AT300', ?, 8.0, 'EUR')",
+                [ep(back(300 + 365)), ep(back(300 + 330))])
+    hop2 = mod.prior_fy_sql("fy", f"SELECT symbol, prior_epoch AS curr_epoch, reportedCurrency AS curr_ccy "
+                                  f"FROM ({hop1}) WHERE prior_guard IS NULL", ("v",), "v DESC NULLS LAST", 300, 430)
+    two = con.execute(f"SELECT symbol, prior_epoch, v, prior_guard FROM ({hop2}) WHERE symbol = 'AT300'").fetchall()
+    if two != [("AT300", ep(back(665)), 7.0, None)]:
+        f.append(f"{epoch_type}: second hop {two}")
+    return f
+
+
+class _Rows(tdc.FakeClient):
+    """A fake client whose cash_flow_statement holds the given rows."""
+
+    def __init__(self, rows):
+        src = duckdb.connect()
+        src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, dateEpoch BIGINT, period VARCHAR, "
+                    "commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
+        src.executemany("INSERT INTO cash_flow_statement VALUES (?, ?, ?, ?, ?, ?)", rows)
+        super().__init__(src)
+
+
+PAID_ROWS = [("A", 100, "FY", -5.0, -6.0, "USD"), ("B", 100, "FY", 0.0, -7.0, "EUR"),
+             ("C", 100, "FY", None, -8.0, "JPY"), ("D", 100, "Q1", -9.0, -9.0, "USD"),
+             ("E", 100, "FY", -1.0, -1.0, "USD")]
+
+
+def paid_failures(mod):
+    f = []
+    con = duckdb.connect()
+    n = mod.load_paid_cache(_Rows(PAID_ROWS), con, "symbol IN ('A', 'B', 'C', 'D')")
+    got = con.execute("SELECT symbol, filing_epoch, paid, reportedCurrency FROM paid_cache ORDER BY symbol").fetchall()
+    if (n, got) != (3, [("A", 100, -5.0, "USD"), ("B", 100, -7.0, "EUR"), ("C", 100, -8.0, "JPY")]):
+        f.append(f"paid_cache {n} {got}")
+    empty = duckdb.connect()
+    src = duckdb.connect()
+    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, dateEpoch BIGINT, period VARCHAR, "
+                "commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
+    n = mod.load_paid_cache(tdc.EmptyBytesClient(src), empty, "1=1")
+    cols = [(r[0], r[1]) for r in empty.execute("DESCRIBE paid_cache").fetchall()]
+    if (n, cols) != (0, [("symbol", "VARCHAR"), ("filing_epoch", "BIGINT"), ("paid", "DOUBLE"),
+                         ("reportedCurrency", "VARCHAR")]):
+        f.append(f"empty paid_cache {n} {cols}")
+    con = duckdb.connect()
+    mod.load_line_ccy(con, [{"symbol": "A", "currency": None}, {"symbol": "A", "currency": "USD"},
+                            {"symbol": "B", "currency": None}, {"symbol": "C", "currency": "SEK"},
+                            {"symbol": "C", "currency": "EUR"}])
+    got = con.execute("SELECT symbol, currency FROM line_ccy ORDER BY symbol").fetchall()
+    if got != [("A", "USD"), ("B", None), ("C", "EUR")]:
+        f.append(f"line_ccy {got}")
+    return f
+
+
+# symbol: (vendor yield, line currency, ratios currency, [(paid, its currency)], [caps]), the reason wanted, the
+# reporting currency wanted, the paid and cap the row reads
+ROWS = {
+    "SAME": (0.03, "USD", "USD", [(-3e7, "USD")], [1e9], None, "USD", -3e7, 1e9),
+    "CROSSOK": (0.03, "HKD", "CNY", [(-3e7, "CNY")], [1e9], None, "CNY", -3e7, 1e9),
+    "CROSSOUT": (0.03, "HKD", "CNY", [(-1e7, "CNY")], [1e9], "cross_currency", "CNY", -1e7, 1e9),
+    "BIGGEST": (0.03, "HKD", "CNY", [(-1e6, "CNY"), (-3e7, "CNY")], [1e9], None, "CNY", -3e7, 1e9),
+    "MAXCAP": (0.03, "HKD", "CNY", [(-3e7, "CNY")], [2e8, 1e9], None, "CNY", -3e7, 1e9),
+    "CFCCY": (0.03, "USD", "USD", [(-1e7, "CAD")], [1e9], "cross_currency", "CAD", -1e7, 1e9),
+    "NOPAID": (0.03, "HKD", "CNY", [], [1e9], "unverifiable", "CNY", None, 1e9),
+    "CEILING": (0.30, "USD", "USD", [(-3e8, "USD")], [1e9], "above_ceiling", "USD", -3e8, 1e9),
+}
+
+
+def row_failures(mod):
+    con = duckdb.connect()
+    con.execute(mod.PAID_CACHE_DDL)
+    con.execute("CREATE TABLE metrics_cache(symbol VARCHAR, filing_epoch BIGINT, marketCap DOUBLE)")
+    con.execute("CREATE TABLE fr(symbol VARCHAR, filing_epoch BIGINT, dividendYield DOUBLE, reportedCurrency VARCHAR)")
+    con.execute("CREATE TABLE line_ccy(symbol VARCHAR, currency VARCHAR)")
+    for s, (v, lc, rc, paid, caps, *_r) in ROWS.items():
+        con.execute("INSERT INTO fr VALUES (?, 100, ?, ?)", [s, v, rc])
+        con.execute("INSERT INTO line_ccy VALUES (?, ?)", [s, lc])
+        for p, c in paid:
+            con.execute("INSERT INTO paid_cache VALUES (?, 100, ?, ?)", [s, p, c])
+        con.execute("INSERT INTO paid_cache VALUES (?, 200, -9e9, 'USD')", [s])   # another year's row
+        for cap in caps:
+            con.execute("INSERT INTO metrics_cache VALUES (?, 100, ?)", [s, cap])
+        con.execute("INSERT INTO metrics_cache VALUES (?, 200, 5.0)", [s])
+    joins, report_ccy, rule = mod.yield_row_sql("0", "fr.symbol", "fr.filing_epoch", "fr.dividendYield",
+                                                "fr.reportedCurrency")
+    got = con.execute(f"""
+        WITH {mod.YIELD_INPUT_CTES}
+        SELECT fr.symbol, {rule}, {report_ccy}, cf0.paid, mc0.marketCap
+        FROM fr {joins}
+        LEFT JOIN line_ccy lc ON lc.symbol = fr.symbol
+    """).fetchall()
+    f = [] if len(got) == len(ROWS) else [f"yield rows {len(got)}, want {len(ROWS)} (a join fans out)"]
+    for s, why, rc, p, cap in got:
+        want = ROWS[s][5:]
+        if (why, rc, p, cap) != want:
+            f.append(f"yield row {s}: {why} {rc} {p} {cap}, want {want}")
+    return f
+
+
+def drop_failures(mod):
+    d = date(2025, 7, 1)
+    row = ("AAA", "cross_currency", ep(date(2024, 12, 31)), 0.08123456, -3.33333333e7, 1.0e9, "HKD", "CNY")
+    want = {"rebalance_date": "2025-07-01", "symbol": "AAA", "reason": "cross_currency", "fy": "2024-12-31",
+            "vendor_yield": 0.0812346, "paid_yield": 0.0333333, "trade_ccy": "HKD", "report_ccy": "CNY"}
+    f = []
+    if mod.yield_drop(d, *row) != want:
+        f.append(f"yield_drop {mod.yield_drop(d, *row)}")
+    ur = mod.UniverseRules()
+    ur.yield_drops([row], d)
+    if ur.drops != [want]:
+        f.append(f"UniverseRules.yield_drops {ur.drops}")
+    return f
+
+
+def unit_failures(mod):
+    f = []
+    for t in ("UINTEGER", "BIGINT"):
+        f += pair_failures(mod, t)
+    return f + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
+
+
+# name: (old, new); every `old` must occur once in data_utils.py
+MUTANTS = {
+    "lower bound 301 days": ("t.filing_epoch <= cur.curr_epoch - {lo}", "t.filing_epoch < cur.curr_epoch - {lo} - 86400"),
+    "lower bound exclusive": ("t.filing_epoch <= cur.curr_epoch - {lo}", "t.filing_epoch < cur.curr_epoch - {lo}"),
+    "upper bound exclusive": ("t.filing_epoch >= cur.curr_epoch - {hi}", "t.filing_epoch > cur.curr_epoch - {hi}"),
+    "no upper bound": ("AND t.filing_epoch >= cur.curr_epoch - {hi}", ""),
+    "days swapped": ("lo, hi = int(min_days) * 86400, int(max_days) * 86400",
+                     "hi, lo = int(min_days) * 86400, int(max_days) * 86400"),
+    "the earliest row in the window": ("ORDER BY w.filing_epoch DESC, {order}", "ORDER BY w.filing_epoch ASC, {order}"),
+    "the order argument ignored": ("ORDER BY w.filing_epoch DESC, {order}", "ORDER BY w.filing_epoch DESC"),
+    "no currency test": ("WHERE w.reportedCurrency IS NOT DISTINCT FROM w.curr_ccy", "WHERE TRUE"),
+    "currency test with =": ("WHERE w.reportedCurrency IS NOT DISTINCT FROM w.curr_ccy",
+                             "WHERE w.reportedCurrency = w.curr_ccy"),
+    "a switch recorded as no prior": ("WHEN cur.symbol IN (SELECT symbol FROM win) THEN '{switch}'",
+                                      "WHEN FALSE THEN '{switch}'"),
+    "the reasons swapped": ("switch, none = PRIOR_GUARD_REASONS", "none, switch = PRIOR_GUARD_REASONS"),
+    "every row in the window kept": ("FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol AND p.rn = 1",
+                                     "FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol"),
+    "common paid only": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
+                         "commonDividendsPaid AS paid"),
+    "zero common paid kept": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
+                              "COALESCE(commonDividendsPaid, netDividendsPaid) AS paid"),
+    "quarterly rows read": ("        WHERE period = 'FY'\n          AND {sym_sql}", "        WHERE {sym_sql}"),
+    "the empty result left untyped": ("    if not count:   # query_parquet's empty-result placeholder has none of the columns\n"
+                                      "        con.execute(\"DROP TABLE paid_cache\")\n",
+                                      "    if False:\n        con.execute(\"DROP TABLE paid_cache\")\n"),
+    "the last currency kept": ('key=lambda r: (r["symbol"], r["currency"] is None, str(r["currency"]))',
+                               'key=lambda r: (r["symbol"], r["currency"] is not None, str(r["currency"]))'),
+    "the smallest paid read": ("PARTITION BY symbol, filing_epoch ORDER BY ABS(paid) DESC NULLS LAST",
+                               "PARTITION BY symbol, filing_epoch ORDER BY ABS(paid) ASC NULLS LAST"),
+    "the smallest cap read": ("MAX(marketCap) AS marketCap FROM metrics_cache", "MIN(marketCap) AS marketCap FROM metrics_cache"),
+    "paid joined on symbol alone": ("{cf}.symbol = {symbol} AND {cf}.filing_epoch = {epoch}", "{cf}.symbol = {symbol}"),
+    "cap joined on symbol alone": ("{mc}.symbol = {symbol} AND {mc}.filing_epoch = {epoch}", "{mc}.symbol = {symbol}"),
+    "the fallback currency first": ('rc = f"COALESCE({cf}.reportedCurrency, {report_ccy})"',
+                                    'rc = f"COALESCE({report_ccy}, {cf}.reportedCurrency)"'),
+    "the drop's year from the rebalance": ('"fy": utc_date(fy_epoch).isoformat()', '"fy": target_date.isoformat()'),
+    "the drop's paid yield unrounded": ('"paid_yield": _sig(paid_yield(paid, cap))', '"paid_yield": paid_yield(paid, cap)'),
+}
+
+
+def main():
+    with open(DU_PATH) as fh:
+        src = fh.read()
+    base = unit_failures(du)
+    if base:
+        print("test_screen_inputs: FAIL", base)
+        sys.exit(1)
+    survived, errored = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (name, (old, new)) in enumerate(MUTANTS.items()):
+            if src.count(old) != 1:
+                print(f"test_screen_inputs: FAIL (mutant anchor found {src.count(old)} times: {name})")
+                sys.exit(1)
+            try:
+                got = unit_failures(tdc.topic_from_text(src.replace(old, new), tmp, f"screen_mutant_{i}"))
+            except Exception as e:   # a mutant that breaks the module's import or its SQL
+                got = [f"error: {type(e).__name__}: {e}"]
+            if not got:
+                survived.append(name)
+            elif all(f.startswith("error:") for f in got):
+                errored.append(name)
+    if survived or errored:
+        print("test_screen_inputs: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
+        sys.exit(1)
+    print(f"test_screen_inputs: PASS ({len(PAIRS)} pairing lines on two epoch types and a second hop, "
+          f"{len(PAID_ROWS)} cash-flow rows, {len(ROWS)} yield rows; {len(MUTANTS)} mutants caught)")
+
+
+if __name__ == "__main__":
+    main()

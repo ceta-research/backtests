@@ -667,7 +667,7 @@ def def_cap_con(with_check=True):
     con.execute("UPDATE ratios_cache SET operatingProfitMargin = 0.2, dividendYield = 0.03, reportedCurrency = 'USD'")
     con.execute("CREATE TABLE sector_map(symbol VARCHAR, sector VARCHAR, exchange VARCHAR)")
     con.execute("CREATE TABLE line_ccy(symbol VARCHAR, currency VARCHAR)")
-    con.execute(mod.PAID_CACHE_DDL)
+    con.execute(du.PAID_CACHE_DDL)
     for s, fe in con.execute("SELECT DISTINCT symbol, filing_epoch FROM ratios_cache").fetchall():
         con.execute("INSERT INTO paid_cache VALUES (?, ?, -1.5e8, 'USD')", [s, fe])
     con.execute("INSERT INTO sector_map SELECT DISTINCT symbol, 'Utilities', 'NYSE' FROM ratios_cache")
