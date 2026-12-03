@@ -1,190 +1,101 @@
 #!/usr/bin/env python3
-"""Rising Dividend Yield screen on current data.
+"""Rising Dividend Yield screen: the 30 names a rebalance on the screen's day would pick.
 
-Finds stocks with 3 consecutive fiscal years of rising dividend yield,
-driven by dividend growth (not price decline), with quality filters.
-
-Signal:
-  - dividendYield increased across 3 consecutive FY periods
-  - DPS also increased (bullish driver)
-  - ROE > 10%, Payout < 75%, Market Cap > exchange threshold
+It runs the backtest's own fetch and screen on that one date (backtest.fetch_data_via_api, screen_stocks), with
+data checks dc-3 on, so it ranks as the backtest does:
+  - Universe: ordinary shares under universe rules ur-5 (load_universe, then the screen's semi-join on its universe
+    table), less the lines its line starts and line ends leave out on the day.
+  - Rows: each company's latest FY row readable on the day under lag rule lr-1 and at most 540 days old, and the two
+    fiscal years before it, each 300 to 430 days before the next in the same reporting currency.
+  - Signal: three strictly rising dividend yields and a DPS above the year before's; ROE over 10%, payout 0 to 75%;
+    market cap over the leg's threshold, read as check M's cap_used, in the reporting currency.
+  - Yield rule: each of the three rows passes the backtest's YIELD_REACH and the leg's YIELD_HAND entries.
+  - Picks: the top 30 by the two-year yield rise, then the symbol, one line per security. They come before the
+    backtest's entry test and cash rule, which need an entry bar the day doesn't have yet: a rebalance then drops a
+    pick with no entry price of at least 1.00 and holds cash when fewer than 10 picks pass.
+One leg at a time. The fetch's progress goes to stderr, the picks to stdout.
 
 Usage:
-    python3 rising-yield/screen.py
+    python3 rising-yield/screen.py                     # US (default)
     python3 rising-yield/screen.py --preset india
     python3 rising-yield/screen.py --exchange XETRA
-    python3 rising-yield/screen.py --global
+    python3 rising-yield/screen.py --preset us --csv
 """
 
 import argparse
+import contextlib
 import os
 import sys
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from cli_utils import get_mktcap_threshold
-
-SCREEN_SQL_TEMPLATE = """
-WITH yearly_yield AS (
-    SELECT r.symbol, r.date,
-        CAST(r.fiscalYear AS INTEGER) AS yr,
-        r.dividendYield,
-        r.dividendPerShare,
-        r.dividendPayoutRatio,
-        LAG(r.dividendYield, 1) OVER (PARTITION BY r.symbol ORDER BY r.fiscalYear) AS yield_1yr,
-        LAG(r.dividendYield, 2) OVER (PARTITION BY r.symbol ORDER BY r.fiscalYear) AS yield_2yr,
-        LAG(r.dividendPerShare, 1) OVER (PARTITION BY r.symbol ORDER BY r.fiscalYear) AS dps_1yr,
-        LAG(r.dividendPerShare, 2) OVER (PARTITION BY r.symbol ORDER BY r.fiscalYear) AS dps_2yr
-    FROM financial_ratios r
-    WHERE r.period = 'FY'
-      AND r.dividendYield IS NOT NULL
-      AND r.dividendYield > 0
-),
-screened AS (
-    SELECT y.symbol, y.date, y.yr,
-        y.dividendYield,
-        y.dividendPerShare,
-        y.dividendPayoutRatio,
-        (y.dividendYield - y.yield_2yr) AS yield_change_2yr,
-        CASE
-            WHEN y.dividendPerShare > y.dps_1yr AND y.dps_1yr > y.dps_2yr
-                THEN 'Consecutive DPS Growth'
-            WHEN y.dividendPerShare > y.dps_1yr
-                THEN 'Partial DPS Growth'
-            ELSE 'Price Decline Driver'
-        END AS yield_driver
-    FROM yearly_yield y
-    WHERE y.yield_2yr IS NOT NULL
-      AND y.dividendYield > y.yield_1yr
-      AND y.yield_1yr > y.yield_2yr
-      AND y.dividendPerShare > y.dps_1yr
-      AND y.dividendPayoutRatio > 0
-      AND y.dividendPayoutRatio < 0.75
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY y.symbol ORDER BY y.date DESC) = 1
-)
-SELECT
-    s.symbol,
-    p.companyName,
-    p.exchange,
-    ROUND(s.dividendYield * 100, 2) AS current_yield_pct,
-    ROUND(s.yield_change_2yr * 100, 2) AS yield_expansion_2yr_pct,
-    s.yield_driver,
-    ROUND(s.dividendPayoutRatio * 100, 1) AS payout_pct,
-    ROUND(k.returnOnEquityTTM * 100, 1) AS roe_pct,
-    ROUND(k.marketCap / 1e9, 1) AS market_cap_b
-FROM screened s
-JOIN key_metrics_ttm k ON s.symbol = k.symbol
-JOIN profile p ON s.symbol = p.symbol
-WHERE k.returnOnEquityTTM > 0.10
-  AND k.marketCap > {mktcap_threshold}
-  {exchange_filter}
-ORDER BY s.yield_change_2yr DESC
-LIMIT 30
-"""
-
-EXCHANGE_PRESETS = {
-    "us": ("NYSE", "NASDAQ", "AMEX"),
-    "india": ("NSE",),
-    "germany": ("XETRA",),
-    "canada": ("TSX",),
-    "japan": ("JPX",),
-    "uk": ("LSE",),
-    "china": ("SHZ", "SHH"),
-    "hongkong": ("HKSE",),
-    "korea": ("KSC",),
-    "australia": ("ASX",),
-    "switzerland": ("SIX",),
-    "singapore": ("SES",),
-    "sweden": ("STO",),
-    "taiwan": ("TAI",),
-    "brazil": ("SAO",),
-    "southafrica": ("JNB",),
-}
+from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold
+from data_utils import DataChecks, UniverseRules
+from backtest import DATA_CHECKS, UNIVERSE_RULES, YieldGuard, fetch_data_via_api, screen_stocks
 
 
-def build_exchange_filter(exchanges):
-    if not exchanges:
-        return ""
-    quoted = ", ".join(f"'{e}'" for e in exchanges)
-    return f"AND p.exchange IN ({quoted})"
-
-
-def format_table(rows, columns):
-    if not rows:
-        print("No qualifying stocks found.")
-        return
-
-    widths = {c: len(c) for c in columns}
-    for row in rows:
-        for c in columns:
-            val = row.get(c, "")
-            widths[c] = max(widths[c], len(str(val) if val is not None else "-"))
-
-    header = " | ".join(c.ljust(widths[c]) for c in columns)
-    separator = "-+-".join("-" * widths[c] for c in columns)
-    print(header)
-    print(separator)
-
-    for row in rows:
-        vals = []
-        for c in columns:
-            v = row.get(c, "")
-            vals.append(str(v if v is not None else "-").ljust(widths[c]))
-        print(" | ".join(vals))
+def screen(client, exchanges, day=None, verbose=False):
+    """The picks on day (today in UTC when None) on these exchanges, before the entry test and cash rule:
+    [(symbol, cap_used, yield_change_2yr)] in rank order, [] when the leg has no data."""
+    day = day or datetime.now(timezone.utc).date()
+    mktcap_min = get_mktcap_threshold(exchanges)
+    dc, ur, yields = DataChecks("on", DATA_CHECKS), UniverseRules(UNIVERSE_RULES), YieldGuard("_".join(exchanges))
+    con = fetch_data_via_api(client, exchanges, [day], verbose=verbose, mktcap_min=mktcap_min, dc=dc, ur=ur)
+    if con is None:
+        return []
+    try:
+        yields.check_hand(con)
+        if yields.stale:
+            print(f"  WARNING: hand_stale yield entries {yields.stale}")
+        return screen_stocks(con, day, mktcap_min, verbose=verbose, dc=dc, ur=ur, yields=yields)
+    finally:
+        con.close()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Rising Dividend Yield stock screen")
-    parser.add_argument("--exchange", type=str, help="Exchange(s), comma-separated")
-    parser.add_argument("--preset", type=str, choices=EXCHANGE_PRESETS.keys(),
-                        help="Use a preset exchange group")
-    parser.add_argument("--global", dest="global_screen", action="store_true",
-                        help="Screen all exchanges")
-    parser.add_argument("--api-key", type=str, help="API key")
+    parser = argparse.ArgumentParser(description="Rising Dividend Yield screen (live): the backtest's 30 picks "
+                                                 "today, before its entry test")
+    parser.add_argument("--exchange", type=str,
+                        help="Exchange code(s), comma-separated (e.g. SHZ,SHH)")
+    parser.add_argument("--preset", type=str, choices=sorted(EXCHANGE_PRESETS.keys()),
+                        help="Exchange preset")
+    parser.add_argument("--api-key", type=str,
+                        help="API key (or set CR_API_KEY env var)")
+    parser.add_argument("--base-url", type=str)
     parser.add_argument("--csv", action="store_true", help="Output as CSV")
+    parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
 
-    if args.global_screen:
-        exchanges = None
-        label = "Global (all exchanges)"
-    elif args.preset:
-        exchanges = EXCHANGE_PRESETS[args.preset]
-        label = f"{args.preset.title()} ({', '.join(exchanges)})"
+    if args.preset:
+        exchanges = EXCHANGE_PRESETS[args.preset]["exchanges"]
     elif args.exchange:
-        exchanges = tuple(e.strip().upper() for e in args.exchange.split(","))
-        label = ", ".join(exchanges)
+        exchanges = [e.strip().upper() for e in args.exchange.split(",")]
     else:
-        exchanges = ("NYSE", "NASDAQ", "AMEX")
-        label = "US (NYSE, NASDAQ, AMEX)"
+        exchanges = ["NYSE", "NASDAQ", "AMEX"]
 
-    mktcap = get_mktcap_threshold(list(exchanges) if exchanges else ["NYSE"])
-    exchange_filter = build_exchange_filter(exchanges)
-    sql = SCREEN_SQL_TEMPLATE.format(
-        mktcap_threshold=mktcap,
-        exchange_filter=exchange_filter
-    )
+    cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    day = datetime.now(timezone.utc).date()
+    with contextlib.redirect_stdout(sys.stderr):
+        book = screen(cr, exchanges, day, verbose=args.verbose)
 
-    cr = CetaResearch(api_key=args.api_key)
-
-    print(f"Rising Dividend Yield Screen: {label}")
-    print(f"Signal: 3yr rising yield, DPS growth driver, ROE > 10%, Payout < 75%")
-    print()
-
+    rows = [(i, s, cap, rise * 100) for i, (s, cap, rise) in enumerate(book, 1)]
     if args.csv:
-        results = cr.query(sql, format="csv", verbose=True)
-        print(results)
-    else:
-        results = cr.query(sql, verbose=True)
-        if not results:
-            print("No qualifying stocks found.")
-            return
-
-        columns = ["symbol", "companyName", "exchange", "current_yield_pct",
-                    "yield_expansion_2yr_pct", "yield_driver", "payout_pct",
-                    "roe_pct", "market_cap_b"]
-        print(f"\n{len(results)} stocks qualify:\n")
-        format_table(results, columns)
-        print(f"\nTotal: {len(results)} stocks")
+        print("rank,symbol,market_cap,yield_rise_2yr_pct")
+        for r in rows:
+            print(",".join(str(v) for v in r))
+        return
+    print(f"Rising Dividend Yield Screen: {', '.join(exchanges)} on {day}")
+    print(f"Universe: ordinary shares (universe rules ur-5), market cap over "
+          f"{get_mktcap_threshold(exchanges) / 1e9:g}B in the reporting currency (data checks dc-3)")
+    print("Signal: three fiscal years of rising dividend yield with DPS growth, ROE over 10%, payout under 75%\n")
+    if not rows:
+        print("No qualifying stocks found.")
+        return
+    print(f"{'Rank':>4}  {'Symbol':<14} {'MCap (B)':>12} {'2y rise (pts)':>14}")
+    for i, s, cap, rise in rows:
+        print(f"{i:>4}  {s:<14} {cap / 1e9:>12.2f} {rise:>14.2f}")
+    print("\nData: Ceta Research (FMP financial data warehouse)")
 
 
 if __name__ == "__main__":

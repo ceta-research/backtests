@@ -45,7 +45,7 @@ import test_data_checks as tdc  # noqa: E402
 
 D = date(2020, 7, 1)          # the production rebalance date
 FLOOR = 5e8
-CAP = 1e9
+CAP = 2e9                     # over FLOOR and over NYSE's 1B threshold, which screen.py reads
 EX, LEG = "NYSE", "NYSE"
 
 
@@ -214,7 +214,38 @@ def seed(uni, ex, dates):
         src.execute("INSERT INTO income_statement VALUES " + values(filed))
     bars = [(s, d + timedelta(days=1), ep(d + timedelta(days=1)), 5.0, 5.0, 1e6) for s in uni for d in dates]
     src.execute("INSERT INTO stock_eod VALUES " + values(bars))
+    src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, date DATE, dateEpoch BIGINT, numerator DOUBLE, "
+                "denominator DOUBLE)")
     return src
+
+
+SCREEN_PATH = os.path.join(ROOT, "rising-yield", "screen.py")
+
+
+def screen_book(src):
+    """screen.py's picks on D on the MAIN warehouse: it imports the backtest built from src, check M's server query
+    standing in as an empty cap_check, so the cap is the raw one."""
+    mod = load(src)
+
+    def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg, verbose=False, require_roe=True):
+        con.execute(du.CAP_INPUTS_DDL)
+        con.execute(du.CAP_CHECK_DDL)
+        return {}
+
+    mod.load_cap_check = load_cap_check
+    saved = sys.modules.get("backtest")
+    sys.modules["backtest"] = mod
+    try:
+        scr = types.ModuleType("ry_screen")
+        scr.__file__ = SCREEN_PATH
+        exec(compile(open(SCREEN_PATH).read(), SCREEN_PATH, "exec"), scr.__dict__)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return [s for s, _, _ in scr.screen(tdc.FakeClient(seed(MAIN, EX, [D])), [EX], D)]
+    finally:
+        if saved is None:
+            sys.modules.pop("backtest", None)
+        else:
+            sys.modules["backtest"] = saved
 
 
 def fetch(mod, uni, ex, dates):
@@ -256,10 +287,12 @@ def failures(src):
         clip = fetch(mod, CLIP, EX, [CLIP_T])
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
+        got_screen = screen_book(src)
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]
     for name, got, want in (("reach c", got_c, book(IN_C)), ("reach b", got_b, book(IN_B)),
-                            ("reach a", got_a, book(IN_A))):
+                            ("reach a", got_a, book(IN_A)),
+                            ("screen.py, reach c with no hand entry", got_screen, book(IN_A))):
         if got != want:
             out.append(f"{name} book {got} != {want}")
     g = guard.block()
