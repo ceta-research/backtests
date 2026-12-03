@@ -385,12 +385,6 @@ def failures(src, epoch_types=("UINTEGER",)):
 CUR_WHERE = "FROM balance_cache\n            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
 KM_WHERE = "WHERE m.filing_epoch <= ? AND m.filing_epoch > ?\n"
 FR_WHERE = "FROM ratios_cache\n            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
-GAP_WHERE = "WHERE b.filing_epoch <= c.curr_epoch - ? AND b.filing_epoch >= c.curr_epoch - ?\n"
-GAP_ARGS = "prior_gap_min, prior_gap_max,   # bs_window"
-CCY_WHERE = "WHERE reportedCurrency IS NOT DISTINCT FROM curr_ccy\n"
-PRIOR_ORDER = ("ORDER BY filing_epoch DESC, totalAssets DESC NULLS LAST,\n"
-               "                    reportedCurrency DESC NULLS LAST) AS rn\n"
-               "            FROM bs_window\n")
 SEMI = "          AND bc.symbol IN (SELECT symbol FROM universe)\n"
 BAND = "{growth} < ? AND {growth} > ?)"
 LAG = "cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))"
@@ -410,22 +404,13 @@ MUTANTS = {
     "check M reads a line before its first own day": [
         ("_paired(_started(_candidates_sql(CAP_FAIL_TEST, events=True), late))",
          "_paired(_candidates_sql(CAP_FAIL_TEST, events=True))")],
-    # the prior row
-    "any earlier row (the old screen)": [(GAP_WHERE, "WHERE b.filing_epoch < c.curr_epoch AND ? IS NOT NULL"
-                                                     " AND ? IS NOT NULL\n")],
-    "no upper gap bound": [(GAP_WHERE, "WHERE b.filing_epoch <= c.curr_epoch - ? AND ? IS NOT NULL\n")],
-    "no lower gap bound": [(GAP_WHERE, "WHERE b.filing_epoch < c.curr_epoch AND ? IS NOT NULL"
-                                       " AND b.filing_epoch >= c.curr_epoch - ?\n")],
-    "gap bounds swapped": [(GAP_ARGS, "prior_gap_max, prior_gap_min,   # bs_window")],
-    "earliest row in the window": [(PRIOR_ORDER, PRIOR_ORDER.replace("filing_epoch DESC", "filing_epoch ASC"))],
+    # the prior row: data_utils.prior_fy_sql pairs it (test_screen_inputs.py), on asset growth's own days
     "lower gap bound 301 days": [("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 301 ")],
     "upper gap bound 429 days": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 429 ")],
     "upper gap bound admits a skipped year": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 800 ")],
-    # the currency test
-    "no currency test": [(CCY_WHERE, "WHERE TRUE\n")],
-    "currency test with =": [(CCY_WHERE, "WHERE reportedCurrency = curr_ccy\n")],
-    "a switch recorded as no prior": [("WHEN bw.symbol IS NOT NULL THEN 'currency_switch'",
-                                       "WHEN FALSE THEN 'currency_switch'")],
+    "gap bounds swapped": [("PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)}", "PRIOR_FY_MAX_DAYS, PRIOR_FY_MIN_DAYS)}")],
+    "the guard's reason dropped": [("bp.prior_guard{extra}", "CAST(NULL AS VARCHAR) AS prior_guard{extra}")],
+    "an unpaired line left out of the count": [("AND (bp.prior_guard IS NOT NULL OR (", "AND ((")],
     # the current rows
     "no lag": [(LAG, "cutoff_epoch = utc_epoch(target_date)")],
     "lag 44 days": [("FILING_LAG_DAYS = 45 ", "FILING_LAG_DAYS = 44 ")],

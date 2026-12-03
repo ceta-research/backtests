@@ -54,7 +54,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         DATA_CHECKS_V1, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
                         UniverseRules, load_universe, UNIVERSE_RULES_V2, RowGuard, without_lines_sql as _started,
-                        guarded_sql)
+                        guarded_sql, prior_fy_sql, PRIOR_GUARD_REASONS)
 from metrics import (compute_metrics, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -213,9 +213,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     return con
 
 
-PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
-
-
 class PriorYearGuard(RowGuard):
     """One leg's prior-year guard record: per rebalance date, the screen's candidates left unranked because
     no prior FY row pairs with the current one (screen inputs only: equal in drop, ltp and both)."""
@@ -236,7 +233,8 @@ def _candidates_sql(cap_test, events=False):
     floor reads cap_used (check M); cap_test is the floor clause ("km.cap_used > ?", or CAP_FAIL_TEST for M's
     events, which also read km_epoch and raw_cap)."""
     extra = ", km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else ""
-    growth = "(bc.totalAssets - bp.totalAssets_prior) / bp.totalAssets_prior"
+    growth = "(bc.totalAssets - bp.totalAssets) / bp.totalAssets"
+    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM bs_current WHERE rn = 1"
     return f"""
         WITH bs_current AS (
             SELECT symbol, totalAssets, filing_epoch, reportedCurrency,
@@ -245,20 +243,9 @@ def _candidates_sql(cap_test, events=False):
             FROM balance_cache
             WHERE filing_epoch <= ? AND filing_epoch > ?
         ),
-        bs_window AS (
-            SELECT b.symbol, b.totalAssets, b.filing_epoch, b.reportedCurrency, c.curr_ccy
-            FROM balance_cache b
-            JOIN (SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy
-                  FROM bs_current WHERE rn = 1) c ON c.symbol = b.symbol
-            WHERE b.filing_epoch <= c.curr_epoch - ? AND b.filing_epoch >= c.curr_epoch - ?
-        ),
-        bs_prior AS (
-            SELECT symbol, totalAssets AS totalAssets_prior, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, totalAssets DESC NULLS LAST,
-                    reportedCurrency DESC NULLS LAST) AS rn
-            FROM bs_window
-            WHERE reportedCurrency IS NOT DISTINCT FROM curr_ccy
-        ),
+        bs_prior AS ({prior_fy_sql("balance_cache", current, ("totalAssets",),
+                                   "totalAssets DESC NULLS LAST, reportedCurrency DESC NULLS LAST",
+                                   PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)}),
         km AS (
             SELECT m.symbol, m.returnOnEquity, m.returnOnAssets, m.marketCap, m.filing_epoch,
                 {cap_used_sql()} AS cap_used,
@@ -274,17 +261,14 @@ def _candidates_sql(cap_test, events=False):
             FROM ratios_cache
             WHERE filing_epoch <= ? AND filing_epoch > ?
         )
-        SELECT bc.symbol, km.cap_used AS marketCap, {growth} AS asset_growth,
-            CASE WHEN bp.symbol IS NOT NULL THEN NULL
-                 WHEN bw.symbol IS NOT NULL THEN 'currency_switch' ELSE 'no_prior_in_window' END AS prior_guard{extra}
+        SELECT bc.symbol, km.cap_used AS marketCap, {growth} AS asset_growth, bp.prior_guard{extra}
         FROM bs_current bc
-        LEFT JOIN bs_prior bp ON bc.symbol = bp.symbol AND bp.rn = 1
-        LEFT JOIN (SELECT DISTINCT symbol FROM bs_window) bw ON bw.symbol = bc.symbol
+        JOIN bs_prior bp ON bc.symbol = bp.symbol
         JOIN km ON bc.symbol = km.symbol AND km.rn = 1
         JOIN fr ON bc.symbol = fr.symbol AND fr.rn = 1
         WHERE bc.rn = 1
           AND bc.symbol IN (SELECT symbol FROM universe)
-          AND (bp.symbol IS NULL OR (bp.totalAssets_prior > 0 AND {growth} < ? AND {growth} > ?))
+          AND (bp.prior_guard IS NOT NULL OR (bp.totalAssets > 0 AND {growth} < ? AND {growth} > ?))
           AND km.returnOnEquity > ?
           AND km.returnOnAssets > ?
           AND fr.operatingProfitMargin > ?
@@ -312,13 +296,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
     # Staleness: a period end within 410 days (45 + 365), else a delisted name's last pair keeps a slot
     stale_epoch = utc_epoch(target_date - timedelta(days=CURRENT_ROW_MAX_DAYS))
-    # Prior FY is measured from each company's OWN current row, not from the rebalance date.
-    prior_gap_min, prior_gap_max = PRIOR_FY_MIN_DAYS * 86400, PRIOR_FY_MAX_DAYS * 86400
-
     late = ur.not_started(target_date) if ur is not None else []
     candidates = _started(_candidates_sql("km.cap_used > ?"), late)
     params = [cutoff_epoch, stale_epoch,       # bs_current
-              prior_gap_min, prior_gap_max,   # bs_window
               cutoff_epoch, stale_epoch,       # km
               cutoff_epoch, stale_epoch,       # fr
               ASSET_GROWTH_MAX, ASSET_GROWTH_MIN, ROE_MIN, ROA_MIN, OPM_MIN, mktcap_min]
