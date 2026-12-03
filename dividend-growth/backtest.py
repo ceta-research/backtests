@@ -37,7 +37,7 @@ import os
 import statistics
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from bisect import bisect_left, bisect_right
 from datetime import date, timedelta
 
@@ -340,7 +340,7 @@ def _spikes(rows):
     return out
 
 
-FLAG_KEYS = ("spikes", "repaired", "reverse", "flags")   # a line holding one of these in its window is recorded
+FLAG_KEYS = ("explained", "spikes", "repaired", "reverse", "flags")   # one of these in a line's window records it
 
 
 def _run(years, max_year, at):
@@ -355,11 +355,13 @@ class StreakRecord:
     """One leg's streak rules. build() runs streak_years on every dividend line and writes div_yoy(symbol, yr,
     increased) from the rules' verdicts; record() keeps, per rebalance, each candidate past the universe, payout,
     cash-flow and floor tests whose streak the rules changed (a run of MIN_STREAK or more under either the rules or
-    the vendor's rows) or whose streak window holds a flag or a repair; block() is the results file's dividend_streak
-    block, with every repair on the leg's lines. Screen inputs only: equal in drop, ltp and both."""
+    the vendor's rows) or whose streak window holds one of FLAG_KEYS; block() is the results file's dividend_streak
+    block, with every repair on the leg's lines and every split record the vendor didn't plainly apply. Screen inputs
+    only: equal in drop, ltp and both."""
 
     def __init__(self):
         self.lines, self.cross, self.periods = {}, set(), []
+        self.flagged, self.read_to = defaultdict(list), {}   # each line's flagged rows; its last year tested
 
     def build(self, con, ur):
         clips = {s: ur.starts[s][0] for s in ur.clips}
@@ -371,7 +373,8 @@ class StreakRecord:
             splits[s].append((e, n, m))
         self.cross = {s for s, fy, cur in con.execute("""
             SELECT c.symbol, c.reportedCurrency, l.currency FROM cashflow_cache c JOIN line_ccy l USING (symbol)
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY c.symbol ORDER BY c.filing_epoch DESC) = 1""").fetchall()
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY c.symbol ORDER BY c.filing_epoch DESC, c.reportedCurrency) = 1
+            """).fetchall()
                       if fy and cur and MINOR_UNITS.get(fy, fy) != MINOR_UNITS.get(cur, cur)}
         listed = defaultdict(list)
         for e in ONE_OFF_PAYMENTS:
@@ -386,9 +389,9 @@ class StreakRecord:
 
     def record(self, con, target_date, symbols, offset_days):
         """Each line among symbols (the candidates past every test but the streak) whose streak the rules changed
-        or whose streak window holds a flag, with each changed year's reason."""
+        or whose streak window holds one of FLAG_KEYS, with each changed year's reason."""
         max_year, out = target_date.year - 1, []
-        flags = self._flags(con, target_date, symbols, offset_days, max_year)
+        self._note_flags(con, target_date, offset_days, max_year)
         for s in sorted(set(symbols) & set(self.lines)):
             line = self.lines[s]
             run, vendor = _run(line["years"], max_year, 0), _run(line["years"], max_year, 1)
@@ -401,31 +404,31 @@ class StreakRecord:
                 "spikes": [list(x) for x in line["spikes"] if read(x)],
                 "repaired": [list(x) for x in line["repaired"] if read(x)],
                 "reverse": [y for y in line["reverse"] if in_run(y)],
-                "flags": flags.get(s, []),
+                "flags": [list(x) for x in self.flagged.get(s, []) if read(x)],
             }
             if max(run, vendor) >= MIN_STREAK and (run != vendor or any(entry[k] for k in FLAG_KEYS)):
                 out.append({"symbol": s, "streak": run, "vendor_streak": vendor,
                             **({"cross_currency": True} if s in self.cross else {}), **entry})
         self.periods.append({"rebalance_date": target_date.isoformat(), "lines": out})
 
-    @staticmethod
-    def _flags(con, target_date, symbols, offset_days, max_year):
-        """{symbol: [[ex-date, adjDividend, close]]}: max_year's rows over DIV_FLAG_SHARE of the close at the
-        line's entry bar (get_prices' window)."""
+    def _note_flags(self, con, target_date, offset_days, max_year):
+        """Tests each universe line priced at this screen's entry bar (get_prices' window) on every row of a year up
+        to max_year that no earlier screen tested on it, and notes a row whose adjDividend is over DIV_FLAG_SHARE of
+        that close."""
         start = utc_epoch(target_date + timedelta(days=offset_days))
         rows = con.execute("""
-            SELECT d.symbol, d.date, d.adjDividend, p.close
-            FROM div_calendar d
-            JOIN (SELECT symbol, close FROM prices_cache WHERE trade_epoch >= ? AND trade_epoch <= ? AND close > 0
-                  QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch) = 1) p USING (symbol)
-            WHERE d.symbol IN (SELECT unnest(?::VARCHAR[]))
-              AND EXTRACT(YEAR FROM CAST(d.date AS DATE)) = ?
-              AND d.adjDividend > ? * p.close
-            ORDER BY d.symbol, d.date""", [start, start + 10 * 86400, sorted(symbols), max_year, DIV_FLAG_SHARE]).fetchall()
-        out = defaultdict(list)
+            WITH p AS (SELECT symbol, close FROM prices_cache
+                       WHERE trade_epoch >= ? AND trade_epoch <= ? AND close > 0
+                         AND symbol IN (SELECT symbol FROM universe)
+                       QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch) = 1)
+            SELECT p.symbol, d.date, d.adjDividend, p.close
+            FROM p LEFT JOIN div_calendar d ON d.symbol = p.symbol AND d.adjDividend > ? * p.close
+                AND EXTRACT(YEAR FROM CAST(d.date AS DATE)) <= ?
+            ORDER BY p.symbol, d.date""", [start, start + 10 * 86400, DIV_FLAG_SHARE, max_year]).fetchall()
         for s, d, a, c in rows:
-            out[s].append([str(d)[:10], a, c])
-        return out
+            if d is not None and int(str(d)[:4]) > self.read_to.get(s, 0):
+                self.flagged[s].append((str(d)[:10], a, c))
+        self.read_to.update((s, max_year) for s, *_ in rows)
 
     def block(self):
         lines = [x for p in self.periods for x in p["lines"]]
@@ -448,8 +451,11 @@ class StreakRecord:
                        "flagged_rows": sum(len(x["flags"]) for x in lines),
                        "spike_rows": sum(len(x["spikes"]) for x in lines),
                        "reverse_years": sum(len(x["reverse"]) for x in lines),
-                       "repaired_rows": sum(len(x["repaired"]) for x in self.lines.values())},
+                       "repaired_rows": sum(len(x["repaired"]) for x in self.lines.values()),
+                       "split_outcomes": dict(sorted(Counter(o[2] for x in self.lines.values()
+                                                             for o in x["rebased"]).items()))},
             "repaired": sorted([s, *r] for s, x in self.lines.items() for r in x["repaired"]),
+            "splits": sorted([s, *o] for s, x in self.lines.items() for o in x["rebased"] if o[2] != "applied"),
             "periods": self.periods,
         }
 

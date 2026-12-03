@@ -189,7 +189,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` add
 - `key_metrics` (FY): marketCap
 - `income_statement` (FY): filingDate, for lag rule lr-1 on US legs
 - `stock_eod`: adjClose, close and volume after each rebalance date, and the last traded price for exits
-- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the streak's currency test), isin and isActivelyTrading (dedup), and the columns universe rules ur-4 read
+- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the streak's currency test), isin and isActivelyTrading (dedup), and the columns universe rules ur-5 read
 
 ## Known Limits
 
@@ -199,10 +199,12 @@ These describe the code since its port; the committed results also carry the old
 - The payout, free cash flow and market cap rows are picked separately and can come from different fiscal years. There is no maximum filing age. On a US leg, a row with no filing date within 180 days of its period end waits 105 days (lag rule lr-1).
 - The size floor and the market-cap tie-break compare the filing's checked market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - A line whose fiscal-year figures report in another currency than it lists (cross-currency) is never re-based for a missed split: its adj/raw ratio can't show one.
-- **The adjDividend flag departs from a house rule.** The repo's rule for NSE data is to drop a dividend row over about 20% of the price, since `adjDividend` there is often corrupt. Here a row over 20% of the close at the entry bar is flagged and kept. The streak never reads a dividend's level, only whether each year's sum rose, and dropping a row can fabricate a break. The raw column carries the same corruption, so the factor-only rule can't catch it either. The flags are listed under `dividend_streak` for review.
+- **The adjDividend flag departs from a house rule.** The repo's rule for NSE data is to drop a dividend row over about 20% of the price, since `adjDividend` there is often corrupt. Here a row over 20% of the close at the entry bar of the first screen that reads its year is flagged and kept. The streak never reads a dividend's level, only whether each year's sum rose, and dropping a row can fabricate a break. The raw column carries the same corruption, so the factor-only rule can't catch it either. The flags are listed under `dividend_streak` for review.
 - A year whose raw dividend rose while `adjDividend` didn't is flagged, not counted as a rise (the reverse case).
 - A `lookback_clip` line's dividends before its first own day are cut, so its streak starts there.
-- The repair fixes only an isolated raw row: two bad rows in a row, or a bad row at either end of a line's history, stay as they are.
+- The repair fixes only an isolated raw row: two bad rows in a row, or a bad row at either end of a line's history, stay as they are. It always reads the raw row as the wrong one, so a single bad `adjDividend` row whose neighbours agree takes a raw value made from it, and the factor-only rule can't see the fault.
+- A rise just over the 0.01% tolerance counts. The data audit found 11 line-years just above it, not checked one by one.
+- A splits_calendar record with a ratio term over 20 (such as 2000:1653) explains a factor-only rise like any split, and is listed as not a plain split or bonus.
 - One-off payments are taken off only when they are on the list, each with a public source. A special the spike scan can't see, because it is under three times the line's largest other row, stays in the year's sum, and so does any candidate without a source.
 - With the same ISIN on two lines, the dedup keeps the line that is buyable, then actively trading, then in the home currency, then first by symbol, not the line with the longer streak.
 

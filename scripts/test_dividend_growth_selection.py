@@ -88,6 +88,8 @@ COMPANIES = {
     "CUT_2020": ({**up(2009, 2019), 2020: 0.3}, 6e9, *OK),          # 0 / 10
     "INCOMPLETE": (up(2016, 2021), 8e9, *OK),                       # 4 / 3: the fifth rise is in 2021
     "HIGH_PAYOUT": (up(2009, 2020), 8e9, 0.95, 100.0),              # 11, payout over the cap
+    "NEG_PAYOUT": (up(2009, 2020), 8e9, -0.20, 100.0),              # 11, a negative payout (a loss)
+    "PAYOUT_FELL": (up(2009, 2020), 1.2e9, *OK),                    # 11 / 10: over the cap before FY2020 (EARLY)
     "NEG_FCF": (up(2009, 2020), 8e9, 0.40, -5.0),                   # 11, negative FCF
     "SMALL": (up(2009, 2020), 5e8, *OK),                            # 11, under the size floor
     # 1 / 0 under the rules, 11 / 10 on the vendor's rows: its 2019 rise is under the tolerance
@@ -103,9 +105,10 @@ COMPANIES = {
     "MFIC": (up(2015, 2020), 1.7e9, *OK),
 }
 LATE = {"LATE_PAYOUT": {"payout": 0.95}, "LATE_FCF": {"fcf": -5.0}, "LATE_CAP": {"mcap": 5e8}}
+EARLY = {"PAYOUT_FELL": {"payout": 0.95}}   # on every FY row but the last: the latest readable row decides
 LATE_FY = [date(2019, 3, 31), date(2020, 3, 31), date(2021, 3, 31)]   # each filed 106 days after it ends
 # streak DESC, marketCap DESC, symbol; one line per ISIN
-BOOK_2021 = [("CLEAN", 5e9), ("FUTURE_CUT", 4e9), ("RESTART", 9e9), ("TWIN_A", 3e9), ("TIE_A", 2e9), ("TIE_B", 2e9),
+BOOK_2021 = [("CLEAN", 5e9), ("FUTURE_CUT", 4e9), ("PAYOUT_FELL", 1.2e9), ("RESTART", 9e9), ("TWIN_A", 3e9), ("TIE_A", 2e9), ("TIE_B", 2e9),
              ("CUT_2015", 2.5e9), ("LATE_PAYOUT", 2.4e9), ("LATE_FCF", 2.3e9), ("LATE_CAP", 2.2e9), ("EDGE", 1.5e9)]
 # a year earlier the 2020 stoppers are still in: 2020 was not complete in July 2020
 BOOK_2020 = [("STOPPED_2020", 8e9), ("FLAT_2020", 7e9), ("CUT_2020", 6e9), ("CLEAN", 5e9), ("FUTURE_CUT", 4e9),
@@ -115,7 +118,7 @@ BOOK_2020 = [("STOPPED_2020", 8e9), ("FLAT_2020", 7e9), ("CUT_2020", 6e9), ("CLE
 def warehouse():
     """A DuckDB stand-in for the warehouse holding COMPANIES on NYSE: profile (ur-5's columns, every line an
     ordinary share), FY rows for 2018 to 2020 filed 60 days after the year end (LATE's: LATE_FY, each filed 106
-    days after it ends, the last with LATE's values), dividend_calendar (both columns equal), no splits, and a bar
+    days after it ends, the last with LATE's values; EARLY's values on every row but the last), dividend_calendar (both columns equal), no splits, and a bar
     the day after each rebalance date."""
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR, "
@@ -138,7 +141,8 @@ def warehouse():
                         [(s, f"{y}-05-15", v, v) for y, v in divs.items()])
         fys, lag = (LATE_FY, 106) if s in LATE else ([date(fy, 12, 31) for fy in (2018, 2019, 2020)], 60)
         for d in fys:
-            v = {"payout": payout, "mcap": mcap, "fcf": fcf, **(LATE.get(s, {}) if d == fys[-1] else {})}
+            v = {"payout": payout, "mcap": mcap, "fcf": fcf,
+                 **(LATE.get(s, {}) if d == fys[-1] else EARLY.get(s, {}))}
             src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, ?)", [s, d.isoformat(), ep(d), v["payout"]])
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, d.isoformat(), ep(d), v["mcap"]])
             src.execute("INSERT INTO cash_flow_statement VALUES (?, 'FY', ?, ?, ?, 'USD')",
@@ -192,7 +196,10 @@ MUTANTS = {
     "a later cut hides the streak": ("WHERE increased = 0 AND yr <= ?", "WHERE increased = 0 AND ? IS NOT NULL"),
     "later increases counted": ("d.increased = 1 AND d.yr <= ?", "d.increased = 1 AND ? IS NOT NULL"),
     # threshold, ranking, tie-break and the wiring around them stay as they were
-    "flat year counted as an increase": ("elif not adj[y] > adj[y - 1] * (1 + tol):", "elif not adj[y] >= adj[y - 1]:"),
+    "no payout floor": ("AND fr.dividendPayoutRatio >= ? AND", "AND ? IS NOT NULL AND"),
+    "the oldest payout row read first": ("ORDER BY filing_epoch DESC, dividendPayoutRatio DESC",
+                                         "ORDER BY filing_epoch ASC, dividendPayoutRatio DESC"),
+    "flat year counted as an increase":("elif not adj[y] > adj[y - 1] * (1 + tol):", "elif not adj[y] >= adj[y - 1]:"),
     "no minimum streak": (HAVING, "HAVING ? IS NOT NULL AND MAX(d.yr) = ?"),
     "minimum streak exclusive": (HAVING, "HAVING COUNT(*) > ? AND MAX(d.yr) = ?"),
     "floor and anchor parameters swapped": ("streak_params = [max_year, max_year, MIN_STREAK, max_year]",
@@ -248,11 +255,11 @@ MISSED = [("2023-06-28", 70.0, 70.0), ("2023-12-27", 70.0, 70.0), ("2024-06-27",
           ("2024-12-26", 74.0, 74.0), ("2025-06-27", 111.5, 111.5), ("2025-12-29", 20.5, 20.5),
           ("2026-06-26", 25.0, 25.0)]
 DUP_SPLITS = [(1766966000, 4.0, 1.0), (1766966400, 4.0, 1.0)]   # the same 4:1, 400 s apart (UTC 12-28 and 12-29)
-# A 2:1 split on 2010-06-01 with two rows a year: before it adj = raw / 2 when applied.
-def two_for_one(applied, record=(2.0, 1.0), raw_after=None, day_raw=None):
+# A 2:1 split on 2010-06-01 with two rows a year: before it adj = raw / q when applied.
+def two_for_one(applied, record=(2.0, 1.0), raw_after=None, day_raw=None, q=2.0):
     before = [("2009-05-01", 0.50, 0.50), ("2009-11-01", 0.52, 0.52), ("2010-03-01", 0.54, 0.54)]
     after = [("2010-11-01", 0.28, 0.28), ("2011-05-01", 0.29, 0.29)] if raw_after is None else raw_after
-    rows = [(d, a / 2 if applied else a, w) for d, a, w in before] + after
+    rows = [(d, a / q if applied else a, w) for d, a, w in before] + after
     if day_raw is not None:
         rows.append(("2010-06-01", day_raw if not applied else day_raw / 2, day_raw))
     return {"rows": rows, "splits": [(ep_of("2010-06-01"), *record)]}
@@ -348,6 +355,8 @@ STREAK_CASES = {
     "a record whose adjustment and raw both stay flat is left alone": (
         two_for_one(False, raw_after=[("2010-11-01", 0.56, 0.56), ("2011-05-01", 0.58, 0.58)]), {},
         {"rebased": [("2010-06-01", 2.0, "flat", None)], "sums": {2009: 1.02, 2010: 1.1}}),
+    "a step 1.6 times the ratio's log, far from applied, inverted and flat, is left alone": (
+        two_for_one(True, q=2 ** 1.6), {}, {"rebased": [("2010-06-01", 2.0, "other", None)]}),
     "a ratio under 1.5 is left alone": (
         two_for_one(False, record=(21.0, 20.0)), {}, {"rebased": [("2010-06-01", 1.05, "small", None)]}),
     "a record outside the ratio bounds is skipped": (
@@ -387,6 +396,11 @@ STREAK_CASES = {
 }
 
 
+# SCL.TO's 2009 special row under the topic's own entry, which keeps that quarter's regular 0.07: 2009 sums to 0.27
+SCL_ROWS = [("2008-08-19", 0.25, 0.25), ("2009-05-19", 0.26, 0.26), ("2009-08-19", 0.20, 0.20),
+            ("2010-08-19", 0.30, 0.30)]
+
+
 def streak_failures(src):
     out = []
     try:
@@ -394,8 +408,11 @@ def streak_failures(src):
         got = {}
         for name, (kw, _, _) in STREAK_CASES.items():
             got[name] = mod.streak_years(**{"splits": [], **kw})
+        scl = mod.streak_years(SCL_ROWS, [], [e[1:] for e in mod.ONE_OFF_PAYMENTS if e[0] == "SCL.TO"])
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
+    if abs(scl["sums"].get(2009, -1) - 0.27) > 1e-9:
+        out.append(f"SCL.TO's 2009 sums to {scl['sums'].get(2009)} under its entry, want 0.27 (kept 0.07)")
     for name, (_, years, other) in STREAK_CASES.items():
         g = got[name]
         for y, want in years.items():
@@ -416,28 +433,37 @@ def streak_failures(src):
 # ---------------------------------------------------------------- the streak record (StreakRecord)
 # On the July 2021 screen, every line a candidate: ROUND's 2019 rise is under the tolerance (rules 1, vendor 11);
 # CROSS too, and its FY rows report in USD against its THB listing; FLAG's 2020 row is over 0.20 of its entry bar's
-# close (5.0), though not of its adjClose (20.0); SPIKE's 2014 row is a spike inside its streak window (it breaks
+# close (15.0), though not of its adjClose (60.0); SPIKE's 2014 row is a spike inside its streak window (it breaks
 # 2015, so both readings give 5); CLEAN and HPQ are clean and stay out; GBX.L lists in pence and reports in pounds,
 # which is the same currency. HPQ is the one line here on the one-off list, so its entry is the leg's only one.
 # FIXED's 2015 raw row reads 0.8 of its adjDividend: repaired, its streak is the vendor's, and the repair is listed.
-REC_RAW = {("FIXED", 2015): 0.8}
+# SPLIT's raw stays flat in 2014 across a 6:5 split the vendor applied to its earlier rows: a factor-only rise the
+# split explains, so both readings give 11 and it is recorded for that alone; the split is listed as small.
+# CLIP and START begin on 2016-01-01 (line starts), and only CLIP is a lookback clip: its rows before then are cut.
+REC_RAW = {**{("FIXED", 2015): 0.8}, **{("SPLIT", y): 1.2 for y in range(2009, 2014)}}
+REC_SPLITS = {"SPLIT": [(ep(date(2014, 2, 1)), 6.0, 5.0)]}
+REC_PRICES = {"FLAG": (60.0, 15.0)}   # (adjClose, close) at each entry bar; (50.0, 50.0) otherwise
 REC_LINES = {
     "FIXED": (up(2009, 2020), "THB", "THB"),
     "ROUND": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "THB"),
     "CROSS": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "USD"),
-    "FLAG": (up(2009, 2020), "THB", "THB"),
+    "FLAG": ({**up(2009, 2019), 2020: 4.0}, "THB", "THB"),
     "SPIKE": ({**up(2009, 2020), 2014: 10.0}, "THB", "THB"),
     "CLEAN": (up(2009, 2020), "THB", "THB"),
     "HPQ": (up(2009, 2020), "USD", "USD"),
     "GBX.L": (up(2009, 2020), "GBp", "GBP"),
+    "SPLIT": ({y: v / 1.2 if y < 2014 else up(2009, 2020)[2013] if y == 2014 else v
+               for y, v in up(2009, 2020).items()}, "THB", "THB"),
+    "CLIP": (up(2009, 2020), "THB", "THB"),
+    "START": (up(2009, 2020), "THB", "THB"),
 }
 
 
 class _Rules:
-    starts, clips = {}, []
+    starts, clips = {"CLIP": ("2016-01-01", "a line start"), "START": ("2016-01-01", "a line start")}, ["CLIP"]
 
 
-def record_con():
+def record_con(lines=REC_LINES, prices=REC_PRICES, days=(D21,)):
     con = duckdb.connect()
     con.execute("CREATE TABLE div_calendar(symbol VARCHAR, date VARCHAR, adjDividend DOUBLE, dividend DOUBLE)")
     con.execute("CREATE TABLE splits(symbol VARCHAR, split_epoch BIGINT, numerator DOUBLE, denominator DOUBLE)")
@@ -446,15 +472,35 @@ def record_con():
     con.execute("CREATE TABLE universe(symbol VARCHAR)")
     con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
                 " volume DOUBLE)")
-    for s, (divs, listing, fy) in REC_LINES.items():
+    for s, (divs, listing, fy) in lines.items():
         con.executemany("INSERT INTO div_calendar VALUES (?, ?, ?, ?)",
                         [(s, f"{y}-05-15", v, v * REC_RAW.get((s, y), 1.0)) for y, v in divs.items()])
+        for x in REC_SPLITS.get(s, []):
+            con.execute("INSERT INTO splits VALUES (?, ?, ?, ?)", [s, *x])
         con.execute("INSERT INTO cashflow_cache VALUES (?, ?, ?)", [s, ep(date(2020, 12, 31)), fy])
         con.execute("INSERT INTO line_ccy VALUES (?, ?)", [s, listing])
         con.execute("INSERT INTO universe VALUES (?)", [s])
-        adj, close = (20.0, 5.0) if s == "FLAG" else (50.0, 50.0)
-        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(D21 + timedelta(days=1)), adj, close])
+        for d in days:
+            con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)",
+                        [s, ep(d + timedelta(days=1)), *prices.get(s, (50.0, 50.0))])
     return con
+
+
+# Two screens, July 2020 and July 2021. LAGGED (ROUND's shape: its window reaches back to 2009, though the rules'
+# run is 1) is no candidate in 2020 and its close is 7.25 at both entry bars. Each screen tests every line on the
+# years no earlier screen tested on it, so each of its rows over 1.45, from 2014 on, is flagged once.
+LAG_LINES = {"LAGGED": (REC_LINES["ROUND"][0], "THB", "THB"), "CLEAN": REC_LINES["CLEAN"]}
+
+
+def flag_failures(mod):
+    rec = mod.StreakRecord()
+    con = record_con(LAG_LINES, {"LAGGED": (7.25, 7.25)}, (D20, D21))
+    rec.build(con, _Rules())
+    rec.record(con, D20, ["CLEAN"], 1)
+    rec.record(con, D21, sorted(LAG_LINES), 1)
+    flags = {x["symbol"]: x for x in rec.periods[1]["lines"]}.get("LAGGED", {}).get("flags")
+    want = [f"{y}-05-15" for y in range(2014, 2021)]
+    return [] if flags and [f[0] for f in flags] == want else [f"LAGGED's flags in July 2021 {flags}, want {want}"]
 
 
 def record_failures(src):
@@ -465,11 +511,20 @@ def record_failures(src):
         rec.build(con, _Rules())
         rec.record(con, D21, sorted(REC_LINES), 1)
         blk = rec.block()
+        out = flag_failures(mod)
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
-    out, lines = [], {x["symbol"]: x for x in blk["periods"][0]["lines"]}
-    if list(lines) != ["CROSS", "FIXED", "FLAG", "ROUND", "SPIKE"]:
-        out.append(f"recorded {list(lines)}, want CROSS, FIXED, FLAG, ROUND and SPIKE")
+    lines = {x["symbol"]: x for x in blk["periods"][0]["lines"]}
+    if list(lines) != ["CLIP", "CROSS", "FIXED", "FLAG", "ROUND", "SPIKE", "SPLIT"]:
+        out.append(f"recorded {list(lines)}, want CLIP, CROSS, FIXED, FLAG, ROUND, SPIKE and SPLIT")
+    x = lines.get("CLIP", {})
+    if (x.get("streak"), x.get("vendor_streak")) != (4, 11) or {w for _, w in x.get("changed", [])} != {"clipped"}:
+        out.append(f"CLIP: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('changed')}")
+    x = lines.get("SPLIT", {})
+    if (x.get("streak"), x.get("vendor_streak"), x.get("changed"), x.get("explained")) != (11, 11, [], [[2014, 1.2, "split"]]):
+        out.append(f"SPLIT: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('changed')}, {x.get('explained')}")
+    if blk.get("splits") != [["SPLIT", "2014-02-01", 1.2, "small", None]]:
+        out.append(f"the block's splits {blk.get('splits')}, want SPLIT's 6:5 as small")
     fix = ["2015-05-15", up(2009, 2020)[2015] * 0.8, up(2009, 2020)[2015]]
     x = lines.get("FIXED", {})
     if (x.get("streak"), x.get("vendor_streak"), x.get("changed"), x.get("repaired")) != (11, 11, [], [fix]):
@@ -483,12 +538,12 @@ def record_failures(src):
     if lines.get("CROSS", {}).get("cross_currency") is not True or "cross_currency" in lines.get("ROUND", {}):
         out.append("only CROSS is marked cross_currency")
     flags = lines.get("FLAG", {}).get("flags")
-    if not flags or [f[0] for f in flags] != ["2020-05-15"] or flags[0][2] != 5.0:
-        out.append(f"FLAG's flags {flags}, want its 2020 row against the close 5.0")
+    if not flags or [f[0] for f in flags] != ["2020-05-15"] or flags[0][2] != 15.0:
+        out.append(f"FLAG's flags {flags}, want its 2020 row against the close 15.0")
     if lines.get("SPIKE", {}).get("spikes") != [["2014-05-15", 10.0]]:
         out.append(f"SPIKE's spikes {lines.get('SPIKE', {}).get('spikes')}")
-    want = {"lines": 8, "cross_currency_lines": 1, "changed_line_years": {"rounding": 2}, "flagged_rows": 1,
-            "spike_rows": 1, "reverse_years": 0, "repaired_rows": 1}
+    want = {"lines": 11, "cross_currency_lines": 1, "changed_line_years": {"clipped": 7, "rounding": 2},
+            "flagged_rows": 1, "spike_rows": 1, "reverse_years": 0, "repaired_rows": 1, "split_outcomes": {"small": 1}}
     if blk["counts"] != want:
         out.append(f"counts {blk['counts']}, want {want}")
     entries = blk["one_off"]["entries"]
@@ -517,7 +572,7 @@ def on_file_failures(on):
 def results_failures(src):
     """run_single on the synthetic SET leg (test_data_checks.dg_source), ltp, --end-year 2025: the file ends with
     RESULT_KEYS in that order; cost_model is costs.tiered_cost at the leg's rate on the trades convention, and null
-    on a no-costs run, which never walks a series; dividend_streak is the same under both as under ltp; the streak
+    on a no-costs run, which never walks a series; dividend_streak is the same under both and drop as under ltp; the streak
     rules give every line the same yearly verdicts with
     the data checks on and off, since the splits load in every mode (A05.BK's 2019 rise explained by its split in
     both arms)."""
@@ -536,9 +591,9 @@ def results_failures(src):
             f = on_file_failures(on)
             if f:   # a wrong answer already: the other runs would add nothing
                 return f
-            both = tdc.run_topic(TOPIC, dg_leg(), "both", "on", tmp, mod=mod)[0]
-            if both["dividend_streak"] != on["dividend_streak"]:
-                return ["dividend_streak differs between exit methods ltp and both"]
+            for method in ("both", "drop"):
+                if tdc.run_topic(TOPIC, dg_leg(), method, "on", tmp, mod=mod)[0]["dividend_streak"] != on["dividend_streak"]:
+                    return [f"dividend_streak differs between exit methods ltp and {method}"]
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
             mod.TradeWalk = wh.NoWalk
             try:
@@ -550,7 +605,7 @@ def results_failures(src):
     if free["cost_model"] is not None:
         f.append(f"a no-costs run's cost_model {free['cost_model']}, want null")
     verdicts = [{s: x["years"] for s, x in b.lines.items()} for b in built]
-    if len(verdicts) != 4 or any(v != verdicts[0] for v in verdicts):   # ltp, both, uncapped, no costs
+    if len(verdicts) != 5 or any(v != verdicts[0] for v in verdicts):   # ltp, both, drop, uncapped, no costs
         f.append("the streak verdicts differ between the data checks on and off")
     if not built or built[0].lines.get("A05.BK", {}).get("explained") != [(2019, 2.0, "split")]:
         f.append(f"A05.BK's explained years {built[0].lines.get('A05.BK', {}).get('explained') if built else None}")
@@ -641,8 +696,20 @@ RECORD_MUTANTS = {
         "and (run != vendor or any(entry[k] for k in FLAG_KEYS))", "and True"),
     "a line with only a flag left out": ("any(entry[k] for k in FLAG_KEYS)", "False"),
     "flagged rows not counted": ('"flagged_rows": sum(len(x["flags"]) for x in lines)', '"flagged_rows": 0'),
-    "a line with only a repair left out": ('FLAG_KEYS = ("spikes", "repaired", "reverse", "flags")',
-                                           'FLAG_KEYS = ("spikes", "reverse", "flags")'),
+    "a line with only a repair left out": ('FLAG_KEYS = ("explained", "spikes", "repaired", "reverse", "flags")',
+                                           'FLAG_KEYS = ("explained", "spikes", "reverse", "flags")'),
+    "a line with only an explained rise left out": ('FLAG_KEYS = ("explained", ', 'FLAG_KEYS = ('),
+    "the split records not listed": (
+        '"splits": sorted([s, *o] for s, x in self.lines.items() for o in x["rebased"] if o[2] != "applied"),',
+        '"splits": [],'),
+    "split outcomes not counted": ('"split_outcomes": dict(sorted(', '"split_outcomes": dict() and dict(sorted('),
+    "the lookback clips not passed": ("clips = {s: ur.starts[s][0] for s in ur.clips}", "clips = {}"),
+    "every line start clipped": ("for s in ur.clips}", "for s in ur.starts}"),
+    "only the screen's last year tested for flags": ("int(str(d)[:4]) > self.read_to.get(s, 0)",
+                                                     "int(str(d)[:4]) == max_year"),
+    "each screen tests every year again": ("self.read_to.update((s, max_year) for s, *_ in rows)", "pass"),
+    "the record window read from the shorter streak": ("lo = max_year - max(run, vendor)",
+                                                       "lo = max_year - min(run, vendor)"),
     "the leg's repairs not listed": ('"repaired": sorted([s, *r] for s, x in self.lines.items() for r in x["repaired"])',
                                      '"repaired": []'),
     "repaired rows not counted": ('"repaired_rows": sum(len(x["repaired"]) for x in self.lines.values())',
@@ -652,6 +719,10 @@ RECORD_MUTANTS = {
 
 STREAK_MUTANTS = {
     "no rise tolerance": ("RISE_TOLERANCE = 1e-4 ", "RISE_TOLERANCE = 0.0 "),
+    "SCL.TO's entry keeps nothing": ('("SCL.TO", "2009-05-19", 0.26, 0.07, "special",',
+                                     '("SCL.TO", "2009-05-19", 0.26, 0.0, "special",'),
+    "a step anywhere within the ratio's log read as a split": ("return name if dist <= abs(lr) / 2 else None",
+                                                                "return name if dist <= abs(lr) else None"),
     "the tolerance on adj only": ("raw_rose = raw[y] > raw[y - 1] * (1 + tol)", "raw_rose = raw[y] > raw[y - 1]"),
     "the vendor's verdict read with the tolerance": ("vendor = _rises(rows, by_year, 0.0, False)",
                                                      "vendor = _rises(rows, by_year, RISE_TOLERANCE, False)"),
