@@ -266,6 +266,27 @@ STREAK_CASES = {
         {"rows": [("2012-05-15", 1.2, 1.2), ("2013-05-15", 1.3, 1.3), ("2014-05-15", 1.4, 1.3)],
          "splits": [(ep_of("2014-02-01"), 2000.0, 1653.0)]},
         {2014: (True, True, "rise")}, {"explained": [(2014, round(2000 / 1653, 6), "other")]}),
+    # CAG's 2002 shape: one quarterly raw row reads 0.18 where its neighbours' ratios (1.0 and 1.04) give 0.2304
+    "an isolated raw row is repaired from its neighbours' mean ratio": (
+        {"rows": [(f"{y}-{m:02d}-15", v, {(2002, 8): 0.18, (2002, 11): v / 1.04}.get((y, m), v))
+                  for y, v in ((2001, 0.225), (2002, 0.235), (2003, 0.24)) for m in (2, 5, 8, 11)]},
+        {2002: (True, True, "rise"), 2003: (True, True, "rise")},
+        {"repaired": [("2002-08-15", 0.18, 0.235 / ((1.0 + 0.235 / (0.235 / 1.04)) / 2))], "factor_only": []}),
+    # the same row inflated: repaired down, its year's raw rise goes and the factor-only rule breaks it
+    "a repair that takes a raw rise away": (
+        {"rows": [(f"{y}-{m:02d}-15", v, 0.30 if (y, m) == (2002, 8) else v * 0.95 if y == 2002 else v)
+                  for y, v in ((2001, 0.225), (2002, 0.235), (2003, 0.24)) for m in (2, 5, 8, 11)]},
+        {2002: (False, True, "repaired")}, {"factor_only": [2002]}),
+    # ratios 1.0, 1.3, 1.6, 1.6, 1.6: 2011 is off both neighbours, but they disagree; 2013 agrees with both
+    "a row its neighbours agree with, or neighbours that disagree, leave it alone": (
+        {"rows": [("2010-05-15", 1.0, 1.0), ("2011-05-15", 1.1, 1.1 / 1.3), ("2012-05-15", 1.2, 1.2 / 1.6),
+                  ("2013-05-15", 1.3, 1.3 / 1.6), ("2014-05-15", 1.4, 1.4 / 1.6)]},
+        {}, {"repaired": []}),
+    # ratios 1.0, 1.04, 1.0, 1.06, 1.02: 2011 is 4% off both neighbours, 2013 6% off one and 4% off the other
+    "a row 4% off both neighbours, or over 5% off one only, is left alone": (
+        {"rows": [("2010-05-15", 1.0, 1.0), ("2011-05-15", 1.1, 1.1 / 1.04), ("2012-05-15", 1.2, 1.2),
+                  ("2013-05-15", 1.3, 1.3 / 1.06), ("2014-05-15", 1.4, 1.4 / 1.02)]},
+        {}, {"repaired": []}),
     "years with no nonzero raw row let adj decide": (
         {"rows": [(d, a, 0.0) for d, a, _ in rising(2010, 2013)] + rising(2014, 2016, 1.4)},
         {2013: (True, True, "rise"), 2014: (True, True, "rise"), 2016: (True, True, "rise")}, {}),
@@ -305,8 +326,8 @@ STREAK_CASES = {
         {"rebased": [("2010-11-01", 2.0, "missed", None), ("2011-02-01", 3.0, "missed", None)],
          "sums": {2010: 0.2, 2011: 0.105, 2012: 0.11}}),
     "a line that reports in another currency is left alone": (
-        {"rows": MISSED + [("2022-06-28", 60.0, 50.0), ("2021-06-28", 50.0, 50.0)], "splits": DUP_SPLITS,
-         "cross": True},
+        {"rows": MISSED + [("2021-06-28", 50.0, 50.0), ("2021-12-28", 50.0, 50.0), ("2022-06-28", 60.0, 50.0),
+                           ("2022-12-28", 60.0, 50.0)], "splits": DUP_SPLITS, "cross": True},
         {2022: (False, True, "factor_only")},
         {"rebased": [("2025-12-29", 4.0, "cross_currency", None)], "sums": {2024: 148.0}, "factor_only": [2022]}),
     "the first paid year after a gap is a break": (
@@ -365,7 +386,10 @@ def streak_failures(src):
 # close (5.0), though not of its adjClose (20.0); SPIKE's 2014 row is a spike inside its streak window (it breaks
 # 2015, so both readings give 5); CLEAN and HPQ are clean and stay out; GBX.L lists in pence and reports in pounds,
 # which is the same currency. HPQ is the one line here on the one-off list, so its entry is the leg's only one.
+# FIXED's 2015 raw row reads 0.8 of its adjDividend: repaired, its streak is the vendor's, and the repair is listed.
+REC_RAW = {("FIXED", 2015): 0.8}
 REC_LINES = {
+    "FIXED": (up(2009, 2020), "THB", "THB"),
     "ROUND": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "THB"),
     "CROSS": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: 2.5}, "THB", "USD"),
     "FLAG": (up(2009, 2020), "THB", "THB"),
@@ -390,7 +414,8 @@ def record_con():
     con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
                 " volume DOUBLE)")
     for s, (divs, listing, fy) in REC_LINES.items():
-        con.executemany("INSERT INTO div_calendar VALUES (?, ?, ?, ?)", [(s, f"{y}-05-15", v, v) for y, v in divs.items()])
+        con.executemany("INSERT INTO div_calendar VALUES (?, ?, ?, ?)",
+                        [(s, f"{y}-05-15", v, v * REC_RAW.get((s, y), 1.0)) for y, v in divs.items()])
         con.execute("INSERT INTO cashflow_cache VALUES (?, ?, ?)", [s, ep(date(2020, 12, 31)), fy])
         con.execute("INSERT INTO listing_ccy VALUES (?, ?)", [s, listing])
         con.execute("INSERT INTO universe VALUES (?)", [s])
@@ -410,8 +435,14 @@ def record_failures(src):
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
     out, lines = [], {x["symbol"]: x for x in blk["periods"][0]["lines"]}
-    if list(lines) != ["CROSS", "FLAG", "ROUND", "SPIKE"]:
-        out.append(f"recorded {list(lines)}, want CROSS, FLAG, ROUND and SPIKE")
+    if list(lines) != ["CROSS", "FIXED", "FLAG", "ROUND", "SPIKE"]:
+        out.append(f"recorded {list(lines)}, want CROSS, FIXED, FLAG, ROUND and SPIKE")
+    fix = ["2015-05-15", up(2009, 2020)[2015] * 0.8, up(2009, 2020)[2015]]
+    x = lines.get("FIXED", {})
+    if (x.get("streak"), x.get("vendor_streak"), x.get("changed"), x.get("repaired")) != (11, 11, [], [fix]):
+        out.append(f"FIXED: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('changed')}, {x.get('repaired')}")
+    if blk.get("repaired") != [["FIXED", *fix]]:
+        out.append(f"the block's repairs {blk.get('repaired')}, want FIXED's")
     for s in ("ROUND", "CROSS"):
         x = lines.get(s, {})
         if (x.get("streak"), x.get("vendor_streak"), x.get("changed")) != (1, 11, [[2019, "rounding"]]):
@@ -423,8 +454,8 @@ def record_failures(src):
         out.append(f"FLAG's flags {flags}, want its 2020 row against the close 5.0")
     if lines.get("SPIKE", {}).get("spikes") != [["2014-05-15", 10.0]]:
         out.append(f"SPIKE's spikes {lines.get('SPIKE', {}).get('spikes')}")
-    want = {"lines": 7, "cross_currency_lines": 1, "changed_line_years": {"rounding": 2}, "flagged_rows": 1,
-            "spike_rows": 1, "reverse_years": 0}
+    want = {"lines": 8, "cross_currency_lines": 1, "changed_line_years": {"rounding": 2}, "flagged_rows": 1,
+            "spike_rows": 1, "reverse_years": 0, "repaired_rows": 1}
     if blk["counts"] != want:
         out.append(f"counts {blk['counts']}, want {want}")
     entries = blk["one_off"]["entries"]
@@ -499,9 +530,15 @@ RECORD_MUTANTS = {
                                                   "self.entries = list(ONE_OFF_PAYMENTS)"),
     "a minor unit read as another currency": ("MINOR_UNITS.get(fy, fy) != MINOR_UNITS.get(cur, cur)", "fy != cur"),
     "a line the rules didn't move recorded": (
-        'and (run != vendor or any(entry[k] for k in ("spikes", "reverse", "flags")))', "and True"),
-    "a line with only a flag left out": ('any(entry[k] for k in ("spikes", "reverse", "flags"))', "False"),
+        "and (run != vendor or any(entry[k] for k in FLAG_KEYS))", "and True"),
+    "a line with only a flag left out": ("any(entry[k] for k in FLAG_KEYS)", "False"),
     "flagged rows not counted": ('"flagged_rows": sum(len(x["flags"]) for x in lines)', '"flagged_rows": 0'),
+    "a line with only a repair left out": ('FLAG_KEYS = ("spikes", "repaired", "reverse", "flags")',
+                                           'FLAG_KEYS = ("spikes", "reverse", "flags")'),
+    "the leg's repairs not listed": ('"repaired": sorted([s, *r] for s, x in self.lines.items() for r in x["repaired"])',
+                                     '"repaired": []'),
+    "repaired rows not counted": ('"repaired_rows": sum(len(x["repaired"]) for x in self.lines.values())',
+                                  '"repaired_rows": 0'),
 }
 
 
@@ -510,6 +547,12 @@ STREAK_MUTANTS = {
     "the tolerance on adj only": ("not raw[y] > raw[y - 1] * (1 + tol)", "not raw[y] > raw[y - 1]"),
     "the vendor's verdict read with the tolerance": ("vendor = _rises(rows, by_year, 0.0, False)",
                                                      "vendor = _rises(rows, by_year, RISE_TOLERANCE, False)"),
+    "no raw row repaired": ("fixed, repaired = _repair(clip)", "fixed, repaired = clip, []"),
+    "a row repaired though its neighbours disagree": ("if abs(q0 / q1 - 1) <= REPAIR_SHARE and abs(q / q0", "if abs(q / q0"),
+    "a row repaired when off one neighbour only": (" and abs(q / q1 - 1) > REPAIR_SHARE:", ":"),
+    "a row repaired from the row before alone": ("out[i] = (d, a, a / ((q0 + q1) / 2))", "out[i] = (d, a, a / q0)"),
+    "a repair's change named factor_only": ('("factor_only", _rises(clip, by_year, RISE_TOLERANCE, True)[0])',
+                                            '("factor_only", _rises(fixed, by_year, RISE_TOLERANCE, True)[0])'),
     "exact duplicate rows counted twice": ("rows = sorted({(_day(d), float(a), float(x or 0.0)) for d, a, x in rows"
                                            " if a and a > 0})",
                                            "rows = sorted([(_day(d), float(a), float(x or 0.0)) for d, a, x in rows"
@@ -519,8 +562,8 @@ STREAK_MUTANTS = {
     "a listed payment left whole": ("out[i] = (d, a * kept / x, kept)", "out[i] = (d, a, x)"),
     "an entry matched on its date alone": (" and abs(x - amount) <= ONE_OFF_TOLERANCE * amount", ""),
     "a stale entry not recorded": ("            stale.append(day)\n", "            pass\n"),
-    "no factor-only rule": ("final, sums, raw, nraw = _rises(clip, by_year, RISE_TOLERANCE, True)",
-                            "final, sums, raw, nraw = _rises(clip, by_year, RISE_TOLERANCE, False)"),
+    "no factor-only rule": ("final, sums, raw, nraw = _rises(fixed, by_year, RISE_TOLERANCE, True)",
+                            "final, sums, raw, nraw = _rises(fixed, by_year, RISE_TOLERANCE, False)"),
     "a split two years back explains a rise": ("return splits_by_year.get(y) or splits_by_year.get(y - 1) or []",
                                               "return splits_by_year.get(y) or splits_by_year.get(y - 1)"
                                               " or splits_by_year.get(y - 2) or []"),

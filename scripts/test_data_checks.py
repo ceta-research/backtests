@@ -3650,6 +3650,11 @@ HAND_TOPIC_MUTANTS = {
         '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)',
         '            c_ltp = [(s, exit_ltp[s] / entry_prices[s] - 1, mc) for s, _, mc in c_ltp]\n'
         '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)'),
+    "dividend-growth's cost walk reads the returns from before the hand list": (
+        "dividend-growth",
+        'walk.book("portfolio_return", results[-1], clean, rates, port_return)',
+        'walk.book("portfolio_return", results[-1], [(s, booked[s] / entry_prices[s] - 1, mc) for s, _, mc in clean],'
+        ' rates, port_return)'),
 }
 
 

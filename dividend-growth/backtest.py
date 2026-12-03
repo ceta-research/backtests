@@ -88,6 +88,7 @@ REBASE_WINDOW_DAYS = 400   # the rows each side of a split that tell whether the
 SPLIT_DUP_DAYS = 120       # the same ratio again within this many days is the same split
 SPLIT_RATIO_MAX = 1e4      # a record past this ratio either way is not a split (a cash-out or a bad row)
 ODD_TERM = 20              # a ratio with a term over this is recorded as not a plain split or bonus
+REPAIR_SHARE = 0.05        # a raw row this far off both neighbours' adj/raw ratio, which agree within it, is repaired
 MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}   # a listing quoted in a currency's minor unit
 # One-off payments the vendor books as dividends, each with a public source: (symbol, ex-date, the vendor row's raw
 # dividend, the raw amount kept as an ordinary dividend, kind, source).
@@ -125,10 +126,12 @@ STREAK_RULE = (
     f"count once; a payment on the one-off list keeps only its listed ordinary part in both columns; a split record "
     f"of {REBASE_MIN_RATIO:g} or more either way that the vendor's adjDividend missed (its adj/raw ratio flat across "
     f"the date while the raw dividend steps by the split) divides the rows before it; a lookback_clip line (universe "
-    f"rules) reads its rows from its first own day. A year whose adjDividend rose while its raw dividend did not "
-    f"counts only where a splits_calendar record that year or the year before explains it (a year with no nonzero "
-    f"raw row lets adjDividend decide); a line whose FY figures report in another currency than it lists is not "
-    f"re-based. Flags only, never applied: an adjDividend row over {DIV_FLAG_SHARE:g} of the close at the entry bar "
+    f"rules) reads its rows from its first own day; a raw dividend whose adj/raw ratio differs by more than "
+    f"{REPAIR_SHARE:g} from both its neighbours' (the rows before and after it with a raw dividend), which agree "
+    f"within {REPAIR_SHARE:g}, takes adjDividend over their mean ratio (each repair listed). A year whose adjDividend "
+    f"rose while its raw dividend did not counts only where a splits_calendar record that year or the year before "
+    f"explains it (a year with no nonzero raw row lets adjDividend decide); a line whose FY figures report in another "
+    f"currency than it lists is not re-based. Flags only, never applied: an adjDividend row over {DIV_FLAG_SHARE:g} of the close at the entry bar "
     f"of the first screen that reads its year, a row {SPIKE_RATIO:g} times the line's largest other row within "
     f"{SPIKE_DAYS} days, and a year whose raw dividend rose when adjDividend didn't"
 )
@@ -231,12 +234,14 @@ def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
     first own day, its rows before it cut; cross: the line reports in another currency than it lists, so its splits
     are left alone. The rules, in order: exact duplicate rows count once; a rise must beat RISE_TOLERANCE; a listed
     payment keeps only its kept amount in both columns; a split the vendor missed re-bases the rows before it; the
-    clip; a factor-only rise counts only where a split that year or the year before explains it.
+    clip; a factor-only rise counts only where a split that year or the year before explains it, read on raw rows
+    whose isolated errors are repaired (_repair).
     Returns years {year: (rose, rose on the vendor's adjDividend, reason)}, rose None for a year the clip cut and
-    reason the last rule that changed the vendor's verdict (rounding, one_off, rebased, clipped, factor_only) or
-    else rise or adj; sums (the adj sums the verdicts read); rebased (each record's outcome); stale (entries with no
-    matching row); explained (year, ratio, split or other); factor_only; spikes (rows off the list at SPIKE_RATIO);
-    reverse (years whose raw rose when adj didn't and no split explains it)."""
+    reason the last rule that changed the vendor's verdict (rounding, one_off, rebased, clipped, factor_only,
+    repaired) or else rise or adj; sums (the adj sums the verdicts read); rebased (each record's outcome); stale
+    (entries with no matching row); repaired (date, raw, repaired raw); explained (year, ratio, split or other);
+    factor_only; spikes (rows off the list at SPIKE_RATIO); reverse (years whose raw rose when adj didn't and no split
+    explains it)."""
     rows = sorted({(_day(d), float(a), float(x or 0.0)) for d, a, x in rows if a and a > 0})
     sp = _dedup_splits(splits)
     by_year = defaultdict(list)
@@ -246,15 +251,17 @@ def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
     one, stale = _one_off(rows, one_off)
     reb, rebased = _rebase(one, sp, cross)
     clip = [t for t in reb if first_day is None or str(t[0]) >= first_day]
+    fixed, repaired = _repair(clip)
     vendor = _rises(rows, by_year, 0.0, False)[0]
-    final, sums, raw, nraw = _rises(clip, by_year, RISE_TOLERANCE, True)
+    final, sums, raw, nraw = _rises(fixed, by_year, RISE_TOLERANCE, True)
     stages = [("rounding", _rises(rows, by_year, RISE_TOLERANCE, False)[0]),
               ("one_off", _rises(one, by_year, RISE_TOLERANCE, False)[0]),
               ("rebased", _rises(reb, by_year, RISE_TOLERANCE, False)[0]),
-              ("clipped", _rises(clip, by_year, RISE_TOLERANCE, False)[0]), ("factor_only", final)]
+              ("clipped", _rises(clip, by_year, RISE_TOLERANCE, False)[0]),
+              ("factor_only", _rises(clip, by_year, RISE_TOLERANCE, True)[0]), ("repaired", final)]
     listed = {e[0] for e in one_off}
     return {
-        "years": _reasons(vendor, stages), "sums": dict(sums), "rebased": rebased, "stale": stale,
+        "years": _reasons(vendor, stages), "sums": dict(sums), "rebased": rebased, "stale": stale, "repaired": repaired,
         "explained": [(y, *_explaining(by_year, y)[0]) for y, (_, w) in final.items() if w == "explained"],
         "factor_only": [y for y, (_, w) in final.items() if w == "factor_only"],
         "spikes": [(str(d), a) for d, a in _spikes(rows) if str(d) not in listed],
@@ -293,6 +300,22 @@ def _rebase(rows, splits, cross):
     return out, outcomes
 
 
+def _repair(rows):
+    """rows with each isolated raw dividend repaired: a row whose adj/raw ratio differs by more than REPAIR_SHARE from
+    both its neighbours' (the rows before and after it with a raw dividend), which agree within REPAIR_SHARE, takes
+    adj over their mean ratio as its raw, each ratio read on the rows as given; and each repair (date, raw, repaired
+    raw)."""
+    idx = [i for i, (_, _, x) in enumerate(rows) if x > 0]
+    out, repaired = list(rows), []
+    for i0, i, i1 in zip(idx, idx[1:], idx[2:]):
+        q0, q, q1 = (rows[j][1] / rows[j][2] for j in (i0, i, i1))
+        if abs(q0 / q1 - 1) <= REPAIR_SHARE and abs(q / q0 - 1) > REPAIR_SHARE and abs(q / q1 - 1) > REPAIR_SHARE:
+            d, a, x = rows[i]
+            out[i] = (d, a, a / ((q0 + q1) / 2))
+            repaired.append((str(d), x, out[i][2]))
+    return out, repaired
+
+
 def _reasons(vendor, stages):
     """{year: (rose, rose on the vendor's rows, reason)}: the last stage that changed the verdict, where the final
     verdict differs from the vendor's."""
@@ -315,6 +338,9 @@ def _spikes(rows):
                                       default=math.inf)]
 
 
+FLAG_KEYS = ("spikes", "repaired", "reverse", "flags")   # a line holding one of these in its window is recorded
+
+
 def _run(years, max_year, at):
     """The run of rises ending at max_year, reading years[y][at] (0: the rules' verdict, 1: the vendor's)."""
     n = 0
@@ -327,8 +353,8 @@ class StreakRecord:
     """One leg's streak rules. build() runs streak_years on every dividend line and writes div_yoy(symbol, yr,
     increased) from the rules' verdicts; record() keeps, per rebalance, each candidate past the universe, payout,
     cash-flow and floor tests whose streak the rules changed (a run of MIN_STREAK or more under either the rules or
-    the vendor's rows) or whose streak window holds a flag; block() is the results file's dividend_streak block.
-    Screen inputs only: equal in drop, ltp and both."""
+    the vendor's rows) or whose streak window holds a flag or a repair; block() is the results file's dividend_streak
+    block, with every repair on the leg's lines. Screen inputs only: equal in drop, ltp and both."""
 
     def __init__(self):
         self.lines, self.cross, self.entries, self.periods = {}, set(), [], []
@@ -370,10 +396,11 @@ class StreakRecord:
                 "changed": [[y, v[2]] for y, v in sorted(line["years"].items()) if lo <= y <= max_year and v[0] != v[1]],
                 "explained": [list(x) for x in line["explained"] if lo <= x[0] <= max_year],
                 "spikes": [list(x) for x in line["spikes"] if lo - 1 <= int(x[0][:4]) <= max_year],
+                "repaired": [list(x) for x in line["repaired"] if lo - 1 <= int(x[0][:4]) <= max_year],
                 "reverse": [y for y in line["reverse"] if lo <= y <= max_year],
                 "flags": flags.get(s, []),
             }
-            if max(run, vendor) >= MIN_STREAK and (run != vendor or any(entry[k] for k in ("spikes", "reverse", "flags"))):
+            if max(run, vendor) >= MIN_STREAK and (run != vendor or any(entry[k] for k in FLAG_KEYS)):
                 out.append({"symbol": s, "streak": run, "vendor_streak": vendor,
                             **({"cross_currency": True} if s in self.cross else {}), **entry})
         self.periods.append({"rebalance_date": target_date.isoformat(), "lines": out})
@@ -408,7 +435,8 @@ class StreakRecord:
             "rule": STREAK_RULE,
             "constants": {"min_streak": MIN_STREAK, "rise_tolerance": RISE_TOLERANCE, "flag_share": DIV_FLAG_SHARE,
                           "spike_ratio": SPIKE_RATIO, "spike_days": SPIKE_DAYS, "rebase_min_ratio": REBASE_MIN_RATIO,
-                          "rebase_window_days": REBASE_WINDOW_DAYS, "split_dup_days": SPLIT_DUP_DAYS},
+                          "rebase_window_days": REBASE_WINDOW_DAYS, "split_dup_days": SPLIT_DUP_DAYS,
+                          "repair_share": REPAIR_SHARE},
             "one_off": {"entries": entries,
                         "entries_sha256": hashlib.sha256(json.dumps(entries).encode()).hexdigest(),
                         "stale": sorted([s, d] for s, x in self.lines.items() for d in x["stale"])},
@@ -416,7 +444,9 @@ class StreakRecord:
                        "changed_line_years": dict(sorted(changed.items())),
                        "flagged_rows": sum(len(x["flags"]) for x in lines),
                        "spike_rows": sum(len(x["spikes"]) for x in lines),
-                       "reverse_years": sum(len(x["reverse"]) for x in lines)},
+                       "reverse_years": sum(len(x["reverse"]) for x in lines),
+                       "repaired_rows": sum(len(x["repaired"]) for x in self.lines.values())},
+            "repaired": sorted([s, *r] for s, x in self.lines.items() for r in x["repaired"]),
             "periods": self.periods,
         }
 

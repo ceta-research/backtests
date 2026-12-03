@@ -45,7 +45,7 @@ EXCHANGE_LABELS = {
     "STO": "Sweden", "TSX": "Canada", "SHZ_SHH": "China",
     "HKSE": "Hong Kong", "JPX": "Japan", "LSE": "UK", "ASX": "Australia",
     "KSC": "Korea", "SIX": "Switzerland", "TAI": "Taiwan",
-    "JNB": "South Africa", "PAR": "France",
+    "JNB": "South Africa",
 }
 
 STRATEGY_NAME = "Dividend Growth"
