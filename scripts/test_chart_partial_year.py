@@ -12,7 +12,7 @@ A run on the run window keeps full years in annual_returns and a short final yea
               and the close its last exit used in the window text
   3 LEGACY    a file with no end_date (asset-growth's results at LEGACY_REF, before the run window)
               gives the same series and the same window text as before, and no title suffix
-  4 CHARTS    for each topic in CHART_TOPICS (asset-growth, fcf-conversion, 52-week-high), its
+  4 CHARTS    for each topic in CHART_TOPICS (asset-growth, fcf-conversion, 52-week-high, dividend-growth), its
               generate_charts.py draws every chart of its typed-year comparison file (pinned at the topic's
               legacy ref) as the base ref did (same files, titles, footers, lines and bars; 52-week-high's
               with the port's one named change, wh52_legacy), draws a partial leg with the helpers' series
@@ -21,7 +21,8 @@ A run on the run window keeps full years in annual_returns and a short final yea
 
 52-week-high's first results predated its run window, so its legacy file is its typed-year comparison at
 the ref the port branched from, as fcf-conversion's was until its rerun. Its base script is pinned there too
-(base_ref), since wh52_legacy turns that script's charts into the port's.
+(base_ref), since wh52_legacy turns that script's charts into the port's. dividend-growth's are pinned the
+same way, at the ref its port branched from, and its typed-year charts come out unchanged.
 
 Nothing is written under a topic's folder: savefig (pyplot's and Figure's) is replaced by a recorder, and
 each chart script runs from a copy in a temp dir.
@@ -452,6 +453,26 @@ WH52_GC_MUTANTS = [
 # legacy transform assumes one (base_ref; else the run's base), how a file name names its
 # leg (slugs, the name's part at slug_at), how the partial legs reach the script (module data set after import, or
 # its results/ file, which main() reads), how a title ends (one ending, or a tuple of them), the per-leg footer and
+DG_SLUGS = {"us": US, "india": "NSE", "canada": "TSX", "uk": "LSE", "germany": "XETRA", "switzerland": "SIX",
+            "sweden": "STO", "hong": "HKSE", "japan": "JPX", "taiwan": "TAI", "china": "SHZ_SHH", "korea": "KSC",
+            "south": "JNB"}
+DG_SERIES = ('x, port_vals = growth_series(data, "portfolio", initial=1.0)\n'
+             '    spy_vals = growth_series(data, "spy", initial=1.0)[1]\n')
+DG_GC_MUTANTS = [
+    ("cumulative series without the partial point", DG_SERIES,
+     DG_SERIES.replace("growth_series(data,", 'growth_series({**data, "partial_year": None},')),
+    ("annual bars without the partial year",
+     'years, port_ret = annual_bars(data, "portfolio")\n    spy_ret = annual_bars(data, "spy")[1]',
+     'years, port_ret = annual_bars({**data, "partial_year": None}, "portfolio")\n'
+     '    spy_ret = annual_bars({**data, "partial_year": None}, "spy")[1]'),
+    ("partial bars not hatched", "    hatch_partial(groups, data)\n", ""),
+    ("annual footer without the partial note", "    notes += [partial_note(data)] if partial_note(data) else []\n", ""),
+    ("cumulative title without the window", "Cumulative Growth ({label}{leg_window(data)})", "Cumulative Growth ({label})"),
+    ("annual title without the window", "({label}{leg_window(data, bars=True)})", "({label})"),
+    ("CAGR title without the window", "by Exchange{run_window(all_results, [k for k, _, _ in legs])}", "by Exchange"),
+]
+
+
 # end label (asset-growth's), the annual bars' order, the cumulative series' start (initial, 10000 unless given), the
 # typed-year charts' named changes from the base (legacy), the script's mutants and its charts folder.
 CHART_TOPICS = {
@@ -466,6 +487,9 @@ CHART_TOPICS = {
                      "title_end": ("{}", "{})"), "leg_footer": False, "end_label": False,
                      "bar_order": ("portfolio", "spy"), "initial": 1.0, "legacy": wh52_legacy,
                      "mutants": WH52_GC_MUTANTS},
+    "dividend-growth": {"legacy_ref": "ecbac25", "base_ref": "ecbac25", "charts": 25, "slugs": DG_SLUGS, "slug_at": 1,
+                        "partial": "results", "title_end": "{})", "leg_footer": False, "end_label": False,
+                        "bar_order": ("portfolio", "spy"), "initial": 1.0, "mutants": DG_GC_MUTANTS},
 }
 
 
