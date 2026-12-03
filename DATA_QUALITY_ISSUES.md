@@ -658,6 +658,16 @@ tests the one that ended 3 months earlier. Its cash years differ from the rerun'
 17 markets and its counts by up to 2 a market (224 against 227 in all), and it is weakest
 for India and Japan, the two largest CAGR moves among the eight markets still tested.
 
+**rising-yield: the three years keyed by fiscal period, and the yield checked on all three
+(code ported 2026-12; rerun pending).** The October rerun still keyed the three years by
+calendar year, so a fiscal-year change could pair two rows from one year or skip one, and it
+read the vendor's dividend yield unchecked. The port pairs each year with the latest row 300
+to 430 days before it in the same reporting currency, counting a line with none in
+`prior_year_guard`, and runs the yield rule on all three rows, recorded in `yield_guard`
+(rising-yield's README, Signal). It also takes lag rule lr-1, data checks dc-3, universe rules
+ur-5 and the trades cost convention. The committed files stay the October ones until the
+rerun.
+
 **pe-mean-revert: the band is tested on the latest filing (fixed 2026-10, #11; rerun).** The
 P/E band (3 to 50) was applied before the latest-row pick, so the row used was
 the latest filing with an in-band P/E: 21% of US top-30 slots were not the company's latest

@@ -94,7 +94,7 @@ the last leg arg). `pairs` lists each published book as `{published_cagr_path, l
 dotted paths into the results JSON.
 
 A topic on the run window (METHODOLOGY.md, "Run Window": cyclical-timing, deleveraging,
-defensive-quality, asset-growth, fcf-conversion and 52-week-high so far) runs to the latest close
+defensive-quality, asset-growth, fcf-conversion, 52-week-high and rising-yield so far) runs to the latest close
 unless told otherwise, and an unpinned run writes the time of its check, so its gate runs are pinned.
 Every one of its legs carries `--end-date <date>` or `--end-year <year>`, before the exchange args.
 `scripts/test_gate_ltp.py` checks that. In the wave files those topics' legs carry `--end-year 2025`,
