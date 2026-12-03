@@ -24,7 +24,7 @@ rate of 0.0 are values a book can hold, so a ValueError on RUN or SHORT is a fai
 run's books given as an iterator cost what the list costs.
 
 costs.TradeWalk keeps each booked series' periods while a topic's loop makes its rows, and apply() takes each
-series' trade_costs off its own rows after the loop. WALK_STEPS is two series over six periods, each row typed:
+series' trade_costs off its own rows after the loop. WALK_STEPS is two series over eight periods, each row typed:
 a first book whose mean has a seventh decimal (a row is rounded once, from its mean before costs), a cash period
 in both series (each sells its own book, charged to its last invested row, and the cash row gains no key), a
 series that books no name (its book is sold, and its row is not rewritten), a row whose mean is 0.0 and whose only
@@ -192,7 +192,9 @@ FOR_RUN = {("drop", True): (MAIN,), ("ltp", True): (MAIN,), ("both", True): (MAI
 WALK_REFUSAL = "a booked return under -100% or not finite"
 WALK_REFUSED = [
     ([("2020-01-01", {"A": (float("nan"), HI)}, {"A": (0.1, HI)})], f"2020-01-01, {MAIN}: {WALK_REFUSAL}"),
-    (WALK_STEPS[:2] + [("2020-07-01", {"A": (0.1, HI)}, {"A": (float("nan"), HI)})],
+    # an invested period after the refused one: counted over the invested periods only, place 2 would read 2020-10-01
+    (WALK_STEPS[:2] + [("2020-07-01", {"A": (0.1, HI)}, {"A": (float("nan"), HI)}),
+                       ("2020-10-01", {"A": (0.1, HI)}, {"A": (0.1, HI)})],
      f"2020-07-01, {LTP}: {WALK_REFUSAL}"),
 ]
 
@@ -236,8 +238,8 @@ def walk_failures(src):
             try:
                 walk_rows(mod, steps)
                 refused.append(("no raise", want))
-            except Exception as e:
-                refused.append((f"{type(e).__name__}: {e}", f"ValueError: {want}"))
+            except ValueError as e:   # any other raise is an error, not a wrong answer
+                refused.append((f"ValueError: {e}", f"ValueError: {want}"))
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
     if typed(got) != typed(WALK_ROWS):
