@@ -295,7 +295,7 @@ def test_run_window_legs():
             a = g["leg_args"]
             check(pinned(a), f"{name} {g['topic']} {g['leg']}: no --end-date/--end-year before the exchange args: {a}")
     check(moved == {"cyclical-timing", "deleveraging", "defensive-quality", "asset-growth", "fcf-conversion",
-                    "52-week-high"}, f"run-window topics in the legs: {moved}")
+                    "52-week-high", "dividend-growth"}, f"run-window topics in the legs: {moved}")
 
 
 if __name__ == "__main__":

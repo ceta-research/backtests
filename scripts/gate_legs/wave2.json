@@ -251,23 +251,23 @@
   }
  },
  "dividend-growth": {
-  "_source": "backtest.py --global presets_to_run (korea and southafrica added for stage B; australia is in the list but not in the comparison file). France (PAR) is not in the list and is not rerun. us and india install under the --global names: the live figures sit in returns_us.json and returns_nse.json",
+  "_source": "backtest.py --global presets_to_run (korea and southafrica added for stage B; australia is in the list but not in the comparison file). France (PAR) is not in the list and is not rerun. us and india install under the --global names: the live figures sit in returns_us.json and returns_nse.json. --end-year 2025 and --full-holdings: the topic is on the run window and charges trades (LTP_GATE.md); a rerun for new figures pins --end-date in its own legs file",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
-   "us": ["--exchange", "NYSE,NASDAQ,AMEX"],
-   "uk": ["--exchange", "LSE"],
-   "japan": ["--exchange", "JPX"],
-   "germany": ["--exchange", "XETRA"],
-   "canada": ["--exchange", "TSX"],
-   "india": ["--exchange", "NSE"],
-   "sweden": ["--exchange", "STO"],
-   "china": ["--exchange", "SHZ,SHH"],
-   "hongkong": ["--exchange", "HKSE"],
-   "switzerland": ["--exchange", "SIX"],
-   "australia": ["--exchange", "ASX"],
-   "taiwan": ["--exchange", "TAI"],
-   "korea": ["--exchange", "KSC"],
-   "southafrica": ["--exchange", "JNB"]
+   "us": ["--end-year", "2025", "--exchange", "NYSE,NASDAQ,AMEX", "--full-holdings"],
+   "uk": ["--end-year", "2025", "--exchange", "LSE", "--full-holdings"],
+   "japan": ["--end-year", "2025", "--exchange", "JPX", "--full-holdings"],
+   "germany": ["--end-year", "2025", "--exchange", "XETRA", "--full-holdings"],
+   "canada": ["--end-year", "2025", "--exchange", "TSX", "--full-holdings"],
+   "india": ["--end-year", "2025", "--exchange", "NSE", "--full-holdings"],
+   "sweden": ["--end-year", "2025", "--exchange", "STO", "--full-holdings"],
+   "china": ["--end-year", "2025", "--exchange", "SHZ,SHH", "--full-holdings"],
+   "hongkong": ["--end-year", "2025", "--exchange", "HKSE", "--full-holdings"],
+   "switzerland": ["--end-year", "2025", "--exchange", "SIX", "--full-holdings"],
+   "australia": ["--end-year", "2025", "--exchange", "ASX", "--full-holdings"],
+   "taiwan": ["--end-year", "2025", "--exchange", "TAI", "--full-holdings"],
+   "korea": ["--end-year", "2025", "--exchange", "KSC", "--full-holdings"],
+   "southafrica": ["--end-year", "2025", "--exchange", "JNB", "--full-holdings"]
   },
   "_outputs": {
    "us": "returns_NYSE_NASDAQ_AMEX.json",

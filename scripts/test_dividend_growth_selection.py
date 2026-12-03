@@ -12,7 +12,9 @@ July 2021 had paid nothing in 2020. Every mutant of the topic's source must trip
 Usage:
     python scripts/test_dividend_growth_selection.py [repo root]
 """
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sys
@@ -432,6 +434,64 @@ def record_failures(src):
     return out
 
 
+# ---------------------------------------------------------------- the live screen (screen.py)
+SCREEN_PATH = os.path.join(ROOT, "dividend-growth", "screen.py")
+with open(SCREEN_PATH) as fh:
+    SCREEN_SRC = fh.read()
+SCREEN_DAY = date(2001, 7, 1)   # every line's streak there: the rises of 1991 to 2000
+
+
+def screen_module(src):
+    """screen.py from src, its `import backtest` bound to the topic's own module."""
+    sys.modules["backtest"] = load(SRC)
+    mod = types.ModuleType("dg_screen")
+    mod.__file__ = SCREEN_PATH
+    exec(compile(src, SCREEN_PATH, "exec"), mod.__dict__)
+    return mod
+
+
+def screen_failures(src):
+    """screen.py on the backtest's rules: on the synthetic SET leg on SCREEN_DAY its picks are the backtest's own
+    fetch and screen with data checks on (INFL.BK out on check M, TWN-R.BK folded into TWN.BK), each line at a
+    streak of 10; main() on today's leg prints them as CSV, ranked, with the fetch's progress on stderr."""
+    leg = tdc.dg_source()
+    try:
+        mod = screen_module(src)
+        bt, floor = sys.modules["backtest"], mod.get_mktcap_threshold(["SET"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = mod.screen(tdc.FakeClient(leg), ["SET"], SCREEN_DAY)
+            dc, ur = bt.DataChecks("on", bt.DATA_CHECKS), bt.UniverseRules(bt.UNIVERSE_RULES)
+            con = bt.fetch_data_via_api(tdc.FakeClient(leg), ["SET"], [SCREEN_DAY], mktcap_min=floor, dc=dc, ur=ur)
+            want = bt.screen_stocks(con, SCREEN_DAY, floor, dc=dc, ur=ur)
+        mod.CetaResearch = lambda **kw: tdc.FakeClient(leg)
+        argv, sys.argv, out, err = sys.argv, ["screen.py", "--exchange", "SET", "--csv"], io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                mod.main()
+        finally:
+            sys.argv = argv
+    except (Exception, SystemExit) as e:
+        return [f"error: {type(e).__name__}: {e}"]
+    f = []
+    if got != want or not got or {s for s, _, _ in got} & {"INFL.BK", "TWN-R.BK"} or {n for _, _, n in got} != {10}:
+        f.append(f"the screen's picks {got}, want the backtest's {want}, without INFL.BK or TWN-R.BK, at 10")
+    lines = out.getvalue().splitlines()
+    if lines[:1] != ["rank,symbol,market_cap,streak"] or len(lines) < 11 or not lines[1].startswith("1,"):
+        f.append(f"main --csv printed {lines[:3]}")
+    return f
+
+
+SCREEN_MUTANTS = {
+    "the screen with data checks off": ('DataChecks("on", DATA_CHECKS)', 'DataChecks("uncapped", DATA_CHECKS)'),
+    "the screen with no floor": ("mktcap_min = get_mktcap_threshold(exchanges)\n", "mktcap_min = 0\n"),
+    "the screen ignores its day": ("day = day or datetime.now(timezone.utc).date()",
+                                   "day = datetime.now(timezone.utc).date()"),
+    "main ignores --exchange": ('exchanges = [e.strip().upper() for e in args.exchange.split(",")]',
+                                'exchanges = ["NYSE", "NASDAQ", "AMEX"]'),
+    "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
+}
+
+
 RECORD_MUTANTS = {
     "flags read adjClose": ("SELECT symbol, close FROM prices_cache", "SELECT symbol, adjClose AS close FROM prices_cache"),
     "the flag's share not applied": ("AND d.adjDividend > ? * p.close", "AND d.adjDividend > ? * p.close * 100"),
@@ -507,12 +567,25 @@ def main():
             survived.append(name)
         elif all(f.startswith("error:") for f in got):
             errored.append(name)
+    base = screen_failures(SCREEN_SRC)
+    if base:
+        print("test_dividend_growth_selection: FAIL (the live screen)", base)
+        sys.exit(1)
+    for name, (old, new) in SCREEN_MUTANTS.items():
+        if SCREEN_SRC.count(old) != 1:
+            print(f"test_dividend_growth_selection: FAIL (mutant anchor not unique: {name})")
+            sys.exit(1)
+        got = screen_failures(SCREEN_SRC.replace(old, new))
+        if not got:
+            survived.append(name)
+        elif all(f.startswith("error:") for f in got):
+            errored.append(name)
     if survived or errored:
         print("test_dividend_growth_selection: FAIL (mutants survived:", survived, "; caught only by an error:",
               errored, ")")
         sys.exit(1)
     print(f"test_dividend_growth_selection: PASS ({len(COMPANIES)} companies, {len(STREAK_CASES)} streak cases, "
-          f"{len(REC_LINES)} recorded lines, {len(mutants)} mutants caught)")
+          f"{len(REC_LINES)} recorded lines, the live screen; {len(mutants) + len(SCREEN_MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":
