@@ -2,18 +2,19 @@
 """The topics on the run window, end to end on test_data_checks.py's synthetic SET leg.
 
   1 BYTES    each topic already on the run window at the base (defensive-quality, cyclical-timing,
-             deleveraging, asset-growth, fcf-conversion), at the base ref and at HEAD with --end-year 2025, writes
-             the same results files, byte for byte: drop, ltp, both and ltp with full holdings through
-             run_single, and ltp through main() (--exchange SET, CetaResearch patched to the fake client), 25
-             files. fcf-conversion's are compared with data_checks.rules.factor_hand taken out (HAND_LIST_OUT),
+             deleveraging, asset-growth, fcf-conversion, 52-week-high), at the base ref and at HEAD with
+             --end-year 2025, writes the same results files, byte for byte: drop, ltp, both and ltp with full
+             holdings through run_single, and ltp through main() (--exchange SET, CetaResearch patched to the fake
+             client), 30 files. 52-week-high runs on its own copy of the leg with daily bars
+             (test_data_checks.wh52_source). fcf-conversion's and 52-week-high's are compared with
+             data_checks.rules.factor_hand taken out (HAND_LIST_OUT),
              since a topic's results PR grows the hand list; a grown hand list must compare equal, another
              data-checks key changed must not, and each wrong removal in STRIP_MUTANTS must fail that. The base
              runs in a subprocess on its own tree (its .py files archived to a temp dir) and its own
              test_data_checks.py, with the shared modules checked to load from there
   2 WINDOW   with FY2025 rows and 2026 bars to 2026-11-10 added, each topic runs pinned to 2026-11-06
-             and through RunWindow.latest (run day 2026-11-09), 52-week-high too (it moved to the run window
-             after the base, so it joins section 1 once the base has it; quarterly, on its own copy of the
-             leg with daily bars, test_data_checks.wh52_source):
+             and through RunWindow.latest (run day 2026-11-09), 52-week-high on its own copy of the leg
+             with daily bars (quarterly):
                the leg's keys and values, every row marked and only the last partial
                the partial row's window exits on the end date, and the benchmark's too
                a held name that stops trading before the end date (and trades again after it) fills
@@ -91,7 +92,7 @@ head = hasattr(data_utils, "RunWindow")
 synthetic = tdc.synthetic_source()
 for topic, src in (("defensive-quality", tdc.defensive_source()), ("cyclical-timing", synthetic),
                    ("deleveraging", synthetic), ("asset-growth", tdc.asset_growth_source()),
-                   ("fcf-conversion", tdc.fcf_source())):
+                   ("fcf-conversion", tdc.fcf_source()), ("52-week-high", tdc.wh52_source())):
     for run_mode, full in (("drop", False), ("ltp", False), ("both", False), ("ltp", True)):
         tdc.run_topic(topic, src, run_mode, "on", out, full_holdings=full)
     mod = tdc.load_topic(topic)
@@ -105,7 +106,7 @@ for topic, src in (("defensive-quality", tdc.defensive_source()), ("cyclical-tim
 
 # A topic's results PR grows the hand list (data_utils.FACTOR_HAND), which every dc-3 file records under
 # data_checks.rules.factor_hand, so these topics' files are compared with it taken out.
-HAND_LIST_OUT = ("fcf-conversion",)
+HAND_LIST_OUT = ("fcf-conversion", "52-week-high")
 HAND_LIST = (("data_checks", "rules", "factor_hand"),)
 # Wrong removals (the paths taken out), each of which strip_failures must fault.
 STRIP_MUTANTS = {"nothing taken out": (), "the whole rules block taken out": (("data_checks", "rules"),),
@@ -170,7 +171,7 @@ def bytes_failures(ref, tmp):
         if p.returncode:
             return [f"the {side} runs failed: {log[-2000:]}"]
     names = sorted(os.listdir(outs["base"]))
-    if names != sorted(os.listdir(outs["head"])) or len(names) != 25:
+    if names != sorted(os.listdir(outs["head"])) or len(names) != 30:
         return [f"files differ: base {names}, head {sorted(os.listdir(outs['head']))}"]
     for n in names:
         a, b = (comparable(n, open(os.path.join(outs[s], n), "rb").read()) for s in ("base", "head"))

@@ -62,7 +62,8 @@ stubbed: a JPX, an LSE and a KLS cap pay the tier at their leg's FX rate, and a 
 --full-holdings, each name of a book across two tiers records its own rate; and costs.FX_PER_USD has a rate for
 every exchange --global runs.
 
-The trades convention on run_backtest itself (costs.trade_costs charges each series the trades its books make):
+The trades convention on run_backtest itself (run_backtest notes each series' books on a costs.TradeWalk, and
+costs.trade_costs charges each series the trades its books make; the walk's own mutants are scripts/test_costs.py's):
 nine quarters with every row typed here, in drop, ltp and both. Two tiers with unequal returns; a rebalance with
 an entry, an exit and a carried name on a new tier; cash for too few buyable at entry, the short book on another
 tier; re-entry; a quarter where the drop series books no name and the LTP series books a fill; cash for too few
@@ -72,9 +73,7 @@ last invested row, both's halves equal the single runs, a no-costs run never cal
 the keys of the same row run without costs. The same run with two more quarters ends in cash: a quarter where the
 drop series books one name and the LTP series two, one of them a name carried into its fill, so each series' row
 shows whose book it was charged on; then a cash quarter, whose sale lands on the last invested row though no
-quarter follows. A flat quarter whose only cost is float noise stores 0.0, not -0.0, and one whose only cost is its
-drift back to equal weight (under 0.0001, on a mean of 0.0) pays it, in drop and in each of both's two series. The
---verbose line says its return and its excess are before costs when costs are on. A value the walk refuses (a
+quarter follows. The --verbose line says its return and its excess are before costs when costs are on. A value the walk refuses (a
 price that is not a number, as an exit bar and as an LTP fill) stops the run with a message that names the
 quarter's rebalance date and the series' key, the row after a cash quarter and the LTP series among them. The quarterly
 run window, with test_latest_window_topics' 2026 bars: pinned to 2026-11-06, the last row is the partial
@@ -118,10 +117,11 @@ with open(PATH) as fh:
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold   # noqa: E402
-from costs import get_fx_per_usd   # noqa: E402
+from costs import get_fx_per_usd, TradeWalk   # noqa: E402
 import cost_conventions   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 import test_latest_window_topics as tlw   # noqa: E402  (its 2026 bars, pinned window and partial period)
+from test_costs import WALK_REFUSAL   # noqa: E402
 
 D = date(2020, 4, 1)                    # the rebalance date R; bars are keyed by days from it
 PREV = date(2020, 1, 1)                 # the rebalance date before R: its fetch window reaches back past R-390
@@ -583,11 +583,16 @@ def cost_failures(res, rate):
 
 
 class WalkCalled(Exception):
-    """Raised by the stand-in for costs.trade_costs on a no-costs run."""
+    """Raised by the stand-in for costs.TradeWalk when a no-costs run walks a series."""
 
 
-def no_walk(*_a, **_k):
-    raise WalkCalled()
+class NoWalk(TradeWalk):
+    """costs.TradeWalk on a no-costs run: a walk given a series to charge raises WalkCalled."""
+
+    def __init__(self, keys=()):
+        if keys:
+            raise WalkCalled()
+        super().__init__()
 
 
 def results_failures(src):
@@ -611,14 +616,14 @@ def results_failures(src):
         with tempfile.TemporaryDirectory() as tmp:
             plain, sqls = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod)
             full = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod, full_holdings=True)[0]
-            walk, mod.trade_costs = getattr(mod, "trade_costs", None), no_walk
+            walk, mod.TradeWalk = mod.TradeWalk, NoWalk
             try:
                 free = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod, full_holdings=True,
                                      use_costs=False, tag=".free")[0]
             except WalkCalled:
                 return ["a no-costs run calls the cost walk"]
             finally:
-                mod.trade_costs = walk
+                mod.TradeWalk = walk
             drop = tdc.run_topic(TOPIC, set_leg(), "drop", "on", tmp, mod=mod)[0]
     except Exception as e:  # reported as an error: main() does not count it as a caught mutant
         return [f"error: {type(e).__name__}: {e}"]
@@ -922,18 +927,14 @@ def walk_run(mod, mode, use_costs=True, verbose=False, tail=False, bars=None, fi
 
 
 # A value the walk refuses stops the run after its loop, and the message names the quarter by its rebalance date
-# and the series by its key, where the walk gives the book's place in the series. Each damage is one price that is
+# and the series by its key (costs.TradeWalk; test_costs.py holds the message). Each damage is one price that is
 # not a number, on a run without full holdings (with them, the lists' own check stops a run on such a bar first):
-#  A's exit bar of quarter 3, the quarter after the cash one. The main series books A there in every mode, so the
-#  message names portfolio_return and 2020-10-01. Counted over the invested quarters only, place 3 would read
-#  2021-07-01.
+#  A's exit bar of quarter 3, the quarter after the cash one: the main series books A there, so the message names
+#  portfolio_return and 2020-10-01.
 #  G's last traded price in quarter 4, under both. The main series books no name there and the LTP series books
 #  G's fill, so the message names portfolio_return_ltp and 2021-01-01.
 NOT_A_NUMBER = float("nan")
-WALK_REFUSAL = "a booked return under -100% or not finite"
 WALK_REFUSED = [("drop", {"bars": {"A": {4: NOT_A_NUMBER}}}, f"2020-10-01, portfolio_return: {WALK_REFUSAL}"),
-                ("ltp", {"bars": {"A": {4: NOT_A_NUMBER}}}, f"2020-10-01, portfolio_return: {WALK_REFUSAL}"),
-                ("both", {"bars": {"A": {4: NOT_A_NUMBER}}}, f"2020-10-01, portfolio_return: {WALK_REFUSAL}"),
                 ("both", {"fills": {4: {"G": (NOT_A_NUMBER, "2021-02-15")}}},
                  f"2021-01-01, portfolio_return_ltp: {WALK_REFUSAL}")]
 
@@ -955,54 +956,6 @@ def refusal_failures(src):
 # The --verbose line of quarter 1, printed inside the loop, where a row's costs aren't known yet: its return
 # (0.1999996) and its excess over the benchmark's 2% are both before costs, and say so when costs are on.
 WALK_LINE = "    2020-04-01: 2 stocks (avg prox=1.000), port=20.0%{0}, bench=2.0%  ex=+18.0%{0}"
-FLAT = date(2020, 10, 1)
-
-
-class NoFills:
-    """LtpExits as run_backtest uses it, filling nothing: under both, the LTP series books the main series' names."""
-
-    fills = ()
-
-    def fill(self, *_a, **_k):
-        return {}
-
-
-def ten_names(src, cap, px, mode="drop"):
-    """run_backtest over two quarters on ten names at one cap, the screen and the benchmark stubbed and each
-    price px(symbol, date): the two rows. mode both: with NoFills."""
-    mod = load(src)
-    mod.screen_stocks = lambda *a, **k: [(f"C{i:02d}", cap, 1.0) for i in range(10)]
-    mod.get_prices = lambda con, symbols, d, **k: {s: px(s, d) for s in symbols}
-    mod.get_benchmark_return = lambda *a, **k: 0.05
-    return mod.run_backtest(FakeCon(), [COST_ENTRY, COST_EXIT, FLAT], 0.0, use_costs=True, fx=1.0, exit_method=mode,
-                            ltp=NoFills() if mode == "both" else None)
-
-
-def flat_row_failures(src):
-    """Two quarters whose second is flat, on ten names.
-    All ten up 20% (0.3% tier), then flat. Each drifted weight, 1.2 over the sum of ten of them, is not 1/10 to
-    the last bit, so the flat quarter's drift trade is float noise (about 4e-19) and the row is 0.0 less that. It
-    is stored 0.0, not -0.0. The first row pays its entries, 0.2 - 0.003.
-    Five up 20% and five flat (0.1% tier), then all flat. The second quarter's mean is 0.0 and its only cost the
-    drift back to equal weight: each name trades 0.1/11 of the book, 1/11 in all, at 0.001. It stores -0.000091:
-    a cost under 0.0001, on a mean of nothing, is still charged. The first row pays its entries, 0.1 - 0.001.
-    Each book runs in drop and in both. Under both no name is filled, so the LTP series books the same names and
-    its rows read the same: portfolio_return_ltp is held to the same two values."""
-    books = (("a flat quarter after equal returns", 5e9, lambda s, d: 10.0 if d == COST_ENTRY else 12.0, [0.197, 0.0]),
-             ("a flat quarter that trades its drift", 2e10, lambda s, d: 12.0 if d != COST_ENTRY and s < "C05" else 10.0,
-              [0.099, -0.000091]))
-    out = []
-    try:
-        for label, cap, px, want in books:
-            for mode, keys in (("drop", ("portfolio_return",)), ("both", ("portfolio_return", "portfolio_return_ltp"))):
-                rows = ten_names(src, cap, px, mode)
-                for key in keys:   # by repr: -0.0 == 0.0
-                    got = [repr(r.get(key)) for r in rows]
-                    if got != [repr(x) for x in want]:
-                        out.append(f"{label} stores {got} as its {key} in {mode}, want {[repr(x) for x in want]}")
-    except Exception as e:
-        return [f"error: {type(e).__name__}: {e}"]
-    return out
 
 
 def halves_failures(name, rows, want, cash):
@@ -1037,9 +990,8 @@ def walk_failures(src):
     _ltp key on a cash row (typed_failures). The same over TAIL_DATES too, against TAIL_ROWS: the run that ends
     in cash. A no-costs run in each mode never calls the cost walk and books WALK_GROSS, and each costed row has
     the keys of the same row run without costs, in the same order. The ltp run and the no-costs run in both are
-    verbose: quarter 1's line is WALK_LINE, labelled before costs only when costs are on. A flat quarter stores
-    0.0, and one that only trades its drift pays for it (flat_row_failures). A value the walk refuses is named by
-    its quarter's rebalance date and its series' key (refusal_failures)."""
+    verbose: quarter 1's line is WALK_LINE, labelled before costs only when costs are on. A value the walk refuses
+    is named by its quarter's rebalance date and its series' key (refusal_failures)."""
     said = {True: io.StringIO(), False: io.StringIO()}
     try:
         runs = {mode: walk_run(load(src), mode) for mode in ("drop", "both")}
@@ -1047,7 +999,7 @@ def walk_failures(src):
             runs["ltp"] = walk_run(load(src), "ltp", verbose=True)
         tail = {mode: walk_run(load(src), mode, tail=True) for mode in ("drop", "ltp", "both")}
         free = load(src)
-        free.trade_costs = no_walk
+        free.TradeWalk = NoWalk
         try:
             with contextlib.redirect_stdout(said[False]):
                 gross = {mode: walk_run(free, mode, use_costs=False, verbose=mode == "both") for mode in runs}
@@ -1055,7 +1007,7 @@ def walk_failures(src):
             return ["a no-costs run calls the cost walk"]
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
-    out = flat_row_failures(src) + refusal_failures(src)
+    out = refusal_failures(src)
     for costs_on, note in ((True, " before costs"), (False, "")):
         if WALK_LINE.format(note) not in said[costs_on].getvalue().splitlines():
             out.append(f"the verbose line with costs {'on' if costs_on else 'off'} is not {WALK_LINE.format(note)!r}: "
@@ -1073,60 +1025,43 @@ def walk_failures(src):
     return out
 
 
-CASH_SCREEN = ('            note_cash()\n            if verbose:\n'
+CASH_SCREEN = ('            walk.cash()\n            if verbose:\n'
                '                print(f"    {entry_date}: {len(portfolio)} passed')
-CASH_BUYABLE = ('            note_cash()\n            if verbose:\n'
+CASH_BUYABLE = ('            walk.cash()\n            if verbose:\n'
                 '                print(f"    {entry_date}: only {buyable} of')
-LTP_BOOK = 'note_book("portfolio_return_ltp", c_ltp, rates_ltp, mean_ltp)'
-WALKED = "trade_costs([b for _, b, _ in periods])"
-COSTED = "            if b:\n"
-REFUSAL_DAY = 'day = periods[int(place.split()[1])][0]["rebalance_date"]'
-REFUSAL_SAYS = 'raise ValueError(f"{day}, {key}: {why}") from None'
-WALK_MUTANTS = {   # each must fail walk_failures on a wrong row, not an error
+FOR_RUN = "TradeWalk.for_run(exit_method, use_costs)"
+MAIN_BOOK = 'walk.book("portfolio_return", results[-1], clean, rates, port_return)'
+LTP_BOOK = 'walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)'
+# The walk's own code (costs.TradeWalk) is held by scripts/test_costs.py and its mutants; these break how
+# run_backtest notes each series on it, and each must fail walk_failures on a wrong row, not an error.
+WALK_MUTANTS = {
     "a book taken before the entry-side cash check": (
-        CASH_BUYABLE, CASH_BUYABLE.replace("note_cash()", "[note_book(k, clean, rates, 0.0) for k in list(series)]")),
-    "no sale on the too-few-screened path": (CASH_SCREEN, CASH_SCREEN.replace("note_cash()", "pass")),
-    "no sale on the too-few-buyable path": (CASH_BUYABLE, CASH_BUYABLE.replace("note_cash()", "pass")),
-    "a cash quarter left out of the LTP series' walk": ("        for periods in series.values():\n            periods.append(",
-                                                        "        for periods in list(series.values())[:1]:\n"
-                                                        "            periods.append("),
-    "the costs taken off the rounded row": ("row[key] = round(mean - cost, 6)", "row[key] = round(row[key] - cost, 6)"),
-    "a sale charged at the run's end": (WALKED, "trade_costs([b for _, b, _ in periods] + [None])"),
-    "the cash quarters that end a run left out of the walk": (
-        WALKED, "trade_costs([b for j, (_, b, _) in enumerate(periods) if any(x for _, x, _ in periods[j:])])"),
+        CASH_BUYABLE, CASH_BUYABLE.replace(
+            "walk.cash()", '[walk.book(k, results[-1], clean, rates, 0.0) for k in ("portfolio_return", "portfolio_return_ltp")]')),
+    "no sale on the too-few-screened path": (CASH_SCREEN, CASH_SCREEN.replace("walk.cash()", "pass")),
+    "no sale on the too-few-buyable path": (CASH_BUYABLE, CASH_BUYABLE.replace("walk.cash()", "pass")),
     "the LTP book loses a fill's rate": (
-        LTP_BOOK, 'note_book("portfolio_return_ltp", c_ltp, {s: rates.get(s, 0.0) for s, _, _ in c_ltp}, mean_ltp)'),
-    "the LTP series walks the drop book": (LTP_BOOK, 'note_book("portfolio_return_ltp", clean, rates, mean_ltp)'),
+        LTP_BOOK, 'walk.book("portfolio_return_ltp", results[-1], c_ltp, {s: rates.get(s, 0.0) for s, _, _ in c_ltp},'
+                  ' mean_ltp)'),
+    "the LTP series walks the drop book": (
+        LTP_BOOK, 'walk.book("portfolio_return_ltp", results[-1], clean, rates, mean_ltp)'),
     "the LTP series walks the drop book whenever that book holds a name": (
-        LTP_BOOK, 'note_book("portfolio_return_ltp", clean or c_ltp, rates if clean else rates_ltp, mean_ltp)'),
-    "under both, the main series charged on the LTP book whenever its own holds a name": (
-        WALKED, "trade_costs([(l if b else b) for (_, b, _), (_, l, _) in zip(periods, series[SERIES[len(series) - 1]])])"),
+        LTP_BOOK, 'walk.book("portfolio_return_ltp", results[-1], clean or c_ltp, rates if clean else rates_ltp,'
+                  ' mean_ltp)'),
     "a filled name sold at its fill and bought back, not held": (
-        "{s: (rr, rates[s]) for s, rr, _ in clean}",
-        '{(s + " (filled)" if s in ltp_fill else s): (rr, rates[s]) for s, rr, _ in clean}'),
-    "a cost key added to each costed row": (COSTED, COSTED + '                row["cost" + key[16:]] = round(cost, 6)\n'),
-    "a row whose mean before costs is 0.0 pays nothing": (COSTED, "            if b and mean:\n"),
-    "a row whose cost is under 0.0001 pays nothing": (COSTED, "            if b and cost >= 1e-4:\n"),
+        MAIN_BOOK, 'walk.book("portfolio_return", results[-1], [((s + " (filled)") if s in ltp_fill else s, rr, mc)'
+                   ' for s, rr, mc in clean], {((s + " (filled)") if s in ltp_fill else s): x for s, x in rates.items()},'
+                   ' port_return)'),
+    "the main series walked with the LTP series' key": (
+        MAIN_BOOK, 'walk.book("portfolio_return_ltp", results[-1], clean, rates, port_return)'),
     "each name charged its round trip as well": ("return clean, [rr for _, rr, _ in clean], rates",
                                                  "return clean, [rr - 2 * (rates[s] or 0.0) for s, rr, _ in clean], rates"),
-    "the walk called on a no-costs run": ("} if use_costs else {}", "}"),
-    "a quarter that books no name left out of its series' walk": ("        if key in series:\n",
-                                                                  "        if key in series and clean:\n"),
-    "a flat row less float noise stored -0.0": ("round(mean - cost, 6) + 0.0", "round(mean - cost, 6)"),
-    "a flat row of the LTP series less float noise stored -0.0": (
-        "round(mean - cost, 6) + 0.0", "round(mean - cost, 6) + (0.0 if key == SERIES[0] else -0.0)"),
-    "a row of the LTP series whose mean before costs is 0.0 pays nothing": (
-        COSTED, "            if b and (mean or key == SERIES[0]):\n"),
+    "the walk called on a no-costs run": (FOR_RUN, "TradeWalk.for_run(exit_method, True)"),
+    "the LTP series left out of the walk under both": (FOR_RUN, 'TradeWalk.for_run("drop", use_costs)'),
+    "the costs never taken off": ("    walk.apply()", "    pass"),
     "the verbose line's excess not labelled before costs": (':+.1f}%{note}"', ':+.1f}%"'),
     "the verbose line labelled before costs on a no-costs run": ('note = " before costs" if use_costs else ""',
                                                                  'note = " before costs"'),
-    # the next four fail on the message a refused run raises (refusal_failures), which is its answer
-    "a value the walk refuses left named by its place in the series": (REFUSAL_SAYS, "raise"),
-    "a value the walk refuses named for the main series, whichever series held it": (
-        REFUSAL_SAYS, REFUSAL_SAYS.replace("{key}", "{SERIES[0]}")),
-    "a value the walk refuses dated by its quarter's exit": (REFUSAL_DAY, REFUSAL_DAY.replace("rebalance_date", "exit_date")),
-    "a value the walk refuses dated by its place among the invested quarters": (
-        REFUSAL_DAY, REFUSAL_DAY.replace("periods[", "[p for p in periods if p[1]][")),
 }
 
 

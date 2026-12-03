@@ -3617,14 +3617,14 @@ HAND_TOPIC_MUTANTS = {
         "            c_ltp = dc.hand(c_ltp, entry_date, exit_date, filled=ltp_fill, record=False)\n", ""),
     "52-week-high's cost walk reads the returns from before the hand list": (
         "52-week-high",
-        'note_book("portfolio_return", clean, rates, port_return)',
-        'note_book("portfolio_return", [(s, booked[s] / entry_prices[s] - 1, mc) for s, _, mc in clean], rates,'
-        ' port_return)'),
+        'walk.book("portfolio_return", results[-1], clean, rates, port_return)',
+        'walk.book("portfolio_return", results[-1], [(s, booked[s] / entry_prices[s] - 1, mc) for s, _, mc in clean],'
+        ' rates, port_return)'),
     "52-week-high's LTP series walks the returns from before the hand list": (
         "52-week-high",
-        '            note_book("portfolio_return_ltp", c_ltp, rates_ltp, mean_ltp)',
+        '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)',
         '            c_ltp = [(s, exit_ltp[s] / entry_prices[s] - 1, mc) for s, _, mc in c_ltp]\n'
-        '            note_book("portfolio_return_ltp", c_ltp, rates_ltp, mean_ltp)'),
+        '            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)'),
 }
 
 
