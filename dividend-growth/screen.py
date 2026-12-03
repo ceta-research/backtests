@@ -4,10 +4,8 @@
 It runs the backtest's own fetch and screen on that one date (backtest.fetch_data_via_api, screen_stocks), with
 data checks dc-3 on, so it ranks as the backtest does:
   - Universe: ordinary shares under universe rules ur-4, less the lines its line starts and line ends leave out.
-  - Streak: a run of 5 or more calendar years of dividend rises ending the year before the day, read under the
-    backtest's streak rules (backtest.streak_years: the rise tolerance, the one-off list, re-basing a missed split,
-    a factor-only rise counted only where a split explains it). On any day of a year it reads the year before's
-    dividends.
+  - Streak: a run of 5 or more calendar years of dividend rises ending the year before the day, under the
+    backtest's streak rules (backtest.STREAK_RULE). On any day of a year it reads the year before's dividends.
   - Quality: payout 0 to 80%, free cash flow over 0 and market cap over the leg's threshold (check M's cap_used),
     each from the line's latest FY row readable on the day under lag rule lr-1.
   - Picks: the top 30 by streak, ties to the larger cap_used, then the symbol, one line per security. They come

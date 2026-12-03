@@ -6,12 +6,9 @@ Annual rebalancing (July), equal weight, top 30 by longest run of yearly dividen
 Fetches data via API, caches in DuckDB, runs locally.
 
 Signal: a run of MIN_STREAK or more calendar years whose dividends rose, ending the year before the rebalance,
-        read from the vendor's adjDividend under the streak rules (streak_years): a rise must beat RISE_TOLERANCE;
-        a payment on ONE_OFF_PAYMENTS keeps only its ordinary part; a split the vendor's adjDividend missed puts the
-        rows before it on the new basis; a rise of adjDividend with no rise of the raw dividend counts only where a
-        split or bonus that year or the year before explains it; a lookback_clip line (ur-4) reads its own rows
-        only. Payout 0 to 80%, FCF > 0, MCap > the exchange threshold, each from the line's latest FY row readable
-        on the rebalance date (lag rule lr-1; the floor and the tie-break read check M's cap_used).
+        read from the vendor's adjDividend under the streak rules (STREAK_RULE; METHODOLOGY.md, "dividend-growth:
+        the streak rules"). Payout 0 to 80%, FCF > 0, MCap > the exchange threshold, each from the line's latest FY
+        row readable on the rebalance date (lag rule lr-1; the floor and the tie-break read check M's cap_used).
 Universe: ordinary shares only (data_utils universe rules ur-4, METHODOLOGY.md, "Universe Rules").
 Portfolio: Top 30 by streak, then cap_used, then symbol; equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (July), from 2000 to the latest close (METHODOLOGY.md, "Run Window").
@@ -41,14 +38,15 @@ import statistics
 import sys
 import time
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from bisect import bisect_left, bisect_right
+from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch,
+                        remove_price_oscillations, utc_epoch, utc_date, load_line_ccy, SUBUNIT_CURRENCY,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
@@ -87,7 +85,7 @@ SPLIT_DUP_DAYS = 120       # the same ratio again within this many days is the s
 SPLIT_RATIO_MAX = 1e4      # a record past this ratio either way is not a split (a cash-out or a bad row)
 ODD_TERM = 20              # a ratio with a term over this is recorded as not a plain split or bonus
 REPAIR_SHARE = 0.05        # a raw row this far off both neighbours' adj/raw ratio, which agree within it, is repaired
-MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}   # a listing quoted in a currency's minor unit
+MINOR_UNITS = {**SUBUNIT_CURRENCY, "GBX": "GBP"}   # a minor-unit quote's currency; GBX is another vendor spelling
 # One-off payments the vendor books as dividends, each with a public source: (symbol, ex-date, the vendor row's raw
 # dividend, the raw amount kept as an ordinary dividend, kind, source).
 ONE_OFF_PAYMENTS = (
@@ -142,9 +140,12 @@ def _day(s):
 
 def _dedup_splits(splits):
     """[(date, ratio, numerator, denominator)] from splits_calendar's (epoch, numerator, denominator), in date
-    order: the same ratio again within SPLIT_DUP_DAYS counts once, on the later calendar date."""
+    order: the same ratio again within SPLIT_DUP_DAYS of the record before it counts once, on the later calendar
+    date. A variant of check M's dedup (data_utils.cap_check_sql), not the same rule: M groups by ratio and keeps the
+    first record, while this keeps the later date, the vendor's second copy of a split sitting on the UTC day its
+    dividend rows use (1414.T's 4:1, 400 s apart), and drops a record past SPLIT_RATIO_MAX after the dedup."""
     out = []
-    for day, n, d in sorted((datetime.fromtimestamp(e, timezone.utc).date(), n, d) for e, n, d in splits
+    for day, n, d in sorted((utc_date(e), n, d) for e, n, d in splits
                             if n is not None and d):
         if out and abs(out[-1][1] - n / d) < 1e-9 and (day - out[-1][0]).days <= SPLIT_DUP_DAYS:
             out[-1] = (day, n / d, n, d)
@@ -202,10 +203,11 @@ def _explaining(splits_by_year, y):
 
 
 def _rises(rows, splits_by_year, tol, rule2):
-    """({year: (rose, why)}, adj sums, raw sums, raw row counts) for each paid year after the line's first. why:
-    'rise'; 'gap', the year before paid nothing (a break); 'adj', the adj sum didn't rise; under rule2, a rise of
-    adj with no raw rise is 'explained' by a split (_explaining), else 'factor_only' (a year with no nonzero raw row
-    lets adj decide)."""
+    """({year: (rose, why)}, adj sums) for each paid year after the line's first. why: 'rise'; 'gap', the year
+    before paid nothing (a break); 'adj', the adj sum didn't rise. Under rule2 the raw sums are read too where both
+    years have a nonzero raw row (else adj decides): a rise of adj with no raw rise is 'explained' by a split
+    (_explaining), else 'factor_only'; a year whose adj didn't rise while its raw did, with no split to explain it,
+    is 'reverse'."""
     adj, raw, nraw = defaultdict(float), defaultdict(float), defaultdict(int)
     for d, a, x in sorted(rows):
         adj[d.year] += a
@@ -214,15 +216,17 @@ def _rises(rows, splits_by_year, tol, rule2):
             nraw[d.year] += 1
     out = {}
     for y in sorted(adj)[1:]:
+        raw_read = rule2 and nraw[y] and nraw[y - 1]
+        raw_rose = raw[y] > raw[y - 1] * (1 + tol)
         if y - 1 not in adj:
             out[y] = (False, "gap")
         elif not adj[y] > adj[y - 1] * (1 + tol):
-            out[y] = (False, "adj")
-        elif rule2 and nraw[y] and nraw[y - 1] and not raw[y] > raw[y - 1] * (1 + tol):
+            out[y] = (False, "reverse" if raw_read and raw_rose and not _explaining(splits_by_year, y) else "adj")
+        elif raw_read and not raw_rose:
             out[y] = (True, "explained") if _explaining(splits_by_year, y) else (False, "factor_only")
         else:
             out[y] = (True, "rise")
-    return out, adj, raw, nraw
+    return out, adj
 
 
 def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
@@ -231,10 +235,7 @@ def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
     rows: (ex-date, adjDividend, dividend); splits: splits_calendar's (epoch, numerator, denominator); one_off: the
     line's ONE_OFF_PAYMENTS entries (ex-date, raw amount, raw kept, kind, source); first_day: a lookback_clip line's
     first own day, its rows before it cut; cross: the line reports in another currency than it lists, so its splits
-    are left alone. The rules, in order: exact duplicate rows count once; a rise must beat RISE_TOLERANCE; a listed
-    payment keeps only its kept amount in both columns; a split the vendor missed re-bases the rows before it; the
-    clip; a factor-only rise counts only where a split that year or the year before explains it, read on raw rows
-    whose isolated errors are repaired (_repair).
+    are left alone. The rules (STREAK_RULE) apply in the order of the stages below.
     Returns years {year: (rose, rose on the vendor's adjDividend, reason)}, rose None for a year the clip cut and
     reason the last rule that changed the vendor's verdict (rounding, one_off, rebased, clipped, factor_only,
     repaired) or else rise or adj; sums (the adj sums the verdicts read); rebased (each record's outcome); stale
@@ -252,7 +253,7 @@ def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
     clip = [t for t in reb if first_day is None or str(t[0]) >= first_day]
     fixed, repaired = _repair(clip)
     vendor = _rises(rows, by_year, 0.0, False)[0]
-    final, sums, raw, nraw = _rises(fixed, by_year, RISE_TOLERANCE, True)
+    final, sums = _rises(fixed, by_year, RISE_TOLERANCE, True)
     stages = [("rounding", _rises(rows, by_year, RISE_TOLERANCE, False)[0]),
               ("one_off", _rises(one, by_year, RISE_TOLERANCE, False)[0]),
               ("rebased", _rises(reb, by_year, RISE_TOLERANCE, False)[0]),
@@ -264,8 +265,7 @@ def streak_years(rows, splits, one_off=(), first_day=None, cross=False):
         "explained": [(y, *_explaining(by_year, y)[0]) for y, (_, w) in final.items() if w == "explained"],
         "factor_only": [y for y, (_, w) in final.items() if w == "factor_only"],
         "spikes": [(str(d), a) for d, a in _spikes(rows) if str(d) not in listed],
-        "reverse": [y for y, (_, w) in final.items() if w == "adj" and nraw[y] and nraw[y - 1]
-                    and raw[y] > raw[y - 1] * (1 + RISE_TOLERANCE) and not _explaining(by_year, y)],
+        "reverse": [y for y, (_, w) in final.items() if w == "reverse"],
     }
 
 
@@ -331,10 +331,13 @@ def _reasons(vendor, stages):
 
 
 def _spikes(rows):
-    """The rows SPIKE_RATIO times or more the line's largest other row within SPIKE_DAYS."""
-    return [(d, a) for d, a, _ in rows
-            if a >= SPIKE_RATIO * max([b for e, b, _ in rows if e != d and abs((e - d).days) <= SPIKE_DAYS],
-                                      default=math.inf)]
+    """The rows (in date order) SPIKE_RATIO times or more the line's largest row on another day within SPIKE_DAYS."""
+    days, w, out = [d for d, _, _ in rows], timedelta(days=SPIKE_DAYS), []
+    for d, a, _ in rows:
+        near = [b for e, b, _ in rows[bisect_left(days, d - w):bisect_right(days, d + w)] if e != d]
+        if a >= SPIKE_RATIO * max(near, default=math.inf):
+            out.append((d, a))
+    return out
 
 
 FLAG_KEYS = ("spikes", "repaired", "reverse", "flags")   # a line holding one of these in its window is recorded
@@ -356,7 +359,7 @@ class StreakRecord:
     block, with every repair on the leg's lines. Screen inputs only: equal in drop, ltp and both."""
 
     def __init__(self):
-        self.lines, self.cross, self.entries, self.periods = {}, set(), [], []
+        self.lines, self.cross, self.periods = {}, set(), []
 
     def build(self, con, ur):
         clips = {s: ur.starts[s][0] for s in ur.clips}
@@ -367,7 +370,7 @@ class StreakRecord:
         for s, e, n, m in con.execute("SELECT symbol, split_epoch, numerator, denominator FROM splits").fetchall():
             splits[s].append((e, n, m))
         self.cross = {s for s, fy, cur in con.execute("""
-            SELECT c.symbol, c.reportedCurrency, l.currency FROM cashflow_cache c JOIN listing_ccy l USING (symbol)
+            SELECT c.symbol, c.reportedCurrency, l.currency FROM cashflow_cache c JOIN line_ccy l USING (symbol)
             QUALIFY ROW_NUMBER() OVER (PARTITION BY c.symbol ORDER BY c.filing_epoch DESC) = 1""").fetchall()
                       if fy and cur and MINOR_UNITS.get(fy, fy) != MINOR_UNITS.get(cur, cur)}
         listed = defaultdict(list)
@@ -377,10 +380,9 @@ class StreakRecord:
         for s in sorted(divs):
             self.lines[s] = streak_years(divs[s], splits.get(s, []), listed.get(s, ()), clips.get(s), s in self.cross)
             rows += [(s, y, int(v[0])) for y, v in self.lines[s]["years"].items() if v[0] is not None]
-        self.entries = [e for e in ONE_OFF_PAYMENTS if e[0] in self.lines]
-        con.execute("CREATE OR REPLACE TABLE div_yoy(symbol VARCHAR, yr INTEGER, increased INTEGER)")
-        if rows:
-            con.executemany("INSERT INTO div_yoy VALUES (?, ?, ?)", rows)
+        con.execute("CREATE OR REPLACE TABLE div_yoy AS SELECT unnest(?::VARCHAR[]) AS symbol, "
+                    "unnest(?::INTEGER[]) AS yr, unnest(?::INTEGER[]) AS increased",
+                    [list(c) for c in zip(*rows)] if rows else [[], [], []])
 
     def record(self, con, target_date, symbols, offset_days):
         """Each line among symbols (the candidates past every test but the streak) whose streak the rules changed
@@ -391,12 +393,14 @@ class StreakRecord:
             line = self.lines[s]
             run, vendor = _run(line["years"], max_year, 0), _run(line["years"], max_year, 1)
             lo = max_year - max(run, vendor)
+            in_run = lambda y: lo <= y <= max_year   # a verdict the streak window reads
+            read = lambda x: lo - 1 <= int(x[0][:4]) <= max_year   # a row those verdicts read (the year before too)
             entry = {
-                "changed": [[y, v[2]] for y, v in sorted(line["years"].items()) if lo <= y <= max_year and v[0] != v[1]],
-                "explained": [list(x) for x in line["explained"] if lo <= x[0] <= max_year],
-                "spikes": [list(x) for x in line["spikes"] if lo - 1 <= int(x[0][:4]) <= max_year],
-                "repaired": [list(x) for x in line["repaired"] if lo - 1 <= int(x[0][:4]) <= max_year],
-                "reverse": [y for y in line["reverse"] if lo <= y <= max_year],
+                "changed": [[y, v[2]] for y, v in sorted(line["years"].items()) if in_run(y) and v[0] != v[1]],
+                "explained": [list(x) for x in line["explained"] if in_run(x[0])],
+                "spikes": [list(x) for x in line["spikes"] if read(x)],
+                "repaired": [list(x) for x in line["repaired"] if read(x)],
+                "reverse": [y for y in line["reverse"] if in_run(y)],
                 "flags": flags.get(s, []),
             }
             if max(run, vendor) >= MIN_STREAK and (run != vendor or any(entry[k] for k in FLAG_KEYS)):
@@ -429,7 +433,7 @@ class StreakRecord:
         for x in lines:
             for _, why in x["changed"]:
                 changed[why] += 1
-        entries = [list(e) for e in self.entries]
+        entries = [list(e) for e in ONE_OFF_PAYMENTS if e[0] in self.lines]   # the leg's lines' entries
         return {
             "rule": STREAK_RULE,
             "constants": {"min_streak": MIN_STREAK, "rise_tolerance": RISE_TOLERANCE, "flag_share": DIV_FLAG_SHARE,
@@ -455,7 +459,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     """Fetch the dividend calendar, the FY rows and prices; load them into DuckDB.
 
     Populates tables:
-        universe(symbol VARCHAR): ordinary lines only; listing_ccy(symbol, currency)
+        universe(symbol VARCHAR): ordinary lines only; line_ccy(symbol, currency)
         div_calendar(symbol, date, adjDividend, dividend), splits(symbol, split_epoch, numerator, denominator)
         ratios_cache, metrics_cache, cashflow_cache (FY rows, each with avail_epoch under the lag rule)
         prices_cache(symbol, trade_epoch, adjClose, close, volume): [d, d + 11] per rebalance date
@@ -492,9 +496,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     kept = load_universe(client, con, exchange_where, ur, UNIVERSE_RULES, extra_cols=("currency",), verbose=verbose)
     if kept is None:
         return None
-    con.execute("CREATE TABLE listing_ccy AS SELECT DISTINCT unnest(?::VARCHAR[]) AS symbol, "
-                "unnest(?::VARCHAR[]) AS currency",
-                [[r["symbol"] for r in kept], [r.get("currency") for r in kept]])
+    load_line_ccy(con, kept)   # the listing currency, for the streak's cross-currency test
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
     if checks:   # check N: SET NVDR lines share their ordinary line's security key
@@ -600,10 +602,10 @@ def _passing_sql(cap_test, events=False):
     """
 
 
-def _candidates_sql(passing_sql, events=False):
-    """The screen's candidates: the lines of passing_sql (_passing_sql's) whose streak (div_yoy, the streak rules'
-    verdicts) is a run of MIN_STREAK or more rises ending at the last complete year (the first four `?`)."""
-    extra = ", p.km_epoch, p.raw_cap" if events else ""
+def _candidates_sql(passing_sql):
+    """The screen's candidates: the lines of passing_sql (_passing_sql's, with its columns) whose streak (div_yoy, the
+    streak rules' verdicts) is a run of MIN_STREAK or more rises ending at the last complete year (the first four
+    `?`)."""
     return f"""
         WITH last_break AS (
             SELECT symbol, MAX(yr) AS break_yr FROM div_yoy WHERE increased = 0 AND yr <= ? GROUP BY symbol
@@ -615,7 +617,7 @@ def _candidates_sql(passing_sql, events=False):
             GROUP BY d.symbol
             HAVING COUNT(*) >= ? AND MAX(d.yr) = ?
         )
-        SELECT s.symbol, p.marketCap, s.consecutive_years{extra}
+        SELECT s.symbol, s.consecutive_years, p.* EXCLUDE (symbol)
         FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol
     """
 
@@ -638,15 +640,13 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     streak_params = [max_year, max_year, MIN_STREAK, max_year]
     params = [avail, avail, avail, PAYOUT_MIN, PAYOUT_MAX, FCF_MIN, mktcap_min]
     # One row per security BEFORE the top-N cut, so a collapsed twin frees its slot.
-    rows = con.execute(f"""
+    picked = con.execute(f"""
         SELECT symbol, marketCap, consecutive_years
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE,
                               twin_key=(dc is not None and dc.on) or bool(UNIVERSE_RULES.get("class_twins")))})
         ORDER BY consecutive_years DESC, marketCap DESC NULLS LAST, symbol
         LIMIT ?
     """, streak_params + params + [MAX_STOCKS]).fetchall()
-
-    picked = [(r[0], r[1], r[2]) for r in rows]
     if ur is not None:
         ur.stand_ins([s for s, _, _ in picked], target_date)
     if streak is not None:
@@ -654,7 +654,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     if dc is not None:
         dc.twins(con, candidates, streak_params + params, target_date, offset_days, MIN_ENTRY_PRICE,
                  [s for s, _, _ in picked])
-        dc.caps(con, _candidates_sql(without_lines_sql(_passing_sql(CAP_FAIL_TEST, events=True), left_out), events=True),
+        dc.caps(con, _candidates_sql(without_lines_sql(_passing_sql(CAP_FAIL_TEST, events=True), left_out)),
                 streak_params + params + [mktcap_min], target_date, mktcap_min)
     return picked
 

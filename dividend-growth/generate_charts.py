@@ -185,10 +185,9 @@ def plot_annual(data, exchange_key, label, bench_name):
     ax.grid(True, alpha=0.3, axis="y")
     ax.axhline(y=0, color="black", linewidth=0.5)
     notes = [f"\"cash\": too few qualifying stocks at that rebalance. The portfolio held cash (0%) in {len(cash)} "
-             f"of {len(annual)} years."] if cash else []
-    notes += [partial_note(data)] if partial_note(data) else []
-    if notes:
-        fig.text(0.5, -0.02, "\n".join(notes), ha="center", va="top", fontsize=8, color="gray")
+             f"of {len(annual)} years." if cash else "", partial_note(data)]
+    if any(notes):
+        fig.text(0.5, -0.02, "\n".join(n for n in notes if n), ha="center", va="top", fontsize=8, color="gray")
 
     os.makedirs(CHARTS_DIR, exist_ok=True)
     path = os.path.join(CHARTS_DIR, market_charts(label)[1])

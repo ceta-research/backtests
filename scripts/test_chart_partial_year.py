@@ -449,10 +449,6 @@ WH52_GC_MUTANTS = [
      '        if False:\n            cut.append'),
 ]
 
-# What differs by topic: the legacy comparison file (ref) and the chart count it draws, the base script's ref when the
-# legacy transform assumes one (base_ref; else the run's base), how a file name names its
-# leg (slugs, the name's part at slug_at), how the partial legs reach the script (module data set after import, or
-# its results/ file, which main() reads), how a title ends (one ending, or a tuple of them), the per-leg footer and
 DG_SLUGS = {"us": US, "india": "NSE", "canada": "TSX", "uk": "LSE", "germany": "XETRA", "switzerland": "SIX",
             "sweden": "STO", "hong": "HKSE", "japan": "JPX", "taiwan": "TAI", "china": "SHZ_SHH", "korea": "KSC",
             "south": "JNB"}
@@ -466,13 +462,17 @@ DG_GC_MUTANTS = [
      'years, port_ret = annual_bars({**data, "partial_year": None}, "portfolio")\n'
      '    spy_ret = annual_bars({**data, "partial_year": None}, "spy")[1]'),
     ("partial bars not hatched", "    hatch_partial(groups, data)\n", ""),
-    ("annual footer without the partial note", "    notes += [partial_note(data)] if partial_note(data) else []\n", ""),
+    ("annual footer without the partial note", 'f"of {len(annual)} years." if cash else "", partial_note(data)]',
+     'f"of {len(annual)} years." if cash else "", ""]'),
     ("cumulative title without the window", "Cumulative Growth ({label}{leg_window(data)})", "Cumulative Growth ({label})"),
     ("annual title without the window", "({label}{leg_window(data, bars=True)})", "({label})"),
     ("CAGR title without the window", "by Exchange{run_window(all_results, [k for k, _, _ in legs])}", "by Exchange"),
 ]
 
-
+# What differs by topic: the legacy comparison file (ref) and the chart count it draws, the base script's ref when the
+# legacy transform assumes one (base_ref; else the run's base), how a file name names its
+# leg (slugs, the name's part at slug_at), how the partial legs reach the script (module data set after import, or
+# its results/ file, which main() reads), how a title ends (one ending, or a tuple of them), the per-leg footer and
 # end label (asset-growth's), the annual bars' order, the cumulative series' start (initial, 10000 unless given), the
 # typed-year charts' named changes from the base (legacy), the script's mutants and its charts folder.
 CHART_TOPICS = {

@@ -40,12 +40,15 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import test_data_checks as tdc  # noqa: E402
+import test_52wh_selection as wh  # noqa: E402  (NoWalk, WalkCalled, bound, load, screen_main)
+from cli_utils import get_mktcap_threshold  # noqa: E402
 from costs import get_fx_per_usd  # noqa: E402
 
 TOPIC = "dividend-growth"
 D21, D20 = date(2021, 7, 1), date(2020, 7, 1)   # last complete years: 2020 and 2019
 FLOOR = 1e9
 CUT = 5                                         # a top-N small enough to bite on the made-up book
+_SHARED = {}                                    # fixtures built once: the fake clients only read them
 
 
 def ep(d):
@@ -149,7 +152,9 @@ def warehouse():
 def fetch(mod):
     """The topic's own fetch_data_via_api over the warehouse, data checks off: div_yoy is built by its rules."""
     mod.print = lambda *a, **k: None
-    return mod.fetch_data_via_api(tdc.FakeClient(warehouse()), ["NYSE"], [D20, D21])
+    if "warehouse" not in _SHARED:   # built once: the fake client only reads it
+        _SHARED["warehouse"] = warehouse()
+    return mod.fetch_data_via_api(tdc.FakeClient(_SHARED["warehouse"]), ["NYSE"], [D20, D21])
 
 
 def failures(src):
@@ -246,7 +251,7 @@ def two_for_one(applied, record=(2.0, 1.0), raw_after=None, day_raw=None):
     rows = [(d, a / 2 if applied else a, w) for d, a, w in before] + after
     if day_raw is not None:
         rows.append(("2010-06-01", day_raw if not applied else day_raw / 2, day_raw))
-    return rows, [(ep_of("2010-06-01"), *record)]
+    return {"rows": rows, "splits": [(ep_of("2010-06-01"), *record)]}
 
 
 # name: (kwargs for streak_years, {year: (rose, rose under the vendor's adjDividend, reason)} wanted for the years
@@ -326,30 +331,25 @@ STREAK_CASES = {
         {2024: (True, True, "rise"), 2025: (True, False, "rebased")},
         {"sums": {2024: 37.0, 2025: 48.375}, "rebased": [("2025-12-29", 4.0, "missed", "new")]}),
     "an applied split changes nothing": (
-        dict(zip(("rows", "splits"), two_for_one(True))), {}, {"rebased": [("2010-06-01", 2.0, "applied", None)],
-                                                               "sums": {2009: 0.51, 2010: 0.55}}),
+        two_for_one(True), {}, {"rebased": [("2010-06-01", 2.0, "applied", None)], "sums": {2009: 0.51, 2010: 0.55}}),
     "an applied split whose record is inverted changes nothing": (
-        dict(zip(("rows", "splits"), two_for_one(True, record=(1.0, 2.0)))), {},
+        two_for_one(True, record=(1.0, 2.0)), {},
         {"rebased": [("2010-06-01", 0.5, "applied_inverted", None)], "sums": {2009: 0.51, 2010: 0.55}}),
     "a missed split whose record is inverted is applied the right way round": (
-        dict(zip(("rows", "splits"), two_for_one(False, record=(1.0, 2.0)))), {},
+        two_for_one(False, record=(1.0, 2.0)), {},
         {"rebased": [("2010-06-01", 0.5, "missed_inverted", None)], "sums": {2009: 0.51, 2010: 0.55}}),
     "a split-day row on the old basis is re-based with the rows before it": (
-        dict(zip(("rows", "splits"), two_for_one(False, day_raw=0.54))), {},
+        two_for_one(False, day_raw=0.54), {},
         {"rebased": [("2010-06-01", 2.0, "missed", "old")], "sums": {2009: 0.51, 2010: 0.82}}),
     "a record whose adjustment and raw both stay flat is left alone": (
-        dict(zip(("rows", "splits"), two_for_one(False, raw_after=[("2010-11-01", 0.56, 0.56),
-                                                                   ("2011-05-01", 0.58, 0.58)]))), {},
+        two_for_one(False, raw_after=[("2010-11-01", 0.56, 0.56), ("2011-05-01", 0.58, 0.58)]), {},
         {"rebased": [("2010-06-01", 2.0, "flat", None)], "sums": {2009: 1.02, 2010: 1.1}}),
     "a ratio under 1.5 is left alone": (
-        dict(zip(("rows", "splits"), two_for_one(False, record=(21.0, 20.0)))), {},
-        {"rebased": [("2010-06-01", 1.05, "small", None)]}),
+        two_for_one(False, record=(21.0, 20.0)), {}, {"rebased": [("2010-06-01", 1.05, "small", None)]}),
     "a record outside the ratio bounds is skipped": (
-        dict(zip(("rows", "splits"), two_for_one(False, record=(0.0, 1.0)))), {},
-        {"rebased": [("2010-06-01", 0.0, "skipped", None)]}),
+        two_for_one(False, record=(0.0, 1.0)), {}, {"rebased": [("2010-06-01", 0.0, "skipped", None)]}),
     "a split with no row on one side is left alone": (
-        dict(zip(("rows", "splits"), two_for_one(False, raw_after=[]))), {},
-        {"rebased": [("2010-06-01", 2.0, "one_side", None)]}),
+        two_for_one(False, raw_after=[]), {}, {"rebased": [("2010-06-01", 2.0, "one_side", None)]}),
     "each split's rows stop at its neighbour's date": (   # unbounded, the 2:1 would read 0.30 and 0.105 after it
         {"rows": [("2009-05-01", 0.58, 0.58), ("2010-05-01", 0.60, 0.60), ("2010-12-01", 0.30, 0.30),
                   ("2011-05-01", 0.105, 0.105), ("2012-05-01", 0.11, 0.11)],
@@ -389,15 +389,13 @@ def streak_failures(src):
         mod = load(src)
         got = {}
         for name, (kw, _, _) in STREAK_CASES.items():
-            kw = {"splits": [], "one_off": (), "first_day": None, "cross": False, **kw}
-            got[name] = mod.streak_years(**kw)
+            got[name] = mod.streak_years(**{"splits": [], **kw})
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
     for name, (_, years, other) in STREAK_CASES.items():
         g = got[name]
         for y, want in years.items():
             have = g["years"].get(y)
-            have = (None, *have[1:]) if have and have[0] is None else have
             if have != want:
                 out.append(f"{name}: {y} reads {have}, want {want}")
         for key, want in other.items():
@@ -440,7 +438,7 @@ def record_con():
     con.execute("CREATE TABLE div_calendar(symbol VARCHAR, date VARCHAR, adjDividend DOUBLE, dividend DOUBLE)")
     con.execute("CREATE TABLE splits(symbol VARCHAR, split_epoch BIGINT, numerator DOUBLE, denominator DOUBLE)")
     con.execute("CREATE TABLE cashflow_cache(symbol VARCHAR, filing_epoch BIGINT, reportedCurrency VARCHAR)")
-    con.execute("CREATE TABLE listing_ccy(symbol VARCHAR, currency VARCHAR)")
+    con.execute("CREATE TABLE line_ccy(symbol VARCHAR, currency VARCHAR)")
     con.execute("CREATE TABLE universe(symbol VARCHAR)")
     con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
                 " volume DOUBLE)")
@@ -448,7 +446,7 @@ def record_con():
         con.executemany("INSERT INTO div_calendar VALUES (?, ?, ?, ?)",
                         [(s, f"{y}-05-15", v, v * REC_RAW.get((s, y), 1.0)) for y, v in divs.items()])
         con.execute("INSERT INTO cashflow_cache VALUES (?, ?, ?)", [s, ep(date(2020, 12, 31)), fy])
-        con.execute("INSERT INTO listing_ccy VALUES (?, ?)", [s, listing])
+        con.execute("INSERT INTO line_ccy VALUES (?, ?)", [s, listing])
         con.execute("INSERT INTO universe VALUES (?)", [s])
         adj, close = (20.0, 5.0) if s == "FLAG" else (50.0, 50.0)
         con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(D21 + timedelta(days=1)), adj, close])
@@ -501,8 +499,15 @@ RESULT_KEYS = ["isin_dedup", "data_checks", "universe_rules", "dividend_streak",
                "exit_method", "ltp"]
 
 
-class WalkCalled(Exception):
-    """Raised by NoWalk when a no-costs run walks a series."""
+def on_file_failures(on):
+    """The data-checks-on file's keys and cost_model."""
+    f, keys = [], list(on)
+    if keys[keys.index("isin_dedup"):] != RESULT_KEYS:
+        f.append(f"the file ends {keys[keys.index('isin_dedup'):]}, want {RESULT_KEYS}")
+    want = {"function": "costs.tiered_cost", "fx_per_usd": get_fx_per_usd(["SET"]), "turnover": "trades"}
+    if on["cost_model"] != want or list(on["cost_model"]) != list(want):
+        f.append(f"cost_model {on['cost_model']}, want {want}")
+    return f
 
 
 def results_failures(src):
@@ -520,31 +525,19 @@ def results_failures(src):
                 super().build(con, ur)
                 built.append(self)
 
-        class NoWalk(mod.TradeWalk):
-            def __init__(self, keys=()):
-                if keys:
-                    raise WalkCalled()
-                super().__init__()
-
         mod.StreakRecord = Kept
-        leg = tdc.dg_source()
         with tempfile.TemporaryDirectory() as tmp:
-            on = tdc.run_topic(TOPIC, leg, "ltp", "on", tmp, mod=mod)[0]
-            tdc.run_topic(TOPIC, leg, "ltp", "uncapped", tmp, mod=mod)
-            mod.TradeWalk = NoWalk
+            f = on_file_failures(tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod)[0])
+            if f:   # a wrong answer already: the other two runs would add nothing
+                return f
+            tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
+            mod.TradeWalk = wh.NoWalk
             try:
-                free = tdc.run_topic(TOPIC, leg, "ltp", "on", tmp, mod=mod, use_costs=False, tag=".free")[0]
-            except WalkCalled:
+                free = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod, use_costs=False, tag=".free")[0]
+            except wh.WalkCalled:
                 return ["a no-costs run walks a series"]
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
-    f = []
-    keys = list(on)
-    if keys[keys.index("isin_dedup"):] != RESULT_KEYS:
-        f.append(f"the file ends {keys[keys.index('isin_dedup'):]}, want {RESULT_KEYS}")
-    want = {"function": "costs.tiered_cost", "fx_per_usd": get_fx_per_usd(["SET"]), "turnover": "trades"}
-    if on["cost_model"] != want or list(on["cost_model"]) != list(want):
-        f.append(f"cost_model {on['cost_model']}, want {want}")
     if free["cost_model"] is not None:
         f.append(f"a no-costs run's cost_model {free['cost_model']}, want null")
     verdicts = [{s: x["years"] for s, x in b.lines.items()} for b in built]
@@ -576,41 +569,41 @@ with open(SCREEN_PATH) as fh:
 SCREEN_DAY = date(2001, 7, 1)   # every line's streak there: the rises of 1991 to 2000
 
 
-def screen_module(src):
-    """screen.py from src, its `import backtest` bound to the topic's own module."""
-    sys.modules["backtest"] = load(SRC)
-    mod = types.ModuleType("dg_screen")
-    mod.__file__ = SCREEN_PATH
-    exec(compile(src, SCREEN_PATH, "exec"), mod.__dict__)
-    return mod
+def dg_leg():
+    """test_data_checks.dg_source(), built once: the fake client only reads it."""
+    if "leg" not in _SHARED:
+        _SHARED["leg"] = tdc.dg_source()
+    return _SHARED["leg"]
+
+
+def backtest_picks():
+    """The real backtest's own fetch and screen on the synthetic SET leg on SCREEN_DAY, data checks on (once)."""
+    if "picks" not in _SHARED:
+        bt, floor = load(SRC), get_mktcap_threshold(["SET"])
+        dc, ur = bt.DataChecks("on", bt.DATA_CHECKS), bt.UniverseRules(bt.UNIVERSE_RULES)
+        with contextlib.redirect_stdout(io.StringIO()):
+            con = bt.fetch_data_via_api(tdc.FakeClient(dg_leg()), ["SET"], [SCREEN_DAY], mktcap_min=floor, dc=dc, ur=ur)
+        _SHARED["picks"] = bt.screen_stocks(con, SCREEN_DAY, floor, dc=dc, ur=ur)
+    return _SHARED["picks"]
 
 
 def screen_failures(src):
     """screen.py on the backtest's rules: on the synthetic SET leg on SCREEN_DAY its picks are the backtest's own
     fetch and screen with data checks on (INFL.BK out on check M, TWN-R.BK folded into TWN.BK), each line at a
     streak of 10; main() on today's leg prints them as CSV, ranked, with the fetch's progress on stderr."""
-    leg = tdc.dg_source()
     try:
-        mod = screen_module(src)
-        bt, floor = sys.modules["backtest"], mod.get_mktcap_threshold(["SET"])
+        with wh.bound("backtest", load(SRC)):
+            mod = wh.load(src, SCREEN_PATH)
         with contextlib.redirect_stdout(io.StringIO()):
-            got = mod.screen(tdc.FakeClient(leg), ["SET"], SCREEN_DAY)
-            dc, ur = bt.DataChecks("on", bt.DATA_CHECKS), bt.UniverseRules(bt.UNIVERSE_RULES)
-            con = bt.fetch_data_via_api(tdc.FakeClient(leg), ["SET"], [SCREEN_DAY], mktcap_min=floor, dc=dc, ur=ur)
-            want = bt.screen_stocks(con, SCREEN_DAY, floor, dc=dc, ur=ur)
-        mod.CetaResearch = lambda **kw: tdc.FakeClient(leg)
-        argv, sys.argv, out, err = sys.argv, ["screen.py", "--exchange", "SET", "--csv"], io.StringIO(), io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                mod.main()
-        finally:
-            sys.argv = argv
+            got = mod.screen(tdc.FakeClient(dg_leg()), ["SET"], SCREEN_DAY)
+        want = backtest_picks()
+        out = wh.screen_main(mod, tdc.FakeClient(dg_leg()), ["--exchange", "SET", "--csv"])
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
     f = []
     if got != want or not got or {s for s, _, _ in got} & {"INFL.BK", "TWN-R.BK"} or {n for _, _, n in got} != {10}:
         f.append(f"the screen's picks {got}, want the backtest's {want}, without INFL.BK or TWN-R.BK, at 10")
-    lines = out.getvalue().splitlines()
+    lines = out.splitlines()
     if lines[:1] != ["rank,symbol,market_cap,streak"] or len(lines) < 11 or not lines[1].startswith("1,"):
         f.append(f"main --csv printed {lines[:3]}")
     return f
@@ -630,8 +623,8 @@ SCREEN_MUTANTS = {
 RECORD_MUTANTS = {
     "flags read adjClose": ("SELECT symbol, close FROM prices_cache", "SELECT symbol, adjClose AS close FROM prices_cache"),
     "the flag's share not applied": ("AND d.adjDividend > ? * p.close", "AND d.adjDividend > ? * p.close * 100"),
-    "every one-off entry recorded on every leg": ("self.entries = [e for e in ONE_OFF_PAYMENTS if e[0] in self.lines]",
-                                                  "self.entries = list(ONE_OFF_PAYMENTS)"),
+    "every one-off entry recorded on every leg": ("entries = [list(e) for e in ONE_OFF_PAYMENTS if e[0] in self.lines]",
+                                                  "entries = [list(e) for e in ONE_OFF_PAYMENTS]"),
     "a minor unit read as another currency": ("MINOR_UNITS.get(fy, fy) != MINOR_UNITS.get(cur, cur)", "fy != cur"),
     "a line the rules didn't move recorded": (
         "and (run != vendor or any(entry[k] for k in FLAG_KEYS))", "and True"),
@@ -648,7 +641,7 @@ RECORD_MUTANTS = {
 
 STREAK_MUTANTS = {
     "no rise tolerance": ("RISE_TOLERANCE = 1e-4 ", "RISE_TOLERANCE = 0.0 "),
-    "the tolerance on adj only": ("not raw[y] > raw[y - 1] * (1 + tol)", "not raw[y] > raw[y - 1]"),
+    "the tolerance on adj only": ("raw_rose = raw[y] > raw[y - 1] * (1 + tol)", "raw_rose = raw[y] > raw[y - 1]"),
     "the vendor's verdict read with the tolerance": ("vendor = _rises(rows, by_year, 0.0, False)",
                                                      "vendor = _rises(rows, by_year, RISE_TOLERANCE, False)"),
     "no raw row repaired": ("fixed, repaired = _repair(clip)", "fixed, repaired = clip, []"),
@@ -666,13 +659,12 @@ STREAK_MUTANTS = {
     "a listed payment left whole": ("out[i] = (d, a * kept / x, kept)", "out[i] = (d, a, x)"),
     "an entry matched on its date alone": (" and abs(x - amount) <= ONE_OFF_TOLERANCE * amount", ""),
     "a stale entry not recorded": ("            stale.append(day)\n", "            pass\n"),
-    "no factor-only rule": ("final, sums, raw, nraw = _rises(fixed, by_year, RISE_TOLERANCE, True)",
-                            "final, sums, raw, nraw = _rises(fixed, by_year, RISE_TOLERANCE, False)"),
+    "no factor-only rule": ("final, sums = _rises(fixed, by_year, RISE_TOLERANCE, True)",
+                            "final, sums = _rises(fixed, by_year, RISE_TOLERANCE, False)"),
     "a split two years back explains a rise": ("return splits_by_year.get(y) or splits_by_year.get(y - 1) or []",
                                               "return splits_by_year.get(y) or splits_by_year.get(y - 1)"
                                               " or splits_by_year.get(y - 2) or []"),
-    "years with no nonzero raw row read on raw": ("elif rule2 and nraw[y] and nraw[y - 1] and not raw",
-                                                  "elif rule2 and not raw"),
+    "years with no nonzero raw row read on raw": ("raw_read = rule2 and nraw[y] and nraw[y - 1]", "raw_read = rule2"),
     "only a plain split explains a rise": ("        if _is_split(r):\n            by_year",
                                            "        if _is_split(r) and max(n, m) <= ODD_TERM:\n            by_year"),
     "an odd ratio recorded as a plain split": ('"split" if max(n, m) <= ODD_TERM else "other"', '"split"'),
@@ -690,12 +682,16 @@ STREAK_MUTANTS = {
     "no clip": ("first_day is None or str(t[0]) >= first_day", "True"),
     "a spike needs ten times the other rows": ("SPIKE_RATIO = 3.0 ", "SPIKE_RATIO = 10.0 "),
     "a listed row flagged as a spike": ("for d, a in _spikes(rows) if str(d) not in listed]", "for d, a in _spikes(rows)]"),
-    "the reverse case recorded where a split explains it": (" and not _explaining(by_year, y)],", "],"),
+    "the reverse case recorded where a split explains it": (
+        '"reverse" if raw_read and raw_rose and not _explaining(splits_by_year, y) else "adj"',
+        '"reverse" if raw_read and raw_rose else "adj"'),
 }
 
 
 def checks(src):
-    return failures(src) + streak_failures(src) + record_failures(src)
+    """The streak checks first: the fetch-based screen runs only when they find no wrong answer."""
+    f = streak_failures(src) + record_failures(src)
+    return f if any(not x.startswith("error:") for x in f) else f + failures(src)
 
 
 def main():
