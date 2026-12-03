@@ -3237,7 +3237,8 @@ PAID_CACHE_DDL = "CREATE TABLE paid_cache(symbol VARCHAR, filing_epoch BIGINT, p
 
 def load_paid_cache(client, con, sym_sql, verbose=False):
     """paid_cache, the yield rule's dividends paid: each FY cash_flow_statement row of sym_sql's lines, its
-    commonDividendsPaid (else netDividendsPaid) and reportedCurrency; typed and empty when none. Returns the rows."""
+    commonDividendsPaid (else netDividendsPaid) and reportedCurrency; typed and empty when none. Returns the row
+    count."""
     count = query_parquet(client, f"""
         SELECT symbol, dateEpoch AS filing_epoch,
                COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid, reportedCurrency
@@ -3274,7 +3275,8 @@ YIELD_INPUT_CTES = """cf AS (
 def yield_row_sql(alias, symbol, epoch, vendor, report_ccy, trade_ccy="lc.currency"):
     """The yield rule on one FY row (symbol and epoch, its period end, as SQL): (the LEFT JOINs of its dividends paid
     and cap as cf<alias> and mc<alias>, its reporting currency (that cash-flow row's, else report_ccy), and
-    yield_rule_sql's CASE). The screen's WITH holds YIELD_INPUT_CTES."""
+    yield_rule_sql's CASE). The screen's WITH holds YIELD_INPUT_CTES; the default trade_ccy reads line_ccy, which the
+    screen joins as lc."""
     cf, mc = f"cf{alias}", f"mc{alias}"
     joins = (f"LEFT JOIN cf {cf} ON {cf}.symbol = {symbol} AND {cf}.filing_epoch = {epoch} AND {cf}.rn = 1\n"
              f"        LEFT JOIN mc {mc} ON {mc}.symbol = {symbol} AND {mc}.filing_epoch = {epoch}")
