@@ -357,16 +357,18 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
     for name in t.get("compared", ()):   # legs a typed-year file left off: ranked, or named in the not-ranked note
         if dd is None or not any(name in x for x in dd["axes"][0]["yticks"] + dd["footers"]):
             f.append(f"partial comparison: {name} neither ranked nor named")
-    if t.get("ranked"):   # the run-window CAGR chart: each ranked leg's CAGR, then its own benchmark's, as bars
+    if t.get("ranked"):   # the run-window CAGR chart: row i holds leg i's CAGR at i - 0.2, its benchmark's at i + 0.2
         with contextlib.redirect_stdout(io.StringIO()):
             ranked = getattr(mod, t["ranked"])("cagr")[0]
         legs_by = sorted(ranked, key=lambda kv: -kv[1]["portfolio"]["cagr"])   # the chart's order, top bar first
-        want = [round(v["portfolio"]["cagr"], 6) for _, v in legs_by] + \
-               [round(v["spy"].get("cagr") or 0, 6) for _, v in legs_by]
+        want = [(round(i - 0.2, 6), round(v["portfolio"]["cagr"], 6)) for i, (_, v) in enumerate(legs_by)] + \
+               [(round(i + 0.2, 6), round(v["spy"].get("cagr") or 0, 6)) for i, (_, v) in enumerate(legs_by)]
         cagr = figs.get("1_comparison_cagr.png")
-        got = [round(b[2], 6) for b in cagr["axes"][0]["bars"]] if cagr else None
-        if not ranked or got != want:
-            f.append(f"partial comparison: CAGR bars {got}, want the ranked legs' CAGRs, then their benchmarks' {want}")
+        got = [(round(b[1] + b[3] / 2, 6), round(b[2], 6)) for b in cagr["axes"][0]["bars"]] if cagr else None
+        legend = cagr["axes"][0]["legend"] if cagr else None
+        if not ranked or got != want or legend != ["Rising Yield", "Its local benchmark"]:
+            f.append(f"partial comparison: CAGR bars (centre, value) {got} and legend {legend}, want each ranked"
+                     f" leg's then each benchmark's {want} and the legend Rising Yield, Its local benchmark")
     src = open(path).read()
     typed = re.findall(r"\b(?:19|20)\d\d-(?:19|20)\d\d\b", src)
     if typed:
@@ -487,6 +489,10 @@ RY_GC_MUTANTS = [
      'benches = [v["portfolio"]["cagr"] for _, v in ranked]'),
     ("the leg and benchmark bars swapped", RY_BARS, RY_BARS.replace("], cagrs,", "], _c,").replace("], benches,", "], cagrs,")
      .replace("], _c,", "], benches,")),
+    ("the leg and benchmark offsets swapped", RY_BARS,
+     RY_BARS.replace("y - 0.2", "@").replace("y + 0.2", "y - 0.2").replace("@", "y + 0.2")),
+    ("the legend labels swapped", RY_BARS, RY_BARS.replace('"Rising Yield"', "@")
+     .replace('"Its local benchmark"', '"Rising Yield"').replace("@", '"Its local benchmark"')),
 ]
 
 # What differs by topic: the legacy comparison file (ref) and the chart count it draws, the base script's ref when the
