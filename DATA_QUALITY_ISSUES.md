@@ -681,7 +681,7 @@ in Hong Kong), minority holders' dividends (EQTL3.SA) or another year's (9104.T 
 sterling cap filed as lari (BGEO.L, TBCG.L), one class of an Up-C company (IBKR, VIRT), and
 another company's figures after a merger (DD carries Dow's dividends, 001872.SZ China
 Merchants Holdings', 000927.SZ a later company's). The code's hand list, `YIELD_HAND`, lists
-67 rows, those whose fault changes what a screen ranks; the rest stay in the data. Both
+68 rows, those whose fault changes what a screen ranks; the rest stay in the data. Both
 Chinese rows sampled were wrong (95% interval 34% to 100%).
 
 **pe-mean-revert: the band is tested on the latest filing (fixed 2026-10, #11; rerun).** The

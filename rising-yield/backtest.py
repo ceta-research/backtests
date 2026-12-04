@@ -101,7 +101,9 @@ HAND_KINDS = ("scale", "class_cap", "currency", "paid_basis", "predecessor")
 # as one of its three rows, on its own leg only. A row a screen reads as the current row is listed when its vendor
 # yield is over 1.25 times the filing's, shows a yield where nothing was paid, or rests on a class cap. Any other
 # wrong row is listed only where a screen whose current row isn't listed would, on the filings' yields, lose its
-# rising run or keep under 0.8 of the vendor's rise.
+# rising run or keep under 0.8 of the vendor's rise, and then only that screen's oldest wrong row, since a listed row
+# leaves every screen that reads it. Another class or listing carrying a listed row's figures is listed with it. A
+# yield of a dividend declared in the year and paid in the next stays, though nothing was paid that year (KDP 2009).
 YIELD_HAND = (
     ("CCL.AX", "2005-12-31", "ASX", "scale", 0.11960271895288141, 1709827350.0,
      "Coca-Cola Amatil 2005 financial statements: dividends paid A$204.5m (cash, net of DRP) on 747.7m ordinary "
@@ -181,10 +183,6 @@ YIELD_HAND = (
      "NMDC annual report 2003-04: dividends paid Rs 44.73 crore on 132.16m shares of Rs 10, price Rs 325.40 on 31 Mar"
      " 2004 (the quarter's low, recorded that day, per the report's market price table), cap Rs 43.0bn, a 1.0% yield,"
      " where the vendor reads 0.04% on a Rs 1,121bn cap"),
-    ("NMDC.NS", "2005-03-31", "NSE", "scale", 0.0009784496753842543, 1121263594440.0,
-     "NMDC annual report 2004-05: dividends paid Rs 109.71 crore on 132.16m shares of Rs 10, price about Rs 1,150 on "
-     "31 Mar 2005 (Q4 range Rs 637-1,280 per the report), cap about Rs 152bn, a 0.72% yield, where the vendor reads "
-     "0.10% on a Rs 1,121bn cap"),
     ("NMDC.NS", "2008-03-31", "NSE", "scale", 0.006109004091538772, 1052872105440.0,
      "NMDC annual report 2007-08: dividends paid Rs 643.20 crore on 132.16m shares of Rs 10 (before the 2008 split "
      "and bonus), BSE close Rs 10,346.80 on 31 Mar 2008, cap Rs 1,367bn, a 0.47% yield, where the vendor reads 0.61% "
@@ -199,6 +197,10 @@ YIELD_HAND = (
      "NMDC Annual Report 2012-13: dividends paid Rs 2,180.59 crore (excluding Rs 353.74 crore dividend tax) on "
      "3,964.7m shares, NSE close Rs 137.10 on 28 Mar 2013 (last session of FY13), a 4.0% yield, where the vendor "
      "reads 15.9% on a Rs 137bn cap"),
+    ("BN", "2008-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.05661750628193581, 6040534500.0,
+     "Brookfield Asset Management's 2008 annual report (40-F): cash distributions on common shares of $298m ($342m "
+     "less $44m preferred); 572.6m common shares at the NYSE close of $15.27 give an $8.74bn cap and a 3.4% yield, "
+     "where the NYSE line's row reads 5.66% on a $6.04bn cap."),
     ("CUZ", "2003-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.16558728776415463, 1054591825.0,
      "Cousins' FY2003 10-K: common dividends paid $172.2m (regular $1.48 plus a $2.07 special of $100.5m paid 22 Sep "
      "2003); the Q4 2003 supplemental gives $30.60 on 48.835m shares at year end, a $1,494m cap and an 11.5% yield, "
@@ -341,6 +343,10 @@ YIELD_HAND = (
      "Ericsson's 1999 annual report: dividends paid SEK 3,905m (SEK 2.00 a share); 164.1m A shares at SEK 575.0 and "
      "1,793.1m B shares at SEK 548.0 on 30 Dec 1999 make a SEK 1,077bn cap and a 0.36% yield, where the vendor reads "
      "0.51% on a SEK 786bn cap."),
+    ("ERIC-B.ST", "1999-12-31", "STO", "scale", 0.005092973434017685, 785954286206.1,
+     "Ericsson's 1999 annual report: dividends paid SEK 3,905m (SEK 2.00 a share) on the A and B shares together; "
+     "164.1m A shares at SEK 575.0 and 1,793.1m B shares at SEK 548.0 on 30 Dec 1999 make a SEK 1,077bn cap and a "
+     "0.36% yield, where the vendor gives the B line ERIC-A.ST's row, 0.51% on a SEK 786bn cap."),
     ("BN.TO", "2008-12-31", "TSX", "scale", 0.07206460011090267, 4745742007.5,
      "Brookfield Asset Management's 2008 annual report (40-F): cash shareholder distributions $342m, of which $44m "
      "preferred, leaving $298m common; 572.6m common shares at year end and the NYSE close of $15.27 give an $8.74bn "
