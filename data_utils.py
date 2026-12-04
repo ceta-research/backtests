@@ -4443,12 +4443,17 @@ NON_ORDINARY_KNOWN_V6 = NON_ORDINARY_KNOWN_V5 + (
     ("APE", "preferred", "AMC's preferred equity units, depositary shares each 1/100th of a Series A convertible "
                          "participating preferred share, paid as a dividend in August 2022 and converted into common "
                          "on 2023-08-24 (its Form 10-K for 2022, its securities table): the profile name 'AMC "
-                         "Entertainment Holdings, Inc.', with no ISIN, on the common AMC's CIK; closes 1.73 to 1.97 "
-                         "in its July 2023 window"),
+                         "Entertainment Holdings, Inc.', with no ISIN (a holder's Schedule 13G of 2022-09-01 prints "
+                         "CUSIP 00165C203), on the common AMC's CIK; closes 1.73 to 1.97 in its July 2023 window"),
     ("TDA", "notes", "Telephone and Data Systems' 5.875% senior notes due 2061, redeemed in October 2021 (its pricing "
                      "term sheet of 2012-11-26; the ticker was its 7.60% notes due 2041 until 2011): the profile "
                      "name 'Telephone and Data Systems, Inc.', ISIN US8794337951, on the common TDS's CIK; no bar in "
                      "any July window"),
+    ("HTIA", "preferred", "Healthcare Trust's 7.375% Series A cumulative redeemable perpetual preferred stock (its "
+                          "pricing term sheet of 2019-12-06), NHPAP since the company became National Healthcare "
+                          "Properties: the profile name 'Healthcare Trust, Inc.', ISIN US42226B2043, which NHPAP "
+                          "shares, on the common NHP's CIK; closes 14.26 to 25.70 in its July windows from 2020 to "
+                          "2024"),
 )
 LINE_STARTS_V6 = LINE_STARTS_V5
 LINE_ENDS_V6 = LINE_ENDS_V5

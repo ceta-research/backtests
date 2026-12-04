@@ -49,7 +49,7 @@ zero dividend preference line; each reads known under ur-5 and as under ur-4 oth
 line starts, line ends and lookback clip. No topic stores it yet, so it has no freeze. Its rows and shape have
 must-fail mutants.
 
-ur-6 (cfg=UNIVERSE_RULES_V6) is ur-5 plus NEW_KNOWN_V6: the par scan's 26 US lines (PAR_V6) and the CIK scan's 16
+ur-6 (cfg=UNIVERSE_RULES_V6) is ur-5 plus NEW_KNOWN_V6: the par scan's 26 US lines (PAR_V6) and the CIK scan's 17
 (CIK_V6), notes, preferreds, units and a warrant under their issuers' names. PROFILE_V6 holds a real row for each,
 reading known under ur-6 and kept under ur-5, and one for every line on their CIKs that ur-5 keeps with a positive
 yield, and for PLGO, which stay under both. ur-5's shape and mutant checks run on it through added_shape_failures
@@ -1952,10 +1952,10 @@ def v5_mutants():
 PAR_V6 = ("AAIN", "APOS", "CIMN", "DCBG", "DCOMG", "ECCB", "ECCF", "ECCW", "EICB", "EICC", "FCRW", "FCRX", "FGN",
           "GAINI", "GLADL", "HTFB", "HTFC", "MBINL", "MGRE", "NEWTH", "NYMTG", "NYMTI", "PMTU", "PNNTG", "RWTQ", "SAY")
 CIK_V6 = ("AIW", "PMTW", "BWNB", "BWSN", "CCZ", "FITBM", "RBCP", "RCB", "STRK", "STRD", "CHKEL", "KKRS", "IFFT",
-          "SWT", "APE", "TDA")
+          "SWT", "APE", "TDA", "HTIA")
 KINDS_V6 = {"ECCB": "preferred", "ECCF": "preferred", "EICB": "preferred", "EICC": "preferred", "MBINL": "preferred",
             "FITBM": "preferred", "RBCP": "preferred", "STRK": "preferred", "STRD": "preferred", "APE": "preferred",
-            "IFFT": "units", "SWT": "units", "CHKEL": "warrant"}
+            "HTIA": "preferred", "IFFT": "units", "SWT": "units", "CHKEL": "warrant"}
 NEW_KNOWN_V6 = {s: KINDS_V6.get(s, "notes") for s in PAR_V6 + CIK_V6}
 # Real US profile rows (cik not read), the ur-6 and ur-5 reasons wanted: the added lines, then every line on their
 # CIKs that ur-5 keeps with a positive-yield row, and PLGO (Fidelis's ordinary share, renamed), which stay.
@@ -2032,6 +2032,8 @@ PROFILE_V6 = [
     ("APE", "NYSE", "AMC Entertainment Holdings, Inc.", None, None, F, F, F, "Entertainment", "known", None),
     ("TDA", "NYSE", "Telephone and Data Systems, Inc.", "US8794337951", None, F, F, F,
      "Telecommunications Services", "known", None),
+    ("HTIA", "NASDAQ", "Healthcare Trust, Inc.", "US42226B2043", None, F, F, F,
+     "REIT - Healthcare Facilities", "known", None),
     ("AAIC", "NYSE", "Arlington Asset Investment Corp.", "US0413562051", None, F, F, F,
      "REIT - Mortgage", None, None),
     ("ADAM", "NASDAQ", "Adamas Trust, Inc.", "US6496048405", None, F, F, F, "REIT - Mortgage", None, None),
@@ -2064,6 +2066,8 @@ PROFILE_V6 = [
     ("MBIN", "NASDAQ", "Merchants Bancorp", "US58844R1086", None, F, F, F, "Banks - Regional", None, None),
     ("MSTR", "NASDAQ", "Strategy Inc", "US5949724083", None, F, F, F, "Software - Application", None, None),
     ("NEWT", "NASDAQ", "NewtekOne, Inc.", "US6525262035", None, F, F, F, "Banks - Regional", None, None),
+    ("NHP", "NASDAQ", "National Healthcare Properties, Inc. (NHP)", "US42226B6002", None, F, F, F,
+     "REIT - Healthcare Facilities", None, None),
     ("NYMT", "NASDAQ", "New York Mortgage Trust, Inc.", "US6496048405", None, F, F, F, "REIT - Mortgage", None, None),
     ("PMT", "NYSE", "PennyMac Mortgage Investment Trust", "US70931T1034", None, F, F, F,
      "REIT - Mortgage", None, None),
@@ -2202,7 +2206,7 @@ def main():
     for label, (m, checks) in v5_mutants().items():
         for fn in checks:
             expect_fail(f"ur-5 {fn.__name__}, {label}", fn(m))
-    expect("ur-6: the par scan's 26 lines and the CIK scan's 16 known, the ordinary lines on their CIKs and PLGO kept, "
+    expect("ur-6: the par scan's 26 lines and the CIK scan's 17 known, the ordinary lines on their CIKs and PLGO kept, "
            "every ur-5 case unchanged", v6_failures())
     expect("ur-6 on the ur-1 cases, pasted as a filter too",
            ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
