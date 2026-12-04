@@ -21,6 +21,7 @@ check by a wrong answer, not an error.
 Usage:
     python scripts/test_dividend_growth_selection.py [repo root]
 """
+import ast
 import contextlib
 import hashlib
 import io
@@ -420,6 +421,13 @@ def streak_failures(src):
         return [f"error: {type(e).__name__}: {e}"]
     if abs(scl["sums"].get(2009, -1) - 0.27) > 1e-9:
         out.append(f"SCL.TO's 2009 sums to {scl['sums'].get(2009)} under its entry, want 0.27 (kept 0.07)")
+    listed = [n.value for n in ast.parse(src).body if isinstance(n, ast.Assign)
+              and [getattr(t, "id", None) for t in n.targets] == ["ONE_OFF_PAYMENTS"]]
+    try:   # contentkit reads the list from the code with ast.literal_eval
+        if [ast.literal_eval(v) for v in listed] != [mod.ONE_OFF_PAYMENTS]:
+            out.append("ONE_OFF_PAYMENTS isn't assigned once as the literal the module holds")
+    except ValueError:
+        out.append("ONE_OFF_PAYMENTS isn't a pure literal, so contentkit can't read it from the code")
     for name, (_, years, other) in STREAK_CASES.items():
         g = got[name]
         for y, want in years.items():
@@ -750,6 +758,8 @@ STREAK_MUTANTS = {
     "no rise tolerance": ("RISE_TOLERANCE = 1e-4 ", "RISE_TOLERANCE = 0.0 "),
     "SCL.TO's entry keeps nothing": ('("SCL.TO", "2009-05-19", 0.26, 0.07, "special",',
                                      '("SCL.TO", "2009-05-19", 0.26, 0.0, "special",'),
+    "a name inside the one-off list": ('("MMM", "1996-07-16", 2.0067, 0.0, "spin-off",',
+                                       '("MMM", "1996-07-16", 2.0067, 0.0, str("spin-off"),'),
     "a step anywhere within the ratio's log read as a split": ("return name if dist <= abs(lr) / 2 else None",
                                                                 "return name if dist <= abs(lr) else None"),
     "the tolerance on adj only": ("raw_rose = raw[y] > raw[y - 1] * (1 + tol)", "raw_rose = raw[y] > raw[y - 1]"),

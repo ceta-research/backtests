@@ -88,17 +88,8 @@ REPAIR_SHARE = 0.05        # a raw row this far off both neighbours' adj/raw rat
 MINOR_UNITS = {**SUBUNIT_CURRENCY, "GBX": "GBP"}   # a minor-unit quote's currency; GBX is another vendor spelling
 # Hand-listed dividend rows, each with a public source: (symbol, ex-date, the vendor row's raw dividend, the raw amount
 # kept, kind, source). A spin-off or special is a one-off payment the vendor books as a dividend, kept to its ordinary
-# part; a scale row is a paid dividend the vendor holds at a multiple of itself, kept to the amount paid.
-_CENOVUS = ("Cenovus Energy shares, one a share. EnCana, 'EnCana closes transaction to split into two distinct and "
-            "independent companies', Form 6-K Ex. 99.1, 30 Nov 2009, "
-            "https://www.sec.gov/Archives/edgar/data/0001157806/000095012309066692/c93203exv99w1.htm")
-_PHARMERICA = ("PharMerica shares, 0.0833752 a share (record 20 Jul 2007, completed 31 Jul). AmerisourceBergen, "
-               "Form 8-K Ex. 99.1, 30 Jul 2007, "
-               "https://www.sec.gov/Archives/edgar/data/1140859/000119312507165252/dex991.htm")
-_DRL_PAID = ("The vendor's row is 86.38 times the dividend paid. Dr. Reddy's paid Rs 11.25, 13.75 and 15 a share "
-             "(cash dividend per equity share) in the years to March 2012, 2013 and 2014. Dr. Reddy's, Form 20-F for "
-             "the year to 31 Mar 2014, "
-             "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm")
+# part; a scale row is a paid dividend the vendor holds at a multiple of itself, kept to the amount paid. The tuple
+# stays a pure literal (no names inside), so contentkit reads it from the code as a method constant.
 ONE_OFF_PAYMENTS = (
     ("MMM", "1996-07-16", 2.0067, 0.0, "spin-off",
      "Imation shares, one for every ten (record 28 Jun 1996, distributed 1 Jul). 3M, Form 8-K, 24 Jul 1996, "
@@ -130,8 +121,12 @@ ONE_OFF_PAYMENTS = (
      "A special cash dividend of $1.00 a share, of record 24 Jul 2007, beside the quarter's regular $0.05 (dividends "
      "declared of $1.050 a share that quarter), booked on one row. Schwab, Form 10-Q for the quarter to 30 Sep 2007, "
      "https://www.sec.gov/Archives/edgar/data/0000316709/000119312507238225/d10q.htm"),
-    ("ABC", "2007-08-01", 1.397, 0.0, "spin-off", _PHARMERICA),
-    ("COR", "2007-08-01", 1.397, 0.0, "spin-off", _PHARMERICA),
+    ("ABC", "2007-08-01", 1.397, 0.0, "spin-off",
+     "PharMerica shares, 0.0833752 a share (record 20 Jul 2007, completed 31 Jul). AmerisourceBergen, Form 8-K "
+     "Ex. 99.1, 30 Jul 2007, https://www.sec.gov/Archives/edgar/data/1140859/000119312507165252/dex991.htm"),
+    ("COR", "2007-08-01", 1.397, 0.0, "spin-off",
+     "The ABC entry's PharMerica distribution, on the same company's later ticker. AmerisourceBergen, Form 8-K "
+     "Ex. 99.1, 30 Jul 2007, https://www.sec.gov/Archives/edgar/data/1140859/000119312507165252/dex991.htm"),
     ("SJM", "2008-09-26", 5.0, 0.0, "special",
      "A special dividend of $5 a share to holders before the Folgers merger, record 30 Sep 2008, paid 31 Oct. "
      "Smucker, Form 8-K Ex. 99.1, 15 Sep 2008, "
@@ -147,8 +142,14 @@ ONE_OFF_PAYMENTS = (
      "CareFusion shares, 0.5 a share. Cardinal Health, 'Cardinal Health completes spinoff of CareFusion Corp.', "
      "Form 8-K Ex. 99.1, 1 Sep 2009, "
      "https://www.sec.gov/Archives/edgar/data/0000721371/000119312509185512/dex991.htm"),
-    ("OVV.TO", "2009-12-02", 27.5, 0.0, "spin-off", _CENOVUS),
-    ("OVV", "2009-12-09", 23.75, 0.0, "spin-off", _CENOVUS),
+    ("OVV.TO", "2009-12-02", 27.5, 0.0, "spin-off",
+     "Cenovus Energy shares, one a share. EnCana, 'EnCana closes transaction to split into two distinct and "
+     "independent companies', Form 6-K Ex. 99.1, 30 Nov 2009, "
+     "https://www.sec.gov/Archives/edgar/data/0001157806/000095012309066692/c93203exv99w1.htm"),
+    ("OVV", "2009-12-09", 23.75, 0.0, "spin-off",
+     "The OVV.TO entry's Cenovus distribution on the NYSE line, where Cenovus traded regular-way from 9 Dec 2009. "
+     "EnCana, Form 6-K Ex. 99.1, 30 Nov 2009, "
+     "https://www.sec.gov/Archives/edgar/data/0001157806/000095012309066692/c93203exv99w1.htm"),
     ("CCEP", "2010-10-04", 10.0, 0.0, "special",
      "A one-time $10 a share to Coca-Cola Enterprises' public holders, beside a share of the new CCE for each share, "
      "at its merger with The Coca-Cola Company. Coca-Cola Enterprises, Form 425, 1 Mar 2010, "
@@ -156,9 +157,18 @@ ONE_OFF_PAYMENTS = (
     ("TIH.TO", "2011-06-03", 12.0, 0.0, "spin-off",
      "Enerflex shares, one a share. Canadian Rental Service, 'Toromont completes spin-off of Enerflex', 3 Jun 2011, "
      "https://www.canadianrentalservice.com/toromont-completes-spin-off-of-enerflex-2169/"),
-    ("DRREDDY.NS", "2011-06-30", 971.7976, 11.25, "scale", _DRL_PAID),
-    ("DRREDDY.NS", "2012-06-28", 1187.7525, 13.75, "scale", _DRL_PAID),
-    ("DRREDDY.NS", "2013-07-12", 1295.73, 15.0, "scale", _DRL_PAID),
+    ("DRREDDY.NS", "2011-06-30", 971.7976, 11.25, "scale",
+     "86.38 times the Rs 11.25 a share paid in the year to March 2012 (cash dividend per equity share). Dr. "
+     "Reddy's, Form 20-F for the year to 31 Mar 2014, "
+     "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm"),
+    ("DRREDDY.NS", "2012-06-28", 1187.7525, 13.75, "scale",
+     "86.38 times the Rs 13.75 a share paid in the year to March 2013 (cash dividend per equity share). Dr. "
+     "Reddy's, Form 20-F for the year to 31 Mar 2014, "
+     "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm"),
+    ("DRREDDY.NS", "2013-07-12", 1295.73, 15.0, "scale",
+     "86.38 times the Rs 15 a share paid in the year to March 2014 (cash dividend per equity share). Dr. "
+     "Reddy's, Form 20-F for the year to 31 Mar 2014, "
+     "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm"),
     ("KDP", "2018-07-10", 103.75, 0.0, "special",
      "The special cash dividend of $103.75 a share at the Keurig merger, of record 6 Jul 2018, paid 10 Jul. Keurig "
      "Dr Pepper, Form 8-K, 9 Jul 2018, "
