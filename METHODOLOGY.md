@@ -357,11 +357,11 @@ A company's fiscal-year rows can start years before its shares trade on the leg'
 - **The rule.** At each rebalance, a line of the screen's ranked pool leaves the pool before the top-N cut when both hold:
   - its first fetched bar comes after the rebalance's entry window (the window `get_prices` reads);
   - its profile `ipoDate` is after the rebalance date.
-  The next name then takes its slot. The guard reads each line's first bar once, at the fetch, before check T moves any row, so a screen gives one answer with data checks on or off.
+  The next name then takes its slot. The guard reads each line's first bar once, at the fetch, at any price and counting the rows check T sets aside, so a screen gives one answer with data checks on or off.
 - **What stays.** Each of these stays screened, and unpriced where it has no bar, so missing prices show as an empty slot:
   - a line with no fetched bar at all (its ipoDate can be wrong: ICA.ST's reads 2021, while it traded from 2013 to 2022);
   - a line listed on or before the date whose bars start later, such as a line whose stock_eod history starts on 2026-04-01, or one with late coverage;
-  - a line on `RELISTED_V1`, the hand list of relisted lines and successors. Each of those carries a later listing's ipoDate, while the company, or the predecessor whose rows the line carries, traded on the exchange before it. Each entry names the predecessor line, its span and a source.
+  - a line on `RELISTED_V1`, the hand list of relisted lines and successors. Each of those carries a later listing's ipoDate, while the company, or the predecessor whose rows the line carries, traded on the exchange before it; a line whose sources leave that open stays on the list too. Each entry names the predecessor line, its span and a source.
 - **Bound.** `max_years` can keep a line whose ipoDate is that many years or more after the date. It is None (no bound), since most such lines are real later listings.
 - **Record.** The results file's `listing_guard` block holds the rule, the relisted list, and per rebalance each line that left, with its ipoDate and first bar, and each relisted line kept. Being a screen input, the block is equal in drop, ltp and both. The rule reads only the fetched windows, so a line that lists after the last one shows no bar and stays.
 

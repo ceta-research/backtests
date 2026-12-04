@@ -325,6 +325,8 @@ GUARD_LINES = (
     ("IPO_T", [D.isoformat()], [D2 + timedelta(days=1)]),              # listed on the date itself: stays
     ("EDGE", ["2020-12-01"], [D + timedelta(days=11)]),                # a bar on the window's last day: stays
     ("MOVED", ["2020-12-01"], [D + timedelta(days=1), D2 + timedelta(days=1)]),   # window bar moved after the load
+    ("DROPPED", ["2020-12-01"], [D + timedelta(days=1), D2 + timedelta(days=1)]),   # in prices_dropped at the load
+    ("UNDER", ["2020-12-01"], [D + timedelta(days=1), D2 + timedelta(days=1)]),   # window bar under the price floor
     ("DUP", ["1990-01-01", "2021-01-15"], [D2 + timedelta(days=1)]),   # two profile rows: the earliest decides
     ("FAR", ["2027-07-02"], [D2 + timedelta(days=1)]),                 # seven years on: leaves unless bounded
     ("NEAR6", [(D + timedelta(days=2191)).isoformat()], [D2 + timedelta(days=1)]),   # a day under six years
@@ -335,15 +337,22 @@ GUARD_OUT_6Y = ["LATER", "NEAR6", "TIMEPART"]
 
 def listing_unit_failures(dm):
     """data_utils dm's ListingGuard on a made-up pool on D: the lines GUARD_LINES says leave, leave, each recorded
-    with its ipoDate and first bar; RELIST is kept and recorded; a window bar moved after the load still counts;
-    max_years=6 keeps FAR and leaves NEAR6; _ipo_date reads dates, datetimes, strings with a time part, and
-    nothing else."""
+    with its ipoDate and first bar; RELIST is kept and recorded; a window bar counts when check T moved it to
+    prices_dropped before the load or deleted it after, and when it is under the price floor; max_years=6 keeps FAR
+    and leaves NEAR6; _ipo_date reads dates, datetimes, strings with a time part, and nothing else."""
     f = []
     con = duckdb.connect()
     con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
                 "volume DOUBLE)")
     con.executemany("INSERT INTO prices_cache VALUES (?, ?, 5.0, 5.0, 1e6)",
                     [(s, ep(b)) for s, _, bars in GUARD_LINES for b in bars])
+    con.execute("UPDATE prices_cache SET adjClose = 0.5, close = 0.5 WHERE symbol = 'UNDER' AND trade_epoch = ?",
+                [ep(D + timedelta(days=1))])
+    con.execute("CREATE TABLE prices_dropped(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
+                "volume DOUBLE, reason VARCHAR, window_start BIGINT)")
+    con.execute("INSERT INTO prices_dropped SELECT *, 'stale_repeat', trade_epoch FROM prices_cache "
+                "WHERE symbol = 'DROPPED' AND trade_epoch = ?", [ep(D + timedelta(days=1))])
+    con.execute("DELETE FROM prices_cache WHERE symbol = 'DROPPED' AND trade_epoch = ?", [ep(D + timedelta(days=1))])
     con.execute("CREATE TABLE cand AS SELECT unnest(?::VARCHAR[]) AS symbol", [[s for s, _, _ in GUARD_LINES]])
     rows = [{"symbol": s, "ipoDate": i} for s, ipos, _ in GUARD_LINES for i in ipos]
     pool, params = "SELECT symbol FROM cand WHERE ? IS NOT NULL", [1]
@@ -642,6 +651,11 @@ DU_MUTANTS = {
                                  "out = list(rows)"),
     "the latest ipoDate decides": ('if d is not None and (r["symbol"] not in ipo or d < ipo[r["symbol"]]):',
                                    "if d is not None:"),
+    "first bars over prices_cache only": ('" UNION ALL SELECT symbol, trade_epoch FROM prices_dropped" if moved',
+                                          '"" if moved'),
+    "first bars at or over the floor only": (
+        'bars = "SELECT symbol, trade_epoch FROM prices_cache" + (',
+        'bars = "SELECT symbol, trade_epoch FROM prices_cache WHERE adjClose >= 1" + ('),
     "first bars read at the screen": ("JOIN listing_first f ON f.symbol = p.symbol",
                                       "JOIN (SELECT symbol, MIN(trade_epoch) AS first_epoch FROM prices_cache "
                                       "GROUP BY symbol) f ON f.symbol = p.symbol"),

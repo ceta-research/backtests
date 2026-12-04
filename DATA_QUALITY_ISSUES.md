@@ -1606,12 +1606,12 @@ ur-6 holds none of them; a topic on an earlier version keeps them.
 Rising-yield's listing guard (METHODOLOGY.md, "Listing Date") reads `profile.ipoDate`. In the December 2026 gate on 17 legs, 1,032 screened slots had no entry price. For 363 of them (241 lines), the line's first bar and its ipoDate both came after the rebalance.
 
 - **Most are real later listings,** where the fundamentals predate the leg's line: China A-share lines of companies first listed in Hong Kong (600938.SS, 600941.SS); Hong Kong lines of companies first listed elsewhere (6690.HK, 9961.HK, 6030.HK, 0300.HK); and IPOs that filed accounts for years first (Tokyo Metro 9023.T, 2024).
-- **19 lines carry a later listing's date for a company that already traded on the exchange.** The guard keeps these, on `RELISTED_V1`, each with its predecessor and a public source:
+- **23 lines stay, on `RELISTED_V1`, each with its predecessor and a public source.** Their ipoDate is a later listing's, while the company, or the one whose rows the screen read, already traded on the exchange:
   - relistings after a take-private or a bankruptcy: Hexaware HEXT.NS (2025-02-19), Nordnet SAVE.ST (2020-11-25), HCA, DBD, DAN (Dana Corporation's successor);
   - holding companies and successors: Sawai Group Holdings 4887.T (from 4555.T), Blue Zones Holdings 417A.T (from Yaoko 8279.T), BancorpSouth Bank BXS, Nutrien NTR and NTR.TO (PotashCorp's figures), Old Mutual OMU.L, Gujarat Gas GUJGASLTD.NS, Wilson Sons PORT3.SA (from its depositary receipts);
-  - renamed or converted lines: SML Mahindra SMLMAH.NS (formerly SML Isuzu), Bystronic BYS.SW (Conzzeta's bearer shares), Canadian Utilities CU-X.TO, Newmont NGT.TO (from its exchangeable shares);
-  - tickers whose screened rows are another listed company's: PX (Praxair's rows), and OSG (the profile is Octave, formerly Ambac, while the bars point to Overseas Shipholding Group).
-- **Reused tickers that leave.** Three more read a former holder's rows under a ticker a later listing took: IFN.AX, 0068.HK and 3378.HK. The leg's line didn't exist, so they leave. NOVARTIND.NS also leaves: Novartis India is listed on the BSE, and when its NSE dealings began is unknown.
+  - renamed or converted lines: SML Mahindra SMLMAH.NS (formerly SML Isuzu), Bystronic BYS.SW (Conzzeta's bearer shares), Newmont NGT.TO (from its exchangeable shares);
+  - reused tickers, where the screen read a former holder's rows under a ticker a later listing took: PX (Praxair's), IFN.AX (Infigen's), 0068.HK (Lee Hing Development's), 3378.HK (Xiamen International Port's H shares), and OSG (the profile is Octave, formerly Ambac, while the bars point to Overseas Shipholding Group);
+  - two the sources leave open: Canadian Utilities CU-X.TO (its Class B line shows TSX closes from 2011, none found for 2003) and NOVARTIND.NS (Novartis India traded on the NSE as a permitted-to-trade line until 2023-10-25, from a date no source gives).
 - **One is wrong outright.** ICA.ST's ipoDate reads 2021-10-06, but ICA Gruppen traded from 2013-05-27 until it delisted on 2022-01-13. The data holds no bar for it, so the guard's first-bar test keeps it screened.
 
 ## Asset growth's data fixes (2026-11)

@@ -4595,28 +4595,40 @@ class RowGuard:
 # per topic: rising-yield runs it.
 
 # Relisted lines and successors: their profile ipoDate is a later listing's, while the company, or the predecessor
-# whose FY rows the line carries, traded on the leg's exchange before it. They stay screened and unpriced, so the
-# missing older prices show as an empty slot. (symbol, predecessor line, its span on the exchange, source)
+# whose FY rows the line carries, traded on the leg's exchange before it, or their sources leave that open ("undecided"
+# in the source). They stay screened and unpriced, so the missing older prices show as an empty slot. (symbol,
+# predecessor line, its span on the exchange, source)
 RELISTED_V1 = (
-    ("4887.T", "4555.T (Sawai Pharmaceutical)", "2000-12 to 2021-03-29",
-     "Sawai Group Holdings, formed by a share transfer from Sawai Pharmaceutical, listed 2021-04-01: "
-     "https://edinetdb.jp/company/E36190/history"),
+    ("0068.HK", "0068 (Lee Hing Development)", "by 2009 to 2021-03-16",
+     "the screens read Lee Hing Development's rows under the code Manycore took in 2026; Lee Hing traded until its "
+     "suspension on 2021-03-17 and was delisted on 2022-10-18: "
+     "https://www.hkex.com.hk/News/Regulatory-Announcements/2022/2210131news"),
+    ("3378.HK", "3378 (Xiamen International Port H shares)", "by 2007 to 2022-09",
+     "the screen read Xiamen International Port's rows under the code Hanx took in 2025; its H shares were "
+     "withdrawn after the 2022 privatisation: "
+     "https://www1.hkexnews.hk/listedco/listconews/sehk/2022/0926/2022092600064.pdf"),
     ("417A.T", "8279.T (Yaoko)", "1993-11 to 2025-09-26",
      "Blue Zones Holdings, formed by a share transfer from Yaoko, listed 2025-10-01: "
      "https://www.jpx.co.jp/english/listing/stocks/new/sjcobq0000024lmn-att/10BLUEZONESHOLDINGS-OutlineEN.pdf"),
-    ("BXS", "BXS (BancorpSouth, Inc.)", "1990s to 2017-10-31",
-     "BancorpSouth Inc. merged into BancorpSouth Bank one share for one under the same ticker: "
-     "https://www.sec.gov/Archives/edgar/data/0000701853/000119312517238475/d407655dex991.htm"),
+    ("4887.T", "4555.T (Sawai Pharmaceutical)", "2000-12 to 2021-03-29",
+     "Sawai Group Holdings, formed by a share transfer from Sawai Pharmaceutical, listed 2021-04-01: "
+     "https://edinetdb.jp/company/E36190/history"),
+    ("BXS", "BXS (BancorpSouth, Inc.)", "by 2000 to 2017-10",
+     "BancorpSouth Inc. merged into BancorpSouth Bank, each share becoming one bank share under the same ticker "
+     "(https://www.sec.gov/Archives/edgar/data/0000701853/000119312517238475/d407655dex991.htm), the merger "
+     "closing at the end of October 2017: "
+     "https://www.nasdaq.com/articles/bancorpsouth-bxs-closes-corporate-entity-restructuring-2017-11-02"),
     ("BYS.SW", "Conzzeta bearer shares", "before 2008 to 2014-07",
      "Bystronic is Conzzeta renamed; its registered line replaced the SIX-listed bearer shares 1:1 in 2014: "
      "https://www.nzz.ch/wirtschaft/conzzeta-wird-fuers-anlegerpublikum-offener-1.18270883"),
-    ("CU-X.TO", "CU.X (Canadian Utilities Class B)", "1982 to 2023-12-19",
-     "the Class B line dates from the 1982 reorganisation and shows a TSX close for 2011, before its 2012 "
-     "ipoDate: https://www.canadianutilities.com/content/dam/web/canadian-utilities/investors/cu-yearly/"
-     "cu-2015-ye-ar.pdf"),
-    ("DAN", "DCN (Dana Corporation)", "before 2000 to 2006-03-03",
-     "Dana Holding is the successor registrant of Dana Corporation, relisted 2008 after Chapter 11: "
-     "https://www.sec.gov/rules/delist/2006/34-53695"),
+    ("CU-X.TO", "CU.X (Canadian Utilities Class B)", "by 2011 to 2015 at least",
+     "undecided: the 2015 annual report shows the Class B line on the TSX with closes from 2011, before its 2012 "
+     "ipoDate, and no source dates it at the 2003 screen: https://www.canadianutilities.com/content/dam/web/"
+     "canadian-utilities/investors/cu-yearly/cu-2015-ye-ar.pdf"),
+    ("DAN", "DCN (Dana Corporation)", "by 2000 to 2006-04-21",
+     "the SEC struck Dana Corporation's shares from the NYSE on 2006-04-21 "
+     "(https://www.sec.gov/rules/delist/2006/34-53695); its successor's new shares began trading as DAN on "
+     "2008-02-01: https://www.sec.gov/Archives/edgar/data/0000026780/000095015208000843/l29683aexv99w1.htm"),
     ("DBD", "DBD (Diebold Nixdorf before Chapter 11)", "before 2005 to 2023-06-02",
      "the reorganised Diebold Nixdorf relisted on the NYSE as DBD on 2023-08-14: https://prnewswire.com/"
      "news-releases/diebold-nixdorf-officially-emerges-from-financial-restructuring-shares-relisting-on-nyse-"
@@ -4633,10 +4645,18 @@ RELISTED_V1 = (
      "Hexaware traded on the NSE as HEXAWARE until its take-private and relisted as HEXT on 2025-02-19: "
      "https://www.business-standard.com/article/markets/trading-of-hexaware-shares-on-nse-to-be-suspended-from-"
      "november-2-120101901477_1.html"),
+    ("IFN.AX", "IFN (Infigen Energy)", "by 2010 to 2020",
+     "the screen read Infigen Energy's rows under the code Infragreen took in 2025; Infigen agreed to Iberdrola's "
+     "takeover in 2020 and left the ASX after it: "
+     "https://announcements.asx.com.au/asxpdf/20200617/pdf/44jpycjlsfgfwf.pdf"),
     ("NGT.TO", "NMC (Newmont Mining Corporation of Canada exchangeable shares)", "2002 to 2014-02-18",
      "Newmont traded on the TSX as exchangeable shares until 2014 and relisted its common as NGT in 2019: "
      "https://www.newswire.ca/news-releases/newmont-mining-corporation-of-canada-limited-announces-intention-to-"
      "redeem-all-of-its-outstanding-exchangeable-shares-513429111.html"),
+    ("NOVARTIND.NS", "NOVARTIND (NSE, permitted to trade)", "until 2023-10-25",
+     "undecided: Novartis India, listed on the BSE, traded on the NSE as a permitted-to-trade line until the NSE "
+     "withdrew it on 2023-10-25, a start no source dates: "
+     "https://nsearchives.nseindia.com/content/circulars/CML58560.pdf"),
     ("NTR", "POT (Potash Corporation of Saskatchewan)", "1989 to 2017-12-29",
      "Nutrien, formed 2018-01-01 from PotashCorp (the accounting acquirer) and Agrium: "
      "https://www.sec.gov/Archives/edgar/data/1725964/000119312519053855/d636808dex993.htm"),
@@ -4693,8 +4713,9 @@ class ListingGuard:
 
     def load(self, con, rows):
         """listing_dates(symbol, ipo_epoch): each line's earliest readable profile ipoDate (rows: load_universe's
-        rows with ipoDate). listing_first(symbol, first_epoch): each line's first fetched bar, read before any
-        check moves a row, so a screen gives one answer with data checks on or off."""
+        rows with ipoDate). listing_first(symbol, first_epoch): each line's first fetched bar over prices_cache and
+        the rows check T moved to prices_dropped, read once at the fetch, so a screen gives one answer with data
+        checks on or off and whatever an LTP fill adds later."""
         ipo = {}
         for r in rows:
             d = _ipo_date(r.get("ipoDate"))
@@ -4703,8 +4724,12 @@ class ListingGuard:
         con.execute("CREATE OR REPLACE TABLE listing_dates(symbol VARCHAR, ipo_epoch BIGINT)")
         if ipo:
             con.executemany("INSERT INTO listing_dates VALUES (?, ?)", [(s, utc_epoch(d)) for s, d in sorted(ipo.items())])
+        moved = con.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'prices_dropped'"
+                            ).fetchone()[0]
+        bars = "SELECT symbol, trade_epoch FROM prices_cache" + (
+            " UNION ALL SELECT symbol, trade_epoch FROM prices_dropped" if moved else "")
         con.execute("CREATE OR REPLACE TABLE listing_first AS "
-                    "SELECT symbol, MIN(trade_epoch) AS first_epoch FROM prices_cache GROUP BY symbol")
+                    f"SELECT symbol, MIN(trade_epoch) AS first_epoch FROM ({bars}) GROUP BY symbol")
 
     def pool_sql(self, con, pool, params, target_date, offset_days):
         """pool (a screen's ranked pool SQL and its params) without the lines that hadn't listed on target_date,

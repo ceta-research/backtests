@@ -2730,6 +2730,8 @@ RY_WIRING_MUTANTS = {
     "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, listing",
                                             "guard=guard,\n                                  listing"),
     "no listing guard block": ('        "listing_guard": lb,', ""),
+    "the listing guard with no relisted list": ("YieldGuard(universe_name), ListingGuard()",
+                                                "YieldGuard(universe_name), ListingGuard(relisted=())"),
     "the screen records no prior-year guard": ("dc=dc, ur=ur, guard=guard,\n", "dc=dc, ur=ur,\n"),
     "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
     "the hand list never checked for stale entries": ("    yields.check_hand(con)\n", ""),
@@ -2746,7 +2748,7 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     every line's missing FY-2 at the first rebalance and RY_GAPPY's missing FY-1 at each odd year's; the yield rule
     drops RY_HIGH above the ceiling at each later rebalance and RY_LISTED at the three that read its listed FY2010 row,
     records the leg's two entries and their sha, and names the entry whose row is gone hand_stale; the listing guard
-    (lg-1) records every rebalance and drops none, no line having an ipoDate. mod: the topic
+    (lg-1) records every rebalance, drops none, no line having an ipoDate, and lists RELISTED_V1. mod: the topic
     module to run (a mutant; its YIELD_HAND is set to RY_HAND), tag names its files apart."""
     mod = mod or load_topic("rising-yield")
     mod.YIELD_HAND = RY_HAND
@@ -2775,6 +2777,9 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     if (lg["version"], lg["dropped"], len(lg["by_period"])) != ("lg-1", 0, len(years)):
         f.append(f"listing_guard {lg['version']} dropped {lg['dropped']} over {len(lg['by_period'])} rebalances "
                  "(no line here has an ipoDate)")
+    if lg["relisted"] != [dict(zip(("symbol", "predecessor", "listed", "source"), r))
+                          for r in sorted(du.RELISTED_V1)]:
+        f.append(f"listing_guard lists {len(lg['relisted'])} relisted lines, not RELISTED_V1's {len(du.RELISTED_V1)}")
     if y["hand_sha256"] != hashlib.sha256(json.dumps(y["hand"], sort_keys=True).encode()).hexdigest():
         f.append("yield_guard hand_sha256 is not the sha of its hand entries")
     listed = ["2011-07-01", "2012-07-01", "2013-07-01"]
