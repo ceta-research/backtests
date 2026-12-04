@@ -632,13 +632,15 @@ def results_failures(src):
             for method in ("both", "drop"):
                 if tdc.run_topic(TOPIC, dg_leg(), method, "on", tmp, mod=mod)[0]["dividend_streak"] != on["dividend_streak"]:
                     return [f"dividend_streak differs between exit methods ltp and {method}"]
-            cash_mod = load(src)
-            cash_mod.MIN_STOCKS = 10 ** 6   # every year to cash, as South Africa's leg is
-            cash = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=cash_mod, tag=".cash")[0]
-            f = loose_rows(cash) + ([] if all(r["stocks_held"] == 0 for r in cash["period_data"]) else
-                                    ["the all-cash run held stocks"])
-            if f:
-                return f
+            # every year to cash, as South Africa's leg is: too few screened, then too few buyable at entry
+            for name, value in (("MIN_STOCKS", 10 ** 6), ("MIN_ENTRY_PRICE", 1e12)):
+                cash_mod = load(src)
+                setattr(cash_mod, name, value)
+                cash = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=cash_mod, tag=f".cash.{name}")[0]
+                f = loose_rows(cash) + ([] if all(r["stocks_held"] == 0 for r in cash["period_data"]) else
+                                        [f"the all-cash run ({name}) held stocks"])
+                if f:
+                    return f
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
             mod.TradeWalk = wh.NoWalk
             try:
@@ -659,6 +661,16 @@ def results_failures(src):
 
 RESULTS_MUTANTS = {
     "the benchmark return left at full precision": ("return None if x is None else round(x, 6)", "return x"),
+    "a cash row on too few screened left unrounded": (
+        '"spy_return": _six(bench_return),\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": None,',
+        '"spy_return": bench_return,\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": None,'),
+    "a cash row on too few buyable left unrounded": (
+        '"spy_return": _six(bench_return),\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": buyable,',
+        '"spy_return": bench_return,\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": buyable,'),
     "the splits loaded only with the data checks on": (
         "    load_splits(client, con, sym_filter_sql, verbose=verbose)",
         "    load_splits(client, con, sym_filter_sql if checks else '1=0', verbose=verbose)"),
