@@ -4205,6 +4205,11 @@ NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
                      "whose profile has no description, reads Asset Management and doesn't flag isFund"),
     ("MFIC", "fund", "MidCap Financial Investment Corporation, which its profile calls a business development company, "
                      "and doesn't flag isFund"),
+    # a second symbol that carries an ordinary line's fiscal-year rows and has no bars of its own
+    ("BD15.L", "vendor copy", "a second Tate & Lyle line with no ISIN, not actively trading: its 41 FY financial_ratios "
+                              "and key_metrics rows (FY1985 to FY2026) and 30 FY cash-flow rows equal TATE.L's "
+                              "(GB00BP92CJ43), and it has no bar in any July 1 to 12 window from 2000 to 2026, so a "
+                              "screen that ranks it holds a slot no entry can fill"),
 )
 LINE_STARTS_V5 = LINE_STARTS_V4
 LINE_ENDS_V5 = LINE_ENDS_V4
