@@ -178,8 +178,8 @@ RECEIPTS = ("AU", "JHX", "TTE", "AZN", "TEVA")   # the receipt direct listings w
 
 def clip_lines():
     """{line: first own day} for a cut lookback_clip line, a plain line start and the five receipt listings, all from
-    ur-5's lists."""
-    cfg = du.UNIVERSE_RULES_V5
+    ur-6's lists."""
+    cfg = du.UNIVERSE_RULES_V6
     starts = {s: d for s, d, _ in cfg["line_starts"]}
     cut = next(s for s in cfg["lookback_clip"] if "." not in s and s not in RECEIPTS)
     plain = next(s for s in starts if "." not in s and s not in cfg["lookback_clip"])

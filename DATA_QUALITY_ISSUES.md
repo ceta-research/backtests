@@ -1585,6 +1585,22 @@ reports a new plain-named second line. Other topics keep these lines until a sha
 
 ---
 
+## Profile ISINs and tickers on US notes lines (2026-12)
+
+**Status:** open in the data. Universe rules ur-6 list all four lines by symbol, so a topic on
+ur-6 holds none of them; a topic on an earlier version keeps them.
+
+- **PNNTG**, PennantPark Investment's 5.50% notes due 2024 (redeemed on 2021-11-13), carries ISIN
+  US708062AC82, which belongs to PennantPark's unlisted 4.50% notes due 2026. Its pricing term
+  sheet of 2019-09-25 gives US7080624015.
+- **FCRW**, First Eagle Alternative Capital BDC's 6.125% notes due 2023, has no ISIN in its
+  profile. Its filings give CUSIPs 26943BAA8 and 26943B209.
+- **DCBG and DCOMG** are one security, Dime's 9.000% subordinated notes due 2034, on one ISIN
+  (US25432X3008). The notes left Nasdaq (DCOMG) on 2026-04-06 and trade on the NYSE as DCBG, and
+  the profile keeps both lines.
+
+---
+
 ## Asset growth's data fixes (2026-11)
 
 **Status:** asset-growth's code and its November 2026 results carry universe rules ur-2, the

@@ -2738,9 +2738,9 @@ RY_FIRST_FY2 = 32
 
 
 def ry_rules_failures(src, tmp, mod=None, tag=""):
-    """rising-yield's universe rules ur-5, prior-year guard and yield rule end to end on ry_source(), the leg's hand
-    list RY_HAND: the blocks follow data_checks in order and agree across exit methods; MFIC is removed under ur-5's
-    hand list and never held; AG_BR_PREF holds its SAO company's slot (stand_in_failures); the prior-year guard counts
+    """rising-yield's universe rules ur-6, prior-year guard and yield rule end to end on ry_source(), the leg's hand
+    list RY_HAND: the blocks follow data_checks in order and agree across exit methods; APOS and MFIC are removed under
+    ur-6's hand list and never held; AG_BR_PREF holds its SAO company's slot (stand_in_failures); the prior-year guard counts
     every line's missing FY-2 at the first rebalance and RY_GAPPY's missing FY-1 at each odd year's; the yield rule
     drops RY_HIGH above the ceiling at each later rebalance and RY_LISTED at the three that read its listed FY2010 row,
     records the leg's two entries and their sha, and names the entry whose row is gone hand_stale. mod: the topic
@@ -2749,8 +2749,8 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     mod.YIELD_HAND = RY_HAND
     years = range(2000, 2025)
     f, drop = rules_guard_failures(
-        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard"], du.UNIVERSE_RULES_V5,
-        du.UNIVERSE_RULES_V4, [("MFIC", "known", RY_ADDED["MFIC"][0])], "prior_year_guard",
+        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard"], du.UNIVERSE_RULES_V6,
+        du.UNIVERSE_RULES_V5, [(s, "known", RY_ADDED[s][0]) for s in ("APOS", "MFIC")], "prior_year_guard",
         lambda d: {"currency_switch_fy1": 0, "no_prior_in_window_fy1": int(d[:4]) % 2, "currency_switch_fy2": 0,
                    "no_prior_in_window_fy2": RY_FIRST_FY2 * (d == "2000-07-01")},
         {"currency_switch_fy1": 0, "no_prior_in_window_fy1": sum(y % 2 for y in years), "currency_switch_fy2": 0,
@@ -2758,7 +2758,7 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     if drop is None:
         return f
     held_at, _ = held_dates(drop["period_data"])
-    for s in ("MFIC", RY_HIGH, RY_GAPPY):
+    for s in ("APOS", "MFIC", RY_HIGH, RY_GAPPY):
         if held_at(s):
             f.append(f"{s} held at {sorted(held_at(s))}")
     y = drop["yield_guard"]
@@ -2909,11 +2909,13 @@ WH52_ADDED = {AG_BR_ORD: (AG_RULES[AG_BR_ORD][0], AG_RULES[AG_BR_ORD][2], 5.04e1
               AG_BR_PREF: (AG_RULES[AG_BR_PREF][0], AG_RULES[AG_BR_PREF][2], 5.05e10),
               WH52_UNPRICED: ("Unpriced Holdings PCL", "TH3000060001", 5.06e10)}
 # the lines ry_source adds, in the same form. AG_BR_ORD gets no bar, so AG_BR_PREF holds the SAO company's slot as
-# a class twin; MFIC is on ur-5's hand list (a business development company) and not on ur-4's. RY_HIGH, RY_GAPPY and
-# RY_LISTED carry their own FY rows (RY_ROWS).
+# a class twin; MFIC is on ur-5's hand list (a business development company) and not on ur-4's, and APOS on ur-6's
+# (Apollo's junior subordinated notes under the issuer's name) and not on ur-5's. RY_HIGH, RY_GAPPY and RY_LISTED
+# carry their own FY rows (RY_ROWS).
 RY_HIGH, RY_GAPPY, RY_LISTED = "HIGH.BK", "GAPPY.BK", "LISTED.BK"
 RY_ADDED = {AG_BR_ORD: WH52_ADDED[AG_BR_ORD], AG_BR_PREF: WH52_ADDED[AG_BR_PREF],
             "MFIC": ("MidCap Financial Investment Corporation", "TH6000010001", 5.07e10),
+            "APOS": ("Apollo Global Management, Inc.", "TH6000050001", 5.11e10),
             RY_HIGH: ("High Yield PCL", "TH6000020001", 5.08e10), RY_GAPPY: ("Gappy Dividends PCL", "TH6000030001", 5.09e10),
             RY_LISTED: ("Listed Yield PCL", "TH6000040001", 5.10e10)}
 # line: (its yield in year y, the years it files): RY_HIGH's yields rise above the 25% ceiling, so the yield rule drops
@@ -4235,12 +4237,13 @@ def main():
         ur2.UNIVERSE_RULES = du.UNIVERSE_RULES_V2
         expect_fail(f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)",
                     fcf_rules_failures(srcs["fcf-conversion"], tmp, mod=ur2, tag=".ur2"))
-        expect("rising-yield universe rules ur-5, its SAO class twin, prior-year guard and yield rule end to end",
+        expect("rising-yield universe rules ur-6, its SAO class twin, prior-year guard and yield rule end to end",
                ry_rules_failures(srcs["rising-yield"], tmp))
-        ur4 = load_topic("rising-yield")
-        ur4.UNIVERSE_RULES = du.UNIVERSE_RULES_V4
-        expect_fail("rising-yield on ur-4's rules (MFIC held)",
-                    ry_rules_failures(srcs["rising-yield"], tmp, mod=ur4, tag=".ur4"))
+        for v, held in ((5, "APOS"), (4, "APOS and MFIC")):
+            older = load_topic("rising-yield")
+            older.UNIVERSE_RULES = getattr(du, f"UNIVERSE_RULES_V{v}")
+            expect_fail(f"rising-yield on ur-{v}'s rules ({held} held)",
+                        ry_rules_failures(srcs["rising-yield"], tmp, mod=older, tag=f".ur{v}"))
         ry_text = open(os.path.join(ROOT, "rising-yield", "backtest.py")).read()
         for i, (label, (old, new)) in enumerate(RY_WIRING_MUTANTS.items()):
             check(ry_text.count(old) == 1, f"rising-yield wiring mutant anchor once: {label}")

@@ -3,7 +3,7 @@
 
 It runs the backtest's own fetch and screen on that one date (backtest.fetch_data_via_api, screen_stocks), with
 data checks dc-3 on, so it ranks as the backtest does:
-  - Universe: ordinary shares under universe rules ur-5 (load_universe, then the screen's semi-join on its universe
+  - Universe: ordinary shares under universe rules ur-6 (load_universe, then the screen's semi-join on its universe
     table), less the lines its line starts and line ends leave out on the day.
   - Rows: each company's latest FY row readable on the day under lag rule lr-1 and at most 540 days old, and the two
     fiscal years before it, each 300 to 430 days before the next in the same reporting currency.
@@ -86,7 +86,7 @@ def main():
             print(",".join(str(v) for v in r))
         return
     print(f"Rising Dividend Yield Screen: {', '.join(exchanges)} on {day}")
-    print(f"Universe: ordinary shares (universe rules ur-5), market cap over "
+    print(f"Universe: ordinary shares (universe rules ur-6), market cap over "
           f"{get_mktcap_threshold(exchanges) / 1e9:g}B in the reporting currency (data checks dc-3)")
     print("Signal: three fiscal years of rising dividend yield with DPS growth, ROE over 10%, payout under 75%\n")
     if not rows:
