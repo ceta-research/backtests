@@ -102,8 +102,9 @@ HAND_KINDS = ("scale", "class_cap", "currency", "paid_basis", "predecessor")
 # yield is over 1.25 times the filing's, shows a yield where nothing was paid, or rests on a class cap. Any other
 # wrong row is listed only where a screen whose current row isn't listed would, on the filings' yields, lose its
 # rising run or keep under 0.8 of the vendor's rise, and then only that screen's oldest wrong row, since a listed row
-# leaves every screen that reads it. Another class or listing carrying a listed row's figures is listed with it. A
-# yield of a dividend declared in the year and paid in the next stays, though nothing was paid that year (KDP 2009).
+# leaves every screen that reads it. Another class or listing carrying a listed row's figures is listed with it where
+# it reaches a top 30. A yield of a dividend declared in the year and paid in the next stays, though nothing was paid
+# that year (KDP 2009).
 YIELD_HAND = (
     ("CCL.AX", "2005-12-31", "ASX", "scale", 0.11960271895288141, 1709827350.0,
      "Coca-Cola Amatil 2005 financial statements: dividends paid A$204.5m (cash, net of DRP) on 747.7m ordinary "
