@@ -340,7 +340,7 @@ def _spikes(rows):
     return out
 
 
-FLAG_KEYS = ("explained", "spikes", "repaired", "reverse", "flags")   # one of these in a line's window records it
+FLAG_KEYS = ("explained", "repaired", "reverse", "flags")   # one of these records a line with a streak to rank
 
 
 def _run(years, max_year, at):
@@ -354,10 +354,10 @@ def _run(years, max_year, at):
 class StreakRecord:
     """One leg's streak rules. build() runs streak_years on every dividend line and writes div_yoy(symbol, yr,
     increased) from the rules' verdicts; record() keeps, per rebalance, each candidate past the universe, payout,
-    cash-flow and floor tests whose streak the rules changed (a run of MIN_STREAK or more under either the rules or
-    the vendor's rows) or whose streak window holds one of FLAG_KEYS; block() is the results file's dividend_streak
-    block, with every repair on the leg's lines and every split record the vendor didn't plainly apply. Screen inputs
-    only: equal in drop, ltp and both."""
+    cash-flow and floor tests whose streak window holds a spike, or whose streak (a run of MIN_STREAK or more under
+    either the rules or the vendor's rows) the rules changed or whose window holds one of FLAG_KEYS; block() is the
+    results file's dividend_streak block, with every repair on the leg's lines and every split record the vendor
+    didn't plainly apply. Screen inputs only: equal in drop, ltp and both."""
 
     def __init__(self):
         self.lines, self.cross, self.periods = {}, set(), []
@@ -388,8 +388,9 @@ class StreakRecord:
                     [list(c) for c in zip(*rows)] if rows else [[], [], []])
 
     def record(self, con, target_date, symbols, offset_days):
-        """Each line among symbols (the candidates past every test but the streak) whose streak the rules changed
-        or whose streak window holds one of FLAG_KEYS, with each changed year's reason."""
+        """Each line among symbols (the candidates past every test but the streak) whose streak window holds a
+        spike, or whose streak of MIN_STREAK or more the rules changed or whose window holds one of FLAG_KEYS, with
+        each changed year's reason."""
         max_year, out = target_date.year - 1, []
         self._note_flags(con, target_date, offset_days, max_year)
         for s in sorted(set(symbols) & set(self.lines)):
@@ -406,7 +407,8 @@ class StreakRecord:
                 "reverse": [y for y in line["reverse"] if in_run(y)],
                 "flags": [list(x) for x in self.flagged.get(s, []) if read(x)],
             }
-            if max(run, vendor) >= MIN_STREAK and (run != vendor or any(entry[k] for k in FLAG_KEYS)):
+            # a spike is listed whatever the streak: one that breaks a run keeps the line out of the book
+            if entry["spikes"] or (max(run, vendor) >= MIN_STREAK and (run != vendor or any(entry[k] for k in FLAG_KEYS))):
                 out.append({"symbol": s, "streak": run, "vendor_streak": vendor,
                             **({"cross_currency": True} if s in self.cross else {}), **entry})
         self.periods.append({"rebalance_date": target_date.isoformat(), "lines": out})
