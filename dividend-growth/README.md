@@ -205,7 +205,7 @@ These describe the code since its port; the committed results also carry the old
 - The repair fixes only an isolated raw row: two bad rows in a row, or a bad row at either end of a line's history, stay as they are. It always reads the raw row as the wrong one, so a single bad `adjDividend` row whose neighbours agree takes a raw value made from it, and the factor-only rule can't see the fault.
 - A rise just over the 0.01% tolerance counts. The data audit found 11 line-years just above it, not checked one by one.
 - A splits_calendar record with a ratio term over 20 (such as 2000:1653) explains a factor-only rise like any split, and is listed as not a plain split or bonus.
-- One-off payments are taken off only when they are on the list, each with a public source. A special the spike scan can't see, because it is under three times the line's largest other row, stays in the year's sum, and so does any candidate without a source.
+- One-off payments are taken off only when they are on the list, each with a public source. Every spike in a screened line's streak window (the years of its run, the year that broke it and the year before that) is listed under `dividend_streak`, whatever the streak, so a spike that breaks a run shows too: one a company filing or exchange notice shows was one-off goes on the list, and one with no such source stays and is disclosed. A special the spike scan can't see, because it is under three times the line's largest other row, stays in the year's sum, and so does any candidate without a source.
 - With the same ISIN on two lines, the dedup keeps the line that is buyable, then actively trading, then in the home currency, then first by symbol, not the line with the longer streak.
 
 ## Files

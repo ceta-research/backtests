@@ -442,6 +442,7 @@ def streak_failures(src):
 # CLIP and START begin on 2016-01-01 (line starts), and only CLIP is a lookback clip: its rows before then are cut.
 # HALVED's 2:1 in 2015 is one the vendor applied: counted, not listed, and its 2015 rise is explained.
 # SHORT's streak is 7 (cuts in 2011 and 2013), and its one flagged row, 2010's, is outside that window.
+# BROKEN's 2017 spike reads as a rise and breaks 2018, so both readings give 2: listed for the spike alone.
 REC_RAW = {**{("FIXED", 2015): 0.8}, **{("SPLIT", y): 1.2 for y in range(2009, 2014)},
            **{("HALVED", y): 2.0 for y in range(2009, 2015)}}
 REC_SPLITS = {"SPLIT": [(ep(date(2014, 2, 1)), 6.0, 5.0)], "HALVED": [(ep(date(2015, 2, 1)), 2.0, 1.0)]}
@@ -462,6 +463,7 @@ REC_LINES = {
     "HALVED": (up(2009, 2020), "THB", "THB"),
     "SHORT": ({2009: 1.0, 2010: 9.0, 2011: 1.1, 2012: 1.2, **{y: 1.0 + 0.1 * (y - 2013) for y in range(2013, 2021)}},
               "THB", "THB"),
+    "BROKEN": ({**up(2009, 2020), 2017: 10.0}, "THB", "THB"),
 }
 
 
@@ -524,8 +526,11 @@ def record_failures(src):
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
     lines = {x["symbol"]: x for x in blk["periods"][0]["lines"]}
-    if list(lines) != ["CLIP", "CROSS", "FIXED", "FLAG", "HALVED", "ROUND", "SPIKE", "SPLIT"]:
-        out.append(f"recorded {list(lines)}, want CLIP, CROSS, FIXED, FLAG, HALVED, ROUND, SPIKE and SPLIT")
+    if list(lines) != ["BROKEN", "CLIP", "CROSS", "FIXED", "FLAG", "HALVED", "ROUND", "SPIKE", "SPLIT"]:
+        out.append(f"recorded {list(lines)}, want BROKEN, CLIP, CROSS, FIXED, FLAG, HALVED, ROUND, SPIKE and SPLIT")
+    x = lines.get("BROKEN", {})
+    if (x.get("streak"), x.get("vendor_streak"), x.get("spikes")) != (2, 2, [["2017-05-15", 10.0]]):
+        out.append(f"BROKEN: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('spikes')}")
     x = lines.get("CLIP", {})
     if (x.get("streak"), x.get("vendor_streak")) != (4, 11) or {w for _, w in x.get("changed", [])} != {"clipped"}:
         out.append(f"CLIP: {x.get('streak')}, {x.get('vendor_streak')}, {x.get('changed')}")
@@ -551,8 +556,8 @@ def record_failures(src):
         out.append(f"FLAG's flags {flags}, want its 2020 row against the close 15.0")
     if lines.get("SPIKE", {}).get("spikes") != [["2014-05-15", 10.0]]:
         out.append(f"SPIKE's spikes {lines.get('SPIKE', {}).get('spikes')}")
-    want = {"lines": 13, "cross_currency_lines": 1, "changed_line_years": {"clipped": 7, "rounding": 2},
-            "flagged_rows": 1, "spike_rows": 1, "reverse_years": 0, "repaired_rows": 1,
+    want = {"lines": 14, "cross_currency_lines": 1, "changed_line_years": {"clipped": 7, "rounding": 2},
+            "flagged_rows": 1, "spike_rows": 2, "reverse_years": 0, "repaired_rows": 1,
             "split_outcomes": {"applied": 1, "small": 1}}
     if blk["counts"] != want:
         out.append(f"counts {blk['counts']}, want {want}")
@@ -706,8 +711,9 @@ RECORD_MUTANTS = {
         "and (run != vendor or any(entry[k] for k in FLAG_KEYS))", "and True"),
     "a line with only a flag left out": ("any(entry[k] for k in FLAG_KEYS)", "False"),
     "flagged rows not counted": ('"flagged_rows": sum(len(x["flags"]) for x in lines)', '"flagged_rows": 0'),
-    "a line with only a repair left out": ('FLAG_KEYS = ("explained", "spikes", "repaired", "reverse", "flags")',
-                                           'FLAG_KEYS = ("explained", "spikes", "reverse", "flags")'),
+    "a line with only a repair left out": ('FLAG_KEYS = ("explained", "repaired", "reverse", "flags")',
+                                           'FLAG_KEYS = ("explained", "reverse", "flags")'),
+    "a spike on a line under the minimum streak left out": ('if entry["spikes"] or (', "if ("),
     "a line with only an explained rise left out": ('FLAG_KEYS = ("explained", ', 'FLAG_KEYS = ('),
     "the split records not listed": (
         '"splits": sorted([s, *o] for s, x in self.lines.items() for o in x["rebased"] if o[2] != "applied"),',
