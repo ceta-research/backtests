@@ -4288,6 +4288,176 @@ ORDINARY_RULES_V5 = {**ORDINARY_RULES_V4,
 UNIVERSE_RULES_V5 = {**UNIVERSE_RULES_V4, "version": "ur-5", "ordinary": ORDINARY_RULES_V5,
                      "known": NON_ORDINARY_KNOWN_V5, "line_starts": LINE_STARTS_V5, "line_ends": LINE_ENDS_V5}
 
+# Universe rules ur-6, opt-in through cfg: ur-5 with every kept US line found by the par scan or the CIK scan that
+# carries a positive fiscal-year yield and isn't the ordinary share. ur-5 stays as its results files ran it. Each ISIN
+# below is the profile's, and the CUSIP inside it is the one the line's filings print unless the entry says otherwise.
+NON_ORDINARY_KNOWN_V6 = NON_ORDINARY_KNOWN_V5 + (
+    # the par scan: every July close between 15 and 30 and within 1.3 times of the others, on a CIK another line
+    # shares; each under its issuer's plain name, so no name term matches
+    ("AAIN", "notes", "Arlington Asset Investment's 6.000% senior notes due 2026 (its pricing term sheet of "
+                      "2021-07-08): the profile name 'Arlington Asset Investment Corp', ISIN US0413568090, on the "
+                      "common AAIC's CIK; closes 23.61 to 24.54 in its July windows of 2022 and 2023"),
+    ("APOS", "notes", "Apollo Global Management's 7.625% fixed-rate resettable junior subordinated notes due 2053 "
+                      "(its pricing term sheet of 2023-08-16): the profile name 'Apollo Global Management, Inc.', "
+                      "ISIN US03769M2052, on the common APO's CIK; closes 25.49 to 26.86 in its July windows from "
+                      "2024 to 2026"),
+    ("CIMN", "notes", "Chimera Investment's 9.000% senior notes due 2029 (its pricing term sheet of 2024-05-15): the "
+                      "profile name 'Chimera Investment Corporation', ISIN US16934Q8859, on the common CIM's CIK; "
+                      "closes 25.26 to 25.50 in its July 2026 window"),
+    ("DCBG", "notes", "Dime's 9.000% fixed-to-floating subordinated notes due 2034, on the NYSE from April 2026 (its "
+                      "Form 8-A of 2026-03-17), the same notes and ISIN US25432X3008 as DCOMG: the profile name "
+                      "'Dime Commercial Bancshares, Inc.', on the common DCOM's CIK; closes 26.06 to 26.67 in its "
+                      "July 2026 window"),
+    ("DCOMG", "notes", "Dime Community Bancshares' 9.000% fixed-to-floating subordinated notes due 2034, on Nasdaq "
+                       "until 2026-04-06 (its term sheet of 2024-06-26): the profile name 'Dime Community "
+                       "Bancshares, Inc.', ISIN US25432X3008, on the common DCOM's CIK; closes 25.30 to 26.95 in its "
+                       "July windows of 2024 and 2025"),
+    ("ECCB", "preferred", "Eagle Point Credit's 7.75% Series B term preferred stock due 2026, redeemed on "
+                          "2022-02-28 (its pricing release of 2016-10-06): the profile name 'Eagle Point Credit "
+                          "Company Inc.', ISIN US2698093075, on the common ECC's CIK; closes 23.96 to 26.98 in its "
+                          "July windows from 2017 to 2021"),
+    ("ECCF", "preferred", "Eagle Point Credit's 8.00% Series F term preferred stock due 2029, redeemed on "
+                          "2026-01-30 (its pricing term sheet of 2024-01-12): the profile name 'Eagle Point Credit "
+                          "Company Inc.', ISIN US2698098777, on the common ECC's CIK; closes 24.75 to 25.10 in its "
+                          "July windows of 2024 and 2025"),
+    ("ECCW", "notes", "Eagle Point Credit's 6.75% notes due 2031, redeemed on 2026-05-08 (its pricing term sheet of "
+                      "2021-03-19): the profile name 'Eagle Point Credit Company Inc.', ISIN US2698096045, on the "
+                      "common ECC's CIK; closes 22.96 to 26.05 in its July windows from 2021 to 2025"),
+    ("EICB", "preferred", "Eagle Point Income's 7.75% Series B term preferred stock due 2028, redeemed on "
+                          "2025-12-29 (its pricing term sheet of 2023-07-21): the profile name 'Eagle Point Income "
+                          "Company Inc.', ISIN US2698173000, on the common EIC's CIK; closes 24.74 to 25.14 in its "
+                          "July windows of 2024 and 2025"),
+    ("EICC", "preferred", "Eagle Point Income's 8.00% Series C term preferred stock due 2029, redeemed on "
+                          "2026-04-06 (its pricing term sheet of 2024-03-28): the profile name 'Eagle Point Income "
+                          "Company Inc.', ISIN US2698174099, on the common EIC's CIK; closes 24.93 to 25.22 in its "
+                          "July windows of 2024 and 2025"),
+    ("FCRW", "notes", "First Eagle Alternative Capital BDC's 6.125% notes due 2023, listed as TCRW in 2018, FCRW "
+                      "from 2020-08-03 and redeemed on 2021-12-22 (its name-change release, filed 2020-07-24): the "
+                      "profile name 'First Eagle Alternative Capital', with no ISIN (its filings give CUSIPs "
+                      "26943BAA8 and 26943B209), on the common FCRD's CIK; closes 25.70 to 26.54 in its July 2021 "
+                      "window"),
+    ("FCRX", "notes", "First Eagle Alternative Capital BDC's 5.00% notes due 2026, which Crescent Capital BDC "
+                      "assumed in its 2023 merger and repaid on 2026-05-22 (its pricing term sheet of 2021-05-18): "
+                      "the profile name 'Crescent Capital BDC, Inc.', ISIN US2256552082 (the term sheet's CUSIP is "
+                      "26943B407), on the common FCRD's CIK; closes 22.90 to 25.58 in its July windows from 2021 to "
+                      "2025"),
+    ("FGN", "notes", "F&G Annuities & Life's 7.950% senior notes due 2053 (its prospectus of 2023-11-30): the profile "
+                     "name 'F&G Annuities & Life, Inc.', ISIN US30190A2033, on the common FG's CIK; closes 24.42 to "
+                     "26.35 in its July windows from 2024 to 2026"),
+    ("GAINI", "notes", "Gladstone Investment's 7.875% notes due 2030 (its pricing term sheet of 2024-12-11): the "
+                       "profile name 'Gladstone Investment Corporation', ISIN US3765468679, on the common GAIN's "
+                       "CIK; closes 25.39 to 25.65 in its July windows of 2025 and 2026"),
+    ("GLADL", "notes", "Gladstone Capital's 5.375% notes due 2024, redeemed on 2021-11-01 (its pricing term sheet of "
+                       "2019-10-08): the profile name 'Gladstone Capital Corporation', ISIN US3765357047, on the "
+                       "common GLAD's CIK; closes 23.75 to 25.71 in its July windows of 2020 and 2021"),
+    ("HTFB", "notes", "Horizon Technology Finance's 4.875% notes due 2026, redeemed on 2026-01-28 (its pricing "
+                      "release of 2021-03-23): the profile name 'Horizon Technology Finance Corporation', ISIN "
+                      "US44045A4094, on the common HRZN's CIK; closes 23.35 to 26.00 in its July windows from 2021 "
+                      "to 2025"),
+    ("HTFC", "notes", "Horizon Technology Finance's 6.25% notes due 2027 (its pricing term sheet of 2022-06-08): the "
+                      "profile name 'Horizon Technology Finance Corp', ISIN US44045A5083, on the common HRZN's CIK; "
+                      "closes 23.76 to 25.15 in its July windows from 2022 to 2026"),
+    ("MBINL", "preferred", "Merchants Bancorp's depositary shares, each 1/40th of a 7.625% Series E non-cumulative "
+                           "perpetual preferred share (its term sheet of 2024-11-18): the profile name 'Merchants "
+                           "Bancorp', ISIN US58844R8503, on the common MBIN's CIK; closes 23.07 to 24.92 in its July "
+                           "windows of 2025 and 2026"),
+    ("MGRE", "notes", "Affiliated Managers Group's 6.750% junior subordinated notes due 2064 (its Form 8-K of "
+                      "2024-05-06): the profile name 'Affiliated Managers Group, Inc.', ISIN US0082528276, on the CIK "
+                      "of the common AMG and the notes lines MGR, MGRB and MGRD; closes 22.76 to 25.79 in its July "
+                      "windows from 2024 to 2026"),
+    ("NEWTH", "notes", "NewtekOne's 8.625% fixed rate senior notes due 2029 (its pricing term sheet of 2024-09-09): "
+                       "the profile name 'NewtekOne, Inc.', ISIN US6525268727, on the common NEWT's CIK; closes 24.90 "
+                       "to 25.49 in its July windows of 2025 and 2026"),
+    ("NYMTG", "notes", "New York Mortgage Trust's 9.125% senior notes due 2030, ADAMG since the company became "
+                       "Adamas Trust on 2025-09-03 (its pricing term sheet of 2025-01-08): the profile name 'New York "
+                       "Mortgage Trust, Inc.', ISIN US6496048249, on the common NYMT's CIK; closes 23.99 to 24.27 in "
+                       "its July 2025 window"),
+    ("NYMTI", "notes", "New York Mortgage Trust's 9.125% senior notes due 2029, ADAMI since the company became "
+                       "Adamas Trust on 2025-09-03 (its pricing term sheet of 2024-06-25): the profile name 'New York "
+                       "Mortgage Trust, Inc.', ISIN US6496048322, on the common NYMT's CIK; closes 24.27 to 25.09 in "
+                       "its July windows of 2024 and 2025"),
+    ("PMTU", "notes", "PennyMac Mortgage Investment Trust's 8.50% senior notes due 2028 (its pricing term sheet of "
+                      "2023-09-18): the profile name 'PennyMac Mortgage Investment Trust', ISIN US70931T6082, on the "
+                      "common PMT's CIK; closes 25.20 to 25.74 in its July windows from 2024 to 2026"),
+    ("PNNTG", "notes", "PennantPark Investment's 5.50% notes due 2024, redeemed on 2021-11-13 (its pricing term "
+                       "sheet of 2019-09-25): the profile name 'PennantPark Investment Corporat', on the common "
+                       "PNNT's CIK, with ISIN US708062AC82, which belongs to PennantPark's unlisted 4.50% notes due "
+                       "2026 (the term sheet gives US7080624015); closes 21.59 to 25.61 in its July windows of 2020 "
+                       "and 2021"),
+    ("RWTQ", "notes", "Redwood Trust's 9.500% senior notes due 2030 (its pricing term sheet of 2025-11-17): the "
+                      "profile name 'Redwood Trust, Inc.', ISIN US7580758578, on the common RWT's CIK; closes 24.45 "
+                      "to 24.75 in its July 2026 window"),
+    ("SAY", "notes", "Saratoga Investment's 8.125% notes due 2027 (its pricing term sheet of 2022-12-05): the "
+                     "profile name 'Saratoga Investment Corp.', ISIN US80349A8779, on the common SAR's CIK; closes "
+                     "24.97 to 25.47 in its July windows from 2023 to 2026"),
+    # the CIK scan: a kept line with a positive-yield FY row on a CIK another kept line with one shares, under
+    # another ISIN, read by its name and source
+    ("AIW", "notes", "Arlington Asset Investment's 6.625% senior notes due 2023, redeemed on 2021-08-06 (its "
+                     "prospectus supplement of 2013-04-24): the profile name 'Arlington Asset Investment Corp.', ISIN "
+                     "US0413563042, on the common AAIC's CIK; no bar in any July window"),
+    ("PMTW", "notes", "PennyMac Mortgage Investment Trust's 9.00% senior notes due 2030 (its pricing term sheet of "
+                      "2025-06-03): the profile name 'PennyMac Mortgage Investment Trust', ISIN US70931T8062, on the "
+                      "common PMT's CIK; no bar in any July window"),
+    ("BWNB", "notes", "Babcock & Wilcox's 6.50% senior notes due 2026, redeemed on 2026-08-13 (its term sheet of "
+                      "2021-12-09): the profile name 'Babcock & Wilcox Enterprises, I', ISIN US05614L5066, on the "
+                      "common BW's CIK; closes 15.95 to 25.02 in its July windows from 2022 to 2026"),
+    ("BWSN", "notes", "Babcock & Wilcox's 8.125% senior notes due 2026, redeemed on 2025-12-05 (its term sheet of "
+                      "2021-02-10): the profile name 'Babcock & Wilcox Enterprises, I', ISIN US05614L3087, on the "
+                      "common BW's CIK; closes 19.76 to 25.89 in its July windows from 2021 to 2025"),
+    ("CCZ", "notes", "Comcast Holdings' 2.0% exchangeable subordinated debentures due 2029, the ZONES issued in 1999 "
+                     "(Comcast's Form 10-K for 2025, its securities table): the profile name 'Comcast Holdings "
+                     "Corp.', ISIN US2003005079 (a holder's 13F prints its CUSIP; Comcast's filings don't), on the "
+                     "common CMCSA's CIK; closes 19.25 to 117.00 in its July windows from 2000 to 2026"),
+    ("FITBM", "preferred", "Fifth Third's depositary shares, each 1/40th of a 6.875% Series M non-cumulative "
+                           "perpetual preferred share, issued for Comerica's at the merger on 2026-02-01 (its Form "
+                           "8-K of 2026-02-10, its securities table): the profile name 'Fifth Third Bancorp', ISIN "
+                           "US3167738372, which FITB-PM shares, on the common FITB's CIK; no bar in any July window"),
+    ("RBCP", "preferred", "RBC Bearings' 5.00% Series A mandatory convertible preferred stock, ROLLP until 2022 and "
+                          "converted on 2024-10-15 (its Form 8-K of 2022-09-14): the profile name 'RBC Bearings "
+                          "Incorporated', ISIN US75524B2034, on the common RBC's CIK; closes 94.75 to 130.45 in its "
+                          "July windows from 2022 to 2024"),
+    ("RCB", "notes", "Ready Capital's 6.20% senior notes due 2026, redeemed on 2026-04-22 (its reopening term sheet "
+                     "of 2019-11-25): the profile name 'Ready Capital Corporation', ISIN US75574U4085, on the common "
+                     "RC's CIK; closes 18.64 to 26.75 in its July windows from 2020 to 2025"),
+    ("STRK", "preferred", "Strategy's 8.00% Series A perpetual strike preferred stock (its pricing term sheet of "
+                          "2025-01-31): the profile name 'Strategy Inc', ISIN US5949728878, on the common MSTR's CIK; "
+                          "closes 60.39 to 125.75 in its July windows of 2025 and 2026"),
+    ("STRD", "preferred", "Strategy's 10.00% Series A perpetual stride preferred stock (its pricing term sheet of "
+                          "2025-06-06): the profile name 'Strategy Inc', ISIN US5949728613, on the common MSTR's CIK; "
+                          "closes 60.27 to 95.25 in its July windows of 2025 and 2026"),
+    ("CHKEL", "warrant", "Chesapeake Energy's class C warrants, issued on its emergence on 2021-02-09, EXEEL from "
+                         "2024-10-01 and expired on 2026-02-09 (its Form 8-K of 2021-02-12, its securities table): "
+                         "the profile name 'Chesapeake Energy Corporation', ISIN US1651671802, on the CIK of the "
+                         "common CHK, now EXE; closes 21.90 to 67.05 in its July windows from 2021 to 2024"),
+    ("KKRS", "notes", "KKR Group Finance Co. IX's 4.625% subordinated notes due 2061, which KKR & Co. guarantees (its "
+                      "Form 8-K of 2021-05-04, its securities table): the profile name 'KKR Group Finance Co. IX LLC "
+                      "4.' (a coupon cut short), ISIN US48253M1045, on the common KKR's CIK; closes 16.20 to 26.01 in "
+                      "its July windows from 2021 to 2026"),
+    ("IFFT", "units", "International Flavors & Fragrances' 6.00% tangible equity units, ended on 2021-09-15 (its "
+                      "pricing term sheet of 2018-09-13, CUSIP 459506309): the profile name 'International Flavors & "
+                      "Fragrances Inc.', with no ISIN, on the common IFF's CIK; closes 44.48 to 54.01 in its July "
+                      "windows from 2019 to 2021"),
+    ("SWT", "units", "Stanley Black & Decker's equity units, settled into common on 2022-11-15 (its term sheet of "
+                     "2019-11-08): the profile name 'Stanley Black & Decker Inc', ISIN US8545028461, on the common "
+                     "SWK's CIK; closes 69.24 to 123.11 in its July windows from 2020 to 2022"),
+    ("APE", "preferred", "AMC's preferred equity units, depositary shares each 1/100th of a Series A convertible "
+                         "participating preferred share, paid as a dividend in August 2022 and converted into common "
+                         "on 2023-08-24 (its Form 10-K for 2022, its securities table): the profile name 'AMC "
+                         "Entertainment Holdings, Inc.', with no ISIN, on the common AMC's CIK; closes 1.73 to 1.97 "
+                         "in its July 2023 window"),
+    ("TDA", "notes", "Telephone and Data Systems' 5.875% senior notes due 2061, redeemed in October 2021 (its pricing "
+                     "term sheet of 2012-11-26; the ticker was its 7.60% notes due 2041 until 2011): the profile "
+                     "name 'Telephone and Data Systems, Inc.', ISIN US8794337951, on the common TDS's CIK; no bar in "
+                     "any July window"),
+)
+LINE_STARTS_V6 = LINE_STARTS_V5
+LINE_ENDS_V6 = LINE_ENDS_V5
+ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
+                     "order": {**ORDINARY_RULES_V5["order"], "known": "NON_ORDINARY_KNOWN_V6, the hand list below"},
+                     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V6]}
+UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
+                     "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
+
 
 def _sao_issuer_sql(t):
     """An SAO line's company: ISIN characters 3-6, else the ticker's first four."""

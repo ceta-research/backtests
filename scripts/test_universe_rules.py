@@ -49,6 +49,12 @@ zero dividend preference line; each reads known under ur-5 and as under ur-4 oth
 line starts, line ends and lookback clip. No topic stores it yet, so it has no freeze. Its rows and shape have
 must-fail mutants.
 
+ur-6 (cfg=UNIVERSE_RULES_V6) is ur-5 plus NEW_KNOWN_V6: the par scan's 26 US lines (PAR_V6) and the CIK scan's 16
+(CIK_V6), notes, preferreds, units and a warrant under their issuers' names. PROFILE_V6 holds a real row for each,
+reading known under ur-6 and kept under ur-5, and one for every line on their CIKs that ur-5 keeps with a positive
+yield, and for PLGO, which stay under both. ur-5's shape and mutant checks run on it through added_shape_failures
+and added_mutants. No topic stores it yet, so it has no freeze.
+
 Usage: python scripts/test_universe_rules.py
 """
 import copy
@@ -1851,74 +1857,258 @@ def v5_failures(m=du):
                                    industry=True)
 
 
-def v5_shape_failures(m=du):
-    """ur-5 is ur-4's hand list plus NEW_KNOWN_V5, ur-4's texts and order with its own hand list named, and ur-4's
-    config with ur-5's objects (its line starts and ends ur-4's, under their own names); no text cites an issue, a
-    decision or a call."""
-    f = []
-    known, k4 = m.NON_ORDINARY_KNOWN_V5, m.NON_ORDINARY_KNOWN_V4
-    if known[:len(k4)] != k4:
-        f.append("ur-5's hand list does not start with ur-4's")
-    if {s: k for s, k, _ in known[len(k4):]} != NEW_KNOWN_V5 or len(known) - len(k4) != len(NEW_KNOWN_V5):
-        f.append(f"ur-5's added lines {[e[:2] for e in known[len(k4):]]}")
-    f += hand_list_failures("ur-5", known, m.ORDINARY_KNOWN_V2)
-    r, r4 = m.ORDINARY_RULES_V5, m.ORDINARY_RULES_V4
-    if list(r) != list(r4) or {k: v for k, v in r.items() if k not in ("order", "known")} != \
-            {k: v for k, v in r4.items() if k not in ("order", "known")}:
-        f.append(f"ORDINARY_RULES_V5 differs from ur-4's beyond its order and hand list: keys {list(r)}")
-    if list(r["order"]) != V4_ORDER or {k: v for k, v in r["order"].items() if k != "known"} != \
-            {k: v for k, v in r4["order"].items() if k != "known"} or \
-            r["order"]["known"] != "NON_ORDINARY_KNOWN_V5, the hand list below":
-        f.append(f"ur-5's order {r['order']}")
+def added_shape_failures(m, n, new_known, profile):
+    """ur-n is ur-(n-1)'s hand list plus new_known, ur-(n-1)'s texts and order with its own hand list named, and
+    ur-(n-1)'s config with ur-n's objects (its line starts and ends ur-(n-1)'s, under their own names); no text cites
+    an issue, a decision or a call; profile holds a row for each added line."""
+    f, v, p = [], f"ur-{n}", f"ur-{n - 1}"
+    get = lambda name, k=n: getattr(m, f"{name}_V{k}")
+    known, kp = get("NON_ORDINARY_KNOWN"), get("NON_ORDINARY_KNOWN", n - 1)
+    if known[:len(kp)] != kp:
+        f.append(f"{v}'s hand list does not start with {p}'s")
+    if {s: k for s, k, _ in known[len(kp):]} != new_known or len(known) - len(kp) != len(new_known):
+        f.append(f"{v}'s added lines {[e[:2] for e in known[len(kp):]]}")
+    f += hand_list_failures(v, known, m.ORDINARY_KNOWN_V2)
+    r, rp = get("ORDINARY_RULES"), get("ORDINARY_RULES", n - 1)
+    if list(r) != list(rp) or {k: x for k, x in r.items() if k not in ("order", "known")} != \
+            {k: x for k, x in rp.items() if k not in ("order", "known")}:
+        f.append(f"ORDINARY_RULES_V{n} differs from {p}'s beyond its order and hand list: keys {list(r)}")
+    if list(r["order"]) != V4_ORDER or {k: x for k, x in r["order"].items() if k != "known"} != \
+            {k: x for k, x in rp["order"].items() if k != "known"} or \
+            r["order"]["known"] != f"NON_ORDINARY_KNOWN_V{n}, the hand list below":
+        f.append(f"{v}'s order {r['order']}")
     if r["known"] != [{"symbol": s, "kind": k, "evidence": e} for s, k, e in known]:
-        f.append("ORDINARY_RULES_V5's hand list is not NON_ORDINARY_KNOWN_V5")
-    if m.LINE_STARTS_V5 != m.LINE_STARTS_V4 or m.LINE_ENDS_V5 != m.LINE_ENDS_V4:
-        f.append("ur-5's line starts or ends differ from ur-4's")
-    v5, v4 = m.UNIVERSE_RULES_V5, m.UNIVERSE_RULES_V4
-    want = {**v4, "version": "ur-5", "ordinary": r, "known": known, "line_starts": m.LINE_STARTS_V5,
-            "line_ends": m.LINE_ENDS_V5}
-    if v5 != want or list(v5) != list(want) or v5["ordinary"] is not r or v5["known"] is not known or \
-            v5["line_starts"] is not m.LINE_STARTS_V5 or v5["line_ends"] is not m.LINE_ENDS_V5:
-        f.append("UNIVERSE_RULES_V5 is not ur-4's config with ur-5's objects")
-    if REFS.search(json.dumps(v5)):
-        f.append("ur-5's config cites an issue, a decision or a call")
-    b = m.UniverseRules(v5).block()
-    if list(b) != ["version", "ordinary_shares", "class_stand_ins"] or b["version"] != "ur-5" or \
+        f.append(f"ORDINARY_RULES_V{n}'s hand list is not NON_ORDINARY_KNOWN_V{n}")
+    starts, ends = get("LINE_STARTS"), get("LINE_ENDS")
+    if starts != get("LINE_STARTS", n - 1) or ends != get("LINE_ENDS", n - 1):
+        f.append(f"{v}'s line starts or ends differ from {p}'s")
+    cfg = get("UNIVERSE_RULES")
+    want = {**get("UNIVERSE_RULES", n - 1), "version": v, "ordinary": r, "known": known, "line_starts": starts,
+            "line_ends": ends}
+    if cfg != want or list(cfg) != list(want) or cfg["ordinary"] is not r or cfg["known"] is not known or \
+            cfg["line_starts"] is not starts or cfg["line_ends"] is not ends:
+        f.append(f"UNIVERSE_RULES_V{n} is not {p}'s config with {v}'s objects")
+    if REFS.search(json.dumps(cfg)):
+        f.append(f"{v}'s config cites an issue, a decision or a call")
+    b = m.UniverseRules(cfg).block()
+    if list(b) != ["version", "ordinary_shares", "class_stand_ins"] or b["version"] != v or \
             b["ordinary_shares"]["rules"] is not r:
-        f.append(f"UniverseRules(V5).block() keys {list(b)}, version {b.get('version')}")
-    if {x[0] for x in PROFILE_V5 if x[9:] == ("known", None)} != set(NEW_KNOWN_V5):
-        f.append("PROFILE_V5 lacks a row for an added hand-list line")
+        f.append(f"UniverseRules(V{n}).block() keys {list(b)}, version {b.get('version')}")
+    if {x[0] for x in profile if x[9:] == ("known", None)} != set(new_known):
+        f.append(f"PROFILE_V{n} lacks a row for an added hand-list line")
     return f
 
 
-def v5_mutants():
-    """name: (data_utils with ur-5 changed, the checks each of which must fail)."""
-    v5, r5 = du.UNIVERSE_RULES_V5, du.ORDINARY_RULES_V5
-    shape, rows = (v5_shape_failures,), (v5_failures,)
+def added_mutants(n, shape, rows, hand_lists):
+    """name: (data_utils with ur-n changed, the checks each of which must fail): each of hand_lists' hand lists
+    (name: a function of ur-n's list), then ur-(n-1)'s config under ur-n's name, ur-(n-1)'s order text and a line
+    start added in ur-n."""
+    v, p = f"ur-{n}", f"ur-{n - 1}"
+    cfg, r = getattr(du, f"UNIVERSE_RULES_V{n}"), getattr(du, f"ORDINARY_RULES_V{n}")
+    order = getattr(du, f"ORDINARY_RULES_V{n - 1}")["order"]
+    starts = getattr(du, f"LINE_STARTS_V{n - 1}") + (("DINO", "2022-03-15", "x"),)
 
     def with_known(known):
-        rules = dict(r5, known=[{"symbol": s, "kind": k, "evidence": e} for s, k, e in known])
-        return du_with(NON_ORDINARY_KNOWN_V5=known, ORDINARY_RULES_V5=rules,
-                       UNIVERSE_RULES_V5=dict(v5, ordinary=rules, known=known))
-
-    without = lambda sym: with_known(tuple(e for e in du.NON_ORDINARY_KNOWN_V5 if e[0] != sym))
-    swapped = tuple(("MLKN",) + e[1:] if e[0] == "MLHR" else e for e in du.NON_ORDINARY_KNOWN_V5)
+        rules = dict(r, known=[{"symbol": s, "kind": k, "evidence": e} for s, k, e in known])
+        return du_with(**{f"NON_ORDINARY_KNOWN_V{n}": known, f"ORDINARY_RULES_V{n}": rules,
+                          f"UNIVERSE_RULES_V{n}": dict(cfg, ordinary=rules, known=known)})
+    known = getattr(du, f"NON_ORDINARY_KNOWN_V{n}")
     return {
-        "a ur-5 entry dropped": (without("MLHR"), shape + rows),
-        "the preference line dropped": (without("BD15.L"), shape + rows),
-        "a notes line dropped": (without("PRH"), shape + rows),
-        "the preference line's ordinary line listed for it": (with_known(tuple(
-            ("TATE.L",) + e[1:] if e[0] == "BD15.L" else e for e in du.NON_ORDINARY_KNOWN_V5)), shape + rows),
-        "the new ticker removed for the old": (with_known(swapped), shape + rows),
-        "ur-4's config under the ur-5 name": (du_with(UNIVERSE_RULES_V5=dict(du.UNIVERSE_RULES_V4, version="ur-5")),
-                                              shape + rows),
-        "ur-4's order text": (du_with(ORDINARY_RULES_V5=dict(r5, order=du.ORDINARY_RULES_V4["order"]),
-                                      UNIVERSE_RULES_V5=dict(v5, ordinary=dict(r5, order=du.ORDINARY_RULES_V4["order"]))),
-                              shape),
-        "a line start added in ur-5": (du_with(LINE_STARTS_V5=du.LINE_STARTS_V4 + (("DINO", "2022-03-15", "x"),),
-                                               UNIVERSE_RULES_V5=dict(v5, line_starts=du.LINE_STARTS_V4 + (
-                                                   ("DINO", "2022-03-15", "x"),))), shape),
+        **{name: (with_known(fn(known)), shape + rows) for name, fn in hand_lists.items()},
+        f"{p}'s config under the {v} name": (du_with(**{f"UNIVERSE_RULES_V{n}": dict(
+            getattr(du, f"UNIVERSE_RULES_V{n - 1}"), version=v)}), shape + rows),
+        f"{p}'s order text": (du_with(**{f"ORDINARY_RULES_V{n}": dict(r, order=order),
+                                         f"UNIVERSE_RULES_V{n}": dict(cfg, ordinary=dict(r, order=order))}), shape),
+        f"a line start added in {v}": (du_with(**{f"LINE_STARTS_V{n}": starts,
+                                                  f"UNIVERSE_RULES_V{n}": dict(cfg, line_starts=starts)}), shape),
     }
+
+
+def without(sym):
+    return lambda known: tuple(e for e in known if e[0] != sym)
+
+
+def listed_for(sym, other):
+    """other on the hand list in sym's place."""
+    return lambda known: tuple((other,) + e[1:] if e[0] == sym else e for e in known)
+
+
+def v5_shape_failures(m=du):
+    return added_shape_failures(m, 5, NEW_KNOWN_V5, PROFILE_V5)
+
+
+def v5_mutants():
+    return added_mutants(5, (v5_shape_failures,), (v5_failures,), {
+        "a ur-5 entry dropped": without("MLHR"),
+        "the preference line dropped": without("BD15.L"),
+        "a notes line dropped": without("PRH"),
+        "the preference line's ordinary line listed for it": listed_for("BD15.L", "TATE.L"),
+        "the new ticker removed for the old": listed_for("MLHR", "MLKN"),
+    })
+
+
+# ---------------------------------------------------------------- ur-6
+
+PAR_V6 = ("AAIN", "APOS", "CIMN", "DCBG", "DCOMG", "ECCB", "ECCF", "ECCW", "EICB", "EICC", "FCRW", "FCRX", "FGN",
+          "GAINI", "GLADL", "HTFB", "HTFC", "MBINL", "MGRE", "NEWTH", "NYMTG", "NYMTI", "PMTU", "PNNTG", "RWTQ", "SAY")
+CIK_V6 = ("AIW", "PMTW", "BWNB", "BWSN", "CCZ", "FITBM", "RBCP", "RCB", "STRK", "STRD", "CHKEL", "KKRS", "IFFT",
+          "SWT", "APE", "TDA")
+KINDS_V6 = {"ECCB": "preferred", "ECCF": "preferred", "EICB": "preferred", "EICC": "preferred", "MBINL": "preferred",
+            "FITBM": "preferred", "RBCP": "preferred", "STRK": "preferred", "STRD": "preferred", "APE": "preferred",
+            "IFFT": "units", "SWT": "units", "CHKEL": "warrant"}
+NEW_KNOWN_V6 = {s: KINDS_V6.get(s, "notes") for s in PAR_V6 + CIK_V6}
+# Real US profile rows (cik not read), the ur-6 and ur-5 reasons wanted: the added lines, then every line on their
+# CIKs that ur-5 keeps with a positive-yield row, and PLGO (Fidelis's ordinary share, renamed), which stay.
+PROFILE_V6 = [
+    ("AAIN", "NYSE", "Arlington Asset Investment Corp", "US0413568090", None, F, F, F,
+     "REIT - Mortgage", "known", None),
+    ("APOS", "NYSE", "Apollo Global Management, Inc.", "US03769M2052", None, F, F, F,
+     "Asset Management", "known", None),
+    ("CIMN", "NYSE", "Chimera Investment Corporation", "US16934Q8859", None, F, F, F,
+     "REIT - Mortgage", "known", None),
+    ("DCBG", "NYSE", "Dime Commercial Bancshares, Inc.", "US25432X3008", None, F, F, F,
+     "Banks - Regional", "known", None),
+    ("DCOMG", "NASDAQ", "Dime Community Bancshares, Inc.", "US25432X3008", None, F, F, F,
+     "Banks - Regional", "known", None),
+    ("ECCB", "NYSE", "Eagle Point Credit Company Inc.", "US2698093075", None, F, F, F,
+     "Asset Management", "known", None),
+    ("ECCF", "NYSE", "Eagle Point Credit Company Inc.", "US2698098777", None, F, F, F,
+     "Asset Management", "known", None),
+    ("ECCW", "NYSE", "Eagle Point Credit Company Inc.", "US2698096045", None, F, F, F,
+     "Asset Management", "known", None),
+    ("EICB", "NYSE", "Eagle Point Income Company Inc.", "US2698173000", None, F, F, F,
+     "Asset Management - Income", "known", None),
+    ("EICC", "NYSE", "Eagle Point Income Company Inc.", "US2698174099", None, F, F, F,
+     "Asset Management", "known", None),
+    ("FCRW", "NYSE", "First Eagle Alternative Capital", None, None, F, F, F, "Asset Management", "known", None),
+    ("FCRX", "NYSE", "Crescent Capital BDC, Inc.", "US2256552082", None, F, F, F, "Asset Management", "known", None),
+    ("FGN", "NYSE", "F&G Annuities & Life, Inc.", "US30190A2033", None, F, F, F, "Insurance - Life", "known", None),
+    ("GAINI", "NASDAQ", "Gladstone Investment Corporation", "US3765468679", None, F, F, F,
+     "Asset Management", "known", None),
+    ("GLADL", "NASDAQ", "Gladstone Capital Corporation", "US3765357047", None, F, F, F,
+     "Asset Management", "known", None),
+    ("HTFB", "NYSE", "Horizon Technology Finance Corporation", "US44045A4094", None, F, F, F,
+     "Asset Management", "known", None),
+    ("HTFC", "NYSE", "Horizon Technology Finance Corp", "US44045A5083", None, F, F, F,
+     "Asset Management", "known", None),
+    ("MBINL", "NASDAQ", "Merchants Bancorp", "US58844R8503", None, F, F, F, "Banks - Regional", "known", None),
+    ("MGRE", "NYSE", "Affiliated Managers Group, Inc.", "US0082528276", None, F, F, F,
+     "Asset Management", "known", None),
+    ("NEWTH", "NASDAQ", "NewtekOne, Inc.", "US6525268727", None, F, F, F, "Banks - Regional", "known", None),
+    ("NYMTG", "NASDAQ", "New York Mortgage Trust, Inc.", "US6496048249", None, F, F, F,
+     "REIT - Diversified", "known", None),
+    ("NYMTI", "NASDAQ", "New York Mortgage Trust, Inc.", "US6496048322", None, F, F, F,
+     "REIT - Industrial", "known", None),
+    ("PMTU", "NYSE", "PennyMac Mortgage Investment Trust", "US70931T6082", None, F, F, F,
+     "REIT - Mortgage", "known", None),
+    ("PNNTG", "NASDAQ", "PennantPark Investment Corporat", "US708062AC82", None, F, F, F,
+     "Asset Management", "known", None),
+    ("RWTQ", "NYSE", "Redwood Trust, Inc.", "US7580758578", None, F, F, F, "REIT - Mortgage", "known", None),
+    ("SAY", "NYSE", "Saratoga Investment Corp.", "US80349A8779", None, F, F, F, "Asset Management", "known", None),
+    ("AIW", "NYSE", "Arlington Asset Investment Corp.", "US0413563042", None, F, F, F,
+     "REIT - Mortgage", "known", None),
+    ("PMTW", "NYSE", "PennyMac Mortgage Investment Trust", "US70931T8062", None, F, F, F,
+     "REIT - Mortgage", "known", None),
+    ("BWNB", "NYSE", "Babcock & Wilcox Enterprises, I", "US05614L5066", None, F, F, F,
+     "Industrial - Machinery", "known", None),
+    ("BWSN", "NYSE", "Babcock & Wilcox Enterprises, I", "US05614L3087", None, F, F, F,
+     "Consumer Electronics", "known", None),
+    ("CCZ", "NYSE", "Comcast Holdings Corp.", "US2003005079", None, F, F, F,
+     "Telecommunications Services", "known", None),
+    ("FITBM", "NYSE", "Fifth Third Bancorp", "US3167738372", None, F, F, F, "Banks - Regional", "known", None),
+    ("RBCP", "NYSE", "RBC Bearings Incorporated", "US75524B2034", None, F, F, F,
+     "Manufacturing - Tools & Accessories", "known", None),
+    ("RCB", "NYSE", "Ready Capital Corporation", "US75574U4085", None, F, F, F, "REIT - Mortgage", "known", None),
+    ("STRK", "NASDAQ", "Strategy Inc", "US5949728878", None, F, F, F, "Software - Application", "known", None),
+    ("STRD", "NASDAQ", "Strategy Inc", "US5949728613", None, F, F, F, "Software - Application", "known", None),
+    ("CHKEL", "NASDAQ", "Chesapeake Energy Corporation", "US1651671802", None, F, F, F,
+     "Oil & Gas Exploration & Production", "known", None),
+    ("KKRS", "NYSE", "KKR Group Finance Co. IX LLC 4.", "US48253M1045", None, F, F, F,
+     "Asset Management", "known", None),
+    ("IFFT", "NYSE", "International Flavors & Fragrances Inc.", None, None, F, F, F,
+     "Industrial Materials", "known", None),
+    ("SWT", "NYSE", "Stanley Black & Decker Inc", "US8545028461", None, F, F, F,
+     "Manufacturing - Tools & Accessories", "known", None),
+    ("APE", "NYSE", "AMC Entertainment Holdings, Inc.", None, None, F, F, F, "Entertainment", "known", None),
+    ("TDA", "NYSE", "Telephone and Data Systems, Inc.", "US8794337951", None, F, F, F,
+     "Telecommunications Services", "known", None),
+    ("AAIC", "NYSE", "Arlington Asset Investment Corp.", "US0413562051", None, F, F, F,
+     "REIT - Mortgage", None, None),
+    ("ADAM", "NASDAQ", "Adamas Trust, Inc.", "US6496048405", None, F, F, F, "REIT - Mortgage", None, None),
+    ("AMC", "NYSE", "AMC Entertainment Holdings, Inc.", "US00165C3025", None, F, F, F, "Entertainment", None, None),
+    ("AMG", "NYSE", "Affiliated Managers Group, Inc.", "US0082521081", None, F, F, F, "Asset Management", None, None),
+    ("APO", "NYSE", "Apollo Global Management, Inc.", "US03769M1062", None, F, F, F, "Asset Management", None, None),
+    ("BW", "NYSE", "Babcock & Wilcox Enterprises, Inc.", "US05614L2097", None, F, F, F,
+     "Industrial - Machinery", None, None),
+    ("CHK", "NASDAQ", "Chesapeake Energy Corporation", "US1651677353", None, F, F, F,
+     "Oil & Gas Exploration & Production", None, None),
+    ("CIM", "NYSE", "Chimera Investment Corporation", "US16934Q8024", None, F, F, F, "REIT - Mortgage", None, None),
+    ("CMCSA", "NASDAQ", "Comcast Corporation", "US20030N1019", None, F, F, F,
+     "Telecommunications Services", None, None),
+    ("DCOM", "NYSE", "Dime Community Bancshares, Inc.", "US25432X1028", None, F, F, F,
+     "Banks - Regional", None, None),
+    ("EXE", "NASDAQ", "Expand Energy Corporation", "US1651677353", None, F, F, F,
+     "Oil & Gas Exploration & Production", None, None),
+    ("FCRD", "NASDAQ", "First Eagle Alternative Capital BDC, Inc.", "US26943B1008", None, F, F, F,
+     "Asset Management", None, None),
+    ("FG", "NYSE", "F&G Annuities & Life, Inc.", "US30190A1043", None, F, F, F, "Insurance - Life", None, None),
+    ("FITB", "NYSE", "Fifth Third Bancorp", "US3167731005", None, F, F, F, "Banks - Regional", None, None),
+    ("GAIN", "NASDAQ", "Gladstone Investment Corp.", "US3765461070", None, F, F, F, "Asset Management", None, None),
+    ("GLAD", "NASDAQ", "Gladstone Capital Corporation", "US3765358789", None, F, F, F,
+     "Asset Management", None, None),
+    ("HRZN", "NASDAQ", "Horizon Technology Finance Corporation", "US44045A1025", None, F, F, F,
+     "Asset Management", None, None),
+    ("IFF", "NYSE", "International Flavors & Fragrances Inc.", "US4595061015", None, F, F, F,
+     "Chemicals - Specialty", None, None),
+    ("KKR", "NYSE", "KKR & Co. Inc.", "US48251W1045", None, F, F, F, "Asset Management", None, None),
+    ("MBIN", "NASDAQ", "Merchants Bancorp", "US58844R1086", None, F, F, F, "Banks - Regional", None, None),
+    ("MSTR", "NASDAQ", "Strategy Inc", "US5949724083", None, F, F, F, "Software - Application", None, None),
+    ("NEWT", "NASDAQ", "NewtekOne, Inc.", "US6525262035", None, F, F, F, "Banks - Regional", None, None),
+    ("NYMT", "NASDAQ", "New York Mortgage Trust, Inc.", "US6496048405", None, F, F, F, "REIT - Mortgage", None, None),
+    ("PMT", "NYSE", "PennyMac Mortgage Investment Trust", "US70931T1034", None, F, F, F,
+     "REIT - Mortgage", None, None),
+    ("PNNT", "NYSE", "PennantPark Investment Corporation", "US7080621045", None, F, F, F,
+     "Asset Management", None, None),
+    ("RBC", "NYSE", "RBC Bearings Incorporated", "US75524B1044", None, F, F, F,
+     "Manufacturing - Tools & Accessories", None, None),
+    ("RC", "NYSE", "Ready Capital Corporation", "US75574U1016", None, F, F, F, "REIT - Mortgage", None, None),
+    ("ROLL", "NASDAQ", "RBC Bearings Incorporated", "US75524B1044", None, F, F, F,
+     "Manufacturing - Tools & Accessories", None, None),
+    ("RWT", "NYSE", "Redwood Trust, Inc.", "US7580754023", None, F, F, F, "REIT - Mortgage", None, None),
+    ("SAR", "NYSE", "Saratoga Investment Corp.", "US80349A2087", None, F, F, F, "Asset Management", None, None),
+    ("SWK", "NYSE", "Stanley Black & Decker, Inc.", "US8545021011", None, F, F, F,
+     "Manufacturing - Tools & Accessories", None, None),
+    ("TDS", "NYSE", "Telephone and Data Systems, Inc.", "US8794338298", None, F, F, F,
+     "Telecommunications Services", None, None),
+    ("PLGO", "NYSE", "Pelagos Insurance Capital Limit", "BMG3398L1182", None, F, F, F,
+     "Insurance - Diversified", None, None),
+]
+
+
+def v6_rows():
+    """PROFILE_V6, then every v5_rows case wanting its ur-5 reason under ur-6 too."""
+    return PROFILE_V6 + [(*r[:9], r[9], r[9]) for r in v5_rows()]
+
+
+def v6_failures(m=du):
+    """ur-6's and ur-5's reasons on v6_rows: each added line reads known under ur-6 alone, every ordinary line on
+    their CIKs and PLGO stay, and every ur-5 case reads as it does under ur-5."""
+    return version_reason_failures(m, v6_rows(), (("ur-6", "UNIVERSE_RULES_V6", 9), ("ur-5", "UNIVERSE_RULES_V5", 10)),
+                                   industry=True)
+
+
+def v6_shape_failures(m=du):
+    return added_shape_failures(m, 6, NEW_KNOWN_V6, PROFILE_V6)
+
+
+def v6_mutants():
+    return added_mutants(6, (v6_shape_failures,), (v6_failures,), {
+        "a par scan line dropped": without("APOS"),
+        "a CIK scan line dropped": without("STRK"),
+        "one of the one note's two lines dropped": without("DCBG"),
+        "the ordinary line listed for its notes line": listed_for("APOS", "APO"),
+        "the renamed ordinary share listed for a preferred": listed_for("STRD", "PLGO"),
+    })
 
 
 def main():
@@ -2012,6 +2202,15 @@ def main():
     for label, (m, checks) in v5_mutants().items():
         for fn in checks:
             expect_fail(f"ur-5 {fn.__name__}, {label}", fn(m))
+    expect("ur-6: the par scan's 26 lines and the CIK scan's 16 known, the ordinary lines on their CIKs and PLGO kept, "
+           "every ur-5 case unchanged", v6_failures())
+    expect("ur-6 on the ur-1 cases, pasted as a filter too",
+           ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
+               p, profile, cfg=du.UNIVERSE_RULES_V6, **kw)))
+    expect("ur-6 hand list, texts, order, config and empty block", v6_shape_failures())
+    for label, (m, checks) in v6_mutants().items():
+        for fn in checks:
+            expect_fail(f"ur-6 {fn.__name__}, {label}", fn(m))
     expect("without_lines_sql: unchanged with no line out, the listed lines dropped", without_lines_failures())
     expect_fail("without_lines_sql, nothing dropped", without_lines_failures(lambda sql, lines: sql))
     expect("RowGuard: counts by reason, a date replaced, block keys and order", row_guard_failures())
