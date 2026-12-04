@@ -4205,11 +4205,38 @@ NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
                      "whose profile has no description, reads Asset Management and doesn't flag isFund"),
     ("MFIC", "fund", "MidCap Financial Investment Corporation, which its profile calls a business development company, "
                      "and doesn't flag isFund"),
-    # a second symbol that carries an ordinary line's fiscal-year rows and has no bars of its own
-    ("BD15.L", "vendor copy", "a second Tate & Lyle line with no ISIN, not actively trading: its 41 FY financial_ratios "
-                              "and key_metrics rows (FY1985 to FY2026) and 30 FY cash-flow rows equal TATE.L's "
-                              "(GB00BP92CJ43), and it has no bar in any July 1 to 12 window from 2000 to 2026, so a "
-                              "screen that ranks it holds a slot no entry can fill"),
+    # a preference line whose profile carries the company's name, no ISIN and the ordinary line's fiscal-year rows
+    ("BD15.L", "preferred", "Tate & Lyle's 6.5% cumulative preference shares of 1 pound (2,394,000 in issue, the listing "
+                            "cancelled on 2022-10-04): the profile reads 'Tate & Lyle plc' with no ISIN, not actively "
+                            "trading; its FY dividend yield, dividend per share, payout, currency, cap, ROE and "
+                            "dividends paid equal TATE.L's on all 41 ratios and metrics rows (FY1985 to FY2026) and "
+                            "30 cash-flow rows, and it has no bar in any July 1 to 12 window from 2000 to 2026"),
+    # notes lines whose profile name writes notes as NT, or gives a coupon alone, which NAME_TERMS doesn't match
+    ("AJXA", "notes", "Great Ajax notes: the profile name 'Great Ajax Corp. 7.25 CV SR NT 24' (a 7.25 coupon, convertible "
+                      "senior notes, 2024), ISIN US38983D4097, on the common AJX's CIK; closes 23.05 to 26.33 in its "
+                      "July windows from 2017 to 2023"),
+    ("CTBB", "notes", "Qwest notes: the profile name 'Qwest Corp. NT', ISIN US74913G8814, on a CIK whose other lines are "
+                      "Qwest notes (CTDD 'Qwest Corp. 6.75% NT 57', CTU 'Qwest Corp. NT 7% 25', CTGG and CTHH "
+                      "'Senior Notes due 2051' and '2052') and no common; closes 9.72 to 25.50 in its July windows "
+                      "from 2017 to 2025"),
+    ("GBLIL", "notes", "Global Indemnity notes: the profile name 'Global Indemnity Limited SUB NT 47' (subordinated "
+                       "notes, 2047), ISIN KYG3933F1393, on the common GBLI's CIK; no bar in any July window"),
+    ("GMTA", "notes", "GATX notes: the profile name 'GATX Corporation SR NT 2066' (senior notes, 2066), ISIN "
+                      "US3614486088, on the common GATX's CIK; no bar in any July window"),
+    ("INBKL", "notes", "First Internet Bancorp notes: the profile name 'First Internet Bancorp SB NT FXD FLG MA' "
+                       "(subordinated fixed-to-floating notes), ISIN US3205572007, on the common INBK's CIK; no bar in "
+                       "any July window"),
+    ("MHLA", "notes", "Maiden Holdings notes: the profile name 'Maiden Holdings, Ltd. 6.625 NT 2046' (a 6.625 coupon, "
+                      "notes, 2046), ISIN US5602923022, on the CIK of the common MHLD and its preferred lines MH-PA, "
+                      "MH-PC and MH-PD; closes 10.69 to 26.80 in its July windows from 2012 to 2026"),
+    ("PRH", "notes", "Prudential notes: the profile name 'Prudential Financial, Inc. 5.95' (a coupon alone), ISIN "
+                     "US7443208704, on the CIK of the common PRU and its notes lines PFH ('4.125% Junior Subordinated "
+                     "Notes due 2060') and PRS; closes 22.32 to 26.23 in its July windows from 2023 to 2026"),
+    ("UZA", "notes", "United States Cellular notes: the profile name 'United States Cellular Corporation CALL SR NT 60' "
+                     "(senior notes, 2060), ISIN US9116844054, on the CIK of the common USM and its notes lines UZB to "
+                     "UZF; closes 24.71 to 25.94 in its July windows from 2017 to 2021"),
+    ("UZC", "notes", "United States Cellular notes: the profile name 'United States Cellular Corporation SR NT 64' "
+                     "(senior notes, 2064), ISIN US9116846034, on the common USM's CIK; no bar in any July window"),
 )
 LINE_STARTS_V5 = LINE_STARTS_V4
 LINE_ENDS_V5 = LINE_ENDS_V4
