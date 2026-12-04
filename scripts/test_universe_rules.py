@@ -41,9 +41,13 @@ listed in the block on a leg holding one) and
 BCE-PY.TO's line end, which acts on a keep-list line. Each has must-fail mutants.
 
 ur-5 (cfg=UNIVERSE_RULES_V5) is ur-4 plus the lines PROFILE_V5 holds (real profile rows: HFC and MLHR, old tickers
-whose renamed lines DINO and MLKN carry their history and stay, and the business development companies OBDE and MFIC;
-each reads known under ur-5 and as under ur-4 otherwise), with ur-4's texts, order, line starts, line ends and lookback
-clip. No topic stores it yet, so it has no freeze. Its rows and shape have must-fail mutants.
+whose renamed lines DINO and MLKN carry their history and stay, the business development companies OBDE and MFIC,
+BD15.L, Tate & Lyle's preference line, whose ordinary line TATE.L stays, NOTES_V5, fifteen US notes lines whose name
+the name terms miss, whose issuers' commons (PRU, WAL) stay, AN3PG.AX, AN3PL.AX and WBCPL.AX, bank capital notes
+under the bank's name, whose share WBC.AX stays, PDPA, a term preferred under its issuer's plain name, and ASIZ.L, a
+zero dividend preference line; each reads known under ur-5 and as under ur-4 otherwise), with ur-4's texts, order,
+line starts, line ends and lookback clip. No topic stores it yet, so it has no freeze. Its rows and shape have
+must-fail mutants.
 
 Usage: python scripts/test_universe_rules.py
 """
@@ -1771,7 +1775,12 @@ def one_copy_failures():
 
 # ---------------------------------------------------------------- ur-5
 
-NEW_KNOWN_V5 = {"HFC": "renamed line", "MLHR": "renamed line", "OBDE": "fund", "MFIC": "fund"}
+NOTES_V5 = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
+            "MHNC", "PFLA")
+NEW_KNOWN_V5 = {"HFC": "renamed line", "MLHR": "renamed line", "OBDE": "fund", "MFIC": "fund",
+                "BD15.L": "preferred", **{s: "notes" for s in NOTES_V5}, "AN3PG.AX": "notes", "AN3PL.AX": "notes",
+                "WBCPL.AX": "notes",
+                "PDPA": "preferred", "ASIZ.L": "preferred"}
 # symbol, exchange, companyName, isin, cik, isFund, isEtf, isAdr, industry, then the ur-5 and ur-4 reasons wanted.
 # Real profile rows (cik not read): ur-5's added lines and the lines that keep their history.
 PROFILE_V5 = [
@@ -1786,6 +1795,47 @@ PROFILE_V5 = [
      "known", None),
     ("MFIC", "NASDAQ", "MidCap Financial Investment Corporation", "US03761U5020", None, F, F, F, "Asset Management",
      "known", None),
+    ("BD15.L", "LSE", "Tate & Lyle plc", None, None, F, F, F, "Packaged Foods", "known", None),
+    ("TATE.L", "LSE", "Tate & Lyle plc", "GB00BP92CJ43", None, F, F, F, "Packaged Foods", None, None),
+    ("AJXA", "NYSE", "Great Ajax Corp. 7.25 CV SR NT 24", "US38983D4097", None, F, F, F, "REIT - Industrial", "known",
+     None),
+    ("CTBB", "NYSE", "Qwest Corp. NT", "US74913G8814", None, F, F, F, "Telecommunications Services", "known", None),
+    ("GBLIL", "NASDAQ", "Global Indemnity Limited SUB NT 47", "KYG3933F1393", None, F, F, F,
+     "Insurance - Property & Casualty", "known", None),
+    ("GMTA", "NYSE", "GATX Corporation SR NT 2066", "US3614486088", None, F, F, F, "Rental & Leasing Services", "known",
+     None),
+    ("INBKL", "NASDAQ", "First Internet Bancorp SB NT FXD FLG MA", "US3205572007", None, F, F, F, "Banks - Regional",
+     "known", None),
+    ("MHLA", "NYSE", "Maiden Holdings, Ltd. 6.625 NT 2046", "US5602923022", None, F, F, F, "Insurance - Reinsurance",
+     "known", None),
+    ("PRH", "NYSE", "Prudential Financial, Inc. 5.95", "US7443208704", None, F, F, F, "Insurance - Life", "known", None),
+    ("PRU", "NYSE", "Prudential Financial, Inc.", "US7443201022", None, F, F, F, "Insurance - Life", None, None),
+    ("UZA", "NYSE", "United States Cellular Corporation CALL SR NT 60", "US9116844054", None, F, F, F,
+     "Telecommunications Services", "known", None),
+    ("UZC", "NYSE", "United States Cellular Corporation SR NT 64", "US9116846034", None, F, F, F,
+     "Telecommunications Services", "known", None),
+    ("AOMN", "NYSE", "Angel Oak Mortgage REIT, Inc. 9", "US03464Y2072", None, F, F, F, "REIT - Mortgage", "known", None),
+    ("TCPA", "NYSE", "TransCanada PipeLines Limited 6", "US8935266812", None, F, F, F, "Oil & Gas Midstream", "known",
+     None),
+    ("ENBA", "NYSE", "Enbridge Inc. 6.375 SNT18 B 78", None, None, F, F, F, "Oil & Gas Midstream", "known", None),
+    ("WALA", "NYSE", "Western Alliance Bancorporation SUB DEBENTURS 56", "US9576382082", None, F, F, F,
+     "Asset Management", "known", None),
+    ("WAL", "NYSE", "Western Alliance Bancorporation", "US9576381092", None, F, F, F, "Banks - Regional", None, None),
+    ("MHNC", "NYSE", "Maiden Holdings North America, Ltd.", "US56029Q4082", None, F, F, F, "Insurance - Reinsurance",
+     "known", None),
+    ("PFLA", "NYSE", "PennantPark Floating Rate Capital Ltd.", "US70806A2050", None, F, F, F, "Asset Management",
+     "known", None),
+    ("AN3PG.AX", "ASX", "Australia and New Zealand Banking Group Ltd", "AU000000ANZ3", None, F, F, F,
+     "Banks - Diversified", "known", None),
+    ("AN3PL.AX", "ASX", "Australia and New Zealand Banking Group Ltd", "AU0000321788", None, F, F, F,
+     "Banks - Diversified", "known", None),
+    ("WBCPL.AX", "ASX", "Westpac Banking Corporation", "AU0000229452", None, F, F, F, "Banks - Diversified", "known",
+     None),
+    ("WBC.AX", "ASX", "Westpac Banking Corporation", "AU000000WBC1", None, F, F, F, "Banks - Diversified", None, None),
+    ("PDPA", "NYSE", "Pearl Diver Credit Company Inc.", "US70476Q2093", None, F, F, F, "Asset Management", "known",
+     None),
+    ("ASIZ.L", "LSE", "Aberforth Split Level Income ZDP 2024", "GB00BYPBD519", None, F, F, F,
+     "Asset Management - Income", "known", None),
 ]
 
 
@@ -1844,18 +1894,22 @@ def v5_shape_failures(m=du):
 def v5_mutants():
     """name: (data_utils with ur-5 changed, the checks each of which must fail)."""
     v5, r5 = du.UNIVERSE_RULES_V5, du.ORDINARY_RULES_V5
-    known = tuple(e for e in du.NON_ORDINARY_KNOWN_V5 if e[0] != "MLHR")
-    rules = dict(r5, known=[x for x in r5["known"] if x["symbol"] != "MLHR"])
     shape, rows = (v5_shape_failures,), (v5_failures,)
-    swapped = (du.NON_ORDINARY_KNOWN_V4 + (du.NON_ORDINARY_KNOWN_V5[-4],) + (("MLKN",) + du.NON_ORDINARY_KNOWN_V5[-3][1:],)
-               + du.NON_ORDINARY_KNOWN_V5[-2:])
-    rules_sw = dict(r5, known=[{"symbol": s, "kind": k, "evidence": e} for s, k, e in swapped])
+
+    def with_known(known):
+        rules = dict(r5, known=[{"symbol": s, "kind": k, "evidence": e} for s, k, e in known])
+        return du_with(NON_ORDINARY_KNOWN_V5=known, ORDINARY_RULES_V5=rules,
+                       UNIVERSE_RULES_V5=dict(v5, ordinary=rules, known=known))
+
+    without = lambda sym: with_known(tuple(e for e in du.NON_ORDINARY_KNOWN_V5 if e[0] != sym))
+    swapped = tuple(("MLKN",) + e[1:] if e[0] == "MLHR" else e for e in du.NON_ORDINARY_KNOWN_V5)
     return {
-        "a ur-5 entry dropped": (du_with(NON_ORDINARY_KNOWN_V5=known, ORDINARY_RULES_V5=rules,
-                                         UNIVERSE_RULES_V5=dict(v5, ordinary=rules, known=known)), shape + rows),
-        "the new ticker removed for the old": (du_with(NON_ORDINARY_KNOWN_V5=swapped, ORDINARY_RULES_V5=rules_sw,
-                                                       UNIVERSE_RULES_V5=dict(v5, ordinary=rules_sw, known=swapped)),
-                                               shape + rows),
+        "a ur-5 entry dropped": (without("MLHR"), shape + rows),
+        "the preference line dropped": (without("BD15.L"), shape + rows),
+        "a notes line dropped": (without("PRH"), shape + rows),
+        "the preference line's ordinary line listed for it": (with_known(tuple(
+            ("TATE.L",) + e[1:] if e[0] == "BD15.L" else e for e in du.NON_ORDINARY_KNOWN_V5)), shape + rows),
+        "the new ticker removed for the old": (with_known(swapped), shape + rows),
         "ur-4's config under the ur-5 name": (du_with(UNIVERSE_RULES_V5=dict(du.UNIVERSE_RULES_V4, version="ur-5")),
                                               shape + rows),
         "ur-4's order text": (du_with(ORDINARY_RULES_V5=dict(r5, order=du.ORDINARY_RULES_V4["order"]),
@@ -1949,7 +2003,8 @@ def main():
         expect_fail(f"ur-4 line_starts, {label}", v4_line_start_failures(rules=cls))
     for label, cls in line_end_mutants().items():
         expect_fail(f"ur-4 line_ends, {label}", v4_line_end_failures(rules=cls))
-    expect("ur-5: HFC, MLHR, OBDE and MFIC known, DINO and MLKN kept, every ur-4 case unchanged", v5_failures())
+    expect("ur-5: HFC, MLHR, OBDE, MFIC, BD15.L, PDPA, ASIZ.L, the three ASX capital notes and the fifteen US notes "
+           "lines known, DINO, MLKN, TATE.L, PRU, WAL and WBC.AX kept, every ur-4 case unchanged", v5_failures())
     expect("ur-5 on the ur-1 cases, pasted as a filter too",
            ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
                p, profile, cfg=du.UNIVERSE_RULES_V5, **kw)))
