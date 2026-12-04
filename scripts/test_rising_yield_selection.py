@@ -288,7 +288,10 @@ def committed_check_failures(src):
     def good(leg):
         code = mod.YieldGuard(leg).block()
         return {"reach": "c", "hand": code["hand"], "hand_sha256": code["hand_sha256"], "hand_stale": []}
-    files = {f"returns_{LEG}.json": good(LEG), "returns_SET.json": {**good("SET"), "hand_sha256": "0" * 64},
+    us = good("NYSE_NASDAQ_AMEX")
+    if not us["hand"]:
+        return ["committed check fixture: the US leg has no hand entries to pass"]
+    files = {"returns_NYSE_NASDAQ_AMEX.json": us, "returns_SET.json": {**good("SET"), "hand_sha256": "0" * 64},
              "returns_LSE.json": {**good("LSE"), "hand_stale": [{"symbol": "X", "fy": "2020-12-31"}]}}
     with tempfile.TemporaryDirectory() as tmp:
         for name, block in files.items():
