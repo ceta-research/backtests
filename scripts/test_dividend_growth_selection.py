@@ -596,13 +596,21 @@ def on_file_failures(on):
     want = {"function": "costs.tiered_cost", "fx_per_usd": get_fx_per_usd(["SET"]), "turnover": "trades"}
     if on["cost_model"] != want or list(on["cost_model"]) != list(want):
         f.append(f"cost_model {on['cost_model']}, want {want}")
-    return f
+    return f + loose_rows(on)
+
+
+def loose_rows(res):
+    """Rows whose benchmark return carries more than 6 decimals: contentkit reads them at 6 and refuses more."""
+    loose = [r["rebalance_date"] for r in res["period_data"]
+             if r["spy_return"] is not None and round(r["spy_return"], 6) != r["spy_return"]]
+    return [f"rows whose benchmark return carries more than 6 decimals: {loose}"] if loose else []
 
 
 def results_failures(src):
     """run_single on the synthetic SET leg (test_data_checks.dg_source), ltp, --end-year 2025: the file ends with
     RESULT_KEYS in that order; cost_model is costs.tiered_cost at the leg's rate on the trades convention, and null
-    on a no-costs run, which never walks a series; dividend_streak is the same under both and drop as under ltp; the streak
+    on a no-costs run, which never walks a series; dividend_streak is the same under both and drop as under ltp; every
+    row's benchmark return has 6 decimals, on an all-cash run too (the cash rows); the streak
     rules give every line the same yearly verdicts with
     the data checks on and off, since the splits load in every mode (A05.BK's 2019 rise explained by its split in
     both arms)."""
@@ -624,6 +632,13 @@ def results_failures(src):
             for method in ("both", "drop"):
                 if tdc.run_topic(TOPIC, dg_leg(), method, "on", tmp, mod=mod)[0]["dividend_streak"] != on["dividend_streak"]:
                     return [f"dividend_streak differs between exit methods ltp and {method}"]
+            cash_mod = load(src)
+            cash_mod.MIN_STOCKS = 10 ** 6   # every year to cash, as South Africa's leg is
+            cash = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=cash_mod, tag=".cash")[0]
+            f = loose_rows(cash) + ([] if all(r["stocks_held"] == 0 for r in cash["period_data"]) else
+                                    ["the all-cash run held stocks"])
+            if f:
+                return f
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
             mod.TradeWalk = wh.NoWalk
             try:
@@ -643,6 +658,7 @@ def results_failures(src):
 
 
 RESULTS_MUTANTS = {
+    "the benchmark return left at full precision": ("return None if x is None else round(x, 6)", "return x"),
     "the splits loaded only with the data checks on": (
         "    load_splits(client, con, sym_filter_sql, verbose=verbose)",
         "    load_splits(client, con, sym_filter_sql if checks else '1=0', verbose=verbose)"),

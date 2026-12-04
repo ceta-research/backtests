@@ -729,6 +729,11 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     return picked
 
 
+def _six(x):
+    """A period row's return at the file's 6 decimals (None stays None), on cash rows as on invested ones."""
+    return None if x is None else round(x, 6)
+
+
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
                  offset_days=1, benchmark_symbol="SPY", ltp=None, ur=None, win=None, fx=1.0, exit_method="drop",
                  dc=None, streak=None):
@@ -761,7 +766,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "rebalance_date": entry_date.isoformat(),
                 "exit_date": exit_date.isoformat(),
                 "portfolio_return": 0.0,
-                "spy_return": bench_return,
+                "spy_return": _six(bench_return),
                 "stocks_held": 0,
                 "screened": len(portfolio),
                 "entry_buyable": None,
@@ -816,7 +821,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "rebalance_date": entry_date.isoformat(),
                 "exit_date": exit_date.isoformat(),
                 "portfolio_return": 0.0,
-                "spy_return": bench_return,
+                "spy_return": _six(bench_return),
                 "stocks_held": 0,
                 "screened": len(portfolio),
                 "entry_buyable": buyable,
@@ -841,7 +846,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
             "rebalance_date": entry_date.isoformat(),
             "exit_date": exit_date.isoformat(),
             "portfolio_return": round(port_return, 6),
-            "spy_return": round(bench_return, 6) if bench_return is not None else None,
+            "spy_return": _six(bench_return),
             "stocks_held": len(returns),
             "screened": len(portfolio),
             "entry_buyable": buyable,
