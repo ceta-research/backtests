@@ -16,7 +16,7 @@ Signal: each company's latest FY financial_ratios row readable on the rebalance 
         over 25%, or a cross-currency row whose yield disagrees with dividends paid over cap, drops the line); under
         YIELD_REACH "b" a same-currency row outside SAME_CCY_BAND drops it too, and under "c" a row on YIELD_HAND does.
         Rank: the two-year yield rise (current minus FY-2), then symbol; one line per security, top 30.
-Universe: ordinary shares only (data_utils universe rules ur-5, METHODOLOGY.md): preferreds, notes, units, funds,
+Universe: ordinary shares only (data_utils universe rules ur-6, METHODOLOGY.md): preferreds, notes, units, funds,
         US ADRs, US trusts and LPs, JPX REITs and the hand list's lines are out before the screen; on SAO a company
         holds one line; a line whose earlier history copies another line's enters on its first own day (line_starts),
         and a lookback_clip line's FY rows before that day leave too, except CLIP_ROWS_KEPT's direct listings, whose
@@ -65,7 +65,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
-                        UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V5, without_lines_sql,
+                        UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V6, without_lines_sql,
                         RowGuard, guarded_sql, prior_fy_sql, PRIOR_GUARD_REASONS, load_paid_cache, load_line_ccy,
                         YIELD_INPUT_CTES, yield_row_sql, yield_drop, YIELD_RULES)
 from metrics import (compute_metrics, format_metrics,
@@ -358,7 +358,7 @@ HAND_TOLERANCE = 0.005     # an entry whose row is gone or moved more than 0.5% 
 # FY rows are the company's own and stay (AU, AZN and TTE kept one dividend-per-share basis; JHX and TEVA paid none)
 CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")
 DATA_CHECKS = DATA_CHECKS_V3
-UNIVERSE_RULES = UNIVERSE_RULES_V5
+UNIVERSE_RULES = UNIVERSE_RULES_V6
 LAG_RULES = LAG_RULES_V1
 
 

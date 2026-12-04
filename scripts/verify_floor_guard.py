@@ -109,7 +109,7 @@ SCOPE_ALLOW = {
     "52-week-high/screen.py",
     # The live screen runs dividend-growth's own fetch and screen: ur-5, the streak rules and check M's floor.
     "dividend-growth/screen.py",
-    # The live screen runs rising-yield's own fetch and screen: ur-5, lr-1, the yield rule and check M's floor.
+    # The live screen runs rising-yield's own fetch and screen: ur-6, lr-1, the yield rule and check M's floor.
     "rising-yield/screen.py",
     # Determinism pass (2026-10-10): the cluster LAG's new tie-break changes what
     # same-day duplicate rows compare against; the note records that and the prod

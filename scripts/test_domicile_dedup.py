@@ -591,7 +591,7 @@ def rows_dg(src, flat=False):
 
 
 def rows_ry(src, latest_ccy=None):
-    """The columns rising-yield's universe rules (ur-5) read, ratios and cash-flow rows in the leg's currency, and
+    """The columns rising-yield's universe rules (ur-6) read, ratios and cash-flow rows in the leg's currency, and
     each FY's dividends paid at its yield times its cap, so a line quoted in another currency agrees with the yield
     rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
     rule_columns(src)
