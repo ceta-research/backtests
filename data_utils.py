@@ -4239,13 +4239,14 @@ NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
                      "UZF; closes 24.71 to 25.94 in its July windows from 2017 to 2021"),
     ("UZC", "notes", "United States Cellular notes: the profile name 'United States Cellular Corporation SR NT 64' "
                      "(senior notes, 2064), ISIN US9116846034, on the common USM's CIK; no bar in any July window"),
-    ("AOMN", "notes", "Angel Oak Mortgage REIT notes: the profile name 'Angel Oak Mortgage REIT, Inc. 9' (a coupon "
-                      "alone), ISIN US03464Y2072, on the common AOMR's CIK; closes 25.41 to 25.48 in its July 2026 "
-                      "window"),
+    ("AOMN", "notes", "Angel Oak Mortgage REIT's 9.500% senior notes due 2029 (its pricing release of 2024-07-18): "
+                      "the profile name 'Angel Oak Mortgage REIT, Inc. 9' (a coupon alone), ISIN US03464Y2072, on the "
+                      "common AOMR's CIK; closes 25.41 to 25.48 in its July 2026 window"),
     ("TCPA", "notes", "TransCanada PipeLines' 6.250% junior subordinated notes due 2085 (TC Energy's announcement of "
                       "2025-10-09): the profile name 'TransCanada PipeLines Limited 6' (a coupon alone), ISIN "
                       "US8935266812; closes 23.04 to 23.24 in its July 2026 window"),
-    ("ENBA", "notes", "Enbridge's 6.375% subordinated notes, series B, due 2078: the profile name 'Enbridge Inc. 6.375 "
+    ("ENBA", "notes", "Enbridge's 6.375% subordinated notes, Series 2018-B, due 2078 (its 2018 Form 8-A): the profile "
+                      "name 'Enbridge Inc. 6.375 "
                       "SNT18 B 78' (SNT, not NT), with no ISIN, on the common ENB's CIK; closes 24.22 to 27.16 in its "
                       "July windows from 2018 to 2022"),
     ("WALA", "notes", "Western Alliance's subordinated debentures due 2056: the profile name 'Western Alliance "
@@ -4259,7 +4260,18 @@ NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
     ("PFLA", "notes", "PennantPark Floating Rate Capital's 7.375% notes due 2031, priced 2026-05-27 to list as PFLA: "
                       "the profile name 'PennantPark Floating Rate Capital Ltd.' has no debt term, ISIN US70806A2050, "
                       "the second on the common PFLT's CIK; closes 25.23 to 25.73 in its July 2026 window"),
-    # a split-capital trust's zero dividend preference shares, which the name terms don't match
+    # bank capital notes under the bank's name, as ur-4 lists AN3PH.AX and AN3PJ.AX
+    ("AN3PG.AX", "notes", "ANZ capital notes, prices near a 100 face value beside ANZ.AX, the share: the profile names "
+                          "it 'Australia and New Zealand Banking Group Ltd', not actively trading, with the share's "
+                          "ISIN AU000000ANZ3; closes 101.95 to 108.94 in its July windows from 2017 to 2023"),
+    ("WBCPL.AX", "notes", "Westpac capital notes, prices near a 100 face value beside WBC.AX, the share: the profile "
+                          "names it 'Westpac Banking Corporation', ISIN AU0000229452, and its 38 FY rows equal "
+                          "WBC.AX's; closes 102.10 to 105.68 in its July windows from 2023 to 2026"),
+    # preference shares under the issuer's plain name or a ZDP label, which the name terms don't match
+    ("PDPA", "preferred", "Pearl Diver Credit Company's 8.00% Series A term preferred stock due 2029 (its Form 8-K "
+                          "cover page): the profile name 'Pearl Diver Credit Company Inc.' has no preferred term, ISIN "
+                          "US70476Q2093, on the CIK of PDCC, which the profile flags as a fund, and its 3 FY yield "
+                          "rows equal PDCC's; closes 25.05 to 25.25 in its July windows of 2025 and 2026"),
     ("ASIZ.L", "preferred", "Aberforth Split Level Income Trust's zero dividend preference shares due 2024: the profile "
                             "name 'Aberforth Split Level Income ZDP 2024', ISIN GB00BYPBD519, beside the trust's own "
                             "line ASIT.L, which the profile flags as a fund; closes 101.5 to 119.5 in its July windows "
