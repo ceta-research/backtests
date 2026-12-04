@@ -21,6 +21,7 @@ check by a wrong answer, not an error.
 Usage:
     python scripts/test_dividend_growth_selection.py [repo root]
 """
+import ast
 import contextlib
 import hashlib
 import io
@@ -290,6 +291,13 @@ STREAK_CASES = {
                   ("2010-05-19", 0.15, 0.30)],
          "one_off": [("2009-05-19", 0.33, 0.07, "special", "a source")]},
         {2009: (True, True, "rise"), 2010: (True, False, "one_off")}, {"sums": {2009: 0.14}}),
+    "a scale entry takes a row the vendor holds at a multiple back to the amount paid, so a flat year stays flat": (
+        {"rows": [("2009-07-03", 1.25, 6.25), ("2010-07-02", 2.25, 11.25), ("2011-06-30", 194.36, 971.8),
+                  ("2012-06-28", 237.55, 1187.75)],
+         "one_off": [("2011-06-30", 971.8, 11.25, "scale", "a source"),
+                     ("2012-06-28", 1187.75, 13.75, "scale", "a source")]},
+        {2010: (True, True, "rise"), 2011: (False, True, "one_off"), 2012: (True, True, "rise")},
+        {"sums": {2011: 2.25, 2012: 2.75}, "stale": []}),
     "an entry whose row moved or changed is stale and changes nothing": (
         {"rows": rising(2010, 2014) + [("2012-07-01", 3.0, 3.0)],
          "one_off": [("2012-07-01", 2.5, 0.0, "special", "a source"), ("2013-01-02", 1.0, 0.0, "special", "a")]},
@@ -413,6 +421,13 @@ def streak_failures(src):
         return [f"error: {type(e).__name__}: {e}"]
     if abs(scl["sums"].get(2009, -1) - 0.27) > 1e-9:
         out.append(f"SCL.TO's 2009 sums to {scl['sums'].get(2009)} under its entry, want 0.27 (kept 0.07)")
+    listed = [n.value for n in ast.parse(src).body if isinstance(n, ast.Assign)
+              and [getattr(t, "id", None) for t in n.targets] == ["ONE_OFF_PAYMENTS"]]
+    try:   # contentkit reads the list from the code with ast.literal_eval
+        if [ast.literal_eval(v) for v in listed] != [mod.ONE_OFF_PAYMENTS]:
+            out.append("ONE_OFF_PAYMENTS isn't assigned once as the literal the module holds")
+    except ValueError:
+        out.append("ONE_OFF_PAYMENTS isn't a pure literal, so contentkit can't read it from the code")
     for name, (_, years, other) in STREAK_CASES.items():
         g = got[name]
         for y, want in years.items():
@@ -581,13 +596,21 @@ def on_file_failures(on):
     want = {"function": "costs.tiered_cost", "fx_per_usd": get_fx_per_usd(["SET"]), "turnover": "trades"}
     if on["cost_model"] != want or list(on["cost_model"]) != list(want):
         f.append(f"cost_model {on['cost_model']}, want {want}")
-    return f
+    return f + loose_rows(on)
+
+
+def loose_rows(res):
+    """Rows whose benchmark return carries more than 6 decimals: contentkit reads them at 6 and refuses more."""
+    loose = [r["rebalance_date"] for r in res["period_data"]
+             if r["spy_return"] is not None and round(r["spy_return"], 6) != r["spy_return"]]
+    return [f"rows whose benchmark return carries more than 6 decimals: {loose}"] if loose else []
 
 
 def results_failures(src):
     """run_single on the synthetic SET leg (test_data_checks.dg_source), ltp, --end-year 2025: the file ends with
     RESULT_KEYS in that order; cost_model is costs.tiered_cost at the leg's rate on the trades convention, and null
-    on a no-costs run, which never walks a series; dividend_streak is the same under both and drop as under ltp; the streak
+    on a no-costs run, which never walks a series; dividend_streak is the same under both and drop as under ltp; every
+    row's benchmark return has 6 decimals, on an all-cash run too (the cash rows); the streak
     rules give every line the same yearly verdicts with
     the data checks on and off, since the splits load in every mode (A05.BK's 2019 rise explained by its split in
     both arms)."""
@@ -609,6 +632,15 @@ def results_failures(src):
             for method in ("both", "drop"):
                 if tdc.run_topic(TOPIC, dg_leg(), method, "on", tmp, mod=mod)[0]["dividend_streak"] != on["dividend_streak"]:
                     return [f"dividend_streak differs between exit methods ltp and {method}"]
+            # every year to cash, as South Africa's leg is: too few screened, then too few buyable at entry
+            for name, value in (("MIN_STOCKS", 10 ** 6), ("MIN_ENTRY_PRICE", 1e12)):
+                cash_mod = load(src)
+                setattr(cash_mod, name, value)
+                cash = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=cash_mod, tag=f".cash.{name}")[0]
+                f = loose_rows(cash) + ([] if all(r["stocks_held"] == 0 for r in cash["period_data"]) else
+                                        [f"the all-cash run ({name}) held stocks"])
+                if f:
+                    return f
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
             mod.TradeWalk = wh.NoWalk
             try:
@@ -628,6 +660,17 @@ def results_failures(src):
 
 
 RESULTS_MUTANTS = {
+    "the benchmark return left at full precision": ("return None if x is None else round(x, 6)", "return x"),
+    "a cash row on too few screened left unrounded": (
+        '"spy_return": _six(bench_return),\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": None,',
+        '"spy_return": bench_return,\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": None,'),
+    "a cash row on too few buyable left unrounded": (
+        '"spy_return": _six(bench_return),\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": buyable,',
+        '"spy_return": bench_return,\n                "stocks_held": 0,\n                "screened": len(portfolio),\n'
+        '                "entry_buyable": buyable,'),
     "the splits loaded only with the data checks on": (
         "    load_splits(client, con, sym_filter_sql, verbose=verbose)",
         "    load_splits(client, con, sym_filter_sql if checks else '1=0', verbose=verbose)"),
@@ -743,6 +786,8 @@ STREAK_MUTANTS = {
     "no rise tolerance": ("RISE_TOLERANCE = 1e-4 ", "RISE_TOLERANCE = 0.0 "),
     "SCL.TO's entry keeps nothing": ('("SCL.TO", "2009-05-19", 0.26, 0.07, "special",',
                                      '("SCL.TO", "2009-05-19", 0.26, 0.0, "special",'),
+    "a name inside the one-off list": ('("MMM", "1996-07-16", 2.0067, 0.0, "spin-off",',
+                                       '("MMM", "1996-07-16", 2.0067, 0.0, str("spin-off"),'),
     "a step anywhere within the ratio's log read as a split": ("return name if dist <= abs(lr) / 2 else None",
                                                                 "return name if dist <= abs(lr) else None"),
     "the tolerance on adj only": ("raw_rose = raw[y] > raw[y - 1] * (1 + tol)", "raw_rose = raw[y] > raw[y - 1]"),
