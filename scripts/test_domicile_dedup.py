@@ -596,6 +596,7 @@ def rows_ry(src, latest_ccy=None):
     rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
     rule_columns(src)
     src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    src.execute("ALTER TABLE profile ADD COLUMN ipoDate VARCHAR")   # the listing guard's; none set, so none leaves
     leg_currency(src, "financial_ratios")
     leg_currency(src, "cash_flow_statement")
     src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")

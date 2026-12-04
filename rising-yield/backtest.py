@@ -15,6 +15,8 @@ Signal: each company's latest FY financial_ratios row readable on the rebalance 
         Yield rule (yield_guard in the results): each of the three rows passes data_utils.yield_rule_sql (a yield
         over 25%, or a cross-currency row whose yield disagrees with dividends paid over cap, drops the line); under
         YIELD_REACH "b" a same-currency row outside SAME_CCY_BAND drops it too, and under "c" a row on YIELD_HAND does.
+        Listing guard lg-1 (listing_guard in the results): a line whose first fetched bar comes after the entry
+        window and whose profile ipoDate is after the rebalance date hadn't listed, and leaves before the rank.
         Rank: the two-year yield rise (current minus FY-2), then symbol; one line per security, top 30.
 Universe: ordinary shares only (data_utils universe rules ur-6, METHODOLOGY.md): preferreds, notes, units, funds,
         US ADRs, US trusts and LPs, JPX REITs and the hand list's lines are out before the screen; on SAO a company
@@ -67,7 +69,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
                         UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V6, without_lines_sql,
                         RowGuard, guarded_sql, prior_fy_sql, PRIOR_GUARD_REASONS, load_paid_cache, load_line_ccy,
-                        YIELD_INPUT_CTES, yield_row_sql, yield_drop, YIELD_RULES)
+                        YIELD_INPUT_CTES, yield_row_sql, yield_drop, YIELD_RULES, ListingGuard)
 from metrics import (compute_metrics, format_metrics,
                      period_accounting)
 from costs import tiered_cost, TradeWalk, get_fx_per_usd
@@ -371,7 +373,7 @@ def _before_start_sql(starts):
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
-                       win=None, lag=None):
+                       win=None, lag=None, listing=None):
     """Fetch the FY rows, dividends paid and prices into DuckDB.
 
     Populates tables:
@@ -387,6 +389,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     ur: a data_utils.UniverseRules (UNIVERSE_RULES), which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
     lag: a data_utils.LagRule (LAG_RULES), which dates each FY row's availability day (avail_epoch).
+    listing: a data_utils.ListingGuard, which reads each line's ipoDate and first fetched bar (listing_dates,
+    listing_first) before check T moves a row.
     Returns DuckDB connection or None.
     """
     checks = dc is not None and dc.on
@@ -409,7 +413,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     con.execute("SET memory_limit='4GB'")
 
     # 1. Universe: ordinary shares only (the CASE names why a line is not one; those lines stay out)
-    kept = load_universe(client, con, exchange_where, ur, UNIVERSE_RULES, extra_cols=("currency",), verbose=verbose)
+    kept = load_universe(client, con, exchange_where, ur, UNIVERSE_RULES, extra_cols=("currency", "ipoDate"),
+                         verbose=verbose)
     if kept is None:
         return None
     load_line_ccy(con, kept)   # the yield rule's trading currency
@@ -501,6 +506,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
                     " volume DOUBLE)")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
+    if listing is not None:
+        listing.load(con, kept)
     if checks:   # check T: closed days, zero-volume and flat lines, non-positive prices, sibling-class gaps
         dc.record_clean(clean_price_cache(con, bench_symbols, rebalance_dates, dc.cfg, siblings="cap_inputs"))
     remove_price_oscillations(con, verbose=verbose)
@@ -676,7 +683,7 @@ def _candidates_sql(cap_test, events=False, yields=None):
 
 
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None, guard=None, yields=None,
-                  verbose=False):
+                  listing=None, verbose=False):
     """Screen for rising dividend yield stocks (_candidates_sql), the top MAX_STOCKS by the two-year yield rise after
     both hops pair, the yield rule and the security dedup.
 
@@ -685,6 +692,8 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     one line. ur: the leg's data_utils.UniverseRules (its removals act at the fetch, its line_starts and line_ends
     here; it records the class twins each screen picks). guard (TrajectoryGuard) records the unpaired candidates;
     yields (YieldGuard, the leg's reach and hand list: a fresh one when None) runs the yield rule and records it.
+    listing (data_utils.ListingGuard, loaded by the fetch) takes the lines that hadn't listed out of the ranked pool
+    before the dedup and the cut, so the next name holds the slot; the records above read the pool before it.
     Returns list of (symbol, market_cap, yield_change_2yr), the market cap being cap_used.
     """
     yields = yields if yields is not None else YieldGuard()
@@ -696,10 +705,12 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     sql = partial(_candidates_sql, yields=yields)
     candidates = without_lines_sql(sql("km.cap_used > ?"), left_out)
     paired = _paired(candidates)
-    pool = _clean(paired)
     params = [cutoff_epoch, earliest_epoch,   # c0
               cutoff_epoch, earliest_epoch,   # km
               ROE_MIN, PAYOUT_MIN, PAYOUT_MAX, mktcap_min]
+    pool = _clean(paired)
+    if listing is not None:
+        pool = listing.pool_sql(con, pool, params, target_date, offset_days)
     # One row per security BEFORE the top-N cut, so a collapsed twin, an unpaired line or a dropped one frees its slot.
     rows = con.execute(f"""
         SELECT symbol, marketCap, yield_change_2yr
@@ -727,13 +738,14 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
                  offset_days=1, benchmark_symbol="SPY", ltp=None, ur=None, guard=None, yields=None, win=None,
-                 fx=1.0, exit_method="drop", dc=None):
+                 fx=1.0, exit_method="drop", dc=None, listing=None):
     """Run Rising Yield backtest. Returns list of period result dicts.
 
     dc: the leg's data_utils.DataChecks. Without one, no check runs (the "uncapped" mode); either way there is no
-    return cap. ur, guard, yields: the leg's data_utils.UniverseRules, TrajectoryGuard and YieldGuard, passed to the
-    screen. win: the leg's data_utils.RunWindow (its grid made rebalance_dates): the partial exit is priced at the
-    close on the end date (the caller marks the rows: RunWindow.mark). fx: the leg's costs.get_fx_per_usd, which
+    return cap. ur, guard, yields, listing: the leg's data_utils.UniverseRules, TrajectoryGuard, YieldGuard and
+    data_utils.ListingGuard, passed to the screen. win: the leg's data_utils.RunWindow (its grid made
+    rebalance_dates): the partial exit is priced at the close on the end date (the caller marks the rows:
+    RunWindow.mark). fx: the leg's costs.get_fx_per_usd, which
     converts the USD cost tiers; each booked name's tier is its cap_used's, recorded as cost_rate in holdings_full.
 
     Costs follow the "trades" convention: the loop notes each series' book and mean return per row on a
@@ -749,7 +761,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         x_off = win.exit_offset(exit_date, offset_days)
 
         portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, dc=dc, ur=ur, guard=guard,
-                                  yields=yields, verbose=verbose)
+                                  yields=yields, listing=listing, verbose=verbose)
 
         bench_return = get_benchmark_return(
             con, benchmark_symbol, entry_date, exit_date, offset_days=offset_days, exit_offset_days=x_off)
@@ -945,7 +957,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
     dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
     ur = UniverseRules(UNIVERSE_RULES)
-    guard, yields = TrajectoryGuard(), YieldGuard(universe_name)
+    guard, yields, listing = TrajectoryGuard(), YieldGuard(universe_name), ListingGuard()
     lag = LagRule(LAG_RULES)
     fx = get_fx_per_usd(exchanges)   # local currency per USD: the cost tiers' breakpoints in the leg's currency
     mktcap_threshold = get_mktcap_threshold(exchanges)
@@ -966,7 +978,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag)
+                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag, listing=listing)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -981,16 +993,17 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
            if exit_method != "drop" else None)
     results = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=verbose,
-                           offset_days=offset_days, benchmark_symbol=benchmark_symbol,
+                           offset_days=offset_days, benchmark_symbol=benchmark_symbol, listing=listing,
                            ltp=ltp, ur=ur, guard=guard, yields=yields, win=win, fx=fx, exit_method=exit_method, dc=dc)
     win.mark(results)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
     print(f"  {dc.summary()}")
-    ub, gb, yb = ur.block(), guard.block(), yields.block()
+    ub, gb, yb, lb = ur.block(), guard.block(), yields.block(), listing.block()
     print(f"  Universe rules: {ub['ordinary_shares']['removed_count']} lines not ordinary shares "
           f"{ub['ordinary_shares']['by_reason']}; prior-year guard: {gb['dropped']} unranked {gb['by_reason']}; "
-          f"yield rule ({yb['reach']}): {yb['dropped']} dropped {yb['by_reason']}")
+          f"yield rule ({yb['reach']}): {yb['dropped']} dropped {yb['by_reason']}; listing guard: "
+          f"{lb['dropped']} not yet listed, {lb['kept_relisted']} relisted kept")
     if yb["hand_stale"]:
         print(f"  WARNING: hand_stale yield entries {yb['hand_stale']}")
 
@@ -1041,6 +1054,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
         "universe_rules": ub,            # the fetch's removals and the screen's stand-ins: equal in drop, ltp and both
         "prior_year_guard": gb,          # the screen only: equal in drop, ltp and both
         "yield_guard": yb,               # the screen only: equal in drop, ltp and both
+        "listing_guard": lb,             # the screen only: equal in drop, ltp and both
         "lag_rule": lag.block(),         # the screen's FY reads: equal in drop, ltp and both
         "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx, "turnover": "trades"} if use_costs else None,
     })

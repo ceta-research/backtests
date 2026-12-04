@@ -22,8 +22,9 @@ On each rebalance date, for every ordinary-share line on the market's exchanges 
 5. **Payout.** The current row's payout ratio must be between 0% and 75%.
 6. **Quality and size.** On the latest `key_metrics` row readable the same way and within the same 540 days, return on equity must be above 10% and the checked market cap (data checks dc-3's check M) above the market's floor in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, ₹20B on NSE, ¥100B on JPX, £500M on LSE, C$500M on TSX, €500M on XETRA.
 7. **Yield rule.** Each of the three rows passes `data_utils.yield_rule_sql`: a yield above 25% drops the line, and so does a row whose trading and reporting currencies differ when its yield disagrees with dividends paid over the raw market cap (outside 0.8 to 1.25) or has none to check against. `YIELD_REACH` "c", the default, also drops a row on the leg's reviewed hand list (`YIELD_HAND`); "b" instead drops a same-currency row outside 0.5 to 2. `yield_guard` in the results records every drop. The list holds 68 rows of 34 lines on 11 legs, each checked against the company's own filings, whose source it quotes: 35 `scale` (a cap whose price or share count is on another basis), 17 `paid_basis` (dividends paid that count interest, minority holders' dividends or another year's), 7 `predecessor` (another company's figures), 6 `currency` (a sterling cap filed as lari) and 3 `class_cap` (one class of an Up-C company). The comment above `YIELD_HAND` in `backtest.py` says which rows are listed. KDP's rows match its filings and take no entry.
-8. Keep one line per security (ISIN, and on SAO a company's share classes as one).
-9. Rank by the two-year change in dividend yield (the current yield minus FY-2's), largest first, then symbol, and buy the top 30 at equal weight.
+8. **Listing date.** A line whose first bar comes after the entry window and whose profile ipoDate is after the rebalance date hadn't listed yet, so it leaves before the ranking and the next name takes its slot (listing guard lg-1, METHODOLOGY.md "Listing Date"). A line listed before the date stays even with no bar, so missing prices show as an empty slot. `listing_guard` in the results records each line that left.
+9. Keep one line per security (ISIN, and on SAO a company's share classes as one).
+10. Rank by the two-year change in dividend yield (the current yield minus FY-2's), largest first, then symbol, and buy the top 30 at equal weight.
 
 ## Parameters
 
@@ -188,7 +189,7 @@ The first points describe the code; the rest describe the committed October 2026
 - `cash_flow_statement` (FY): commonDividendsPaid, else netDividendsPaid, and reportedCurrency (the yield rule)
 - `income_statement` (FY, US legs): filingDate (lag rule lr-1)
 - `stock_eod`: adjClose and close after each rebalance date, and the last traded price for exits
-- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
+- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), ipoDate (the listing guard), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
 - check M's and check F's inputs (data checks dc-3, METHODOLOGY.md)
 
 ## Files

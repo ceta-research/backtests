@@ -4591,6 +4591,148 @@ class RowGuard:
 
 
 # ---------------------------------------------------------------------------
+# Listing guard lg-1 (METHODOLOGY.md, Listing Date): a screened line that hadn't listed yet leaves the screen. Opt-in
+# per topic: rising-yield runs it.
+
+# Relisted lines and successors: their profile ipoDate is a later listing's, while the company, or the predecessor
+# whose FY rows the line carries, traded on the leg's exchange before it. They stay screened and unpriced, so the
+# missing older prices show as an empty slot. (symbol, predecessor line, its span on the exchange, source)
+RELISTED_V1 = (
+    ("4887.T", "4555.T (Sawai Pharmaceutical)", "2000-12 to 2021-03-29",
+     "Sawai Group Holdings, formed by a share transfer from Sawai Pharmaceutical, listed 2021-04-01: "
+     "https://edinetdb.jp/company/E36190/history"),
+    ("417A.T", "8279.T (Yaoko)", "1993-11 to 2025-09-26",
+     "Blue Zones Holdings, formed by a share transfer from Yaoko, listed 2025-10-01: "
+     "https://www.jpx.co.jp/english/listing/stocks/new/sjcobq0000024lmn-att/10BLUEZONESHOLDINGS-OutlineEN.pdf"),
+    ("BXS", "BXS (BancorpSouth, Inc.)", "1990s to 2017-10-31",
+     "BancorpSouth Inc. merged into BancorpSouth Bank one share for one under the same ticker: "
+     "https://www.sec.gov/Archives/edgar/data/0000701853/000119312517238475/d407655dex991.htm"),
+    ("BYS.SW", "Conzzeta bearer shares", "before 2008 to 2014-07",
+     "Bystronic is Conzzeta renamed; its registered line replaced the SIX-listed bearer shares 1:1 in 2014: "
+     "https://www.nzz.ch/wirtschaft/conzzeta-wird-fuers-anlegerpublikum-offener-1.18270883"),
+    ("CU-X.TO", "CU.X (Canadian Utilities Class B)", "1982 to 2023-12-19",
+     "the Class B line dates from the 1982 reorganisation and shows a TSX close for 2011, before its 2012 "
+     "ipoDate: https://www.canadianutilities.com/content/dam/web/canadian-utilities/investors/cu-yearly/"
+     "cu-2015-ye-ar.pdf"),
+    ("DAN", "DCN (Dana Corporation)", "before 2000 to 2006-03-03",
+     "Dana Holding is the successor registrant of Dana Corporation, relisted 2008 after Chapter 11: "
+     "https://www.sec.gov/rules/delist/2006/34-53695"),
+    ("DBD", "DBD (Diebold Nixdorf before Chapter 11)", "before 2005 to 2023-06-02",
+     "the reorganised Diebold Nixdorf relisted on the NYSE as DBD on 2023-08-14: https://prnewswire.com/"
+     "news-releases/diebold-nixdorf-officially-emerges-from-financial-restructuring-shares-relisting-on-nyse-"
+     "beginning-monday-aug-14-301899055.html"),
+    ("GUJGASLTD.NS", "Gujarat Gas Company Ltd (before the 2015 amalgamation)", "1990s to 2015-05-26",
+     "the listed Gujarat Gas Company merged into GSPC Gas, which relisted as Gujarat Gas on 2015-09-15: "
+     "https://www.business-standard.com/amp/article/pti-stories/gujarat-gas-lists-after-amalgamation-hits-lower-"
+     "circuit-115091501103_1.html"),
+    ("HCA", "HCA (HCA Inc.)", "1990s to 2006-11-17",
+     "HCA Inc. traded on the NYSE until its 2006 buyout; its parent relisted on 2011-03-10: "
+     "https://investor.hcahealthcare.com/news/news-details/2006/HCA-Completes-Merger-With-Private-Investor-Group/"
+     "default.aspx"),
+    ("HEXT.NS", "HEXAWARE", "1990s to 2020-10-30",
+     "Hexaware traded on the NSE as HEXAWARE until its take-private and relisted as HEXT on 2025-02-19: "
+     "https://www.business-standard.com/article/markets/trading-of-hexaware-shares-on-nse-to-be-suspended-from-"
+     "november-2-120101901477_1.html"),
+    ("NGT.TO", "NMC (Newmont Mining Corporation of Canada exchangeable shares)", "2002 to 2014-02-18",
+     "Newmont traded on the TSX as exchangeable shares until 2014 and relisted its common as NGT in 2019: "
+     "https://www.newswire.ca/news-releases/newmont-mining-corporation-of-canada-limited-announces-intention-to-"
+     "redeem-all-of-its-outstanding-exchangeable-shares-513429111.html"),
+    ("NTR", "POT (Potash Corporation of Saskatchewan)", "1989 to 2017-12-29",
+     "Nutrien, formed 2018-01-01 from PotashCorp (the accounting acquirer) and Agrium: "
+     "https://www.sec.gov/Archives/edgar/data/1725964/000119312519053855/d636808dex993.htm"),
+    ("NTR.TO", "POT (Potash Corporation of Saskatchewan)", "1989 to 2017-12-29",
+     "Nutrien, formed 2018-01-01 from PotashCorp (the accounting acquirer) and Agrium: "
+     "https://www.sec.gov/Archives/edgar/data/1725964/000119312519053855/d636808dex993.htm"),
+    ("OMU.L", "OML (Old Mutual plc)", "1999-07 to 2018-06-25",
+     "Old Mutual Limited became the holding company of Old Mutual plc in 2018 and plc holders received its "
+     "shares: https://www.international-adviser.com/old-mutual-bosses-step-back-as-managed-separation-finalised/"),
+    ("OSG", "ABK (Ambac), or the earlier OSG (Overseas Shipholding Group)", "1991 to 2010-11-09",
+     "the profile is Octave, Ambac renamed; its first bar points to Overseas Shipholding Group, so the line mixes "
+     "two companies, both listed at the screens: https://www.globenewswire.com/news-release/2020/01/22/1973700/0/"
+     "en/Ambac-to-Transfer-Listing-to-NYSE.html"),
+    ("PORT3.SA", "WSON11, then WSON33 (Wilson Sons depositary receipts)", "2007-04 to 2021-10-22",
+     "each Wilson Sons BDR was swapped 1:1 into a PORT3 share, trading from 2021-10-25: "
+     "https://www.suno.com.br/noticias/wilson-sons-wson33-reestruturacao-societaria/amp/"),
+    ("PX", "PX (Praxair)", "1992 to 2018-10",
+     "the 2008 to 2010 screens read Praxair's rows under the ticker P10 took in 2021: "
+     "https://www.sec.gov/Archives/edgar/data/1841968/000119312521308150/d247132d8k.htm"),
+    ("SAVE.ST", "NN B (Nordnet)", "2000-04 to 2017-02-17",
+     "Nordnet traded on Nasdaq Stockholm until its 2017 take-private and relisted as SAVE on 2020-11-25: "
+     "https://www.realtid.se/bors-finans/nordnets-sista-handelsdag-idag/"),
+    ("SMLMAH.NS", "SMLISUZU", "1990s to 2025-11-07",
+     "SML Isuzu renamed SML Mahindra; its NSE symbol changed on 2025-11-10: "
+     "https://nsearchives.nseindia.com/corporate/SMLISUZU_04112025163636_81-SML-Stock_Ex_Symbol_change.pdf"),
+)
+
+
+def _ipo_date(value):
+    """A profile ipoDate (a date, a datetime, or a string with or without a time part) as a date; None when it is
+    missing or unreadable."""
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+class ListingGuard:
+    """One leg's listing guard (lg-1): at each rebalance, a line of the screen's ranked pool whose first fetched bar
+    comes after the entry window and whose profile ipoDate is after the rebalance date leaves the pool before the
+    top-N cut, so the next name holds its slot; a RELISTED line stays. Screen inputs only: equal in drop, ltp and
+    both. max_years (None: no bound) leaves a line whose ipoDate is that many years or more after the date."""
+
+    VERSION = "lg-1"
+    RULE = ("a line of the ranked pool whose first fetched bar comes after the rebalance's entry window, and whose "
+            "profile ipoDate is after the rebalance date, hadn't listed: it leaves the pool before the top-N cut and "
+            "the next name holds its slot; a line with no fetched bar, one listed on or before the date, and a "
+            "relisted line or successor on the list stay, unpriced where they have no bar")
+
+    def __init__(self, relisted=RELISTED_V1, max_years=None, window_days=10):
+        self.relisted = {s: {"symbol": s, "predecessor": p, "listed": span, "source": src}
+                         for s, p, span, src in relisted}
+        self.max_years, self.window_days, self.periods = max_years, window_days, {}
+
+    def load(self, con, rows):
+        """listing_dates(symbol, ipo_epoch): each line's earliest readable profile ipoDate (rows: load_universe's
+        rows with ipoDate). listing_first(symbol, first_epoch): each line's first fetched bar, read before any
+        check moves a row, so a screen gives one answer with data checks on or off."""
+        ipo = {}
+        for r in rows:
+            d = _ipo_date(r.get("ipoDate"))
+            if d is not None and (r["symbol"] not in ipo or d < ipo[r["symbol"]]):
+                ipo[r["symbol"]] = d
+        con.execute("CREATE OR REPLACE TABLE listing_dates(symbol VARCHAR, ipo_epoch BIGINT)")
+        if ipo:
+            con.executemany("INSERT INTO listing_dates VALUES (?, ?)", [(s, utc_epoch(d)) for s, d in sorted(ipo.items())])
+        con.execute("CREATE OR REPLACE TABLE listing_first AS "
+                    "SELECT symbol, MIN(trade_epoch) AS first_epoch FROM prices_cache GROUP BY symbol")
+
+    def pool_sql(self, con, pool, params, target_date, offset_days):
+        """pool (a screen's ranked pool SQL and its params) without the lines that hadn't listed on target_date,
+        each recorded with its ipoDate and first bar; the RELISTED lines among them are recorded as kept."""
+        _, hi = DataChecks._window(target_date, offset_days, self.window_days)
+        bound = ("" if self.max_years is None else
+                 f" AND d.ipo_epoch < {utc_epoch(target_date + timedelta(days=round(365.25 * self.max_years)))}")
+        rows = con.execute(f"""
+            SELECT DISTINCT p.symbol, d.ipo_epoch, f.first_epoch
+            FROM ({pool}) p JOIN listing_dates d ON d.symbol = p.symbol JOIN listing_first f ON f.symbol = p.symbol
+            WHERE f.first_epoch > {hi} AND d.ipo_epoch > {utc_epoch(target_date)}{bound}
+            ORDER BY p.symbol""", params).fetchall()
+        out = [(s, ipo, first) for s, ipo, first in rows if s not in self.relisted]
+        self.periods[target_date.isoformat()] = {
+            "dropped": [{"symbol": s, "ipo_date": utc_date(ipo).isoformat(), "first_bar": utc_date(first).isoformat()}
+                        for s, ipo, first in out],
+            "kept_relisted": [s for s, _, _ in rows if s in self.relisted]}
+        return without_lines_sql(pool, [s for s, _, _ in out])
+
+    def block(self):
+        by_period = [{"rebalance_date": d, **p} for d, p in sorted(self.periods.items())]
+        return {"version": self.VERSION, "rule": self.RULE, "max_years": self.max_years,
+                "window_days": self.window_days, "relisted": [self.relisted[s] for s in sorted(self.relisted)],
+                "dropped": sum(len(p["dropped"]) for p in by_period),
+                "kept_relisted": sum(len(p["kept_relisted"]) for p in by_period), "by_period": by_period}
+
+
+# ---------------------------------------------------------------------------
 # Lag rule lr-1 (METHODOLOGY.md, Filing Lag): the day a fiscal-year row becomes readable. Opt-in per topic like the
 # universe rules: 52-week-high runs it, and every other topic keeps the 45-day lag until its own rerun.
 
