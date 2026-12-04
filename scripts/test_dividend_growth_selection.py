@@ -290,6 +290,13 @@ STREAK_CASES = {
                   ("2010-05-19", 0.15, 0.30)],
          "one_off": [("2009-05-19", 0.33, 0.07, "special", "a source")]},
         {2009: (True, True, "rise"), 2010: (True, False, "one_off")}, {"sums": {2009: 0.14}}),
+    "a scale entry takes a row the vendor holds at a multiple back to the amount paid, so a flat year stays flat": (
+        {"rows": [("2009-07-03", 1.25, 6.25), ("2010-07-02", 2.25, 11.25), ("2011-06-30", 194.36, 971.8),
+                  ("2012-06-28", 237.55, 1187.75)],
+         "one_off": [("2011-06-30", 971.8, 11.25, "scale", "a source"),
+                     ("2012-06-28", 1187.75, 13.75, "scale", "a source")]},
+        {2010: (True, True, "rise"), 2011: (False, True, "one_off"), 2012: (True, True, "rise")},
+        {"sums": {2011: 2.25, 2012: 2.75}, "stale": []}),
     "an entry whose row moved or changed is stale and changes nothing": (
         {"rows": rising(2010, 2014) + [("2012-07-01", 3.0, 3.0)],
          "one_off": [("2012-07-01", 2.5, 0.0, "special", "a source"), ("2013-01-02", 1.0, 0.0, "special", "a")]},

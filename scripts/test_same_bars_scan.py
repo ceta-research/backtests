@@ -229,6 +229,8 @@ def main_failures(mod, bar_file):
         out.append("a symbol holding a semicolon reached the SQL")
     except ValueError:
         pass
+    if mod.fetch_sql([leg("CASH", [])]):
+        out.append("a leg holding no line (all cash) sent a fetch query")
     return out
 
 
