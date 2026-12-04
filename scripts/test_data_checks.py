@@ -2485,6 +2485,7 @@ def ry_source(src=None):
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
         if s != AG_BR_ORD:
             window_bars(src, s)
+    src.execute("ALTER TABLE profile ADD COLUMN ipoDate VARCHAR")   # the listing guard's; none set, so none leaves
     names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall()
                    if r[0] not in RY_ROWS)
     src.execute("CREATE TEMP TABLE _ry_slope(symbol VARCHAR, slope DOUBLE)")
@@ -2726,8 +2727,11 @@ def asset_growth_rules_failures(src, tmp, mod=None, tag=""):
 
 # run_single's wiring of the guards to the screen, each broken in rising-yield's source: ry_rules_failures must fail
 RY_WIRING_MUTANTS = {
-    "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, verbose",
-                                            "guard=guard,\n                                  verbose"),
+    "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, listing",
+                                            "guard=guard,\n                                  listing"),
+    "no listing guard block": ('        "listing_guard": lb,', ""),
+    "the listing guard with no relisted list": ("YieldGuard(universe_name), ListingGuard()",
+                                                "YieldGuard(universe_name), ListingGuard(relisted=())"),
     "the screen records no prior-year guard": ("dc=dc, ur=ur, guard=guard,\n", "dc=dc, ur=ur,\n"),
     "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
     "the hand list never checked for stale entries": ("    yields.check_hand(con)\n", ""),
@@ -2743,13 +2747,15 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     ur-6's hand list and never held; AG_BR_PREF holds its SAO company's slot (stand_in_failures); the prior-year guard counts
     every line's missing FY-2 at the first rebalance and RY_GAPPY's missing FY-1 at each odd year's; the yield rule
     drops RY_HIGH above the ceiling at each later rebalance and RY_LISTED at the three that read its listed FY2010 row,
-    records the leg's two entries and their sha, and names the entry whose row is gone hand_stale. mod: the topic
+    records the leg's two entries and their sha, and names the entry whose row is gone hand_stale; the listing guard
+    (lg-1) records every rebalance, drops none, no line having an ipoDate, and lists RELISTED_V1. mod: the topic
     module to run (a mutant; its YIELD_HAND is set to RY_HAND), tag names its files apart."""
     mod = mod or load_topic("rising-yield")
     mod.YIELD_HAND = RY_HAND
     years = range(2000, 2025)
     f, drop = rules_guard_failures(
-        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard"], du.UNIVERSE_RULES_V6,
+        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard", "listing_guard"],
+        du.UNIVERSE_RULES_V6,
         du.UNIVERSE_RULES_V5, [(s, "known", RY_ADDED[s][0]) for s in ("APOS", "MFIC")], "prior_year_guard",
         lambda d: {"currency_switch_fy1": 0, "no_prior_in_window_fy1": int(d[:4]) % 2, "currency_switch_fy2": 0,
                    "no_prior_in_window_fy2": RY_FIRST_FY2 * (d == "2000-07-01")},
@@ -2761,11 +2767,19 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     for s in ("APOS", "MFIC", RY_HIGH, RY_GAPPY):
         if held_at(s):
             f.append(f"{s} held at {sorted(held_at(s))}")
-    y = drop["yield_guard"]
+    y, lg = drop["yield_guard"], drop["listing_guard"]
     for m in ("ltp", "both"):   # rules_guard_failures' runs, read back from the files run_topic wrote
         with open(os.path.join(tmp, f"rising-yield.{m}.on{tag}.json")) as fh:
-            if json.load(fh)["yield_guard"] != y:
-                f.append(f"yield_guard differs under {m}")
+            res = json.load(fh)
+            for key, block in (("yield_guard", y), ("listing_guard", lg)):
+                if res[key] != block:
+                    f.append(f"{key} differs under {m}")
+    if (lg["version"], lg["dropped"], len(lg["by_period"])) != ("lg-1", 0, len(years)):
+        f.append(f"listing_guard {lg['version']} dropped {lg['dropped']} over {len(lg['by_period'])} rebalances "
+                 "(no line here has an ipoDate)")
+    if lg["relisted"] != [dict(zip(("symbol", "predecessor", "listed", "source"), r))
+                          for r in sorted(du.RELISTED_V1)]:
+        f.append(f"listing_guard lists {len(lg['relisted'])} relisted lines, not RELISTED_V1's {len(du.RELISTED_V1)}")
     if y["hand_sha256"] != hashlib.sha256(json.dumps(y["hand"], sort_keys=True).encode()).hexdigest():
         f.append("yield_guard hand_sha256 is not the sha of its hand entries")
     listed = ["2011-07-01", "2012-07-01", "2013-07-01"]
@@ -4237,7 +4251,8 @@ def main():
         ur2.UNIVERSE_RULES = du.UNIVERSE_RULES_V2
         expect_fail(f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)",
                     fcf_rules_failures(srcs["fcf-conversion"], tmp, mod=ur2, tag=".ur2"))
-        expect("rising-yield universe rules ur-6, its SAO class twin, prior-year guard and yield rule end to end",
+        expect("rising-yield universe rules ur-6, its SAO class twin, prior-year guard, yield rule and listing guard "
+               "end to end",
                ry_rules_failures(srcs["rising-yield"], tmp))
         for v, held in ((5, "APOS"), (4, "APOS and MFIC")):
             older = load_topic("rising-yield")
