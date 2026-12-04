@@ -2770,7 +2770,7 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
         f.append("yield_guard hand_sha256 is not the sha of its hand entries")
     listed = ["2011-07-01", "2012-07-01", "2013-07-01"]
     want = {"above_ceiling": len(years) - 1, "cross_currency": 0, "unverifiable": 0, "same_currency": 0,
-            "scale": len(listed), "class_cap": 0}
+            "scale": len(listed), "class_cap": 0, "currency": 0, "paid_basis": 0, "predecessor": 0}
     if y["by_reason"] != want:
         f.append(f"yield_guard by_reason {y['by_reason']}, want {want}")
     got = [(d["rebalance_date"], d["fy"]) for d in y["drops"] if d["symbol"] == RY_LISTED]
