@@ -159,9 +159,6 @@ ONE_OFF_PAYMENTS = (
     ("DRREDDY.NS", "2011-06-30", 971.7976, 11.25, "scale", _DRL_PAID),
     ("DRREDDY.NS", "2012-06-28", 1187.7525, 13.75, "scale", _DRL_PAID),
     ("DRREDDY.NS", "2013-07-12", 1295.73, 15.0, "scale", _DRL_PAID),
-    ("PGHH.NS", "2017-05-17", 362.0, 0.0, "special",
-     "An interim dividend of Rs 362 a share for 2016-17, beside that year's final of Rs 27. Procter & Gamble Hygiene "
-     "and Health Care, dividends, https://in.pg.com/india-investors/pghh/shareholder-info/dividends/"),
     ("KDP", "2018-07-10", 103.75, 0.0, "special",
      "The special cash dividend of $103.75 a share at the Keurig merger, of record 6 Jul 2018, paid 10 Jul. Keurig "
      "Dr Pepper, Form 8-K, 9 Jul 2018, "
