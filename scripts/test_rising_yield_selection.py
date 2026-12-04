@@ -31,6 +31,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -160,7 +161,7 @@ def book(keys):
 PRIOR_EXPECT = {"currency_switch_fy1": 1, "no_prior_in_window_fy1": 3, "currency_switch_fy2": 1,
                 "no_prior_in_window_fy2": 2}
 YIELD_EXPECT_C = {"above_ceiling": 2, "cross_currency": 1, "unverifiable": 1, "same_currency": 0, "scale": 1,
-                  "class_cap": 0}
+                  "class_cap": 0, "currency": 0, "paid_basis": 0, "predecessor": 0}
 DROPS_C = [("CEIL", "above_ceiling", F19), ("HAND", "scale", F18), ("TWO", "cross_currency", F18),
            ("TWO", "above_ceiling", F19), ("UNVER2", "unverifiable", F17), ("XCUR1", "cross_currency", F18)]
 # 30 refills under a line the rule drops: the 30th refill is rank 31 on the screen
@@ -280,12 +281,18 @@ def early_rows(con, table):
 
 
 def committed_check_failures(src):
-    """committed_failures on made-up leg files: it passes one whose hand entries and sha are the code's, and refuses
-    one that records a hand_stale entry and one whose sha differs."""
-    code = load(src).YieldGuard(LEG).block()
-    good = {"reach": "c", "hand": code["hand"], "hand_sha256": code["hand_sha256"], "hand_stale": []}
-    files = {"returns_NYSE.json": good, "returns_SET.json": {**good, "hand_sha256": "0" * 64},
-             "returns_LSE.json": {**good, "hand_stale": [{"symbol": "X", "fy": "2020-12-31"}]}}
+    """committed_failures on made-up leg files, each with its own leg's hand entries: it passes one whose entries
+    and sha are the code's, and refuses one that records a hand_stale entry and one whose sha differs."""
+    mod = load(src)
+
+    def good(leg):
+        code = mod.YieldGuard(leg).block()
+        return {"reach": "c", "hand": code["hand"], "hand_sha256": code["hand_sha256"], "hand_stale": []}
+    us = good("NYSE_NASDAQ_AMEX")
+    if not us["hand"]:
+        return ["committed check fixture: the US leg has no hand entries to pass"]
+    files = {"returns_NYSE_NASDAQ_AMEX.json": us, "returns_SET.json": {**good("SET"), "hand_sha256": "0" * 64},
+             "returns_LSE.json": {**good("LSE"), "hand_stale": [{"symbol": "X", "fy": "2020-12-31"}]}}
     with tempfile.TemporaryDirectory() as tmp:
         for name, block in files.items():
             with open(os.path.join(tmp, name), "w") as fh:
@@ -308,6 +315,7 @@ def failures(src):
     out = []
     try:
         mod = load(src)
+        out += hand_list_failures(mod)
         con = fetch(mod, MAIN, EX, [D])
         con.execute("INSERT INTO cap_check (symbol, filing_epoch, rule, cap_div) VALUES ('RAWCAP', ?, 'checked', 2.0)",
                     [ep(F19)])
@@ -367,6 +375,31 @@ def failures(src):
     cut, *kept = CLIPS
     if early.get(cut) or early_m.get(cut) or not all(early.get(s) and early_m.get(s) for s in kept):
         out.append(f"the clip cut: rows before the first own day {early} (metrics {early_m}): want none for {cut} only")
+    return out
+
+
+def hand_list_failures(mod):
+    """YIELD_HAND as written: each entry a symbol, an ISO period end, a leg PRESETS names, a kind on HAND_KINDS, a
+    positive vendor yield and raw cap, and one line of evidence that cites no tracker; no entry twice."""
+    legs, out, seen = {"_".join(ex) for _, ex in mod.PRESETS}, [], set()
+    for e in mod.YIELD_HAND:
+        if len(e) != 7:
+            out.append(f"hand entry {e[:2]}: {len(e)} fields")
+            continue
+        s, fy, leg, kind, y, cap, ev = e
+        try:
+            date.fromisoformat(fy)
+        except (TypeError, ValueError):
+            out.append(f"hand entry {s}: period end {fy!r}")
+        if leg not in legs or kind not in mod.HAND_KINDS:
+            out.append(f"hand entry {s} {fy}: leg {leg!r}, kind {kind!r}")
+        if not all(isinstance(x, (int, float)) and x > 0 for x in (y, cap)):
+            out.append(f"hand entry {s} {fy}: vendor yield {y!r}, raw cap {cap!r}")
+        if not isinstance(ev, str) or not ev.strip() or "\n" in ev or re.search(r"#\d|tracker", ev, re.I):
+            out.append(f"hand entry {s} {fy}: evidence {ev!r}")
+        if (s, fy, leg) in seen:
+            out.append(f"hand entry {s} {fy} {leg} twice")
+        seen.add((s, fy, leg))
     return out
 
 
@@ -441,6 +474,16 @@ MUTANTS = {
                                      "        {YIELD_INPUT_CTES.replace('MAX(marketCap) AS marketCap FROM metrics_cache', "
                                      "'MAX(cap_used) AS marketCap FROM km')}\n"),
     "hop floor 180 days (lr-1's US window)": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 180 "),
+    # the hand list as written
+    "a hand entry's leg misnamed": ('("DD", "2006-12-31", "NYSE_NASDAQ_AMEX",', '("DD", "2006-12-31", "NYSE",'),
+    "a hand entry's kind off the list": ('"2007-12-31", "NYSE_NASDAQ_AMEX", "predecessor"',
+                                         '"2007-12-31", "NYSE_NASDAQ_AMEX", "merger"'),
+    "a hand entry's period end not a date": ('("BN.TO", "2008-12-31",', '("BN.TO", "2008-12",'),
+    "a hand entry with no vendor yield": ('"scale", 0.07206460011090267,', '"scale", 0,'),
+    "a hand entry short a field": ('"scale", 0.07206460011090267, 4745742007.5,', '"scale", 0.07206460011090267,'),
+    "a hand entry's evidence citing an issue": ('reads 7.2% on a $4.75bn cap."', 'reads 7.2% on a $4.75bn cap (#12)."'),
+    "a hand entry listed twice": ("YIELD_HAND = (\n",
+                                  'YIELD_HAND = (\n    ("BN.TO", "2008-12-31", "TSX", "scale", 0.07, 1.0, "again"),\n'),
     # the clip cut
     "no clip cut": ("    if cut:   # a lookback_clip", "    if False:   # a lookback_clip"),
     "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),
