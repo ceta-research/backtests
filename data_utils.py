@@ -4245,10 +4245,9 @@ NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
     ("TCPA", "notes", "TransCanada PipeLines' 6.250% junior subordinated notes due 2085 (TC Energy's announcement of "
                       "2025-10-09): the profile name 'TransCanada PipeLines Limited 6' (a coupon alone), ISIN "
                       "US8935266812; closes 23.04 to 23.24 in its July 2026 window"),
-    ("ENBA", "notes", "Enbridge's 6.375% subordinated notes, Series 2018-B, due 2078 (its 2018 Form 8-A): the profile "
-                      "name 'Enbridge Inc. 6.375 "
-                      "SNT18 B 78' (SNT, not NT), with no ISIN, on the common ENB's CIK; closes 24.22 to 27.16 in its "
-                      "July windows from 2018 to 2022"),
+    ("ENBA", "notes", "Enbridge's 6.375% subordinated notes, Series 2018-B, due 2078 (its 2018 Form 8-A): the "
+                      "profile name 'Enbridge Inc. 6.375 SNT18 B 78' (SNT, not NT), with no ISIN, on the common ENB's "
+                      "CIK; closes 24.22 to 27.16 in its July windows from 2018 to 2022"),
     ("WALA", "notes", "Western Alliance's subordinated debentures due 2056: the profile name 'Western Alliance "
                       "Bancorporation SUB DEBENTURS 56' misspells debentures, ISIN US9576382082, on the common WAL's "
                       "CIK, and its 25 FY yield and dividend-per-share rows equal WAL's; closes 25.08 to 26.29 in its "
@@ -4261,12 +4260,16 @@ NON_ORDINARY_KNOWN_V5 = NON_ORDINARY_KNOWN_V4 + (
                       "the profile name 'PennantPark Floating Rate Capital Ltd.' has no debt term, ISIN US70806A2050, "
                       "the second on the common PFLT's CIK; closes 25.23 to 25.73 in its July 2026 window"),
     # bank capital notes under the bank's name, as ur-4 lists AN3PH.AX and AN3PJ.AX
-    ("AN3PG.AX", "notes", "ANZ capital notes, prices near a 100 face value beside ANZ.AX, the share: the profile names "
-                          "it 'Australia and New Zealand Banking Group Ltd', not actively trading, with the share's "
-                          "ISIN AU000000ANZ3; closes 101.95 to 108.94 in its July windows from 2017 to 2023"),
-    ("WBCPL.AX", "notes", "Westpac capital notes, prices near a 100 face value beside WBC.AX, the share: the profile "
-                          "names it 'Westpac Banking Corporation', ISIN AU0000229452, and its 38 FY rows equal "
-                          "WBC.AX's; closes 102.10 to 105.68 in its July windows from 2023 to 2026"),
+    ("AN3PG.AX", "notes", "ANZ Capital Notes 4, redeemed at the 100 face value in March 2024 (ANZ's release of "
+                          "2024-03-20): the profile names it 'Australia and New Zealand Banking Group Ltd', not "
+                          "actively trading, with the share's ISIN AU000000ANZ3; closes 101.95 to 108.94 in its July "
+                          "windows from 2017 to 2023"),
+    ("AN3PL.AX", "notes", "ANZ Capital Notes 9, issued at a 100 face value in March 2024 (ANZ's release of "
+                          "2024-03-20): the profile names it 'Australia and New Zealand Banking Group Ltd', ISIN "
+                          "AU0000321788"),
+    ("WBCPL.AX", "notes", "Westpac Capital Notes 9, issued at a 100 face value on 2022-07-20 (Westpac's offer of June "
+                          "2022): the profile names it 'Westpac Banking Corporation', ISIN AU0000229452, and its 38 FY "
+                          "rows equal WBC.AX's; closes 102.10 to 105.68 in its July windows from 2023 to 2026"),
     # preference shares under the issuer's plain name or a ZDP label, which the name terms don't match
     ("PDPA", "preferred", "Pearl Diver Credit Company's 8.00% Series A term preferred stock due 2029 (its Form 8-K "
                           "cover page): the profile name 'Pearl Diver Credit Company Inc.' has no preferred term, ISIN "

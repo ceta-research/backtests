@@ -43,10 +43,11 @@ BCE-PY.TO's line end, which acts on a keep-list line. Each has must-fail mutants
 ur-5 (cfg=UNIVERSE_RULES_V5) is ur-4 plus the lines PROFILE_V5 holds (real profile rows: HFC and MLHR, old tickers
 whose renamed lines DINO and MLKN carry their history and stay, the business development companies OBDE and MFIC,
 BD15.L, Tate & Lyle's preference line, whose ordinary line TATE.L stays, NOTES_V5, fifteen US notes lines whose name
-the name terms miss, whose issuers' commons (PRU, WAL) stay, AN3PG.AX and WBCPL.AX, bank capital notes under the
-bank's name, whose share WBC.AX stays, PDPA, a term preferred under its issuer's plain name, and ASIZ.L, a zero
-dividend preference line; each reads known under ur-5 and as under ur-4 otherwise), with ur-4's texts, order, line starts, line ends and lookback
-clip. No topic stores it yet, so it has no freeze. Its rows and shape have must-fail mutants.
+the name terms miss, whose issuers' commons (PRU, WAL) stay, AN3PG.AX, AN3PL.AX and WBCPL.AX, bank capital notes
+under the bank's name, whose share WBC.AX stays, PDPA, a term preferred under its issuer's plain name, and ASIZ.L, a
+zero dividend preference line; each reads known under ur-5 and as under ur-4 otherwise), with ur-4's texts, order,
+line starts, line ends and lookback clip. No topic stores it yet, so it has no freeze. Its rows and shape have
+must-fail mutants.
 
 Usage: python scripts/test_universe_rules.py
 """
@@ -1777,7 +1778,8 @@ def one_copy_failures():
 NOTES_V5 = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
             "MHNC", "PFLA")
 NEW_KNOWN_V5 = {"HFC": "renamed line", "MLHR": "renamed line", "OBDE": "fund", "MFIC": "fund",
-                "BD15.L": "preferred", **{s: "notes" for s in NOTES_V5}, "AN3PG.AX": "notes", "WBCPL.AX": "notes",
+                "BD15.L": "preferred", **{s: "notes" for s in NOTES_V5}, "AN3PG.AX": "notes", "AN3PL.AX": "notes",
+                "WBCPL.AX": "notes",
                 "PDPA": "preferred", "ASIZ.L": "preferred"}
 # symbol, exchange, companyName, isin, cik, isFund, isEtf, isAdr, industry, then the ur-5 and ur-4 reasons wanted.
 # Real profile rows (cik not read): ur-5's added lines and the lines that keep their history.
@@ -1824,6 +1826,8 @@ PROFILE_V5 = [
     ("PFLA", "NYSE", "PennantPark Floating Rate Capital Ltd.", "US70806A2050", None, F, F, F, "Asset Management",
      "known", None),
     ("AN3PG.AX", "ASX", "Australia and New Zealand Banking Group Ltd", "AU000000ANZ3", None, F, F, F,
+     "Banks - Diversified", "known", None),
+    ("AN3PL.AX", "ASX", "Australia and New Zealand Banking Group Ltd", "AU0000321788", None, F, F, F,
      "Banks - Diversified", "known", None),
     ("WBCPL.AX", "ASX", "Westpac Banking Corporation", "AU0000229452", None, F, F, F, "Banks - Diversified", "known",
      None),
@@ -1999,7 +2003,7 @@ def main():
         expect_fail(f"ur-4 line_starts, {label}", v4_line_start_failures(rules=cls))
     for label, cls in line_end_mutants().items():
         expect_fail(f"ur-4 line_ends, {label}", v4_line_end_failures(rules=cls))
-    expect("ur-5: HFC, MLHR, OBDE, MFIC, BD15.L, PDPA, ASIZ.L, the two ASX capital notes and the fifteen US notes "
+    expect("ur-5: HFC, MLHR, OBDE, MFIC, BD15.L, PDPA, ASIZ.L, the three ASX capital notes and the fifteen US notes "
            "lines known, DINO, MLKN, TATE.L, PRU, WAL and WBC.AX kept, every ur-4 case unchanged", v5_failures())
     expect("ur-5 on the ur-1 cases, pasted as a filter too",
            ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
