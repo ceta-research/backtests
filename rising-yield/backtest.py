@@ -91,11 +91,261 @@ PRIOR_FY_MAX_DAYS = 430
 # SAME_CCY_BAND), "c" (a, plus the rows on YIELD_HAND).
 YIELD_REACH = "c"
 SAME_CCY_BAND = (0.5, 2.0)
-HAND_KINDS = ("scale", "class_cap")
+# What a listed row's vendor yield got wrong, against the company's filings: scale (its cap's price or share count is
+# on another basis), class_cap (the cap covers one class of an Up-C company), currency (a cap in the trading currency
+# filed under the reporting one), paid_basis (dividends paid that count more than the ordinary dividend: interest,
+# minority holders', another year's), predecessor (another company's figures, from a later merger).
+HAND_KINDS = ("scale", "class_cap", "currency", "paid_basis", "predecessor")
 # Reviewed rows the 25% ceiling can't see: (symbol, FY period end, found_in leg, kind, the vendor dividendYield and
 # raw key_metrics marketCap it was sourced on, evidence). A listed row drops its line at every rebalance that reads it
-# as one of its three rows, on its own leg only.
-YIELD_HAND = ()
+# as one of its three rows, on its own leg only. A row a screen reads as the current row is listed when its vendor
+# yield is over 1.25 times the filing's, shows a yield where nothing was paid, or rests on a class cap. Any other
+# wrong row is listed only where a screen whose current row isn't listed would, on the filings' yields, lose its
+# rising run or keep under 0.8 of the vendor's rise.
+YIELD_HAND = (
+    ("CCL.AX", "2005-12-31", "ASX", "scale", 0.11960271895288141, 1709827350.0,
+     "Coca-Cola Amatil 2005 financial statements: dividends paid A$204.5m (cash, net of DRP) on 747.7m ordinary "
+     "shares at 31 Dec 2005, close A$7.71, a 3.5% yield, where the vendor reads 12.0% on a A$1.71bn cap"),
+    ("CCL.AX", "2007-12-31", "ASX", "scale", 0.13669329829202356, 1739661000.0,
+     "Coca-Cola Amatil 2007 annual report: dividends paid A$237.8m on 755.0m shares at 31 Dec 2007, close A$9.48, a "
+     "3.3% yield, where the vendor reads 13.7% on a A$1.74bn cap"),
+    ("CCL.AX", "2008-12-31", "ASX", "scale", 0.15125649291863305, 1701084000.0,
+     "Coca-Cola Amatil 2008 annual report: dividends paid A$257.3m on 735.6m shares at 31 Dec 2008, close A$9.19, a "
+     "3.8% yield, where the vendor reads 15.1% on a A$1.70bn cap"),
+    ("CCL.AX", "2011-12-31", "ASX", "scale", 0.1963159767619459, 1750749000.0,
+     "Coca-Cola Amatil 2011 annual report: dividends paid A$343.7m (A$378.6m declared less A$34.9m DRP) on 759.6m "
+     "shares at 31 Dec 2011, close A$11.51, a 3.9% yield, where the vendor reads 19.6% on a A$1.75bn cap"),
+    ("GMA.AX", "2023-12-31", "ASX", "scale", 0.2089724956478755, 893356799.9999999,
+     "Helia 2023 annual report: dividends paid A$186.7m; market cap A$1,308.5m at A$4.35 on 31 Dec 2023 (about 300.8m"
+     " shares), a 14.3% yield, where the vendor reads 20.9% on a A$893m cap"),
+    ("3698.HK", "2014-12-31", "HKSE", "paid_basis", 0.06953081993807791, 30782191291.6617,
+     "Huishang Bank's Annual Report 2014: ordinary dividends paid RMB 1,658.9m on 11,049.8m shares at HK$3.49 (RMB "
+     "2.79) on 2014-12-31, a 5.39% yield, where the vendor reads 6.95% from RMB 2,140.3m."),
+    ("3698.HK", "2019-12-31", "HKSE", "paid_basis", 0.17001960899539698, 31053547477.237995,
+     "Huishang Bank's Annual Report 2019: ordinary dividends paid RMB 669.7m (FY2018 final RMB 0.056 a share) on "
+     "12,154.8m shares at HK$2.86 (RMB 2.56) on 2019-12-31, a 2.15% yield, where the vendor reads 17.0% from RMB "
+     "5,279.7m."),
+    ("6881.HK", "2021-12-31", "HKSE", "paid_basis", 0.15441295394966795, 45414920320.00001,
+     "China Galaxy's 2021 annual report: ordinary dividends paid RMB 2,230.2m (FY2020 final RMB 0.22 a share) on "
+     "10,137.3m shares at HK$4.48 (RMB 3.66) on 2021-12-31, a 6.02% yield, where the vendor reads 15.4% from RMB "
+     "7,012.7m."),
+    ("BVT.JO", "2013-06-30", "JNB", "scale", 0.21082947571157679, 10352987847.800001,
+     "Bidvest 2013 integrated report: net dividends paid R2,089.0m (R2,182.7m gross less R93.7m on treasury shares) "
+     "on 313.6m net shares, close 24,495c (R244.95) on 30 Jun 2013, market cap R76.8bn net of treasury, a 2.7% yield,"
+     " where the vendor reads 21.1% on a R10.35bn cap"),
+    ("REM.JO", "2006-03-31", "JNB", "scale", 0.21294862859872313, 21958347563.775,
+     "Remgro annual report FY2006: dividends paid to Remgro shareholders R4,525m (R4,676m incl. R151m to minorities) "
+     "on 482.9m shares (447.4m listed ordinary net of treasury + 35.5m unlisted B, same dividend), close R135.00 on "
+     "31 Mar 2006, a 6.9% yield, where the vendor reads 21.3% on a R21.96bn cap"),
+    ("9104.T", "2004-03-31", "JPX", "paid_basis", 0.026793973177111526, 643465599000.0,
+     "MOL annual report 2004: cash dividends paid JPY 10,802m in the year to 31 Mar 2004 on about 1,197m shares, "
+     "close about JPY 536 on 31 Mar 2004, cap about JPY 642bn, a 1.7% yield, where the vendor reads 2.7% using JPY "
+     "17,241m"),
+    ("BGEO.L", "2015-12-31", "LSE", "currency", 0.1451314680527645, 565108319.3769,
+     "Bank of Georgia's results: the FY2014 results recommend GEL 2.1 a share for the 2015 AGM, and the FY2015 "
+     "results call the next one a 14% rise over the 2014 dividend; at 1,904p on 2015-12-31 and the NBG period-end "
+     "rate of 3.5492 GEL/GBP the share is GEL 67.58, a 3.11% yield, where the vendor reads 14.51% on a 'GEL' 565m "
+     "cap."),
+    ("BGEO.L", "2022-12-31", "LSE", "currency", 0.15945606218654812, 1235123941.3500001,
+     "Bank of Georgia Group's 1H 2023 report: dividends paid in 2022 were GEL 112.1m (2021 final, GEL 2.33) and GEL "
+     "84.4m (2022 interim, GEL 1.85); 44.98m shares at 2,605p and the NBG rate of 3.2581 GEL/GBP make a GEL 3.82bn "
+     "cap and a 5.15% yield, where the vendor reads 15.95% on a 'GEL' 1.24bn cap that is really GBP."),
+    ("BGEO.L", "2023-12-31", "LSE", "currency", 0.21740552141649305, 1817678221.5,
+     "Bank of Georgia Group's 1H 2024 report: dividends paid in 2023 were GEL 262.5m (2022 final, GEL 5.80) and GEL "
+     "134.1m (2023 interim, GEL 3.06); 43.61m shares at 3,975p and the NBG rate of 3.4228 GEL/GBP make a GEL 5.93bn "
+     "cap and a 6.68% yield, where the vendor reads 21.74%."),
+    ("ICG.L", "2008-03-31", "LSE", "scale", 0.04977143431578362, 863949383.64,
+     "ICG's 2008 annual report: dividends paid GBP 43.0m (41.5p final plus 19.5p interim); 86.2m shares at the GBP "
+     "15.63 market price on 31 March 2008 make a GBP 1,348m cap and a 3.19% yield, where the vendor reads 4.98% on a "
+     "GBP 864m cap."),
+    ("TATE.L", "2005-03-31", "LSE", "scale", 0.16294343034151296, 546201830.9879999,
+     "Tate & Lyle's 2006 annual report note 13: dividends paid GBP 89m in the year to 2005-03-31; the ten-year review"
+     " gives a 531.5p close and a GBP 2,586m cap, a 3.44% yield, where the vendor reads 16.29% on a GBP 546m cap."),
+    ("TATE.L", "2008-03-31", "LSE", "scale", 0.1880465294124251, 558372442.8634,
+     "Tate & Lyle's 2008 annual report note 14: dividends paid GBP 105m in the year to 2008-03-31; the ten-year "
+     "review gives a 540.0p close and a GBP 2,484m cap, a 4.23% yield, where the vendor reads 18.80% on a GBP 558m "
+     "cap."),
+    ("TBCG.L", "2018-12-31", "LSE", "currency", 0.10417813914398946, 820556027.4200001,
+     "TBC Bank Group's FY2018 results: dividends paid GEL 85.5m in the cash flow statement; 54.24m shares at 1,522p "
+     "and the NBG period-end rate of 3.3955 GEL/GBP make a GEL 2.80bn cap and a 3.05% yield, where the vendor reads "
+     "10.42% on a 'GEL' 821m cap."),
+    ("TBCG.L", "2019-12-31", "LSE", "currency", 0.1292291434919316, 711356568.0,
+     "TBC Bank Group's FY2019 results: dividends paid GEL 91.9m in the cash flow statement; 55.16m shares at 1,300p "
+     "and the NBG period-end rate of 3.7593 GEL/GBP make a GEL 2.70bn cap and a 3.41% yield, where the vendor reads "
+     "12.92% on a 'GEL' 711m cap."),
+    ("TBCG.L", "2022-12-31", "LSE", "currency", 0.19257040096859412, 1240974723.0,
+     "TBC Bank Group's 1H 2023 report: dividends paid in 2022 were GEL 2.16 (2021 final, 15 Jul) and GEL 2.50 (2022 "
+     "interim, 14 Oct); at 2,270p on 2022-12-30 and the NBG rate of 3.2581 GEL/GBP the share is GEL 73.96, a 6.30% "
+     "yield, where the vendor reads 19.26% on a 'GEL' 1.24bn cap that is really GBP."),
+    ("NMDC.NS", "2004-03-31", "NSE", "scale", 0.000398924929176353, 1121263594440.0,
+     "NMDC annual report 2003-04: dividends paid Rs 44.73 crore on 132.16m shares of Rs 10, price Rs 325.40 on 31 Mar"
+     " 2004 (the quarter's low, recorded that day, per the report's market price table), cap Rs 43.0bn, a 1.0% yield,"
+     " where the vendor reads 0.04% on a Rs 1,121bn cap"),
+    ("NMDC.NS", "2005-03-31", "NSE", "scale", 0.0009784496753842543, 1121263594440.0,
+     "NMDC annual report 2004-05: dividends paid Rs 109.71 crore on 132.16m shares of Rs 10, price about Rs 1,150 on "
+     "31 Mar 2005 (Q4 range Rs 637-1,280 per the report), cap about Rs 152bn, a 0.72% yield, where the vendor reads "
+     "0.10% on a Rs 1,121bn cap"),
+    ("NMDC.NS", "2008-03-31", "NSE", "scale", 0.006109004091538772, 1052872105440.0,
+     "NMDC annual report 2007-08: dividends paid Rs 643.20 crore on 132.16m shares of Rs 10 (before the 2008 split "
+     "and bonus), BSE close Rs 10,346.80 on 31 Mar 2008, cap Rs 1,367bn, a 0.47% yield, where the vendor reads 0.61% "
+     "on a Rs 1,053bn cap"),
+    ("NMDC.NS", "2009-03-31", "NSE", "scale", 0.015337556810184061, 474814867200.0,
+     "NMDC annual report 2008-09: dividends paid Rs 728.25 crore on 3,964.7m shares of Re 1, BSE close Rs 156.70 on "
+     "31 Mar 2009, cap Rs 621.3bn, a 1.2% yield, where the vendor reads 1.5% on a Rs 475bn cap"),
+    ("NMDC.NS", "2012-03-31", "NSE", "scale", 0.03353741617225545, 490634100000.0,
+     "NMDC FY2011-12: dividends paid Rs 1,645.46 crore (excluding Rs 265.39 crore dividend tax) on 3,964.7m shares, "
+     "NSE close Rs 161.00 on 30 Mar 2012, a 2.58% yield, where the vendor reads 3.35% on a Rs 491bn cap"),
+    ("NMDC.NS", "2013-03-31", "NSE", "scale", 0.15877570483414336, 137337762240.0,
+     "NMDC Annual Report 2012-13: dividends paid Rs 2,180.59 crore (excluding Rs 353.74 crore dividend tax) on "
+     "3,964.7m shares, NSE close Rs 137.10 on 28 Mar 2013 (last session of FY13), a 4.0% yield, where the vendor "
+     "reads 15.9% on a Rs 137bn cap"),
+    ("CUZ", "2003-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.16558728776415463, 1054591825.0,
+     "Cousins' FY2003 10-K: common dividends paid $172.2m (regular $1.48 plus a $2.07 special of $100.5m paid 22 Sep "
+     "2003); the Q4 2003 supplemental gives $30.60 on 48.835m shares at year end, a $1,494m cap and an 11.5% yield, "
+     "where the vendor reads 16.6% on a $1,055m cap."),
+    ("DD", "2006-12-31", "NYSE_NASDAQ_AMEX", "predecessor", 0.18421811878724392, 7621400160.000001,
+     "Old DuPont's FY2007 10-K: dividends paid to stockholders $1,378m in 2006 ($1,368m common), 922.1m shares at "
+     "year end, $48.71 close on 29 Dec 2006, a $44.9bn cap and a 3.0% yield, where the vendor reads 18.4% on a $7.6bn"
+     " cap."),
+    ("DD", "2007-12-31", "NYSE_NASDAQ_AMEX", "predecessor", 0.20277850713985854, 7456411536.54,
+     "Old DuPont's FY2007 10-K: dividends paid to stockholders $1,409m in 2007 ($1,399m common), 899.3m shares at "
+     "year end (986.3m issued less 87.0m treasury), $44.09 close, a $39.6bn cap and a 3.5% yield, where the vendor "
+     "reads 20.3% on a $7.5bn cap."),
+    ("DD", "2015-12-31", "NYSE_NASDAQ_AMEX", "predecessor", 0.19513496401955507, 11545855000.0,
+     "Old DuPont's FY2016 10-K: dividends paid to stockholders $1,546m in 2015 ($1,536m common), 871.3m shares at "
+     "year end, $66.60 close, a $58.0bn cap and a 2.6% yield, where the vendor reads 19.5% on an $11.5bn cap."),
+    ("DD", "2016-12-31", "NYSE_NASDAQ_AMEX", "predecessor", 0.19564044839194533, 12584309738.79,
+     "Old DuPont's FY2016 10-K: dividends paid to stockholders $1,335m in 2016 ($1,325m common), 863.0m shares at "
+     "year end, $73.40 close, a $63.3bn cap and a 2.1% yield, where the vendor reads 19.6% on a $12.6bn cap."),
+    ("IBKR", "2006-12-31", "NYSE_NASDAQ_AMEX", "class_cap", 0.13124353416163081, 4861919515.32,
+     "IBKR's FY2007 10-K cash flow: $164.5m 'Dividends paid by IBG LLC prior to May 4, 2007' in 2006, paid to IBG "
+     "LLC's pre-IPO members; Class A did not exist until May 2007, so the vendor's 13.1% on an implied $1.25bn cap "
+     "has no filing counterpart."),
+    ("IBKR", "2007-12-31", "NYSE_NASDAQ_AMEX", "class_cap", 0.20851148880070192, 5016526369.92,
+     "IBKR's FY2007 10-K: 'No dividends have been paid on our common stock'; the $158.5m the vendor reads is "
+     "'Dividends paid by IBG LLC prior to May 4, 2007' to pre-IPO members; Class A was 40.14m shares (about 10.3% of "
+     "IBG LLC) at $32.32, a $1.30bn cap, so Class A's yield is 0% where the vendor reads 20.9%."),
+    ("TRTN", "2017-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.07122108323118544, 1903326850.0,
+     "Triton's FY2017 10-K: dividends paid $135.6m ($1.80 a share) on 80.69m shares at year end; the 2018 proxy gives"
+     " a $37.45 close on 29 Dec 2017, a $3.02bn cap and a 4.5% yield, where the vendor reads 7.1% on a $1.90bn cap."),
+    ("TRTN", "2019-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.08638559328003005, 1923746700.0,
+     "Triton's FY2019 10-K: dividends paid on common shares $153.9m ($2.08 a share; $12.3m preferred excluded); "
+     "72.21m shares at year end (80.98m issued less 8.77m treasury) and the 2020 proxy's $40.20 close give a $2.90bn "
+     "cap and a 5.3% yield, where the vendor reads 8.6% on a $1.78bn implied cap."),
+    ("TRTN", "2020-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.09905351878390531, 1891997400.0,
+     "Triton's FY2022 10-K: dividends paid on common shares $146.5m in 2020 ($40.9m preferred excluded); 67.25m "
+     "common shares at year end (81.15m issued less 13.90m treasury) and the 2021 proxy's $48.51 close give a $3.26bn"
+     " cap and a 4.5% yield, where the vendor reads 9.9% on a $1.48bn implied cap."),
+    ("TRTN", "2021-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.1114794890004617, 1817670692.76,
+     "Triton's FY2022 10-K: dividends paid on common shares $157.3m in 2021 ($45.3m preferred excluded); 65.87m "
+     "common shares at year end and the 2022 proxy's $60.23 close give a $3.97bn cap and a 4.0% yield, where the "
+     "vendor reads 11.1% on a $1.41bn implied cap."),
+    ("TRTN", "2022-12-31", "NYSE_NASDAQ_AMEX", "scale", 0.15081068679296275, 1420894000.0,
+     "Triton's FY2022 10-K: dividends paid on common shares $162.2m ($2.65 a share; $52.1m preferred excluded); "
+     "56.89m common shares at year end (81.38m issued less 24.49m treasury) and the 2023 proxy's $68.78 close give a "
+     "$3.91bn cap and a 4.1% yield, where the vendor reads 15.1% on a $1.08bn implied cap."),
+    ("VIRT", "2020-12-31", "NYSE_NASDAQ_AMEX", "class_cap", 0.15815056849923642, 7595593770.222836,
+     "Virtu's FY2020 10-K: dividends $120.5m in 2020 ($0.96 a Class A share) plus $363.9m distributions to non-"
+     "controlling LLC members; the vendor reads the FY2021 10-K's combined $484.4m over a Class A-only cap (122.01m x"
+     " $25.17 = $3.07bn), 15.8%, where Class A's yield is $0.96 / $25.17 = 3.8%."),
+    ("EQTL3.SA", "2008-12-31", "SAO", "paid_basis", 0.19634068347850087, 1064247084.7,
+     "Equatorial 2008 financial statements: the company paid R$148.7m in dividends and JCP to its own shareholders "
+     "(consolidated line R$209.0m includes subsidiaries' payouts to their other shareholders) on 105.6m shares, close"
+     " R$10.02 at end-2008, a 14.1% yield, where the vendor reads 19.6% on its R$209.0m"),
+    ("EQTL3.SA", "2021-12-31", "SAO", "paid_basis", 0.054607045294346984, 22342886223.26,
+     "Equatorial 2021 DFP (CVM): the company paid R$707.1m in dividends to its own shareholders (consolidated line "
+     "R$1,220.1m) on 981.7m shares outstanding, B3 close R$22.61 on 30 Dec 2021, cap R$22.2bn, a 3.2% yield, where "
+     "the vendor reads 5.5% on its R$1,220.1m"),
+    ("GGBR3.SA", "2005-12-31", "SAO", "scale", 0.1144321798973154, 8038804782.469999,
+     "Gerdau 2005 annual statements: parent paid R$889.4m in dividends and JCP (consolidated R$1,077.2m) on 154.4m ON"
+     " + 287.6m PN outstanding, B3 closes R$29.68 ON / R$39.30 PN on 29 Dec 2005, cap R$15.9bn, a 5.6% yield, where "
+     "the vendor reads 11.4% on a R$8.04bn cap"),
+    ("GGBR3.SA", "2022-12-31", "SAO", "scale", 0.17067868555906518, 34678919042.4,
+     "Gerdau S.A. 2022 DFP (CVM): dividends and JCP paid by the parent R$5,842.8m (consolidated R$5,891.7m incl. non-"
+     "controlling) on 571.9m ON + 1,091.6m PN outstanding, closes R$24.51 ON / R$29.37 PN on 29 Dec 2022, cap "
+     "R$46.1bn, a 12.7% yield, where the vendor reads about 17.0% on a R$34.7bn cap"),
+    ("GGBR4.SA", "2005-12-31", "SAO", "scale", 0.11501826020408783, 8038804782.469999,
+     "Gerdau 2005 annual statements: parent paid R$889.4m in dividends and JCP (consolidated R$1,077.2m) on 154.4m ON"
+     " + 287.6m PN outstanding, B3 closes R$29.68 ON / R$39.30 PN on 29 Dec 2005, cap R$15.9bn, a 5.6% yield, where "
+     "the vendor reads 11.4% on a R$8.04bn cap"),
+    ("GGBR4.SA", "2022-12-31", "SAO", "scale", 0.16989255036457612, 34678919042.4,
+     "Gerdau S.A. 2022 DFP (CVM): dividends and JCP paid by the parent R$5,842.8m (consolidated R$5,891.7m incl. non-"
+     "controlling) on 571.9m ON + 1,091.6m PN outstanding, closes R$24.51 ON / R$29.37 PN on 29 Dec 2022, cap "
+     "R$46.1bn, a 12.7% yield, where the vendor reads about 17.0% on a R$34.7bn cap"),
+    ("SBSP3.SA", "2009-12-31", "SAO", "scale", 0.05401184834123223, 1442231190.01,
+     "Sabesp 20-F 2011, 2009 column: JCP paid R$303.7m on 227.8m shares, B3 close R$34.38 on 30 Dec 2009, a 3.9% "
+     "yield, where the vendor reads 5.4%"),
+    ("SBSP3.SA", "2010-12-31", "SAO", "scale", 0.1033985130111524, 1837668614.96,
+     "Sabesp 20-F 2011, prior-year column: JCP paid R$398.4m on 227.8m shares, B3 close R$42.59 on 30 Dec 2010, a "
+     "4.1% yield, where the vendor reads 10.3%"),
+    ("SBSP3.SA", "2011-12-31", "SAO", "scale", 0.18864385851960574, 2241912370.3199997,
+     "Sabesp 20-F 2011: interest on shareholders' equity paid R$422.9m (its only distribution form) on 227.8m shares,"
+     " B3 close R$52.03 on 29 Dec 2011, a 3.6% yield, where the vendor reads 18.9% on a R$2.24bn cap"),
+    ("TAEE3.SA", "2019-12-31", "SAO", "scale", 0.18391930138847512, 3541449946.16,
+     "Taesa 2019 DFP (CVM): dividends and JCP paid R$651.3m on 1,033.5m shares (590.7m ON + 442.8m PN), closes "
+     "R$10.28 TAEE3 / R$10.50 TAEE4 on 30 Dec 2019, cap R$10.7bn, a 6.1% yield, where the vendor reads 18.4% on a "
+     "R$3.54bn cap"),
+    ("TAEE4.SA", "2019-12-31", "SAO", "scale", 0.18391930138847512, 3541449946.16,
+     "Taesa 2019 DFP (CVM): dividends and JCP paid R$651.3m on 1,033.5m shares (590.7m ON + 442.8m PN), closes "
+     "R$10.28 TAEE3 / R$10.50 TAEE4 on 30 Dec 2019, cap R$10.7bn, a 6.1% yield, where the vendor reads 18.4% on a "
+     "R$3.54bn cap"),
+    ("TOTS3.SA", "2011-12-31", "SAO", "scale", 0.02104720708941852, 4225295513.34,
+     "Totvs 2011 DFP (CVM): dividends (incl. JCP) paid R$87.1m on 159.5m shares, B3 close R$33.26 on 29 Dec 2011, cap"
+     " R$5.30bn, a 1.6% yield, where the vendor reads 2.1% on a R$4.23bn cap"),
+    ("000927.SZ", "2019-12-31", "SHZ_SHH", "predecessor", 0.07707159563143956, 8244710036.09,
+     "FAW Xiali, the company listed as 000927 in 2019, paid no dividend in 2019 (its 2019 report: no distribution for"
+     " 2017-2019), so its yield on 1,595.2m shares at CNY 5.17 is 0%; the vendor reads 7.71% from CNY 635.4m."),
+    ("001872.SZ", "2004-12-31", "SHZ_SHH", "predecessor", 0.024960685774257575, 37742913336.60368,
+     "The vendor's 2004 row is China Merchants Holdings (International)'s: HK$942.1m dividends paid matches 0144.HK's"
+     " cash flow to the thousand. The company this line was in 2004, Shenzhen Chiwan Wharf, paid CNY 189.2m on 496.0m"
+     " shares at CNY 23.67, a 1.61% yield, against the vendor's 2.50%."),
+    ("600248.SS", "2019-12-31", "SHZ_SHH", "predecessor", 0.07300942531104103, 4038991756.8,
+     "Yanchang Chemical Construction's 2019 annual report: dividends paid CNY 91.8m (CNY 0.10 a share) on 918.0m "
+     "shares at CNY 4.40 on 2019-12-31, a 2.27% yield, where the vendor reads 7.30%."),
+    ("600248.SS", "2023-12-31", "SHZ_SHH", "paid_basis", 0.18282206775821047, 15788324879.999998,
+     "Shaanxi Construction's 2023 annual report: ordinary dividends paid CNY 376.9m (CNY 0.10 a share, paid "
+     "2023-06-28) on 3,768.9m shares at CNY 4.02 on 2023-12-29, a 2.49% yield, where the vendor reads 18.3% from CNY "
+     "2,886.5m."),
+    ("601229.SS", "2018-12-31", "SHZ_SHH", "paid_basis", 0.09750091776242115, 127290268490.00002,
+     "Bank of Shanghai's 2018 annual report: ordinary dividends paid CNY 3,902.9m (FY2017 CNY 0.50 a share) on "
+     "10,928.1m shares at CNY 11.19 on 2018-12-28, a 3.19% yield, where the vendor reads 9.75% from CNY 12,410.9m."),
+    ("601229.SS", "2021-12-31", "SHZ_SHH", "paid_basis", 0.13199439123498868, 101292758540.0,
+     "Bank of Shanghai's 2022 annual report (2021 column): ordinary dividend paid in 2021 CNY 5,682.6m (FY2020 final "
+     "CNY 0.40 a share), or 0.40/7.13 = 5.61%, where the vendor reads 13.2%."),
+    ("601229.SS", "2022-12-31", "SHZ_SHH", "paid_basis", 0.16914318557926739, 83961319230.0,
+     "Bank of Shanghai's 2022 annual report: ordinary dividend paid in 2022 CNY 5,682.7m (FY2021 final CNY 0.40 a "
+     "share) on 14,206.7m shares at CNY 5.91 on 2022-12-30, a 6.77% yield, where the vendor reads 16.9% from CNY "
+     "14,201.5m."),
+    ("601390.SS", "2017-12-31", "SHZ_SHH", "paid_basis", 0.05472437686537133, 191663689945.77002,
+     "China Railway's 2017 annual report: dividends paid CNY 2,010.3m (CNY 0.088 a share) on 22,844.3m shares at CNY "
+     "8.39 on 2017-12-29, a 1.05% yield, where the vendor reads 5.47% from CNY 10,488.7m."),
+    ("601390.SS", "2023-12-31", "SHZ_SHH", "paid_basis", 0.16582029221445244, 139562876720.0,
+     "China Railway's 2023 annual report: ordinary dividends paid CNY 4,950.4m (CNY 0.20 a share) on 24,752.2m shares"
+     " at CNY 5.68 on 2023-12-29, a 3.52% yield, where the vendor reads 16.6% from CNY 23,142.4m."),
+    ("601668.SS", "2010-12-31", "SHZ_SHH", "paid_basis", 0.034196620554699735, 101820646120.0,
+     "China State Construction's 2010 annual report: dividends paid CNY 870m (CNY 0.029 a share) on 30,000m shares at"
+     " CNY 3.42 on 2010-12-31, a 0.85% yield, where the vendor reads 3.42% from CNY 3,481.9m."),
+    ("601668.SS", "2011-12-31", "SHZ_SHH", "paid_basis", 0.05593183996916238, 88293626720.0,
+     "China State Construction's 2012 annual report (2011 column): dividends to shareholders CNY 1,860m (CNY 0.062 a "
+     "share) on 30,000m shares at CNY 2.91 on 2011-12-30, a 2.13% yield, where the vendor reads 5.59%."),
+    ("601668.SS", "2012-12-31", "SHZ_SHH", "paid_basis", 0.08496008654852837, 118195830630.0,
+     "China State Construction's 2012 annual report: dividends to shareholders CNY 2,400m (CNY 0.08 a share) on "
+     "30,000m shares at CNY 3.90 on 2012-12-31, a 2.05% yield, where the vendor reads 8.50%."),
+    ("601668.SS", "2013-12-31", "SHZ_SHH", "paid_basis", 0.15230356413892396, 94073136640.00002,
+     "China State Construction's 2013 annual report: dividends to shareholders CNY 3,150m (CNY 0.105 a share) on "
+     "30,000m shares at CNY 3.14 on 2013-12-31, a 3.34% yield, where the vendor reads 15.2% from CNY 14,327.7m."),
+    ("601668.SS", "2018-12-31", "SHZ_SHH", "paid_basis", 0.1061898244497448, 246151051999.99997,
+     "China State Construction's 2018 annual report: dividends to shareholders CNY 6,447.7m (CNY 0.215 a share) on "
+     "41,985.2m shares at CNY 5.70 on 2018-12-28, a 2.69% yield, where the vendor reads 10.6% from CNY 26,138.7m."),
+    ("ERIC-A.ST", "1999-12-31", "STO", "scale", 0.005092973434017685, 785954286206.1,
+     "Ericsson's 1999 annual report: dividends paid SEK 3,905m (SEK 2.00 a share); 164.1m A shares at SEK 575.0 and "
+     "1,793.1m B shares at SEK 548.0 on 30 Dec 1999 make a SEK 1,077bn cap and a 0.36% yield, where the vendor reads "
+     "0.51% on a SEK 786bn cap."),
+    ("BN.TO", "2008-12-31", "TSX", "scale", 0.07206460011090267, 4745742007.5,
+     "Brookfield Asset Management's 2008 annual report (40-F): cash shareholder distributions $342m, of which $44m "
+     "preferred, leaving $298m common; 572.6m common shares at year end and the NYSE close of $15.27 give an $8.74bn "
+     "cap and a 3.4% yield, where the vendor reads 7.2% on a $4.75bn cap."),
+)
 HAND_TOLERANCE = 0.005     # an entry whose row is gone or moved more than 0.5% is hand_stale
 # lookback_clip lines whose earlier bars were the same company's depositary receipts, before its direct listing: their
 # FY rows are the company's own and stay (AU, AZN and TTE kept one dividend-per-share basis; JHX and TEVA paid none)

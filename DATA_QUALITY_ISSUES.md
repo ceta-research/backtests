@@ -668,6 +668,21 @@ to 430 days before it in the same reporting currency, counting a line with none 
 ur-5 and the trades cost convention. The committed files stay the October ones until the
 rerun.
 
+**rising-yield: vendor yields under 25% that the filings contradict (2026-12; open).** The
+vendor's `dividendYield` is dividends paid over a market cap, and either input can be another
+basis's. Checked against the companies' filings, 39 of the 57 vendor yields of 15% to 25%
+the review sourced from the port's screens were wrong, and so were 9 of 33 rows under 15% drawn
+at random from the top 30 (27%, 95% interval 15% to 44%). The wrong rows fall in five kinds: a
+cap whose price or share count is on another basis (Coca-Cola Amatil's yields read 3.4 to 5
+times its filings'), dividends paid that add interest paid on bonds or borrowings (mainland banks and
+builders, and 3698.HK and 6881.HK, mainland companies listed in Hong Kong), minority holders'
+dividends (EQTL3.SA) or another year's (9104.T 2004), a sterling cap filed as lari (BGEO.L,
+TBCG.L), one class of an Up-C company (IBKR, VIRT), and another company's figures after a
+merger (DD carries Dow's dividends, 001872.SZ China Merchants Holdings', 000927.SZ a later
+company's). The code's hand list, `YIELD_HAND`, lists 67 rows, those whose fault changes what
+a screen ranks; the rest stay in the data. Both Chinese rows sampled were wrong (95% interval
+34% to 100%).
+
 **pe-mean-revert: the band is tested on the latest filing (fixed 2026-10, #11; rerun).** The
 P/E band (3 to 50) was applied before the latest-row pick, so the row used was
 the latest filing with an in-band P/E: 21% of US top-30 slots were not the company's latest
