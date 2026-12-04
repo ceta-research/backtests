@@ -42,9 +42,9 @@ BCE-PY.TO's line end, which acts on a keep-list line. Each has must-fail mutants
 
 ur-5 (cfg=UNIVERSE_RULES_V5) is ur-4 plus the lines PROFILE_V5 holds (real profile rows: HFC and MLHR, old tickers
 whose renamed lines DINO and MLKN carry their history and stay, the business development companies OBDE and MFIC,
-BD15.L, Tate & Lyle's preference line, whose ordinary line TATE.L stays, and NOTES_V5, nine US notes lines whose name
-writes notes as NT or gives a coupon alone, whose issuer's common (PRU for PRH) stays; each reads known under ur-5 and
-as under ur-4 otherwise), with ur-4's texts, order, line starts, line ends and lookback
+BD15.L, Tate & Lyle's preference line, whose ordinary line TATE.L stays, NOTES_V5, fifteen US notes lines whose name
+the name terms miss, whose issuers' commons (PRU, WAL) stay, and ASIZ.L, a zero dividend preference line; each reads
+known under ur-5 and as under ur-4 otherwise), with ur-4's texts, order, line starts, line ends and lookback
 clip. No topic stores it yet, so it has no freeze. Its rows and shape have must-fail mutants.
 
 Usage: python scripts/test_universe_rules.py
@@ -1773,9 +1773,10 @@ def one_copy_failures():
 
 # ---------------------------------------------------------------- ur-5
 
-NOTES_V5 = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC")
+NOTES_V5 = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
+            "MHNC", "PFLA")
 NEW_KNOWN_V5 = {"HFC": "renamed line", "MLHR": "renamed line", "OBDE": "fund", "MFIC": "fund",
-                "BD15.L": "preferred", **{s: "notes" for s in NOTES_V5}}
+                "BD15.L": "preferred", **{s: "notes" for s in NOTES_V5}, "ASIZ.L": "preferred"}
 # symbol, exchange, companyName, isin, cik, isFund, isEtf, isAdr, industry, then the ur-5 and ur-4 reasons wanted.
 # Real profile rows (cik not read): ur-5's added lines and the lines that keep their history.
 PROFILE_V5 = [
@@ -1809,6 +1810,19 @@ PROFILE_V5 = [
      "Telecommunications Services", "known", None),
     ("UZC", "NYSE", "United States Cellular Corporation SR NT 64", "US9116846034", None, F, F, F,
      "Telecommunications Services", "known", None),
+    ("AOMN", "NYSE", "Angel Oak Mortgage REIT, Inc. 9", "US03464Y2072", None, F, F, F, "REIT - Mortgage", "known", None),
+    ("TCPA", "NYSE", "TransCanada PipeLines Limited 6", "US8935266812", None, F, F, F, "Oil & Gas Midstream", "known",
+     None),
+    ("ENBA", "NYSE", "Enbridge Inc. 6.375 SNT18 B 78", None, None, F, F, F, "Oil & Gas Midstream", "known", None),
+    ("WALA", "NYSE", "Western Alliance Bancorporation SUB DEBENTURS 56", "US9576382082", None, F, F, F,
+     "Asset Management", "known", None),
+    ("WAL", "NYSE", "Western Alliance Bancorporation", "US9576381092", None, F, F, F, "Banks - Regional", None, None),
+    ("MHNC", "NYSE", "Maiden Holdings North America, Ltd.", "US56029Q4082", None, F, F, F, "Insurance - Reinsurance",
+     "known", None),
+    ("PFLA", "NYSE", "PennantPark Floating Rate Capital Ltd.", "US70806A2050", None, F, F, F, "Asset Management",
+     "known", None),
+    ("ASIZ.L", "LSE", "Aberforth Split Level Income ZDP 2024", "GB00BYPBD519", None, F, F, F,
+     "Asset Management - Income", "known", None),
 ]
 
 
@@ -1976,8 +1990,8 @@ def main():
         expect_fail(f"ur-4 line_starts, {label}", v4_line_start_failures(rules=cls))
     for label, cls in line_end_mutants().items():
         expect_fail(f"ur-4 line_ends, {label}", v4_line_end_failures(rules=cls))
-    expect("ur-5: HFC, MLHR, OBDE, MFIC, BD15.L and the nine notes lines known, DINO, MLKN, TATE.L and PRU kept, "
-           "every ur-4 case unchanged", v5_failures())
+    expect("ur-5: HFC, MLHR, OBDE, MFIC, BD15.L, ASIZ.L and the fifteen notes lines known, DINO, MLKN, TATE.L, PRU "
+           "and WAL kept, every ur-4 case unchanged", v5_failures())
     expect("ur-5 on the ur-1 cases, pasted as a filter too",
            ordinary_failures(lambda p="p", profile="profile", **kw: du.non_ordinary_sql(
                p, profile, cfg=du.UNIVERSE_RULES_V5, **kw)))
