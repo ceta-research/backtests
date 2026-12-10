@@ -209,7 +209,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 - One line per ISIN isn't one line per company. Second share classes, preference shares and Thai `-R` lines have their own ISINs, so they are held beside the ordinary share and each counts as a holding. Among the first 20 recorded names, two or more lines with the same ticker root appear in all 16 of Thailand's invested years (PTTEP.BK with PTTEP-R.BK, for example), all 16 of Sweden's (ATCO-A.ST with ATCO-B.ST), 21 of Canada's 23 (MFC.TO with MFC-PB.TO and MFC-PC.TO), 13 of the US's 25 (BRK-A with BRK-B) and 2 of the UK's 20 (BP.L with BP-B.L in 2005 and 2006). Germany's 2024 record holds HEN.DE with HEN3.DE, FPE.DE with FPE3.DE and KSB.DE with KSB3.DE. Avg stocks counts lines, not companies. Each record lists 20 names only, so these counts are lower bounds.
 - The four statements are each taken at their own latest row and aren't forced onto the same fiscal period.
 - Japan's 2024 book holds 4298.T, whose prices in the data sit around 19 billion yen a share. Entry and exit are on the same scale, so its return for the year is usable, but the price levels are corrupt upstream.
-- `screen.py` (the current-day screen) doesn't start at present: a syntax error stops Python from loading the file. It also predates the listing rules, the dedup and the prior year fix. The backtest doesn't use it.
+- `screen.py` (the current-day screen) predates the listing rules, the dedup and the prior year fix. The backtest doesn't use it.
 
 ## Data Requirements
 
@@ -226,7 +226,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen. Doesn't run at present (see Known limits) |
+| `screen.py` | Current stock screen (see Known limits) |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

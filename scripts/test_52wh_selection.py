@@ -1352,12 +1352,12 @@ def screen_client(uni, ex):
     return tdc.FakeClient(src)
 
 
-def screen_main(mod, client, args):
-    """screen.py's main() with args, CetaResearch standing in as client: its stdout."""
+def screen_main(mod, client, args, err=None):
+    """screen.py's main() with args, CetaResearch standing in as client: its stdout. Its stderr goes to err."""
     out, argv, sys.argv = io.StringIO(), sys.argv, ["screen.py", *args]
     mod.CetaResearch = lambda **_kw: client
     try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO() if err is None else err):
             mod.main()
     finally:
         sys.argv = argv

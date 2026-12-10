@@ -130,7 +130,7 @@ cr = CetaResearch()
 rows = cr.query('''{sql}''', timeout=120)
 print(f'Found {{len(rows)}} qualifying stocks')
 for r in rows[:20]:
-    print(f"{{r.get('symbol',''):<12}} D/E={{r.get('de_ratio',0):.3f}} ROE={{r.get('roe_pct',0):.1f}%")
+    print(f"{{r.get('symbol',''):<12}} D/E={{r.get('de_ratio',0):.3f}} ROE={{r.get('roe_pct',0):.1f}}%")
 """,
             verbose=True
         )

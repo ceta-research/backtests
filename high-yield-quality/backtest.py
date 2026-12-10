@@ -51,7 +51,7 @@ MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penn
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, prices=True):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
@@ -60,7 +60,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                      filing_epoch, period)
         metrics_cache(symbol, marketCap, returnOnEquity, filing_epoch, period)
         fcf_cache(symbol, freeCashFlow, filing_epoch, period)
-        prices_cache(symbol, trade_epoch, adjClose)
+        prices_cache(symbol, trade_epoch, adjClose), unless prices is False (screen.py:
+            screen_stocks reads only the three FY caches)
 
     Returns DuckDB connection or None.
     """
@@ -114,6 +115,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    if not prices:
+        return con
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")

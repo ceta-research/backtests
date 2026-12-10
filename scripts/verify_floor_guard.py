@@ -6,7 +6,7 @@ synthetic data; this proves the change landed everywhere it was supposed to and
 nowhere it wasn't.
 
 Gates:
-  1 COMPILE    every */backtest.py byte-compiles
+  1 COMPILE    every .py at the root and one folder down compiles
   2 IMPORT     every */backtest.py imports clean (catches NameError at module scope)
   3 CENSUS     every floor topic is guarded, and the no-floor topics are still
                no-floor (proof no floor was invented, which the task forbids);
@@ -42,7 +42,6 @@ Usage:  python scripts/verify_floor_guard.py
 import ast
 import json
 import pathlib
-import py_compile
 import re
 import subprocess
 import sys
@@ -111,6 +110,16 @@ SCOPE_ALLOW = {
     "dividend-growth/screen.py",
     # The live screen runs rising-yield's own fetch and screen: ur-6, lr-1, the yield rule and check M's floor.
     "rising-yield/screen.py",
+    # Three live screens stopped on a lone f-string brace in their --cloud code before running anything,
+    # and deleveraging's SQL read its own date alias in place of CURRENT_DATE.
+    "deleveraging/screen.py",
+    "low-debt/screen.py",
+    "revenue-accel/screen.py",
+    # The live screen runs high-yield-quality's own fetch and screen; its README lists it under Usage again.
+    "high-yield-quality/screen.py",
+    "high-yield-quality/README.md",
+    # The root CLAUDE.md's gotchas no longer list those four screens as not parsing.
+    "CLAUDE.md",
     # Determinism pass (2026-10-10): the cluster LAG's new tie-break changes what
     # same-day duplicate rows compare against; the note records that and the prod
     # check to run before publishing.
@@ -887,12 +896,13 @@ def main():
 
     # ---- gate 1: compile
     bad = []
-    for t in all_topics:
+    sources = sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("*/*.py"))
+    for f in sources:
         try:
-            py_compile.compile(str(ROOT / t / "backtest.py"), doraise=True)
+            compile(f.read_text(), str(f), "exec")
         except Exception as e:
-            bad.append((t, str(e)[:120]))
-    print(f"1 COMPILE   {len(all_topics) - len(bad)}/{len(all_topics)} ok")
+            bad.append((str(f.relative_to(ROOT)), str(e)[:120]))
+    print(f"1 COMPILE   {len(sources) - len(bad)}/{len(sources)} ok (every .py at the root and one folder down)")
     for b in bad:
         print("    FAIL", b)
     fails += bad
@@ -1447,12 +1457,7 @@ def main():
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                 and n.func.id in HELPERS and n.func.id not in names]
 
-    # Root .py files host the helper itself, so scan them too. Pre-filter on
-    # text: four pre-existing screen.py files (deleveraging, high-yield-quality,
-    # low-debt, revenue-accel) do not parse under this Python's ast, are
-    # untouched by this branch, and contain no helper call -- verified. Without
-    # the pre-filter their SyntaxError would have to be swallowed, which is how
-    # a gate goes quietly blind.
+    # Root .py files host the helper itself, so scan them too.
     bind_files = [f for f in sorted(ROOT.glob("*/*.py")) + sorted(ROOT.glob("*.py"))
                   if any(h in f.read_text() for h in HELPERS)]
     bad10, call_sites = [], 0
@@ -1755,7 +1760,6 @@ def main():
     for f in sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("*/*.py")):
         src = f.read_text()
         rel = str(f.relative_to(ROOT))
-        # Text pre-filter, as gate 10: four untouched screen.py files do not parse.
         if not any(k in src for k in ("exit-method", "exit_method", "run_backtest", "subprocess")):
             continue
         try:

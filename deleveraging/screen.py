@@ -41,11 +41,11 @@ def build_screen_sql(exchanges=None, mktcap_min=1_000_000_000):
 
     return f"""
 WITH current_fy AS (
-    SELECT symbol, debtToEquityRatio AS de_current, date AS current_date
+    SELECT symbol, debtToEquityRatio AS de_current, date AS fy_end
     FROM financial_ratios
     WHERE period = 'FY'
       AND debtToEquityRatio IS NOT NULL
-      AND date >= CURRENT_DATE - INTERVAL 18 MONTH
+      AND CAST(date AS DATE) >= CURRENT_DATE - INTERVAL 18 MONTH
     QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) = 1
 ),
 prior_fy AS (
@@ -53,8 +53,8 @@ prior_fy AS (
     FROM financial_ratios
     WHERE period = 'FY'
       AND debtToEquityRatio IS NOT NULL
-      AND date >= CURRENT_DATE - INTERVAL 30 MONTH
-      AND date < CURRENT_DATE - INTERVAL 12 MONTH
+      AND CAST(date AS DATE) >= CURRENT_DATE - INTERVAL 30 MONTH
+      AND CAST(date AS DATE) < CURRENT_DATE - INTERVAL 12 MONTH
     QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) = 1
 ),
 km AS (
@@ -71,7 +71,7 @@ SELECT
     ROUND((c.de_current - pr.de_prior) / pr.de_prior * 100, 1) AS de_change_pct,
     ROUND(k.roe * 100, 1) AS roe_pct,
     ROUND(k.marketCap / 1e9, 2) AS market_cap_bn,
-    c.current_date
+    c.fy_end
 FROM current_fy c
 JOIN prior_fy pr ON c.symbol = pr.symbol
 JOIN km k ON c.symbol = k.symbol
@@ -110,7 +110,7 @@ cr = CetaResearch()
 results = cr.query('''{sql}''')
 for r in results:
     print(f"{{r['symbol']:<8}} {{str(r.get('companyName',''))[:28]:<30}} "
-          f"{{r['de_change_pct']:>7.1f}%  {{r['de_prior']:>5}}→{{r['de_current']:>5}} "
+          f"{{r['de_change_pct']:>7.1f}}%  {{r['de_prior']:>5}}→{{r['de_current']:>5}} "
           f"ROE={{r['roe_pct']:>5}}% MCap={{r['market_cap_bn']:>7}}B")
 """
         result = cr.execute_code(code, verbose=True)
