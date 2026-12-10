@@ -49,6 +49,12 @@ python3 high-yield-quality/screen.py --preset india
 - `stock_eod`: adjClose prices at rebalance dates
 - `profile`: exchange membership
 
+## Known limits
+
+- The universe is every `profile` line on the exchange, with no listing rules and no dedup. A line that no longer trades, a preferred share or a note can pass the screen, and one company can pass on two lines.
+- The size floor compares the FY row's market cap, in the company's reporting currency, with a threshold in the listing currency.
+- `screen.py` has both limits, since it runs the backtest's own fetch and screen. Its `MCap (B)` column is that reporting-currency cap.
+
 ## Files
 
 | File | Purpose |
