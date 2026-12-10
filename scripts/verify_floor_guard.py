@@ -111,7 +111,8 @@ SCOPE_ALLOW = {
     "dividend-growth/screen.py",
     # The live screen runs rising-yield's own fetch and screen: ur-6, lr-1, the yield rule and check M's floor.
     "rising-yield/screen.py",
-    # Three live screens stopped on a lone f-string brace in their --cloud code before running anything.
+    # Three live screens stopped on a lone f-string brace in their --cloud code before running anything,
+    # and deleveraging's SQL read its own date alias in place of CURRENT_DATE.
     "deleveraging/screen.py",
     "low-debt/screen.py",
     "revenue-accel/screen.py",
