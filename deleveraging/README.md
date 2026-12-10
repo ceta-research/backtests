@@ -178,14 +178,14 @@ The committed files were made one market at a time, each with `--preset <name> -
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - The market-cap check catches only caps whose price was later scaled up 3 times or more by reverse splits. Factor flags record adjustment steps the close doesn't mirror but don't repair them. Both are listed in METHODOLOGY.md (Data Checks).
 - ASX and SAO are not run: adjClose split artifacts distort returns there.
-- `screen.py` does not start at present: a syntax error in its `--cloud` branch stops Python from loading the file. The backtest doesn't use it, and no result here depends on it.
+- `screen.py` reads ROE and market cap from `key_metrics_ttm` and has none of the backtest's listing rules, dedup or data checks, so its names can differ from a rebalance's. The backtest doesn't use it, and no result here depends on it.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen, from the latest two fiscal-year filings. Doesn't run at present (see Known Limits) |
+| `screen.py` | Current stock screen, from the latest two fiscal-year filings (see Known Limits) |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

@@ -166,7 +166,7 @@ rows = cr.query('''{sql}''', timeout=180)
 print(f'Found {{len(rows)}} qualifying stocks')
 for r in rows[:20]:
     print(f"{{r.get('symbol',''):<12}} accel={{r.get('acceleration_ppt',0):+.1f}}pp "
-          f"growth={{r.get('growth_pct',0):.1f}%")
+          f"growth={{r.get('growth_pct',0):.1f}}%")
 """,
             verbose=True
         )

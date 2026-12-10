@@ -218,7 +218,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, and `--preset us`, `--pr
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen. Not maintained with this rerun: it has no listing rules or dedup, and it stops on a syntax error at line 169 |
+| `screen.py` | Current stock screen. Not maintained with this rerun: it has no listing rules or dedup |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json`. Markets that are too thin to test are left off the comparison charts and named in their footer |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

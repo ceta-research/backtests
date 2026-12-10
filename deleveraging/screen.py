@@ -110,7 +110,7 @@ cr = CetaResearch()
 results = cr.query('''{sql}''')
 for r in results:
     print(f"{{r['symbol']:<8}} {{str(r.get('companyName',''))[:28]:<30}} "
-          f"{{r['de_change_pct']:>7.1f}%  {{r['de_prior']:>5}}→{{r['de_current']:>5}} "
+          f"{{r['de_change_pct']:>7.1f}}%  {{r['de_prior']:>5}}→{{r['de_current']:>5}} "
           f"ROE={{r['roe_pct']:>5}}% MCap={{r['market_cap_bn']:>7}}B")
 """
         result = cr.execute_code(code, verbose=True)

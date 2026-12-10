@@ -35,6 +35,10 @@ python3 high-yield-quality/backtest.py --exchange XETRA
 
 # Save results
 python3 high-yield-quality/backtest.py --output results/us.json --verbose
+
+# Today's picks: the backtest's own fetch and screen on today's date
+python3 high-yield-quality/screen.py
+python3 high-yield-quality/screen.py --preset india
 ```
 
 ## Data sources
@@ -50,5 +54,5 @@ python3 high-yield-quality/backtest.py --output results/us.json --verbose
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Full historical backtest (2000-2025) |
-| `screen.py` | An older current-stock screen (yield above 2%, ROA, current ratio), not the backtest's signal; it doesn't run as committed |
+| `screen.py` | The 30 names a rebalance today would pick, from the backtest's own fetch and screen, before its entry test and cash rule |
 | `results/` | Computed backtest results (JSON per exchange) |
