@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Offline check of four live screens that once stopped on a SyntaxError before running anything (no network).
 
-deleveraging, revenue-accel and low-debt: each screen.py compiles. With --preset india, main() in its default mode
-sends the screen's own SQL for NSE once and prints the canned row as a table row. With --cloud it sends the Code
-Execution API one program and prints what the run printed; the program compiles and, run against a stand-in
-cr_client, sends the same SQL and prints the canned row.
+deleveraging, revenue-accel and low-debt: each screen.py compiles, and its SQL for NSE runs on a warehouse built
+from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
+india, main() in its default mode sends that SQL once and prints that row as a table row. With --cloud it sends
+the Code Execution API one program and prints what the run printed; the program compiles and, run against a
+stand-in cr_client, sends the same SQL and prints the row.
 
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, with no price fetch
 (the API answers an empty price window with no bytes). On a made-up NYSE warehouse on DAY its picks are NYSE_WANT:
@@ -36,6 +37,9 @@ import test_52wh_selection as wh  # noqa: E402  (bound, load)
 import test_split_check as tsc  # noqa: E402  (fake_cr_client)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
 from data_utils import utc_epoch  # noqa: E402
+
+
+_WAREHOUSES = {}            # each fixture built once: the checks and fake clients only read them
 
 
 def path(topic, name="screen.py"):
@@ -102,26 +106,70 @@ class CodeClient:
         return {"stdout": self.STDOUT, "stderr": ""}
 
 
-# topic: (canned row, its table row's tokens in default mode, the --cloud program's row tokens)
+TODAY = datetime.now(timezone.utc).date()
+INDIA = EXCHANGE_PRESETS["india"]["exchanges"]   # not the default leg, and a floor of its own
+# topic: (the row its SQL returns on SCREENS_WAREHOUSE, its table row's tokens in default mode, the --cloud
+# program's row tokens)
 BRACE = {
     "deleveraging": (
         {"symbol": "DLV", "companyName": "Deleverage Co", "exchange": "NSE", "sector": "Industrials",
-         "de_current": 0.9, "de_prior": 1.2, "de_change_pct": -25.0, "roe_pct": 12.0, "market_cap_bn": 3.5,
-         "current_date": "2026-06-30"},
-        ["DLV", "Deleverage Co", "-25.0%", "1.20→ 0.90", "12.0%", "3.50B"],
-        ["DLV", "Deleverage Co", "-25.0%", "1.2→  0.9", "ROE= 12.0%", "MCap=    3.5B"]),
+         "de_current": 0.9, "de_prior": 1.2, "de_change_pct": -25.0, "roe_pct": 12.0, "market_cap_bn": 35.0,
+         "fy_end": str(TODAY - timedelta(days=100))},
+        ["DLV", "Deleverage Co", "-25.0%", "1.20→ 0.90", "12.0%", "35.00B"],
+        ["DLV", "Deleverage Co", "-25.0%", "1.2→  0.9", "ROE= 12.0%", "MCap=   35.0B"]),
     "revenue-accel": (
-        {"symbol": "RAC", "companyName": "Accel Co", "sector": "Technology", "growth_pct": 12.0,
-         "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 2.5},
-        ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "2.50B"],
+        {"exchange": "NSE", "symbol": "RAC", "companyName": "Accel Co", "sector": "Technology", "growth_pct": 12.0,
+         "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 25.0},
+        ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "25.00B"],
         ["RAC", "accel=+4.0pp", "growth=12.0%"]),
     "low-debt": (
-        {"symbol": "LDQ", "companyName": "Low Debt Co", "sector": "Utilities", "de_ratio": 0.123, "roe_pct": 15.0,
-         "opm_pct": 20.0, "interest_coverage": 12.5, "fcf_yield_pct": 4.0, "mktcap_b": 7.25},
-        ["LDQ", "Low Debt Co", "Utilities", "0.123", "15.0%", "20.0%", "12.5", "7.25B"],
+        {"exchange": "NSE", "symbol": "LDQ", "companyName": "Low Debt Co", "sector": "Utilities", "de_ratio": 0.123,
+         "roe_pct": 15.0, "opm_pct": 20.0, "interest_coverage": 12.5, "fcf_yield_pct": 4.0, "mktcap_b": 72.5},
+        ["LDQ", "Low Debt Co", "Utilities", "0.123", "15.0%", "20.0%", "12.5", "72.50B"],
         ["LDQ", "D/E=0.123", "ROE=15.0%"]),
 }
-INDIA = EXCHANGE_PRESETS["india"]["exchanges"]   # not the default leg, and a floor of its own
+# The warehouse's types for each column the three screens read (the data-explorer schema, 10 Dec 2026)
+SCHEMA = {
+    "financial_ratios": {"symbol": "VARCHAR", "debtToEquityRatio": "DOUBLE", "date": "VARCHAR", "period": "VARCHAR"},
+    "income_statement": {"symbol": "VARCHAR", "revenue": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+    "key_metrics_ttm": {"symbol": "VARCHAR", "returnOnEquityTTM": "DOUBLE", "marketCap": "DOUBLE",
+                        "freeCashFlowYieldTTM": "DOUBLE"},
+    "financial_ratios_ttm": {"symbol": "VARCHAR", "debtToEquityRatioTTM": "DOUBLE",
+                             "operatingProfitMarginTTM": "DOUBLE", "interestCoverageRatioTTM": "DOUBLE"},
+    "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
+                "isActivelyTrading": "BOOLEAN"},
+}
+# (table, row): one line for each screen on NSE today, each passing its own screen only
+SCREEN_ROWS = [
+    ("financial_ratios", {"symbol": "DLV", "debtToEquityRatio": 0.9, "date": BRACE["deleveraging"][0]["fy_end"],
+                          "period": "FY"}),
+    ("financial_ratios", {"symbol": "DLV", "debtToEquityRatio": 1.2, "date": str(TODAY - timedelta(days=465)),
+                          "period": "FY"}),
+    ("income_statement", {"symbol": "RAC", "revenue": 100.0, "dateEpoch": utc_epoch(TODAY - timedelta(days=800)),
+                          "period": "FY"}),
+    ("income_statement", {"symbol": "RAC", "revenue": 108.0, "dateEpoch": utc_epoch(TODAY - timedelta(days=435)),
+                          "period": "FY"}),
+    ("income_statement", {"symbol": "RAC", "revenue": 120.96, "dateEpoch": utc_epoch(TODAY - timedelta(days=70)),
+                          "period": "FY"}),
+    ("key_metrics_ttm", {"symbol": "DLV", "returnOnEquityTTM": 0.12, "marketCap": 35e9}),
+    ("key_metrics_ttm", {"symbol": "RAC", "returnOnEquityTTM": 0.18, "marketCap": 25e9}),
+    ("key_metrics_ttm", {"symbol": "LDQ", "returnOnEquityTTM": 0.15, "marketCap": 72.5e9, "freeCashFlowYieldTTM": 0.04}),
+    ("financial_ratios_ttm", {"symbol": "RAC", "debtToEquityRatioTTM": 0.45}),
+    ("financial_ratios_ttm", {"symbol": "LDQ", "debtToEquityRatioTTM": 0.123, "operatingProfitMarginTTM": 0.20,
+                              "interestCoverageRatioTTM": 12.5}),
+] + [("profile", {"symbol": r["symbol"], "companyName": r["companyName"], "exchange": "NSE", "sector": r["sector"],
+                  "isActivelyTrading": True}) for r, _, _ in BRACE.values()]
+
+
+def screens_warehouse():
+    """SCHEMA's tables, empty but for SCREEN_ROWS (built once: the checks only read it)."""
+    if "screens" not in _WAREHOUSES:
+        con = _WAREHOUSES["screens"] = duckdb.connect()
+        for t, cols in SCHEMA.items():
+            con.execute(f"CREATE TABLE {t}({', '.join(f'{c} {ty}' for c, ty in cols.items())})")
+        for t, row in SCREEN_ROWS:
+            con.execute(f"INSERT INTO {t} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    return _WAREHOUSES["screens"]
 
 
 def row_line(out, symbol):
@@ -149,6 +197,13 @@ def brace_failures(topic, src):
     except (Exception, SystemExit) as e:
         return [f"error: {topic}: {type(e).__name__}: {e}"]
     f = []
+    try:
+        cur = screens_warehouse().execute(want_sql)
+        got = [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()]
+    except duckdb.Error as e:
+        return [f"{topic}: its SQL fails on the warehouse's column types: {str(e).splitlines()[0]}"]
+    if got != [row]:
+        f.append(f"{topic}: its SQL on the typed warehouse returned {got}, want [{row}]")
     if [s.strip() for s in client.sqls] != [want_sql]:
         f.append(f"{topic}: default mode sent {len(client.sqls)} queries, not its build_screen_sql for NSE once")
     if not in_order(row_line(out, row["symbol"]), local_tokens):
@@ -184,6 +239,10 @@ BRACE_MUTANTS = {
         "the --cloud program sends other SQL": ("cr.query('''{sql}''')", "cr.query('''{sql[:-9]}''')"),
         "the --cloud row's change to 2 places": (":>7.1f}}%  {{r['de_prior']", ":>7.2f}}%  {{r['de_prior']"),
         "the --cloud run's stdout dropped": DROP_CLOUD_OUT,
+        "the alias that hid CURRENT_DATE": ("date AS fy_end\n", "date AS fy_end, date AS current_date\n"),
+        "the text date compared with a timestamp": ("AND CAST(date AS DATE) >= CURRENT_DATE - INTERVAL 18 MONTH",
+                                                    "AND date >= CURRENT_DATE - INTERVAL 18 MONTH"),
+        "the prior year read 18 months back": ("CURRENT_DATE - INTERVAL 12 MONTH", "CURRENT_DATE - INTERVAL 18 MONTH"),
     },
     "revenue-accel": {
         "the lone brace back": ("growth={{r.get('growth_pct',0):.1f}}%", "growth={{r.get('growth_pct',0):.1f}%"),
@@ -191,12 +250,14 @@ BRACE_MUTANTS = {
         "the --cloud row's growth to 2 places": ("growth={{r.get('growth_pct',0):.1f}}%",
                                                  "growth={{r.get('growth_pct',0):.2f}}%"),
         "the --cloud run's stdout dropped": DROP_CLOUD_OUT,
+        "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
     },
     "low-debt": {
         "the lone brace back": ("ROE={{r.get('roe_pct',0):.1f}}%", "ROE={{r.get('roe_pct',0):.1f}%"),
         "the --cloud program sends other SQL": ("cr.query('''{sql}'''", "cr.query('''{sql[:-9]}'''"),
         "the --cloud row's ROE to 2 places": ("ROE={{r.get('roe_pct',0):.1f}}%", "ROE={{r.get('roe_pct',0):.2f}}%"),
         "the --cloud run's stdout dropped": DROP_CLOUD_OUT,
+        "inactive lines picked": ("AND p.isActivelyTrading = true", "AND p.isActivelyTrading = false"),
     },
 }
 
@@ -233,7 +294,6 @@ AMEX_LINES = {f"A{i:02d}": [(180, {"y": round(0.10 - 0.001 * i, 3) if i < 29 els
 NYSE_WANT = [("Y15", 0.15, 5e9), ("EDGE45", 0.08, 5e9), ("NULLY", 0.075, 5e9), ("LATE", 0.07, 5e9),
              ("DE0", 0.065, 5e9), ("Y04", 0.04, 5e9)]
 AMEX_WANT = [(f"A{i:02d}", round(0.10 - 0.001 * i, 3) if i < 29 else 0.05, 5e9) for i in range(30)]
-_WAREHOUSES = {}            # built once a day: the fake clients only read them
 
 
 def warehouse(day):
@@ -243,12 +303,12 @@ def warehouse(day):
     con = _WAREHOUSES[day] = duckdb.connect()
     con.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     con.execute("CREATE TABLE financial_ratios(symbol VARCHAR, dividendYield DOUBLE, dividendPayoutRatio DOUBLE, "
-                "debtToEquityRatio DOUBLE, dateEpoch BIGINT, period VARCHAR)")
+                "debtToEquityRatio DOUBLE, dateEpoch INTEGER, period VARCHAR)")
     con.execute("CREATE TABLE key_metrics(symbol VARCHAR, marketCap DOUBLE, returnOnEquity DOUBLE, "
-                "dateEpoch BIGINT, period VARCHAR)")
-    con.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, freeCashFlow DOUBLE, dateEpoch BIGINT, "
+                "dateEpoch INTEGER, period VARCHAR)")
+    con.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, freeCashFlow DOUBLE, dateEpoch INTEGER, "
                 "period VARCHAR)")
-    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, "
+    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, dateEpoch INTEGER, adjClose DOUBLE, "
                 "volume DOUBLE)")
     # AMEX in reverse, so its tie at places 30 and 31 doesn't fall to insertion order
     lines = ([(s, "NYSE", r) for s, r in NYSE_LINES.items()]
@@ -263,7 +323,7 @@ def warehouse(day):
                         [s, v["y"], v["pay"], v["de"], e, period])
             con.execute("INSERT INTO key_metrics VALUES (?, ?, ?, ?, 'FY')", [s, v["cap"], v["roe"], e])
             con.execute("INSERT INTO cash_flow_statement VALUES (?, ?, ?, 'FY')", [s, v["fcf"], e])
-        con.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 1e6)", [s, day, utc_epoch(day)])
+        con.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 1e6)", [s, str(day), utc_epoch(day)])
     return con
 
 
