@@ -61,7 +61,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, prices
         metrics_cache(symbol, marketCap, returnOnEquity, filing_epoch, period)
         fcf_cache(symbol, freeCashFlow, filing_epoch, period)
         prices_cache(symbol, trade_epoch, adjClose), unless prices is False (screen.py:
-            screen_stocks reads only the three FY caches, and today has no bars yet)
+            screen_stocks reads only the three FY caches)
 
     Returns DuckDB connection or None.
     """

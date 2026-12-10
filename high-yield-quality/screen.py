@@ -32,7 +32,7 @@ from backtest import (DIVIDEND_YIELD_MIN, DIVIDEND_YIELD_MAX, ROE_MIN, DE_MAX, P
 
 def screen(client, exchanges, day=None, verbose=False):
     """The picks on day (today in UTC when None) on these exchanges, before the entry test and cash rule:
-    [(symbol, dividend_yield, market_cap)] in rank order, [] when the leg has no data."""
+    [(symbol, dividend_yield, market_cap)] in rank order, [] when no profile line is on these exchanges."""
     day = day or datetime.now(timezone.utc).date()
     mktcap_min = get_mktcap_threshold(exchanges)
     con = fetch_data_via_api(client, exchanges, [day], verbose=verbose, prices=False)

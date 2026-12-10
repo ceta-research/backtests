@@ -6,7 +6,7 @@ synthetic data; this proves the change landed everywhere it was supposed to and
 nowhere it wasn't.
 
 Gates:
-  1 COMPILE    every */backtest.py and */screen.py byte-compiles
+  1 COMPILE    every .py at the root and one folder down compiles
   2 IMPORT     every */backtest.py imports clean (catches NameError at module scope)
   3 CENSUS     every floor topic is guarded, and the no-floor topics are still
                no-floor (proof no floor was invented, which the task forbids);
@@ -42,7 +42,6 @@ Usage:  python scripts/verify_floor_guard.py
 import ast
 import json
 import pathlib
-import py_compile
 import re
 import subprocess
 import sys
@@ -897,13 +896,13 @@ def main():
 
     # ---- gate 1: compile
     bad = []
-    sources = sorted(ROOT.glob("*/backtest.py")) + sorted(ROOT.glob("*/screen.py"))
+    sources = sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("*/*.py"))
     for f in sources:
         try:
-            py_compile.compile(str(f), doraise=True)
+            compile(f.read_text(), str(f), "exec")
         except Exception as e:
             bad.append((str(f.relative_to(ROOT)), str(e)[:120]))
-    print(f"1 COMPILE   {len(sources) - len(bad)}/{len(sources)} ok (backtest.py and screen.py)")
+    print(f"1 COMPILE   {len(sources) - len(bad)}/{len(sources)} ok (every .py at the root and one folder down)")
     for b in bad:
         print("    FAIL", b)
     fails += bad
@@ -1458,8 +1457,7 @@ def main():
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                 and n.func.id in HELPERS and n.func.id not in names]
 
-    # Root .py files host the helper itself, so scan them too. Only a file that
-    # names a helper can call one; a file in the scan that doesn't parse fails.
+    # Root .py files host the helper itself, so scan them too.
     bind_files = [f for f in sorted(ROOT.glob("*/*.py")) + sorted(ROOT.glob("*.py"))
                   if any(h in f.read_text() for h in HELPERS)]
     bad10, call_sites = [], 0
@@ -1762,7 +1760,6 @@ def main():
     for f in sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("*/*.py")):
         src = f.read_text()
         rel = str(f.relative_to(ROOT))
-        # Text pre-filter, as gate 10: only a file that names these can hold a hit.
         if not any(k in src for k in ("exit-method", "exit_method", "run_backtest", "subprocess")):
             continue
         try:

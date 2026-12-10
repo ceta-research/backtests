@@ -7,13 +7,13 @@ india, main() in its default mode sends that SQL once and prints that row as a t
 the Code Execution API one program and prints what the run printed; the program compiles and, run against a
 stand-in cr_client, sends the same SQL and prints the row.
 
-high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, with no price fetch
-(the API answers an empty price window with no bytes). On a made-up NYSE warehouse on DAY its picks are NYSE_WANT:
-yield from 4% to 15% inclusive, ROE over 8%, FCF over 0, D/E from 0 to under 2.0, payout over 0 and under 80% and
-market cap over the floor, each table's latest non-null FY row dated 45 days or more before the day; a quarterly
-row and a line on another exchange don't count. On AMEX, 32 passing lines give the top 30 by yield, ties to the
-symbol whatever the insertion order (AMEX_WANT). An exchange with no lines gives none. main() prints AMEX_WANT
-ranked, yields in percent and caps in billions, with the fetch's progress on stderr; --global runs too.
+high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
+On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
+0, D/E from 0 to under 2.0, payout over 0 and under 80% and market cap over the floor, each table's latest
+non-null FY row dated 45 days or more before the day; a quarterly row and a line on another exchange don't count.
+On AMEX, 32 passing lines give the top 30 by yield, ties to the symbol whatever the insertion order (AMEX_WANT).
+An exchange with no lines gives none. main() prints AMEX_WANT ranked, yields in percent and caps in billions, with
+the fetch's progress on stderr; --global runs too.
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -21,6 +21,7 @@ Usage:
     python scripts/test_screens.py [repo root]
 """
 import contextlib
+import functools
 import io
 import os
 import re
@@ -32,14 +33,13 @@ import duckdb
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
-import test_data_checks as tdc  # noqa: E402  (EmptyBytesClient)
-import test_52wh_selection as wh  # noqa: E402  (bound, load)
+import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
+import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
 import test_split_check as tsc  # noqa: E402  (fake_cr_client)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
 from data_utils import utc_epoch  # noqa: E402
 
-
-_WAREHOUSES = {}            # each fixture built once: the checks and fake clients only read them
+TODAY = datetime.now(timezone.utc).date()
 
 
 def path(topic, name="screen.py"):
@@ -71,17 +71,6 @@ def in_order(line, tokens):
     return True
 
 
-def run_main(mod, args):
-    """mod.main() with args: (stdout, stderr)."""
-    out, err, argv, sys.argv = io.StringIO(), io.StringIO(), sys.argv, ["screen.py", *args]
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            mod.main()
-    finally:
-        sys.argv = argv
-    return out.getvalue(), err.getvalue()
-
-
 # ---------------------------------------------------------------- the three screens that needed a brace
 class RowClient:
     """Stands in for CetaResearch in default mode: query returns the canned row and records the SQL."""
@@ -106,9 +95,8 @@ class CodeClient:
         return {"stdout": self.STDOUT, "stderr": ""}
 
 
-TODAY = datetime.now(timezone.utc).date()
 INDIA = EXCHANGE_PRESETS["india"]["exchanges"]   # not the default leg, and a floor of its own
-# topic: (the row its SQL returns on SCREENS_WAREHOUSE, its table row's tokens in default mode, the --cloud
+# topic: (the row its SQL returns on screens_warehouse(), its table row's tokens in default mode, the --cloud
 # program's row tokens)
 BRACE = {
     "deleveraging": (
@@ -161,102 +149,94 @@ SCREEN_ROWS = [
                   "isActivelyTrading": True}) for r, _, _ in BRACE.values()]
 
 
+@functools.cache
 def screens_warehouse():
-    """SCHEMA's tables, empty but for SCREEN_ROWS (built once: the checks only read it)."""
-    if "screens" not in _WAREHOUSES:
-        con = _WAREHOUSES["screens"] = duckdb.connect()
-        for t, cols in SCHEMA.items():
-            con.execute(f"CREATE TABLE {t}({', '.join(f'{c} {ty}' for c, ty in cols.items())})")
-        for t, row in SCREEN_ROWS:
-            con.execute(f"INSERT INTO {t} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
-    return _WAREHOUSES["screens"]
+    """SCHEMA's tables, empty but for SCREEN_ROWS."""
+    con = duckdb.connect()
+    for t, cols in SCHEMA.items():
+        con.execute(f"CREATE TABLE {t}({', '.join(f'{c} {ty}' for c, ty in cols.items())})")
+    for t, row in SCREEN_ROWS:
+        con.execute(f"INSERT INTO {t} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    return con
 
 
-def row_line(out, symbol):
-    return next((ln for ln in out.splitlines() if symbol in ln.split()), "")
+def printed(label, sqls, out, row, tokens, want_sql):
+    """label sent want_sql once and printed row's tokens in order on the line that names its symbol."""
+    line = next((ln for ln in out.splitlines() if row["symbol"] in ln.split()), "")
+    f = [] if [s.strip() for s in sqls] == [want_sql] else [f"{label} sent {len(sqls)} queries, not want_sql once"]
+    return f + ([] if in_order(line, tokens) else [f"{label} printed {line!r}, want {tokens} in order"])
+
+
+def cloud_failures(topic, code, row, tokens, want_sql):
+    """topic's --cloud program compiles and, run on a stand-in cr_client, sends want_sql once and prints row."""
+    label = f"{topic}'s --cloud program"
+    try:
+        program = compile(code, label, "exec")
+    except SyntaxError as e:
+        return [f"{label} does not compile: {e}"]
+    runner, out, saved = RowClient(row), io.StringIO(), list(sys.path)
+    try:
+        with tsc.fake_cr_client(runner), contextlib.redirect_stdout(out):
+            exec(program, {"__name__": "__main__"})
+    except Exception as e:
+        return [f"error: {label}: {type(e).__name__}: {e}"]
+    finally:
+        sys.path[:] = saved          # two of the programs put '.' on sys.path
+    return printed(label, runner.sqls, out.getvalue(), row, tokens, want_sql)
 
 
 def brace_failures(topic, src):
-    """topic's screen.py compiles; default mode and --cloud each send build_screen_sql's SQL and print the row."""
+    """topic's screen.py compiles; its SQL runs on the typed warehouse; default mode and --cloud each send it and
+    print the row."""
     p = path(topic)
     bad = compiles(src, p)
     if bad:
         return bad
     row, local_tokens, cloud_tokens = BRACE[topic]
+    client, sender = RowClient(row), CodeClient()
     try:
         mod = wh.load(src, p)
         want_sql = mod.build_screen_sql(INDIA, get_mktcap_threshold(INDIA)).strip()
-        client = RowClient(row)
-        mod.CetaResearch = lambda **_kw: client
-        out, _ = run_main(mod, ["--preset", "india"])
-
-        sender = CodeClient()
-        mod.CetaResearch = lambda **_kw: sender
+        out = wh.screen_main(mod, client, ["--preset", "india"])
         with tsc.fake_cr_client(sender):
-            cloud_out, _ = run_main(mod, ["--preset", "india", "--cloud"])
+            cloud_out = wh.screen_main(mod, sender, ["--preset", "india", "--cloud"])
     except (Exception, SystemExit) as e:
         return [f"error: {topic}: {type(e).__name__}: {e}"]
-    f = []
     try:
-        cur = screens_warehouse().execute(want_sql)
-        got = [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()]
-    except duckdb.Error as e:
-        return [f"{topic}: its SQL fails on the warehouse's column types: {str(e).splitlines()[0]}"]
-    if got != [row]:
-        f.append(f"{topic}: its SQL on the typed warehouse returned {got}, want [{row}]")
-    if [s.strip() for s in client.sqls] != [want_sql]:
-        f.append(f"{topic}: default mode sent {len(client.sqls)} queries, not its build_screen_sql for NSE once")
-    if not in_order(row_line(out, row["symbol"]), local_tokens):
-        f.append(f"{topic}: default mode printed {row_line(out, row['symbol'])!r}, want {local_tokens} in order")
+        got = tdc.FakeClient(screens_warehouse()).query(want_sql)
+    except (duckdb.Error, SystemExit) as e:      # FakeClient exits on a ';' in the SQL
+        return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
+    f = [] if got == [row] else [f"{topic}: its SQL on the typed warehouse returned {got}, want [{row}]"]
+    f += printed(f"{topic} in default mode", client.sqls, out, row, local_tokens, want_sql)
     if CodeClient.STDOUT not in cloud_out:
         f.append(f"{topic}: --cloud didn't print the run's stdout")
     if len(sender.codes) != 1:
         return f + [f"{topic}: --cloud sent {len(sender.codes)} programs, want 1"]
-    code = sender.codes[0]
-    bad = compiles(code, f"{topic} --cloud program")
-    if bad:
-        return f + bad
-    runner = RowClient(row)
-    out, saved = io.StringIO(), list(sys.path)
-    try:
-        with tsc.fake_cr_client(runner), contextlib.redirect_stdout(out):
-            exec(compile(code, f"{topic} --cloud program", "exec"), {"__name__": "__main__"})
-    except Exception as e:
-        return f + [f"error: {topic} --cloud program: {type(e).__name__}: {e}"]
-    finally:
-        sys.path[:] = saved
-    if [s.strip() for s in runner.sqls] != [want_sql]:
-        f.append(f"{topic}: the --cloud program sent {len(runner.sqls)} queries, not its build_screen_sql once")
-    if not in_order(row_line(out.getvalue(), row["symbol"]), cloud_tokens):
-        f.append(f"{topic}: the --cloud program printed {out.getvalue()!r}, want {cloud_tokens} in order")
-    return f
+    return f + cloud_failures(topic, sender.codes[0], row, cloud_tokens, want_sql)
 
 
-DROP_CLOUD_OUT = ('print(result.get("stdout", ""))', 'print("")')
+def brace_mutants(fmt):
+    """The mutants every brace screen takes; fmt is the repaired '...:.1f}}%' figure in its --cloud row."""
+    return {"the lone brace back": (fmt, fmt.replace("}}%", "}%")),
+            "the --cloud row's figure to 2 places": (fmt, fmt.replace(".1f}}", ".2f}}")),
+            "the --cloud program sends other SQL": ("cr.query('''{sql}'''", "cr.query('''{sql[:-9]}'''"),
+            "the --cloud run's stdout dropped": ('print(result.get("stdout", ""))', 'print("")')}
+
+
 BRACE_MUTANTS = {
     "deleveraging": {
-        "the lone brace back": (":>7.1f}}%  {{r['de_prior']", ":>7.1f}%  {{r['de_prior']"),
-        "the --cloud program sends other SQL": ("cr.query('''{sql}''')", "cr.query('''{sql[:-9]}''')"),
-        "the --cloud row's change to 2 places": (":>7.1f}}%  {{r['de_prior']", ":>7.2f}}%  {{r['de_prior']"),
-        "the --cloud run's stdout dropped": DROP_CLOUD_OUT,
+        **brace_mutants("{{r['de_change_pct']:>7.1f}}%"),
         "the alias that hid CURRENT_DATE": ("date AS fy_end\n", "date AS fy_end, date AS current_date\n"),
         "the text date compared with a timestamp": ("AND CAST(date AS DATE) >= CURRENT_DATE - INTERVAL 18 MONTH",
                                                     "AND date >= CURRENT_DATE - INTERVAL 18 MONTH"),
         "the prior year read 18 months back": ("CURRENT_DATE - INTERVAL 12 MONTH", "CURRENT_DATE - INTERVAL 18 MONTH"),
     },
     "revenue-accel": {
-        "the lone brace back": ("growth={{r.get('growth_pct',0):.1f}}%", "growth={{r.get('growth_pct',0):.1f}%"),
-        "the --cloud program sends other SQL": ("cr.query('''{sql}'''", "cr.query('''{sql[:-9]}'''"),
-        "the --cloud row's growth to 2 places": ("growth={{r.get('growth_pct',0):.1f}}%",
-                                                 "growth={{r.get('growth_pct',0):.2f}}%"),
-        "the --cloud run's stdout dropped": DROP_CLOUD_OUT,
+        **brace_mutants("growth={{r.get('growth_pct',0):.1f}}%"),
         "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
     },
     "low-debt": {
-        "the lone brace back": ("ROE={{r.get('roe_pct',0):.1f}}%", "ROE={{r.get('roe_pct',0):.1f}%"),
-        "the --cloud program sends other SQL": ("cr.query('''{sql}'''", "cr.query('''{sql[:-9]}'''"),
-        "the --cloud row's ROE to 2 places": ("ROE={{r.get('roe_pct',0):.1f}}%", "ROE={{r.get('roe_pct',0):.2f}}%"),
-        "the --cloud run's stdout dropped": DROP_CLOUD_OUT,
+        **brace_mutants("ROE={{r.get('roe_pct',0):.1f}}%"),
         "inactive lines picked": ("AND p.isActivelyTrading = true", "AND p.isActivelyTrading = false"),
     },
 }
@@ -290,17 +270,17 @@ NYSE_LINES = {
 }
 QUARTERLY = "QTR"           # a passing NYSE line whose only financial_ratios row is a Q4
 OTHER = "OTH"               # a passing NASDAQ line
-AMEX_LINES = {f"A{i:02d}": [(180, {"y": round(0.10 - 0.001 * i, 3) if i < 29 else 0.05})] for i in range(32)}
+AMEX_Y = [round(0.10 - 0.001 * i, 3) if i < 29 else 0.05 for i in range(32)]   # A29, A30 and A31 tie at 30th
+AMEX_LINES = {f"A{i:02d}": [(180, {"y": y})] for i, y in enumerate(AMEX_Y)}
 NYSE_WANT = [("Y15", 0.15, 5e9), ("EDGE45", 0.08, 5e9), ("NULLY", 0.075, 5e9), ("LATE", 0.07, 5e9),
              ("DE0", 0.065, 5e9), ("Y04", 0.04, 5e9)]
-AMEX_WANT = [(f"A{i:02d}", round(0.10 - 0.001 * i, 3) if i < 29 else 0.05, 5e9) for i in range(30)]
+AMEX_WANT = [(f"A{i:02d}", y, 5e9) for i, y in enumerate(AMEX_Y[:30])]
 
 
+@functools.cache
 def warehouse(day):
     """profile, the three FY tables and one stock_eod bar a line, the rows dated back from day."""
-    if day in _WAREHOUSES:
-        return _WAREHOUSES[day]
-    con = _WAREHOUSES[day] = duckdb.connect()
+    con = duckdb.connect()
     con.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     con.execute("CREATE TABLE financial_ratios(symbol VARCHAR, dividendYield DOUBLE, dividendPayoutRatio DOUBLE, "
                 "debtToEquityRatio DOUBLE, dateEpoch INTEGER, period VARCHAR)")
@@ -341,8 +321,7 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
     bad = compiles(src, p) + compiles(bt_src, path(HYQ, "backtest.py"))
     if bad:
         return bad
-    today = datetime.now(timezone.utc).date()
-    clients = []
+    clients, err = [], io.StringIO()
 
     def client(day):
         clients.append(tdc.EmptyBytesClient(warehouse(day)))
@@ -356,9 +335,8 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
             nyse = mod.screen(client(DAY), ["NYSE"], DAY)
             amex = mod.screen(client(DAY), ["AMEX"], DAY)
             none = mod.screen(client(DAY), ["XETRA"], DAY)
-        mod.CetaResearch = lambda **_kw: client(today)
-        out, err = run_main(mod, ["--exchange", "AMEX"])
-        world, _ = run_main(mod, ["--global"])
+        out = wh.screen_main(mod, client(TODAY), ["--exchange", "AMEX"], err)
+        world = wh.screen_main(mod, client(TODAY), ["--global"])
     except (Exception, SystemExit) as e:
         return [f"error: {HYQ}: {type(e).__name__}: {e}"]
     f = []
@@ -369,11 +347,11 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
     if none != []:
         f.append(f"XETRA, with no lines, picked {none}")
     if any("stock_eod" in s for c in clients for s in c.sqls):
-        f.append("the screen fetched prices: an empty price window comes back as no bytes")
+        f.append("the screen fetched prices, which screen_stocks never reads")
     want = [(str(i), s, f"{y * 100:.2f}", "5.00") for i, (s, y, _) in enumerate(AMEX_WANT, 1)]
     if ranked(out) != want:
         f.append(f"main --exchange AMEX printed {ranked(out)}, want {want}")
-    if "Signal: yield 4% to 15%" not in out or "Fetching" in out or "Fetching financial ratios" not in err:
+    if "Signal: yield 4% to 15%" not in out or "Fetching" in out or "Fetching financial ratios" not in err.getvalue():
         f.append("main: the signal belongs in the header, the fetch's progress on stderr, the picks on stdout")
     if [r[1] for r in ranked(world)[:2]] != ["Y15", OTHER] or len(ranked(world)) != 30:
         f.append(f"main --global printed {ranked(world)[:3]}..., want Y15 then {OTHER} and 30 rows")
