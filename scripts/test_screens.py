@@ -490,8 +490,8 @@ PA, PB = pair_closes()
 def pair_reference(log_days):
     """The pair's figures from the pairs tests' own arithmetic: the correlation of bar-to-bar returns over every
     bar, then, over the last log_days days, the OLS beta of the log closes, the spread's last value, its 40-bar
-    mean, sample stddev and z-score, and the annualised deviation of its daily change (the window's 54 changes,
-    all inside the screen's 60-bar frame, whose first bar has none)."""
+    mean, sample stddev and z-score, and the annualised deviation of its daily change (over 110 days, 54 changes:
+    the whole window sits inside pairs-multi-pair's 60-bar frame, whose first bar has none)."""
     days = sorted(PA)
     rets = [[(s[d] - s[p]) / s[p] for p, d in zip(days, days[1:])] for s in (PA, PB)]
     first, last = day(log_days), day(1)
@@ -599,6 +599,11 @@ def join_keys(con, sql):
     return keys
 
 
+QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the lines that pass
+BIND = "values of type VARCHAR and"   # DuckDB's refusal of a text date against a DATE or TIMESTAMP
+ANSWER = "its last query returned"
+
+
 def dated_failures(topic, src):
     """topic's screen.py compiles; main() with --preset us sends SQL that runs on the typed warehouse, its last
     query returns the rows DATED wants, and it prints the first of them."""
@@ -622,11 +627,6 @@ def dated_failures(topic, src):
         f.append(f"{topic}: {CROSS_SECTOR}")
     line = next((ln for ln in out.splitlines() if tokens[0] in ln.split()), "")
     return f + ([] if in_order(line, tokens) else [f"{topic} printed {line!r}, want {tokens} in order"])
-
-
-QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the lines that pass
-BIND = "values of type VARCHAR and"   # DuckDB's refusal of a text date against a DATE or TIMESTAMP
-ANSWER = "its last query returned"
 
 
 def cast_mutants(text):
