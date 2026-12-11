@@ -18,8 +18,9 @@ the fetch's progress on stderr; --global runs too.
 Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-momentum, price-momentum,
 relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
 pairs-multi-pair. With --preset us, main() sends SQL that runs on the typed warehouse, its last query returns the
-rows DATED wants, and it prints the first of them. The pairs' figures come from pair_reference, a plain-Python
-reading of their SQL. Each date cast taken out (CASTS per screen) and each widened window must fail.
+rows DATED wants, and it prints the first of them. The pairs' figures come from pair_reference, built on the pairs
+tests' own arithmetic, and their returns self-join must be keyed on the day and the sector (join_keys reads the
+plan). Each date cast taken out (CASTS per screen), each widened window and each cross-sector join must fail.
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -29,6 +30,7 @@ Usage:
 import contextlib
 import functools
 import io
+import json
 import os
 import re
 import statistics
@@ -578,6 +580,25 @@ def dated_warehouse(topic):
     return typed_warehouse(DATED[topic][0])
 
 
+# The pairs screens join each day's returns pairwise. Keyed on the day alone, the US leg's every pair of large caps
+# a day ran out of 16 GB; keyed on the day and the sector, it runs. The rows are the same either way.
+PAIR_TOPICS = ("pairs-fundamentals", "pairs-zscore", "pairs-multi-pair")
+PAIR_KEYS = {"trade_date = trade_date", "sector = sector", "symbol < symbol"}
+CROSS_SECTOR = "its returns self-join isn't keyed on the day and the sector"
+
+
+def join_keys(con, sql):
+    """The condition sets of the joins DuckDB plans for sql."""
+    keys, todo = [], json.loads(con.execute(f"EXPLAIN (FORMAT json) {sql}").fetchall()[0][1])
+    while todo:
+        node = todo.pop()
+        cond = node.get("extra_info", {}).get("Conditions")
+        if cond:
+            keys.append({cond} if isinstance(cond, str) else set(cond))
+        todo += node.get("children", [])
+    return keys
+
+
 def dated_failures(topic, src):
     """topic's screen.py compiles; main() with --preset us sends SQL that runs on the typed warehouse, its last
     query returns the rows DATED wants, and it prints the first of them."""
@@ -597,6 +618,8 @@ def dated_failures(topic, src):
         return [f"{topic}: main sent {len(client.sqls)} queries, want {QUERIES.get(topic, 1)}"]
     got = tdc.FakeClient(dated_warehouse(topic)).query(client.sqls[-1])
     f = [] if got == want else [f"{topic}: its last query returned {got}, want {want}"]
+    if topic in PAIR_TOPICS and PAIR_KEYS not in join_keys(dated_warehouse(topic), client.sqls[-1]):
+        f.append(f"{topic}: {CROSS_SECTOR}")
     line = next((ln for ln in out.splitlines() if tokens[0] in ln.split()), "")
     return f + ([] if in_order(line, tokens) else [f"{topic} printed {line!r}, want {tokens} in order"])
 
@@ -629,6 +652,8 @@ DATED_MUTANTS = {
     "pairs-multi-pair": {"spread vol over 40 days": ("ROWS BETWEEN 59 PRECEDING", "ROWS BETWEEN 39 PRECEDING",
                                                      ANSWER)},
 }
+for _t in PAIR_TOPICS:
+    DATED_MUTANTS.setdefault(_t, {})["returns paired across sectors"] = (" AND a.sector = b.sector", "", CROSS_SECTOR)
 
 
 def main():

@@ -51,6 +51,7 @@ large_caps AS (
 daily_ret AS (
     SELECT
         eod.symbol,
+        lc.sector,
         CAST(eod.date AS DATE) AS trade_date,
         (eod.adjClose - LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date))
             / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
@@ -68,7 +69,7 @@ pair_corr AS (
         COUNT(*) AS common_days
     FROM daily_ret a
     JOIN daily_ret b
-        ON a.trade_date = b.trade_date AND a.symbol < b.symbol
+        ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.symbol < b.symbol
     JOIN large_caps la ON a.symbol = la.symbol
     JOIN large_caps lb ON b.symbol = lb.symbol
     WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
