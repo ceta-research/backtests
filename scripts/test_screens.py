@@ -593,8 +593,8 @@ DATED = {
           "price_a": Near(PA[day(1)], 2), "price_b": Near(PB[day(1)], 2)}],
         ["PA", "PB", "Technology"]),
 }
-# The date bounds each screen casts, one mutant each
-CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
+# The date bounds each screen casts, one mutant each (deleveraging's run in BRACE_MUTANTS)
+CASTS = {"deleveraging": 3, "quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
 QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the lines that pass
@@ -657,7 +657,7 @@ def main():
     groups += [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
                (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     dated = {t: read(path(t)) for t in DATED}
-    casts = {t: cast_mutants(s) for t, s in dated.items()}
+    casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
         print("test_screens: FAIL (date casts per screen:", {t: len(m) for t, m in casts.items()}, "; want", CASTS, ")")
         sys.exit(1)
