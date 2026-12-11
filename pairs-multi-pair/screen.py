@@ -139,9 +139,9 @@ daily_spreads AS (
     SELECT
         pp.sym_a, pp.sym_b, pp.sector, pp.correlation, pp.beta,
         la.lp - pp.beta * lb.lp AS spread,
-        spread - LAG(spread) OVER (
-            PARTITION BY pp.sym_a, pp.sym_b ORDER BY la.trade_date
-        ) AS spread_change,
+        (la.lp - pp.beta * lb.lp)
+            - LAG(la.lp - pp.beta * lb.lp) OVER (PARTITION BY pp.sym_a, pp.sym_b ORDER BY la.trade_date)
+            AS spread_change,
         la.trade_date,
         la.adjClose AS price_a,
         lb.adjClose AS price_b
@@ -154,15 +154,18 @@ spread_metrics AS (
     SELECT
         sym_a, sym_b, sector, correlation, beta,
         spread AS spread_today,
-        AVG(spread) OVER zscore_window AS spread_mean,
-        STDDEV(spread) OVER zscore_window AS spread_std,
-        STDDEV(spread_change) OVER vol_window * SQRT(252) AS spread_vol_ann,
+        AVG(spread)
+            OVER (PARTITION BY sym_a, sym_b ORDER BY trade_date ROWS BETWEEN 39 PRECEDING AND CURRENT ROW)
+            AS spread_mean,
+        STDDEV(spread)
+            OVER (PARTITION BY sym_a, sym_b ORDER BY trade_date ROWS BETWEEN 39 PRECEDING AND CURRENT ROW)
+            AS spread_std,
+        STDDEV(spread_change)
+            OVER (PARTITION BY sym_a, sym_b ORDER BY trade_date ROWS BETWEEN 59 PRECEDING AND CURRENT ROW)
+            * SQRT(252) AS spread_vol_ann,
         trade_date, price_a, price_b,
         ROW_NUMBER() OVER (PARTITION BY sym_a, sym_b ORDER BY trade_date DESC) AS rn
     FROM daily_spreads
-    WINDOW pair_history AS (PARTITION BY sym_a, sym_b ORDER BY trade_date),
-           zscore_window AS (pair_history ROWS BETWEEN 39 PRECEDING AND CURRENT ROW),
-           vol_window AS (pair_history ROWS BETWEEN 59 PRECEDING AND CURRENT ROW)
 )
 SELECT
     sym_a, sym_b, sector,
