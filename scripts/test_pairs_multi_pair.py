@@ -89,6 +89,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import pairs_universe  # noqa: E402
 import test_pairs_zscore as Z  # noqa: E402  the made-up market and the shared code's checks
+from pairs_math import common_logs, ols_beta, spread_vol  # noqa: E402
 from data_utils import get_local_benchmark  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
 
@@ -282,25 +283,6 @@ def leg3():
 
 
 # --- this file's own arithmetic ---------------------------------------------------------------------
-
-def common_logs(pa, pb, first, last):
-    days = [d for d in Z.span(first, last) if d in pa and d in pb]
-    return [math.log(pa[d]) for d in days], [math.log(pb[d]) for d in days]
-
-
-def ols_beta(pa, pb, first, last):
-    la, lb = common_logs(pa, pb, first, last)
-    return Z.cov(la, lb) / Z.cov(lb, lb)
-
-
-def spread_vol(pa, pb, first, last, beta=None):
-    """Annualised deviation of the daily change of log A - beta * log B; beta: the window's own OLS slope."""
-    beta = ols_beta(pa, pb, first, last) if beta is None else beta
-    la, lb = common_logs(pa, pb, first, last)
-    s = [x - beta * y for x, y in zip(la, lb)]
-    ds = [y - x for x, y in zip(s, s[1:])]
-    return math.sqrt(Z.cov(ds, ds) / (len(ds) - 1)) * math.sqrt(252)
-
 
 def book(pairs, n, allocation):
     """(return, pairs that traded, cash) of the n-pair book. pairs: [(year's return, trades, spread vol)] by correlation."""

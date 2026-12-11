@@ -45,7 +45,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
 import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
 import test_split_check as tsc  # noqa: E402  (fake_cr_client)
-import test_pairs_multi_pair as tpm  # noqa: E402  (ols_beta, common_logs, spread_vol; Z: pearson, mean, zscore)
+import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
 from data_utils import utc_epoch  # noqa: E402
 
@@ -514,12 +514,11 @@ def pair_reference(log_days):
     days = sorted(PA)
     rets = [[(s[d] - s[p]) / s[p] for p, d in zip(days, days[1:])] for s in (PA, PB)]
     first, last = day(log_days), day(1)
-    beta = tpm.ols_beta(PA, PB, first, last)
-    la, lb = tpm.common_logs(PA, PB, first, last)
+    beta = pm.ols_beta(PA, PB, first, last)
+    la, lb = pm.common_logs(PA, PB, first, last)
     spread = [x - beta * y for x, y in zip(la, lb)][-40:]
-    return {"corr": tpm.Z.pearson(*rets), "beta": beta, "spread": spread[-1], "mean": tpm.Z.mean(spread),
-            "std": statistics.stdev(spread), "z": tpm.Z.zscore(spread),
-            "vol": tpm.spread_vol(PA, PB, first, last, beta)}
+    return {"corr": pm.pearson(*rets), "beta": beta, "spread": spread[-1], "mean": pm.mean(spread),
+            "std": statistics.stdev(spread), "z": pm.zscore(spread), "vol": pm.spread_vol(PA, PB, first, last, beta)}
 
 
 ZS, MP = pair_reference(100), pair_reference(110)
@@ -602,7 +601,7 @@ QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the line
 ANSWER = "its last query returned"
 
 
-@functools.cache
+@functools.lru_cache(maxsize=1)     # main() checks one screen at a time: keep only its connection open
 def dated_warehouse(topic):
     return typed_warehouse(DATED[topic][0])
 

@@ -59,6 +59,7 @@ sys.path.insert(0, ROOT)
 import cr_client  # noqa: E402
 import pairs_universe  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
+from pairs_math import cov, mean, pearson, span, zscore  # noqa: E402,F401  (F401: other tests read them as Z.*)
 
 pairs_universe.print = lambda *a, **k: None   # its progress lines
 
@@ -92,10 +93,6 @@ TABLES = ("profile", "key_metrics", "stock_eod", "forex_prices_daily", "delisted
 
 def ep(d):
     return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
-
-
-def span(first, last):
-    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
 
 
 def n(d):
@@ -166,20 +163,6 @@ def formed(fy, amp, events=None, alternate=False, power=None, a_scale=1.0, b_sca
     a = {d: p for d, p in a.items() if d <= a_last and not gone(d, a_gap)}
     b = {d: p for d, p in b.items() if (b_first or first) <= d <= b_last and not gone(d, b_gap)}
     return a, b
-
-
-def mean(xs):
-    return sum(xs) / len(xs)
-
-
-def cov(xs, ys):
-    mx, my = mean(xs), mean(ys)
-    return sum((x - mx) * (y - my) for x, y in zip(xs, ys))
-
-
-def pearson(xs, ys):
-    den = math.sqrt(cov(xs, xs) * cov(ys, ys))
-    return cov(xs, ys) / den if den else float("nan")
 
 
 def correlated(rho, days):
@@ -322,11 +305,6 @@ def unit(name, events, a_last=END, first=date(2019, 11, 1)):
     bars(f"U{name}A", a)
     bars(f"U{name}B", b)
     return a, b
-
-
-def zscore(window):
-    m = mean(window)
-    return (window[-1] - m) / math.sqrt(sum((x - m) ** 2 for x in window) / (len(window) - 1))
 
 
 def spread_at(target, day, events):
