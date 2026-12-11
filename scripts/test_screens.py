@@ -19,8 +19,9 @@ Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-moment
 relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
 pairs-multi-pair. With --preset us, main() sends SQL that runs on the typed warehouse, its last query returns the
 rows DATED wants, and it prints the first of them. The pairs' figures come from pair_reference, built on the pairs
-tests' own arithmetic, and their returns self-join must be keyed on the day and the sector (join_keys reads the
-plan). Each date cast taken out (CASTS per screen), each widened window and each cross-sector join must fail.
+tests' own arithmetic, and their returns pair only within a sector. Each date cast taken out (CASTS per screen, and
+deleveraging's) must fail on the binder's refusal; each widened window and the cross-sector join must change the
+rows.
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -30,7 +31,6 @@ Usage:
 import contextlib
 import functools
 import io
-import json
 import os
 import re
 import statistics
@@ -187,11 +187,20 @@ def screens_warehouse():
     return typed_warehouse(SCREEN_ROWS)
 
 
-def printed(label, sqls, out, row, tokens, want_sql):
-    """label sent want_sql once and printed row's tokens in order on the line that names its symbol."""
-    line = next((ln for ln in out.splitlines() if row["symbol"] in ln.split()), "")
+def shown(label, out, tokens):
+    """[] when out's line that names tokens[0], a symbol, holds the tokens in order, else the failure."""
+    line = next((ln for ln in out.splitlines() if tokens[0] in ln.split()), "")
+    return [] if in_order(line, tokens) else [f"{label} printed {line!r}, want {tokens} in order"]
+
+
+def sql_failed(topic, e):
+    return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
+
+
+def printed(label, sqls, out, tokens, want_sql):
+    """label sent want_sql once and printed the tokens in order on the line that names their symbol."""
     f = [] if [s.strip() for s in sqls] == [want_sql] else [f"{label} sent {len(sqls)} queries, not want_sql once"]
-    return f + ([] if in_order(line, tokens) else [f"{label} printed {line!r}, want {tokens} in order"])
+    return f + shown(label, out, tokens)
 
 
 def cloud_failures(topic, code, row, tokens, want_sql):
@@ -209,7 +218,7 @@ def cloud_failures(topic, code, row, tokens, want_sql):
         return [f"error: {label}: {type(e).__name__}: {e}"]
     finally:
         sys.path[:] = saved          # two of the programs put '.' on sys.path
-    return printed(label, runner.sqls, out.getvalue(), row, tokens, want_sql)
+    return printed(label, runner.sqls, out.getvalue(), tokens, want_sql)
 
 
 def brace_failures(topic, src):
@@ -232,9 +241,9 @@ def brace_failures(topic, src):
     try:
         got = tdc.FakeClient(screens_warehouse()).query(want_sql)
     except (duckdb.Error, SystemExit) as e:      # FakeClient exits on a ';' in the SQL
-        return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
+        return sql_failed(topic, e)
     f = [] if got == [row] else [f"{topic}: its SQL on the typed warehouse returned {got}, want [{row}]"]
-    f += printed(f"{topic} in default mode", client.sqls, out, row, local_tokens, want_sql)
+    f += printed(f"{topic} in default mode", client.sqls, out, local_tokens, want_sql)
     if CodeClient.STDOUT not in cloud_out:
         f.append(f"{topic}: --cloud didn't print the run's stdout")
     if len(sender.codes) != 1:
@@ -250,12 +259,22 @@ def brace_mutants(fmt):
             "the --cloud run's stdout dropped": ('print(result.get("stdout", ""))', 'print("")')}
 
 
+DATE_CAST = re.compile(r"CAST\(((?:\w+\.)?date) AS DATE\)")
+BIND = "values of type VARCHAR and"   # DuckDB's refusal of a text date against a DATE or TIMESTAMP
+
+
+def cast_mutants(text):
+    """One mutant per line that casts the text date in a CURRENT_DATE bound: that line with the cast taken out,
+    which must fail on the binder's refusal."""
+    return {f"the cast taken out of {ln.strip()!r}": (ln, DATE_CAST.sub(r"\1", ln), BIND)
+            for ln in text.splitlines(True) if DATE_CAST.search(ln) and "CURRENT_DATE" in ln}
+
+
 BRACE_MUTANTS = {
     "deleveraging": {
         **brace_mutants("{{r['de_change_pct']:>7.1f}}%"),
+        **cast_mutants(read(path("deleveraging"))),
         "the alias that hid CURRENT_DATE": ("date AS fy_end\n", "date AS fy_end, date AS current_date\n"),
-        "the text date compared with a timestamp": ("AND CAST(date AS DATE) >= CURRENT_DATE - INTERVAL 18 MONTH",
-                                                    "AND date >= CURRENT_DATE - INTERVAL 18 MONTH"),
         "the prior year read 18 months back": ("CURRENT_DATE - INTERVAL 12 MONTH", "CURRENT_DATE - INTERVAL 18 MONTH"),
     },
     "revenue-accel": {
@@ -456,12 +475,12 @@ def listed(sym, sector="Technology", ttm=None, ratios=None, bars=(), fy_cap=Fals
                                   "adjClose": px, "volume": vol}) for back, px, vol in bars]
 
 
-def closes(points, vol=1e6):
-    return [(back, px, vol) for back, px in points.items()]
+def closes(points):
+    return [(back, px, 1e6) for back, px in points.items()]
 
 
-QUALITY = {"returnOnEquityTTM": 0.20}, {"debtToEquityRatioTTM": 0.5, "grossProfitMarginTTM": 0.40}
-VALUE = {"returnOnEquityTTM": 0.15}
+QUALITY = {"ttm": {"returnOnEquityTTM": 0.20},
+           "ratios": {"debtToEquityRatioTTM": 0.5, "grossProfitMarginTTM": 0.40}}
 CAP = {"market_cap_billions": 5.0}
 # RSI: from 100 on day 30, 14 one-point moves to day 2, 2 of them rises: RSI = 100 - 100 / (1 + 2/12) = 14.3
 RSI_MOVES = [-1, -1, 1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1]
@@ -499,18 +518,21 @@ def pair_reference(log_days):
     la, lb = tpm.common_logs(PA, PB, first, last)
     spread = [x - beta * y for x, y in zip(la, lb)][-40:]
     return {"corr": tpm.Z.pearson(*rets), "beta": beta, "spread": spread[-1], "mean": tpm.Z.mean(spread),
-            "std": statistics.stdev(spread), "z": tpm.Z.zscore(spread), "vol": tpm.spread_vol(PA, PB, first, last, beta)}
+            "std": statistics.stdev(spread), "z": tpm.Z.zscore(spread),
+            "vol": tpm.spread_vol(PA, PB, first, last, beta)}
 
 
 ZS, MP = pair_reference(100), pair_reference(110)
-PAIR = {"sector": "Technology"}
-PAIRS = sum((listed(s, bars=[((TODAY - d).days, px, 1e6) for d, px in px_by_day.items()], fy_cap=True)
-             for s, px_by_day in (("PA", PA), ("PB", PB))), [])
+# PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would rank first
+PAIRS = sum((listed(s, sector=sector, bars=closes({(TODAY - d).days: px for d, px in px_by_day.items()}),
+                    fy_cap=True)
+             for s, sector, px_by_day in (("PA", "Technology", PA), ("PB", "Technology", PB),
+                                          ("PC", "Energy", PB))), [])
 # topic: (its lines, the rows its last query returns, the tokens main() prints on the first row's line)
 DATED = {
     "quality-momentum": (
-        listed("QMO", ttm=QUALITY[0], ratios=QUALITY[1], bars=closes({365: 50.0, 5: 75.0}))
-        + listed("QST", ttm=QUALITY[0], ratios=QUALITY[1], bars=closes({365: 50.0, 20: 60.0})),
+        listed("QMO", **QUALITY, bars=closes({365: 50.0, 5: 75.0}))
+        + listed("QST", **QUALITY, bars=closes({365: 50.0, 20: 60.0})),
         [{"symbol": s, "companyName": f"{s} Inc", "exchange": "NYSE", "roe_pct": 20.0, "debt_to_equity": 0.5,
           "gross_margin_pct": 40.0, **CAP, "return_12m_pct": r} for s, r in (("QMO", 50.0), ("QST", None))],
         ["QMO", "QMO Inc", "NYSE", "20.0", "0.5", "40.0", "5.0", "50.0"]),
@@ -530,7 +552,8 @@ DATED = {
           "return_1m_pct": 5.0, "sector_count": 5} for k in range(5, 0, -1)],
         ["R5", "R5 Inc", "Technology", "5.0", "50.0", "30.0", "20.0", "5.0"]),
     "value-momentum": (
-        sum((listed(s, ttm=VALUE, ratios={"priceToEarningsRatioTTM": pe, "debtToEquityRatioTTM": 0.5},
+        sum((listed(s, ttm={"returnOnEquityTTM": 0.15},
+                    ratios={"priceToEarningsRatioTTM": pe, "debtToEquityRatioTTM": 0.5},
                     bars=closes(px)) for s, pe, px in (
             ("VA", 8.0, {365: 100.0, 5: 120.0}), ("VB", 12.0, {365: 100.0, 5: 150.0}),
             ("VC", 16.0, {365: 100.0, 5: 135.0}), ("VST", 10.0, {365: 100.0, 20: 110.0}))), []),
@@ -553,17 +576,20 @@ DATED = {
         ["OQ", "OQ Inc", "14.3", "18.0", "8.0", "1.5", "2.0", "1.0", "5.0"]),
     "pairs-fundamentals": (
         PAIRS,
-        [{"symbol_a": "PA", "symbol_b": "PB", **PAIR, "correlation": Near(ZS["corr"], 4), "common_days": 303}],
+        [{"symbol_a": "PA", "symbol_b": "PB", "sector": "Technology", "correlation": Near(ZS["corr"], 4),
+          "common_days": 303}],
         ["PA", "PB", "Technology", "303"]),
     "pairs-zscore": (
         PAIRS,
-        [{"sym_a": "PA", "sym_b": "PB", **PAIR, "corr": Near(round(ZS["corr"], 4), 3), "beta": Near(ZS["beta"], 3),
+        [{"sym_a": "PA", "sym_b": "PB", "sector": "Technology", "corr": Near(round(ZS["corr"], 4), 3),
+          "beta": Near(ZS["beta"], 3),
           "spread": Near(ZS["spread"], 4), "spread_mean": Near(ZS["mean"], 4), "spread_std": Near(ZS["std"], 4),
           "z_score": Near(ZS["z"], 3), "last_date": day(1)}],
         ["PA", "PB", "Technology"]),
     "pairs-multi-pair": (
         PAIRS,
-        [{"sym_a": "PA", "sym_b": "PB", **PAIR, "corr": Near(round(MP["corr"], 4), 3), "beta": Near(MP["beta"], 3),
+        [{"sym_a": "PA", "sym_b": "PB", "sector": "Technology", "corr": Near(round(MP["corr"], 4), 3),
+          "beta": Near(MP["beta"], 3),
           "z_score": Near(MP["z"], 3), "spread_vol_ann": Near(MP["vol"], 4), "last_date": day(1),
           "price_a": Near(PA[day(1)], 2), "price_b": Near(PB[day(1)], 2)}],
         ["PA", "PB", "Technology"]),
@@ -572,7 +598,8 @@ DATED = {
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
-DATE_CAST = re.compile(r"CAST\(((?:\w+\.)?date) AS DATE\)")
+QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the lines that pass
+ANSWER = "its last query returned"
 
 
 @functools.cache
@@ -580,33 +607,8 @@ def dated_warehouse(topic):
     return typed_warehouse(DATED[topic][0])
 
 
-# The pairs screens join each day's returns pairwise. Keyed on the day alone, the US leg's every pair of large caps
-# a day ran out of 16 GB; keyed on the day and the sector, it runs. The rows are the same either way.
-PAIR_TOPICS = ("pairs-fundamentals", "pairs-zscore", "pairs-multi-pair")
-PAIR_KEYS = {"trade_date = trade_date", "sector = sector", "symbol < symbol"}
-CROSS_SECTOR = "its returns self-join isn't keyed on the day and the sector"
-
-
-def join_keys(con, sql):
-    """The condition sets of the joins DuckDB plans for sql."""
-    keys, todo = [], json.loads(con.execute(f"EXPLAIN (FORMAT json) {sql}").fetchall()[0][1])
-    while todo:
-        node = todo.pop()
-        cond = node.get("extra_info", {}).get("Conditions")
-        if cond:
-            keys.append({cond} if isinstance(cond, str) else set(cond))
-        todo += node.get("children", [])
-    return keys
-
-
-QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the lines that pass
-BIND = "values of type VARCHAR and"   # DuckDB's refusal of a text date against a DATE or TIMESTAMP
-ANSWER = "its last query returned"
-
-
 def dated_failures(topic, src):
-    """topic's screen.py compiles; main() with --preset us sends SQL that runs on the typed warehouse, its last
-    query returns the rows DATED wants, and it prints the first of them."""
+    """topic's screen.py against DATED[topic] (the module docstring says what that checks)."""
     p = path(topic)
     bad = compiles(src, p)
     if bad:
@@ -616,30 +618,23 @@ def dated_failures(topic, src):
     try:
         out = wh.screen_main(wh.load(src, p), client, ["--preset", "us"])
     except duckdb.Error as e:
-        return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
+        return sql_failed(topic, e)
     except (Exception, SystemExit) as e:          # FakeClient exits on a ';' in the SQL
         return [f"error: {topic}: {type(e).__name__}: {e}"]
     if len(client.sqls) != QUERIES.get(topic, 1):
         return [f"{topic}: main sent {len(client.sqls)} queries, want {QUERIES.get(topic, 1)}"]
     got = tdc.FakeClient(dated_warehouse(topic)).query(client.sqls[-1])
-    f = [] if got == want else [f"{topic}: its last query returned {got}, want {want}"]
-    if topic in PAIR_TOPICS and PAIR_KEYS not in join_keys(dated_warehouse(topic), client.sqls[-1]):
-        f.append(f"{topic}: {CROSS_SECTOR}")
-    line = next((ln for ln in out.splitlines() if tokens[0] in ln.split()), "")
-    return f + ([] if in_order(line, tokens) else [f"{topic} printed {line!r}, want {tokens} in order"])
-
-
-def cast_mutants(text):
-    """One mutant per line that casts the text date in a CURRENT_DATE bound: that line with the cast taken out,
-    which must fail on the binder's refusal."""
-    return {f"the cast taken out of {ln.strip()!r}": (ln, DATE_CAST.sub(r"\1", ln), BIND)
-            for ln in text.splitlines(True) if DATE_CAST.search(ln) and "CURRENT_DATE" in ln}
+    f = [] if got == want else [f"{topic}: {ANSWER} {got}, want {want}"]
+    return f + shown(topic, out, tokens)
 
 
 NOW_15 = "WHERE CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '15' DAY"
 WIDER_NOW = {"the latest price read 25 days back": (NOW_15, NOW_15.replace("'15'", "'25'"), ANSWER)}
-VOL_3M = "           AVG(CASE WHEN CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '95' DAY"   # the SELECT's, not HAVING's
-# The windows the screens' rows depend on, each widened: the SQL runs and returns other rows
+# The SELECT's 3-month average, not HAVING's
+VOL_3M = "           AVG(CASE WHEN CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '95' DAY"
+# Keyed on the day alone, the US leg's every pair of large caps a day ran out of 16 GB; PC then pairs across sectors
+CROSS = {"returns paired across sectors": (" AND a.sector = b.sector", "", ANSWER)}
+# The windows and keys the screens' rows depend on, each loosened: the SQL runs and returns other rows
 DATED_MUTANTS = {
     "quality-momentum": WIDER_NOW,
     "price-momentum": WIDER_NOW,
@@ -649,11 +644,11 @@ DATED_MUTANTS = {
                                                                             ANSWER)},
     "oversold-quality": {"prices read 70 days back": ("(CURRENT_DATE - INTERVAL 35 DAY)",
                                                       "(CURRENT_DATE - INTERVAL 70 DAY)", ANSWER)},
-    "pairs-multi-pair": {"spread vol over 40 days": ("ROWS BETWEEN 59 PRECEDING", "ROWS BETWEEN 39 PRECEDING",
-                                                     ANSWER)},
+    "pairs-fundamentals": CROSS,
+    "pairs-zscore": CROSS,
+    "pairs-multi-pair": {**CROSS, "spread vol over 40 days": ("ROWS BETWEEN 59 PRECEDING", "ROWS BETWEEN 39 PRECEDING",
+                                                              ANSWER)},
 }
-for _t in PAIR_TOPICS:
-    DATED_MUTANTS.setdefault(_t, {})["returns paired across sectors"] = (" AND a.sector = b.sector", "", CROSS_SECTOR)
 
 
 def main():
@@ -663,12 +658,12 @@ def main():
     groups += [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
                (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     dated = {t: read(path(t)) for t in DATED}
-    casts = {t: len(cast_mutants(s)) for t, s in dated.items()}
-    if casts != CASTS:
-        print("test_screens: FAIL (date casts per screen:", casts, "; want", CASTS, ")")
+    casts = {t: cast_mutants(s) for t, s in dated.items()}
+    if {t: len(m) for t, m in casts.items()} != CASTS:
+        print("test_screens: FAIL (date casts per screen:", {t: len(m) for t, m in casts.items()}, "; want", CASTS, ")")
         sys.exit(1)
-    groups += [(f"{t}/screen.py", s, lambda s, t=t: dated_failures(t, s),
-                {**cast_mutants(s), **DATED_MUTANTS.get(t, {})}) for t, s in dated.items()]
+    groups += [(f"{t}/screen.py", s, lambda s, t=t: dated_failures(t, s), {**casts[t], **DATED_MUTANTS[t]})
+               for t, s in dated.items()]
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)
@@ -687,7 +682,8 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({4 + len(DATED)} screens, {sum(len(g[3]) for g in groups)} mutants caught)")
+    print(f"test_screens: PASS ({len(BRACE) + 1 + len(DATED)} screens, {sum(len(g[3]) for g in groups)} mutants "
+          "caught)")
 
 
 if __name__ == "__main__":
