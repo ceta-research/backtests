@@ -56,7 +56,7 @@ daily_ret AS (
             / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE eod.date >= (CURRENT_DATE - INTERVAL '365 days')
+    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '365 days')
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 pair_corr AS (

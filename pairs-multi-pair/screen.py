@@ -86,7 +86,7 @@ daily_ret AS (
                / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE eod.date >= (CURRENT_DATE - INTERVAL '380 days')
+    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '380 days')
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 -- Same-sector correlation pairs (corr >= 0.70, >= 200 common days)
@@ -115,7 +115,7 @@ log_prices AS (
            eod.adjClose
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE eod.date >= (CURRENT_DATE - INTERVAL '110 days')
+    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '110 days')
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 -- OLS beta from formation window
@@ -134,37 +134,35 @@ pair_params AS (
     ORDER BY pc.correlation DESC
     LIMIT 200
 ),
--- 40-day rolling z-score + 60-day spread return vol (most recent day only)
-spread_metrics AS (
+-- Spread and change since the pair's previous trading date
+daily_spreads AS (
     SELECT
         pp.sym_a, pp.sym_b, pp.sector, pp.correlation, pp.beta,
-        -- Current spread and z-score
-        (la.lp - pp.beta * lb.lp) AS spread_today,
-        AVG(la.lp - pp.beta * lb.lp)
-            OVER (PARTITION BY pp.sym_a, pp.sym_b
-                  ORDER BY la.trade_date ROWS BETWEEN 39 PRECEDING AND CURRENT ROW)
-            AS spread_mean,
-        STDDEV(la.lp - pp.beta * lb.lp)
-            OVER (PARTITION BY pp.sym_a, pp.sym_b
-                  ORDER BY la.trade_date ROWS BETWEEN 39 PRECEDING AND CURRENT ROW)
-            AS spread_std,
-        -- 60-day spread RETURN vol (annualised): STDDEV of daily spread changes * sqrt(252)
-        -- spread_change_t = spread_t - spread_{t-1}
-        STDDEV(
-            (la.lp - pp.beta * lb.lp)
-            - LAG(la.lp - pp.beta * lb.lp) OVER (
-                PARTITION BY pp.sym_a, pp.sym_b ORDER BY la.trade_date
-            )
-        ) OVER (PARTITION BY pp.sym_a, pp.sym_b
-                ORDER BY la.trade_date ROWS BETWEEN 59 PRECEDING AND CURRENT ROW)
-        * SQRT(252) AS spread_vol_ann,
+        la.lp - pp.beta * lb.lp AS spread,
+        spread - LAG(spread) OVER (
+            PARTITION BY pp.sym_a, pp.sym_b ORDER BY la.trade_date
+        ) AS spread_change,
         la.trade_date,
         la.adjClose AS price_a,
-        lb.adjClose AS price_b,
-        ROW_NUMBER() OVER (PARTITION BY pp.sym_a, pp.sym_b ORDER BY la.trade_date DESC) AS rn
+        lb.adjClose AS price_b
     FROM pair_params pp
     JOIN log_prices la ON pp.sym_a = la.symbol
     JOIN log_prices lb ON pp.sym_b = lb.symbol AND la.trade_date = lb.trade_date
+),
+-- 40-day spread statistics and 60-day annualised volatility of spread changes
+spread_metrics AS (
+    SELECT
+        sym_a, sym_b, sector, correlation, beta,
+        spread AS spread_today,
+        AVG(spread) OVER zscore_window AS spread_mean,
+        STDDEV(spread) OVER zscore_window AS spread_std,
+        STDDEV(spread_change) OVER vol_window * SQRT(252) AS spread_vol_ann,
+        trade_date, price_a, price_b,
+        ROW_NUMBER() OVER (PARTITION BY sym_a, sym_b ORDER BY trade_date DESC) AS rn
+    FROM daily_spreads
+    WINDOW pair_history AS (PARTITION BY sym_a, sym_b ORDER BY trade_date),
+           zscore_window AS (pair_history ROWS BETWEEN 39 PRECEDING AND CURRENT ROW),
+           vol_window AS (pair_history ROWS BETWEEN 59 PRECEDING AND CURRENT ROW)
 )
 SELECT
     sym_a, sym_b, sector,

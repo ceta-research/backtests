@@ -73,7 +73,7 @@ daily_ret AS (
                / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE eod.date >= (CURRENT_DATE - INTERVAL '370 days')
+    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '370 days')
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 -- Correlation pairs (same sector, corr >= 0.70, >= 200 common days)
@@ -101,7 +101,7 @@ log_prices AS (
            eod.adjClose
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE eod.date >= (CURRENT_DATE - INTERVAL '100 days')
+    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '100 days')
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 -- OLS beta + current z-score for top correlated pairs
