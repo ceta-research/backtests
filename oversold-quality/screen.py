@@ -101,7 +101,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
             FROM stock_eod
             WHERE symbol IN ({sym_list})
               AND adjClose > 0
-              AND date >= (CURRENT_DATE - INTERVAL 35 DAY)
+              AND CAST(date AS DATE) >= (CURRENT_DATE - INTERVAL 35 DAY)
         ),
         with_changes AS (
             SELECT symbol,
