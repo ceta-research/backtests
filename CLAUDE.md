@@ -86,4 +86,4 @@ Two known failures: `scripts/CLAUDE.md`, Offline tests (`test_*.py`) and Scanner
 - `stock-split/screen.py` imports a missing `cloud_runner.run_screen_on_cloud`, so it doesn't run. Gate 1 of `scripts/verify_floor_guard.py` compiles every `.py` at the root and one folder down, which catches a syntax error and nothing else.
 - `cr_client` sends its Code Execution and Projects writes through the `_*_with_csrf` helpers, which fetch a token from `GET /auth/csrf-token`. A new write call to those APIs uses the same helpers.
 - Ceta Research (`CR_*`, `CetaResearch`) is the primary name. `TS_*` names and the `ts-backtests-<topic>` cloud project names are Trading Studio backward-compat leftovers.
-- Data checks (`data_utils.DataChecks`) are on only in the topics `DATA_CHECKS_TOPICS` lists in gate 15 of `scripts/verify_floor_guard.py`, which fails a use anywhere else. Each topic's `DATA_CHECKS` constant names its version (dc-1 or dc-3).
+- Data checks (`data_utils.DataChecks`) are on only in the topics `DATA_CHECKS_TOPICS` lists in gate 15 of `scripts/verify_floor_guard.py`, which fails a use anywhere else. Each topic's `DATA_CHECKS` constant names its version.

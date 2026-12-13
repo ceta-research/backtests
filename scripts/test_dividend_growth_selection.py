@@ -648,8 +648,6 @@ SCREEN_PATH = os.path.join(ROOT, "dividend-growth", "screen.py")
 with open(SCREEN_PATH) as fh:
     SCREEN_SRC = fh.read()
 SCREEN_DAY = date(2001, 7, 1)   # every line's streak there: the rises of 1991 to 2000
-
-
 NO_STREAK_DAY = date(2027, 1, 1)   # the leg's dividends end in 2025, so no streak ends the year before this
 
 
