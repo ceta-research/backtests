@@ -643,9 +643,7 @@ def topic_backtest(topic):
 
 
 def load_screen(topic, src):
-    """topic's screen.py from src, with its backtest.py as `backtest` when it imports names from it."""
-    if "from backtest import" not in src:
-        return wh.load(src, path(topic))
+    """topic's screen.py from src, its backtest.py bound as `backtest` (graham-net-net imports from it)."""
     with wh.bound("backtest", topic_backtest(topic)):
         return wh.load(src, path(topic))
 
@@ -768,7 +766,6 @@ def rows_with(rows, **same):
     return [{**same, **r} for r in rows]
 
 
-IND = {"exchange": "NYSE", "industry": "Software", "industry_growth_pct": 7.53, "mktcap_b": 5.0}
 # topic: (its lines, the rows its last query returns, the token lines main() prints)
 NAMED = {
     "52-week-low": (
@@ -793,10 +790,10 @@ NAMED = {
         + cyclical("LOWROE", "Industrials", {425: 1000.0, 60: 1100.0}, 0.02)   # counts, isn't picked
         + cyclical("CAPLOW", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=0.5e9, marketCap=5e9),
         rows_with([{"symbol": "CYA", "sector": "Industrials", "rev_growth_pct": 10.0, "roe_pct": 20.0},
-                {"symbol": "LAG", "sector": "Consumer Cyclical", "rev_growth_pct": 20.0, "roe_pct": 15.0},
-                {"symbol": "CYB", "sector": "Energy", "rev_growth_pct": 5.0, "roe_pct": 10.0},
-                {"symbol": "BOOM", "sector": "Energy", "rev_growth_pct": 1400.0, "roe_pct": 8.0}],
-               exchange="NYSE", market_cap_b=5.0),
+                   {"symbol": "LAG", "sector": "Consumer Cyclical", "rev_growth_pct": 20.0, "roe_pct": 15.0},
+                   {"symbol": "CYB", "sector": "Energy", "rev_growth_pct": 5.0, "roe_pct": 10.0},
+                   {"symbol": "BOOM", "sector": "Energy", "rev_growth_pct": 1400.0, "roe_pct": 8.0}],
+                  exchange="NYSE", market_cap_b=5.0),
         [["CYA", "Industrials", "10.0%", "20.0%", "5.0B"], ["Growing", "YoY:", "4", "(80.0%)"]]),
     "etf-concentration": (
         listed("EF", ttm={"returnOnEquityTTM": 0.15}, ratios={"priceToEarningsRatioTTM": 20.0}) + held("EF", 5, 1.0)
@@ -805,10 +802,10 @@ NAMED = {
         + listed("EPE", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 45.0})
         + held("EPE", 5, 0.05),
         rows_with([{"symbol": "ET", "companyName": "ET Inc", "roe_pct": 12.0, "pe": 15.0, "etf_count": 10,
-                 "avg_wt_pct": 0.6, "total_wt_pct": 6.0, "max_wt_pct": 0.6},
-                {"symbol": "EF", "companyName": "EF Inc", "roe_pct": 15.0, "pe": 20.0, "etf_count": 5,
-                 "avg_wt_pct": 1.0, "total_wt_pct": 5.0, "max_wt_pct": 1.0}],
-               sector="Technology", exchange="NYSE", mcap_b=5.0),
+                    "avg_wt_pct": 0.6, "total_wt_pct": 6.0, "max_wt_pct": 0.6},
+                   {"symbol": "EF", "companyName": "EF Inc", "roe_pct": 15.0, "pe": 20.0, "etf_count": 5,
+                    "avg_wt_pct": 1.0, "total_wt_pct": 5.0, "max_wt_pct": 1.0}],
+                  sector="Technology", exchange="NYSE", mcap_b=5.0),
         [["ET", "ET Inc", "Technology", "12.0", "15.0", "5.00", "10", "0.6000", "6.00", "0.6000"]]),
     "industry-leader": (
         grower("IA", "Software", 2.5e9, 3e9) + grower("IB", "Software", 1.9e9, 2e9, companyName=None)
@@ -816,11 +813,12 @@ NAMED = {
         + grower("ID", "Software", 0.45e9, 0.5e9)                # fourth by revenue
         + grower("SA", "Steel", 2e9, 1.8e9) + grower("SB", "Steel", 1e9, 0.9e9) + grower("SC", "Steel", 0.5e9, 0.45e9),
         rows_with([{"symbol": "IA", "companyName": "IA Inc", "revenue_b": 3.0, "rev_growth_pct": 20.0,
-                 "filing_date": str(day(30)), "rev_rank": 1},
-                {"symbol": "IB", "companyName": None, "revenue_b": 2.0, "rev_growth_pct": 5.26,
-                 "filing_date": str(day(30)), "rev_rank": 2},
-                {"symbol": "IC", "companyName": "IC Inc", "revenue_b": 1.5, "rev_growth_pct": -6.25,
-                 "filing_date": None, "rev_rank": 3}], **IND),
+                    "filing_date": str(day(30)), "rev_rank": 1},
+                   {"symbol": "IB", "companyName": None, "revenue_b": 2.0, "rev_growth_pct": 5.26,
+                    "filing_date": str(day(30)), "rev_rank": 2},
+                   {"symbol": "IC", "companyName": "IC Inc", "revenue_b": 1.5, "rev_growth_pct": -6.25,
+                    "filing_date": None, "rev_rank": 3}],
+                  exchange="NYSE", industry="Software", industry_growth_pct=7.53, mktcap_b=5.0),
         [["IA", "IA Inc", "3.0", "20.0", "7.53", "5.0", str(day(30))], ["IB", "2.0", "5.26", "7.53"],
          ["IC", "IC Inc", "1.5", "-6.25", "7.53", "5.0"]]),
     "fcf-compounders": (
@@ -829,9 +827,11 @@ NAMED = {
         + fcf_line("FC", [200.0, 190.0, 180.0, 170.0, 160.0, 150.0, -10.0], 0.30, per_share=4.25)   # 7th negative
         + fcf_line("FD", [160.0, 150.0, 140.0, 130.0, 120.0], 0.35)                  # four changes only
         + fcf_line("FZ", [160.0, 150.0, 140.0, 130.0, 120.0, 0.0], 0.40),            # its oldest of six is 0
-        rows_with([{"symbol": "FC", "companyName": "FC Inc", "growth_years": 5, "roic_pct": 30.0, "fcf_per_share": 4.25},
-                {"symbol": "FA", "companyName": "FA Inc", "growth_years": 4, "roic_pct": 20.0, "fcf_per_share": 3.5}],
-               exchange="NYSE", sector="Technology", total_years=5, op_margin_pct=20.0, market_cap_billions=5.0),
+        rows_with([{"symbol": "FC", "companyName": "FC Inc", "growth_years": 5, "roic_pct": 30.0,
+                    "fcf_per_share": 4.25},
+                   {"symbol": "FA", "companyName": "FA Inc", "growth_years": 4, "roic_pct": 20.0,
+                    "fcf_per_share": 3.5}],
+                  exchange="NYSE", sector="Technology", total_years=5, op_margin_pct=20.0, market_cap_billions=5.0),
         [["FC", "FC Inc", "NYSE", "Technology", "5", "5", "30.0%", "20.0%", "$4.25", "$5.0B"]]),
     "price-to-book": (
         listed("PB1", ttm={"returnOnEquityTTM": 0.12},
@@ -840,9 +840,9 @@ NAMED = {
         + listed("PB3", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": 1.6})
         + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5}),
         rows_with([{"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
-                 "book_value_per_share": 25.0},
-                {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
-                 "book_value_per_share": None}], exchange="NYSE", sector="Technology", mktcap_b=5.0),
+                    "book_value_per_share": 25.0},
+                   {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
+                    "book_value_per_share": None}], exchange="NYSE", sector="Technology", mktcap_b=5.0),
         [["PB1", "PB1 Inc", "0.8", "12.0", "25.0", "5.0"], ["PB2", "PB2 Inc", "1.2", "10.0", "N/A", "5.0"]]),
     "small-value": (
         listed("SV1", ttm={"returnOnEquityTTM": 0.08, "marketCap": 1.5e9}, ratios={"priceToBookRatioTTM": 0.9})
@@ -853,9 +853,9 @@ NAMED = {
         + listed("SV4", ttm={"returnOnEquityTTM": 0.10, "marketCap": 3e9},
                  ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5}),
         rows_with([{"symbol": "SV1", "companyName": "SV1 Inc", "pb_ratio": 0.9, "roe_pct": 8.0, "de_ratio": 0.0,
-                 "mktcap_b": 1.5},
-                {"symbol": "SV2", "companyName": "SV2 Inc", "pb_ratio": 1.1, "roe_pct": 10.0, "de_ratio": 1.0,
-                 "mktcap_b": 0.8}], exchange="NYSE", sector="Technology"),
+                    "mktcap_b": 1.5},
+                   {"symbol": "SV2", "companyName": "SV2 Inc", "pb_ratio": 1.1, "roe_pct": 10.0, "de_ratio": 1.0,
+                    "mktcap_b": 0.8}], exchange="NYSE", sector="Technology"),
         [["SV1", "SV1 Inc", "0.9", "8.0", "0.0", "1.5"]]),
     "pead": (
         listed("PD1", ttm={}) + [surprise("PD1", 5, 1.2), surprise("PD1", 20, 1.1)]   # the newer beat kept
@@ -863,9 +863,10 @@ NAMED = {
         + listed("PD3", ttm={}) + [surprise("PD3", 8, 0.8)]                           # a miss
         + listed("PD4", ttm={"marketCap": 0.3e9}) + [surprise("PD4", 6, 1.3)]         # under $500M
         + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)],                         # before the window
-        rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0, "mktcap_bn": None},
-                {"symbol": "PD1", "event_date": day(5), "epsActual": 1.2, "surprise_pct": 20.0, "mktcap_bn": 5.0}],
-               epsEstimated=1.0, direction="BEAT"),
+        rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0,
+                    "mktcap_bn": None},
+                   {"symbol": "PD1", "event_date": day(5), "epsActual": 1.2, "surprise_pct": 20.0, "mktcap_bn": 5.0}],
+                  epsEstimated=1.0, direction="BEAT"),
         [["PD2", str(day(10)), "1.50", "1.00", "+50.0%", "BEAT", "N/A"],
          ["PD1", str(day(5)), "1.20", "1.00", "+20.0%", "BEAT", "5.0"]]),
     "pre-earnings": (
@@ -874,8 +875,9 @@ NAMED = {
         + listed("PR3") + reports("PR3", 8) + [upcoming("PR3", 7)]      # a beater with no TTM row
         + listed("PR4", ttm={"marketCap": 0.5e9}) + reports("PR4", 9) + [upcoming("PR4", 4)],
         rows_with([{"symbol": "PR1", "earnings_date": day(-3), "beat_rate_pct": 90.0, "beats": 9, "mktcap_bn": 5.0},
-                {"symbol": "PR3", "earnings_date": day(-7), "beat_rate_pct": 80.0, "beats": 8, "mktcap_bn": None}],
-               epsEstimated=1.0, total_reports=10, category="habitual_beater", last_report_date=day(30)),
+                   {"symbol": "PR3", "earnings_date": day(-7), "beat_rate_pct": 80.0, "beats": 8,
+                    "mktcap_bn": None}],
+                  epsEstimated=1.0, total_reports=10, category="habitual_beater", last_report_date=day(30)),
         [["PR1", str(day(-3)), "90.0%", "10", "habitual_beater", "5.0"],
          ["PR3", str(day(-7)), "80.0%", "10", "habitual_beater", "N/A"]]),
     "graham-net-net": (
@@ -909,7 +911,6 @@ MOVED = {
     "pre-earnings": [("ORDER BY u.earnings_date)", "ORDER BY k.date DESC)", 1)],
     "graham-net-net": [("k.returnOnEquityTTM", "r.returnOnEquityTTM", 2)],
 }
-FY_GUARD = "AND rc.dateEpoch != rp.de_prior"
 CAP_TEST = "(k.marketCap IS NULL OR k.marketCap > {mcap_threshold})"
 # The rules each fix brought, each undone or loosened: the SQL runs and returns other rows (or prints another signal)
 NAMED_MUTANTS = {
@@ -921,13 +922,14 @@ NAMED_MUTANTS = {
                                                       "PRIOR_LAG_DAYS = FILING_LAG_DAYS"),
         "the ROE floor at 15%": ("ROE_MIN = 0.05", "ROE_MIN = 0.15", ANSWER),
         "Technology read as cyclical": ("'Consumer Cyclical')", "'Consumer Cyclical', 'Technology')", ANSWER),
-        "a filing read as its own prior year": (FY_GUARD, "AND TRUE", "printed"),
+        "a filing read as its own prior year": ("AND rc.dateEpoch != rp.de_prior", "AND TRUE", "printed"),
     },
     "industry-leader": {"marketCapTTM back in key_mc's SELECT": ("SELECT symbol, marketCap\n",
                                                                  "SELECT symbol, marketCapTTM AS marketCap\n", BINDER),
                         "marketCapTTM back in its null test": ("WHERE marketCap IS NOT NULL",
                                                                "WHERE marketCapTTM IS NOT NULL", BINDER),
-                        "marketCapTTM back in its positive test": ("AND marketCap > 0", "AND marketCapTTM > 0", BINDER)},
+                        "marketCapTTM back in its positive test": ("AND marketCap > 0", "AND marketCapTTM > 0",
+                                                                   BINDER)},
     "fcf-compounders": {
         "seven filings read": ("WHERE rn <= 6", "WHERE rn <= 7", ANSWER),
         "four changes enough": ("HAVING COUNT(*) >= 5", "HAVING COUNT(*) >= 4", ANSWER),
@@ -935,7 +937,8 @@ NAMED_MUTANTS = {
         "a zero prior FCF passes": ("  AND fs.min_prev_fcf > 0\n", "\n", ANSWER),
     },
     "pead": {"the oldest surprise kept": ("ORDER BY su.event_date DESC", "ORDER BY su.event_date ASC", ANSWER)},
-    "pre-earnings": {"the furthest report kept": ("ORDER BY u.earnings_date)", "ORDER BY u.earnings_date DESC)", ANSWER),
+    "pre-earnings": {"the furthest report kept": ("ORDER BY u.earnings_date)", "ORDER BY u.earnings_date DESC)",
+                                                  ANSWER),
                      "a null cap skips the category": (CAP_TEST, CAP_TEST[1:-1], ANSWER)},
 }
 
@@ -946,22 +949,20 @@ def main():
               for t in BRACE]
     groups += [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
                (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
-    dated = {t: read(path(t)) for t in DATED}
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
         print("test_screens: FAIL (date casts per screen:", {t: len(m) for t, m in casts.items()}, "; want", CASTS, ")")
         sys.exit(1)
-    groups += [(f"{t}/screen.py", s, lambda s, t=t: run_failures(t, s), {**casts[t], **DATED_MUTANTS[t]})
-               for t, s in dated.items()]
-    for t in NAMED:
+    for t in RUNS:
         src = read(path(t))
-        moved = [moved_mutants(src, right, wrong) for right, wrong, _ in MOVED.get(t, [])]
-        if [len(m) for m in moved] != [n for _, _, n in MOVED.get(t, [])]:
-            print(f"test_screens: FAIL ({t}: lines reading each fixed name:", [len(m) for m in moved], "; want",
-                  [n for _, _, n in MOVED[t]], ")")
-            sys.exit(1)
-        groups.append((f"{t}/screen.py", src, lambda s, t=t: run_failures(t, s),
-                       {k: v for m in moved + [NAMED_MUTANTS.get(t, {})] for k, v in m.items()}))
+        mutants = {**casts.get(t, {}), **DATED_MUTANTS.get(t, {}), **NAMED_MUTANTS.get(t, {})}
+        for right, wrong, n in MOVED.get(t, []):
+            moved = moved_mutants(src, right, wrong)
+            if len(moved) != n:
+                print(f"test_screens: FAIL ({t}: {len(moved)} lines read {right}, want {n})")
+                sys.exit(1)
+            mutants.update(moved)
+        groups.append((f"{t}/screen.py", src, lambda s, t=t: run_failures(t, s), mutants))
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)
