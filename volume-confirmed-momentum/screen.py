@@ -55,7 +55,7 @@ price_1m_ago AS (
                    CAST(EXTRACT(EPOCH FROM (CURRENT_DATE - INTERVAL '30' DAY)) AS BIGINT))
            ) AS rn
     FROM stock_eod
-    WHERE date BETWEEN CURRENT_DATE - INTERVAL '42' DAY
+    WHERE CAST(date AS DATE) BETWEEN CURRENT_DATE - INTERVAL '42' DAY
                    AND CURRENT_DATE - INTERVAL '18' DAY
       AND adjClose > 0
 ),
@@ -68,7 +68,7 @@ price_12m_ago AS (
                    CAST(EXTRACT(EPOCH FROM (CURRENT_DATE - INTERVAL '365' DAY)) AS BIGINT))
            ) AS rn
     FROM stock_eod
-    WHERE date BETWEEN CURRENT_DATE - INTERVAL '395' DAY
+    WHERE CAST(date AS DATE) BETWEEN CURRENT_DATE - INTERVAL '395' DAY
                    AND CURRENT_DATE - INTERVAL '335' DAY
       AND adjClose > 0
 ),
@@ -84,19 +84,19 @@ momentum AS (
 -- Volume trend: avg daily volume over last 3M vs last 12M
 volume_trend AS (
     SELECT symbol,
-           AVG(CASE WHEN date >= CURRENT_DATE - INTERVAL '95' DAY
+           AVG(CASE WHEN CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '95' DAY
                      AND volume IS NOT NULL AND volume > 0
                     THEN volume END) AS avg_vol_3m,
            AVG(CASE WHEN volume IS NOT NULL AND volume > 0
                     THEN volume END)                      AS avg_vol_12m,
            COUNT(CASE WHEN volume IS NOT NULL AND volume > 0 THEN 1 END) AS n_days
     FROM stock_eod
-    WHERE date >= CURRENT_DATE - INTERVAL '400' DAY
-      AND date <= CURRENT_DATE
+    WHERE CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '400' DAY
+      AND CAST(date AS DATE) <= CURRENT_DATE
     GROUP BY symbol
     HAVING COUNT(CASE WHEN volume IS NOT NULL AND volume > 0 THEN 1 END) >= 60
        AND AVG(CASE WHEN volume IS NOT NULL AND volume > 0 THEN volume END) > 0
-       AND AVG(CASE WHEN date >= CURRENT_DATE - INTERVAL '95' DAY
+       AND AVG(CASE WHEN CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '95' DAY
                      AND volume IS NOT NULL AND volume > 0
                     THEN volume END) IS NOT NULL
 ),

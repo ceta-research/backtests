@@ -63,7 +63,7 @@ current_price AS (
     SELECT symbol, adjClose AS price_now, dateEpoch AS epoch_now,
            ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
     FROM stock_eod
-    WHERE date >= CURRENT_DATE - INTERVAL '15' DAY
+    WHERE CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '15' DAY
       AND adjClose > 0
 ),
 price_12m_ago AS (
@@ -75,7 +75,7 @@ price_12m_ago AS (
                ))
            ) AS rn
     FROM stock_eod
-    WHERE date BETWEEN CURRENT_DATE - INTERVAL '395' DAY AND CURRENT_DATE - INTERVAL '335' DAY
+    WHERE CAST(date AS DATE) BETWEEN CURRENT_DATE - INTERVAL '395' DAY AND CURRENT_DATE - INTERVAL '335' DAY
       AND adjClose > 0
 ),
 momentum AS (

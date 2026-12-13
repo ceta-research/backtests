@@ -51,29 +51,27 @@ large_caps AS (
 daily_ret AS (
     SELECT
         eod.symbol,
+        lc.sector,
         CAST(eod.date AS DATE) AS trade_date,
         (eod.adjClose - LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date))
             / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE eod.date >= (CURRENT_DATE - INTERVAL '365 days')
+    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '365 days')
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 pair_corr AS (
     SELECT
         a.symbol AS symbol_a,
         b.symbol AS symbol_b,
-        la.sector,
+        a.sector,
         ROUND(CORR(a.ret, b.ret), 4) AS correlation,
         COUNT(*) AS common_days
     FROM daily_ret a
     JOIN daily_ret b
-        ON a.trade_date = b.trade_date AND a.symbol < b.symbol
-    JOIN large_caps la ON a.symbol = la.symbol
-    JOIN large_caps lb ON b.symbol = lb.symbol
+        ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.symbol < b.symbol
     WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
-      AND la.sector = lb.sector
-    GROUP BY a.symbol, b.symbol, la.sector
+    GROUP BY a.symbol, b.symbol, a.sector
     HAVING COUNT(*) >= 200
 )
 SELECT
