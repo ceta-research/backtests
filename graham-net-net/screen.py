@@ -68,7 +68,6 @@ SELECT
     ROUND(k.returnOnEquityTTM * 100, 1) AS roe_pct,
     ROUND(k.marketCap / 1e6, 1) AS mktcap_m_local
 FROM key_metrics_ttm k
-JOIN financial_ratios_ttm r ON k.symbol = r.symbol
 JOIN (
     SELECT symbol, adjClose
     FROM stock_eod

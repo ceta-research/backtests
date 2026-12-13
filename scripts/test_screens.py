@@ -752,8 +752,8 @@ def reports(sym, beats, n=10):
     return [surprise(sym, 30 + 91 * i, 1.1 if i < beats else 0.9) for i in range(n)]
 
 
-def upcoming(sym, ahead):
-    return "earnings_calendar", {"symbol": sym, "date": str(day(-ahead)), "epsEstimated": 1.0}
+def upcoming(sym, ahead, est=1.0):
+    return "earnings_calendar", {"symbol": sym, "date": str(day(-ahead)), "epsEstimated": est}
 
 
 def netnet(sym, close, roe, ratios=True):
@@ -862,32 +862,39 @@ NAMED = {
         + listed("PD2") + [surprise("PD2", 10, 1.5)]                                  # no TTM row
         + listed("PD3", ttm={}) + [surprise("PD3", 8, 0.8)]                           # a miss
         + listed("PD4", ttm={"marketCap": 0.3e9}) + [surprise("PD4", 6, 1.3)]         # under $500M
-        + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)],                         # before the window
+        + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)]                          # before the window
+        + listed("PD6", ttm={}) + [surprise("PD6", 3, 1.3), surprise("PD6", 3, 1.06)],  # one day: the larger kept
         rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0,
                     "mktcap_bn": None},
+                   {"symbol": "PD6", "event_date": day(3), "epsActual": 1.3, "surprise_pct": 30.0, "mktcap_bn": 5.0},
                    {"symbol": "PD1", "event_date": day(5), "epsActual": 1.2, "surprise_pct": 20.0, "mktcap_bn": 5.0}],
                   epsEstimated=1.0, direction="BEAT"),
         [["PD2", str(day(10)), "1.50", "1.00", "+50.0%", "BEAT", "N/A"],
          ["PD1", str(day(5)), "1.20", "1.00", "+20.0%", "BEAT", "5.0"]]),
     "pre-earnings": (
-        listed("PR1", ttm={}) + reports("PR1", 9) + [upcoming("PR1", 3), upcoming("PR1", 10)]
+        listed("PR1", ttm={}) + reports("PR1", 9)
+        + [upcoming("PR1", 3), upcoming("PR1", 3, 1.2), upcoming("PR1", 10)]   # the nearer, its larger estimate
         + listed("PR2") + reports("PR2", 1) + [upcoming("PR2", 5)]      # a misser with no TTM row
         + listed("PR3") + reports("PR3", 8) + [upcoming("PR3", 7)]      # a beater with no TTM row
         + listed("PR4", ttm={"marketCap": 0.5e9}) + reports("PR4", 9) + [upcoming("PR4", 4)],
-        rows_with([{"symbol": "PR1", "earnings_date": day(-3), "beat_rate_pct": 90.0, "beats": 9, "mktcap_bn": 5.0},
+        rows_with([{"symbol": "PR1", "earnings_date": day(-3), "beat_rate_pct": 90.0, "beats": 9, "mktcap_bn": 5.0,
+                    "epsEstimated": 1.2},
                    {"symbol": "PR3", "earnings_date": day(-7), "beat_rate_pct": 80.0, "beats": 8,
                     "mktcap_bn": None}],
                   epsEstimated=1.0, total_reports=10, category="habitual_beater", last_report_date=day(30)),
         [["PR1", str(day(-3)), "90.0%", "10", "habitual_beater", "5.0"],
          ["PR3", str(day(-7)), "80.0%", "10", "habitual_beater", "N/A"]]),
     "graham-net-net": (
-        netnet("GN1", 10.0, 0.05) + netnet("GN2", 12.0, -0.02) + netnet("GN3", 16.0, 0.10, ratios=False),
-        [{"symbol": "GN1", "exchange": "NYSE", "sector": "Technology", "price": 10.0, "ncav_per_share": 20.0,
-          "price_to_ncav": 0.5, "discount_pct": 50.0, "current_ratio": 2.0, "roe_pct": 5.0,
-          "mktcap_m_local": 5000.0}],
+        netnet("GN1", 10.0, 0.05) + netnet("GN2", 12.0, -0.02)    # GN2's ROE is under 0: the plain list only
+        + netnet("GN3", 16.0, 0.10, ratios=False),                 # no ratios row: both lists
+        rows_with([{"symbol": "GN1", "price": 10.0, "price_to_ncav": 0.5, "discount_pct": 50.0, "roe_pct": 5.0},
+                   {"symbol": "GN3", "price": 16.0, "price_to_ncav": 0.8, "discount_pct": 20.0, "roe_pct": 10.0}],
+                  exchange="NYSE", sector="Technology", ncav_per_share=20.0, current_ratio=2.0,
+                  mktcap_m_local=5000.0),
         [["GN1", "NYSE", "10.00", "20.00", "0.500", "50.0%", "Technology"],
          ["GN1", "NYSE", "10.00", "20.00", "0.500", "2.00", "5.0%", "Technology"],
-         ["GN2", "NYSE", "12.00", "20.00", "0.600", "40.0%"], ["GN3", "NYSE", "16.00", "20.00", "0.800", "20.0%"]]),
+         ["GN2", "NYSE", "12.00", "20.00", "0.600", "40.0%"], ["GN3", "NYSE", "16.00", "20.00", "0.800", "20.0%"],
+         ["GN3", "NYSE", "16.00", "20.00", "0.800", "2.00", "10.0%"]]),
 }
 RUNS = {**DATED, **NAMED}
 
@@ -908,7 +915,7 @@ MOVED = {
     "small-value": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 5),
                     ("r.debtToEquityRatioTTM", "k.debtToEquityTTM", 2)],
     "pead": [("ORDER BY su.event_date DESC", "ORDER BY k.date DESC", 1)],
-    "pre-earnings": [("ORDER BY u.earnings_date)", "ORDER BY k.date DESC)", 1)],
+    "pre-earnings": [("ORDER BY u.earnings_date,", "ORDER BY k.date DESC,", 1)],
     "graham-net-net": [("k.returnOnEquityTTM", "r.returnOnEquityTTM", 2)],
 }
 CAP_TEST = "(k.marketCap IS NULL OR k.marketCap > {mcap_threshold})"
@@ -937,7 +944,7 @@ NAMED_MUTANTS = {
         "a zero prior FCF passes": ("  AND fs.min_prev_fcf > 0\n", "\n", ANSWER),
     },
     "pead": {"the oldest surprise kept": ("ORDER BY su.event_date DESC", "ORDER BY su.event_date ASC", ANSWER)},
-    "pre-earnings": {"the furthest report kept": ("ORDER BY u.earnings_date)", "ORDER BY u.earnings_date DESC)",
+    "pre-earnings": {"the furthest report kept": ("ORDER BY u.earnings_date,", "ORDER BY u.earnings_date DESC,",
                                                   ANSWER),
                      "a null cap skips the category": (CAP_TEST, CAP_TEST[1:-1], ANSWER)},
 }

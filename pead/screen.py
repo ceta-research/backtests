@@ -85,7 +85,8 @@ def run_screen(client, exchanges=None, direction="positive", lookback_days=DEFAU
             FROM surprises su
             LEFT JOIN key_metrics_ttm k ON su.symbol = k.symbol
             WHERE k.marketCap IS NULL OR k.marketCap > {min_mcap}
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY su.symbol ORDER BY su.event_date DESC) = 1
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY su.symbol
+                                       ORDER BY su.event_date DESC, su.surprise_pct DESC, su.epsActual DESC) = 1
         )
         SELECT symbol, event_date, epsActual, epsEstimated,
             surprise_pct, direction, mktcap_bn

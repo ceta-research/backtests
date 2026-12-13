@@ -111,7 +111,7 @@ def run_screen(client, exchanges=None, category="all", lookback_days=DEFAULT_LOO
             LEFT JOIN key_metrics_ttm k ON u.symbol = k.symbol
             WHERE (k.marketCap IS NULL OR k.marketCap > {mcap_threshold})
             {cat_filter}
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY u.symbol ORDER BY u.earnings_date) = 1
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY u.symbol ORDER BY u.earnings_date, u.epsEstimated DESC) = 1
         )
         SELECT
             symbol, earnings_date, epsEstimated,
