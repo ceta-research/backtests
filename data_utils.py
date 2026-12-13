@@ -4468,8 +4468,23 @@ UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINAR
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
 # Screen rules sr-1: the ordinary-share rule a live screen applies where its backtest applies none. It is ur-6 without
-# its index reasons, so ADRs (ur-6's hand-list ADRs among them), US trusts and LPs and J-REITs stay listed.
-NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR")
+# its index reasons, so ADRs (ur-6's hand-list ADRs among them), US trusts and LPs and J-REITs stay listed. Its hand
+# list adds the lines the live screens listed that no pattern reads (a NASDAQ fifth letter L also marks classes such
+# as GOOGL), each on its common's CIK under its own ISIN, closes from 2026-10-15 to 2026-12-11.
+SCREEN_FINDS_SR1 = (
+    ("AGNCL", "preferred", "AGNC Investment's preferred under the issuer's plain name, its own ISIN on AGNC's CIK, "
+                           "listed 2022-09-09: closes 22.79 to 25.07 against AGNC's 7.63 to 8.95"),
+    ("HBANL", "preferred", "Huntington Bancshares' preferred under the issuer's plain name, its own ISIN on HBAN's CIK, "
+                           "listed 2023-02-28: closes 24.25 to 24.93 against HBAN's 12.64 to 16.06"),
+    ("BHFAL", "debentures", "Brighthouse Financial's junior subordinated debentures under the issuer's plain name, its "
+                            "own ISIN on BHF's CIK: closes 13.92 to 15.58 on a median 29,200 shares a day against "
+                            "BHF's 26.84 to 48.70 on 777,044"),
+    ("ZIONL", "notes", "Zions Bancorporation's 6.95% notes (the profile name ends '- 6.9'), its own ISIN on ZION's CIK: "
+                       "no bar in the window, while ZION closes 55.67 to 66.63"),
+    ("FGSN", "notes", "F&G Annuities & Life's 7.30% notes (the profile name ends '7.30'), its own ISIN on FG's CIK, "
+                      "listed 2025-01-21: a median 40,623 shares a day against FG's 600,700"),
+)
+NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
     "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "
                                                                "and otherwise the first reason"),

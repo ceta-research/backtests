@@ -2141,32 +2141,57 @@ SCREEN_KINDS = [
     ("STSGX", "NASDAQ", "American Beacon Stephens Small Cap Growth Fund", None, None, T, F, F, None, "fund_flag",
      "fund_flag"),
 ]
+# The live finds on sr-1's own hand list, as the profile read them on 2026-12-13, each beside its common, which stays
+SCREEN_FINDS = {"AGNCL": "preferred", "HBANL": "preferred", "BHFAL": "debentures", "ZIONL": "notes", "FGSN": "notes"}
+PROFILE_SR1 = [
+    ("AGNCL", "NASDAQ", "AGNC Investment Corp.", "US00123Q8565", "0001423689", F, F, F, "REIT - Mortgage", "known", None),
+    ("AGNC", "NASDAQ", "AGNC Investment Corp.", "US00123Q1040", "0001423689", F, F, F, "REIT - Mortgage", None, None),
+    ("HBANL", "NASDAQ", "Huntington Bancshares Incorporated", "US4461507737", "0000049196", F, F, F, "Banks - Regional",
+     "known", None),
+    ("HBAN", "NASDAQ", "Huntington Bancshares Incorporated", "US4461501045", "0000049196", F, F, F, "Banks - Regional",
+     None, None),
+    ("BHFAL", "NASDAQ", "Brighthouse Financial, Inc.", "US10922N2027", "0001685040", F, F, F, "Insurance - Life", "known",
+     None),
+    ("BHF", "NASDAQ", "Brighthouse Financial, Inc.", "US10922N1037", "0001685040", F, F, F, "Insurance - Life", None,
+     None),
+    ("ZIONL", "NASDAQ", "Zions Bancorporation N.A. - 6.9", "US9897018183", "0000109380", F, F, F, "Banks", "known", None),
+    ("ZION", "NASDAQ", "Zions Bancorporation, National Association", "US9897011071", "0000109380", F, F, F,
+     "Banks - Regional", None, None),
+    ("FGSN", "NYSE", "F&G Annuities & Life, Inc. 7.30", "US30190A6091", "0001934850", F, F, F, "Insurance - Life",
+     "known", None),
+    ("FG", "NYSE", "F&G Annuities & Life, Inc.", "US30190A1043", "0001934850", F, F, F, "Insurance - Life", None, None),
+]
 
 
 def sr1_rows():
-    """SCREEN_KINDS, then every v6_rows case wanting its ur-6 reason under sr-1 too, but NULL for an index reason
-    and for ur-6's hand-list ADRs."""
-    return SCREEN_KINDS + [(*r[:9], None if r[9] in INDEX_REASONS or r[0] in ADR_LINES else r[9], r[9])
-                           for r in v6_rows()]
+    """SCREEN_KINDS and PROFILE_SR1, then every v6_rows case wanting its ur-6 reason under sr-1 too, but NULL for an
+    index reason and for ur-6's hand-list ADRs."""
+    return SCREEN_KINDS + PROFILE_SR1 + [(*r[:9], None if r[9] in INDEX_REASONS or r[0] in ADR_LINES else r[9], r[9])
+                                         for r in v6_rows()]
 
 
 def sr1_failures(m=du):
     """sr-1's and ur-6's reasons on sr1_rows: each kind the live screens listed reads its reason under both, the
-    lines in SR1_KEPT read NULL under sr-1 alone, and every other ur-6 case reads as it does under ur-6."""
+    live finds read known under sr-1 alone and their commons stay, the lines in SR1_KEPT read NULL under sr-1 alone,
+    and every other ur-6 case reads as it does under ur-6."""
     f = version_reason_failures(m, sr1_rows(), (("sr-1", "SCREEN_RULES_V1", 9), ("ur-6", "UNIVERSE_RULES_V6", 10)),
                                 industry=True)
     flipped = {r[0] for r in sr1_rows() if r[9] is None and r[10] is not None}
-    return f + ([] if flipped == SR1_KEPT else [f"sr-1 keeps {sorted(flipped)}, want {sorted(SR1_KEPT)}"])
+    added = {r[0] for r in sr1_rows() if r[9] is not None and r[10] is None}
+    return f + ([] if flipped == SR1_KEPT else [f"sr-1 keeps {sorted(flipped)}, want {sorted(SR1_KEPT)}"]) + \
+        ([] if added == set(SCREEN_FINDS) else [f"sr-1 alone removes {sorted(added)}, want {sorted(SCREEN_FINDS)}"])
 
 
 def sr1_shape_failures(m=du):
-    """sr-1 is ur-6's config with its own version, hand list (ur-6's less its ADR lines) and texts, and the index
-    rule off; its CASE emits its order; screen_ordinary_sql pastes it as a filter."""
+    """sr-1 is ur-6's config with its own version, hand list (ur-6's less its ADR lines, then the live finds) and
+    texts, and the index rule off; its CASE emits its order."""
     f, cfg, r = [], m.SCREEN_RULES_V1, m.ORDINARY_RULES_SR1
     known = m.NON_ORDINARY_KNOWN_SR1
-    if known != tuple(e for e in m.NON_ORDINARY_KNOWN_V6 if e[0] not in ADR_LINES) or \
-            {e[0] for e in m.NON_ORDINARY_KNOWN_V6 if e[1] == "ADR"} != ADR_LINES:
-        f.append("sr-1's hand list is not ur-6's less its ADR lines")
+    base = tuple(e for e in m.NON_ORDINARY_KNOWN_V6 if e[0] not in ADR_LINES)
+    if known[:len(base)] != base or {e[0] for e in m.NON_ORDINARY_KNOWN_V6 if e[1] == "ADR"} != ADR_LINES:
+        f.append("sr-1's hand list does not start with ur-6's less its ADR lines")
+    if {s: k for s, k, _ in known[len(base):]} != SCREEN_FINDS or len(known) - len(base) != len(SCREEN_FINDS):
+        f.append(f"sr-1's added lines {[e[:2] for e in known[len(base):]]}, want {SCREEN_FINDS}")
     f += hand_list_failures("sr-1", known, m.ORDINARY_KNOWN_V2)
     want = {**m.UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, "ordinary": r, "known": known}
     if cfg != want or cfg["ordinary"] is not r or cfg["known"] is not known:
@@ -2256,6 +2281,10 @@ def sr1_mutants():
         "the ADR lines kept on sr-1's hand list": (with_known(du.NON_ORDINARY_KNOWN_V6), (sr1_failures,)),
         "sr-1 on ur-5's hand list": (with_known(tuple(e for e in du.NON_ORDINARY_KNOWN_V5 if e[0] not in ADR_LINES)),
                                      (sr1_failures, sr1_shape_failures)),
+        "a live find dropped": (with_known(without("HBANL")(du.NON_ORDINARY_KNOWN_SR1)),
+                                (sr1_failures, sr1_shape_failures)),
+        "the common listed for its preferred": (with_known(listed_for("AGNCL", "AGNC")(du.NON_ORDINARY_KNOWN_SR1)),
+                                                (sr1_failures,)),
         **{f"screen_ordinary_sql: {k}": (du_with(screen_ordinary_sql=fn), (screen_filter_failures,))
            for k, fn in screen_filter_mutants().items()},
     }
