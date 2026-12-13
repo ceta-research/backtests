@@ -2174,12 +2174,16 @@ def sr1_failures(m=du):
     """sr-1's and ur-6's reasons on sr1_rows: each kind the live screens listed reads its reason under both, the
     live finds read known under sr-1 alone and their commons stay, the lines in SR1_KEPT read NULL under sr-1 alone,
     and every other ur-6 case reads as it does under ur-6."""
-    f = version_reason_failures(m, sr1_rows(), (("sr-1", "SCREEN_RULES_V1", 9), ("ur-6", "UNIVERSE_RULES_V6", 10)),
+    rows = sr1_rows()
+    f = version_reason_failures(m, rows, (("sr-1", "SCREEN_RULES_V1", 9), ("ur-6", "UNIVERSE_RULES_V6", 10)),
                                 industry=True)
-    flipped = {r[0] for r in sr1_rows() if r[9] is None and r[10] is not None}
-    added = {r[0] for r in sr1_rows() if r[9] is not None and r[10] is None}
-    return f + ([] if flipped == SR1_KEPT else [f"sr-1 keeps {sorted(flipped)}, want {sorted(SR1_KEPT)}"]) + \
-        ([] if added == set(SCREEN_FINDS) else [f"sr-1 alone removes {sorted(added)}, want {sorted(SCREEN_FINDS)}"])
+    flipped = {r[0] for r in rows if r[9] is None and r[10] is not None}
+    added = {r[0] for r in rows if r[9] is not None and r[10] is None}
+    if flipped != SR1_KEPT:
+        f.append(f"sr-1 keeps {sorted(flipped)}, want {sorted(SR1_KEPT)}")
+    if added != set(SCREEN_FINDS):
+        f.append(f"sr-1 alone removes {sorted(added)}, want {sorted(SCREEN_FINDS)}")
+    return f
 
 
 def sr1_shape_failures(m=du):
@@ -2232,10 +2236,7 @@ def screen_filter_failures(m=du):
     """screen_ordinary_sql(symbol, day) as a screen pastes it: a symbol leaves when any of its profile rows reads a
     sr-1 reason (TWIN's fund-flagged row though its other row is clean), or when sr-1's line ends put its last own day
     before day; a symbol with no profile row stays, an ordinary symbol with two rows stays once, and an ADR stays."""
-    con = duckdb.connect()
-    con.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, companyName VARCHAR, isin VARCHAR, cik VARCHAR,"
-                " isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR)")
-    con.executemany("INSERT INTO profile VALUES (?, ?, ?, ?, NULL, ?, FALSE, ?, NULL)", FILTER_PROFILE)
+    con = profile_v2_con([(s, ex, n, isin, None, fund, F, adr) for s, ex, n, isin, fund, adr in FILTER_PROFILE])
     con.execute("CREATE TABLE cand(symbol VARCHAR)")
     con.executemany("INSERT INTO cand VALUES (?)", [(s,) for s in FILTER_CANDIDATES])
     f = []

@@ -640,7 +640,6 @@ QUERIES = {"oversold-quality": 2, "cyclical-timing": 2, "graham-net-net": 2}
 ARGS = {"pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
 ANSWER = "its last query returned"
 BINDER = "Binder Error"     # DuckDB's refusal of a column or table the warehouse doesn't hold
-NOT_ORDINARY = "printed a line that isn't an ordinary share:"
 
 
 @functools.lru_cache(maxsize=1)     # main() checks one screen at a time: keep only its connection open
@@ -678,8 +677,9 @@ def run_failures(topic, src, args=None, answer=None):
         return [f"{topic}: main sent {len(client.sqls)} queries, want {QUERIES.get(topic, 1)}"]
     got = tdc.FakeClient(run_warehouse(topic)).query(client.sqls[-1])
     f = [] if got == want else [f"{topic}: {ANSWER} {got}, want {want}"]
-    f += [f"{topic} {NOT_ORDINARY} {s}" for s in sorted(ODD.get(topic, ())) if any(s in ln.split()
-                                                                                  for ln in out.splitlines())]
+    printed = set(out.split())
+    f += [f"{topic} printed a line that isn't an ordinary share: {s}" for s in sorted(ODD.get(topic, ()))
+          if s in printed]
     return f + shown(topic, out, tokens)
 
 
@@ -789,9 +789,10 @@ def odd_kinds(stem):
             ("CHKEL", {"exchange": "NASDAQ", "companyName": "Chesapeake Energy Corporation"})]
 
 
-def odd(stem, make):
-    """make(symbol, **profile)'s rows for each of odd_kinds(stem), each set to pass its screen ahead of its picks."""
-    return [row for sym, prof in odd_kinds(stem) for row in make(sym, **prof)]
+def odd(topic, make):
+    """make(symbol, **profile)'s rows for each of the topic's odd_kinds, each set to pass its screen ahead of its
+    picks."""
+    return [row for sym, prof in odd_kinds(ODD_STEMS[topic]) for row in make(sym, **prof)]
 
 
 # topic: the stem of its odd lines
@@ -806,8 +807,8 @@ NAMED = {
         low_line("LOW1", 55.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 12.5})
         + low_line("LOW2", 54.0, {})                              # no ratios row, no ROE: listed all the same
         + low_line("LOW3", 60.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 10.0})    # 20% off
-        + odd("LOWQ", lambda s, **p: low_line(s, 52.0, {"returnOnEquityTTM": 0.15},
-                                              {"priceToEarningsRatioTTM": 11.0}, **p)),            # 4% off
+        + odd("52-week-low", lambda s, **p: low_line(s, 52.0, {"returnOnEquityTTM": 0.15},
+                                                     {"priceToEarningsRatioTTM": 11.0}, **p)),     # 4% off
         [{"symbol": s, "companyName": f"{s} Inc", "exchange": "NYSE", "sector": "Technology", "industry": None,
           "piotroski_score": 9, "current_price": px, "low_52w": 50.0, "pct_above_low": pct, "mktcap_b": 5.0,
           "roe_ttm": roe, "pe_ttm": pe}
@@ -837,8 +838,9 @@ NAMED = {
         + listed("E4", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("E4", 4, 0.1)
         + listed("EPE", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 45.0})
         + held("EPE", 5, 0.05)
-        + odd("ETFC", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.15},
-                                            ratios={"priceToEarningsRatioTTM": 20.0}, **p) + held(s, 6, 0.3)),
+        + odd("etf-concentration", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.15},
+                                                         ratios={"priceToEarningsRatioTTM": 20.0}, **p)
+              + held(s, 6, 0.3)),
         rows_with([{"symbol": "ET", "companyName": "ET Inc", "roe_pct": 12.0, "pe": 15.0, "etf_count": 10,
                     "avg_wt_pct": 0.6, "total_wt_pct": 6.0, "max_wt_pct": 0.6},
                    {"symbol": "EF", "companyName": "EF Inc", "roe_pct": 15.0, "pe": 20.0, "etf_count": 5,
@@ -852,7 +854,7 @@ NAMED = {
         + grower("SA", "Steel", 2e9, 1.8e9) + grower("SB", "Steel", 1e9, 0.9e9) + grower("SC", "Steel", 0.5e9, 0.45e9)
         # Gold's two lines are flat and lead it by revenue: it reaches three lines and 5% growth only with the odd ones
         + grower("GA", "Gold", 3e9, 3e9) + grower("GB", "Gold", 2.8e9, 2.8e9)
-        + odd("GOLD", lambda s, **p: grower(s, "Gold", 1e9, 1.5e9, **p)),
+        + odd("industry-leader", lambda s, **p: grower(s, "Gold", 1e9, 1.5e9, **p)),
         rows_with([{"symbol": "IA", "companyName": "IA Inc", "revenue_b": 3.0, "rev_growth_pct": 20.0,
                     "filing_date": str(day(30)), "rev_rank": 1},
                    {"symbol": "IB", "companyName": None, "revenue_b": 2.0, "rev_growth_pct": 5.26,
@@ -880,8 +882,8 @@ NAMED = {
         + listed("PB2", ttm={"returnOnEquityTTM": 0.10}, ratios={"priceToBookRatioTTM": 1.2})
         + listed("PB3", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": 1.6})
         + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5})
-        + odd("PBVX", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.12},
-                                            ratios={"priceToBookRatioTTM": 0.5}, **p)),
+        + odd("price-to-book", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.12},
+                                                     ratios={"priceToBookRatioTTM": 0.5}, **p)),
         rows_with([{"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
                     "book_value_per_share": 25.0},
                    {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
@@ -895,8 +897,8 @@ NAMED = {
                  ratios={"priceToBookRatioTTM": 0.7, "debtToEquityRatioTTM": 2.6})
         + listed("SV4", ttm={"returnOnEquityTTM": 0.10, "marketCap": 3e9},
                  ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5})
-        + odd("SVAL", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
-                                            ratios={"priceToBookRatioTTM": 0.5}, **p))
+        + odd("small-value", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
+                                                   ratios={"priceToBookRatioTTM": 0.5}, **p))
         # an ADR of an ordinary share stays listed
         + listed("ADRS", ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9}, ratios={"priceToBookRatioTTM": 0.55},
                  isAdr=True),
@@ -915,7 +917,7 @@ NAMED = {
         + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)]                          # before the window
         + listed("PD6", ttm={}) + [surprise("PD6", 3, 1.3), surprise("PD6", 3, 1.06)]  # one day: the larger kept
         + [surprise("PD7", 7, 1.25)]                                  # no profile row: listed with --global only
-        + odd("PEAD", lambda s, **p: listed(s, ttm={}, **p) + [surprise(s, 4, 1.8)]),
+        + odd("pead", lambda s, **p: listed(s, ttm={}, **p) + [surprise(s, 4, 1.8)]),
         rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0,
                     "mktcap_bn": None},
                    {"symbol": "PD6", "event_date": day(3), "epsActual": 1.3, "surprise_pct": 30.0, "mktcap_bn": 5.0},
@@ -939,7 +941,7 @@ NAMED = {
     "graham-net-net": (
         netnet("GN1", 10.0, 0.05) + netnet("GN2", 12.0, -0.02)    # GN2's ROE is under 0: the plain list only
         + netnet("GN3", 16.0, 0.10, ratios=False)                  # no ratios row: both lists
-        + odd("GNET", lambda s, **p: netnet(s, 8.0, 0.05, **p)),
+        + odd("graham-net-net", lambda s, **p: netnet(s, 8.0, 0.05, **p)),
         rows_with([{"symbol": "GN1", "price": 10.0, "price_to_ncav": 0.5, "discount_pct": 50.0, "roe_pct": 5.0},
                    {"symbol": "GN3", "price": 16.0, "price_to_ncav": 0.8, "discount_pct": 20.0, "roe_pct": 10.0}],
                   exchange="NYSE", sector="Technology", ncav_per_share=20.0, current_ratio=2.0,

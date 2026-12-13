@@ -3192,16 +3192,16 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
             f" OR NOT EXISTS (SELECT 1 FROM {profile} _b WHERE _b.exchange = 'SAO'"
             f" AND {_sao_issuer_sql('_b')} = {_sao_issuer_sql(p)} AND {_sao_ordinary_sql('_b')}))"
             f" THEN 'brazil_class'")
-    if cfg.get("index_rule", True):
-        if cfg["v2"]:
-            us = _sql_list(US_EXCHANGES)
-            whens += [
-                f"WHEN {p}.exchange IN ({us}) AND COALESCE({p}.isAdr, FALSE) THEN 'us_adr'",
-                f"WHEN {p}.exchange IN ({us}) AND regexp_matches(COALESCE({p}.companyName, ''),"
-                f" '{US_TRUST_LP_TERMS}', 'i') THEN 'us_trust_lp'",
-            ]
-        if cfg.get("jpx_reit"):
-            whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
+    index = cfg.get("index_rule", True)
+    if index and cfg["v2"]:
+        us = _sql_list(US_EXCHANGES)
+        whens += [
+            f"WHEN {p}.exchange IN ({us}) AND COALESCE({p}.isAdr, FALSE) THEN 'us_adr'",
+            f"WHEN {p}.exchange IN ({us}) AND regexp_matches(COALESCE({p}.companyName, ''),"
+            f" '{US_TRUST_LP_TERMS}', 'i') THEN 'us_trust_lp'",
+        ]
+    if index and cfg.get("jpx_reit"):
+        whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
     whens.append(f"WHEN regexp_matches(COALESCE({p}.companyName, ''), '{cfg['name_terms']}', 'i') THEN 'name_term'")
     return "CASE " + " ".join(whens) + " END"
 
@@ -4467,10 +4467,8 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
-# Screen rules sr-1: the ordinary-share rule a live screen applies where its backtest applies none. It is ur-6 without
-# its index reasons, so ADRs (ur-6's hand-list ADRs among them), US trusts and LPs and J-REITs stay listed. Its hand
-# list adds the lines the live screens listed that no pattern reads (a NASDAQ fifth letter L also marks classes such
-# as GOOGL), each on its common's CIK under its own ISIN, closes from 2026-10-15 to 2026-12-11.
+# Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines, closes from
+# 2026-10-15 to 2026-12-11:
 SCREEN_FINDS_SR1 = (
     ("AGNCL", "preferred", "AGNC Investment's preferred under the issuer's plain name, its own ISIN on AGNC's CIK, "
                            "listed 2022-09-09: closes 22.79 to 25.07 against AGNC's 7.63 to 8.95"),
@@ -4490,9 +4488,10 @@ ORDINARY_RULES_SR1 = {
                                                                "and otherwise the first reason"),
     "order": {**{k: v for k, v in ORDINARY_RULES_V6["order"].items() if k not in ("us_adr", "us_trust_lp", "jpx_reit")},
               "known": "NON_ORDINARY_KNOWN_SR1, the hand list below"},
-    "kept": ("ADRs and other depositary receipts of ordinary shares, US trusts and LPs, REITs including J-REITs, "
-             "Thai NVDRs, share classes, SAO preferred and unit lines of a company with an ordinary line, and the "
-             "`keep` lines below"),
+    "kept": ("US ADRs (isAdr lines and ur-6's four hand-list ADR lines), depositary receipts of ordinary shares "
+             "outside NYSE, NASDAQ, AMEX and SAO that the hand list doesn't name, US trusts and LPs, REITs including "
+             "J-REITs, Thai NVDRs, share classes, SAO preferred and unit lines of a company with an ordinary line, "
+             "and the `keep` lines below"),
     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_SR1],
     "keep": ORDINARY_RULES_V6["keep"],
 }
