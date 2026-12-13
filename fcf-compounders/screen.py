@@ -27,28 +27,31 @@ from cr_client import CetaResearch
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold
 
 FCF_COMPOUNDERS_SQL_TEMPLATE = """
-WITH yearly_fcf AS (
+WITH ranked_fcf AS (
   SELECT
     symbol,
     freeCashFlow,
-    date,
-    LAG(freeCashFlow) OVER (PARTITION BY symbol ORDER BY date) AS prev_fcf
+    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC, freeCashFlow DESC NULLS LAST) AS rn
   FROM cash_flow_statement
   WHERE period = 'FY'
     AND freeCashFlow IS NOT NULL
 ),
+recent_fcf AS (
+  SELECT symbol, freeCashFlow, rn
+  FROM ranked_fcf
+  WHERE rn <= 6
+),
 fcf_stats AS (
   SELECT
-    symbol,
+    curr.symbol,
     COUNT(*) AS total_pairs,
-    SUM(CASE WHEN freeCashFlow > prev_fcf AND prev_fcf > 0 THEN 1 ELSE 0 END) AS growth_years,
-    MIN(freeCashFlow) AS min_fcf,
-    MIN(prev_fcf) AS min_prev_fcf
-  FROM yearly_fcf
-  WHERE prev_fcf IS NOT NULL
-    AND date >= '2019-01-01'
-  GROUP BY symbol
-  HAVING COUNT(*) >= 4
+    SUM(CASE WHEN curr.freeCashFlow > prev.freeCashFlow AND prev.freeCashFlow > 0 THEN 1 ELSE 0 END) AS growth_years,
+    MIN(curr.freeCashFlow) AS min_fcf,
+    MIN(prev.freeCashFlow) AS min_prev_fcf
+  FROM recent_fcf curr
+  JOIN recent_fcf prev ON curr.symbol = prev.symbol AND prev.rn = curr.rn + 1
+  GROUP BY curr.symbol
+  HAVING COUNT(*) >= 5
 )
 SELECT
   fs.symbol,
@@ -59,7 +62,7 @@ SELECT
   fs.total_pairs AS total_years,
   ROUND(k.returnOnInvestedCapitalTTM * 100, 1) AS roic_pct,
   ROUND(r.operatingProfitMarginTTM * 100, 1) AS op_margin_pct,
-  ROUND(k.freeCashFlowPerShareTTM, 2) AS fcf_per_share,
+  ROUND(r.freeCashFlowPerShareTTM, 2) AS fcf_per_share,
   ROUND(k.marketCap / 1e9, 1) AS market_cap_billions
 FROM fcf_stats fs
 JOIN key_metrics_ttm k ON fs.symbol = k.symbol

@@ -16,65 +16,86 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+from data_utils import utc_epoch
 
+CYCLICAL_SECTORS = ('Basic Materials', 'Industrials', 'Energy', 'Consumer Cyclical')
 EXPANSION_THRESHOLD = 0.50
 ROE_MIN = 0.05
+FILING_LAG_DAYS = 45
+PRIOR_LAG_DAYS = FILING_LAG_DAYS + 365
 TOP_N = 30
 
 
-def run_screen(api_key=None, base_url=None, exchanges=None, universe_name="US_MAJOR",
-               verbose=False):
-    """Run current cyclical timing screen. Returns (signal_dict, stocks_list)."""
-    cr = CetaResearch(api_key=api_key, base_url=base_url)
+def _growth_cte(day, exchanges):
+    """Select the eligible filings used by both the expansion signal and the stock screen."""
+    cutoff = utc_epoch(day - timedelta(days=FILING_LAG_DAYS))
+    prior_cutoff = utc_epoch(day - timedelta(days=PRIOR_LAG_DAYS))
     mktcap_min = get_mktcap_threshold(exchanges)
-
+    sectors = ", ".join(f"'{sector}'" for sector in CYCLICAL_SECTORS)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         ex_where = f"AND p.exchange IN ({ex_filter})"
     else:
         ex_where = ""
 
-    # Step 1: Expansion signal
-    signal_sql = f"""
+    return f"""
         WITH is_current AS (
-            SELECT symbol, revenue AS rev_current, dateEpoch,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+            SELECT symbol, revenue AS rev_current, dateEpoch
             FROM income_statement
-            WHERE period = 'FY' AND revenue IS NOT NULL AND revenue > 0
+            WHERE period = 'FY' AND revenue > 0 AND dateEpoch <= {cutoff}
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC, revenue DESC) = 1
         ),
         is_prior AS (
-            SELECT symbol, revenue AS rev_prior, dateEpoch AS de_prior,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+            SELECT symbol, revenue AS rev_prior, dateEpoch AS de_prior
             FROM income_statement
-            WHERE period = 'FY' AND revenue IS NOT NULL AND revenue > 0
-              AND dateEpoch < (
-                SELECT MAX(dateEpoch) - 86400*300
-                FROM income_statement
-                WHERE symbol = is_current.symbol AND period = 'FY'
-              )
+            WHERE period = 'FY' AND revenue > 0 AND dateEpoch <= {prior_cutoff}
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC, revenue DESC) = 1
+        ),
+        km AS (
+            SELECT symbol, returnOnEquity, marketCap
+            FROM key_metrics
+            WHERE period = 'FY' AND returnOnEquity IS NOT NULL AND dateEpoch <= {cutoff}
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY symbol
+                ORDER BY dateEpoch DESC, marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST
+            ) = 1
         ),
         growth AS (
-            SELECT c.symbol,
-                   (c.rev_current - p.rev_prior) / p.rev_prior AS rev_growth
-            FROM is_current c
-            JOIN is_prior p ON c.symbol = p.symbol AND p.rn = 1
-            WHERE c.rn = 1
-              AND (c.rev_current - p.rev_prior) / p.rev_prior BETWEEN -0.99 AND 10.0
+            SELECT rc.symbol, p.sector, p.exchange, km.returnOnEquity, km.marketCap,
+                   (rc.rev_current - rp.rev_prior) / rp.rev_prior AS rev_growth
+            FROM is_current rc
+            JOIN is_prior rp ON rc.symbol = rp.symbol
+            JOIN km ON rc.symbol = km.symbol
+            JOIN (SELECT DISTINCT symbol, sector, exchange FROM profile) p ON rc.symbol = p.symbol
+            WHERE p.sector IN ({sectors})
+              AND rc.dateEpoch != rp.de_prior
+              AND km.marketCap > {mktcap_min}
+              {ex_where}
         )
+    """
+
+
+def run_screen(api_key=None, base_url=None, exchanges=None, universe_name="US_MAJOR",
+               verbose=False):
+    """Run current cyclical timing screen. Returns (signal_dict, stocks_list)."""
+    cr = CetaResearch(api_key=api_key, base_url=base_url)
+    growth_cte = _growth_cte(datetime.now(timezone.utc).date(), exchanges)
+
+    # Step 1: Expansion signal
+    signal_sql = f"""
+        {growth_cte}
         SELECT
             COUNT(*) AS n_total,
             SUM(CASE WHEN g.rev_growth > 0 THEN 1 ELSE 0 END) AS n_growing,
             AVG(g.rev_growth) AS avg_growth,
             PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY g.rev_growth) AS median_growth
         FROM growth g
-        JOIN profile p ON g.symbol = p.symbol
-        WHERE p.sector IN ('Basic Materials', 'Industrials', 'Energy', 'Consumer Cyclical')
-          AND p.marketCap > {mktcap_min}
-          {ex_where}
+        WHERE g.rev_growth BETWEEN -0.99 AND 10.0
     """
 
     print(f"\n--- Cyclical Expansion Signal ({universe_name}) ---")
@@ -106,43 +127,18 @@ def run_screen(api_key=None, base_url=None, exchanges=None, universe_name="US_MA
 
     # Step 2: Screen qualifying stocks
     screen_sql = f"""
-        WITH is_current AS (
-            SELECT symbol, revenue AS rev_current, dateEpoch,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM income_statement
-            WHERE period = 'FY' AND revenue IS NOT NULL AND revenue > 0
-        ),
-        is_prior AS (
-            SELECT symbol, revenue AS rev_prior, dateEpoch AS de_prior,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM income_statement
-            WHERE period = 'FY' AND revenue IS NOT NULL AND revenue > 0
-        ),
-        km AS (
-            SELECT symbol, returnOnEquity, marketCap,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM key_metrics
-            WHERE period = 'FY' AND returnOnEquity IS NOT NULL
-        )
+        {growth_cte}
         SELECT
-            p.symbol,
-            p.sector,
-            p.exchange,
-            ROUND((c.rev_current - pr.rev_prior) / pr.rev_prior * 100, 1) AS rev_growth_pct,
-            ROUND(km.returnOnEquity * 100, 1) AS roe_pct,
-            ROUND(p.marketCap / 1e9, 2) AS market_cap_b
-        FROM is_current c
-        JOIN is_prior pr ON c.symbol = pr.symbol AND pr.rn = 1
-        JOIN km ON c.symbol = km.symbol AND km.rn = 1
-        JOIN profile p ON c.symbol = p.symbol
-        WHERE c.rn = 1
-          AND c.dateEpoch != pr.de_prior
-          AND (c.rev_current - pr.rev_prior) / pr.rev_prior > 0
-          AND km.returnOnEquity >= {ROE_MIN}
-          AND p.marketCap > {mktcap_min}
-          AND p.sector IN ('Basic Materials', 'Industrials', 'Energy', 'Consumer Cyclical')
-          {ex_where}
-        ORDER BY km.returnOnEquity DESC
+            symbol,
+            sector,
+            exchange,
+            ROUND(rev_growth * 100, 1) AS rev_growth_pct,
+            ROUND(returnOnEquity * 100, 1) AS roe_pct,
+            ROUND(marketCap / 1e9, 2) AS market_cap_b
+        FROM growth
+        WHERE rev_growth > 0
+          AND returnOnEquity >= {ROE_MIN}
+        ORDER BY returnOnEquity DESC, symbol
         LIMIT {TOP_N}
     """
 

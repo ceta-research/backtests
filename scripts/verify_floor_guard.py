@@ -129,6 +129,18 @@ SCOPE_ALLOW = {
     "pairs-fundamentals/screen.py",
     "pairs-zscore/screen.py",
     "pairs-multi-pair/screen.py",
+    # Ten live screens named a column or table the warehouse doesn't hold; cyclical-timing's signal and
+    # fcf-compounders' FCF window took their backtests' rules.
+    "52-week-low/screen.py",
+    "cyclical-timing/screen.py",
+    "etf-concentration/screen.py",
+    "industry-leader/screen.py",
+    "fcf-compounders/screen.py",
+    "price-to-book/screen.py",
+    "small-value/screen.py",
+    "pead/screen.py",
+    "pre-earnings/screen.py",
+    "graham-net-net/screen.py",
     # The root CLAUDE.md's gotchas no longer list those four screens as not parsing.
     "CLAUDE.md",
     # Determinism pass (2026-10-10): the cluster LAG's new tie-break changes what

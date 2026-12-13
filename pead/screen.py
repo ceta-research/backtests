@@ -85,7 +85,8 @@ def run_screen(client, exchanges=None, direction="positive", lookback_days=DEFAU
             FROM surprises su
             LEFT JOIN key_metrics_ttm k ON su.symbol = k.symbol
             WHERE k.marketCap IS NULL OR k.marketCap > {min_mcap}
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY su.symbol ORDER BY k.date DESC) = 1
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY su.symbol
+                                       ORDER BY su.event_date DESC, su.surprise_pct DESC, su.epsActual DESC) = 1
         )
         SELECT symbol, event_date, epsActual, epsEstimated,
             surprise_pct, direction, mktcap_bn
@@ -152,9 +153,10 @@ def main():
     print(f"  {'-' * 68}")
 
     for r in results:
-        print(f"  {r['symbol']:<8} {r['event_date']:>12} {r['epsActual']:>8.2f} {r['epsEstimated']:>8.2f} "
+        mktcap = r.get('mktcap_bn')
+        print(f"  {r['symbol']:<8} {str(r['event_date']):>12} {r['epsActual']:>8.2f} {r['epsEstimated']:>8.2f} "
               f"{r['surprise_pct']:>+9.1f}% {r['direction']:>6} "
-              f"{r.get('mktcap_bn', 'N/A'):>10}")
+              f"{mktcap if mktcap is not None else 'N/A':>10}")
 
     print(f"\n  {len(results)} stocks found")
     print(f"{'=' * 80}")

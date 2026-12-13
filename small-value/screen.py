@@ -56,21 +56,22 @@ def run_screen(client, exchanges, small_cap_min, small_cap_max, verbose=False):
             p.companyName,
             p.exchange,
             p.sector,
-            ROUND(k.priceToBookRatioTTM, 3) AS pb_ratio,
+            ROUND(r.priceToBookRatioTTM, 3) AS pb_ratio,
             ROUND(k.returnOnEquityTTM * 100, 1) AS roe_pct,
-            ROUND(COALESCE(k.debtToEquityTTM, 0), 2) AS de_ratio,
+            ROUND(COALESCE(r.debtToEquityRatioTTM, 0), 2) AS de_ratio,
             ROUND(k.marketCap / 1e9, 3) AS mktcap_b
         FROM key_metrics_ttm k
+        JOIN financial_ratios_ttm r ON k.symbol = r.symbol
         JOIN profile p ON k.symbol = p.symbol
-        WHERE k.priceToBookRatioTTM > {PB_MIN}
-          AND k.priceToBookRatioTTM < {PB_MAX}
+        WHERE r.priceToBookRatioTTM > {PB_MIN}
+          AND r.priceToBookRatioTTM < {PB_MAX}
           AND k.returnOnEquityTTM > {ROE_MIN}
-          AND (k.debtToEquityTTM IS NULL OR (k.debtToEquityTTM >= 0 AND k.debtToEquityTTM < {DE_MAX}))
+          AND (r.debtToEquityRatioTTM IS NULL OR (r.debtToEquityRatioTTM >= 0 AND r.debtToEquityRatioTTM < {DE_MAX}))
           AND k.marketCap >= {small_cap_min}
           AND k.marketCap <= {small_cap_max}
           {exchange_filter}
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY k.priceToBookRatioTTM ASC) = 1
-        ORDER BY k.priceToBookRatioTTM ASC
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY r.priceToBookRatioTTM ASC) = 1
+        ORDER BY r.priceToBookRatioTTM ASC
         LIMIT {MAX_STOCKS}
     """
 
