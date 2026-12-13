@@ -58,7 +58,7 @@ def main():
             k.symbol,
             k.returnOnEquityTTM AS roe,
             f.priceToEarningsRatioTTM AS pe,
-            k.marketCapTTM AS market_cap,
+            k.marketCap AS market_cap,
             p.companyName,
             p.sector,
             p.exchange
@@ -69,7 +69,7 @@ def main():
           AND k.returnOnEquityTTM > {ROE_MIN}
           AND f.priceToEarningsRatioTTM > {PE_MIN}
           AND f.priceToEarningsRatioTTM < {PE_MAX}
-          AND k.marketCapTTM > {mktcap_threshold}
+          AND k.marketCap > {mktcap_threshold}
     )
     SELECT
         q.symbol,

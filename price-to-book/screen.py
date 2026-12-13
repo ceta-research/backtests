@@ -42,19 +42,20 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
             p.companyName,
             p.exchange,
             p.sector,
-            ROUND(k.priceToBookRatioTTM, 3) AS pb_ratio,
+            ROUND(r.priceToBookRatioTTM, 3) AS pb_ratio,
             ROUND(k.returnOnEquityTTM * 100, 1) AS roe_pct,
-            ROUND(k.bookValuePerShareTTM, 2) AS book_value_per_share,
+            ROUND(r.bookValuePerShareTTM, 2) AS book_value_per_share,
             ROUND(k.marketCap / 1e9, 2) AS mktcap_b
         FROM key_metrics_ttm k
+        JOIN financial_ratios_ttm r ON k.symbol = r.symbol
         JOIN profile p ON k.symbol = p.symbol
-        WHERE k.priceToBookRatioTTM > {PB_MIN}
-          AND k.priceToBookRatioTTM < {PB_MAX}
+        WHERE r.priceToBookRatioTTM > {PB_MIN}
+          AND r.priceToBookRatioTTM < {PB_MAX}
           AND k.returnOnEquityTTM > {ROE_MIN}
           AND k.marketCap > {mktcap_min}
           {exchange_filter}
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY k.priceToBookRatioTTM ASC) = 1
-        ORDER BY k.priceToBookRatioTTM ASC
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY r.priceToBookRatioTTM ASC) = 1
+        ORDER BY r.priceToBookRatioTTM ASC
         LIMIT {MAX_STOCKS}
     """
 
@@ -105,10 +106,11 @@ def main():
     print("-" * 90)
     for i, r in enumerate(results, 1):
         company = (r.get("companyName") or "")[:28]
+        book_value = r.get("book_value_per_share")
         print(f"{i:<5} {r.get('symbol', ''):<12} {company:<30} "
               f"{r.get('pb_ratio', 'N/A'):>6} "
               f"{r.get('roe_pct', 'N/A'):>7} "
-              f"{r.get('book_value_per_share', 'N/A'):>10} "
+              f"{book_value if book_value is not None else 'N/A':>10} "
               f"{r.get('mktcap_b', 'N/A'):>8}")
 
     print(f"\n{len(results)} stocks qualify. Data: Ceta Research (FMP), TTM metrics.")

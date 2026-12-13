@@ -155,11 +155,12 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
             ROUND((ps.current_price - ps.low_52w) / ps.low_52w * 100, 1) AS pct_above_low,
             ROUND(k.marketCap / 1e9, 2) AS mktcap_b,
             ROUND(k.returnOnEquityTTM * 100, 1) AS roe_ttm,
-            ROUND(k.priceToEarningsTTM, 1) AS pe_ttm
+            ROUND(r.priceToEarningsRatioTTM, 1) AS pe_ttm
         FROM piotroski pio
         JOIN profile p ON pio.symbol = p.symbol
         JOIN key_metrics_ttm k ON pio.symbol = k.symbol
         JOIN price_summary ps ON pio.symbol = ps.symbol
+        LEFT JOIN financial_ratios_ttm r ON pio.symbol = r.symbol
         WHERE pio.f_score >= {PIOTROSKI_MIN}
           AND ps.low_52w > 0
           AND (ps.current_price - ps.low_52w) / ps.low_52w <= {PROXIMITY_THRESHOLD}
@@ -212,11 +213,12 @@ def main():
           f"{'52wLo$':>7} {'Abv%':>5} {'MCap$B':>8} {'ROE%':>6}")
     print("-" * 100)
     for i, r in enumerate(results, 1):
+        roe = r.get('roe_ttm')
         print(f"{i:<4} {r['symbol']:<10} {str(r.get('companyName',''))[:26]:<28} "
               f"{r.get('exchange',''):<6} {r.get('piotroski_score',''):>3}  "
               f"{r.get('current_price',''):>7} {r.get('low_52w',''):>7} "
               f"{r.get('pct_above_low',''):>5} {r.get('mktcap_b',''):>8} "
-              f"{r.get('roe_ttm',''):>6}")
+              f"{roe if roe is not None else 'N/A':>6}")
 
     print(f"\n{len(results)} stocks qualify.")
 

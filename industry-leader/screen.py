@@ -65,9 +65,9 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
             WHERE p.prior_revenue > 0
         ),
         key_mc AS (
-            SELECT symbol, marketCapTTM AS marketCap
+            SELECT symbol, marketCap
             FROM key_metrics_ttm
-            WHERE marketCapTTM IS NOT NULL AND marketCapTTM > 0
+            WHERE marketCap IS NOT NULL AND marketCap > 0
         ),
         company_filtered AS (
             SELECT cg.*, mc.marketCap
@@ -154,10 +154,10 @@ def main():
             print(f"\n  === {ind} (ind avg growth: {r.get('industry_growth_pct', '')}%) ===")
             current_industry = ind
         count += 1
-        print(f"{r.get('rev_rank', ''):<4} {r['symbol']:<10} {r.get('companyName', '')[:28]:<30} "
+        print(f"{r.get('rev_rank', ''):<4} {r['symbol']:<10} {(r.get('companyName') or '')[:28]:<30} "
               f"{r.get('revenue_b', ''):>7} {r.get('rev_growth_pct', ''):>7} "
               f"{r.get('industry_growth_pct', ''):>8} {r.get('mktcap_b', ''):>8} "
-              f"{r.get('filing_date', ''):<12}")
+              f"{r.get('filing_date') or '':<12}")
 
     industries_count = len(set(r.get('industry') for r in results))
     print(f"\n{count} stocks qualify across {industries_count} growing industries.")

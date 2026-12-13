@@ -109,9 +109,9 @@ def run_screen(client, exchanges=None, category="all", lookback_days=DEFAULT_LOO
             FROM upcoming u
             JOIN beat_history bh ON u.symbol = bh.symbol
             LEFT JOIN key_metrics_ttm k ON u.symbol = k.symbol
-            WHERE k.marketCap IS NULL OR k.marketCap > {mcap_threshold}
+            WHERE (k.marketCap IS NULL OR k.marketCap > {mcap_threshold})
             {cat_filter}
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY u.symbol ORDER BY k.date DESC) = 1
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY u.symbol ORDER BY u.earnings_date) = 1
         )
         SELECT
             symbol, earnings_date, epsEstimated,
@@ -189,9 +189,10 @@ def main():
     print(f"  {'-' * 80}")
 
     for r in results:
+        mktcap = r.get('mktcap_bn')
         print(f"  {r['symbol']:<8} {str(r['earnings_date']):>12} "
               f"{r.get('beat_rate_pct', 0):>7.1f}% {r.get('total_reports', 0):>8} "
-              f"{r.get('category', ''):>20} {r.get('mktcap_bn', 'N/A'):>10}")
+              f"{r.get('category', ''):>20} {mktcap if mktcap is not None else 'N/A':>10}")
 
     print(f"\n  {len(results)} stocks found")
     print(f"{'=' * 95}")

@@ -65,7 +65,7 @@ SELECT
     ROUND(s.adjClose / k.grahamNetNetTTM, 3) AS price_to_ncav,
     ROUND((k.grahamNetNetTTM - s.adjClose) / k.grahamNetNetTTM * 100, 1) AS discount_pct,
     ROUND(k.currentRatioTTM, 2) AS current_ratio,
-    ROUND(r.returnOnEquityTTM * 100, 1) AS roe_pct,
+    ROUND(k.returnOnEquityTTM * 100, 1) AS roe_pct,
     ROUND(k.marketCap / 1e6, 1) AS mktcap_m_local
 FROM key_metrics_ttm k
 JOIN financial_ratios_ttm r ON k.symbol = r.symbol
@@ -80,7 +80,7 @@ WHERE k.grahamNetNetTTM > 0
     AND s.adjClose > 0.50
     AND s.adjClose < k.grahamNetNetTTM
     AND k.currentRatioTTM >= 1.5
-    AND r.returnOnEquityTTM > 0
+    AND k.returnOnEquityTTM > 0
     AND k.marketCap > {mktcap_min}
     {exchange_filter}
 ORDER BY price_to_ncav ASC
