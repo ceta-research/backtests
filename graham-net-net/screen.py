@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, EXCHANGE_PRESETS
+from data_utils import screen_ordinary_sql
 from backtest import NETNET_MKTCAP_THRESHOLDS, DEFAULT_MKTCAP, get_netnet_mktcap_threshold
 
 
@@ -48,6 +49,7 @@ WHERE k.grahamNetNetTTM > 0
     AND s.adjClose > 0.50
     AND s.adjClose < k.grahamNetNetTTM
     AND k.marketCap > {mktcap_min}
+    {ordinary_filter}
     {exchange_filter}
 ORDER BY price_to_ncav ASC
 LIMIT 50
@@ -81,6 +83,7 @@ WHERE k.grahamNetNetTTM > 0
     AND k.currentRatioTTM >= 1.5
     AND k.returnOnEquityTTM > 0
     AND k.marketCap > {mktcap_min}
+    {ordinary_filter}
     {exchange_filter}
 ORDER BY price_to_ncav ASC
 LIMIT 50
@@ -95,8 +98,11 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
     else:
         exchange_filter = ""
 
+    # Pass the rule to format() as a value so its regex braces stay literal.
+    ordinary_filter = "AND " + screen_ordinary_sql("k.symbol")
     print("\n--- Simple Net-Net Screen (price < NCAV per share) ---")
-    sql = SIMPLE_SCREEN_SQL.format(mktcap_min=mktcap_min, exchange_filter=exchange_filter)
+    sql = SIMPLE_SCREEN_SQL.format(mktcap_min=mktcap_min, exchange_filter=exchange_filter,
+                                   ordinary_filter=ordinary_filter)
     results = client.query(sql, verbose=verbose)
     if results:
         print(f"{'Symbol':<12} {'Exch':<6} {'Price':>8} {'NCAV/sh':>8} {'P/NCAV':>7} {'Disc%':>7} {'Sector'}")
@@ -110,7 +116,8 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         print("  No qualifying stocks found.")
 
     print("\n--- Quality-Filtered Screen (+ current ratio > 1.5, ROE > 0) ---")
-    sql2 = QUALITY_SCREEN_SQL.format(mktcap_min=mktcap_min, exchange_filter=exchange_filter)
+    sql2 = QUALITY_SCREEN_SQL.format(mktcap_min=mktcap_min, exchange_filter=exchange_filter,
+                                     ordinary_filter=ordinary_filter)
     results2 = client.query(sql2, verbose=verbose)
     if results2:
         print(f"{'Symbol':<12} {'Exch':<6} {'Price':>8} {'NCAV/sh':>8} {'P/NCAV':>7} "

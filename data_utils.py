@@ -3162,8 +3162,9 @@ def _sql_list(values):
 
 
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
-    """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None,
-    or UNIVERSE_RULES_V2 to V5) the line is not a company's ordinary share, else NULL. `profile` is the table the
+    """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None)
+    the line is not a company's ordinary share, else NULL; a cfg whose `index_rule` is False has no us_adr,
+    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1). `profile` is the table the
     German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
     keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
@@ -3185,18 +3186,21 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
         f" THEN 'nasdaq_fifth_letter'",
     ]
     if cfg["v2"]:
-        us = _sql_list(US_EXCHANGES)
-        whens += [
+        whens.append(
             f"WHEN {p}.exchange = 'SAO' AND NOT {_sao_ordinary_sql(p)}"
             f" AND (COALESCE(SUBSTR(NULLIF(UPPER(TRIM({p}.isin)), ''), 9, 2) IN ('R0', 'F0'), FALSE)"
             f" OR NOT EXISTS (SELECT 1 FROM {profile} _b WHERE _b.exchange = 'SAO'"
             f" AND {_sao_issuer_sql('_b')} = {_sao_issuer_sql(p)} AND {_sao_ordinary_sql('_b')}))"
-            f" THEN 'brazil_class'",
+            f" THEN 'brazil_class'")
+    index = cfg.get("index_rule", True)
+    if index and cfg["v2"]:
+        us = _sql_list(US_EXCHANGES)
+        whens += [
             f"WHEN {p}.exchange IN ({us}) AND COALESCE({p}.isAdr, FALSE) THEN 'us_adr'",
             f"WHEN {p}.exchange IN ({us}) AND regexp_matches(COALESCE({p}.companyName, ''),"
             f" '{US_TRUST_LP_TERMS}', 'i') THEN 'us_trust_lp'",
         ]
-    if cfg.get("jpx_reit"):
+    if index and cfg.get("jpx_reit"):
         whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
     whens.append(f"WHEN regexp_matches(COALESCE({p}.companyName, ''), '{cfg['name_terms']}', 'i') THEN 'name_term'")
     return "CASE " + " ".join(whens) + " END"
@@ -4462,6 +4466,58 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
                      "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V6]}
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
+
+# Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines, closes from
+# 2026-10-15 to 2026-12-11:
+SCREEN_FINDS_SR1 = (
+    ("AGNCL", "preferred", "AGNC Investment's preferred under the issuer's plain name, its own ISIN on AGNC's CIK, "
+                           "listed 2022-09-09: closes 22.79 to 25.07 against AGNC's 7.63 to 8.95"),
+    ("HBANL", "preferred", "Huntington Bancshares' preferred under the issuer's plain name, its own ISIN on HBAN's CIK, "
+                           "listed 2023-02-28: closes 24.25 to 24.93 against HBAN's 12.64 to 16.06"),
+    ("BHFAL", "debentures", "Brighthouse Financial's junior subordinated debentures under the issuer's plain name, its "
+                            "own ISIN on BHF's CIK: closes 13.92 to 15.58 on a median 29,200 shares a day against "
+                            "BHF's 26.84 to 48.70 on 777,044"),
+    ("ZIONL", "notes", "Zions Bancorporation's 6.95% notes (the profile name ends '- 6.9'), its own ISIN on ZION's CIK: "
+                       "no bar in the window, while ZION closes 55.67 to 66.63"),
+    ("FGSN", "notes", "F&G Annuities & Life's 7.30% notes (the profile name ends '7.30'), its own ISIN on FG's CIK, "
+                      "listed 2025-01-21: a median 40,623 shares a day against FG's 600,700"),
+    ("BNH", "notes", "Brookfield Finance's notes under the finance company's name, its own ISIN on BN's CIK, listed "
+                     "2020-10-21: closes 13.25 to 14.54 on a median 27,051 shares a day against BN's 36.46 to 43.99 "
+                     "on 4,613,855"),
+    ("SWH", "second line", "a line on SWK's CIK and financials with no ISIN, flagged isAdr, at its own market cap: "
+                           "no bar in the window, while SWK closes 91.19 to 118.33"),
+)
+NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
+ORDINARY_RULES_SR1 = {
+    "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "
+                                                               "and otherwise the first reason"),
+    "order": {**{k: v for k, v in ORDINARY_RULES_V6["order"].items() if k not in ("us_adr", "us_trust_lp", "jpx_reit")},
+              "known": "NON_ORDINARY_KNOWN_SR1, the hand list below"},
+    "kept": ("US ADRs (isAdr lines and ur-6's four hand-list ADR lines), depositary receipts of ordinary shares "
+             "outside NYSE, NASDAQ, AMEX and SAO that the hand list doesn't name, US trusts and LPs, REITs including "
+             "J-REITs, Thai NVDRs, share classes, SAO preferred and unit lines of a company with an ordinary line, "
+             "and the `keep` lines below"),
+    "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_SR1],
+    "keep": ORDINARY_RULES_V6["keep"],
+}
+SCREEN_RULES_V1 = {**UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, "ordinary": ORDINARY_RULES_SR1,
+                   "known": NON_ORDINARY_KNOWN_SR1}
+
+
+def screen_ordinary_sql(symbol, day=None):
+    """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a sr-1 reason, and no
+    sr-1 line end falls before day (UTC today by default). A line with no profile row stays. symbol must name its
+    table (k.symbol): a bare name would bind to the profile row inside the anti-join."""
+    if "." not in symbol:
+        raise ValueError(f"screen_ordinary_sql needs a table-qualified symbol, not {symbol!r}")
+    from datetime import datetime, timezone
+    screen_day = (day or datetime.now(timezone.utc).date()).isoformat()
+    ended = [s for s, last_day, _ in SCREEN_RULES_V1["line_ends"] if last_day < screen_day]
+    sql = (f"NOT EXISTS (SELECT 1 FROM profile _sr WHERE _sr.symbol = {symbol}"
+           f" AND ({non_ordinary_sql('_sr', cfg=SCREEN_RULES_V1)}) IS NOT NULL)")
+    if ended:
+        sql += f" AND {symbol} NOT IN ({_sql_list(ended)})"
+    return sql
 
 
 def _sao_issuer_sql(t):

@@ -33,6 +33,15 @@ days back and another filing, ROE and market cap come from FY key_metrics, the s
 changes, four of them growth, every FCF over 0. Each fixed name put back (MOVED, one mutant a line) must fail on
 the binder's refusal; each rule loosened must change the rows or the signal printed.
 
+Seven of them list ordinary shares only, by data_utils' screen_ordinary_sql (universe rules sr-1): small-value,
+price-to-book, industry-leader, graham-net-net, 52-week-low, pead and etf-concentration. Each one's warehouse also
+holds six lines that pass its screen ahead of its picks and aren't ordinary shares (odd_kinds: a warrant, a
+preferred, a SPAC unit, a SPAC right, a fund and CHKEL, a warrant only the hand list names): its rows stay as above,
+and no line main() prints names one. industry-leader's Gold reaches three lines and 5% growth only with them;
+small-value lists an ADR, which stays. pead with --global also lists PD7, a surprise whose line has no profile row.
+Each place a screen applies the rule, taken out, must fail. run_screen_cloud uploads the screen and every repo-root
+module it imports for the three screens whose --cloud runs it.
+
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
 Usage:
@@ -156,7 +165,8 @@ SCHEMA = {
                              "priceToEarningsRatioTTM": "DOUBLE", "priceToBookRatioTTM": "DOUBLE",
                              "bookValuePerShareTTM": "DOUBLE", "freeCashFlowPerShareTTM": "DOUBLE"},
     "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
-                "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN"},
+                "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN", "isFund": "BOOLEAN",
+                "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR"},
     "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "dateEpoch": "INTEGER",
                     "period": "VARCHAR"},
     "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "adjClose": "DOUBLE",
@@ -648,16 +658,17 @@ def load_screen(topic, src):
         return wh.load(src, path(topic))
 
 
-def run_failures(topic, src):
-    """topic's screen.py against RUNS[topic] (the module docstring says what that checks)."""
+def run_failures(topic, src, args=None, answer=None):
+    """topic's screen.py against RUNS[topic] (the module docstring says what that checks), run with args (else
+    ARGS[topic] or --preset us); answer replaces RUNS[topic]'s rows and token lines."""
     p = path(topic)
     bad = compiles(src, p)
     if bad:
         return bad
-    _, want, tokens = RUNS[topic]
+    want, tokens = answer or RUNS[topic][1:]
     client = tdc.FakeClient(run_warehouse(topic))
     try:
-        out = wh.screen_main(load_screen(topic, src), client, ARGS.get(topic, ["--preset", "us"]))
+        out = wh.screen_main(load_screen(topic, src), client, args or ARGS.get(topic, ["--preset", "us"]))
     except duckdb.Error as e:
         return sql_failed(topic, e)
     except (Exception, SystemExit) as e:          # FakeClient exits on a ';' in the SQL
@@ -666,6 +677,9 @@ def run_failures(topic, src):
         return [f"{topic}: main sent {len(client.sqls)} queries, want {QUERIES.get(topic, 1)}"]
     got = tdc.FakeClient(run_warehouse(topic)).query(client.sqls[-1])
     f = [] if got == want else [f"{topic}: {ANSWER} {got}, want {want}"]
+    words = set(out.split())
+    f += [f"{topic} printed a line that isn't an ordinary share: {s}" for s in sorted(ODD.get(topic, ()))
+          if s in words]
     return f + shown(topic, out, tokens)
 
 
@@ -711,10 +725,10 @@ F9 = [("income_statement", 380, {"netIncome": 80.0, "revenue": 900.0, "grossProf
       ("cash_flow_statement", 15, {"operatingCashFlow": 150.0})]
 
 
-def low_line(sym, now, ttm, ratios=None):
+def low_line(sym, now, ttm, ratios=None, **profile):
     """sym, a Piotroski 9 whose 52-week low is 50 (300 days back), closing at `now` 2 days back."""
     return ([fy(t, sym, back, **cols) for t, back, cols in F9]
-            + listed(sym, ttm=ttm, ratios=ratios, bars=closes({300: 50.0, 100: 70.0, 2: now})))
+            + listed(sym, ttm=ttm, ratios=ratios, bars=closes({300: 50.0, 100: 70.0, 2: now}), **profile))
 
 
 def cyclical(sym, sector, revs, roe, cap=5e9, **profile):
@@ -756,14 +770,35 @@ def upcoming(sym, ahead, est=1.0):
     return "earnings_calendar", {"symbol": sym, "date": str(day(-ahead)), "epsEstimated": est}
 
 
-def netnet(sym, close, roe, ratios=True):
+def netnet(sym, close, roe, ratios=True, **profile):
     """sym, NCAV 20 a share and current ratio 2, its latest close `close` 2 days back (30 ten days back)."""
     return listed(sym, ttm={"grahamNetNetTTM": 20.0, "currentRatioTTM": 2.0, "returnOnEquityTTM": roe},
-                  ratios={} if ratios else None, bars=closes({10: 30.0, 2: close}))
+                  ratios={} if ratios else None, bars=closes({10: 30.0, 2: close}), **profile)
 
 
 def rows_with(rows, **same):
     return [{**same, **r} for r in rows]
+
+
+def odd_kinds(stem):
+    """The lines a screen must not list, from a four-letter stem (symbol, profile columns): a warrant, a preferred, a
+    SPAC unit and a SPAC right (each read by its ticker), a fund (read by its profile flag) and CHKEL, a warrant only
+    the screens' hand list names."""
+    return [(f"{stem}-WT", {}), (f"{stem}-PA", {}), (f"{stem}U", {"exchange": "NASDAQ"}),
+            (f"{stem}R", {"exchange": "NASDAQ"}), (f"{stem}F", {"isFund": True}),
+            ("CHKEL", {"exchange": "NASDAQ", "companyName": "Chesapeake Energy Corporation"})]
+
+
+def odd(topic, make):
+    """make(symbol, **profile)'s rows for each of the topic's odd_kinds, each set to pass its screen ahead of its
+    picks."""
+    return [row for sym, prof in odd_kinds(ODD_STEMS[topic]) for row in make(sym, **prof)]
+
+
+# topic: the stem of its odd lines
+ODD_STEMS = {"52-week-low": "LOWQ", "etf-concentration": "ETFC", "industry-leader": "GOLD", "price-to-book": "PBVX",
+             "small-value": "SVAL", "pead": "PEAD", "graham-net-net": "GNET"}
+ODD = {t: {s for s, _ in odd_kinds(stem)} for t, stem in ODD_STEMS.items()}
 
 
 # topic: (its lines, the rows its last query returns, the token lines main() prints)
@@ -771,7 +806,9 @@ NAMED = {
     "52-week-low": (
         low_line("LOW1", 55.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 12.5})
         + low_line("LOW2", 54.0, {})                              # no ratios row, no ROE: listed all the same
-        + low_line("LOW3", 60.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 10.0}),   # 20% off
+        + low_line("LOW3", 60.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 10.0})    # 20% off
+        + odd("52-week-low", lambda s, **p: low_line(s, 52.0, {"returnOnEquityTTM": 0.15},
+                                                     {"priceToEarningsRatioTTM": 11.0}, **p)),     # 4% off
         [{"symbol": s, "companyName": f"{s} Inc", "exchange": "NYSE", "sector": "Technology", "industry": None,
           "piotroski_score": 9, "current_price": px, "low_52w": 50.0, "pct_above_low": pct, "mktcap_b": 5.0,
           "roe_ttm": roe, "pe_ttm": pe}
@@ -800,7 +837,10 @@ NAMED = {
         + listed("ET", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("ET", 10, 0.6)
         + listed("E4", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("E4", 4, 0.1)
         + listed("EPE", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 45.0})
-        + held("EPE", 5, 0.05),
+        + held("EPE", 5, 0.05)
+        + odd("etf-concentration", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.15},
+                                                         ratios={"priceToEarningsRatioTTM": 20.0}, **p)
+              + held(s, 6, 0.3)),
         rows_with([{"symbol": "ET", "companyName": "ET Inc", "roe_pct": 12.0, "pe": 15.0, "etf_count": 10,
                     "avg_wt_pct": 0.6, "total_wt_pct": 6.0, "max_wt_pct": 0.6},
                    {"symbol": "EF", "companyName": "EF Inc", "roe_pct": 15.0, "pe": 20.0, "etf_count": 5,
@@ -811,7 +851,10 @@ NAMED = {
         grower("IA", "Software", 2.5e9, 3e9) + grower("IB", "Software", 1.9e9, 2e9, companyName=None)
         + grower("IC", "Software", 1.6e9, 1.5e9, filed=False)    # a shrinking leader
         + grower("ID", "Software", 0.45e9, 0.5e9)                # fourth by revenue
-        + grower("SA", "Steel", 2e9, 1.8e9) + grower("SB", "Steel", 1e9, 0.9e9) + grower("SC", "Steel", 0.5e9, 0.45e9),
+        + grower("SA", "Steel", 2e9, 1.8e9) + grower("SB", "Steel", 1e9, 0.9e9) + grower("SC", "Steel", 0.5e9, 0.45e9)
+        # Gold's two lines are flat and lead it by revenue: it reaches three lines and 5% growth only with the odd ones
+        + grower("GA", "Gold", 3e9, 3e9) + grower("GB", "Gold", 2.8e9, 2.8e9)
+        + odd("industry-leader", lambda s, **p: grower(s, "Gold", 1e9, 1.5e9, **p)),
         rows_with([{"symbol": "IA", "companyName": "IA Inc", "revenue_b": 3.0, "rev_growth_pct": 20.0,
                     "filing_date": str(day(30)), "rev_rank": 1},
                    {"symbol": "IB", "companyName": None, "revenue_b": 2.0, "rev_growth_pct": 5.26,
@@ -838,7 +881,9 @@ NAMED = {
                ratios={"priceToBookRatioTTM": 0.8, "bookValuePerShareTTM": 25.0})
         + listed("PB2", ttm={"returnOnEquityTTM": 0.10}, ratios={"priceToBookRatioTTM": 1.2})
         + listed("PB3", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": 1.6})
-        + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5}),
+        + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5})
+        + odd("price-to-book", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.12},
+                                                     ratios={"priceToBookRatioTTM": 0.5}, **p)),
         rows_with([{"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
                     "book_value_per_share": 25.0},
                    {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
@@ -851,8 +896,15 @@ NAMED = {
         + listed("SV3", ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
                  ratios={"priceToBookRatioTTM": 0.7, "debtToEquityRatioTTM": 2.6})
         + listed("SV4", ttm={"returnOnEquityTTM": 0.10, "marketCap": 3e9},
-                 ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5}),
-        rows_with([{"symbol": "SV1", "companyName": "SV1 Inc", "pb_ratio": 0.9, "roe_pct": 8.0, "de_ratio": 0.0,
+                 ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5})
+        + odd("small-value", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
+                                                   ratios={"priceToBookRatioTTM": 0.5}, **p))
+        # an ADR of an ordinary share stays listed
+        + listed("ADRS", ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9}, ratios={"priceToBookRatioTTM": 0.55},
+                 isAdr=True),
+        rows_with([{"symbol": "ADRS", "companyName": "ADRS Inc", "pb_ratio": 0.55, "roe_pct": 10.0, "de_ratio": 0.0,
+                    "mktcap_b": 1.0},
+                   {"symbol": "SV1", "companyName": "SV1 Inc", "pb_ratio": 0.9, "roe_pct": 8.0, "de_ratio": 0.0,
                     "mktcap_b": 1.5},
                    {"symbol": "SV2", "companyName": "SV2 Inc", "pb_ratio": 1.1, "roe_pct": 10.0, "de_ratio": 1.0,
                     "mktcap_b": 0.8}], exchange="NYSE", sector="Technology"),
@@ -863,7 +915,9 @@ NAMED = {
         + listed("PD3", ttm={}) + [surprise("PD3", 8, 0.8)]                           # a miss
         + listed("PD4", ttm={"marketCap": 0.3e9}) + [surprise("PD4", 6, 1.3)]         # under $500M
         + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)]                          # before the window
-        + listed("PD6", ttm={}) + [surprise("PD6", 3, 1.3), surprise("PD6", 3, 1.06)],  # one day: the larger kept
+        + listed("PD6", ttm={}) + [surprise("PD6", 3, 1.3), surprise("PD6", 3, 1.06)]  # one day: the larger kept
+        + [surprise("PD7", 7, 1.25)]                                  # no profile row: listed with --global only
+        + odd("pead", lambda s, **p: listed(s, ttm={}, **p) + [surprise(s, 4, 1.8)]),
         rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0,
                     "mktcap_bn": None},
                    {"symbol": "PD6", "event_date": day(3), "epsActual": 1.3, "surprise_pct": 30.0, "mktcap_bn": 5.0},
@@ -886,7 +940,8 @@ NAMED = {
          ["PR3", str(day(-7)), "80.0%", "10", "habitual_beater", "N/A"]]),
     "graham-net-net": (
         netnet("GN1", 10.0, 0.05) + netnet("GN2", 12.0, -0.02)    # GN2's ROE is under 0: the plain list only
-        + netnet("GN3", 16.0, 0.10, ratios=False),                 # no ratios row: both lists
+        + netnet("GN3", 16.0, 0.10, ratios=False)                  # no ratios row: both lists
+        + odd("graham-net-net", lambda s, **p: netnet(s, 8.0, 0.05, **p)),
         rows_with([{"symbol": "GN1", "price": 10.0, "price_to_ncav": 0.5, "discount_pct": 50.0, "roe_pct": 5.0},
                    {"symbol": "GN3", "price": 16.0, "price_to_ncav": 0.8, "discount_pct": 20.0, "roe_pct": 10.0}],
                   exchange="NYSE", sector="Technology", ncav_per_share=20.0, current_ratio=2.0,
@@ -950,6 +1005,70 @@ NAMED_MUTANTS = {
 }
 
 
+# pead with --global reads no exchange, so PD7, whose line has no profile row, lists too
+PEAD_GLOBAL = (NAMED["pead"][1][:2] + rows_with([{"symbol": "PD7", "event_date": day(7), "epsActual": 1.25,
+                                                  "surprise_pct": 25.0, "mktcap_bn": None}],
+                                                epsEstimated=1.0, direction="BEAT") + NAMED["pead"][1][2:],
+               NAMED["pead"][2] + [["PD7", str(day(7)), "1.25", "1.00", "+25.0%", "BEAT", "N/A"]])
+RULE = "screen_ordinary_sql("
+# topic: the places it applies the rule: calls of screen_ordinary_sql, and graham-net-net's template placeholders
+RULE_SITES = {t: {RULE: 1} for t in ODD_STEMS}
+RULE_SITES["graham-net-net"]["{ordinary_filter}"] = 2
+NO_RULE = {RULE: '(lambda *_a: "TRUE")(', "{ordinary_filter}": ""}
+
+
+def rule_mutants(text, sites, ctx=200):
+    """One mutant per place text applies the rule (each occurrence of a sites token, with the ctx characters before
+    it as the anchor), that place's rule taken out: {token: count} wanted, else None."""
+    out = {}
+    for token, n in sites.items():
+        found = list(re.finditer(re.escape(token), text))
+        if len(found) != n:
+            return None
+        for i, m in enumerate(found):
+            anchor = text[max(0, m.start() - ctx):m.end()]
+            out[f"the rule taken out at {token} #{i + 1}"] = (anchor, anchor[:-len(token)] + NO_RULE[token])
+    return out
+
+
+CLOUD_RUNNER = os.path.join(ROOT, "cloud_runner.py")
+CLOUD_SCREENS = ("52-week-low", "industry-leader", "pead")     # the screens whose --cloud runs run_screen_cloud
+TOP_IMPORT = re.compile(r"^(?:from|import) (\w+)", re.M)
+
+
+class ProjectClient:
+    """Stands in for CetaResearch in cloud_runner: the project calls do nothing."""
+    api_key = "key"
+
+    def upsert_file(self, *_a, **_kw):
+        pass
+
+    def run_project(self, *_a, **_kw):
+        return {}
+
+
+def upload_failures(src):
+    """run_screen_cloud uploads, for each of CLOUD_SCREENS, its screen and every repo-root module the screen imports
+    at its top."""
+    mod, sent = wh.load(src, CLOUD_RUNNER), []
+    mod.CetaResearch = lambda **_kw: ProjectClient()
+    mod._find_or_create_project = lambda cr, strategy: {"id": 1}
+    mod._upload_files = lambda cr, project_id, files, verbose=False: sent.append(set(files))
+    f = []
+    for t in CLOUD_SCREENS:
+        sent.clear()
+        mod.run_screen_cloud(t)
+        need = {f"{t}/screen.py"} | {f"{m}.py" for m in TOP_IMPORT.findall(read(path(t)))
+                                     if os.path.exists(os.path.join(ROOT, f"{m}.py"))}
+        if len(sent) != 1 or need - sent[0]:
+            f.append(f"run_screen_cloud({t!r}) uploaded {sent}, want {sorted(need)} among them")
+    return f
+
+
+UPLOAD_MUTANTS = {"data_utils.py not uploaded with a screen": ('"cli_utils.py", "data_utils.py", screen_path]',
+                                                               '"cli_utils.py", screen_path]')}
+
+
 def main():
     # (what, the source, its check, its mutants)
     groups = [(f"{t}/screen.py", read(path(t)), lambda s, t=t: brace_failures(t, s), BRACE_MUTANTS[t])
@@ -969,7 +1088,16 @@ def main():
                 print(f"test_screens: FAIL ({t}: {len(moved)} lines read {right}, want {n})")
                 sys.exit(1)
             mutants.update(moved)
+        if t in RULE_SITES:
+            rules = rule_mutants(src, RULE_SITES[t])
+            if rules is None:
+                print(f"test_screens: FAIL ({t} applies the ordinary-share rule at other places than {RULE_SITES[t]})")
+                sys.exit(1)
+            mutants.update(rules)
         groups.append((f"{t}/screen.py", src, lambda s, t=t: run_failures(t, s), mutants))
+    groups += [("pead/screen.py --global", read(path("pead")),
+                lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL), {}),
+               ("cloud_runner.py", read(CLOUD_RUNNER), upload_failures, UPLOAD_MUTANTS)]
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)

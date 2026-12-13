@@ -141,6 +141,9 @@ SCOPE_ALLOW = {
     "pead/screen.py",
     "pre-earnings/screen.py",
     "graham-net-net/screen.py",
+    # Seven of those screens keep ordinary shares only (screen rules sr-1, in data_utils.py), and the
+    # three whose --cloud runs run_screen_cloud need data_utils.py uploaded with them.
+    "cloud_runner.py",
     # The root CLAUDE.md's gotchas no longer list those four screens as not parsing.
     "CLAUDE.md",
     # Determinism pass (2026-10-10): the cluster LAG's new tie-break changes what

@@ -33,6 +33,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges
+from data_utils import screen_ordinary_sql
 
 DEFAULT_LOOKBACK_DAYS = 30
 DEFAULT_MIN_MCAP = 500_000_000
@@ -76,6 +77,7 @@ def run_screen(client, exchanges=None, direction="positive", lookback_days=DEFAU
               AND s.epsEstimated IS NOT NULL
               AND ABS(s.epsEstimated) > {MIN_ESTIMATE}
               AND s.epsActual IS NOT NULL
+              AND {screen_ordinary_sql("s.symbol")}
               {dir_filter}
               {surprise_filter}
         ),
