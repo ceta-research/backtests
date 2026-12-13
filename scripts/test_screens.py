@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline check of thirteen live screens that once stopped before printing a row (no network).
+"""Offline check of twenty-three live screens that once stopped before printing a row (no network).
 
 deleveraging, revenue-accel and low-debt: each screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
@@ -22,6 +22,16 @@ rows DATED wants, and it prints the first of them. The pairs' figures come from 
 tests' own arithmetic, and their returns pair only within a sector. Each date cast taken out (CASTS per screen, and
 deleveraging's) must fail on the binder's refusal; each widened window and the cross-sector join must change the
 rows.
+
+Ten screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, cyclical-timing,
+etf-concentration, industry-leader, fcf-compounders, price-to-book, small-value, pead, pre-earnings and
+graham-net-net. Each runs the same way with --preset us (pre-earnings with --category habitual_beater too), its
+last query returns the rows NAMED wants, and it prints each of its token lines, a missing value as N/A.
+cyclical-timing takes its backtest's rule: FY rows count once 45 days old, the prior year is the latest filed 410
+days back and another filing, ROE and market cap come from FY key_metrics, the signal counts growth from -99% to
+10x and the picks need growth over 0 and ROE of 5%. fcf-compounders reads the six latest FY filings: five
+changes, four of them growth, every FCF over 0. Each fixed name put back (MOVED, one mutant a line) must fail on
+the binder's refusal; each rule loosened must change the rows or the signal printed.
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -129,19 +139,31 @@ BRACE = {
 # The warehouse's types for each column the screens read (the data-explorer schema, 10 and 11 Dec 2026)
 SCHEMA = {
     "financial_ratios": {"symbol": "VARCHAR", "debtToEquityRatio": "DOUBLE", "date": "VARCHAR", "period": "VARCHAR"},
-    "income_statement": {"symbol": "VARCHAR", "revenue": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+    "income_statement": {"symbol": "VARCHAR", "revenue": "DOUBLE", "netIncome": "DOUBLE", "grossProfit": "DOUBLE",
+                         "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+    "balance_sheet": {"symbol": "VARCHAR", "totalAssets": "DOUBLE", "totalCurrentAssets": "DOUBLE",
+                      "totalCurrentLiabilities": "DOUBLE", "longTermDebt": "DOUBLE",
+                      "totalStockholdersEquity": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+    "cash_flow_statement": {"symbol": "VARCHAR", "operatingCashFlow": "DOUBLE", "freeCashFlow": "DOUBLE",
+                            "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR"},
     "key_metrics_ttm": {"symbol": "VARCHAR", "returnOnEquityTTM": "DOUBLE", "marketCap": "DOUBLE",
                         "freeCashFlowYieldTTM": "DOUBLE", "returnOnAssetsTTM": "DOUBLE", "incomeQualityTTM": "DOUBLE",
-                        "currentRatioTTM": "DOUBLE", "netDebtToEBITDATTM": "DOUBLE"},
+                        "currentRatioTTM": "DOUBLE", "netDebtToEBITDATTM": "DOUBLE",
+                        "returnOnInvestedCapitalTTM": "DOUBLE", "grahamNetNetTTM": "DOUBLE"},
     "financial_ratios_ttm": {"symbol": "VARCHAR", "debtToEquityRatioTTM": "DOUBLE",
                              "operatingProfitMarginTTM": "DOUBLE", "interestCoverageRatioTTM": "DOUBLE",
                              "grossProfitMarginTTM": "DOUBLE", "netProfitMarginTTM": "DOUBLE",
-                             "priceToEarningsRatioTTM": "DOUBLE"},
+                             "priceToEarningsRatioTTM": "DOUBLE", "priceToBookRatioTTM": "DOUBLE",
+                             "bookValuePerShareTTM": "DOUBLE", "freeCashFlowPerShareTTM": "DOUBLE"},
     "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
-                "isActivelyTrading": "BOOLEAN"},
-    "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+                "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN"},
+    "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "dateEpoch": "INTEGER",
+                    "period": "VARCHAR"},
     "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "adjClose": "DOUBLE",
                   "volume": "DOUBLE"},
+    "etf_holder": {"symbol": "VARCHAR", "asset": "VARCHAR", "weightPercentage": "DOUBLE"},
+    "earnings_surprises": {"symbol": "VARCHAR", "date": "VARCHAR", "epsActual": "DOUBLE", "epsEstimated": "DOUBLE"},
+    "earnings_calendar": {"symbol": "VARCHAR", "date": "VARCHAR", "epsEstimated": "DOUBLE"},
 }
 # (table, row): one line for each screen on NSE today, each passing its own screen only
 SCREEN_ROWS = [
@@ -188,9 +210,14 @@ def screens_warehouse():
 
 
 def shown(label, out, tokens):
-    """[] when out's line that names tokens[0], a symbol, holds the tokens in order, else the failure."""
-    line = next((ln for ln in out.splitlines() if tokens[0] in ln.split()), "")
-    return [] if in_order(line, tokens) else [f"{label} printed {line!r}, want {tokens} in order"]
+    """[] when a line of out that names tokens[0] (a symbol or word) holds the tokens in order, else the failure.
+    tokens may be a list of such lists, each checked."""
+    f = []
+    for want in (tokens if isinstance(tokens[0], list) else [tokens]):
+        lines = [ln for ln in out.splitlines() if want[0] in ln.split()]
+        if not any(in_order(ln, want) for ln in lines):
+            f.append(f"{label} printed {lines!r}, want a line with {want} in order")
+    return f
 
 
 def sql_failed(topic, e):
@@ -459,11 +486,11 @@ def day(back):
     return TODAY - timedelta(days=back)
 
 
-def listed(sym, sector="Technology", ttm=None, ratios=None, bars=(), fy_cap=False):
-    """sym's NYSE profile row, its TTM rows (market cap 5e9) when given, an FY market cap row when fy_cap, and its
-    stock_eod bars [(days back, adjClose, volume)]."""
+def listed(sym, sector="Technology", ttm=None, ratios=None, bars=(), fy_cap=False, **profile):
+    """sym's NYSE profile row (with any further profile columns), its TTM rows (market cap 5e9) when given, an FY
+    market cap row when fy_cap, and its stock_eod bars [(days back, adjClose, volume)]."""
     rows = [("profile", {"symbol": sym, "companyName": f"{sym} Inc", "exchange": "NYSE", "sector": sector,
-                         "isActivelyTrading": True})]
+                         "isActivelyTrading": True, **profile})]
     if ttm is not None:
         rows.append(("key_metrics_ttm", {"symbol": sym, "marketCap": 5e9, **ttm}))
     if ratios is not None:
@@ -597,32 +624,49 @@ DATED = {
 CASTS = {"deleveraging": 3, "quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
-QUERIES = {"oversold-quality": 2}     # its TTM filter, then its RSI on the lines that pass
+# oversold-quality: its TTM filter, then its RSI on the lines that pass. cyclical-timing: its signal, then its picks.
+# graham-net-net: its plain list, then its quality list.
+QUERIES = {"oversold-quality": 2, "cyclical-timing": 2, "graham-net-net": 2}
+ARGS = {"pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
 ANSWER = "its last query returned"
+BINDER = "Binder Error"     # DuckDB's refusal of a column or table the warehouse doesn't hold
 
 
 @functools.lru_cache(maxsize=1)     # main() checks one screen at a time: keep only its connection open
-def dated_warehouse(topic):
-    return typed_warehouse(DATED[topic][0])
+def run_warehouse(topic):
+    return typed_warehouse(RUNS[topic][0])
 
 
-def dated_failures(topic, src):
-    """topic's screen.py against DATED[topic] (the module docstring says what that checks)."""
+@functools.cache
+def topic_backtest(topic):
+    return wh.load(read(path(topic, "backtest.py")), path(topic, "backtest.py"))
+
+
+def load_screen(topic, src):
+    """topic's screen.py from src, with its backtest.py as `backtest` when it imports names from it."""
+    if "from backtest import" not in src:
+        return wh.load(src, path(topic))
+    with wh.bound("backtest", topic_backtest(topic)):
+        return wh.load(src, path(topic))
+
+
+def run_failures(topic, src):
+    """topic's screen.py against RUNS[topic] (the module docstring says what that checks)."""
     p = path(topic)
     bad = compiles(src, p)
     if bad:
         return bad
-    _, want, tokens = DATED[topic]
-    client = tdc.FakeClient(dated_warehouse(topic))
+    _, want, tokens = RUNS[topic]
+    client = tdc.FakeClient(run_warehouse(topic))
     try:
-        out = wh.screen_main(wh.load(src, p), client, ["--preset", "us"])
+        out = wh.screen_main(load_screen(topic, src), client, ARGS.get(topic, ["--preset", "us"]))
     except duckdb.Error as e:
         return sql_failed(topic, e)
     except (Exception, SystemExit) as e:          # FakeClient exits on a ';' in the SQL
         return [f"error: {topic}: {type(e).__name__}: {e}"]
     if len(client.sqls) != QUERIES.get(topic, 1):
         return [f"{topic}: main sent {len(client.sqls)} queries, want {QUERIES.get(topic, 1)}"]
-    got = tdc.FakeClient(dated_warehouse(topic)).query(client.sqls[-1])
+    got = tdc.FakeClient(run_warehouse(topic)).query(client.sqls[-1])
     f = [] if got == want else [f"{topic}: {ANSWER} {got}, want {want}"]
     return f + shown(topic, out, tokens)
 
@@ -650,6 +694,252 @@ DATED_MUTANTS = {
 }
 
 
+# ---------------------------------------------------------------- the screens that named a column the warehouse lacks
+def fy(table, sym, back, **cols):
+    """sym's FY row in table, filed `back` days ago: its dateEpoch, and its text date where SCHEMA has one."""
+    row = {"symbol": sym, "dateEpoch": utc_epoch(day(back)), "period": "FY"}
+    if "date" in SCHEMA[table]:
+        row["date"] = str(day(back))
+    return table, {**row, **cols}
+
+
+# Piotroski's nine tests all pass: the FY filed 15 days ago against the one filed 380 days ago
+F9 = [("income_statement", 380, {"netIncome": 80.0, "revenue": 900.0, "grossProfit": 340.0}),
+      ("income_statement", 15, {"netIncome": 100.0, "revenue": 1000.0, "grossProfit": 400.0}),
+      ("balance_sheet", 380, {"totalAssets": 1000.0, "totalCurrentAssets": 450.0, "totalCurrentLiabilities": 225.0,
+                              "longTermDebt": 150.0, "totalStockholdersEquity": 550.0}),
+      ("balance_sheet", 15, {"totalAssets": 1000.0, "totalCurrentAssets": 500.0, "totalCurrentLiabilities": 200.0,
+                             "longTermDebt": 100.0, "totalStockholdersEquity": 600.0}),
+      ("cash_flow_statement", 15, {"operatingCashFlow": 150.0})]
+
+
+def low_line(sym, now, ttm, ratios=None):
+    """sym, a Piotroski 9 whose 52-week low is 50 (300 days back), closing at `now` 2 days back."""
+    return ([fy(t, sym, back, **cols) for t, back, cols in F9]
+            + listed(sym, ttm=ttm, ratios=ratios, bars=closes({300: 50.0, 100: 70.0, 2: now})))
+
+
+def cyclical(sym, sector, revs, roe, cap=5e9, **profile):
+    """sym's profile, its FY revenue rows {days back: revenue} and an FY key_metrics row 60 days back."""
+    return (listed(sym, sector=sector, **profile) + [fy("income_statement", sym, b, revenue=r) for b, r in revs.items()]
+            + [fy("key_metrics", sym, 60, returnOnEquity=roe, marketCap=cap)])
+
+
+def held(asset, n, weight):
+    """asset held at weight (%) by n ETFs."""
+    return [("etf_holder", {"symbol": f"ETF{i}", "asset": asset, "weightPercentage": weight}) for i in range(n)]
+
+
+def grower(sym, industry, prior, now, filed=True, **profile):
+    """sym in industry with FY revenue `prior` 400 days back and `now` 30 days back (that row's date blank unless
+    filed)."""
+    return (listed(sym, ttm={}, industry=industry, **profile)
+            + [fy("income_statement", sym, 400, revenue=prior),
+               fy("income_statement", sym, 30, revenue=now, **({} if filed else {"date": None}))])
+
+
+def fcf_line(sym, fcfs, roic, per_share=3.5):
+    """sym's FY free cash flows, newest first, a year apart from 30 days back; TTM ROIC roic, margin 20%."""
+    return (listed(sym, ttm={"returnOnInvestedCapitalTTM": roic},
+                   ratios={"operatingProfitMarginTTM": 0.20, "freeCashFlowPerShareTTM": per_share})
+            + [fy("cash_flow_statement", sym, 30 + 365 * k, freeCashFlow=v) for k, v in enumerate(fcfs)])
+
+
+def surprise(sym, back, actual):
+    return "earnings_surprises", {"symbol": sym, "date": str(day(back)), "epsActual": actual, "epsEstimated": 1.0}
+
+
+def reports(sym, beats, n=10):
+    """sym's n reports a quarter apart from 30 days back, the newest `beats` of them beats."""
+    return [surprise(sym, 30 + 91 * i, 1.1 if i < beats else 0.9) for i in range(n)]
+
+
+def upcoming(sym, ahead):
+    return "earnings_calendar", {"symbol": sym, "date": str(day(-ahead)), "epsEstimated": 1.0}
+
+
+def netnet(sym, close, roe, ratios=True):
+    """sym, NCAV 20 a share and current ratio 2, its latest close `close` 2 days back (30 ten days back)."""
+    return listed(sym, ttm={"grahamNetNetTTM": 20.0, "currentRatioTTM": 2.0, "returnOnEquityTTM": roe},
+                  ratios={} if ratios else None, bars=closes({10: 30.0, 2: close}))
+
+
+def rows_with(rows, **same):
+    return [{**same, **r} for r in rows]
+
+
+IND = {"exchange": "NYSE", "industry": "Software", "industry_growth_pct": 7.53, "mktcap_b": 5.0}
+# topic: (its lines, the rows its last query returns, the token lines main() prints)
+NAMED = {
+    "52-week-low": (
+        low_line("LOW1", 55.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 12.5})
+        + low_line("LOW2", 54.0, {})                              # no ratios row, no ROE: listed all the same
+        + low_line("LOW3", 60.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 10.0}),   # 20% off
+        [{"symbol": s, "companyName": f"{s} Inc", "exchange": "NYSE", "sector": "Technology", "industry": None,
+          "piotroski_score": 9, "current_price": px, "low_52w": 50.0, "pct_above_low": pct, "mktcap_b": 5.0,
+          "roe_ttm": roe, "pe_ttm": pe}
+         for s, px, pct, roe, pe in (("LOW2", 54.0, 8.0, None, None), ("LOW1", 55.0, 10.0, 15.0, 12.5))],
+        [["LOW2", "LOW2 Inc", "NYSE", "9", "54.0", "50.0", "8.0", "5.0", "N/A"],
+         ["LOW1", "LOW1 Inc", "NYSE", "9", "55.0", "50.0", "10.0", "5.0", "15.0"]]),
+    "cyclical-timing": (
+        # CYA's profile cap is under the floor and CAPLOW's over it: the FY caps decide
+        cyclical("CYA", "Industrials", {425: 1000.0, 60: 1100.0}, 0.20, marketCap=0.5e9)
+        + cyclical("CYB", "Energy", {425: 1000.0, 60: 1050.0}, 0.10)
+        + cyclical("CYC", "Basic Materials", {425: 1000.0, 60: 900.0}, 0.30)
+        + cyclical("LAG", "Consumer Cyclical", {425: 1000.0, 60: 1200.0, 30: 500.0}, 0.15)   # 30 days: not yet
+        + cyclical("TECH", "Technology", {425: 1000.0, 60: 2000.0}, 0.40)
+        + cyclical("ONE", "Industrials", {500: 1000.0}, 0.25)          # one filing, both windows' row
+        + cyclical("BOOM", "Energy", {425: 100.0, 60: 1500.0}, 0.08)    # picked, but past the signal's 10x
+        + cyclical("LOWROE", "Industrials", {425: 1000.0, 60: 1100.0}, 0.02)   # counts, isn't picked
+        + cyclical("CAPLOW", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=0.5e9, marketCap=5e9),
+        rows_with([{"symbol": "CYA", "sector": "Industrials", "rev_growth_pct": 10.0, "roe_pct": 20.0},
+                {"symbol": "LAG", "sector": "Consumer Cyclical", "rev_growth_pct": 20.0, "roe_pct": 15.0},
+                {"symbol": "CYB", "sector": "Energy", "rev_growth_pct": 5.0, "roe_pct": 10.0},
+                {"symbol": "BOOM", "sector": "Energy", "rev_growth_pct": 1400.0, "roe_pct": 8.0}],
+               exchange="NYSE", market_cap_b=5.0),
+        [["CYA", "Industrials", "10.0%", "20.0%", "5.0B"], ["Growing", "YoY:", "4", "(80.0%)"]]),
+    "etf-concentration": (
+        listed("EF", ttm={"returnOnEquityTTM": 0.15}, ratios={"priceToEarningsRatioTTM": 20.0}) + held("EF", 5, 1.0)
+        + listed("ET", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("ET", 10, 0.6)
+        + listed("E4", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("E4", 4, 0.1)
+        + listed("EPE", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 45.0})
+        + held("EPE", 5, 0.05),
+        rows_with([{"symbol": "ET", "companyName": "ET Inc", "roe_pct": 12.0, "pe": 15.0, "etf_count": 10,
+                 "avg_wt_pct": 0.6, "total_wt_pct": 6.0, "max_wt_pct": 0.6},
+                {"symbol": "EF", "companyName": "EF Inc", "roe_pct": 15.0, "pe": 20.0, "etf_count": 5,
+                 "avg_wt_pct": 1.0, "total_wt_pct": 5.0, "max_wt_pct": 1.0}],
+               sector="Technology", exchange="NYSE", mcap_b=5.0),
+        [["ET", "ET Inc", "Technology", "12.0", "15.0", "5.00", "10", "0.6000", "6.00", "0.6000"]]),
+    "industry-leader": (
+        grower("IA", "Software", 2.5e9, 3e9) + grower("IB", "Software", 1.9e9, 2e9, companyName=None)
+        + grower("IC", "Software", 1.6e9, 1.5e9, filed=False)    # a shrinking leader
+        + grower("ID", "Software", 0.45e9, 0.5e9)                # fourth by revenue
+        + grower("SA", "Steel", 2e9, 1.8e9) + grower("SB", "Steel", 1e9, 0.9e9) + grower("SC", "Steel", 0.5e9, 0.45e9),
+        rows_with([{"symbol": "IA", "companyName": "IA Inc", "revenue_b": 3.0, "rev_growth_pct": 20.0,
+                 "filing_date": str(day(30)), "rev_rank": 1},
+                {"symbol": "IB", "companyName": None, "revenue_b": 2.0, "rev_growth_pct": 5.26,
+                 "filing_date": str(day(30)), "rev_rank": 2},
+                {"symbol": "IC", "companyName": "IC Inc", "revenue_b": 1.5, "rev_growth_pct": -6.25,
+                 "filing_date": None, "rev_rank": 3}], **IND),
+        [["IA", "IA Inc", "3.0", "20.0", "7.53", "5.0", str(day(30))], ["IB", "2.0", "5.26", "7.53"],
+         ["IC", "IC Inc", "1.5", "-6.25", "7.53", "5.0"]]),
+    "fcf-compounders": (
+        fcf_line("FA", [160.0, 150.0, 140.0, 145.0, 130.0, 120.0, 110.0], 0.20)      # 4 of its last 5
+        + fcf_line("FB", [160.0, 150.0, 155.0, 145.0, 150.0, 140.0, 130.0], 0.25)   # 3 of 5; a 4th before them
+        + fcf_line("FC", [200.0, 190.0, 180.0, 170.0, 160.0, 150.0, -10.0], 0.30, per_share=4.25)   # 7th negative
+        + fcf_line("FD", [160.0, 150.0, 140.0, 130.0, 120.0], 0.35)                  # four changes only
+        + fcf_line("FZ", [160.0, 150.0, 140.0, 130.0, 120.0, 0.0], 0.40),            # its oldest of six is 0
+        rows_with([{"symbol": "FC", "companyName": "FC Inc", "growth_years": 5, "roic_pct": 30.0, "fcf_per_share": 4.25},
+                {"symbol": "FA", "companyName": "FA Inc", "growth_years": 4, "roic_pct": 20.0, "fcf_per_share": 3.5}],
+               exchange="NYSE", sector="Technology", total_years=5, op_margin_pct=20.0, market_cap_billions=5.0),
+        [["FC", "FC Inc", "NYSE", "Technology", "5", "5", "30.0%", "20.0%", "$4.25", "$5.0B"]]),
+    "price-to-book": (
+        listed("PB1", ttm={"returnOnEquityTTM": 0.12},
+               ratios={"priceToBookRatioTTM": 0.8, "bookValuePerShareTTM": 25.0})
+        + listed("PB2", ttm={"returnOnEquityTTM": 0.10}, ratios={"priceToBookRatioTTM": 1.2})
+        + listed("PB3", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": 1.6})
+        + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5}),
+        rows_with([{"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
+                 "book_value_per_share": 25.0},
+                {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
+                 "book_value_per_share": None}], exchange="NYSE", sector="Technology", mktcap_b=5.0),
+        [["PB1", "PB1 Inc", "0.8", "12.0", "25.0", "5.0"], ["PB2", "PB2 Inc", "1.2", "10.0", "N/A", "5.0"]]),
+    "small-value": (
+        listed("SV1", ttm={"returnOnEquityTTM": 0.08, "marketCap": 1.5e9}, ratios={"priceToBookRatioTTM": 0.9})
+        + listed("SV2", ttm={"returnOnEquityTTM": 0.10, "marketCap": 0.8e9},
+                 ratios={"priceToBookRatioTTM": 1.1, "debtToEquityRatioTTM": 1.0})
+        + listed("SV3", ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
+                 ratios={"priceToBookRatioTTM": 0.7, "debtToEquityRatioTTM": 2.6})
+        + listed("SV4", ttm={"returnOnEquityTTM": 0.10, "marketCap": 3e9},
+                 ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5}),
+        rows_with([{"symbol": "SV1", "companyName": "SV1 Inc", "pb_ratio": 0.9, "roe_pct": 8.0, "de_ratio": 0.0,
+                 "mktcap_b": 1.5},
+                {"symbol": "SV2", "companyName": "SV2 Inc", "pb_ratio": 1.1, "roe_pct": 10.0, "de_ratio": 1.0,
+                 "mktcap_b": 0.8}], exchange="NYSE", sector="Technology"),
+        [["SV1", "SV1 Inc", "0.9", "8.0", "0.0", "1.5"]]),
+    "pead": (
+        listed("PD1", ttm={}) + [surprise("PD1", 5, 1.2), surprise("PD1", 20, 1.1)]   # the newer beat kept
+        + listed("PD2") + [surprise("PD2", 10, 1.5)]                                  # no TTM row
+        + listed("PD3", ttm={}) + [surprise("PD3", 8, 0.8)]                           # a miss
+        + listed("PD4", ttm={"marketCap": 0.3e9}) + [surprise("PD4", 6, 1.3)]         # under $500M
+        + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)],                         # before the window
+        rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0, "mktcap_bn": None},
+                {"symbol": "PD1", "event_date": day(5), "epsActual": 1.2, "surprise_pct": 20.0, "mktcap_bn": 5.0}],
+               epsEstimated=1.0, direction="BEAT"),
+        [["PD2", str(day(10)), "1.50", "1.00", "+50.0%", "BEAT", "N/A"],
+         ["PD1", str(day(5)), "1.20", "1.00", "+20.0%", "BEAT", "5.0"]]),
+    "pre-earnings": (
+        listed("PR1", ttm={}) + reports("PR1", 9) + [upcoming("PR1", 3), upcoming("PR1", 10)]
+        + listed("PR2") + reports("PR2", 1) + [upcoming("PR2", 5)]      # a misser with no TTM row
+        + listed("PR3") + reports("PR3", 8) + [upcoming("PR3", 7)]      # a beater with no TTM row
+        + listed("PR4", ttm={"marketCap": 0.5e9}) + reports("PR4", 9) + [upcoming("PR4", 4)],
+        rows_with([{"symbol": "PR1", "earnings_date": day(-3), "beat_rate_pct": 90.0, "beats": 9, "mktcap_bn": 5.0},
+                {"symbol": "PR3", "earnings_date": day(-7), "beat_rate_pct": 80.0, "beats": 8, "mktcap_bn": None}],
+               epsEstimated=1.0, total_reports=10, category="habitual_beater", last_report_date=day(30)),
+        [["PR1", str(day(-3)), "90.0%", "10", "habitual_beater", "5.0"],
+         ["PR3", str(day(-7)), "80.0%", "10", "habitual_beater", "N/A"]]),
+    "graham-net-net": (
+        netnet("GN1", 10.0, 0.05) + netnet("GN2", 12.0, -0.02) + netnet("GN3", 16.0, 0.10, ratios=False),
+        [{"symbol": "GN1", "exchange": "NYSE", "sector": "Technology", "price": 10.0, "ncav_per_share": 20.0,
+          "price_to_ncav": 0.5, "discount_pct": 50.0, "current_ratio": 2.0, "roe_pct": 5.0,
+          "mktcap_m_local": 5000.0}],
+        [["GN1", "NYSE", "10.00", "20.00", "0.500", "50.0%", "Technology"],
+         ["GN1", "NYSE", "10.00", "20.00", "0.500", "2.00", "5.0%", "Technology"],
+         ["GN2", "NYSE", "12.00", "20.00", "0.600", "40.0%"], ["GN3", "NYSE", "16.00", "20.00", "0.800", "20.0%"]]),
+}
+RUNS = {**DATED, **NAMED}
+
+
+def moved_mutants(text, right, wrong):
+    """One mutant per line that reads the fixed name `right`: that line with `wrong` back, which the binder refuses."""
+    return {f"{wrong} back in {ln.strip()!r}": (ln, ln.replace(right, wrong), BINDER)
+            for ln in text.splitlines(True) if right in ln}
+
+
+# topic: [(the name the fix reads, the name it replaced, the lines that read it)]
+MOVED = {
+    "52-week-low": [("r.priceToEarningsRatioTTM", "k.priceToEarningsTTM", 1)],
+    "etf-concentration": [("k.marketCap", "k.marketCapTTM", 2)],
+    "fcf-compounders": [("r.freeCashFlowPerShareTTM", "k.freeCashFlowPerShareTTM", 1)],
+    "price-to-book": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 5),
+                      ("r.bookValuePerShareTTM", "k.bookValuePerShareTTM", 1)],
+    "small-value": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 5),
+                    ("r.debtToEquityRatioTTM", "k.debtToEquityTTM", 2)],
+    "pead": [("ORDER BY su.event_date DESC", "ORDER BY k.date DESC", 1)],
+    "pre-earnings": [("ORDER BY u.earnings_date)", "ORDER BY k.date DESC)", 1)],
+    "graham-net-net": [("k.returnOnEquityTTM", "r.returnOnEquityTTM", 2)],
+}
+FY_GUARD = "AND rc.dateEpoch != rp.de_prior"
+CAP_TEST = "(k.marketCap IS NULL OR k.marketCap > {mcap_threshold})"
+# The rules each fix brought, each undone or loosened: the SQL runs and returns other rows (or prints another signal)
+NAMED_MUTANTS = {
+    "52-week-low": {"lines without a ratios row dropped": ("LEFT JOIN financial_ratios_ttm r",
+                                                           "JOIN financial_ratios_ttm r", ANSWER)},
+    "cyclical-timing": {
+        "no filing lag": ("FILING_LAG_DAYS = 45", "FILING_LAG_DAYS = 0", ANSWER),
+        "the prior year read at the current cutoff": ("PRIOR_LAG_DAYS = FILING_LAG_DAYS + 365",
+                                                      "PRIOR_LAG_DAYS = FILING_LAG_DAYS"),
+        "the ROE floor at 15%": ("ROE_MIN = 0.05", "ROE_MIN = 0.15", ANSWER),
+        "Technology read as cyclical": ("'Consumer Cyclical')", "'Consumer Cyclical', 'Technology')", ANSWER),
+        "a filing read as its own prior year": (FY_GUARD, "AND TRUE", "printed"),
+    },
+    "industry-leader": {"marketCapTTM back in key_mc's SELECT": ("SELECT symbol, marketCap\n",
+                                                                 "SELECT symbol, marketCapTTM AS marketCap\n", BINDER),
+                        "marketCapTTM back in its null test": ("WHERE marketCap IS NOT NULL",
+                                                               "WHERE marketCapTTM IS NOT NULL", BINDER),
+                        "marketCapTTM back in its positive test": ("AND marketCap > 0", "AND marketCapTTM > 0", BINDER)},
+    "fcf-compounders": {
+        "seven filings read": ("WHERE rn <= 6", "WHERE rn <= 7", ANSWER),
+        "four changes enough": ("HAVING COUNT(*) >= 5", "HAVING COUNT(*) >= 4", ANSWER),
+        "five growth years needed": ("fs.growth_years >= 4", "fs.growth_years >= 5", ANSWER),
+        "a zero prior FCF passes": ("  AND fs.min_prev_fcf > 0\n", "\n", ANSWER),
+    },
+    "pead": {"the oldest surprise kept": ("ORDER BY su.event_date DESC", "ORDER BY su.event_date ASC", ANSWER)},
+    "pre-earnings": {"the furthest report kept": ("ORDER BY u.earnings_date)", "ORDER BY u.earnings_date DESC)", ANSWER),
+                     "a null cap skips the category": (CAP_TEST, CAP_TEST[1:-1], ANSWER)},
+}
+
+
 def main():
     # (what, the source, its check, its mutants)
     groups = [(f"{t}/screen.py", read(path(t)), lambda s, t=t: brace_failures(t, s), BRACE_MUTANTS[t])
@@ -661,8 +951,17 @@ def main():
     if {t: len(m) for t, m in casts.items()} != CASTS:
         print("test_screens: FAIL (date casts per screen:", {t: len(m) for t, m in casts.items()}, "; want", CASTS, ")")
         sys.exit(1)
-    groups += [(f"{t}/screen.py", s, lambda s, t=t: dated_failures(t, s), {**casts[t], **DATED_MUTANTS[t]})
+    groups += [(f"{t}/screen.py", s, lambda s, t=t: run_failures(t, s), {**casts[t], **DATED_MUTANTS[t]})
                for t, s in dated.items()]
+    for t in NAMED:
+        src = read(path(t))
+        moved = [moved_mutants(src, right, wrong) for right, wrong, _ in MOVED.get(t, [])]
+        if [len(m) for m in moved] != [n for _, _, n in MOVED.get(t, [])]:
+            print(f"test_screens: FAIL ({t}: lines reading each fixed name:", [len(m) for m in moved], "; want",
+                  [n for _, _, n in MOVED[t]], ")")
+            sys.exit(1)
+        groups.append((f"{t}/screen.py", src, lambda s, t=t: run_failures(t, s),
+                       {k: v for m in moved + [NAMED_MUTANTS.get(t, {})] for k, v in m.items()}))
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)
@@ -681,7 +980,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({len(BRACE) + 1 + len(DATED)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({len(BRACE) + 1 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 
