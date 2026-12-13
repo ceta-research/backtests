@@ -2255,6 +2255,10 @@ def screen_filter_failures(m=du):
         got = [r[0] for r in con.execute(f"SELECT c.symbol FROM cand c WHERE {sql} ORDER BY c.rowid").fetchall()]
         if got != want:
             f.append(f"screen_ordinary_sql on {day} keeps {got}, want {want}")
+    got = [r[0] for r in con.execute(f"SELECT c.symbol FROM cand c WHERE {m.screen_ordinary_sql('c.symbol')}"
+                                     " ORDER BY c.rowid").fetchall()]
+    if got != FILTER_KEPT[BCE_END + timedelta(days=1)]:      # the screens pass no day: today, after every line end
+        f.append(f"screen_ordinary_sql with no day keeps {got}")
     try:      # a bare name would bind to the profile row inside the anti-join, not the screen's line
         m.screen_ordinary_sql("symbol")
         f.append("screen_ordinary_sql took a bare symbol name")
@@ -2277,6 +2281,7 @@ def screen_filter_mutants():
             f" IS NULL)" + ends(sym, day)),
         "a bare symbol name taken": lambda sym, day=None: du.screen_ordinary_sql(sym if "." in sym else f"c.{sym}",
                                                                                   day),
+        "no line end without a day": lambda sym, day=None: du.screen_ordinary_sql(sym, day or date(2000, 1, 1)),
     }
 
 

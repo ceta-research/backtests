@@ -677,9 +677,9 @@ def run_failures(topic, src, args=None, answer=None):
         return [f"{topic}: main sent {len(client.sqls)} queries, want {QUERIES.get(topic, 1)}"]
     got = tdc.FakeClient(run_warehouse(topic)).query(client.sqls[-1])
     f = [] if got == want else [f"{topic}: {ANSWER} {got}, want {want}"]
-    printed = set(out.split())
+    words = set(out.split())
     f += [f"{topic} printed a line that isn't an ordinary share: {s}" for s in sorted(ODD.get(topic, ()))
-          if s in printed]
+          if s in words]
     return f + shown(topic, out, tokens)
 
 
