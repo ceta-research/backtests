@@ -55,6 +55,12 @@ reading known under ur-6 and kept under ur-5, and one for every line on their CI
 yield, and for PLGO, which stay under both. ur-5's shape and mutant checks run on it through added_shape_failures
 and added_mutants. No topic stores it yet, so it has no freeze.
 
+sr-1 (cfg=SCREEN_RULES_V1) is the rule a live screen applies where its backtest applies none: ur-6 with the index rule
+off (no us_adr, us_trust_lp or jpx_reit) and ur-6's hand list less its four ADR lines. On SCREEN_KINDS (a warrant, a
+preferred, a SPAC unit, a SPAC right and a fund, shaped like the live screens' lists) and every ur-6 case, it reads
+as ur-6 does except the lines in SR1_KEPT, which it keeps; screen_ordinary_sql pastes it as a filter. ur-6 keeps its
+index reasons. Its config, texts and the flag have must-fail mutants.
+
 Usage: python scripts/test_universe_rules.py
 """
 import copy
@@ -2115,6 +2121,146 @@ def v6_mutants():
     })
 
 
+# ---------------------------------------------------------------- sr-1, the live screens' rule
+INDEX_REASONS = ("us_adr", "us_trust_lp", "jpx_reit")
+ADR_LINES = {"RDS-B", "WIMI", "JP", "CEO"}   # ur-6's hand-list lines of kind ADR: receipts the profile doesn't flag
+SR1_ORDER = [r for r in V4_ORDER if r not in INDEX_REASONS]
+# The lines sr-1 keeps and ur-6 removes, each by an index reason or as an unflagged ADR
+SR1_KEPT = {"NVS", "PBR", "SJT", "DMLP", "EPD", "MPLX", "MARPS", "APLP", "NEN", "MSB", "FISK", "8951.T", "3269.T",
+            *ADR_LINES}
+# Lines shaped like the live screens' lists (symbol, exchange, companyName, isin, cik, isFund, isEtf, isAdr,
+# industry, sr-1 reason wanted, ur-6 reason wanted): a warrant, a preferred, a SPAC unit, a SPAC right and a fund
+SCREEN_KINDS = [
+    ("RJAC-WT", "NYSE", "Jackson Acquisition Company", None, None, F, F, F, "Shell Companies", "us_suffix",
+     "us_suffix"),
+    ("CMS-PC", "NYSE", "CMS Energy Corporation", None, None, F, F, F, "Regulated Electric", "us_suffix", "us_suffix"),
+    ("HORIU", "NASDAQ", "Emerging Markets Horizon Corp.", None, None, F, F, F, "Shell Companies",
+     "nasdaq_fifth_letter", "nasdaq_fifth_letter"),
+    ("FEXDR", "NASDAQ", "Fintech Ecosystem Development Corp.", None, None, F, F, F, "Shell Companies",
+     "nasdaq_fifth_letter", "nasdaq_fifth_letter"),
+    ("STSGX", "NASDAQ", "American Beacon Stephens Small Cap Growth Fund", None, None, T, F, F, None, "fund_flag",
+     "fund_flag"),
+]
+
+
+def sr1_rows():
+    """SCREEN_KINDS, then every v6_rows case wanting its ur-6 reason under sr-1 too, but NULL for an index reason
+    and for ur-6's hand-list ADRs."""
+    return SCREEN_KINDS + [(*r[:9], None if r[9] in INDEX_REASONS or r[0] in ADR_LINES else r[9], r[9])
+                           for r in v6_rows()]
+
+
+def sr1_failures(m=du):
+    """sr-1's and ur-6's reasons on sr1_rows: each kind the live screens listed reads its reason under both, the
+    lines in SR1_KEPT read NULL under sr-1 alone, and every other ur-6 case reads as it does under ur-6."""
+    f = version_reason_failures(m, sr1_rows(), (("sr-1", "SCREEN_RULES_V1", 9), ("ur-6", "UNIVERSE_RULES_V6", 10)),
+                                industry=True)
+    flipped = {r[0] for r in sr1_rows() if r[9] is None and r[10] is not None}
+    return f + ([] if flipped == SR1_KEPT else [f"sr-1 keeps {sorted(flipped)}, want {sorted(SR1_KEPT)}"])
+
+
+def sr1_shape_failures(m=du):
+    """sr-1 is ur-6's config with its own version, hand list (ur-6's less its ADR lines) and texts, and the index
+    rule off; its CASE emits its order; screen_ordinary_sql pastes it as a filter."""
+    f, cfg, r = [], m.SCREEN_RULES_V1, m.ORDINARY_RULES_SR1
+    known = m.NON_ORDINARY_KNOWN_SR1
+    if known != tuple(e for e in m.NON_ORDINARY_KNOWN_V6 if e[0] not in ADR_LINES) or \
+            {e[0] for e in m.NON_ORDINARY_KNOWN_V6 if e[1] == "ADR"} != ADR_LINES:
+        f.append("sr-1's hand list is not ur-6's less its ADR lines")
+    f += hand_list_failures("sr-1", known, m.ORDINARY_KNOWN_V2)
+    want = {**m.UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, "ordinary": r, "known": known}
+    if cfg != want or cfg["ordinary"] is not r or cfg["known"] is not known:
+        f.append("SCREEN_RULES_V1 is not ur-6's config with sr-1's objects and the index rule off")
+    if list(r["order"]) != SR1_ORDER or r["order"]["known"] != "NON_ORDINARY_KNOWN_SR1, the hand list below" or \
+            {k: x for k, x in r["order"].items() if k != "known"} != \
+            {k: x for k, x in m.ORDINARY_RULES_V6["order"].items() if k in SR1_ORDER and k != "known"}:
+        f.append(f"sr-1's order {r['order']}")
+    if r["known"] != [{"symbol": s, "kind": k, "evidence": e} for s, k, e in known] or \
+            r["keep"] != m.ORDINARY_RULES_V6["keep"]:
+        f.append("ORDINARY_RULES_SR1's hand or keep list is not sr-1's")
+    if not all(w in r["kept"] for w in ("ADR", "trust", "LP", "REIT")) or REFS.search(json.dumps(cfg)):
+        f.append("sr-1's kept text doesn't name ADRs, trusts, LPs and REITs, or its config cites an issue")
+    sql = m.non_ordinary_sql("p", cfg=cfg)
+    emitted = re.findall(r"THEN '([a-z_]+)'", sql)
+    if emitted != SR1_ORDER or ";" in sql:
+        f.append(f"sr-1 emits {emitted}, want {SR1_ORDER}, with no ';'")
+    return f
+
+
+# A screen's candidates and their profile rows (symbol, exchange, companyName, isin, isFund, isAdr): each symbol is
+# kept or not by the filter on DAY_AFTER (the day after BCE-PY.TO's last own day) and on BCE-PY.TO's last own day
+FILTER_PROFILE = [
+    ("ORD", "NYSE", "Ord Corp", "US0000000001", F, F), ("ORD", "NYSE", "Ord Corp", "US0000000001", F, F),
+    ("TWIN", "NASDAQ", "Twin Corp", "US0000000002", F, F), ("TWIN", "NASDAQ", "Twin Fund", "US0000000002", T, F),
+    ("ORD-WT", "NYSE", "Ord Corp", None, F, F), ("ADRX", "NYSE", "Adr Holdings plc", "US0000000003", F, T),
+    ("WIMI", "NASDAQ", "WiMi Hologram Cloud Inc.", "US97727P1003", F, F),
+    ("CHKEL", "NASDAQ", "Chesapeake Energy Corporation", "US1651671346", F, F),
+    ("BCE.TO", "TSX", "BCE Inc.", "CA05534B7604", F, F), ("BCE-PY.TO", "TSX", "BCE Inc.", "CA05534B8180", F, F),
+]
+FILTER_CANDIDATES = ["ORD", "TWIN", "ORD-WT", "ADRX", "WIMI", "CHKEL", "BCE.TO", "BCE-PY.TO", "NOPROF"]
+BCE_END = date(2025, 9, 30)
+FILTER_KEPT = {BCE_END + timedelta(days=1): ["ORD", "ADRX", "WIMI", "BCE.TO", "NOPROF"],
+               BCE_END: ["ORD", "ADRX", "WIMI", "BCE.TO", "BCE-PY.TO", "NOPROF"]}
+
+
+def screen_filter_failures(m=du):
+    """screen_ordinary_sql(symbol, day) as a screen pastes it: a symbol leaves when any of its profile rows reads a
+    sr-1 reason (TWIN's fund-flagged row though its other row is clean), or when sr-1's line ends put its last own day
+    before day; a symbol with no profile row stays, an ordinary symbol with two rows stays once, and an ADR stays."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, companyName VARCHAR, isin VARCHAR, cik VARCHAR,"
+                " isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR)")
+    con.executemany("INSERT INTO profile VALUES (?, ?, ?, ?, NULL, ?, FALSE, ?, NULL)", FILTER_PROFILE)
+    con.execute("CREATE TABLE cand(symbol VARCHAR)")
+    con.executemany("INSERT INTO cand VALUES (?)", [(s,) for s in FILTER_CANDIDATES])
+    f = []
+    for day, want in FILTER_KEPT.items():
+        sql = m.screen_ordinary_sql("c.symbol", day)
+        if ";" in sql:
+            f.append("screen_ordinary_sql carries a ';'")
+        got = [r[0] for r in con.execute(f"SELECT c.symbol FROM cand c WHERE {sql} ORDER BY c.rowid").fetchall()]
+        if got != want:
+            f.append(f"screen_ordinary_sql on {day} keeps {got}, want {want}")
+    return f
+
+
+def screen_filter_mutants():
+    """name: a screen_ordinary_sql that must fail screen_filter_failures."""
+    real, ended = du.non_ordinary_sql, lambda day: [s for s, d, _ in du.SCREEN_RULES_V1["line_ends"] if d < str(day)]
+    anti = lambda sym, cfg: (f"NOT EXISTS (SELECT 1 FROM profile _x WHERE _x.symbol = {sym}"
+                             f" AND ({real('_x', cfg=cfg)}) IS NOT NULL)")
+    ends = lambda sym, day: f" AND {sym} NOT IN ({du._sql_list(ended(day))})"
+    return {
+        "ur-6 in place of sr-1": lambda sym, day=None: anti(sym, du.UNIVERSE_RULES_V6) + ends(sym, day),
+        "the line ends ignored": lambda sym, day=None: anti(sym, du.SCREEN_RULES_V1),
+        "any clean profile row keeps the line": lambda sym, day=None: (
+            f"EXISTS (SELECT 1 FROM profile _x WHERE _x.symbol = {sym} AND ({real('_x', cfg=du.SCREEN_RULES_V1)})"
+            f" IS NULL)" + ends(sym, day)),
+    }
+
+
+def sr1_mutants():
+    """name: (data_utils with sr-1 or the index flag changed, the checks each of which must fail)."""
+    cfg, real = du.SCREEN_RULES_V1, du.non_ordinary_sql
+
+    def index_rule(on):
+        """non_ordinary_sql with every cfg's index rule set to `on`."""
+        return lambda p="p", profile="profile", known=None, cfg=None: real(
+            p, profile, known, dict(cfg or du.UNIVERSE_RULES_V1, index_rule=on))
+    with_known = lambda known: du_with(NON_ORDINARY_KNOWN_SR1=known, SCREEN_RULES_V1=dict(cfg, known=known))
+    return {
+        "the index rule on in sr-1": (du_with(SCREEN_RULES_V1=dict(cfg, index_rule=True)),
+                                      (sr1_failures, sr1_shape_failures)),
+        "the index flag ignored": (du_with(non_ordinary_sql=index_rule(True)), (sr1_failures,)),
+        "the index rule off in every version": (du_with(non_ordinary_sql=index_rule(False)), (v6_failures,)),
+        "the ADR lines kept on sr-1's hand list": (with_known(du.NON_ORDINARY_KNOWN_V6), (sr1_failures,)),
+        "sr-1 on ur-5's hand list": (with_known(tuple(e for e in du.NON_ORDINARY_KNOWN_V5 if e[0] not in ADR_LINES)),
+                                     (sr1_failures, sr1_shape_failures)),
+        **{f"screen_ordinary_sql: {k}": (du_with(screen_ordinary_sql=fn), (screen_filter_failures,))
+           for k, fn in screen_filter_mutants().items()},
+    }
+
+
 def main():
     ran = []
 
@@ -2215,6 +2361,14 @@ def main():
     for label, (m, checks) in v6_mutants().items():
         for fn in checks:
             expect_fail(f"ur-6 {fn.__name__}, {label}", fn(m))
+    expect("sr-1: the live screens' kinds out, ADRs, US trusts and LPs, J-REITs and ur-6's hand-list ADRs kept, "
+           "every other ur-6 case unchanged", sr1_failures())
+    expect("sr-1 config, hand list, texts and order", sr1_shape_failures())
+    expect("screen_ordinary_sql: any flagged profile row out, sr-1's line ends by day, ADRs and lines with no profile"
+           " row kept", screen_filter_failures())
+    for label, (m, checks) in sr1_mutants().items():
+        for fn in checks:
+            expect_fail(f"sr-1 {fn.__name__}, {label}", fn(m))
     expect("without_lines_sql: unchanged with no line out, the listed lines dropped", without_lines_failures())
     expect_fail("without_lines_sql, nothing dropped", without_lines_failures(lambda sql, lines: sql))
     expect("RowGuard: counts by reason, a date replaced, block keys and order", row_guard_failures())
