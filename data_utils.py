@@ -4481,6 +4481,11 @@ SCREEN_FINDS_SR1 = (
                        "no bar in the window, while ZION closes 55.67 to 66.63"),
     ("FGSN", "notes", "F&G Annuities & Life's 7.30% notes (the profile name ends '7.30'), its own ISIN on FG's CIK, "
                       "listed 2025-01-21: a median 40,623 shares a day against FG's 600,700"),
+    ("BNH", "notes", "Brookfield Finance's notes under the finance company's name, its own ISIN on BN's CIK, listed "
+                     "2020-10-21: closes 13.25 to 14.54 on a median 27,051 shares a day against BN's 36.46 to 43.99 "
+                     "on 4,613,855"),
+    ("SWH", "second line", "a line on SWK's CIK and financials with no ISIN, flagged isAdr, at its own market cap: "
+                           "no bar in the window, while SWK closes 91.19 to 118.33"),
 )
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
@@ -4501,7 +4506,10 @@ SCREEN_RULES_V1 = {**UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, 
 
 def screen_ordinary_sql(symbol, day=None):
     """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a sr-1 reason, and no
-    sr-1 line end falls before day (UTC today by default). A line with no profile row stays."""
+    sr-1 line end falls before day (UTC today by default). A line with no profile row stays. symbol must name its
+    table (k.symbol): a bare name would bind to the profile row inside the anti-join."""
+    if "." not in symbol:
+        raise ValueError(f"screen_ordinary_sql needs a table-qualified symbol, not {symbol!r}")
     from datetime import datetime, timezone
     screen_day = (day or datetime.now(timezone.utc).date()).isoformat()
     ended = [s for s, last_day, _ in SCREEN_RULES_V1["line_ends"] if last_day < screen_day]

@@ -2142,7 +2142,8 @@ SCREEN_KINDS = [
      "fund_flag"),
 ]
 # The live finds on sr-1's own hand list, as the profile read them on 2026-12-13, each beside its common, which stays
-SCREEN_FINDS = {"AGNCL": "preferred", "HBANL": "preferred", "BHFAL": "debentures", "ZIONL": "notes", "FGSN": "notes"}
+SCREEN_FINDS = {"AGNCL": "preferred", "HBANL": "preferred", "BHFAL": "debentures", "ZIONL": "notes", "FGSN": "notes",
+                "BNH": "notes", "SWH": "second line"}
 PROFILE_SR1 = [
     ("AGNCL", "NASDAQ", "AGNC Investment Corp.", "US00123Q8565", "0001423689", F, F, F, "REIT - Mortgage", "known", None),
     ("AGNC", "NASDAQ", "AGNC Investment Corp.", "US00123Q1040", "0001423689", F, F, F, "REIT - Mortgage", None, None),
@@ -2160,6 +2161,13 @@ PROFILE_SR1 = [
     ("FGSN", "NYSE", "F&G Annuities & Life, Inc. 7.30", "US30190A6091", "0001934850", F, F, F, "Insurance - Life",
      "known", None),
     ("FG", "NYSE", "F&G Annuities & Life, Inc.", "US30190A1043", "0001934850", F, F, F, "Insurance - Life", None, None),
+    ("BNH", "NYSE", "Brookfield Finance Inc.", "US11271L1026", "0001001085", F, F, F, "Asset Management", "known", None),
+    ("BN", "NYSE", "Brookfield Corporation", "BMG162371022", "0001001085", F, F, F, "Asset Management", None, None),
+    # flagged isAdr, so ur-6 removes it as us_adr and sr-1 only by its hand list
+    ("SWH", "NYSE", "Stanley Black & Decker, Inc.", None, "0000093556", F, F, T, "Manufacturing - Tools & Accessories",
+     "known", "us_adr"),
+    ("SWK", "NYSE", "Stanley Black & Decker, Inc.", "US8545021011", "0000093556", F, F, F,
+     "Manufacturing - Tools & Accessories", None, None),
 ]
 
 
@@ -2178,7 +2186,7 @@ def sr1_failures(m=du):
     f = version_reason_failures(m, rows, (("sr-1", "SCREEN_RULES_V1", 9), ("ur-6", "UNIVERSE_RULES_V6", 10)),
                                 industry=True)
     flipped = {r[0] for r in rows if r[9] is None and r[10] is not None}
-    added = {r[0] for r in rows if r[9] is not None and r[10] is None}
+    added = {r[0] for r in rows if r[9] == "known" and r[10] != "known"}
     if flipped != SR1_KEPT:
         f.append(f"sr-1 keeps {sorted(flipped)}, want {sorted(SR1_KEPT)}")
     if added != set(SCREEN_FINDS):
@@ -2247,6 +2255,11 @@ def screen_filter_failures(m=du):
         got = [r[0] for r in con.execute(f"SELECT c.symbol FROM cand c WHERE {sql} ORDER BY c.rowid").fetchall()]
         if got != want:
             f.append(f"screen_ordinary_sql on {day} keeps {got}, want {want}")
+    try:      # a bare name would bind to the profile row inside the anti-join, not the screen's line
+        m.screen_ordinary_sql("symbol")
+        f.append("screen_ordinary_sql took a bare symbol name")
+    except ValueError:
+        pass
     return f
 
 
@@ -2262,6 +2275,8 @@ def screen_filter_mutants():
         "any clean profile row keeps the line": lambda sym, day=None: (
             f"EXISTS (SELECT 1 FROM profile _x WHERE _x.symbol = {sym} AND ({real('_x', cfg=du.SCREEN_RULES_V1)})"
             f" IS NULL)" + ends(sym, day)),
+        "a bare symbol name taken": lambda sym, day=None: du.screen_ordinary_sql(sym if "." in sym else f"c.{sym}",
+                                                                                  day),
     }
 
 
