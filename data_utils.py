@@ -3162,8 +3162,8 @@ def _sql_list(values):
 
 
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
-    """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None,
-    or UNIVERSE_RULES_V2 to V5) the line is not a company's ordinary share, else NULL. `profile` is the table the
+    """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None)
+    the line is not a company's ordinary share, else NULL. `profile` is the table the
     German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
     keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
@@ -3185,19 +3185,22 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
         f" THEN 'nasdaq_fifth_letter'",
     ]
     if cfg["v2"]:
-        us = _sql_list(US_EXCHANGES)
-        whens += [
+        whens.append(
             f"WHEN {p}.exchange = 'SAO' AND NOT {_sao_ordinary_sql(p)}"
             f" AND (COALESCE(SUBSTR(NULLIF(UPPER(TRIM({p}.isin)), ''), 9, 2) IN ('R0', 'F0'), FALSE)"
             f" OR NOT EXISTS (SELECT 1 FROM {profile} _b WHERE _b.exchange = 'SAO'"
             f" AND {_sao_issuer_sql('_b')} = {_sao_issuer_sql(p)} AND {_sao_ordinary_sql('_b')}))"
-            f" THEN 'brazil_class'",
-            f"WHEN {p}.exchange IN ({us}) AND COALESCE({p}.isAdr, FALSE) THEN 'us_adr'",
-            f"WHEN {p}.exchange IN ({us}) AND regexp_matches(COALESCE({p}.companyName, ''),"
-            f" '{US_TRUST_LP_TERMS}', 'i') THEN 'us_trust_lp'",
-        ]
-    if cfg.get("jpx_reit"):
-        whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
+            f" THEN 'brazil_class'")
+    if cfg.get("index_rule", True):
+        if cfg["v2"]:
+            us = _sql_list(US_EXCHANGES)
+            whens += [
+                f"WHEN {p}.exchange IN ({us}) AND COALESCE({p}.isAdr, FALSE) THEN 'us_adr'",
+                f"WHEN {p}.exchange IN ({us}) AND regexp_matches(COALESCE({p}.companyName, ''),"
+                f" '{US_TRUST_LP_TERMS}', 'i') THEN 'us_trust_lp'",
+            ]
+        if cfg.get("jpx_reit"):
+            whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
     whens.append(f"WHEN regexp_matches(COALESCE({p}.companyName, ''), '{cfg['name_terms']}', 'i') THEN 'name_term'")
     return "CASE " + " ".join(whens) + " END"
 
@@ -4462,6 +4465,35 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
                      "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V6]}
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
+
+# Live screens whose backtests have no ordinary-share rule use ur-6 without its index reasons.
+# ADRs (including ur-6's hand-list ADRs), US trusts and LPs and J-REITs stay listed.
+NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR")
+ORDINARY_RULES_SR1 = {
+    "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "
+                                                               "and otherwise the first reason"),
+    "order": {**{k: v for k, v in ORDINARY_RULES_V6["order"].items() if k not in ("us_adr", "us_trust_lp", "jpx_reit")},
+              "known": "NON_ORDINARY_KNOWN_SR1, the hand list below"},
+    "kept": ("ADRs and other depositary receipts of ordinary shares, US trusts and LPs, REITs including J-REITs, "
+             "Thai NVDRs, share classes, SAO preferred and unit lines of a company with an ordinary line, and the "
+             "`keep` lines below"),
+    "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_SR1],
+    "keep": ORDINARY_RULES_V6["keep"],
+}
+SCREEN_RULES_V1 = {**UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, "ordinary": ORDINARY_RULES_SR1,
+                   "known": NON_ORDINARY_KNOWN_SR1}
+
+
+def screen_ordinary_sql(symbol, day=None):
+    """Keep live screen lines with no sr-1 reason on any profile row and no line end before day (UTC today by default)."""
+    from datetime import datetime, timezone
+    screen_day = (day or datetime.now(timezone.utc).date()).isoformat()
+    ended = [s for s, last_day, _ in SCREEN_RULES_V1["line_ends"] if last_day < screen_day]
+    sql = (f"NOT EXISTS (SELECT 1 FROM profile _sr WHERE _sr.symbol = {symbol}"
+           f" AND ({non_ordinary_sql('_sr', cfg=SCREEN_RULES_V1)}) IS NOT NULL)")
+    if ended:
+        sql += f" AND {symbol} NOT IN ({_sql_list(ended)})"
+    return sql
 
 
 def _sao_issuer_sql(t):

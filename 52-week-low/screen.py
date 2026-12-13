@@ -25,6 +25,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
+from data_utils import screen_ordinary_sql
 
 # Signal parameters (match backtest.py)
 PROXIMITY_THRESHOLD = 0.15   # Within 15% of 52-week low
@@ -166,6 +167,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
           AND (ps.current_price - ps.low_52w) / ps.low_52w <= {PROXIMITY_THRESHOLD}
           AND ps.current_price >= 1.0
           AND k.marketCap > {mktcap_min}
+          AND {screen_ordinary_sql("pio.symbol")}
           {exchange_filter}
         ORDER BY pct_above_low ASC
         LIMIT {MAX_STOCKS}

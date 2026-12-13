@@ -147,7 +147,7 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
                      timeout_seconds=120, verbose=False):
     """Run a screen script on the cloud via the Projects API.
 
-    Screens need cr_client.py and cli_utils.py, so we use the Projects API
+    Screens need cr_client.py, cli_utils.py and data_utils.py, so we use the Projects API
     to upload them as a mini project.
 
     Args:
@@ -171,7 +171,7 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
 
     # Upload minimal files for screen
     screen_path = f"{strategy}/screen.py"
-    files = ["cr_client.py", "cli_utils.py", screen_path]
+    files = ["cr_client.py", "cli_utils.py", "data_utils.py", screen_path]
     _upload_files(cr, project_id, files, verbose=verbose)
 
     # Create entry wrapper with API key embedded

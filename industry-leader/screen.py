@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+from data_utils import screen_ordinary_sql
 
 # Signal parameters (match backtest.py)
 INDUSTRY_GROWTH_MIN = 0.05
@@ -46,6 +47,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
             WHERE i.period = 'FY'
               AND i.revenue > 0
               AND p.industry IS NOT NULL AND p.industry != ''
+              AND {screen_ordinary_sql("i.symbol")}
               {exchange_filter}
         ),
         prior_rev AS (
