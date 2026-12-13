@@ -3163,7 +3163,8 @@ def _sql_list(values):
 
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None)
-    the line is not a company's ordinary share, else NULL. `profile` is the table the
+    the line is not a company's ordinary share, else NULL; a cfg whose `index_rule` is False has no us_adr,
+    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1). `profile` is the table the
     German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
     keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
@@ -4466,8 +4467,8 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
-# Live screens whose backtests have no ordinary-share rule use ur-6 without its index reasons.
-# ADRs (including ur-6's hand-list ADRs), US trusts and LPs and J-REITs stay listed.
+# Screen rules sr-1: the ordinary-share rule a live screen applies where its backtest applies none. It is ur-6 without
+# its index reasons, so ADRs (ur-6's hand-list ADRs among them), US trusts and LPs and J-REITs stay listed.
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR")
 ORDINARY_RULES_SR1 = {
     "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "
@@ -4485,7 +4486,8 @@ SCREEN_RULES_V1 = {**UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, 
 
 
 def screen_ordinary_sql(symbol, day=None):
-    """Keep live screen lines with no sr-1 reason on any profile row and no line end before day (UTC today by default)."""
+    """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a sr-1 reason, and no
+    sr-1 line end falls before day (UTC today by default). A line with no profile row stays."""
     from datetime import datetime, timezone
     screen_day = (day or datetime.now(timezone.utc).date()).isoformat()
     ended = [s for s, last_day, _ in SCREEN_RULES_V1["line_ends"] if last_day < screen_day]
