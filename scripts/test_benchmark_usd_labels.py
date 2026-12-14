@@ -42,7 +42,7 @@ LOCAL = {"qarp": ("india_cumulative_growth.png", "germany_cumulative_growth.png"
 MUTANTS = [   # (check, file, anchor, replacement, topics)
     (1, "chart_utils.py", '        prefix = "US$"\n', "        pass\n", ("low-pe", "defensive-quality")),
     (1, "cash-conversion/generate_charts.py", "if vals is spy_cum", "if vals is low_cum", ("cash-conversion",)),
-    (3, "qarp/generate_charts.py", "benchmark_money(spy_final_k, src,", "benchmark_money(spy_final_k, data,", ()),
+    (3, "qarp/generate_charts.py", "benchmark_money(spy_final_k, src,", "benchmark_money(spy_final_k, data,", ("qarp",)),
 ]
 FAIL = []
 
@@ -74,12 +74,6 @@ def stamp(obj):
     return obj
 
 
-def stamped_json():
-    load, loads = json.load, json.loads
-    json.load = lambda *a, **k: stamp(load(*a, **k))
-    json.loads = lambda *a, **k: stamp(loads(*a, **k))
-
-
 def snapshot(fig):
     """Per axes: each labelled line's label and last point, and each annotation's text and point."""
     axes = []
@@ -89,22 +83,25 @@ def snapshot(fig):
         notes = [(t.get_text(), *map(float, t.xy)) for t in ax.texts if hasattr(t, "xy")
                  and all(isinstance(v, (int, float)) for v in t.xy)]
         axes.append({"lines": lines, "notes": notes})
-    return {"axes": axes, "footers": [t.get_text() for t in fig.texts]}
+    return axes
 
 
-def topic_copy(tmp, topic):
-    """tmp/<topic>/generate_charts.py beside links to the topic's other files, with an empty charts/."""
+def topic_copy(tmp, topic, source=None):
+    """tmp/<topic>/generate_charts.py, from `source` or the topic's own, beside links to the topic's other
+    files, with an empty charts/."""
     src, dst = os.path.join(ROOT, topic), os.path.join(tmp, topic)
     os.makedirs(os.path.join(dst, "charts"))
     for name in os.listdir(src):
         if name not in ("generate_charts.py", "charts"):
             os.symlink(os.path.join(src, name), os.path.join(dst, name))
-    with open(os.path.join(src, "generate_charts.py")) as fh, open(os.path.join(dst, "generate_charts.py"), "w") as out:
+    with open(source or os.path.join(src, "generate_charts.py")) as fh, \
+            open(os.path.join(dst, "generate_charts.py"), "w") as out:
         out.write(fh.read())
     return os.path.join(dst, "generate_charts.py")
 
 
 def child(stamped, chart_utils, out, topics):
+    """Run each topic ("<topic>" or "<topic>=<source path>") and write its recorded figures to `out`."""
     sys.path.insert(0, ROOT)
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     from chart_record import recorded
@@ -112,15 +109,18 @@ def child(stamped, chart_utils, out, topics):
     sys.modules["chart_utils"] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sys.modules["chart_utils"])
     if stamped:
-        stamped_json()
+        load, loads = json.load, json.loads
+        json.load = lambda *a, **k: stamp(load(*a, **k))
+        json.loads = lambda *a, **k: stamp(loads(*a, **k))
     import matplotlib.figure
     import matplotlib.pyplot as plt
     # a full draw per call, and no recorded label or line end depends on it
     plt.tight_layout = matplotlib.figure.Figure.tight_layout = lambda *a, **k: None
     result = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for topic in topics:
-            path, argv, cwd = topic_copy(tmp, topic), sys.argv, os.getcwd()
+        for arg in topics:
+            topic, _, source = arg.partition("=")
+            path, argv, cwd = topic_copy(tmp, topic, source), sys.argv, os.getcwd()
             sys.argv = [path]
             os.chdir(os.path.dirname(path))
             error = None
@@ -139,11 +139,13 @@ def child(stamped, chart_utils, out, topics):
 
 # ---------------------------------------------------------------- parent: checks
 
-def run(topics, stamped, chart_utils=CHART_UTILS):
+def run(topics, stamped, chart_utils=CHART_UTILS, sources=None):
+    """Recorded figures per topic; `sources` maps a topic to a generate_charts.py to run in place of its own."""
+    args = [f"{t}={sources[t]}" if t in (sources or {}) else t for t in topics]
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "figures.json")
         r = subprocess.run([sys.executable, os.path.abspath(__file__), "--child", "1" if stamped else "0",
-                            chart_utils, out, *topics], capture_output=True, text=True)
+                            chart_utils, out, *args], capture_output=True, text=True)
         if r.returncode or not os.path.exists(out):
             raise SystemExit(f"FAIL: the chart run stopped: {r.stderr.strip()[-2000:]}")
         with open(out) as fh:
@@ -170,52 +172,56 @@ def is_local(text):
     return bool(p) and p not in ("$", "US$")
 
 
+def has_local(fig):
+    """Whether a figure carries an end label in a local currency."""
+    return any(is_local(text) for ax in fig for _, text in ends(ax))
+
+
 def stand_in_failures(runs):
     """Check 1 on each figure with a local-currency end label."""
     out = []
     for topic, r in runs.items():
         marker = STAND_IN.get(topic, "S&P 500, USD")
         for name, fig in r["figures"].items():
-            pairs = [p for ax in fig["axes"] for p in ends(ax)]
-            if not any(is_local(text) for _, text in pairs):
+            if not has_local(fig):
                 continue
-            bench = {label for ax in fig["axes"] for label, *_ in ax["lines"] if marker in label}
-            usd = [(label, text) for label, text in pairs if prefix(text) == "US$"]
+            pairs = [p for ax in fig for p in ends(ax)]
+            bench = {label for ax in fig for label, *_ in ax["lines"] if marker in label}
+            usd = [label for label, text in pairs if prefix(text) == "US$"]
             if len(bench) != 1:
                 out.append(f"{topic}/{name}: {len(bench)} lines labelled '{marker}'")
-            elif [label for label, _ in usd] != list(bench):
-                out.append(f"{topic}/{name}: US$ end labels on {[label for label, _ in usd]}, "
-                           f"benchmark line {sorted(bench)}")
+            elif usd != list(bench):
+                out.append(f"{topic}/{name}: US$ end labels on {usd}, benchmark line {sorted(bench)}")
     return out
 
 
 def run_failures(runs):
     return [f"{topic}: {r['error']}" for topic, r in runs.items()
-            if r["error"] and not (r["figures"] and r["error"].startswith(STOPS.get(topic, "\0")))]
+            if r["error"] and not (topic in STOPS and r["figures"] and r["error"].startswith(STOPS[topic]))]
 
 
 def local_failures(runs):
     """Check 3: charts on their own local index keep local end labels and no 'S&P 500, USD' legend."""
     out = []
-    for topic, names in LOCAL.items():
-        for name in names:
+    for topic in runs:
+        for name in LOCAL[topic]:
             fig = runs[topic]["figures"].get(name)
             if fig is None:
                 out.append(f"{topic}/{name}: not drawn")
                 continue
-            texts = [text for ax in fig["axes"] for _, text in ends(ax)]
-            labels = [label for ax in fig["axes"] for label, *_ in ax["lines"]]
+            texts = [text for ax in fig for _, text in ends(ax)]
+            labels = [label for ax in fig for label, *_ in ax["lines"]]
             if not texts or not all(is_local(t) for t in texts) or any("S&P 500, USD" in x for x in labels):
                 out.append(f"{topic}/{name}: end labels {texts}, lines {labels}")
     return out
 
 
-CHECKS = {1: lambda topics, cu: stand_in_failures(run(topics, True, cu)),
-          3: lambda topics, cu: local_failures(run(sorted(LOCAL), False, cu))}
+CHECKS = {1: lambda topics, cu, sources: stand_in_failures(run(topics, True, cu, sources)),
+          3: lambda topics, cu, sources: local_failures(run(topics or sorted(LOCAL), False, cu, sources))}
 
 
 def mutant_failures():
-    """Check 4: each mutant makes its check fail, on a copy of the repo file it breaks."""
+    """Check 4: each mutant makes its check fail, on a copy of the file it breaks."""
     out = []
     for n, rel, old, new, topics in MUTANTS:
         src = open(os.path.join(ROOT, rel)).read()
@@ -226,45 +232,19 @@ def mutant_failures():
             with open(path, "w") as fh:
                 fh.write(src.replace(old, new))
             if rel == "chart_utils.py":
-                failed = CHECKS[n](topics, path)
+                failed = CHECKS[n](topics, path, None)
             else:
-                failed = mutant_topic_failures(n, rel, src.replace(old, new), topics)
+                failed = CHECKS[n](topics, CHART_UTILS, {os.path.dirname(rel): path})
         if not failed:
             out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
     return out
 
 
-def mutant_topic_failures(n, rel, text, topics):
-    """Check n on a repo copy whose `rel` (a topic's generate_charts.py) holds `text`."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = os.path.join(tmp, "repo")
-        os.makedirs(os.path.join(root, "scripts"))
-        for name in os.listdir(ROOT):
-            if name != "scripts" and name != os.path.dirname(rel):
-                os.symlink(os.path.join(ROOT, name), os.path.join(root, name))
-        os.symlink(os.path.abspath(__file__), os.path.join(root, "scripts", os.path.basename(__file__)))
-        os.symlink(os.path.join(ROOT, "scripts", "chart_record.py"), os.path.join(root, "scripts", "chart_record.py"))
-        topic = os.path.join(root, os.path.dirname(rel))
-        os.makedirs(topic)
-        for name in os.listdir(os.path.join(ROOT, os.path.dirname(rel))):
-            if name != "generate_charts.py":
-                os.symlink(os.path.join(ROOT, os.path.dirname(rel), name), os.path.join(topic, name))
-        with open(os.path.join(root, rel), "w") as fh:
-            fh.write(text)
-        r = subprocess.run([sys.executable, os.path.join(root, "scripts", os.path.basename(__file__)),
-                            "--check", str(n), "--topic", ",".join(topics)], capture_output=True, text=True)
-        return r.returncode != 0
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--topic", help="comma-separated topics (default: every generator that annotates)")
-    ap.add_argument("--check", type=int, help="run one of checks 1 and 3 only, for a mutant's repo copy")
-    args = ap.parse_args()
-    only = args.topic.split(",") if args.topic else None
-    if args.check:
-        failed = CHECKS[args.check](selected(only) if args.check == 1 else None, CHART_UTILS)
-        sys.exit(1 if failed else 0)
+    only = ap.parse_args().topic
+    only = only.split(",") if only else None
     topics = selected(only)
     print(f"{len(topics)} generators")
     runs = run(topics, True)
@@ -272,12 +252,11 @@ def main():
         check(False, f"2 RUNS {what}")
     for what in stand_in_failures(runs):
         check(False, f"1 STAND-IN {what}")
-    checked = sum(any(is_local(t) for ax in f["axes"] for _, t in ends(ax))
-                  for r in runs.values() for f in r["figures"].values())
+    checked = sum(has_local(f) for r in runs.values() for f in r["figures"].values())
     print(f"  {checked} local-currency figures checked")
     if not only:
         check(checked >= 100, f"1 STAND-IN coverage: only {checked} local-currency figures")
-    for what in local_failures(run(sorted(LOCAL), False)):
+    for what in CHECKS[3](None, CHART_UTILS, None):
         check(False, f"3 LOCAL {what}")
     for what in mutant_failures():
         check(False, f"4 MUTANTS {what}")

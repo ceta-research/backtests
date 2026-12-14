@@ -110,9 +110,9 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
     fig, ax = plt.subplots(figsize=(12, 6))
 
     spy_years, spy_vals = get_spy_cumulative(ref_key)
-    bench = benchmark_legend(data, ref_key, name=benchmark_label(data, exchanges[0]))
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{bench} ({spy_cagr_ref}% CAGR)", linestyle="--")
+            label=f"{benchmark_legend(data, ref_key, name=benchmark_label(data, exchanges[0]))} "
+                  f"({spy_cagr_ref}% CAGR)", linestyle="--")
 
     spy_final_k = spy_vals[-1] / 1000
     ax.annotate(benchmark_money(spy_final_k, data, ref_key, suffix="K"),

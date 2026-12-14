@@ -111,13 +111,12 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
     if len(exchanges) == 1:
         bench_key = exchanges[0]
         bench_years, bench_vals = get_benchmark_cumulative(bench_key)
-        bench_cagr = data[bench_key]["spy"]["cagr"]
         bench_name = data[bench_key].get("benchmark_name", "S&P 500")
     else:
         bench_key = "us"
         bench_years, bench_vals = get_spy_cumulative()
-        bench_cagr = data[bench_key]["spy"]["cagr"]
         bench_name = "S&P 500"
+    bench_cagr = data[bench_key]["spy"]["cagr"]
     spy_years, spy_vals = bench_years, bench_vals
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
             label=f"{benchmark_legend(data, bench_key, name=bench_name)} ({bench_cagr}% CAGR)", linestyle="--")

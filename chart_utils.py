@@ -339,9 +339,7 @@ def benchmark_money(value, data, exchange_key, suffix="", decimals=0, prefix=Non
     """Benchmark end label: 'US$66K' for an S&P 500 proxy, else in `prefix` or the exchange's currency."""
     if is_usd_benchmark_proxy(data, exchange_key):
         prefix = "US$"
-    elif prefix is None:
-        prefix = currency_prefix(exchange_key)
-    return f"{prefix}{value:,.{decimals}f}{suffix}"
+    return money(value, exchange_key, decimals=decimals, suffix=suffix, prefix=prefix)
 
 
 def benchmark_legend(data, exchange_key, name=None):
@@ -446,9 +444,9 @@ def currency_prefix(exchange_key):
     return CURRENCY_PREFIX.get(code, code + " ")
 
 
-def money(value, exchange_key, decimals=0, suffix=""):
-    """Format `value` as money in `exchange_key`'s currency."""
-    return f"{currency_prefix(exchange_key)}{value:,.{decimals}f}{suffix}"
+def money(value, exchange_key, decimals=0, suffix="", prefix=None):
+    """Format `value` as money in `exchange_key`'s currency, or with `prefix`."""
+    return f"{currency_prefix(exchange_key) if prefix is None else prefix}{value:,.{decimals}f}{suffix}"
 
 
 def money_formatter(exchange_key, decimals=0):
