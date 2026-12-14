@@ -325,12 +325,13 @@ class CetaResearch:
         Args:
             schema: Catalog schema name.
             category: Parent category whose subcategories to list. Omit for level 0.
-            page: Page number to request.
-            page_size: Number of groups per page.
+            page: Page number, from 1 (server default 1).
+            page_size: Groups per page, 1 to 500 (server default 200).
 
         Returns:
             The page as returned by the server. Each group has value, tableCount
-            and hasChildren fields.
+            and hasChildren; hasChildren means the group has another level, which
+            list_groups(schema, category=value) lists.
 
         Raises:
             ValueError: If the schema is empty, "." or "..".
