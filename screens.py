@@ -1,8 +1,10 @@
 """The live screens' shared runner: a topic backtest's own fetch and selector on one day, and the printing.
 
 A topic's screen.py hands its backtest module to screen and main. The backtest gives leg_rules(exchanges) (its size
-floor and rule objects, as run_single builds them), DEFAULT_FREQUENCY and, where its grid sets months,
-DEFAULT_REBALANCE_MONTHS (its calendar), GLOBAL_LEGS (the legs --global runs), fetch_data_via_api and screen_stocks.
+floor and rule objects, as run_single builds them), BACKTEST_START (its grid's first year), DEFAULT_FREQUENCY and,
+where its grid sets months, DEFAULT_REBALANCE_MONTHS (its calendar), PRICE_LOOKBACK_DAYS where its screen reads
+prices before the day, GLOBAL_LEGS (the legs --global runs), fetch_data_via_api, which takes win (a
+data_utils.RunWindow that ends its price windows), and screen_stocks.
 """
 
 import argparse
@@ -11,28 +13,36 @@ import csv
 import inspect
 import json
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import cli_utils
 import data_utils
 from cr_client import CetaResearch
 
+ENTRY_WINDOW_DAYS = 11   # each grid date's price window [d, d + 11]: the entry bar's [d + 1, d + 11] among them
 # (ref_days, fetch_window_days) for a topic without data checks: the same nearby windows, which its oscillation
 # filter reads as a backtest run's does.
-NO_CHECKS_WINDOW = (400, 11)
+NO_CHECKS_WINDOW = (400, ENTRY_WINDOW_DAYS)
 
 
-def window_dates(mod, day):
-    """The dates the fetch takes for a screen on day: the topic's rebalance calendar's dates whose fetch window
-    [d, d + fetch_window_days] reaches within the sibling reference's ref_days of day, either side, and day itself.
-    So data check T and a lookback no longer than ref_days (52-week-high's 390 days) see what a backtest run sees."""
+def utc_today():
+    return datetime.now(timezone.utc).date()
+
+
+def window_dates(mod, day, end):
+    """The dates the fetch takes for a screen on day: day itself, and the topic's rebalance calendar's dates, from
+    its first (BACKTEST_START) to end, whose fetch window [d, d + fetch_window_days] reaches within the sibling
+    reference's ref_days of a window the screen reads: day's, or one in its price lookback (PRICE_LOOKBACK_DAYS).
+    So data check T, which cleans a window against the others within ref_days of it, and the lookback see what a
+    backtest run sees."""
     cfg = getattr(mod, "DATA_CHECKS", None)
     days = (cfg["sibling"]["ref_days"], cfg["fetch_window_days"]) if cfg else NO_CHECKS_WINDOW
     span, fetch = (timedelta(days=n) for n in days)
+    first = day - timedelta(days=getattr(mod, "PRICE_LOOKBACK_DAYS", 0)) - span
     grid = data_utils.generate_rebalance_dates(
-        day.year - 2, day.year + 2, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None)
-    )
-    nearby = {d for d in grid if d + fetch >= day - span and d <= day + span}
+        max(mod.BACKTEST_START, first.year), day.year + 2, mod.DEFAULT_FREQUENCY,
+        getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
+    nearby = {d for d in grid if d + fetch >= first and d <= min(day + span, end)}
     return sorted(nearby | {day})
 
 
@@ -41,22 +51,33 @@ def screen_day(client, legs, today=None):
     return data_utils.RunWindow.latest(client, data_utils.window_legs(legs), today=today).end_date
 
 
+def provisional(day, today=None):
+    """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
+    return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
+
+
 def _accepted_kwargs(func, values):
     parameters = inspect.signature(func).parameters
     return {key: value for key, value in values.items() if key in parameters}
 
 
-def run_day(mod, client, exchanges, day, verbose=False):
+def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=None):
     """What the backtest's screen_stocks selects on day on this leg, before its entry test and cash rule: (symbol,
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
-    Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error."""
+    Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
+    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it."""
+    today = today or utc_today()
+    if day >= today:
+        raise ValueError(f"a screen's day must be before today ({today}): {day}'s bars can be unfinished")
+    end = today - timedelta(days=1)
     rules = mod.leg_rules(exchanges)
     fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, rules)
-    select_kw = _accepted_kwargs(mod.screen_stocks, {**rules, "figures": True})
+    select_kw = _accepted_kwargs(mod.screen_stocks, {**rules, "figures": True, "offset_days": offset_days})
     unused = set(rules) - set(fetch_kw) - set(select_kw)
     if unused:
         raise ValueError(f"leg_rules gives {sorted(unused)}, which neither the fetch nor screen_stocks takes")
-    con = mod.fetch_data_via_api(client, exchanges, window_dates(mod, day), verbose=verbose, **fetch_kw)
+    con = mod.fetch_data_via_api(client, exchanges, window_dates(mod, day, end), verbose=verbose,
+                                 win=data_utils.RunWindow(end_date=end), **fetch_kw)
     if con is None:
         return []
     try:
@@ -65,9 +86,10 @@ def run_day(mod, client, exchanges, day, verbose=False):
         con.close()
 
 
-def screen(mod, client, exchanges, day=None, verbose=False):
+def screen(mod, client, exchanges, day=None, verbose=False, today=None):
     """A screen.py's screen(): run_day on day, the leg's screen_day when None."""
-    return run_day(mod, client, exchanges, day or screen_day(client, {"leg": exchanges}), verbose)
+    return run_day(mod, client, exchanges, day or screen_day(client, {"leg": exchanges}, today), verbose,
+                   today=today)
 
 
 def names(client, symbols):
@@ -110,11 +132,10 @@ def _figure(value):
     return "N/A" if value is None else f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
-def _print_table(doc, title, figures, rules_text, global_run):
+def _print_table(doc, title, figures, rules_text):
     print(f"{title} Screen: {doc['leg']} on {doc['day']}")
     if doc["provisional"]:
-        latest = "the latest good day shared by all legs" if global_run else "the leg's latest good day"
-        print(f"On {latest}, picks are provisional. Later prints and filings can change them.")
+        print("The picks are provisional: later prints and filings can still change them.")
     for line in rules_text:
         print(line)
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
@@ -130,13 +151,22 @@ def _print_table(doc, title, figures, rules_text, global_run):
 def main(mod, title, figures, rules_text):
     """A screen.py's command line: each leg's picks as a table, --csv or --json, and --output's JSON file. figures:
     the names of the values each pick carries after its market cap; rules_text: the table's rule lines. Without
-    --date the day is screen_day's for every leg and the picks are marked provisional."""
+    --date the day is screen_day's for every leg; picks are provisional when chosen so or when the day's entry window
+    isn't over. --no-next-day screens as the backtest's same-day runs do; the backtest flags a screen has no use for
+    are refused."""
     parser = argparse.ArgumentParser(description=f"{title} screen")
     cli_utils.add_common_args(parser)
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")
     parser.add_argument("--csv", action="store_true", help="Print picks as CSV")
     parser.add_argument("--json", action="store_true", help="Print picks as JSON")
     args = parser.parse_args()
+    for flag, value in (("--frequency", args.frequency), ("--risk-free-rate", args.risk_free_rate),
+                        ("--no-costs", args.no_costs or None)):
+        if value is not None:
+            parser.error(f"{flag} sets a backtest run, not a screen")
+    today = utc_today()
+    if args.date is not None and args.date >= today:
+        parser.error(f"--date must be before today ({today}): that day's bars can be unfinished")
 
     client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     if args.global_bt:
@@ -144,11 +174,14 @@ def main(mod, title, figures, rules_text):
     else:
         exchanges, name = cli_utils.resolve_exchanges(args)
         legs = [(name, exchanges)]
-    day = args.date or screen_day(client, dict(legs))
+    day = args.date or screen_day(client, dict(legs), today)
+    offset_days = 0 if args.no_next_day else 1
     with contextlib.redirect_stdout(sys.stderr):   # the fetch's progress
-        books = [(name, run_day(mod, client, exchanges, day, args.verbose)) for name, exchanges in legs]
+        books = [(name, run_day(mod, client, exchanges, day, args.verbose, offset_days, today))
+                 for name, exchanges in legs]
     company_names = names(client, {row[0] for _, book in books for row in book})
-    documents = [_document(name, book, day, args.date is None, figures, company_names) for name, book in books]
+    late = args.date is None or provisional(day, today)
+    documents = [_document(name, book, day, late, figures, company_names) for name, book in books]
     output = documents if args.global_bt else documents[0]
     if args.output:
         with open(args.output, "w", encoding="utf-8") as file:
@@ -156,9 +189,10 @@ def main(mod, title, figures, rules_text):
     if args.json:
         print(json.dumps(output))
     elif args.csv:
+        print(f"{title} screen on {day}{', provisional' if late else ''}", file=sys.stderr)
         _print_csv(documents, figures, args.global_bt)
     else:
         for index, doc in enumerate(documents):
             if index:
                 print()
-            _print_table(doc, title, figures, rules_text, args.global_bt)
+            _print_table(doc, title, figures, rules_text)

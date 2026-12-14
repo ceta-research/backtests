@@ -73,12 +73,14 @@ from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, pri
 # --- Signal parameters ---
 HIGH_WINDOW_DAYS = 365       # Calendar days for 252 trading day window
 HIGH_WINDOW_FETCH = 390      # Days before rebalance to fetch prices (252td + buffer)
+PRICE_LOOKBACK_DAYS = HIGH_WINDOW_FETCH   # the prices the screen reads before its day (screens.window_dates)
 MIN_HISTORY_ROWS = 100       # Minimum trading days required to compute valid 52w high
 SIGNAL_TOLERANCE_DAYS = 10   # Signal bar = latest bar in [R - 10d, R] with volume > 0; covers weekends + year-end holidays
 MAX_STOCKS = 30              # Top N by proximity, equal weight
 MIN_STOCKS = 10              # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]   # Jan / Apr / Jul / Oct
+BACKTEST_START = 2000        # the grid's first year
 MIN_ENTRY_PRICE = 1.0        # Skip sub-$1 entry prices (price data artifacts)
 # No return cap: data checks dc-3 (traded bars, NVDR twins, market-cap check at the floor, the reviewed
 # hand list) clean the inputs, and every kept move over +100% or under -50% is listed in the results.
@@ -681,7 +683,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("=" * 65)
 
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
+    rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag)

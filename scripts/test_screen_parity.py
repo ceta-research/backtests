@@ -2,9 +2,9 @@
 """Offline parity of the live screens with their backtests (no network).
 
 A topic's screen.py lists what its backtest selects on a day: the backtest's own fetch_data_via_api, over the
-backtest's rebalance dates whose fetch window reaches within screens.WINDOW_DAYS (400) days of the day, either side,
-plus the day, and its own screen_stocks, with the size floor and rule objects its leg_rules(exchanges) gives (the same call run_single builds
-its own from). The screen asks the selector for its ranking figure (figures=True) where the selector takes one.
+rebalance dates screens.window_dates gives, and its own screen_stocks, with the size floor and rule objects its
+leg_rules(exchanges) gives (the same call run_single builds its own from). The screen asks the selector for its
+ranking figure (figures=True) where the selector takes one.
 
 The oracle is the backtest's own run: run_single on a fixture leg (campaign_fixture's warehouse with check M's
 inputs, the typed 2025 window, drop exits), with screen_stocks recorded per call. For each topic and leg the test
@@ -24,15 +24,21 @@ order, but HOME's bar on 2015-04-06 has no volume and ten times its close as its
 grid window and the 390-day lookback, so the backtest's check T moves it and HOME ranks at 1.0; a fetch over the
 day's window alone keeps it and ranks HOME last.
 
-screens.py: window_dates (the calendar's dates whose [d, d + 11] window reaches within 400 days of the day, either
-side, plus the day: 2014-07-01 counts for 2015-08-15, 410 days later), screen_day (the leg's
-latest good day before today: a Friday on the Sunday after), main(): a table, --csv, --json and --output, a leg with
-no picks printing "No qualifying stocks found.", the fetch's progress on stderr only, --global running the topic's
-GLOBAL_LEGS one leg each, and a run without --date taking screen_day's day for the leg and marking the picks
-provisional.
+screens.py: window_dates (the calendar's dates, from BACKTEST_START to the end date, whose [d, d + 11] window reaches
+within 400 days of a window the screen reads: the day's, or for 52-week-high one in its 390-day lookback, so on
+2015-07-01 back to 2013-07-01 (400 days before 2014-07-01, the first window in the lookback) and forward to
+2016-07-01; deleveraging, which reads no prices before the day, back to
+2014-07-01, which counts for 2015-08-15, 410 days later; on 2000-04-01 nothing before 2000-01-01; with 2015-12-31 as
+the end, nothing after it), screen_day (the leg's latest good day before today: a Friday on the Sunday after),
+run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
+twin goes to AAA, alphabetical; a screen on today itself is refused), main(): a table, --csv (with its day on
+stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
+stderr only, --global running the topic's GLOBAL_LEGS one leg each, a run without --date taking screen_day's day for
+the leg and marking the picks provisional, --no-next-day reaching screen_stocks as offset_days 0, and --date today,
+--frequency, --risk-free-rate and --no-costs refused.
 
 Each screen-side mutant (the screen's fetch over the day's window alone, its data checks off, its floor at 0, its
-ranking figure dropped) must fail a check on a wrong value, not an error.
+ranking figure dropped, its windows not cut before today) must fail a check on a wrong value, not an error.
 
 Usage:
     python scripts/test_screen_parity.py [repo root]
@@ -245,27 +251,57 @@ def parity_failures(topic, patch=None):
             out.append(f"{topic} {ex} {day}: main --csv printed {lines}")
         elif rows and rows[0][2] != f"Co {book[0]}":
             out.append(f"{topic} {ex} {day}: main --csv names {rows[0][2]!r}, want 'Co {book[0]}'")
-        if "Fetching" not in err:
-            out.append(f"{topic} {ex} {day}: the fetch's progress isn't on stderr")
+        if "Fetching" not in err or f"screen on {day}" not in err:
+            out.append(f"{topic} {ex} {day}: stderr lacks the fetch's progress or the screen's day")
     return out
 
 
 # ---------------------------------------------------------------- screens.py
 def window_failures():
-    try:
-        got = screens.window_dates(load(WH52), D)
-        off = screens.window_dates(load(WH52), date(2015, 8, 15))
-    except Exception as e:
-        return [f"error: window_dates: {type(e).__name__}: {e}"]
-    want = [date(2014, 7, 1), date(2014, 10, 1), date(2015, 1, 1), EARLIER, D, date(2015, 10, 1), date(2016, 1, 1),
-            date(2016, 4, 1), date(2016, 7, 1)]
-    want_off = [date(2014, 7, 1), date(2014, 10, 1), date(2015, 1, 1), EARLIER, D, date(2015, 8, 15),
-                date(2015, 10, 1), date(2016, 1, 1), date(2016, 4, 1), date(2016, 7, 1)]
+    far = date(2026, 1, 1)
+    quarters = du.generate_rebalance_dates(2000, 2016, "quarterly")
+    cases = {   # (topic, day, end) -> the dates
+        (WH52, D, far): [d for d in quarters if date(2013, 7, 1) <= d <= date(2016, 7, 1)],
+        (DELEV, D, far): [d for d in quarters if date(2014, 7, 1) <= d <= date(2016, 7, 1)],
+        (DELEV, date(2015, 8, 15), far): sorted([d for d in quarters if date(2014, 7, 1) <= d <= date(2016, 7, 1)]
+                                                + [date(2015, 8, 15)]),
+        (WH52, date(2000, 4, 1), far): [d for d in quarters if d <= date(2001, 4, 1)],
+        (DELEV, D, date(2015, 12, 31)): [d for d in quarters if date(2014, 7, 1) <= d <= date(2015, 10, 1)],
+    }
     out = []
-    if got != want:
-        out.append(f"window_dates on {D}: {got}, want {want}")
-    if off != want_off:
-        out.append(f"window_dates on 2015-08-15: {off}, want {want_off}")
+    for (topic, day, end), want in cases.items():
+        try:
+            got = screens.window_dates(load(topic), day, end)
+        except Exception as e:
+            return [f"error: window_dates: {type(e).__name__}: {e}"]
+        if got != want:
+            out.append(f"window_dates({topic}, {day}, {end}): {got}, want {want}")
+    return out
+
+
+CUT_BOOK = ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
+
+
+def cut_failures(patch=None):
+    """deleveraging on NYSE on D with today D + 1: BBB's entry bar (D + 1) is today's, so the fetch doesn't read it
+    and the twin goes to AAA; a screen on today itself is refused."""
+    scr, bt = screen_module(DELEV)
+    out = []
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            with quiet():
+                got = [t[0] for t in scr.screen(tdc.FakeClient(source(DELEV)), ["NYSE"], D,
+                                                today=D + timedelta(days=1))]
+        except Exception as e:
+            return [f"error: a screen on the day before today: {type(e).__name__}: {e}"]
+        if got != CUT_BOOK:
+            out.append(f"a screen on the day before today picked {got}, want {CUT_BOOK}")
+        try:
+            with quiet():
+                scr.screen(tdc.FakeClient(source(DELEV)), ["NYSE"], D, today=D)
+            out.append("a screen on today itself ran")
+        except ValueError:
+            pass
     return out
 
 
@@ -295,10 +331,10 @@ def day_failures():
 
 
 def main_failures():
-    """deleveraging's main() on the NYSE leg on D: the table, --json, --output, an empty leg, the default day and
-    --global."""
+    """deleveraging's main() on the NYSE leg on D: the table, --json, --output, an empty leg, the default day,
+    --global, --no-next-day and the refused flags."""
     src, book = source(DELEV), DELEV_BOOKS[("NYSE", D)]
-    out, days = [], []
+    out, days, offsets = [], [], []
 
     def stub(client, legs, today=None):
         days.append(legs)
@@ -306,6 +342,19 @@ def main_failures():
 
     try:
         scr, bt = screen_module(DELEV)
+        select = bt.screen_stocks
+        with setattr_ctx(bt, "screen_stocks", functools.wraps(select)(
+                lambda *a, **k: offsets.append(k.get("offset_days")) or select(*a, **k))):
+            screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--no-next-day"])
+        if offsets != [0]:
+            out.append(f"main --no-next-day passed offset_days {offsets} to screen_stocks, want [0]")
+        for args in (["--date", screens.utc_today().isoformat()], ["--frequency", "annual"],
+                     ["--risk-free-rate", "0.03"], ["--no-costs"]):
+            try:
+                screen_main(scr, src, ["--exchange", "NYSE", *args])
+                out.append(f"main {' '.join(args)} ran")
+            except SystemExit:
+                pass
         table, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat()])
         doc, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--json"])
         with tempfile.TemporaryDirectory() as tmp:
@@ -373,18 +422,29 @@ def no_figures(scr, bt, s):
         lambda *a, **k: orig(*a, **{x: v for x, v in k.items() if x != "figures"})))
 
 
+def no_cut(scr, bt, s):
+    """The fetch's windows not cut before today: the win run_day passes is dropped."""
+    fetch = bt.fetch_data_via_api
+    return setattr_ctx(bt, "fetch_data_via_api", functools.wraps(fetch)(
+        lambda *a, **k: fetch(*a, **{x: v for x, v in k.items() if x != "win"})))
+
+
+# name -> (the check it must fail, the patch on the screen side)
 MUTANTS = {
-    "the screen's fetch over the day's window alone": (WH52, lambda scr, bt, s: setattr_ctx(
-        s, "window_dates", lambda mod, day: [day])),
-    "the screen's data checks off": (WH52, lambda scr, bt, s: wh.leg_rules_with(
+    "the screen's fetch over the day's window alone": (functools.partial(parity_failures, WH52),
+                                                       lambda scr, bt, s: setattr_ctx(
+                                                           s, "window_dates", lambda mod, day, end: [day])),
+    "the screen's data checks off": (functools.partial(parity_failures, WH52), lambda scr, bt, s: wh.leg_rules_with(
         bt, lambda b: {"dc": du.DataChecks("uncapped", b.DATA_CHECKS)})),
-    "the screen's floor at 0": (DELEV, lambda scr, bt, s: wh.leg_rules_with(bt, lambda b: {"mktcap_min": 0})),
-    "the screen's ranking figure dropped": (DELEV, no_figures),
+    "the screen's floor at 0": (functools.partial(parity_failures, DELEV),
+                                lambda scr, bt, s: wh.leg_rules_with(bt, lambda b: {"mktcap_min": 0})),
+    "the screen's ranking figure dropped": (functools.partial(parity_failures, DELEV), no_figures),
+    "the screen's windows not cut before today": (cut_failures, no_cut),
 }
 
 
 def main():
-    checks = [("window_dates", window_failures), ("screen_day", day_failures),
+    checks = [("window_dates", window_failures), ("screen_day", day_failures), ("the cut", cut_failures),
               (DELEV, lambda: parity_failures(DELEV)), (WH52, lambda: parity_failures(WH52)),
               ("main", main_failures)]
     for what, check in checks:
@@ -395,8 +455,8 @@ def main():
                 print("   ", g)
             sys.exit(1)
     survived, errored = [], []
-    for name, (topic, patch) in MUTANTS.items():
-        got = parity_failures(topic, patch)
+    for name, (check, patch) in MUTANTS.items():
+        got = check(patch)
         if not got:
             survived.append(name)
         elif all(x.startswith("error:") for x in got):

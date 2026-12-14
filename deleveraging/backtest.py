@@ -63,6 +63,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
+BACKTEST_START = 2000         # the grid's first year
 MIN_ENTRY_PRICE = 1.0         # Skip stocks with entry price < $1 (price artifact)
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at the floor) clean
 # the inputs, and every kept move over +100% or under -50% is listed in the results.
@@ -535,7 +536,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
     # Start from 2000 so we have prior-year data for 2001 rebalances
-    rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
+    rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, win=win)

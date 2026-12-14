@@ -1304,10 +1304,11 @@ SCREEN_BOOK = [("M_USED.T", 4 * JF, 1.0), ("M_RAW.T", 3 * JF, 1.0), ("TIE_A.T", 
                ("TIE_B.T", 2 * JF, 1.0), ("M_OVER.T", JF + 1, 1.0), ("NEAR.T", 50 * JF, 0.99)]
 SCREEN_ENDS_DAY = date(2021, 10, 2)   # COG's line ends the day before; CLR's on 2022-11-22
 SCREEN_CLIP_DAY = 130   # days after GETY's first own day (ur-4's line start and lookback clip, which ur-3 lacks)
-TODAY = datetime.now(timezone.utc).date()
-LIVE_LEG = {"8951.T": line(flat(120), cap=8 * JF, industry="REIT - Office", at=TODAY, after=()),
-            "LIVE_A.T": line(flat(120), cap=3 * JF, at=TODAY, after=()),
-            "LIVE_B.T": line(bar(flat(120), 0, adj=95.0, close=95.0), cap=5 * JF, at=TODAY, after=())}
+# main()'s day, fixed: the 120 daily bars to it span one grid window (2026-07-01's), whose stale-repeat rule leaves 109
+LIVE_DAY = date(2026, 8, 14)
+LIVE_LEG = {"8951.T": line(flat(120), cap=8 * JF, industry="REIT - Office", at=LIVE_DAY, after=()),
+            "LIVE_A.T": line(flat(120), cap=3 * JF, at=LIVE_DAY, after=()),
+            "LIVE_B.T": line(bar(flat(120), 0, adj=95.0, close=95.0), cap=5 * JF, at=LIVE_DAY, after=())}
 LIVE_BOOK = ["LIVE_A.T", "LIVE_B.T"]
 
 
@@ -1393,7 +1394,7 @@ def screen_failures(src, rules=None):
     """screen.py on the backtest's rules: on the JPX leg on D the book is SCREEN_BOOK (ur-4's J-REIT and the fund
     out; check M's cap_used at the floor and in the tie order, then the symbol); on NYSE on SCREEN_ENDS_DAY, CLR
     alone (COG's line ends the day before); on NYSE SCREEN_CLIP_DAY days after GETY's first own day, GETY on its own
-    bars (the screen's line lists are ur-4's); main() on today's JPX leg (--date) prints LIVE_BOOK, as CSV and as a
+    bars (the screen's line lists are ur-4's); main() on the JPX leg on LIVE_DAY (--date) prints LIVE_BOOK, as CSV and as a
     table. rules: values that replace the backtest's leg_rules ones for the screen (a SCREEN_MUTANTS entry)."""
     clip_day = STARTS["GETY"] + timedelta(days=SCREEN_CLIP_DAY)
     try:
@@ -1407,8 +1408,8 @@ def screen_failures(src, rules=None):
                    "GETY": mod.screen(screen_client({"GETY": CLIPS["GETY"]}, "NYSE"), ["NYSE"], clip_day)}
         live = screen_client(LIVE_LEG, "JPX")
         with leg_rules_with(bt, rules) if rules else contextlib.nullcontext():
-            csv_out = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat(), "--csv"]).splitlines()
-            table = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat()]).splitlines()
+            csv_out = screen_main(mod, live, ["--exchange", "JPX", "--date", LIVE_DAY.isoformat(), "--csv"]).splitlines()
+            table = screen_main(mod, live, ["--exchange", "JPX", "--date", LIVE_DAY.isoformat()]).splitlines()
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
     out = [f"{k} book {got[k]} != {want}" for k, want in (("JPX", SCREEN_BOOK), ("NYSE", [("CLR", 1e10, 1.0)]),
