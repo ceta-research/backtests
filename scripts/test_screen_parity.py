@@ -2,8 +2,8 @@
 """Offline parity of the live screens with their backtests (no network).
 
 A topic's screen.py lists what its backtest selects on a day: the backtest's own fetch_data_via_api, over the
-backtest's rebalance calendar within screens.WINDOW_DAYS (400) days of the day either side plus the day, and its own
-screen_stocks, with the size floor and rule objects its leg_rules(exchanges) gives (the same call run_single builds
+backtest's rebalance dates whose fetch window reaches within screens.WINDOW_DAYS (400) days of the day, either side,
+plus the day, and its own screen_stocks, with the size floor and rule objects its leg_rules(exchanges) gives (the same call run_single builds
 its own from). The screen asks the selector for its ranking figure (figures=True) where the selector takes one.
 
 The oracle is the backtest's own run: run_single on a fixture leg (campaign_fixture's warehouse with check M's
@@ -24,7 +24,8 @@ order, but HOME's bar on 2015-04-06 has no volume and ten times its close as its
 grid window and the 390-day lookback, so the backtest's check T moves it and HOME ranks at 1.0; a fetch over the
 day's window alone keeps it and ranks HOME last.
 
-screens.py: window_dates (the calendar within 400 days of the day either side, plus the day), screen_day (the leg's
+screens.py: window_dates (the calendar's dates whose [d, d + 11] window reaches within 400 days of the day, either
+side, plus the day: 2014-07-01 counts for 2015-08-15, 410 days later), screen_day (the leg's
 latest good day before today: a Friday on the Sunday after), main(): a table, --csv, --json and --output, a leg with
 no picks printing "No qualifying stocks found.", the fetch's progress on stderr only, --global running the topic's
 GLOBAL_LEGS one leg each, and a run without --date taking screen_day's day for the leg and marking the picks
@@ -357,10 +358,12 @@ def main_failures(patch=None):
         return out + [f"main --global --json printed {glob!r}"]
     legs = [n for n, _ in bt.GLOBAL_LEGS]
     got = {g.get("leg"): [p["symbol"] for p in g.get("picks", [])] for g in glob}
+    held = {"us": book, "germany": DELEV_BOOKS[("XETRA", D)], "uk": DELEV_BOOKS[("LSE", D)],
+            "switzerland": [s.replace(".DE", ".SW") for s in DELEV_BOOKS[("XETRA", D)]],
+            "norway": cf.SLOT_NAMES[:30]}     # the slot leg's 31 securities, cut to 30
     if [g.get("leg") for g in glob] != legs:
         out.append(f"main --global ran legs {[g.get('leg') for g in glob]}, want GLOBAL_LEGS' {legs}")
-    elif got.get("us") != book or got.get("germany") != DELEV_BOOKS[("XETRA", D)] or got.get("uk") != \
-            DELEV_BOOKS[("LSE", D)] or any(v for k, v in got.items() if k not in ("us", "germany", "uk")):
+    elif got != {leg: held.get(leg, []) for leg in legs}:
         out.append(f"main --global picks {got}")
     return out
 

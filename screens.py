@@ -1,4 +1,9 @@
-"""Run and display a topic's backtest selection for one day."""
+"""The live screens' shared runner: a topic backtest's own fetch and selector on one day, and the printing.
+
+A topic's screen.py hands its backtest module to run_day and main. The backtest gives leg_rules(exchanges) (its size
+floor and rule objects, as run_single builds them), DEFAULT_FREQUENCY and DEFAULT_REBALANCE_MONTHS (its calendar),
+GLOBAL_LEGS (the legs --global runs), fetch_data_via_api and screen_stocks.
+"""
 
 import argparse
 import contextlib
@@ -13,17 +18,20 @@ import data_utils
 from cr_client import CetaResearch
 
 
+# Data check T's sibling reference reads the cache's windows within 400 days, and 52-week-high's lookback 390.
 WINDOW_DAYS = 400
+FETCH_WINDOW_DAYS = data_utils.DATA_CHECKS_V1["fetch_window_days"]   # each grid date's prices: [d, d + 11]
 
 
 def window_dates(mod, day):
-    """Include rebalance windows that overlap the price and sibling checks' 400-day range."""
+    """The dates the fetch takes for a screen on day: the topic's rebalance calendar's dates whose fetch window
+    reaches within WINDOW_DAYS of day, either side, and day itself. So the checks and lookbacks that read nearby
+    windows see what a backtest run sees."""
     grid = data_utils.generate_rebalance_dates(
         day.year - 2, day.year + 2, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None)
     )
     span = timedelta(days=WINDOW_DAYS)
-    fetch_span = timedelta(days=getattr(mod, "DATA_CHECKS", {}).get("fetch_window_days", 0))
-    nearby = {d for d in grid if d + fetch_span >= day - span and d <= day + span}
+    nearby = {d for d in grid if d + timedelta(days=FETCH_WINDOW_DAYS) >= day - span and d <= day + span}
     return sorted(nearby | {day})
 
 
@@ -38,7 +46,8 @@ def _accepted_kwargs(func, values):
 
 
 def run_day(mod, client, exchanges, day, verbose=False):
-    """The backtest's ranked (symbol, market cap, *figures) rows before entry."""
+    """What the backtest's screen_stocks selects on day on this leg, before its entry test and cash rule: (symbol,
+    market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data."""
     rules = mod.leg_rules(exchanges)
     con = mod.fetch_data_via_api(client, exchanges, window_dates(mod, day), verbose=verbose,
                                  **_accepted_kwargs(mod.fetch_data_via_api, rules))
@@ -53,6 +62,7 @@ def run_day(mod, client, exchanges, day, verbose=False):
 
 
 def names(client, symbols):
+    """{symbol: profile companyName}, for display after the selection."""
     symbol_list = data_utils._sql_list(symbols)
     if not symbol_list:
         return {}
@@ -81,11 +91,15 @@ def _print_csv(documents, figures, global_run):
     columns = ["rank", "symbol", "name", "market_cap", *figures]
     if global_run:
         columns.insert(0, "leg")
-    writer = csv.DictWriter(sys.stdout, fieldnames=columns)
+    writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     for doc in documents:
         leg = {"leg": doc["leg"]} if global_run else {}
         writer.writerows({**leg, **pick} for pick in doc["picks"])
+
+
+def _figure(value):
+    return "N/A" if value is None else f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
 def _print_table(doc, title, figures, rules_text, global_run):
@@ -99,13 +113,16 @@ def _print_table(doc, title, figures, rules_text, global_run):
           "".join(f"  {field:>15}" for field in figures))
     for pick in doc["picks"]:
         print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {pick['name'] or '':<32}  "
-              f"{pick['market_cap'] / 1e9:>10.2f}" + "".join(f"  {pick[field]:>15.4f}" for field in figures))
+              f"{pick['market_cap'] / 1e9:>10.2f}" + "".join(f"  {_figure(pick[field]):>15}" for field in figures))
     if not doc["picks"]:
         print("No qualifying stocks found.")
     print("Data: Ceta Research (FMP financial data warehouse)")
 
 
 def main(mod, title, figures, rules_text):
+    """A screen.py's command line: each leg's picks as a table, --csv or --json, and --output's JSON file. figures:
+    the names of the values each pick carries after its market cap; rules_text: the table's rule lines. Without
+    --date the day is screen_day's for every leg and the picks are marked provisional."""
     parser = argparse.ArgumentParser(description=f"{title} screen")
     cli_utils.add_common_args(parser)
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")

@@ -269,6 +269,8 @@ class SignalGuard(RowGuard):
 
 
 def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    """The leg's size floor and rule objects, by the fetch's and screen_stocks' argument names: run_single and
+    screen.py (through screens.run_day) build theirs here."""
     return {
         "mktcap_min": get_mktcap_threshold(exchanges),
         "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),

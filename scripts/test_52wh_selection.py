@@ -1148,7 +1148,7 @@ RULE_MUTANTS = {
 }
 
 
-# The gate's legs (scripts/gate_legs/wave3.json) are --global's presets_to_run, both ways, ASX and SAO among them.
+# The gate's legs (scripts/gate_legs/wave3.json) are --global's GLOBAL_LEGS, both ways, ASX and SAO among them.
 LEGS_FILE = os.path.join(ROOT, "scripts", "gate_legs", "wave3.json")
 LEG_PIN = ["--end-date", "2026-11-19"]
 # last on every leg: the topic states its cost convention, and a committed leg's rows are recomputed from its
@@ -1221,7 +1221,7 @@ with open(COSTS_PATH) as fh:
 
 
 def fx_failures(costs_src, src=SRC):
-    """The exchanges of src's presets_to_run that costs_src's FX_PER_USD has no rate for."""
+    """The exchanges of src's GLOBAL_LEGS that costs_src's FX_PER_USD has no rate for."""
     try:
         rates = load(costs_src, COSTS_PATH).FX_PER_USD
         missing = sorted({e for ex in global_presets(src).values() for e in ex} - set(rates))
@@ -1234,7 +1234,7 @@ FX_MUTANTS = {"Malaysia's rate left out": ('"KLS": 4.46,', "")}
 
 
 def lag_cover_failures(src=SRC):
-    """The presets of src's presets_to_run that lag rule lr-1 gives no day count: LagRule.days refuses the leg.
+    """The presets of src's GLOBAL_LEGS that lag rule lr-1 gives no day count: LagRule.days refuses the leg.
     run_single and main refuse a TSXV leg with a ValueError before they send a query."""
     try:
         presets, mod = global_presets(src), load(src)
