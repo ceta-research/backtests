@@ -9,9 +9,11 @@ with ties going to the larger checked market cap and then to the symbol in ascen
 
 By default the screen uses the leg's latest good day, or the latest good day shared by
 all legs with --global. Later prints and filings can change these provisional picks.
-Use --date to select a day. The oscillation filter counts mild price flips over a
-backtest's whole cache. On a live day, the rule that chooses one line per security
-has no entry bar to identify the buyable line.
+Use --date to select a day. The fetch takes the backtest's rebalance dates within 400
+days of the day, so its data checks and lookback see what a backtest run sees. Two
+things can still differ from a run: the oscillation filter counts a line's mild price
+flips over the fetched windows, not the run's whole history, and on a live day the
+rule that keeps one line per security has no entry bar to prefer the buyable line.
 
 Usage:
     python3 52-week-high/screen.py --preset india

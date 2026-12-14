@@ -8,9 +8,12 @@ debt to equity (D/E). D/E must fall by more than 10%, from above 0.1 to at least
 Each security gets one line.
 
 The default is the leg's latest good day (the latest common day with --global).
-Its picks are provisional. Use --date to select a specific day. The oscillation
-filter counts mild price flips over a backtest's whole cache. On a live day the
-same-security deduplication has no entry bar yet to prefer the buyable line.
+Its picks are provisional. Use --date to select a specific day. The fetch takes the
+backtest's rebalance dates within 400 days of the day, so its data checks see what a
+backtest run sees. Two things can still differ from a run: the oscillation filter
+counts a line's mild price flips over the fetched windows, not the run's whole
+history, and on a live day the same-security dedup has no entry bar to prefer the
+buyable line.
 
 Usage:
     python3 deleveraging/screen.py --preset india
