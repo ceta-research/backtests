@@ -22,7 +22,8 @@ when-issued NYSE line with no ISIN, not trading, whose last bar is in 2013, pass
 the backtest's entry test finds no bar for it after the day, and the screen, with no such bar to read on a live day,
 drops it for having no traded bar in the 14 days to the day (screens.traded). That drop is the one thing the screen
 adds to the backtest's selection here; every other line trades the day before each compared day, outside every grid
-window, so the backtest's run is unchanged.
+window, so the backtest's run is unchanged. Not tested, because the screen doesn't do it: on a live day a security
+whose dedup-kept line hasn't traded, while its twin has, leaves the list (the deleveraging README states it).
 
 52-week-high on NYSE on 2015-07-01: every line closes at a new high each weekday, so each ranks at 1.0 in symbol
 order, but HOME's bar on 2015-04-06 has no volume and ten times its close as its high. It sits inside the 2015-04-01
