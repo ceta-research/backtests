@@ -201,7 +201,7 @@ def stand_in_failures(runs):
             if topic in EXEMPT or not has_local(fig):
                 continue
             pairs = [p for ax in fig for p in ends(ax)]
-            bench = {label for ax in fig for label, *_ in ax["lines"] if "S&P 500, USD" in label}
+            bench = [label for ax in fig for label, *_ in ax["lines"] if "S&P 500, USD" in label]
             usd = [label for label, text in pairs if prefix(text) == "US$"]
             if len(bench) != 1:
                 out.append(f"{topic}/{name}: {len(bench)} lines labelled 'S&P 500, USD'")
