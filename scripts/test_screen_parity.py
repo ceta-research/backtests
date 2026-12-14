@@ -35,8 +35,8 @@ twin goes to AAA, alphabetical; a screen on today itself is refused), main(): a 
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
 stderr only, --global running the topic's GLOBAL_LEGS one leg each (JSON, one table per leg, and CSV with a leading
 leg column on one screen_day for every leg), a run without --date taking screen_day's day for the leg and marking the
-picks provisional, a --date whose entry window isn't over marked provisional (D with today D + 11, its window's last
-day not yet read; not with today D + 12), each --global table listing its own leg's picks, the --global CSV's records
+picks provisional, a --date whose entry window isn't over marked provisional (D with today D + 5 and D + 11, its
+window's last day not yet read; not with today D + 12), each --global table listing its own leg's picks, the --global CSV's records
 equal to the --global JSON's in leg order,
 --no-next-day reaching screen_stocks as offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs
 refused.
@@ -285,6 +285,7 @@ def window_failures():
 
 
 CUT_BOOK = ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
+RECENT = {5: True, 11: True, 12: False}   # --date D with today D + n: whether the picks are provisional
 
 
 def cut_failures(patch=None):
@@ -375,7 +376,7 @@ def main_failures():
         with setattr_ctx(screens, "screen_day", stub):
             glob_csv, glob_err = screen_main(scr, src, ["--global", "--csv"])
         recent = {}   # --date D with today D + n: (the table, the JSON document)
-        for n in (11, 12):
+        for n in RECENT:
             with setattr_ctx(screens, "utc_today", lambda n=n: D + timedelta(days=n)):
                 recent[n] = (screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat()])[0],
                              screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--json"])[0])
@@ -400,7 +401,7 @@ def main_failures():
         out.append(f"main on an empty leg printed {empty!r}")
     dlisted = wh.listed(default)
     if days != [{"NYSE": ["NYSE"]}, dict(bt.GLOBAL_LEGS)]:   # once for the NYSE run, once for --global's legs
-        out.append(f"screen_day's calls {days}, want one for NYSE, then one for every GLOBAL_LEGS leg")
+        out.append(f"screen_day's calls {days}, want one call for NYSE, then one call with all GLOBAL_LEGS")
     if dlisted != book or "provisional" not in default:
         out.append(f"main without --date listed {dlisted}, provisional {'provisional' in default}")
     try:
@@ -418,15 +419,15 @@ def main_failures():
     elif got != want_global:
         out.append(f"main --global picks {got}")
     title = "Deleveraging Screen: "
-    sections = {}   # leg -> its table's lines, from its title to the next
+    sections = []   # (leg, its table's lines from its title to the next), in print order
     for ln in glob_tables.splitlines():
         if ln.startswith(title):
-            sections[ln[len(title):].split(" on ")[0]] = []
+            sections.append((ln[len(title):].split(" on ")[0], []))
         elif sections:
-            sections[list(sections)[-1]].append(ln)
-    if list(sections) != legs:
-        out.append(f"main --global printed tables for {list(sections)}, want one per GLOBAL_LEGS leg")
-    for leg, lines in sections.items():
+            sections[-1][1].append(ln)
+    if [leg for leg, _ in sections] != legs:
+        out.append(f"main --global printed tables for {[leg for leg, _ in sections]}, want one per GLOBAL_LEGS leg")
+    for leg, lines in sections:
         want = want_global.get(leg, [])
         if wh.listed(lines) != want or (not want and "No qualifying stocks found." not in lines):
             out.append(f"main --global's {leg} table lists {wh.listed(lines)}, want {want}")
@@ -438,7 +439,7 @@ def main_failures():
         out.append(f"main --global --csv printed {got_rows[:3]}..., want the --json picks in leg order")
     if f"screen on {D}, provisional" not in glob_err:
         out.append(f"main --global --csv without --date: stderr {glob_err[-200:]!r}")
-    for n, late in ((11, True), (12, False)):
+    for n, late in RECENT.items():
         table_n, doc_n = recent[n]
         if ("provisional" in table_n) != late or json.loads(doc_n).get("provisional") is not late:
             out.append(f"main --date {D} with today D + {n}: provisional should be {late}")
