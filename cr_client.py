@@ -3,6 +3,7 @@
 Primary client for the Ceta Research platform. Used by default in backtest
 scripts. Provides access to:
   - SQL execution API (data queries, backtests)
+  - Data catalog API (table groups, compact schema context for LLM prompts)
   - Code Execution API (run code on cloud compute)
   - Projects API (manage multi-file projects, run on cloud)
 
@@ -17,6 +18,10 @@ Usage:
 
     # Parquet format for bulk data
     parquet_bytes = cr.query("SELECT * FROM stock_eod WHERE symbol = 'AAPL'", format="parquet")
+
+    # Data catalog API
+    groups = cr.list_groups("fmp")
+    context = cr.get_llm_context(["fmp.profile", "fmp.stock_eod"])
 
     # Code Execution API
     result = cr.execute_code("import pandas as pd; print(pd.__version__)", dependencies=["pandas"])
@@ -33,6 +38,8 @@ import os
 import time
 import json
 import base64
+from urllib.parse import quote
+
 import requests
 
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
@@ -307,6 +314,73 @@ class CetaResearch:
         if task["status"] == "completed":
             return self._download(task)
         raise QueryFailedError(f"Saved query failed: {task.get('error', task['status'])}")
+
+    # ------------------------------------------------------------------ #
+    # Data catalog
+    # ------------------------------------------------------------------ #
+
+    def list_groups(self, schema, category=None, page=None, page_size=None):
+        """List one page of table groups at one category level.
+
+        Args:
+            schema: Catalog schema name.
+            category: Parent category whose subcategories to list. Omit for level 0.
+            page: Page number to request.
+            page_size: Number of groups per page.
+
+        Returns:
+            The page as returned by the server. Each group has value, tableCount
+            and hasChildren fields.
+
+        Raises:
+            ValueError: If the schema is empty, "." or "..".
+            CetaResearchError: If the server returns a status other than 200.
+        """
+        return self._catalog_get(
+            "List catalog groups", schema, "groups",
+            params={"category": category, "page": page, "pageSize": page_size},
+        )
+
+    def get_llm_context(self, tables):
+        """Get compact schema JSON for use in LLM prompts.
+
+        Args:
+            tables: Fully qualified table names as a comma-separated string or
+                an iterable such as ["fmp.profile", "fmp.stock_eod"].
+
+        Returns:
+            The server's compact schema JSON. A successful response lists unknown
+            tables under droppedTables and tables the server failed to fetch
+            under errors. Retry the tables listed under errors.
+
+        Raises:
+            CetaResearchError: If the server returns a status other than 200.
+                The server returns 400 if no names remain after trimming or
+                more than 200 tables are requested in one call.
+        """
+        joined = tables if isinstance(tables, str) else ",".join(tables)
+        return self._catalog_get("Get LLM context", "llm-context", params={"tables": joined})
+
+    def _catalog_url(self, *segments):
+        """Build a catalog URL with each path segment quoted separately."""
+        parts = [f"{self.base_url}/data-explorer/catalog"]
+        for segment in segments:
+            segment = str(segment)
+            if segment in ("", ".", ".."):
+                raise ValueError(f"Invalid catalog path segment: {segment!r}")
+            parts.append(quote(segment, safe=""))
+        return "/".join(parts)
+
+    def _catalog_get(self, what, *segments, params=None):
+        """Send a catalog GET and return its JSON response."""
+        resp = self.session.get(self._catalog_url(*segments), params=params)
+        return self._catalog_json(resp, what)
+
+    def _catalog_json(self, resp, what):
+        """Read a catalog response or raise with the operation and server error."""
+        if resp.status_code != 200:
+            raise CetaResearchError(f"{what} failed ({resp.status_code}): {resp.text[:500]}")
+        return resp.json()
 
     # ------------------------------------------------------------------ #
     # Code Execution API
