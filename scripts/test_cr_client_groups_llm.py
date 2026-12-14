@@ -29,8 +29,8 @@ def _no_network(*args, **kwargs):
     raise OSError("network blocked in this offline test")
 
 
-socket.socket.connect = _no_network
-socket.create_connection = _no_network
+socket.socket.connect = socket.socket.connect_ex = _no_network
+socket.create_connection = socket.getaddrinfo = _no_network
 
 BASE = "https://example.invalid/api/v1"
 KEY = "offline-test-key"
@@ -63,10 +63,10 @@ def check(name, ok, detail=""):
 class Recorder(BaseAdapter):
     """Records each prepared request and answers with the next canned reply."""
 
-    def __init__(self):
+    def __init__(self, replies):
         super().__init__()
         self.sent = []
-        self.replies = []
+        self.replies = list(replies)
 
     def send(self, request, **kwargs):
         self.sent.append(request)
@@ -74,22 +74,17 @@ class Recorder(BaseAdapter):
         resp = requests.Response()
         resp.status_code = status
         resp._content = (body if isinstance(body, str) else json.dumps(body)).encode()
-        resp.headers["Content-Type"] = "application/json"
         resp.encoding = "utf-8"
-        resp.url = request.url
-        resp.request = request
         return resp
 
-    def close(self):
+    def close(self):  # BaseAdapter.close is abstract
         pass
 
 
 def client(*replies):
     cr = CetaResearch(api_key=KEY, base_url=BASE)
-    rec = Recorder()
-    rec.replies = list(replies)
+    rec = Recorder(replies)
     cr.session.mount("https://", rec)
-    cr.session.mount("http://", rec)
     return cr, rec
 
 
@@ -97,10 +92,10 @@ def query(request):
     return parse_qs(urlsplit(request.url).query, keep_blank_values=True)
 
 
-def raised(fn):
+def raised(fn, exc=CetaResearchError):
     try:
         fn()
-    except CetaResearchError as e:
+    except exc as e:
         return str(e)
     return None
 
@@ -191,7 +186,7 @@ def s7_llm_string_tuple():
 def s8_llm_400():
     """S8: a 400 raises with the status and the body cut to 500 characters."""
     cr, rec = client((400, "E" * 500 + "TAIL"))
-    msg = raised(lambda: cr.get_llm_context(["t%d" % i for i in range(201)]))
+    msg = raised(lambda: cr.get_llm_context(["fmp.profile"]))
     check("S8 400 raises CetaResearchError", msg is not None, "no error raised")
     check("S8 message is the operation, status and the body's first 500 characters",
           msg == "Get LLM context failed (400): " + "E" * 500, msg)
@@ -214,11 +209,12 @@ def s9_one_get_with_key():
 @scenario
 def s10_tables_untouched():
     """S10: tables reach the wire as given; the trimming, dedup and cap are the server's."""
+    names = ["s.t%d" % i for i in range(201)]
     for label, arg, want in (
             ("order, duplicate and space kept", [" b.t", "a.t", "a.t"], " b.t,a.t,a.t"),
             ("an empty list", [], ""),
-            ("200 names", ["s.t%d" % i for i in range(200)], ",".join("s.t%d" % i for i in range(200))),
-            ("201 names", ["s.t%d" % i for i in range(201)], ",".join("s.t%d" % i for i in range(201)))):
+            ("200 names", names[:200], ",".join(names[:200])),
+            ("201 names", names, ",".join(names))):
         cr, rec = client((200, LLM))
         cr.get_llm_context(arg)
         got = query(rec.sent[0])
@@ -240,11 +236,7 @@ def s12_dot_segments_refused():
     """S12: an empty, "." or ".." schema raises ValueError and sends nothing."""
     for schema in ("..", ".", ""):
         cr, rec = client((200, GROUPS))
-        try:
-            cr.list_groups(schema)
-            err = None
-        except ValueError as e:
-            err = e
+        err = raised(lambda: cr.list_groups(schema), ValueError)
         check(f"S12 list_groups({schema!r}) raises ValueError", err is not None, "no error raised")
         check(f"S12 list_groups({schema!r}) sends nothing", rec.sent == [], [r.url for r in rec.sent])
 
