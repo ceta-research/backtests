@@ -86,6 +86,32 @@ DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V4
 LAG_RULES = LAG_RULES_V1
 
+# PAR excluded (only 1 symbol with FY key_metrics MCap data — pipeline gap).
+# TWO: no FY key_metrics data → run TAI only, TWO stocks auto-excluded by MCap filter.
+# SES: using FMP code SES (not SGX — wrong in cli_utils preset).
+GLOBAL_LEGS = [
+    ("us",          ["NYSE", "NASDAQ", "AMEX"]),
+    ("india",       ["NSE"]),
+    ("uk",          ["LSE"]),
+    ("germany",     ["XETRA"]),
+    ("japan",       ["JPX"]),
+    ("china",       ["SHZ", "SHH"]),
+    ("hongkong",    ["HKSE"]),
+    ("korea",       ["KSC"]),
+    ("taiwan",      ["TAI"]),
+    ("canada",      ["TSX"]),
+    ("switzerland", ["SIX"]),
+    ("sweden",      ["STO"]),
+    ("thailand",    ["SET"]),
+    ("southafrica", ["JNB"]),
+    ("norway",      ["OSL"]),
+    ("italy",       ["MIL"]),
+    ("malaysia",    ["KLS"]),
+    ("singapore",   ["SES"]),
+    ("australia",   ["ASX"]),
+    ("brazil",      ["SAO"]),
+]
+
 # Development compute (max resources)
 FETCH_MEMORY_MB = 4096
 FETCH_THREADS = 2
@@ -240,6 +266,16 @@ class SignalGuard(RowGuard):
 
     def __init__(self):
         super().__init__(self.RULE, SIGNAL_GUARD_REASONS)
+
+
+def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    return {
+        "mktcap_min": get_mktcap_threshold(exchanges),
+        "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
+        "ur": UniverseRules(UNIVERSE_RULES),
+        "lag": LagRule(LAG_RULES),
+        "guard": SignalGuard(),
+    }
 
 
 # The candidates with a signal ("IS NULL") or left unranked ("IS NOT NULL").
@@ -625,12 +661,10 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance if it leaves. win: the run's data_utils.RunWindow (main builds it from --end-date or --end-year)."""
     win = win.for_leg(universe_name)
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
-    dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
-    ur = UniverseRules(UNIVERSE_RULES)
-    guard = SignalGuard()
-    lag = LagRule(LAG_RULES)
+    rules = leg_rules(exchanges, data_checks, full_holdings)
+    dc, ur, guard, lag = rules["dc"], rules["ur"], rules["guard"], rules["lag"]
     fx = get_fx_per_usd(exchanges)   # local currency per USD: the cost tiers' breakpoints in the leg's currency
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = rules["mktcap_min"]
 
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "next-day close (MOC)" if offset_days == 1 else "same-day close"
@@ -777,37 +811,11 @@ def main():
 
         all_results = {}
 
-        # PAR excluded (only 1 symbol with FY key_metrics MCap data — pipeline gap).
-        # TWO: no FY key_metrics data → run TAI only, TWO stocks auto-excluded by MCap filter.
-        # SES: using FMP code SES (not SGX — wrong in cli_utils preset).
-        presets_to_run = [
-            ("us",          ["NYSE", "NASDAQ", "AMEX"]),
-            ("india",       ["NSE"]),
-            ("uk",          ["LSE"]),
-            ("germany",     ["XETRA"]),
-            ("japan",       ["JPX"]),
-            ("china",       ["SHZ", "SHH"]),
-            ("hongkong",    ["HKSE"]),
-            ("korea",       ["KSC"]),
-            ("taiwan",      ["TAI"]),
-            ("canada",      ["TSX"]),
-            ("switzerland", ["SIX"]),
-            ("sweden",      ["STO"]),
-            ("thailand",    ["SET"]),
-            ("southafrica", ["JNB"]),
-            ("norway",      ["OSL"]),
-            ("italy",       ["MIL"]),
-            ("malaysia",    ["KLS"]),
-            ("singapore",   ["SES"]),
-            ("australia",   ["ASX"]),
-            ("brazil",      ["SAO"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         # one end date for every leg: the latest day every leg traded, or the pin
-        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in presets_to_run})
+        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in GLOBAL_LEGS})
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None
