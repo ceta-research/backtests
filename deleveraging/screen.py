@@ -15,8 +15,8 @@ the 14 days to the day leaves the list (screens.traded), as the backtest's entry
 drops a line it can't buy. Two things can still differ from a run: the oscillation filter
 counts a line's mild price flips over the fetched windows, not the run's whole
 history, and on a live day the same-security dedup has no entry bar to prefer the
-buyable line, so where the line it keeps hasn't traded, the security leaves the list
-though the backtest would hold its traded line.
+buyable line, so where the line it keeps hasn't traded, the security leaves the list,
+though once a twin has a qualifying entry bar the backtest could select that twin.
 
 Usage:
     python3 deleveraging/screen.py --preset india
