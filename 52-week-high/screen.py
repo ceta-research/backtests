@@ -9,8 +9,9 @@ with ties going to the larger checked market cap and then to the symbol in ascen
 
 By default the screen uses the leg's latest good day, or the latest good day shared by
 all legs with --global. Later prints and filings can change these provisional picks.
-Use --date to select a day. The fetch takes the backtest's rebalance dates within 400
-days of the day, so its data checks and lookback see what a backtest run sees. Two
+Use --date to select a day before today; no bar from today is read. The fetch takes the
+rebalance dates the backtest's data checks and lookback compare (screens.window_dates),
+so they see what a backtest run sees. Two
 things can still differ from a run: the oscillation filter counts a line's mild price
 flips over the fetched windows, not the run's whole history, and on a live day the
 rule that keeps one line per security has no entry bar to prefer the buyable line.
