@@ -1,8 +1,8 @@
 """The live screens' shared runner: a topic backtest's own fetch and selector on one day, and the printing.
 
-A topic's screen.py hands its backtest module to run_day and main. The backtest gives leg_rules(exchanges) (its size
-floor and rule objects, as run_single builds them), DEFAULT_FREQUENCY and DEFAULT_REBALANCE_MONTHS (its calendar),
-GLOBAL_LEGS (the legs --global runs), fetch_data_via_api and screen_stocks.
+A topic's screen.py hands its backtest module to screen and main. The backtest gives leg_rules(exchanges) (its size
+floor and rule objects, as run_single builds them), DEFAULT_FREQUENCY and, where its grid sets months,
+DEFAULT_REBALANCE_MONTHS (its calendar), GLOBAL_LEGS (the legs --global runs), fetch_data_via_api and screen_stocks.
 """
 
 import argparse
@@ -18,20 +18,16 @@ import data_utils
 from cr_client import CetaResearch
 
 
-# Data check T's sibling reference reads the cache's windows within 400 days, and 52-week-high's lookback 390.
-WINDOW_DAYS = 400
-FETCH_WINDOW_DAYS = data_utils.DATA_CHECKS_V1["fetch_window_days"]   # each grid date's prices: [d, d + 11]
-
-
 def window_dates(mod, day):
     """The dates the fetch takes for a screen on day: the topic's rebalance calendar's dates whose fetch window
-    reaches within WINDOW_DAYS of day, either side, and day itself. So the checks and lookbacks that read nearby
-    windows see what a backtest run sees."""
+    [d, d + fetch_window_days] reaches within the sibling reference's ref_days of day, either side, and day itself.
+    So data check T and a lookback no longer than ref_days (52-week-high's 390 days) see what a backtest run sees."""
+    cfg = getattr(mod, "DATA_CHECKS", data_utils.DATA_CHECKS_V1)
+    span, fetch = timedelta(days=cfg["sibling"]["ref_days"]), timedelta(days=cfg["fetch_window_days"])
     grid = data_utils.generate_rebalance_dates(
         day.year - 2, day.year + 2, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None)
     )
-    span = timedelta(days=WINDOW_DAYS)
-    nearby = {d for d in grid if d + timedelta(days=FETCH_WINDOW_DAYS) >= day - span and d <= day + span}
+    nearby = {d for d in grid if d + fetch >= day - span and d <= day + span}
     return sorted(nearby | {day})
 
 
@@ -47,18 +43,26 @@ def _accepted_kwargs(func, values):
 
 def run_day(mod, client, exchanges, day, verbose=False):
     """What the backtest's screen_stocks selects on day on this leg, before its entry test and cash rule: (symbol,
-    market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data."""
+    market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
+    Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error."""
     rules = mod.leg_rules(exchanges)
-    con = mod.fetch_data_via_api(client, exchanges, window_dates(mod, day), verbose=verbose,
-                                 **_accepted_kwargs(mod.fetch_data_via_api, rules))
+    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, rules)
+    select_kw = _accepted_kwargs(mod.screen_stocks, {**rules, "figures": True})
+    unused = set(rules) - set(fetch_kw) - set(select_kw)
+    if unused:
+        raise ValueError(f"leg_rules gives {sorted(unused)}, which neither the fetch nor screen_stocks takes")
+    con = mod.fetch_data_via_api(client, exchanges, window_dates(mod, day), verbose=verbose, **fetch_kw)
     if con is None:
         return []
     try:
-        kwargs = _accepted_kwargs(mod.screen_stocks, {**rules, "figures": True})
-        kwargs.pop("mktcap_min", None)
-        return [tuple(row) for row in mod.screen_stocks(con, day, rules["mktcap_min"], **kwargs)]
+        return [tuple(row) for row in mod.screen_stocks(con, day, **select_kw)]
     finally:
         con.close()
+
+
+def screen(mod, client, exchanges, day=None, verbose=False):
+    """A screen.py's screen(): run_day on day, the leg's screen_day when None."""
+    return run_day(mod, client, exchanges, day or screen_day(client, {"leg": exchanges}), verbose)
 
 
 def names(client, symbols):
@@ -75,10 +79,9 @@ def names(client, symbols):
     return {r["symbol"]: r["companyName"] for r in rows}
 
 
-def _leg_document(mod, client, leg, exchanges, day, provisional, figures, verbose):
-    with contextlib.redirect_stdout(sys.stderr):
-        book = run_day(mod, client, exchanges, day, verbose)
-    company_names = names(client, (row[0] for row in book))
+def _document(leg, book, day, provisional, figures, company_names):
+    if any(len(row) != 2 + len(figures) for row in book):
+        raise ValueError(f"screen_stocks' rows don't carry the figures {figures}: {book[:1]}")
     picks = [
         {"rank": rank, "symbol": symbol, "name": company_names.get(symbol), "market_cap": cap,
          **dict(zip(figures, values))}
@@ -137,8 +140,10 @@ def main(mod, title, figures, rules_text):
         exchanges, name = cli_utils.resolve_exchanges(args)
         legs = [(name, exchanges)]
     day = args.date or screen_day(client, dict(legs))
-    documents = [_leg_document(mod, client, name, exchanges, day, args.date is None, figures, args.verbose)
-                 for name, exchanges in legs]
+    with contextlib.redirect_stdout(sys.stderr):   # the fetch's progress
+        books = [(name, run_day(mod, client, exchanges, day, args.verbose)) for name, exchanges in legs]
+    company_names = names(client, {row[0] for _, book in books for row in book})
+    documents = [_document(name, book, day, args.date is None, figures, company_names) for name, book in books]
     output = documents if args.global_bt else documents[0]
     if args.output:
         with open(args.output, "w", encoding="utf-8") as file:

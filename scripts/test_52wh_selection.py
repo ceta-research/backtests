@@ -1371,6 +1371,24 @@ def screen_main(mod, client, args, err=None):
     return out.getvalue()
 
 
+def listed(table):
+    """The symbols of a screen's printed table, in rank order (the rows whose first token is the rank)."""
+    lines = table.splitlines() if isinstance(table, str) else table
+    return [ln.split()[1] for ln in lines if ln.split()[:1] and ln.split()[0].isdigit()]
+
+
+@contextlib.contextmanager
+def leg_rules_with(bt, over):
+    """bt.leg_rules with the values over(bt) gives in place of its own, while the block runs (a screen-side mutant:
+    the screen reaches leg_rules through its own `backtest` module)."""
+    leg_rules = bt.leg_rules
+    bt.leg_rules = lambda ex, *a, **k: {**leg_rules(ex, *a, **k), **over(bt)}
+    try:
+        yield
+    finally:
+        bt.leg_rules = leg_rules
+
+
 def screen_failures(src, rules=None):
     """screen.py on the backtest's rules: on the JPX leg on D the book is SCREEN_BOOK (ur-4's J-REIT and the fund
     out; check M's cap_used at the floor and in the tie order, then the symbol); on NYSE on SCREEN_ENDS_DAY, CLR
@@ -1380,18 +1398,17 @@ def screen_failures(src, rules=None):
     clip_day = STARTS["GETY"] + timedelta(days=SCREEN_CLIP_DAY)
     try:
         bt = screen_backtest(SCREEN_CAP_RULES)
-        if rules:
-            leg_rules = bt.leg_rules
-            bt.leg_rules = lambda ex, *a, **k: {**leg_rules(ex, *a, **k), **rules(bt)}
         with bound("backtest", bt):
             mod = load(src, SCREEN_PATH)
-        with contextlib.redirect_stdout(io.StringIO()):
+        with leg_rules_with(bt, rules) if rules else contextlib.nullcontext(), \
+                contextlib.redirect_stdout(io.StringIO()):
             got = {"JPX": mod.screen(screen_client(SCREEN_LEG, "JPX"), ["JPX"], D),
                    "NYSE": mod.screen(screen_client(ENDS, "NYSE"), ["NYSE"], SCREEN_ENDS_DAY),
                    "GETY": mod.screen(screen_client({"GETY": CLIPS["GETY"]}, "NYSE"), ["NYSE"], clip_day)}
         live = screen_client(LIVE_LEG, "JPX")
-        csv_out = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat(), "--csv"]).splitlines()
-        table = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat()]).splitlines()
+        with leg_rules_with(bt, rules) if rules else contextlib.nullcontext():
+            csv_out = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat(), "--csv"]).splitlines()
+            table = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat()]).splitlines()
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
     out = [f"{k} book {got[k]} != {want}" for k, want in (("JPX", SCREEN_BOOK), ("NYSE", [("CLR", 1e10, 1.0)]),
@@ -1401,9 +1418,8 @@ def screen_failures(src, rules=None):
     if csv_out[:1] != ["rank,symbol,name,market_cap,proximity_ratio"] or \
             [(r[0], r[1]) for r in rows] != [(str(i), s) for i, s in enumerate(LIVE_BOOK, 1)]:
         out.append(f"main --csv printed {csv_out}")
-    listed = [ln.split()[1] for ln in table if ln.split()[:1] and ln.split()[0].isdigit()]
-    if listed != LIVE_BOOK:
-        out.append(f"main's table lists {listed}, want {LIVE_BOOK}")
+    if listed(table) != LIVE_BOOK:
+        out.append(f"main's table lists {listed(table)}, want {LIVE_BOOK}")
     return out
 
 

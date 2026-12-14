@@ -38,6 +38,7 @@ Usage:
     python scripts/test_screen_parity.py [repo root]
 """
 import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -46,12 +47,15 @@ import sys
 import tempfile
 from datetime import date, timedelta
 
+import duckdb
+
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import campaign_fixture as cf  # noqa: E402
 import data_utils as du  # noqa: E402
-import test_52wh_selection as wh  # noqa: E402  (bound, screen_main)
+import screens  # noqa: E402
+import test_52wh_selection as wh  # noqa: E402  (bound, screen_main, listed, leg_rules_with, values)
 import test_data_checks as tdc  # noqa: E402  (FakeClient)
 from cli_utils import get_mktcap_threshold  # noqa: E402
 
@@ -66,11 +70,6 @@ def load(topic, name="backtest.py", modname=None):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
-
-
-def screens_module():
-    import screens
-    return screens
 
 
 def quiet():
@@ -126,17 +125,15 @@ def wh52_source():
     src.execute("DELETE FROM stock_eod")
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM profile WHERE exchange = 'NYSE'"
                                       " AND symbol NOT LIKE 'DEAR%' ORDER BY 1").fetchall()]
-    days = [WH_TRADED[0] + timedelta(days=i) for i in range((WH_TRADED[1] - WH_TRADED[0]).days + 1)]
-    days = [d for d in days if d.weekday() < 5]
     rows = []
     for s in syms:
         base = 0.5 if s == "AAA" else 50.0
-        for n, d in enumerate(days):
+        for n, d in enumerate(tdc.weekdays(*WH_TRADED)):
             px = round(base * 1.001 ** n, 6)
             spike = s == "HOME" and d == WH_SPIKE
-            rows.append((s, d, cf.ep(d), px, 0.0 if spike else 1e6, px, px * 10 if spike else px))
-    src.executemany("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close, high)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+            rows.append((s, d.isoformat(), cf.ep(d), px, 0.0 if spike else 1e6, px, px * 10 if spike else px))
+    src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close, high) VALUES "
+                + wh.values(rows))
     cf.rows_checks(src)
     return src
 
@@ -170,7 +167,7 @@ def reference(topic, ex):
     key = (topic, ex)
     if key not in _REF:
         mod = load(topic)
-        calls, rules, orig, orig_rules = {}, [], mod.screen_stocks, getattr(mod, "leg_rules", None)
+        calls, rules, orig, orig_rules = {}, [], mod.screen_stocks, mod.leg_rules
 
         def spy(con, day, mktcap_min, *a, **k):
             out = orig(con, day, mktcap_min, *a, **k)
@@ -181,9 +178,7 @@ def reference(topic, ex):
             rules.append(list(exchanges))
             return orig_rules(exchanges, *a, **k)
 
-        mod.screen_stocks = spy
-        if orig_rules is not None:
-            mod.leg_rules = rules_spy
+        mod.screen_stocks, mod.leg_rules = spy, rules_spy
         with quiet():
             mod.run_single(tdc.FakeClient(source(topic)), [ex], ex, mod.DEFAULT_FREQUENCY, True, 0.02, False, None,
                            offset_days=1, exit_method="drop", win=du.RunWindow.typed(TYPED_END))
@@ -224,21 +219,24 @@ def parity_failures(topic, patch=None):
         want = calls.get(day, [])
         if [t[0] for t in want] != book:
             out.append(f"{topic} {ex} {day}: the backtest selected {[t[0] for t in want]}, the hand book is {book}")
-        try:
-            scr, bt = screen_module(topic)
-            ctx = patch(scr, bt, screens_module()) if patch else contextlib.nullcontext()
-            with ctx:
-                with quiet():
-                    got = [tuple(t) for t in scr.screen(tdc.FakeClient(source(topic)), [ex], day)]
-                csv_out, err = screen_main(scr, source(topic), ["--exchange", ex, "--date", day.isoformat(), "--csv"])
-        except (Exception, SystemExit) as e:
-            out.append(f"error: {topic} {ex} {day}: the screen: {type(e).__name__}: {e}")
-            continue
+        scr, bt = screen_module(topic)
         n = len(want[0]) if want else 0
-        if [t[:n] for t in got] != want:
-            out.append(f"{topic} {ex} {day}: the screen returned {[t[:n] for t in got]}, the backtest {want}")
-        if any(len(t) != 3 or round(t[-1], 9) != value for t in got):
-            out.append(f"{topic} {ex} {day}: the screen's {figure} isn't {value} after the recorded tuple: {got}")
+        with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+            try:
+                with quiet():
+                    got = scr.screen(tdc.FakeClient(source(topic)), [ex], day)
+                if [t[:n] for t in got] != want:
+                    out.append(f"{topic} {ex} {day}: the screen returned {[t[:n] for t in got]}, the backtest {want}")
+                if any(len(t) != 3 or round(t[-1], 9) != value for t in got):
+                    out.append(f"{topic} {ex} {day}: the screen's {figure} isn't {value} after the recorded tuple: "
+                               f"{got}")
+            except Exception as e:
+                out.append(f"error: {topic} {ex} {day}: screen(): {type(e).__name__}: {e}")
+            try:
+                csv_out, err = screen_main(scr, source(topic), ["--exchange", ex, "--date", day.isoformat(), "--csv"])
+            except (Exception, SystemExit) as e:
+                out.append(f"error: {topic} {ex} {day}: main(): {type(e).__name__}: {e}")
+                continue
         lines = csv_out.strip().splitlines()
         rows = [r.split(",") for r in lines[1:]]
         if not lines or lines[0] != f"rank,symbol,name,market_cap,{figure}":
@@ -255,9 +253,8 @@ def parity_failures(topic, patch=None):
 # ---------------------------------------------------------------- screens.py
 def window_failures():
     try:
-        s = screens_module()
-        got = s.window_dates(load(WH52), D)
-        off = s.window_dates(load(WH52), date(2015, 8, 15))
+        got = screens.window_dates(load(WH52), D)
+        off = screens.window_dates(load(WH52), date(2015, 8, 15))
     except Exception as e:
         return [f"error: window_dates: {type(e).__name__}: {e}"]
     want = [date(2014, 7, 1), date(2014, 10, 1), date(2015, 1, 1), EARLIER, D, date(2015, 10, 1), date(2016, 1, 1),
@@ -276,61 +273,53 @@ SUNDAY, FRIDAY = date(2015, 7, 12), date(2015, 7, 10)
 
 
 def day_source():
-    """NYSE lines and SPY trading every weekday of the 60 days to FRIDAY."""
-    src = cf.source_db()
-    src.execute("DELETE FROM stock_eod")
-    rows = []
-    for s in ["SPY", "HOME", "BBB", "DDD", "FFF", "NOI1"]:
-        for i in range(60):
-            d = FRIDAY - timedelta(days=i)
-            if d.weekday() < 5:
-                rows.append((s, d, cf.ep(d), 50.0 + i, 1e6, 50.0 + i))
-    src.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)", rows)
+    """The two tables screen_day reads: five NYSE lines and SPY trading every weekday of the 60 days to FRIDAY."""
+    src = duckdb.connect()
+    src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, adjClose DOUBLE, volume DOUBLE)")
+    lines = ["HOME", "BBB", "DDD", "FFF", "NOI1"]
+    src.execute("INSERT INTO profile VALUES " + wh.values((s, "NYSE") for s in lines))
+    src.execute("INSERT INTO stock_eod VALUES " + wh.values(
+        (s, d.isoformat(), 50.0, 1e6) for s in ["SPY", *lines]
+        for d in tdc.weekdays(FRIDAY - timedelta(days=59), FRIDAY)))
     return src
 
 
 def day_failures():
     try:
         with quiet():
-            got = screens_module().screen_day(tdc.FakeClient(day_source()), {"NYSE": ["NYSE"]}, today=SUNDAY)
+            got = screens.screen_day(tdc.FakeClient(day_source()), {"NYSE": ["NYSE"]}, today=SUNDAY)
     except Exception as e:
         return [f"error: screen_day: {type(e).__name__}: {e}"]
     return [] if got == FRIDAY else [f"screen_day on Sunday {SUNDAY}: {got}, want Friday {FRIDAY}"]
 
 
-def main_failures(patch=None):
+def main_failures():
     """deleveraging's main() on the NYSE leg on D: the table, --json, --output, an empty leg, the default day and
     --global."""
     src, book = source(DELEV), DELEV_BOOKS[("NYSE", D)]
-    out = []
+    out, days = [], []
+
+    def stub(client, legs, today=None):
+        days.append(legs)
+        return D
+
     try:
         scr, bt = screen_module(DELEV)
-        s = screens_module()
-        days = []
-
-        def stub(client, legs, today=None):
-            days.append(legs)
-            return D
-
-        ctx = patch(scr, bt, s) if patch else contextlib.nullcontext()
-        with ctx:
-            table, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat()])
-            doc, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--json"])
-            with tempfile.TemporaryDirectory() as tmp:
-                path = os.path.join(tmp, "out.json")
-                table2, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--output", path])
-                with open(path) as fh:
-                    saved = json.load(fh)
-            empty, _ = screen_main(scr, src, ["--exchange", "STO", "--date", D.isoformat()])
-            saved_day, s.screen_day = s.screen_day, stub
-            try:
-                default, _ = screen_main(scr, src, ["--exchange", "NYSE"])
-            finally:
-                s.screen_day = saved_day
-            glob, _ = screen_main(scr, src, ["--global", "--date", D.isoformat(), "--json"])
+        table, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat()])
+        doc, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--json"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "out.json")
+            table2, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--output", path])
+            with open(path) as fh:
+                saved = json.load(fh)
+        empty, _ = screen_main(scr, src, ["--exchange", "STO", "--date", D.isoformat()])
+        with setattr_ctx(screens, "screen_day", stub):
+            default, _ = screen_main(scr, src, ["--exchange", "NYSE"])
+        glob, _ = screen_main(scr, src, ["--global", "--date", D.isoformat(), "--json"])
     except (Exception, SystemExit) as e:
         return [f"error: main: {type(e).__name__}: {e}"]
-    listed = [ln.split()[1] for ln in table.splitlines() if ln.split()[:1] and ln.split()[0].isdigit()]
+    listed = wh.listed(table)
     if listed != book or D.isoformat() not in table or "provisional" in table:
         out.append(f"main's table lists {listed} (want {book}), dated {D}, not provisional:\n{table}")
     try:
@@ -343,12 +332,11 @@ def main_failures(patch=None):
     elif doc["picks"][0] != {"rank": 1, "symbol": book[0], "name": f"Co {book[0]}", "market_cap": 5e9,
                              "de_change": -0.5}:
         out.append(f"main --json's first pick {doc['picks'][0]}")
-    if saved != doc or [ln.split()[1] for ln in table2.splitlines()
-                        if ln.split()[:1] and ln.split()[0].isdigit()] != book:
+    if saved != doc or wh.listed(table2) != book:
         out.append(f"main --output wrote {saved} and printed {table2!r}")
     if "No qualifying stocks found." not in empty:
         out.append(f"main on an empty leg printed {empty!r}")
-    dlisted = [ln.split()[1] for ln in default.splitlines() if ln.split()[:1] and ln.split()[0].isdigit()]
+    dlisted = wh.listed(default)
     if days != [{"NYSE": ["NYSE"]}] or dlisted != book or "provisional" not in default:
         out.append(f"main without --date: screen_day got {days}, listed {dlisted}, provisional "
                    f"{'provisional' in default}")
@@ -379,25 +367,18 @@ def setattr_ctx(obj, name, value):
         setattr(obj, name, saved)
 
 
-def rules_with(**over):
-    """A patch: the screen's leg_rules with these values replaced."""
-    def patch(scr, bt, s):
-        orig = bt.leg_rules
-        return setattr_ctx(bt, "leg_rules", lambda ex, *a, **k: {**orig(ex, *a, **k), **{
-            key: (v(bt) if callable(v) else v) for key, v in over.items()}})
-    return patch
-
-
 def no_figures(scr, bt, s):
     orig = bt.screen_stocks
-    return setattr_ctx(bt, "screen_stocks", lambda *a, **k: orig(*a, **{x: v for x, v in k.items() if x != "figures"}))
+    return setattr_ctx(bt, "screen_stocks", functools.wraps(orig)(
+        lambda *a, **k: orig(*a, **{x: v for x, v in k.items() if x != "figures"})))
 
 
 MUTANTS = {
     "the screen's fetch over the day's window alone": (WH52, lambda scr, bt, s: setattr_ctx(
         s, "window_dates", lambda mod, day: [day])),
-    "the screen's data checks off": (WH52, rules_with(dc=lambda bt: du.DataChecks("uncapped", bt.DATA_CHECKS))),
-    "the screen's floor at 0": (DELEV, rules_with(mktcap_min=0)),
+    "the screen's data checks off": (WH52, lambda scr, bt, s: wh.leg_rules_with(
+        bt, lambda b: {"dc": du.DataChecks("uncapped", b.DATA_CHECKS)})),
+    "the screen's floor at 0": (DELEV, lambda scr, bt, s: wh.leg_rules_with(bt, lambda b: {"mktcap_min": 0})),
     "the screen's ranking figure dropped": (DELEV, no_figures),
 }
 

@@ -23,15 +23,13 @@ Usage:
 
 import os
 import sys
+from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import backtest
 import screens
 
-
-def screen(client, exchanges, day=None, verbose=False):
-    day = day or screens.screen_day(client, {"leg": exchanges})
-    return screens.run_day(backtest, client, exchanges, day, verbose)
+screen = partial(screens.screen, backtest)
 
 
 def main():
