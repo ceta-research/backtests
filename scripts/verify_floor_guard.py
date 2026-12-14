@@ -223,6 +223,8 @@ SCOPE_ALLOW = {
     "pairs_universe.py",
     # The API client's catalog groups and LLM-context wrappers (a root .py file).
     "cr_client.py",
+    # The README's API table lists those two methods.
+    "README.md",
     # Wave 3 rerun: each rerun topic's README restates its results.
     "52-week-high/README.md",
     "dcf-discount/README.md",
