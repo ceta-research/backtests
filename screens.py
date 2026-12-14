@@ -17,13 +17,18 @@ import cli_utils
 import data_utils
 from cr_client import CetaResearch
 
+# (ref_days, fetch_window_days) for a topic without data checks: the same nearby windows, which its oscillation
+# filter reads as a backtest run's does.
+NO_CHECKS_WINDOW = (400, 11)
+
 
 def window_dates(mod, day):
     """The dates the fetch takes for a screen on day: the topic's rebalance calendar's dates whose fetch window
     [d, d + fetch_window_days] reaches within the sibling reference's ref_days of day, either side, and day itself.
     So data check T and a lookback no longer than ref_days (52-week-high's 390 days) see what a backtest run sees."""
-    cfg = getattr(mod, "DATA_CHECKS", data_utils.DATA_CHECKS_V1)
-    span, fetch = timedelta(days=cfg["sibling"]["ref_days"]), timedelta(days=cfg["fetch_window_days"])
+    cfg = getattr(mod, "DATA_CHECKS", None)
+    days = (cfg["sibling"]["ref_days"], cfg["fetch_window_days"]) if cfg else NO_CHECKS_WINDOW
+    span, fetch = (timedelta(days=n) for n in days)
     grid = data_utils.generate_rebalance_dates(
         day.year - 2, day.year + 2, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None)
     )

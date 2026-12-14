@@ -1197,7 +1197,7 @@ def legs_failures(src, spec=None):
     return out
 
 
-LEG_MUTANTS = {"australia left out of --global": ('            ("australia",   ["ASX"]),\n', "")}
+LEG_MUTANTS = {"australia left out of --global": ('    ("australia",   ["ASX"]),\n', "")}
 
 
 def leg_file_survivors():
