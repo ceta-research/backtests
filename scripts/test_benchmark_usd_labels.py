@@ -15,7 +15,8 @@ under a topic's folder:
   2 RUNS      every selected generator runs to the end on check 1's results or stops after its growth charts
               with the error and figure count pinned in STOPS
   3 LOCAL     on the plain results, charts whose benchmark is their own local index keep local end labels and
-              no "S&P 500, USD" legend
+              no "S&P 500, USD" legend (LOCAL), and charts whose unnamed benchmark series is the S&P 500's
+              name it "S&P 500, USD", which only the full results can tell (SERIES)
   4 MUTANTS   each check above fails on code that breaks it
 
 Selected: every */generate_charts.py whose source calls annotate( or contains "spy", 'spy' (with the quotes)
@@ -49,10 +50,14 @@ STOPS = {
 EXEMPT = {"dcf-threshold": "labels the S&P 500 in US$ by its own code, in units, and names USD in its footer"}
 LOCAL = {"qarp": {"india_cumulative_growth.png": "Rs", "germany_cumulative_growth.png": "EUR"},
          "low-pe": {"india_cumulative_growth.png": "Rs"}}
+# plain results whose benchmark series is the S&P 500's with no recorded name: found only from the full results
+SERIES = {"high-yield": ("1_brazil_cumulative_growth.png", "1_australia_cumulative_growth.png")}
 MUTANTS = [   # (check, file, anchor, replacement, topics)
     (1, "chart_utils.py", '        prefix = "US$"\n', "        pass\n", ("low-pe", "defensive-quality")),
     (1, "cash-conversion/generate_charts.py", "if vals is spy_cum", "if vals is low_cum", ("cash-conversion",)),
     (3, "qarp/generate_charts.py", "benchmark_money(spy_final_k, src,", "benchmark_money(spy_final_k, data,", ("qarp",)),
+    (3, "high-yield/generate_charts.py", "benchmark_legend(all_results, key,", "benchmark_legend({key: data}, key,",
+     ("high-yield",)),
 ]
 FAIL = []
 
@@ -221,7 +226,12 @@ def local_failures(runs):
     prefix, and no legend reads 'S&P 500, USD'."""
     out = []
     for topic in runs:
-        for name, want in LOCAL[topic].items():
+        for name in SERIES.get(topic, ()):
+            fig = runs[topic]["figures"].get(name)
+            labels = [label for ax in fig or [] for label, *_ in ax["lines"]]
+            if sum("S&P 500, USD" in x for x in labels) != 1:
+                out.append(f"{topic}/{name}: lines {labels}, not one 'S&P 500, USD' (an S&P 500 series)")
+        for name, want in LOCAL.get(topic, {}).items():
             fig = runs[topic]["figures"].get(name)
             if fig is None:
                 out.append(f"{topic}/{name}: not drawn")
@@ -235,7 +245,8 @@ def local_failures(runs):
 
 
 CHECKS = {1: lambda topics, cu, sources: stand_in_failures(run(topics, True, cu, sources)),
-          3: lambda topics, cu, sources: local_failures(run(topics or sorted(LOCAL), False, cu, sources))}
+          3: lambda topics, cu, sources: local_failures(run(topics or sorted({*LOCAL, *SERIES}), False, cu,
+                                                            sources))}
 
 
 def mutant_failures():

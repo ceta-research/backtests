@@ -48,7 +48,7 @@ def cumulative_growth(returns):
     return curve
 
 
-def plot_cumulative(data, label, output_path, all_data=None):
+def plot_cumulative(data, label, output_path, all_data):
     """Cumulative growth chart: Quality Momentum vs SPY."""
     annual = data["annual_returns"]
     years = [ar["year"] for ar in annual]
@@ -67,8 +67,7 @@ def plot_cumulative(data, label, output_path, all_data=None):
     # local-currency portfolio against a dollar benchmark, so say so on the chart.
     key = data.get("universe")
     cross = currency_code(key) != "USD"
-    source = all_data if all_data is not None else {key: data}
-    bench_name = benchmark_legend(source, key, name=f"S&P 500 (SPY{', USD' if cross else ''})")
+    bench_name = benchmark_legend(all_data, key, name=f"S&P 500 (SPY{', USD' if cross else ''})")
     ax.plot(x, spy_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
             label=f"{bench_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
