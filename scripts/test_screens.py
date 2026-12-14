@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Offline check of twenty-three live screens that once stopped before printing a row (no network).
+"""Offline check of twenty-two live screens that once stopped before printing a row (no network).
 
-deleveraging, revenue-accel and low-debt: each screen.py compiles, and its SQL for NSE runs on a warehouse built
+deleveraging's screen runs its backtest's own fetch and screen now: scripts/test_screen_parity.py checks it.
+
+revenue-accel and low-debt: each screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
 india, main() in its default mode sends that SQL once and prints that row as a table row. With --cloud it sends
 the Code Execution API one program and prints what the run printed; the program compiles and, run against a
@@ -19,8 +21,8 @@ Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-moment
 relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
 pairs-multi-pair. With --preset us, main() sends SQL that runs on the typed warehouse, its last query returns the
 rows DATED wants, and it prints the first of them. The pairs' figures come from pair_reference, built on the pairs
-tests' own arithmetic, and their returns pair only within a sector. Each date cast taken out (CASTS per screen, and
-deleveraging's) must fail on the binder's refusal; each widened window and the cross-sector join must change the
+tests' own arithmetic, and their returns pair only within a sector. Each date cast taken out (CASTS per screen)
+must fail on the binder's refusal; each widened window and the cross-sector join must change the
 rows.
 
 Ten screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, cyclical-timing,
@@ -128,12 +130,6 @@ INDIA = EXCHANGE_PRESETS["india"]["exchanges"]   # not the default leg, and a fl
 # topic: (the row its SQL returns on screens_warehouse(), its table row's tokens in default mode, the --cloud
 # program's row tokens)
 BRACE = {
-    "deleveraging": (
-        {"symbol": "DLV", "companyName": "Deleverage Co", "exchange": "NSE", "sector": "Industrials",
-         "de_current": 0.9, "de_prior": 1.2, "de_change_pct": -25.0, "roe_pct": 12.0, "market_cap_bn": 35.0,
-         "fy_end": str(TODAY - timedelta(days=100))},
-        ["DLV", "Deleverage Co", "-25.0%", "1.20→ 0.90", "12.0%", "35.00B"],
-        ["DLV", "Deleverage Co", "-25.0%", "1.2→  0.9", "ROE= 12.0%", "MCap=   35.0B"]),
     "revenue-accel": (
         {"exchange": "NSE", "symbol": "RAC", "companyName": "Accel Co", "sector": "Technology", "growth_pct": 12.0,
          "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 25.0},
@@ -177,17 +173,12 @@ SCHEMA = {
 }
 # (table, row): one line for each screen on NSE today, each passing its own screen only
 SCREEN_ROWS = [
-    ("financial_ratios", {"symbol": "DLV", "debtToEquityRatio": 0.9, "date": BRACE["deleveraging"][0]["fy_end"],
-                          "period": "FY"}),
-    ("financial_ratios", {"symbol": "DLV", "debtToEquityRatio": 1.2, "date": str(TODAY - timedelta(days=465)),
-                          "period": "FY"}),
     ("income_statement", {"symbol": "RAC", "revenue": 100.0, "dateEpoch": utc_epoch(TODAY - timedelta(days=800)),
                           "period": "FY"}),
     ("income_statement", {"symbol": "RAC", "revenue": 108.0, "dateEpoch": utc_epoch(TODAY - timedelta(days=435)),
                           "period": "FY"}),
     ("income_statement", {"symbol": "RAC", "revenue": 120.96, "dateEpoch": utc_epoch(TODAY - timedelta(days=70)),
                           "period": "FY"}),
-    ("key_metrics_ttm", {"symbol": "DLV", "returnOnEquityTTM": 0.12, "marketCap": 35e9}),
     ("key_metrics_ttm", {"symbol": "RAC", "returnOnEquityTTM": 0.18, "marketCap": 25e9}),
     ("key_metrics_ttm", {"symbol": "LDQ", "returnOnEquityTTM": 0.15, "marketCap": 72.5e9, "freeCashFlowYieldTTM": 0.04}),
     ("financial_ratios_ttm", {"symbol": "RAC", "debtToEquityRatioTTM": 0.45}),
@@ -308,12 +299,6 @@ def cast_mutants(text):
 
 
 BRACE_MUTANTS = {
-    "deleveraging": {
-        **brace_mutants("{{r['de_change_pct']:>7.1f}}%"),
-        **cast_mutants(read(path("deleveraging"))),
-        "the alias that hid CURRENT_DATE": ("date AS fy_end\n", "date AS fy_end, date AS current_date\n"),
-        "the prior year read 18 months back": ("CURRENT_DATE - INTERVAL 12 MONTH", "CURRENT_DATE - INTERVAL 18 MONTH"),
-    },
     "revenue-accel": {
         **brace_mutants("growth={{r.get('growth_pct',0):.1f}}%"),
         "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
@@ -630,8 +615,8 @@ DATED = {
           "price_a": Near(PA[day(1)], 2), "price_b": Near(PB[day(1)], 2)}],
         ["PA", "PB", "Technology"]),
 }
-# The date bounds each screen casts, one mutant each (deleveraging's run in BRACE_MUTANTS)
-CASTS = {"deleveraging": 3, "quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
+# The date bounds each screen casts, one mutant each
+CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
 # oversold-quality: its TTM filter, then its RSI on the lines that pass. cyclical-timing: its signal, then its picks.

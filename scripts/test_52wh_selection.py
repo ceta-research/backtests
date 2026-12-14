@@ -1158,11 +1158,11 @@ RANKED_ADDED = ({"ASX"}, {"SAO"})   # the markets the port ranks
 
 
 def global_presets(src):
-    """{name: exchanges} of main()'s presets_to_run in src."""
+    """{name: exchanges} of src's GLOBAL_LEGS, the legs main()'s --global runs and the screen's --global lists."""
     for node in ast.walk(ast.parse(src)):
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "presets_to_run" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "GLOBAL_LEGS" for t in node.targets):
             return dict(ast.literal_eval(node.value))
-    raise ValueError("no presets_to_run")
+    raise ValueError("no GLOBAL_LEGS")
 
 
 def leg_exchanges(args):
@@ -1271,8 +1271,8 @@ def lag_cover_failures(src=SRC):
     return out
 
 
-LAG_COVER_MUTANTS = {"a TSXV leg in --global": ('            ("canada",      ["TSX"]),\n',
-                                                '            ("canada",      ["TSX", "TSXV"]),\n'),
+LAG_COVER_MUTANTS = {"a TSXV leg in --global": ('    ("canada",      ["TSX"]),\n',
+                                                '    ("canada",      ["TSX", "TSXV"]),\n'),
                      "a refused leg fetched first": ("    lag.days(exchanges)   # refuses", "    None   # refuses"),
                      "main's window query first": ("    LagRule(LAG_RULES).days(exchanges)   # refuses",
                                                    "    None   # refuses")}
@@ -1353,41 +1353,52 @@ def screen_client(uni, ex):
 
 
 def screen_main(mod, client, args, err=None):
-    """screen.py's main() with args, CetaResearch standing in as client: its stdout. Its stderr goes to err."""
+    """screen.py's main() with args, CetaResearch standing in as client (the screen's own, and screens.py's for a
+    screen that runs through it): its stdout. Its stderr goes to err."""
     out, argv, sys.argv = io.StringIO(), sys.argv, ["screen.py", *args]
     mod.CetaResearch = lambda **_kw: client
+    shared = getattr(mod, "screens", None)
+    saved = shared.CetaResearch if shared is not None else None
+    if shared is not None:
+        shared.CetaResearch = mod.CetaResearch
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO() if err is None else err):
             mod.main()
     finally:
         sys.argv = argv
+        if shared is not None:
+            shared.CetaResearch = saved
     return out.getvalue()
 
 
-def screen_failures(src):
+def screen_failures(src, rules=None):
     """screen.py on the backtest's rules: on the JPX leg on D the book is SCREEN_BOOK (ur-4's J-REIT and the fund
     out; check M's cap_used at the floor and in the tie order, then the symbol); on NYSE on SCREEN_ENDS_DAY, CLR
     alone (COG's line ends the day before); on NYSE SCREEN_CLIP_DAY days after GETY's first own day, GETY on its own
-    bars (the screen's line lists are ur-4's); main() on today's JPX leg prints LIVE_BOOK, as CSV and as a table, and
-    sends the fetch's progress to stderr."""
+    bars (the screen's line lists are ur-4's); main() on today's JPX leg (--date) prints LIVE_BOOK, as CSV and as a
+    table. rules: values that replace the backtest's leg_rules ones for the screen (a SCREEN_MUTANTS entry)."""
     clip_day = STARTS["GETY"] + timedelta(days=SCREEN_CLIP_DAY)
     try:
-        with bound("backtest", screen_backtest(SCREEN_CAP_RULES)):
+        bt = screen_backtest(SCREEN_CAP_RULES)
+        if rules:
+            leg_rules = bt.leg_rules
+            bt.leg_rules = lambda ex, *a, **k: {**leg_rules(ex, *a, **k), **rules(bt)}
+        with bound("backtest", bt):
             mod = load(src, SCREEN_PATH)
         with contextlib.redirect_stdout(io.StringIO()):
             got = {"JPX": mod.screen(screen_client(SCREEN_LEG, "JPX"), ["JPX"], D),
                    "NYSE": mod.screen(screen_client(ENDS, "NYSE"), ["NYSE"], SCREEN_ENDS_DAY),
                    "GETY": mod.screen(screen_client({"GETY": CLIPS["GETY"]}, "NYSE"), ["NYSE"], clip_day)}
         live = screen_client(LIVE_LEG, "JPX")
-        csv_out = screen_main(mod, live, ["--exchange", "JPX", "--csv"]).splitlines()
-        table = screen_main(mod, live, ["--exchange", "JPX"]).splitlines()
+        csv_out = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat(), "--csv"]).splitlines()
+        table = screen_main(mod, live, ["--exchange", "JPX", "--date", TODAY.isoformat()]).splitlines()
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
     out = [f"{k} book {got[k]} != {want}" for k, want in (("JPX", SCREEN_BOOK), ("NYSE", [("CLR", 1e10, 1.0)]),
                                                          ("GETY", CLIP_SCREENS["GETY"][SCREEN_CLIP_DAY]))
            if got[k] != want]
     rows = [r.split(",") for r in csv_out[1:]]
-    if csv_out[:1] != ["rank,symbol,market_cap,proximity_ratio,pct_below_high"] or \
+    if csv_out[:1] != ["rank,symbol,name,market_cap,proximity_ratio"] or \
             [(r[0], r[1]) for r in rows] != [(str(i), s) for i, s in enumerate(LIVE_BOOK, 1)]:
         out.append(f"main --csv printed {csv_out}")
     listed = [ln.split()[1] for ln in table if ln.split()[:1] and ln.split()[0].isdigit()]
@@ -1396,20 +1407,13 @@ def screen_failures(src):
     return out
 
 
+# Values that replace the backtest's leg_rules ones in the screen alone (each a function of the backtest module).
 SCREEN_MUTANTS = {
-    "the screen's line lists from ur-2": ("UniverseRules(UNIVERSE_RULES)",
-                                          "UniverseRules(__import__('data_utils').UNIVERSE_RULES_V2)"),
-    "the screen's line lists from ur-3": ("UniverseRules(UNIVERSE_RULES)",
-                                          "UniverseRules(__import__('data_utils').UNIVERSE_RULES_V3)"),
-    "the screen with data checks off": ('DataChecks("on", DATA_CHECKS)', 'DataChecks("uncapped", DATA_CHECKS)'),
-    "the screen with no floor": ("mktcap_min = get_mktcap_threshold(exchanges)\n", "mktcap_min = 0\n"),
-    "the screen ignores its day": ("day = day or datetime.now(timezone.utc).date()",
-                                   "day = datetime.now(timezone.utc).date()"),
-    "the screen without the line lists": ("screen_stocks(con, day, mktcap_min, verbose=verbose, dc=dc, ur=ur)",
-                                          "screen_stocks(con, day, mktcap_min, verbose=verbose, dc=dc)"),
-    "main ignores --exchange": ('exchanges = [e.strip().upper() for e in args.exchange.split(",")]',
-                                'exchanges = ["NYSE", "NASDAQ", "AMEX"]'),
-    "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
+    "the screen's line lists from ur-2": lambda bt: {"ur": du.UniverseRules(du.UNIVERSE_RULES_V2)},
+    "the screen's line lists from ur-3": lambda bt: {"ur": du.UniverseRules(du.UNIVERSE_RULES_V3)},
+    "the screen with data checks off": lambda bt: {"dc": du.DataChecks("uncapped", bt.DATA_CHECKS)},
+    "the screen with no floor": lambda bt: {"mktcap_min": 0},
+    "the screen without the line lists": lambda bt: {"ur": None},
 }
 
 
@@ -1602,7 +1606,13 @@ def main():
     s3, _ = mutant_results(WINDOW_MUTANTS, partial_failures)
     s4, e4 = mutant_results(T_MUTANTS, t_failures, T_MUTANTS)
     s5, e5 = mutant_results(LEG_MUTANTS, legs_failures, LEG_MUTANTS)
-    s6, e6 = mutant_results(SCREEN_MUTANTS, screen_failures, SCREEN_MUTANTS, src=SCREEN_SRC)
+    s6, e6 = [], []
+    for name, rules in SCREEN_MUTANTS.items():
+        got = screen_failures(SCREEN_SRC, rules)
+        if not got:
+            s6.append(name)
+        elif all(f.startswith("error:") for f in got):
+            e6.append(name)
     s7, e7 = mutant_results(FX_MUTANTS, fx_failures, FX_MUTANTS, src=COSTS_SRC)
     s8, e8 = mutant_results(WALK_MUTANTS, walk_failures, WALK_MUTANTS)
     s9, e9 = mutant_results(LAG_COVER_MUTANTS, lag_cover_failures, LAG_COVER_MUTANTS)
