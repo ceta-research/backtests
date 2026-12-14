@@ -22,7 +22,8 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_cumulative, benchmark_label, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+                         localize_money_title, money, money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -85,7 +86,7 @@ def chart_cumulative_growth(exchange_key, filename):
     tracks = [
         ("Safe (Z>2.99)", "safe", COLORS["safe"], "-", 2.2),
         ("Distress (Z<1.81)", "distress", COLORS["distress"], "-", 2.2),
-        (benchmark_label(exchange_data, exchange_key), "spy", COLORS["spy"], "--", 1.8),
+        (benchmark_legend(exchange_data, exchange_key), "spy", COLORS["spy"], "--", 1.8),
     ]
 
     fig, ax = plt.subplots(figsize=(12, 6))
@@ -109,7 +110,11 @@ def chart_cumulative_growth(exchange_key, filename):
 
         final_k = vals[-1] / 1000
         offset_y = {"safe": 8, "distress": -16, "spy": -28}.get(key, 0)
-        ax.annotate(money(final_k, exchange_key, suffix="K"), xy=(years[-1], vals[-1]),
+        if key == "spy":
+            end_label = benchmark_money(final_k, exchange_data, exchange_key, suffix="K")
+        else:
+            end_label = money(final_k, exchange_key, suffix="K")
+        ax.annotate(end_label, xy=(years[-1], vals[-1]),
                     xytext=(8, offset_y), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=color)
 

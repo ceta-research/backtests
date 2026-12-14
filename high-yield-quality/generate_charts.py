@@ -2,7 +2,8 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
+                         money_axis_label, money_formatter)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -108,16 +109,18 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
     fig, ax = plt.subplots(figsize=(12, 6))
 
     if len(exchanges) == 1:
-        bench_years, bench_vals = get_benchmark_cumulative(exchanges[0])
-        bench_cagr = data[exchanges[0]]["spy"]["cagr"]
-        bench_name = data[exchanges[0]].get("benchmark_name", "S&P 500")
+        bench_key = exchanges[0]
+        bench_years, bench_vals = get_benchmark_cumulative(bench_key)
+        bench_cagr = data[bench_key]["spy"]["cagr"]
+        bench_name = data[bench_key].get("benchmark_name", "S&P 500")
     else:
+        bench_key = "us"
         bench_years, bench_vals = get_spy_cumulative()
-        bench_cagr = data["us"]["spy"]["cagr"]
+        bench_cagr = data[bench_key]["spy"]["cagr"]
         bench_name = "S&P 500"
     spy_years, spy_vals = bench_years, bench_vals
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{bench_name} ({bench_cagr}% CAGR)", linestyle="--")
+            label=f"{benchmark_legend(data, bench_key, name=bench_name)} ({bench_cagr}% CAGR)", linestyle="--")
 
     for ex_key in exchanges:
         ex = data[ex_key]
@@ -133,7 +136,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
                     fontsize=9, fontweight="bold", color=COLORS[ex_key])
 
     spy_final_k = spy_vals[-1] / 1000
-    ax.annotate(money(spy_final_k, exchanges[0], suffix="K"),
+    ax.annotate(benchmark_money(spy_final_k, data, bench_key, suffix="K"),
                 xy=(spy_years[-1], spy_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color=COLORS["SPY"])

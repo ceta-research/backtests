@@ -13,7 +13,8 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import benchmark_label, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
+                         money, money_axis_label, money_formatter)
 import os
 from pathlib import Path
 
@@ -78,7 +79,7 @@ def chart_cumulative_piotroski(exchange_key, region_label, filename):
         "All Value": ("all", COLORS["all_value"]),
         "Score 0-2": ("low", COLORS["score_0_2"]),
         # "spy" holds the exchange's local index after the benchmark reruns
-        benchmark_label(exchange_data, exchange_key): ("spy", COLORS["spy"]),
+        benchmark_legend(exchange_data, exchange_key): ("spy", COLORS["spy"]),
     }
 
     fig, ax = plt.subplots(figsize=(12, 6))
@@ -106,7 +107,11 @@ def chart_cumulative_piotroski(exchange_key, region_label, filename):
 
         final_k = vals[-1] / 1000
         offset_y = {"high": 8, "all": -4, "low": -16, "spy": -28}.get(key, 0)
-        ax.annotate(money(final_k, exchange_key, suffix="K"), xy=(years[-1], vals[-1]),
+        if key == "spy":
+            end_label = benchmark_money(final_k, exchange_data, exchange_key, suffix="K")
+        else:
+            end_label = money(final_k, exchange_key, suffix="K")
+        ax.annotate(end_label, xy=(years[-1], vals[-1]),
                     xytext=(8, offset_y), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=color)
 

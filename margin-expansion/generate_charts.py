@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from chart_utils import benchmark_label, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
+                         money, money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -135,7 +136,7 @@ def chart_cumulative_growth(data, universe, region):
     ax.plot(years, con_cum, color=C_CON, linewidth=1.6, alpha=0.7,
             label=f"Contracting <-1pp ({con_cagr}% CAGR)")
     ax.plot(years, spy_cum, color=C_SPY, linewidth=1.8, linestyle="--",
-            label=f"{bench} ({spy_cagr}% CAGR)")
+            label=f"{benchmark_legend(data, universe)} ({spy_cagr}% CAGR)")
 
     for vals, color, offset_y in [
         (exp_cum, C_EXP, 0),
@@ -144,7 +145,11 @@ def chart_cumulative_growth(data, universe, region):
         (spy_cum, C_SPY, -14),
     ]:
         final_k = vals[-1] / 1000
-        ax.annotate(money(final_k, universe, suffix="K"),
+        if vals is spy_cum:
+            end_label = benchmark_money(final_k, data, universe, suffix="K")
+        else:
+            end_label = money(final_k, universe, suffix="K")
+        ax.annotate(end_label,
                     xy=(years[-1], vals[-1]),
                     xytext=(8, offset_y), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=color)

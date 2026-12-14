@@ -3,8 +3,8 @@ import matplotlib
 matplotlib.use('Agg')
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, is_usd_benchmark_proxy, localize_money_title, money,
-                         money_axis_label, money_formatter)
+from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, is_usd_benchmark_proxy,
+                         localize_money_title, money, money_axis_label, money_formatter)
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from matplotlib.lines import Line2D
@@ -135,7 +135,7 @@ def chart_cumulative_growth(data, universe, region):
     ax.plot(years, high_cum, color=C_HIGH, linewidth=1.6, alpha=0.7,
             label=f"High CCC >90d ({high_cagr}% CAGR{cash['high']})")
     ax.plot(years, spy_cum, color=C_SPY, linewidth=1.8, linestyle="--",
-            label=f"{bench} ({spy_cagr}% CAGR)")
+            label=f"{benchmark_legend(data, universe, name=bench)} ({spy_cagr}% CAGR)")
 
     # Final value annotations
     for vals, color, offset_y in [
@@ -145,7 +145,11 @@ def chart_cumulative_growth(data, universe, region):
         (spy_cum, C_SPY, -14),
     ]:
         final_k = vals[-1] / 1000
-        ax.annotate(money(final_k, universe, suffix="K"),
+        if vals is spy_cum:
+            end_label = benchmark_money(final_k, data, universe, suffix="K")
+        else:
+            end_label = money(final_k, universe, suffix="K")
+        ax.annotate(end_label,
                     xy=(years[-1], vals[-1]),
                     xytext=(8, offset_y), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=color)
