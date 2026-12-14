@@ -16,7 +16,8 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import benchmark_label, money, money_axis_label, money_formatter, currency_prefix, localize_money_title
+from chart_utils import (benchmark_label, benchmark_legend, money, money_axis_label, money_formatter,
+                         currency_prefix, localize_money_title)
 import json
 import os
 import sys
@@ -99,7 +100,7 @@ def chart_cumulative(results, universe_name, output_prefix=""):
         ("quality_roe", "Quality ROE", COLORS["quality_roe"]),
         ("margin_driven", "Margin-Driven (Q1)", COLORS["margin_driven"]),
         ("leverage_driven", "Leverage-Driven (Q1)", COLORS["leverage_driven"]),
-        ("spy", benchmark_label({universe_name: results}, universe_name), COLORS["spy"]),
+        ("spy", benchmark_legend({universe_name: results}, universe_name), COLORS["spy"]),
     ]:
         vals = cumulative_growth(ar, track)
         ax.plot(x_labels, vals, label=label, color=color, linewidth=2)

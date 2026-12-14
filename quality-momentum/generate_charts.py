@@ -16,7 +16,8 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import money, money_axis_label, money_formatter, currency_code, currency_prefix, localize_money_title
+from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_code,
+                         currency_prefix, localize_money_title)
 import os
 import sys
 
@@ -47,7 +48,7 @@ def cumulative_growth(returns):
     return curve
 
 
-def plot_cumulative(data, label, output_path):
+def plot_cumulative(data, label, output_path, all_data=None):
     """Cumulative growth chart: Quality Momentum vs SPY."""
     annual = data["annual_returns"]
     years = [ar["year"] for ar in annual]
@@ -64,9 +65,12 @@ def plot_cumulative(data, label, output_path):
             label=f"Quality Momentum  (CAGR: {data['portfolio']['cagr']:.1f}%)")
     # Every exchange in this topic ran against SPY. Off the US exchanges that is a
     # local-currency portfolio against a dollar benchmark, so say so on the chart.
-    cross = currency_code(data.get("universe")) != "USD"
+    key = data.get("universe")
+    cross = currency_code(key) != "USD"
+    source = all_data if all_data is not None else {key: data}
+    bench_name = benchmark_legend(source, key, name=f"S&P 500 (SPY{', USD' if cross else ''})")
     ax.plot(x, spy_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
-            label=f"S&P 500 (SPY{', USD' if cross else ''})  (CAGR: {data['spy']['cagr']:.1f}%)")
+            label=f"{bench_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
     ax.set_title(f"Quality Momentum vs S&P 500\n{label}",
                  fontsize=14, fontweight="bold", pad=12)
@@ -276,7 +280,7 @@ def main():
         print(f"\n  {label}")
         plot_cumulative(
             data, label,
-            os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png")
+            os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"), all_data=all_data
         )
         plot_annual_returns(
             data, label,

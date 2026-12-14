@@ -8,18 +8,17 @@ under a topic's folder:
 
   1 STAND-IN  every leg the results load gets a recorded SPY benchmark, so is_usd_benchmark_proxy answers True
               for every non-USD leg and every caller. On each local-currency growth chart (an end label or a
-              "Portfolio Value" axis in a local currency, or an end label in US$), one line's label, and only
-              one, reads "S&P 500, USD"; where lines carry end labels, that line's reads "US$" and no other
-              line's does. An end label is a money figure in thousands or millions ("Rs149K"). EXEMPT names
+              "Portfolio Value" or "Growth of" axis in a local currency, or an end label in US$), exactly
+              one line's label reads "S&P 500, USD". Where lines carry end labels, only that line's reads
+              "US$". An end label is a money figure in thousands or millions ("Rs149K"). EXEMPT names
               dcf-threshold, which labels the S&P 500 in US$ by its own code.
-  2 RUNS      every selected generator runs to the end in check 1's run, but magic-formula and earnings-yield:
-              their comparison charts need a ranked non-US leg, which check 1's results leave none of, so
-              they stop there, after the number of figures STOPS pins
+  2 RUNS      every selected generator runs to the end on check 1's results or stops after its growth charts
+              with the error and figure count pinned in STOPS
   3 LOCAL     on the plain results, charts whose benchmark is their own local index keep local end labels and
               no "S&P 500, USD" legend
   4 MUTANTS   each check above fails on code that breaks it
 
-Selected: every */generate_charts.py that calls annotate( or benchmark_legend(.
+Selected: every */generate_charts.py whose source contains "spy", 'spy' (including the quotes), or sp500.
 Usage:  python scripts/test_benchmark_usd_labels.py [--topic TOPIC[,TOPIC...]]
 """
 import argparse
@@ -36,9 +35,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART_UTILS = os.path.join(ROOT, "chart_utils.py")
 LEG_KEYS = ("portfolio", "portfolios", "spy", "annual_returns")
 END_LABEL = re.compile(r"^(\D*?)-?\d[\d,]*(\.\d+)?[KM]\b")
-VALUE_AXIS = re.compile(r"^Portfolio Value \(([^)\d\s]{1,4}) ?[\d)]")   # "(ZAR)", "(Rs10,000 initial)"
-# check 2's known stops: the error and how many figures each draws first, its growth and annual charts
-STOPS = {"magic-formula": ("IndexError", 4), "earnings-yield": ("IndexError", 12)}
+VALUE_AXIS = re.compile(
+    r"^Portfolio Value \(([^)\d\s]{1,4}) ?[\d)]"   # "(ZAR)", "(Rs10,000 initial)"
+    r"|^Growth of ([^\d\s]{1,4}) ?\d"                # "Growth of Rs1", "Growth of ZAR 1"
+)
+# Stamping leaves no ranked non-US leg for these comparison charts, after the growth and annual charts.
+STOPS = {
+    "magic-formula": ("IndexError", 4),
+    "earnings-yield": ("IndexError", 12),
+    "price-momentum": ("IndexError", 34),
+}
 EXEMPT = {"dcf-threshold": "labels the S&P 500 in US$ by its own code, in units, and names USD in its footer"}
 LOCAL = {"qarp": {"india_cumulative_growth.png": "Rs", "germany_cumulative_growth.png": "EUR"},
          "low-pe": {"india_cumulative_growth.png": "Rs"}}
@@ -61,8 +67,11 @@ def selected(only=None):
     out = []
     for topic in sorted(os.listdir(ROOT)):
         path = os.path.join(ROOT, topic, "generate_charts.py")
-        if os.path.isfile(path) and re.search(r"annotate\(|benchmark_legend\(", open(path).read()):
-            out.append(topic)
+        if os.path.isfile(path):
+            with open(path) as fh:
+                source = fh.read()
+            if any(marker in source for marker in ('"spy"', "'spy'", "sp500")):
+                out.append(topic)
     return [t for t in out if t in only] if only else out
 
 
@@ -176,10 +185,9 @@ def is_local(text):
 
 
 def has_local(fig):
-    """Whether a figure is a local-currency growth chart: an end label, or a "Portfolio Value (<prefix>...)"
-    axis, in a local currency, or an end label in US$, which only a non-USD chart prints."""
+    """Whether a figure has a local end label, a local Portfolio Value or Growth of axis, or a US$ end label."""
     texts = [text for ax in fig for _, text in ends(ax)]
-    axis = [m.group(1).strip() for ax in fig for m in [VALUE_AXIS.match(ax["ylabel"])] if m]
+    axis = [m.group(1) or m.group(2) for ax in fig for m in [VALUE_AXIS.match(ax["ylabel"])] if m]
     return (any(is_local(t) for t in texts) or any(p and p not in ("$", "US$") for p in axis)
             or any(prefix(t) == "US$" for t in texts))
 
@@ -251,7 +259,7 @@ def mutant_failures():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--topic", help="comma-separated topics (default: every generator that annotates)")
+    ap.add_argument("--topic", help="comma-separated topics (default: every generator that reads a benchmark series)")
     only = ap.parse_args().topic
     only = only.split(",") if only else None
     topics = selected(only)

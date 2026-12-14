@@ -29,7 +29,7 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import currency_prefix, money_formatter
+from chart_utils import benchmark_legend, currency_prefix, money_formatter
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -57,6 +57,8 @@ def plot_cumulative(data, label, output_path, bench_label="S&P 500 (SPY)"):
 
     port_curve = cumulative_growth(port_rets)
     spy_curve = cumulative_growth(spy_rets)
+    key = data.get("universe")
+    legend_name = benchmark_legend({key: data}, key, name=bench_label)
 
     x = [years[0] - 1] + years
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -64,7 +66,7 @@ def plot_cumulative(data, label, output_path, bench_label="S&P 500 (SPY)"):
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,
             label=f"Earnings Consistency  (CAGR: {data['portfolio']['cagr']:.1f}%)")
     ax.plot(x, spy_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
-            label=f"{bench_label}  (CAGR: {data['spy']['cagr']:.1f}%)")
+            label=f"{legend_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
     ax.set_title(f"Earnings Growth Consistency vs {bench_label}\n{label}",
                  fontsize=14, fontweight="bold", pad=12)

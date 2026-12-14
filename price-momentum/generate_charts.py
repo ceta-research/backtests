@@ -18,7 +18,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, currency_prefix, localize_money_title, market_name, money,
+from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, market_name, money,
                          money_axis_label, money_formatter, not_ranked_lines, own_index_counts,
                          own_index_verdict, save_own_index_chart, short_window_lines)
 
@@ -58,6 +58,8 @@ def plot_cumulative(data, label, bench_label, output_path):
 
     port_curve = cumulative_growth(port_rets)
     spy_curve = cumulative_growth(spy_rets)
+    key = data.get("universe")
+    legend_name = benchmark_legend({key: data}, key, name=bench_label)
 
     x = [years[0] - 1] + years
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -65,7 +67,7 @@ def plot_cumulative(data, label, bench_label, output_path):
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,
             label=f"12M Momentum  (CAGR: {data['portfolio']['cagr']:.1f}%)")
     ax.plot(x, spy_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
-            label=f"{bench_label}  (CAGR: {data['spy']['cagr']:.1f}%)")
+            label=f"{legend_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
     ax.set_title(f"12-Month Momentum vs {bench_label}\n{label}",
                  fontsize=14, fontweight="bold", pad=12)
