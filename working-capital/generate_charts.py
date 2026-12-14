@@ -106,8 +106,6 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
     # Use first valid exchange's SPY series as benchmark
     ref_key = next((k for k in exchanges if k in data), "US_MAJOR")
     spy_cagr_ref = data.get(ref_key, {}).get("spy", {}).get("cagr", "?")  # the plotted series' own CAGR
-    if ref_key not in data:
-        ref_key = next(iter(data))
 
     fig, ax = plt.subplots(figsize=(12, 6))
 

@@ -126,11 +126,8 @@ def generate_cumulative_chart(exchange, result, output_dir, strategy_name="DCF D
             label=f"{bench} ({bench_cagr:.2f}% CAGR)")
     for vals, color, dy in ((port_cum, "#1f77b4", 0), (spy_cum, "#ff7f0e", -12)):
         final_k = vals[-1] / 1000
-        if vals is spy_cum:
-            end_label = benchmark_money(final_k, data, exchange, suffix="K")
-        else:
-            end_label = money(final_k, exchange, suffix="K")
-        ax.annotate(end_label, xy=(len(vals) - 1, vals[-1]),
+        ax.annotate(benchmark_money(final_k, data, exchange, suffix="K") if vals is spy_cum
+                    else money(final_k, exchange, suffix="K"), xy=(len(vals) - 1, vals[-1]),
                     xytext=(6, dy), textcoords="offset points", fontsize=9,
                     fontweight="bold", color=color)
 

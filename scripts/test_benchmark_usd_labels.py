@@ -41,6 +41,8 @@ LOCAL = {"qarp": ("india_cumulative_growth.png", "germany_cumulative_growth.png"
          "low-pe": ("india_cumulative_growth.png",)}
 MUTANTS = [   # (check, file, anchor, replacement, topics)
     (1, "chart_utils.py", '        prefix = "US$"\n', "        pass\n", ("low-pe", "defensive-quality")),
+    (1, "cash-conversion/generate_charts.py", "if vals is spy_cum", "if vals is low_cum", ("cash-conversion",)),
+    (3, "qarp/generate_charts.py", "benchmark_money(spy_final_k, src,", "benchmark_money(spy_final_k, data,", ()),
 ]
 FAIL = []
 

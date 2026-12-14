@@ -145,11 +145,8 @@ def chart_cumulative_growth(data, universe, region):
         (spy_cum, C_SPY, -14),
     ]:
         final_k = vals[-1] / 1000
-        if vals is spy_cum:
-            end_label = benchmark_money(final_k, data, universe, suffix="K")
-        else:
-            end_label = money(final_k, universe, suffix="K")
-        ax.annotate(end_label,
+        ax.annotate(benchmark_money(final_k, data, universe, suffix="K") if vals is spy_cum
+                    else money(final_k, universe, suffix="K"),
                     xy=(years[-1], vals[-1]),
                     xytext=(8, offset_y), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=color)

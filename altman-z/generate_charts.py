@@ -110,11 +110,8 @@ def chart_cumulative_growth(exchange_key, filename):
 
         final_k = vals[-1] / 1000
         offset_y = {"safe": 8, "distress": -16, "spy": -28}.get(key, 0)
-        if key == "spy":
-            end_label = benchmark_money(final_k, exchange_data, exchange_key, suffix="K")
-        else:
-            end_label = money(final_k, exchange_key, suffix="K")
-        ax.annotate(end_label, xy=(years[-1], vals[-1]),
+        ax.annotate(benchmark_money(final_k, exchange_data, exchange_key, suffix="K") if key == "spy"
+                    else money(final_k, exchange_key, suffix="K"), xy=(years[-1], vals[-1]),
                     xytext=(8, offset_y), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=color)
 
