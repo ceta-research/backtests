@@ -425,8 +425,9 @@ def wh52_legacy(name, fig, got):
         for ax, ax_got in zip(fig["axes"], got["axes"]):
             ax["lines"] = [[(x + 1, y) for x, y in ln] for ln in ax["lines"]]
             ax["xticks"] = ax_got["xticks"]
-            ax["legend"] = [g if g.replace("S&P 500, USD", "S&P 500", 1) == b else b
-                            for b, g in zip(ax["legend"], ax_got["legend"])] + ax["legend"][len(ax_got["legend"]):]
+            if not name.startswith("1_us_"):   # a US chart's S&P 500 is its own index, never a stand-in
+                ax["legend"] = [g if g.replace("S&P 500, USD", "S&P 500", 1) == b else b
+                                for b, g in zip(ax["legend"], ax_got["legend"])] + ax["legend"][len(ax_got["legend"]):]
     return fig
 
 

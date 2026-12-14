@@ -77,13 +77,12 @@ def ranked_legs(all_data):
     return legs, " ".join(n for n in notes if n)
 
 
-def plot_cumulative(data, label, benchmark_name, output_path):
+def plot_cumulative(data, label, benchmark_name, output_path, all_data, key):
     """Cumulative growth chart: 52W-High Proximity vs local benchmark, each value at its period's end and a
     partial final year last."""
     x, port_curve = growth_series(data, "portfolio", initial=1.0)
     bench_curve = growth_series(data, "spy", initial=1.0)[1]
-    key = data.get("universe")
-    legend_name = benchmark_legend({key: data}, key, name=benchmark_name)
+    legend_name = benchmark_legend(all_data, key, name=benchmark_name)
 
     fig, ax = plt.subplots(figsize=(10, 6))
 
@@ -315,7 +314,7 @@ def main():
 
         print(f"\n{region_label}")
         plot_cumulative(data, region_label, benchmark_name,
-                        os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"))
+                        os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"), all_data, uni_key)
         plot_annual(data, region_label, benchmark_name,
                     os.path.join(CHARTS_DIR, f"2_{region_slug}_annual_returns.png"))
 

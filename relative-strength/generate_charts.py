@@ -69,7 +69,7 @@ def cumulative_growth(returns):
     return curve
 
 
-def plot_cumulative(data, label, output_path):
+def plot_cumulative(data, label, output_path, all_data, key):
     """Cumulative growth chart: Relative Strength vs SPY."""
     annual = data["annual_returns"]
     years = [ar["year"] for ar in annual]
@@ -80,8 +80,7 @@ def plot_cumulative(data, label, output_path):
     spy_curve = cumulative_growth(spy_rets)
 
     bench_name = data.get("benchmark_name", "S&P 500")
-    key = data.get("universe")
-    legend_name = benchmark_legend({key: data}, key, name=bench_name)
+    legend_name = benchmark_legend(all_data, key, name=bench_name)
 
     x = [years[0] - 1] + years
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -344,7 +343,7 @@ def main():
         cum_path = os.path.join(CHARTS_DIR, f"1_{slug}_cumulative_growth.png")
         bar_path = os.path.join(CHARTS_DIR, f"2_{slug}_annual_returns.png")
 
-        plot_cumulative(data, label, cum_path)
+        plot_cumulative(data, label, cum_path, all_data, key)
         plot_annual_returns(data, label, bar_path)
 
     print("\nGenerating comparison charts...")

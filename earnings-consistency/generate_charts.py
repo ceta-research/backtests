@@ -48,7 +48,7 @@ def cumulative_growth(returns):
     return curve
 
 
-def plot_cumulative(data, label, output_path, bench_label="S&P 500 (SPY)"):
+def plot_cumulative(data, label, output_path, all_data, key, bench_label="S&P 500 (SPY)"):
     """Cumulative growth chart: Earnings Consistency vs local benchmark."""
     annual = data["annual_returns"]
     years = [ar["year"] for ar in annual]
@@ -57,8 +57,7 @@ def plot_cumulative(data, label, output_path, bench_label="S&P 500 (SPY)"):
 
     port_curve = cumulative_growth(port_rets)
     spy_curve = cumulative_growth(spy_rets)
-    key = data.get("universe")
-    legend_name = benchmark_legend({key: data}, key, name=bench_label)
+    legend_name = benchmark_legend(all_data, key, name=bench_label)
 
     x = [years[0] - 1] + years
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -324,7 +323,7 @@ def main():
         plot_cumulative(
             data, label,
             os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"),
-            bench_label=bench_label,
+            all_data, exch_key, bench_label=bench_label,
         )
         plot_annual_returns(
             data, label,

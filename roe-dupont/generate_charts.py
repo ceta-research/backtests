@@ -88,7 +88,7 @@ def cumulative_growth(annual_returns, track_key):
     return values
 
 
-def chart_cumulative(results, universe_name, output_prefix=""):
+def chart_cumulative(results, universe_name, output_prefix="", all_results=None):
     """Cumulative growth: Quality ROE vs Margin vs Leverage vs SPY."""
     ar = results["annual_returns"]
     years = [r["year"] for r in ar]
@@ -100,7 +100,7 @@ def chart_cumulative(results, universe_name, output_prefix=""):
         ("quality_roe", "Quality ROE", COLORS["quality_roe"]),
         ("margin_driven", "Margin-Driven (Q1)", COLORS["margin_driven"]),
         ("leverage_driven", "Leverage-Driven (Q1)", COLORS["leverage_driven"]),
-        ("spy", benchmark_legend({universe_name: results}, universe_name), COLORS["spy"]),
+        ("spy", benchmark_legend(all_results or {universe_name: results}, universe_name), COLORS["spy"]),
     ]:
         vals = cumulative_growth(ar, track)
         ax.plot(x_labels, vals, label=label, color=color, linewidth=2)
@@ -319,7 +319,7 @@ def main():
                 print(f"  Skipping {name} (error or no data)")
                 continue
             prefix = f"{name.lower()}_"
-            chart_cumulative(r, name, output_prefix=prefix)
+            chart_cumulative(r, name, output_prefix=prefix, all_results=data)
             chart_annual_returns(r, name, output_prefix=prefix)
             chart_margin_leverage_spread(r, name, output_prefix=prefix)
 

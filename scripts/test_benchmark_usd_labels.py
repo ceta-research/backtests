@@ -18,7 +18,8 @@ under a topic's folder:
               no "S&P 500, USD" legend
   4 MUTANTS   each check above fails on code that breaks it
 
-Selected: every */generate_charts.py whose source contains "spy", 'spy' (including the quotes), or sp500.
+Selected: every */generate_charts.py whose source calls annotate( or contains "spy", 'spy' (with the quotes)
+or sp500.
 Usage:  python scripts/test_benchmark_usd_labels.py [--topic TOPIC[,TOPIC...]]
 """
 import argparse
@@ -70,7 +71,7 @@ def selected(only=None):
         if os.path.isfile(path):
             with open(path) as fh:
                 source = fh.read()
-            if any(marker in source for marker in ('"spy"', "'spy'", "sp500")):
+            if "annotate(" in source or any(marker in source for marker in ('"spy"', "'spy'", "sp500")):
                 out.append(topic)
     return [t for t in out if t in only] if only else out
 
