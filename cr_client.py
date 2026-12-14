@@ -3,6 +3,7 @@
 Primary client for the Ceta Research platform. Used by default in backtest
 scripts. Provides access to:
   - SQL execution API (data queries, backtests)
+  - Data catalog API (find schemas, tables and columns)
   - Code Execution API (run code on cloud compute)
   - Projects API (manage multi-file projects, run on cloud)
 
@@ -17,6 +18,11 @@ Usage:
 
     # Parquet format for bulk data
     parquet_bytes = cr.query("SELECT * FROM stock_eod WHERE symbol = 'AAPL'", format="parquet")
+
+    # Data catalog
+    schemas = cr.list_schemas()
+    matches = cr.search_tables("stock_prices", schema="fmp")
+    table = cr.get_table("fmp", "profile")
 
     # Code Execution API
     result = cr.execute_code("import pandas as pd; print(pd.__version__)", dependencies=["pandas"])
@@ -33,6 +39,8 @@ import os
 import time
 import json
 import base64
+from urllib.parse import quote
+
 import requests
 
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
@@ -307,6 +315,119 @@ class CetaResearch:
         if task["status"] == "completed":
             return self._download(task)
         raise QueryFailedError(f"Saved query failed: {task.get('error', task['status'])}")
+
+    # ------------------------------------------------------------------ #
+    # Data Catalog API
+    # ------------------------------------------------------------------ #
+
+    def list_schemas(self):
+        """List schemas with GET /data-explorer/catalog.
+
+        Returns:
+            A dict with schemas (each with name and tableCount) and count.
+
+        Raises:
+            CetaResearchError: If the response status is other than 200.
+        """
+        return self._catalog_get("List schemas")
+
+    def list_tables(self, schema, page=None, page_size=None, category=None, subcategory=None):
+        """Get one page of tables with GET /data-explorer/catalog/{schema}.
+
+        Args:
+            schema: Schema name.
+            page: Page number to retrieve.
+            page_size: Tables per page, from 1 to 500 (server default 200).
+            category: Optional category filter.
+            subcategory: Use None for no filter, "" for tables with no
+                subcategory, or a subcategory name to match.
+
+        Returns:
+            A dict with tables, totalCount, page, pageSize and totalPages.
+
+        Raises:
+            ValueError: If the schema name is empty, "." or "..".
+            CetaResearchError: If the response status is other than 200.
+        """
+        params = {
+            "page": page,
+            "pageSize": page_size,
+            "category": category,
+            "subcategory": subcategory,
+        }
+        return self._catalog_get("List tables", schema, params=params)
+
+    def get_table(self, schema, table):
+        """Get table metadata with GET /data-explorer/catalog/{schema}/{table}.
+
+        Args:
+            schema: Schema name.
+            table: Table name.
+
+        Returns:
+            A dict containing the table's metadata, including its columns.
+
+        Raises:
+            ValueError: If either name is empty, "." or "..".
+            CetaResearchError: If the response status is other than 200.
+        """
+        return self._catalog_get("Get table", schema, table)
+
+    def batch_columns(self, tables):
+        """Fetch columns for multiple tables with POST /data-explorer/catalog/columns.
+
+        Requires an API key with the write scope.
+
+        Args:
+            tables: Iterable of (schema, table) pairs. The route accepts at most
+                50 pairs per request.
+
+        Returns:
+            A dict with tables keyed by "schema.table" (each with columns and
+            count), notFound and errors. Retry the entries in errors.
+
+        Raises:
+            CetaResearchError: If the response status is other than 200.
+        """
+        body = {"tables": [{"schema": schema, "table": table} for schema, table in tables]}
+        resp = self.session.post(self._catalog_url("columns"), json=body)
+        return self._catalog_json(resp, "Batch columns")
+
+    def search_tables(self, q, schema=None, limit=None):
+        """Search for tables with GET /data-explorer/catalog/search.
+
+        Args:
+            q: Search query, up to 200 bytes.
+            schema: Optional schema name to search within.
+            limit: Maximum results, from 1 to 200 (server default 50).
+
+        Returns:
+            A dict with results (rows with snake_case keys), count, query and limit.
+
+        Raises:
+            CetaResearchError: If the response status is other than 200.
+        """
+        params = {"q": q, "schema": schema, "limit": limit}
+        return self._catalog_get("Search tables", "search", params=params)
+
+    def _catalog_url(self, *segments):
+        url = f"{self.base_url}/data-explorer/catalog"
+        for segment in segments:
+            segment = str(segment)
+            if segment in ("", ".", ".."):
+                raise ValueError(f"Invalid catalog path segment: {segment!r}")
+            url += "/" + quote(segment, safe="")
+        return url
+
+    def _catalog_get(self, what, *segments, params=None):
+        resp = self.session.get(self._catalog_url(*segments), params=params)
+        return self._catalog_json(resp, what)
+
+    @staticmethod
+    def _catalog_json(resp, what):
+        if resp.status_code != 200:
+            raise CetaResearchError(f"{what} failed ({resp.status_code}): {resp.text[:500]}")
+        return resp.json()
 
     # ------------------------------------------------------------------ #
     # Code Execution API
