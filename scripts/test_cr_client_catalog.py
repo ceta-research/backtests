@@ -9,9 +9,8 @@ query string, body and X-API-Key header; one request per call, so a page of tabl
 pairs from a one-shot iterator are one POST, in order; subcategory's three states (left out, empty, a
 value); a "/" or a space in a schema or table name stays inside its own path segment in the prepared
 URL; a non-200 answer raises CetaResearchError holding the status and the body's first 500 characters;
-a base URL with a trailing slash; and a name that is
-empty, "." or ".." raises ValueError before any request, since requests removes dot segments and the
-request would reach another route.
+a base URL with a trailing slash; and a name that is empty, "." or ".." raises ValueError before any
+request, since requests removes dot segments and the request would reach another route.
 
 The client is built with a dummy key and base URL, so the CR_* and TS_* variables change nothing.
 
@@ -35,6 +34,7 @@ from cr_client import CetaResearch, CetaResearchError  # noqa: E402
 BASE = "https://example.test/api/v1"
 KEY = "test-key"
 CATALOG = "/api/v1/data-explorer/catalog"
+PAIRS = [("fmp", "stock_prices_daily"), ("fmp", "profile")]
 
 FIXTURES = {
     "index": {"schemas": [{"name": "fmp", "tableCount": 148}, {"name": "nse", "tableCount": 7}], "count": 2},
@@ -60,6 +60,32 @@ FIXTURES = {
                "results": [{"catalog_id": 2, "schema_name": "fmp", "table_name": "stock_prices_daily",
                             "category": "market_data"}]},
 }
+
+# (name, fixture, call, method, path, query[, base URL]). list_tables' fixture says totalPages 4: still one GET.
+CASES = [
+    ("list_schemas", "index", lambda cr: cr.list_schemas(), "GET", CATALOG, {}),
+    ("list_tables", "tables", lambda cr: cr.list_tables("fmp"), "GET", f"{CATALOG}/fmp", {}),
+    ("list_tables(options)", "tables",
+     lambda cr: cr.list_tables("fmp", page=1, page_size=2, category="market_data", subcategory="daily"),
+     "GET", f"{CATALOG}/fmp", {"page": "1", "pageSize": "2", "category": "market_data", "subcategory": "daily"}),
+    ("list_tables(subcategory='')", "tables", lambda cr: cr.list_tables("fmp", subcategory=""),
+     "GET", f"{CATALOG}/fmp", {"subcategory": ""}),
+    ("list_tables(subcategory=None)", "tables", lambda cr: cr.list_tables("fmp", subcategory=None),
+     "GET", f"{CATALOG}/fmp", {}),
+    ("get_table", "table", lambda cr: cr.get_table("fmp", "stock_prices_daily"),
+     "GET", f"{CATALOG}/fmp/stock_prices_daily", {}),
+    ("get_table('a/b c')", "table", lambda cr: cr.get_table("fmp", "a/b c"), "GET", f"{CATALOG}/fmp/a%2Fb%20c", {}),
+    ("list_tables('x/y')", "tables", lambda cr: cr.list_tables("x/y"), "GET", f"{CATALOG}/x%2Fy", {}),
+    ("batch_columns", "columns", lambda cr: cr.batch_columns(PAIRS), "POST", f"{CATALOG}/columns", {}),
+    ("batch_columns(iterator)", "columns", lambda cr: cr.batch_columns(iter(PAIRS)),
+     "POST", f"{CATALOG}/columns", {}),
+    ("search_tables", "search", lambda cr: cr.search_tables("stock_prices", schema="fmp", limit=2),
+     "GET", f"{CATALOG}/search", {"q": "stock_prices", "schema": "fmp", "limit": "2"}),
+    ("search_tables(q only)", "search", lambda cr: cr.search_tables("stock prices"),
+     "GET", f"{CATALOG}/search", {"q": "stock prices"}),
+    ("trailing slash", "index", lambda cr: cr.list_schemas(), "GET", CATALOG, {}, BASE + "/"),
+]
+CALLS = {case[0]: case[2] for case in CASES}
 
 FAILS = []
 CHECKS = 0
@@ -104,225 +130,97 @@ class FakeAdapter(BaseAdapter):
         pass
 
 
-def client(adapter, base=BASE):
+def run(name, fn, adapter, expect=None, base=BASE):
+    """fn on a client over adapter: its result, or the error when it is an `expect`; anything else is a failure."""
+    want = f", expected {expect.__name__}" if expect else ""
+    try:
+        out = fn(client(adapter, base))
+    except Exception as e:  # noqa: BLE001
+        if expect and isinstance(e, expect):
+            return e
+        FAILS.append(f"{name}: raised {type(e).__name__}: {e!s:.200}{want}")
+        return None
+    if expect:
+        FAILS.append(f"{name}: raised nothing{want}")
+        return None
+    return out
+
+
+def client(adapter, base):
     cr = CetaResearch(api_key=KEY, base_url=base)
     cr.session.mount("https://", adapter)
     cr.session.mount("http://", adapter)
     return cr
 
 
-def parts(req):
-    url = urlsplit(req.url)
-    return req.method, url.path, sorted(parse_qsl(url.query, keep_blank_values=True))
-
-
-def call(name, fn, adapter):
-    """Run fn on a client over adapter; a raised error is a failure with the call's name."""
-    try:
-        return fn(client(adapter))
-    except Exception as e:  # noqa: BLE001
-        FAILS.append(f"{name}: raised {type(e).__name__}: {e}")
-        return None
-
-
-def one_request(name, adapter):
+def only_request(name, adapter):
     check(len(adapter.sent) == 1, f"{name}: sent {len(adapter.sent)} requests, expected 1")
-    return parts(adapter.sent[0]) if adapter.sent else (None, None, None)
+    return adapter.sent[0] if adapter.sent else None
 
 
-def test_list_schemas():
-    a = FakeAdapter(FIXTURES["index"])
-    out = call("list_schemas", lambda cr: cr.list_schemas(), a)
-    check(out == FIXTURES["index"], f"list_schemas: returned {out!r}")
-    method, path, query = one_request("list_schemas", a)
-    check((method, path, query) == ("GET", CATALOG, []), f"list_schemas: sent {method} {path} {query}")
-    if a.sent:
-        check(a.sent[0].headers.get("X-API-Key") == KEY, "list_schemas: X-API-Key is not the client's key")
+def check_body(name, req, pairs):
+    check("application/json" in req.headers.get("Content-Type", ""),
+          f"{name}: Content-Type {req.headers.get('Content-Type')!r}")
+    body = json.loads(req.body) if req.body else None
+    check(body == {"tables": [{"schema": s, "table": t} for s, t in pairs]}, f"{name}: body {body!r:.200}")
 
 
-def test_list_tables():
-    a = FakeAdapter(FIXTURES["tables"])
-    out = call("list_tables", lambda cr: cr.list_tables("fmp"), a)
-    check(out == FIXTURES["tables"], f"list_tables: returned {out!r}")
-    sent = one_request("list_tables", a)
-    check(sent == ("GET", f"{CATALOG}/fmp", []), f"list_tables: sent {sent}")
-
-    a = FakeAdapter(FIXTURES["tables"])
-    out = call("list_tables(options)", lambda cr: cr.list_tables(
-        "fmp", page=1, page_size=2, category="market_data", subcategory="daily"), a)
-    check(out == FIXTURES["tables"], f"list_tables(options): returned {out!r}")
-    want = sorted([("page", "1"), ("pageSize", "2"), ("category", "market_data"), ("subcategory", "daily")])
-    sent = one_request("list_tables(options)", a)
-    check(sent == ("GET", f"{CATALOG}/fmp", want), f"list_tables(options): sent {sent}")
-
-
-def test_list_tables_subcategory_tristate():
-    a = FakeAdapter(FIXTURES["tables"])
-    call("list_tables(subcategory='')", lambda cr: cr.list_tables("fmp", subcategory=""), a)
-    sent = one_request("list_tables(subcategory='')", a)
-    check(sent[2] == [("subcategory", "")], f"list_tables(subcategory=''): query {sent[2]}")
-    if a.sent:
-        check(urlsplit(a.sent[0].url).query == "subcategory=",
-              f"list_tables(subcategory=''): query string {urlsplit(a.sent[0].url).query!r}")
-
-    a = FakeAdapter(FIXTURES["tables"])
-    call("list_tables(subcategory=None)", lambda cr: cr.list_tables("fmp", subcategory=None), a)
-    sent = one_request("list_tables(subcategory=None)", a)
-    check(sent[2] == [], f"list_tables(subcategory=None): query {sent[2]}")
+def test_requests():
+    for name, key, fn, method, path, query, *base in CASES:
+        a = FakeAdapter(FIXTURES[key])
+        out = run(name, fn, a, base=base[0] if base else BASE)
+        check(out == FIXTURES[key], f"{name}: returned {out!r:.200}")
+        req = only_request(name, a)
+        if req is None:
+            continue
+        url = urlsplit(req.url)
+        sent = (req.method, url.path, sorted(parse_qsl(url.query, keep_blank_values=True)))
+        check(sent == (method, path, sorted(query.items())), f"{name}: sent {sent}")
+        check(req.headers.get("X-API-Key") == KEY, f"{name}: X-API-Key is not the client's key")
+        if method == "POST":
+            check_body(name, req, PAIRS)
 
 
-def test_get_table():
-    a = FakeAdapter(FIXTURES["table"])
-    out = call("get_table", lambda cr: cr.get_table("fmp", "stock_prices_daily"), a)
-    check(out == FIXTURES["table"], f"get_table: returned {out!r}")
-    sent = one_request("get_table", a)
-    check(sent == ("GET", f"{CATALOG}/fmp/stock_prices_daily", []), f"get_table: sent {sent}")
-
-
-def test_path_segments_quoted():
-    a = FakeAdapter(FIXTURES["table"])
-    call("get_table('a/b c')", lambda cr: cr.get_table("fmp", "a/b c"), a)
-    sent = one_request("get_table('a/b c')", a)
-    check(sent[1] == f"{CATALOG}/fmp/a%2Fb%20c", f"get_table('a/b c'): path {sent[1]}")
-
-    a = FakeAdapter(FIXTURES["tables"])
-    call("list_tables('x/y')", lambda cr: cr.list_tables("x/y"), a)
-    sent = one_request("list_tables('x/y')", a)
-    check(sent[1] == f"{CATALOG}/x%2Fy", f"list_tables('x/y'): path {sent[1]}")
-
-
-def test_batch_columns():
-    pairs = [("fmp", "stock_prices_daily"), ("fmp", "profile")]
-    want = {"tables": [{"schema": "fmp", "table": "stock_prices_daily"}, {"schema": "fmp", "table": "profile"}]}
-    for label, arg in (("list", pairs), ("iterator", iter(pairs))):
-        name = f"batch_columns({label})"
-        a = FakeAdapter(FIXTURES["columns"])
-        out = call(name, lambda cr: cr.batch_columns(arg), a)
-        check(out == FIXTURES["columns"], f"{name}: returned {out!r}")
-        sent = one_request(name, a)
-        check(sent == ("POST", f"{CATALOG}/columns", []), f"{name}: sent {sent}")
-        if a.sent:
-            req = a.sent[0]
-            check(req.headers.get("X-API-Key") == KEY, f"{name}: X-API-Key is not the client's key")
-            check("application/json" in req.headers.get("Content-Type", ""),
-                  f"{name}: Content-Type {req.headers.get('Content-Type')!r}")
-            try:
-                body = json.loads(req.body)
-            except (TypeError, ValueError):
-                body = req.body
-            check(body == want, f"{name}: body {body!r}")
-
-
-def test_batch_columns_one_request():
-    """51 pairs from a one-shot iterator go out in one POST, in order; the server's 400 is raised."""
-    pairs = [("fmp", f"t{i}") for i in range(51)]
-    a = FakeAdapter(status=400, text='{"error": "at most 50 tables"}')
-    try:
-        client(a).batch_columns(iter(pairs))
-    except CetaResearchError as e:
-        check("400" in str(e), f"batch_columns(51): message {e!s:.200}")
-    except Exception as e:  # noqa: BLE001
-        FAILS.append(f"batch_columns(51): raised {type(e).__name__}, expected CetaResearchError")
-    else:
-        FAILS.append("batch_columns(51): raised nothing on a 400")
-    one_request("batch_columns(51)", a)
-    if a.sent:
-        body = json.loads(a.sent[0].body)
-        check(body == {"tables": [{"schema": s, "table": t} for s, t in pairs]},
-              f"batch_columns(51): body held {len(body.get('tables', []))} pairs")
-
-
-def test_search_tables():
-    a = FakeAdapter(FIXTURES["search"])
-    out = call("search_tables", lambda cr: cr.search_tables("stock_prices", schema="fmp", limit=2), a)
-    check(out == FIXTURES["search"], f"search_tables: returned {out!r}")
-    want = sorted([("q", "stock_prices"), ("schema", "fmp"), ("limit", "2")])
-    sent = one_request("search_tables", a)
-    check(sent == ("GET", f"{CATALOG}/search", want), f"search_tables: sent {sent}")
-
-    a = FakeAdapter(FIXTURES["search"])
-    call("search_tables(q only)", lambda cr: cr.search_tables("stock prices"), a)
-    sent = one_request("search_tables(q only)", a)
-    check(sent[2] == [("q", "stock prices")], f"search_tables(q only): query {sent[2]}")
-
-
-CALLS = {
-    "list_schemas": lambda cr: cr.list_schemas(),
-    "list_tables": lambda cr: cr.list_tables("fmp"),
-    "get_table": lambda cr: cr.get_table("fmp", "stock_prices_daily"),
-    "batch_columns": lambda cr: cr.batch_columns([("fmp", "profile")]),
-    "search_tables": lambda cr: cr.search_tables("stock_prices"),
-}
-
-
-def expect_error(name, fn, status, text):
+def expect_error(name, fn, status, text, held=None):
+    """fn on a `status` answer raises CetaResearchError holding the status and `held` (default: the body)."""
     a = FakeAdapter(status=status, text=text)
-    try:
-        fn(client(a))
-    except CetaResearchError as e:
-        check(str(status) in str(e) and text in str(e), f"{name} on {status}: message {e!s:.200}")
-    except Exception as e:  # noqa: BLE001
-        FAILS.append(f"{name} on {status}: raised {type(e).__name__}, expected CetaResearchError")
-    else:
-        FAILS.append(f"{name} on {status}: raised nothing")
+    e = run(f"{name} on {status}", fn, a, expect=CetaResearchError)
+    if e is not None:
+        check(str(status) in str(e) and (held or text) in str(e), f"{name} on {status}: message {e!s:.200}")
+    return a, e
 
 
 def test_errors():
-    for name, fn in CALLS.items():
-        expect_error(name, fn, 500, "engine unavailable")
+    for name in ("list_schemas", "list_tables", "get_table", "batch_columns", "search_tables"):
+        expect_error(name, CALLS[name], 500, "engine unavailable")
     expect_error("get_table", CALLS["get_table"], 404, '{"error": "table not found"}')
     expect_error("batch_columns", CALLS["batch_columns"], 403, '{"error": "API key lacks the write scope"}')
     expect_error("search_tables", CALLS["search_tables"], 400, '{"error": "q is required"}')
 
     long_body = "x" * 500
-    a = FakeAdapter(status=502, text=long_body + "TAIL")
-    try:
-        client(a).list_schemas()
-    except CetaResearchError as e:
-        check(long_body in str(e) and "TAIL" not in str(e), "list_schemas on 502: body not cut at 500 characters")
-    except Exception as e:  # noqa: BLE001
-        FAILS.append(f"list_schemas on 502: raised {type(e).__name__}, expected CetaResearchError")
-    else:
-        FAILS.append("list_schemas on 502: raised nothing")
+    _, e = expect_error("list_schemas", CALLS["list_schemas"], 502, long_body + "TAIL", held=long_body)
+    check(e is None or "TAIL" not in str(e), "list_schemas on 502: body not cut at 500 characters")
 
-
-def test_base_url_trailing_slash():
-    a = FakeAdapter(FIXTURES["index"])
-    try:
-        client(a, base=BASE + "/").list_schemas()
-    except Exception as e:  # noqa: BLE001
-        FAILS.append(f"trailing slash: raised {type(e).__name__}: {e}")
-    sent = one_request("trailing slash", a)
-    check(sent[1] == CATALOG, f"trailing slash: path {sent[1]}")
+    pairs = [("fmp", f"t{i}") for i in range(51)]
+    a, _ = expect_error("batch_columns(51)", lambda cr: cr.batch_columns(iter(pairs)), 400,
+                        '{"error": "at most 50 tables"}')
+    req = only_request("batch_columns(51)", a)
+    if req is not None:
+        check_body("batch_columns(51)", req, pairs)
 
 
 def test_dot_segments_refused():
-    cases = []
     for bad in ("", ".", ".."):
-        cases += [(f"list_tables({bad!r})", lambda cr, b=bad: cr.list_tables(b)),
-                  (f"get_table('fmp', {bad!r})", lambda cr, b=bad: cr.get_table("fmp", b)),
-                  (f"get_table({bad!r}, 'profile')", lambda cr, b=bad: cr.get_table(b, "profile"))]
-    for name, fn in cases:
-        a = FakeAdapter(FIXTURES["table"])
-        try:
-            fn(client(a))
-        except ValueError:
-            pass
-        except Exception as e:  # noqa: BLE001
-            FAILS.append(f"{name}: raised {type(e).__name__}, expected ValueError")
-        else:
-            FAILS.append(f"{name}: raised nothing, expected ValueError")
-        check(not a.sent, f"{name}: sent {len(a.sent)} requests, expected none")
-
-
-TESTS = [test_list_schemas, test_list_tables, test_list_tables_subcategory_tristate, test_get_table,
-         test_path_segments_quoted, test_batch_columns, test_batch_columns_one_request, test_search_tables,
-         test_errors,
-         test_base_url_trailing_slash, test_dot_segments_refused]
+        for name, fn in ((f"list_tables({bad!r})", lambda cr: cr.list_tables(bad)),
+                         (f"get_table('fmp', {bad!r})", lambda cr: cr.get_table("fmp", bad)),
+                         (f"get_table({bad!r}, 'profile')", lambda cr: cr.get_table(bad, "profile"))):
+            a = FakeAdapter(FIXTURES["table"])
+            run(name, fn, a, expect=ValueError)
+            check(not a.sent, f"{name}: sent {len(a.sent)} requests, expected none")
 
 
 def main():
-    for test in TESTS:
+    for test in (test_requests, test_errors, test_dot_segments_refused):
         try:
             test()
         except Exception as e:  # noqa: BLE001
