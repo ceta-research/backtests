@@ -9,8 +9,8 @@ under a topic's folder:
   1 STAND-IN  every leg the results load gets a recorded SPY benchmark, so is_usd_benchmark_proxy answers True
               for every non-USD leg and every caller. On each figure with a local-currency end label, one line's
               label, and only one, reads "S&P 500, USD", the end label at that line's last point reads "US$",
-              and no other line's does. dcf-threshold's legend reads "S&P 500 (SPY)" and its footer names the
-              USD benchmark, so its line is found by that label instead.
+              and no other line's does. An end label here is a money figure in thousands or millions ("Rs149K");
+              dcf-threshold's are in units, so its figures don't count.
   2 RUNS      every selected generator runs to the end in check 1's run, but magic-formula and earnings-yield:
               their comparison charts need a ranked non-US leg, which check 1's results leave none of, so
               they stop there, after their growth charts
@@ -35,7 +35,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART_UTILS = os.path.join(ROOT, "chart_utils.py")
 LEG_KEYS = ("portfolio", "portfolios", "spy", "annual_returns")
 END_LABEL = re.compile(r"^(\D*?)-?\d[\d,]*(\.\d+)?[KM]\b")
-STAND_IN = {"dcf-threshold": "S&P 500 (SPY)"}
 STOPS = {"magic-formula": "IndexError", "earnings-yield": "IndexError"}   # check 2's known stops
 LOCAL = {"qarp": ("india_cumulative_growth.png", "germany_cumulative_growth.png"),
          "low-pe": ("india_cumulative_growth.png",)}
@@ -181,15 +180,14 @@ def stand_in_failures(runs):
     """Check 1 on each figure with a local-currency end label."""
     out = []
     for topic, r in runs.items():
-        marker = STAND_IN.get(topic, "S&P 500, USD")
         for name, fig in r["figures"].items():
             if not has_local(fig):
                 continue
             pairs = [p for ax in fig for p in ends(ax)]
-            bench = {label for ax in fig for label, *_ in ax["lines"] if marker in label}
+            bench = {label for ax in fig for label, *_ in ax["lines"] if "S&P 500, USD" in label}
             usd = [label for label, text in pairs if prefix(text) == "US$"]
             if len(bench) != 1:
-                out.append(f"{topic}/{name}: {len(bench)} lines labelled '{marker}'")
+                out.append(f"{topic}/{name}: {len(bench)} lines labelled 'S&P 500, USD'")
             elif usd != list(bench):
                 out.append(f"{topic}/{name}: US$ end labels on {usd}, benchmark line {sorted(bench)}")
     return out

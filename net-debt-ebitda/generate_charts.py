@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, currency_prefix,
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, currency_prefix,
                          localize_money_title, money)
 from cli_utils import get_mktcap_threshold
 
@@ -158,7 +158,7 @@ def chart_cumulative_single(exchange_key, filename, title_suffix=""):
     spy_years, spy_vals = get_spy_cumulative(exchange_key)
     spy_cagr = data[exchange_key]["spy"]["cagr"]
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{benchmark_label(data, exchange_key)} ({spy_cagr}% CAGR)", linestyle="--", zorder=2)
+            label=f"{benchmark_legend(data, exchange_key)} ({spy_cagr}% CAGR)", linestyle="--", zorder=2)
 
     years, vals = get_cumulative_growth(exchange_key)
     ex = data[exchange_key]

@@ -27,7 +27,7 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, localize_money_title, money_axis_label,
+from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
@@ -65,7 +65,7 @@ def cumulative_growth_chart(results, exchange_name, output_path):
             label=f"{STRATEGY_NAME}")
     # "spy" holds the exchange's local index since the local-benchmark rerun.
     ax.plot(range(len(spy_cum)), spy_cum, color=SPY_COLOR, linewidth=2,
-            label=benchmark_label({ex_key: results}, ex_key))
+            label=benchmark_legend({ex_key: results}, ex_key))
 
     x_labels = [str(years[0] - 1)] + [str(y) for y in years]
     ax.set_xticks(range(len(x_labels)))
