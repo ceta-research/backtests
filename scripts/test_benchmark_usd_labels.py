@@ -7,18 +7,19 @@ in a temp dir on its committed results, with savefig recorded (scripts/chart_rec
 under a topic's folder:
 
   1 STAND-IN  every leg the results load gets a recorded SPY benchmark, so is_usd_benchmark_proxy answers True
-              for every non-USD leg and every caller. On each figure with a local-currency end label, one line's
-              label, and only one, reads "S&P 500, USD", the end label at that line's last point reads "US$",
-              and no other line's does. An end label here is a money figure in thousands or millions ("Rs149K");
-              dcf-threshold's are in units, so its figures don't count.
+              for every non-USD leg and every caller. On each local-currency growth chart (an end label or a
+              "Portfolio Value" axis in a local currency, or an end label in US$), one line's label, and only
+              one, reads "S&P 500, USD"; where lines carry end labels, that line's reads "US$" and no other
+              line's does. An end label is a money figure in thousands or millions ("Rs149K"). EXEMPT names
+              dcf-threshold, which labels the S&P 500 in US$ by its own code.
   2 RUNS      every selected generator runs to the end in check 1's run, but magic-formula and earnings-yield:
               their comparison charts need a ranked non-US leg, which check 1's results leave none of, so
-              they stop there, after their growth charts
+              they stop there, after the number of figures STOPS pins
   3 LOCAL     on the plain results, charts whose benchmark is their own local index keep local end labels and
               no "S&P 500, USD" legend
   4 MUTANTS   each check above fails on code that breaks it
 
-Selected: every */generate_charts.py that calls annotate(.
+Selected: every */generate_charts.py that calls annotate( or benchmark_legend(.
 Usage:  python scripts/test_benchmark_usd_labels.py [--topic TOPIC[,TOPIC...]]
 """
 import argparse
@@ -35,9 +36,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART_UTILS = os.path.join(ROOT, "chart_utils.py")
 LEG_KEYS = ("portfolio", "portfolios", "spy", "annual_returns")
 END_LABEL = re.compile(r"^(\D*?)-?\d[\d,]*(\.\d+)?[KM]\b")
-STOPS = {"magic-formula": "IndexError", "earnings-yield": "IndexError"}   # check 2's known stops
-LOCAL = {"qarp": ("india_cumulative_growth.png", "germany_cumulative_growth.png"),
-         "low-pe": ("india_cumulative_growth.png",)}
+VALUE_AXIS = re.compile(r"^Portfolio Value \(([^)\d\s]{1,4}) ?[\d)]")   # "(ZAR)", "(Rs10,000 initial)"
+# check 2's known stops: the error and how many figures each draws first, its growth and annual charts
+STOPS = {"magic-formula": ("IndexError", 4), "earnings-yield": ("IndexError", 12)}
+EXEMPT = {"dcf-threshold": "labels the S&P 500 in US$ by its own code, in units, and names USD in its footer"}
+LOCAL = {"qarp": {"india_cumulative_growth.png": "Rs", "germany_cumulative_growth.png": "EUR"},
+         "low-pe": {"india_cumulative_growth.png": "Rs"}}
 MUTANTS = [   # (check, file, anchor, replacement, topics)
     (1, "chart_utils.py", '        prefix = "US$"\n', "        pass\n", ("low-pe", "defensive-quality")),
     (1, "cash-conversion/generate_charts.py", "if vals is spy_cum", "if vals is low_cum", ("cash-conversion",)),
@@ -57,7 +61,7 @@ def selected(only=None):
     out = []
     for topic in sorted(os.listdir(ROOT)):
         path = os.path.join(ROOT, topic, "generate_charts.py")
-        if os.path.isfile(path) and "annotate(" in open(path).read():
+        if os.path.isfile(path) and re.search(r"annotate\(|benchmark_legend\(", open(path).read()):
             out.append(topic)
     return [t for t in out if t in only] if only else out
 
@@ -81,7 +85,7 @@ def snapshot(fig):
                  if len(ln.get_xydata()) and not ln.get_label().startswith("_")]
         notes = [(t.get_text(), *map(float, t.xy)) for t in ax.texts if hasattr(t, "xy")
                  and all(isinstance(v, (int, float)) for v in t.xy)]
-        axes.append({"lines": lines, "notes": notes})
+        axes.append({"lines": lines, "notes": notes, "ylabel": ax.get_ylabel()})
     return axes
 
 
@@ -172,44 +176,51 @@ def is_local(text):
 
 
 def has_local(fig):
-    """Whether a figure carries an end label in a local currency."""
-    return any(is_local(text) for ax in fig for _, text in ends(ax))
+    """Whether a figure is a local-currency growth chart: an end label, or a "Portfolio Value (<prefix>...)"
+    axis, in a local currency, or an end label in US$, which only a non-USD chart prints."""
+    texts = [text for ax in fig for _, text in ends(ax)]
+    axis = [m.group(1).strip() for ax in fig for m in [VALUE_AXIS.match(ax["ylabel"])] if m]
+    return (any(is_local(t) for t in texts) or any(p and p not in ("$", "US$") for p in axis)
+            or any(prefix(t) == "US$" for t in texts))
 
 
 def stand_in_failures(runs):
-    """Check 1 on each figure with a local-currency end label."""
+    """Check 1 on each local-currency growth chart."""
     out = []
     for topic, r in runs.items():
         for name, fig in r["figures"].items():
-            if not has_local(fig):
+            if topic in EXEMPT or not has_local(fig):
                 continue
             pairs = [p for ax in fig for p in ends(ax)]
             bench = {label for ax in fig for label, *_ in ax["lines"] if "S&P 500, USD" in label}
             usd = [label for label, text in pairs if prefix(text) == "US$"]
             if len(bench) != 1:
                 out.append(f"{topic}/{name}: {len(bench)} lines labelled 'S&P 500, USD'")
-            elif usd != list(bench):
+            elif pairs and usd != list(bench):
                 out.append(f"{topic}/{name}: US$ end labels on {usd}, benchmark line {sorted(bench)}")
     return out
 
 
 def run_failures(runs):
     return [f"{topic}: {r['error']}" for topic, r in runs.items()
-            if r["error"] and not (topic in STOPS and r["figures"] and r["error"].startswith(STOPS[topic]))]
+            if r["error"] and not (topic in STOPS and r["error"].startswith(STOPS[topic][0])
+                                   and len(r["figures"]) == STOPS[topic][1])]
 
 
 def local_failures(runs):
-    """Check 3: charts on their own local index keep local end labels and no 'S&P 500, USD' legend."""
+    """Check 3: charts on their own local index end every line, the benchmark's included, in the market's
+    prefix, and no legend reads 'S&P 500, USD'."""
     out = []
     for topic in runs:
-        for name in LOCAL[topic]:
+        for name, want in LOCAL[topic].items():
             fig = runs[topic]["figures"].get(name)
             if fig is None:
                 out.append(f"{topic}/{name}: not drawn")
                 continue
             texts = [text for ax in fig for _, text in ends(ax)]
             labels = [label for ax in fig for label, *_ in ax["lines"]]
-            if not texts or not all(is_local(t) for t in texts) or any("S&P 500, USD" in x for x in labels):
+            if (len(texts) != len(labels) or any(prefix(t) != want for t in texts)
+                    or any("S&P 500, USD" in x for x in labels)):
                 out.append(f"{topic}/{name}: end labels {texts}, lines {labels}")
     return out
 

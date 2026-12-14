@@ -13,7 +13,7 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, leg_excess, leg_invested,
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, leg_excess, leg_invested,
                          leg_is_too_thin, market_name, not_ranked_lines, own_index_counts,
                          own_index_verdict, save_own_index_chart)
 
@@ -105,7 +105,7 @@ def chart_cumulative(key, filename, footer_universe):
     # Series must come from the charted exchange, not from the US anchor.
     spy_years, spy_vals = benchmark_cumulative(data, key)
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8, linestyle="--",
-            label=f"{bench} ({bench_cagr}% CAGR)")
+            label=f"{benchmark_legend(data, key)} ({bench_cagr}% CAGR)")
 
     years, vals = get_cumulative(key)
     ax.plot(years, vals, color=COLORS[key], linewidth=2.2,
@@ -117,7 +117,7 @@ def chart_cumulative(key, filename, footer_universe):
                 textcoords="offset points", fontsize=9, fontweight="bold",
                 color=COLORS[key])
     if spy_vals:
-        ax.annotate(f"{spy_vals[-1] / 1000:,.0f}K",
+        ax.annotate(benchmark_money(spy_vals[-1] / 1000, data, key, suffix="K", prefix=""),
                     xy=(spy_years[-1], spy_vals[-1]), xytext=(8, -12),
                     textcoords="offset points", fontsize=9, fontweight="bold",
                     color=COLORS["SPY"])
