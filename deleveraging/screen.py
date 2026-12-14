@@ -10,7 +10,9 @@ Each security gets one line.
 The default is the leg's latest good day (the latest common day with --global).
 Its picks are provisional. Use --date to select a day before today; no bar from today
 is read. The fetch takes the rebalance dates the backtest's data checks compare
-(screens.window_dates), so they see what a backtest run sees. Two things can still differ from a run: the oscillation filter
+(screens.window_dates), so they see what a backtest run sees. A pick with no traded bar on
+the 14 days to the day leaves the list (screens.traded), as the backtest's entry test
+drops a line it can't buy. Two things can still differ from a run: the oscillation filter
 counts a line's mild price flips over the fetched windows, not the run's whole
 history, and on a live day the same-security dedup has no entry bar to prefer the
 buyable line.

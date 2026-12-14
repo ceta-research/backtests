@@ -21,6 +21,12 @@ import data_utils
 from cr_client import CetaResearch
 
 ENTRY_WINDOW_DAYS = 11   # each grid date's price window [d, d + 11]: the entry bar's [d + 1, d + 11] among them
+# A pick must have traded (volume and adjusted close above zero) on one of the TRADED_DAYS calendar days ending on the
+# screen day, about 10 trading days: the screen's stand-in for the entry bar a backtest reads after the day. Never
+# under 52-week-high's own 11 days ([R - 10d, R]), so that screen loses nothing to it.
+TRADED_DAYS = 14
+TRADED_RULE = (f"Each pick traded on one of the {TRADED_DAYS} days to the screen day, a stand-in for the backtest's "
+               "entry bar; a pick that didn't is dropped, not replaced.")
 
 
 def utc_today():
@@ -48,6 +54,20 @@ def screen_day(client, legs, today=None):
     return data_utils.RunWindow.latest(client, data_utils.window_legs(legs), today=today).end_date
 
 
+def traded(client, symbols, day):
+    """The symbols with a traded bar (volume and adjClose above zero) in stock_eod on one of the TRADED_DAYS days
+    ending on day."""
+    symbol_list = data_utils._sql_list(symbols)
+    if not symbol_list:
+        return set()
+    since = day - timedelta(days=TRADED_DAYS - 1)
+    rows = client.query(f"""
+        SELECT DISTINCT symbol FROM stock_eod
+        WHERE symbol IN ({symbol_list}) AND date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
+    """, timeout=300) or []
+    return {row["symbol"] for row in rows}
+
+
 def provisional(day, today=None):
     """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
     return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
@@ -62,7 +82,9 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     """What the backtest's screen_stocks selects on day on this leg, before its entry test and cash rule: (symbol,
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
-    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it."""
+    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. A selected line with
+    no traded bar on the TRADED_DAYS days to day leaves the list, as the backtest's entry test drops a line it can't
+    buy, without a replacement."""
     today = today or utc_today()
     if day >= today:
         raise ValueError(f"a screen's day must be before today ({today}): {day}'s bars can be unfinished")
@@ -78,9 +100,11 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     if con is None:
         return []
     try:
-        return [tuple(row) for row in mod.screen_stocks(con, day, **select_kw)]
+        rows = [tuple(row) for row in mod.screen_stocks(con, day, **select_kw)]
     finally:
         con.close()
+    live = traded(client, [row[0] for row in rows], day)
+    return [row for row in rows if row[0] in live]
 
 
 def screen(mod, client, exchanges, day=None, verbose=False, today=None):
@@ -133,7 +157,7 @@ def _print_table(doc, title, figures, rules_text):
     print(f"{title} Screen: {doc['leg']} on {doc['day']}")
     if doc["provisional"]:
         print("The picks are provisional: later prints and filings can still change them.")
-    for line in rules_text:
+    for line in (*rules_text, TRADED_RULE):
         print(line)
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
           "".join(f"  {field:>15}" for field in figures))
@@ -186,7 +210,7 @@ def main(mod, title, figures, rules_text):
     if args.json:
         print(json.dumps(output))
     elif args.csv:
-        print(f"{title} screen on {day}{', provisional' if late else ''}", file=sys.stderr)
+        print(f"{title} screen on {day}{', provisional' if late else ''}. {TRADED_RULE}", file=sys.stderr)
         _print_csv(documents, figures, args.global_bt)
     else:
         for index, doc in enumerate(documents):

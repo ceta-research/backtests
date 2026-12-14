@@ -17,7 +17,12 @@ deleveraging, on 2015-07-01 and 2015-04-01: XETRA keeps home lines (FRGN.DE leav
 pence lines (FRGN.L, Irish but pence-quoted, stays; the 0-lines, NBS.L and EEE.L leave), NYSE keeps every line and
 FLOR, 1.2 times the 1B floor, while UNDR at 0.8 times it stays out. Each twin keeps one line: on 2015-07-01 BBB over
 AAA, whose entry bar is under 1.00; on 2015-04-01, with no entry bar for either, AAA. DDD over the retired CCC, FFF
-over EEE in another currency. Every line's D/E halves (-50%), so the book runs in symbol order.
+over EEE in another currency. Every line's D/E halves (-50%), so the book runs in symbol order. STAL, like GEHCV a
+when-issued NYSE line with no ISIN, not trading, whose last bar is in 2013, passes the backtest's screen on both days;
+the backtest's entry test finds no bar for it after the day, and the screen, with no such bar to read on a live day,
+drops it for having no traded bar in the 14 days to the day (screens.traded). That drop is the one thing the screen
+adds to the backtest's selection here; every other line trades the day before each compared day, outside every grid
+window, so the backtest's run is unchanged.
 
 52-week-high on NYSE on 2015-07-01: every line closes at a new high each weekday, so each ranks at 1.0 in symbol
 order, but HOME's bar on 2015-04-06 has no volume and ten times its close as its high. It sits inside the 2015-04-01
@@ -29,20 +34,22 @@ within 400 days of a window the screen reads: the day's, or for 52-week-high one
 2015-07-01 back to 2013-07-01 (400 days before 2014-07-01, the first window in the lookback) and forward to
 2016-07-01; deleveraging, which reads no prices before the day, back to
 2014-07-01, which counts for 2015-08-15, 410 days later; on 2000-04-01 nothing before 2000-01-01; with 2015-12-31 as
-the end, nothing after it), screen_day (the leg's latest good day before today: a Friday on the Sunday after),
+the end, nothing after it), screen_day (the leg's latest good day before today: a Friday on the Sunday after), traded
+(a bar on the day or 13 days before it counts; 14 days before, with no volume, with no positive adjClose, or after
+the day doesn't), the traded rule in the table and on a CSV run's stderr,
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
 twin goes to AAA, alphabetical; a screen on today itself is refused), main(): a table, --csv (with its day on
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
 stderr only, --global running the topic's GLOBAL_LEGS one leg each (JSON, one table per leg, and CSV with a leading
 leg column on one screen_day for every leg), a run without --date taking screen_day's day for the leg and marking the
 picks provisional, a --date whose entry window isn't over marked provisional (D with today D + 5 and D + 11, its
-window's last day not yet read; not with today D + 12), each --global table listing its own leg's picks, the --global CSV's records
-equal to the --global JSON's in leg order,
---no-next-day reaching screen_stocks as offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs
-refused.
+window's last day not yet read; not with today D + 12), each --global table listing its own leg's picks, the
+--global CSV's records equal to the --global JSON's in leg order, --no-next-day reaching screen_stocks as
+offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs refused.
 
 Each screen-side mutant (the screen's fetch over the day's window alone, its data checks off, its floor at 0, its
-ranking figure dropped, its windows not cut before today) must fail a check on a wrong value, not an error.
+ranking figure dropped, its windows not cut before today, its traded test off) must fail a check on a wrong value,
+not an error.
 
 Usage:
     python scripts/test_screen_parity.py [repo root]
@@ -97,23 +104,31 @@ def name_lines(src):
     src.execute("UPDATE profile SET companyName = 'Co ' || symbol")
 
 
-def add_line(src, sym, ex, country, isin, ccy, cap, px=50.0):
-    """One more line passing every topic's screen, as campaign_fixture's are, at FY cap `cap`."""
+def add_line(src, sym, ex, country, isin, ccy, cap, px=50.0, days=(cf.BAR, date(2016, 7, 5)), live=True):
+    """One more line passing every topic's screen, as campaign_fixture's are, at FY cap `cap`, trading on `days`."""
     src.execute("INSERT INTO profile (symbol, exchange, country, isin, sector, marketCap, isActivelyTrading, currency,"
-                " isAdr) VALUES (?, ?, ?, ?, 'Industrials', ?, TRUE, ?, FALSE)", [sym, ex, country, isin, cap, ccy])
+                " isAdr) VALUES (?, ?, ?, ?, 'Industrials', ?, ?, ?, FALSE)", [sym, ex, country, isin, cap, live, ccy])
     cf.fy_rows(src, sym, cf.FY_TABLES, reportedCurrency=ccy, marketCap=cap)
-    for day in (cf.BAR, date(2016, 7, 5)):
+    for day in days:
         src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close) VALUES (?, ?, ?, ?, 1e6, ?)",
                     [sym, day, cf.ep(day), px, px])
 
 
 NYSE_FLOOR = get_mktcap_threshold(["NYSE"])
+STALE = "STAL"   # like GEHCV, a when-issued line: its filings pass the screen, its last trade was in 2013
+# Each line but STALE also trades the day before each compared day, outside every grid window ([d, d + 11]), so the
+# backtest's run is unchanged and the screen's traded test (screens.traded) finds a bar.
+PRE_BARS = (EARLIER - timedelta(days=1), D - timedelta(days=1))
 
 
 def delev_source():
     src = cf.source_db()
     add_line(src, "FLOR", "NYSE", "US", "US00FLOR0001", "USD", 1.2 * NYSE_FLOOR)
     add_line(src, "UNDR", "NYSE", "US", "US00UNDR0001", "USD", 0.8 * NYSE_FLOOR)
+    for day in PRE_BARS:
+        src.execute("INSERT INTO stock_eod SELECT symbol, ?, ?, adjClose, volume, close FROM stock_eod WHERE date = ?",
+                    [day, cf.ep(day), cf.BAR])
+    add_line(src, STALE, "NYSE", "US", None, "USD", 5e9, days=(date(2013, 1, 2),), live=False)
     cf.rule_columns(src)
     name_lines(src)
     cf.rows_checks(src)
@@ -156,9 +171,14 @@ DELEV_BOOKS = {
     ("XETRA", D): ["BBB.DE", "DDD.DE", "FFF.DE", "HOME.DE", "NOI1.DE", "NOI2.DE"],
     ("XETRA", EARLIER): ["AAA.DE", "DDD.DE", "FFF.DE", "HOME.DE", "NOI1.DE", "NOI2.DE"],
     ("LSE", D): ["BBB.L", "DDD.L", "FFF.L", "FRGN.L", "HOME.L", "NOI1.L", "NOI2.L"],
-    ("NYSE", D): ["BBB", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"],
-    ("NYSE", EARLIER): ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"],
+    ("NYSE", D): ["BBB", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2", STALE],
+    ("NYSE", EARLIER): ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2", STALE],
 }
+
+
+def live(book):
+    """A backtest book as the screen lists it: STALE, with no traded bar in the screen's TRADED_DAYS, left out."""
+    return [s for s in book if s != STALE]
 WH52_BOOKS = {("NYSE", D): ["BBB", "DDD", "FFF", "FRGN", "HOME", "NOI1", "NOI2"]}
 # topic -> (fixture, {(leg, T): book}, the figure each screen tuple carries after the recorded ones)
 CASES = {DELEV: (delev_source, DELEV_BOOKS, ("de_change", -0.5)),
@@ -232,12 +252,14 @@ def parity_failures(topic, patch=None):
             out.append(f"{topic} {ex} {day}: the backtest selected {[t[0] for t in want]}, the hand book is {book}")
         scr, bt = screen_module(topic)
         n = len(want[0]) if want else 0
+        listed = [t for t in want if t[0] in live(book)]   # the screen drops only STALE
         with patch(scr, bt, screens) if patch else contextlib.nullcontext():
             try:
                 with quiet():
                     got = scr.screen(tdc.FakeClient(source(topic)), [ex], day)
-                if [t[:n] for t in got] != want:
-                    out.append(f"{topic} {ex} {day}: the screen returned {[t[:n] for t in got]}, the backtest {want}")
+                if [t[:n] for t in got] != listed:
+                    out.append(f"{topic} {ex} {day}: the screen returned {[t[:n] for t in got]}, want the backtest's "
+                               f"{listed}")
                 if any(len(t) != 3 or round(t[-1], 9) != value for t in got):
                     out.append(f"{topic} {ex} {day}: the screen's {figure} isn't {value} after the recorded tuple: "
                                f"{got}")
@@ -252,13 +274,33 @@ def parity_failures(topic, patch=None):
         rows = [r.split(",") for r in lines[1:]]
         if not lines or lines[0] != f"rank,symbol,name,market_cap,{figure}":
             out.append(f"{topic} {ex} {day}: main --csv header {lines[:1]}")
-        elif [r[1] for r in rows] != book or any(len(r) != 5 for r in rows):
+        elif [r[1] for r in rows] != live(book) or any(len(r) != 5 for r in rows):
             out.append(f"{topic} {ex} {day}: main --csv printed {lines}")
         elif rows and rows[0][2] != f"Co {book[0]}":
             out.append(f"{topic} {ex} {day}: main --csv names {rows[0][2]!r}, want 'Co {book[0]}'")
-        if "Fetching" not in err or f"screen on {day}" not in err:
-            out.append(f"{topic} {ex} {day}: stderr lacks the fetch's progress or the screen's day")
+        if "Fetching" not in err or f"screen on {day}" not in err or screens.TRADED_RULE not in err:
+            out.append(f"{topic} {ex} {day}: stderr lacks the fetch's progress, the screen's day or its traded rule")
+    if topic == DELEV and STALE not in books[("NYSE", D)]:
+        out.append(f"the fixture's {STALE} isn't in the backtest's NYSE book on {D}, so nothing tests the traded rule")
     return out
+
+
+def traded_failures():
+    """screens.traded on D: a traded bar on D or 13 days before it counts; one 14 days before, one with no volume,
+    one with no positive adjClose and one after D don't."""
+    src = duckdb.connect()
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, adjClose DOUBLE, volume DOUBLE)")
+    bars = [("ONDAY", D, 50.0, 1e6), ("EDGE", D - timedelta(days=13), 50.0, 1e6),
+            ("PAST", D - timedelta(days=14), 50.0, 1e6), ("ZERO", D - timedelta(days=1), 50.0, 0.0),
+            ("NOPX", D, 0.0, 1e6), ("AFTER", D + timedelta(days=1), 50.0, 1e6)]
+    src.execute("INSERT INTO stock_eod VALUES " + wh.values((s, d.isoformat(), px, v) for s, d, px, v in bars))
+    try:
+        got = screens.traded(tdc.FakeClient(src), [b[0] for b in bars], D)
+        none = screens.traded(tdc.FakeClient(src), [], D)
+    except Exception as e:
+        return [f"error: screens.traded: {type(e).__name__}: {e}"]
+    want = {"ONDAY", "EDGE"}
+    return [] if got == want and none == set() else [f"screens.traded on {D}: {got} and {none}, want {want} and set()"]
 
 
 # ---------------------------------------------------------------- screens.py
@@ -339,7 +381,7 @@ def day_failures():
 def main_failures():
     """deleveraging's main() on the NYSE leg on D: the table, --json, --output, an empty leg, the default day,
     --global, --no-next-day and the refused flags."""
-    src, book = source(DELEV), DELEV_BOOKS[("NYSE", D)]
+    src, book = source(DELEV), live(DELEV_BOOKS[("NYSE", D)])
     out, days, offsets = [], [], []
 
     def stub(client, legs, today=None):
@@ -383,8 +425,9 @@ def main_failures():
     except (Exception, SystemExit) as e:
         return [f"error: main: {type(e).__name__}: {e}"]
     listed = wh.listed(table)
-    if listed != book or D.isoformat() not in table or "provisional" in table:
-        out.append(f"main's table lists {listed} (want {book}), dated {D}, not provisional:\n{table}")
+    if listed != book or D.isoformat() not in table or "provisional" in table or screens.TRADED_RULE not in table:
+        out.append(f"main's table lists {listed} (want {book}), dated {D}, not provisional, with the traded rule:\n"
+                   f"{table}")
     try:
         doc = json.loads(doc)
     except ValueError:
@@ -481,11 +524,15 @@ MUTANTS = {
                                 lambda scr, bt, s: wh.leg_rules_with(bt, lambda b: {"mktcap_min": 0})),
     "the screen's ranking figure dropped": (functools.partial(parity_failures, DELEV), no_figures),
     "the screen's windows not cut before today": (cut_failures, no_cut),
+    "the screen keeps a line with no recent trade": (functools.partial(parity_failures, DELEV),
+                                                     lambda scr, bt, s: setattr_ctx(
+                                                         s, "traded", lambda client, symbols, day: set(symbols))),
 }
 
 
 def main():
     checks = [("window_dates", window_failures), ("screen_day", day_failures), ("the cut", cut_failures),
+              ("screens.traded", traded_failures),
               (DELEV, lambda: parity_failures(DELEV)), (WH52, lambda: parity_failures(WH52)),
               ("main", main_failures)]
     for what, check in checks:
