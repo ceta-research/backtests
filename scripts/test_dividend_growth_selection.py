@@ -648,6 +648,16 @@ SCREEN_PATH = os.path.join(ROOT, "dividend-growth", "screen.py")
 with open(SCREEN_PATH) as fh:
     SCREEN_SRC = fh.read()
 SCREEN_DAY = date(2001, 7, 1)   # every line's streak there: the rises of 1991 to 2000
+NO_STREAK_DAY = date(2027, 1, 1)   # the leg's dividends end in 2025, so no streak ends the year before this
+
+
+def clock(day):
+    """A datetime whose now() is day at midnight in the zone asked: screen.py's clock in the test."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(day.year, day.month, day.day, tzinfo=tz)
+    return Clock
 
 
 def dg_leg():
@@ -671,22 +681,28 @@ def backtest_picks():
 def screen_failures(src):
     """screen.py on the backtest's rules: on the synthetic SET leg on SCREEN_DAY its picks are the backtest's own
     fetch and screen with data checks on (INFL.BK out on check M, TWN-R.BK folded into TWN.BK), each line at a
-    streak of 10; main() on today's leg prints them as CSV, ranked, with the fetch's progress on stderr."""
+    streak of 10, whatever its clock says (NO_STREAK_DAY). main(), its clock on SCREEN_DAY, prints them as CSV,
+    ranked, and only them, with the fetch's progress on stderr. Neither reads the day the test runs."""
+    err = io.StringIO()
     try:
         with wh.bound("backtest", load(SRC)):
             mod = wh.load(src, SCREEN_PATH)
+        mod.datetime = clock(NO_STREAK_DAY)
         with contextlib.redirect_stdout(io.StringIO()):
             got = mod.screen(tdc.FakeClient(dg_leg()), ["SET"], SCREEN_DAY)
         want = backtest_picks()
-        out = wh.screen_main(mod, tdc.FakeClient(dg_leg()), ["--exchange", "SET", "--csv"])
+        mod.datetime = clock(SCREEN_DAY)
+        out = wh.screen_main(mod, tdc.FakeClient(dg_leg()), ["--exchange", "SET", "--csv"], err)
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
     f = []
     if got != want or not got or {s for s, _, _ in got} & {"INFL.BK", "TWN-R.BK"} or {n for _, _, n in got} != {10}:
         f.append(f"the screen's picks {got}, want the backtest's {want}, without INFL.BK or TWN-R.BK, at 10")
-    lines = out.splitlines()
-    if lines[:1] != ["rank,symbol,market_cap,streak"] or len(lines) < 11 or not lines[1].startswith("1,"):
-        f.append(f"main --csv printed {lines[:3]}")
+    rows = [f"{i},{s},{cap},{n}" for i, (s, cap, n) in enumerate(want, 1)]
+    if out.splitlines() != ["rank,symbol,market_cap,streak", *rows]:
+        f.append(f"main --csv printed {out.splitlines()[:3]}..., want the header and the backtest's {len(rows)} picks")
+    if "Fetching dividend calendar" not in err.getvalue():
+        f.append("main: the fetch's progress belongs on stderr")
     return f
 
 
@@ -698,6 +714,10 @@ SCREEN_MUTANTS = {
     "main ignores --exchange": ('exchanges = [e.strip().upper() for e in args.exchange.split(",")]',
                                 'exchanges = ["NYSE", "NASDAQ", "AMEX"]'),
     "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
+    "main's progress thrown away": ("with contextlib.redirect_stdout(sys.stderr):",
+                                    'with contextlib.redirect_stdout(open(os.devnull, "w")):'),
+    "main --csv prints the top 10": ('enumerate(book, 1):\n            print(f"{i},{s},{cap},{streak}")',
+                                     'enumerate(book[:10], 1):\n            print(f"{i},{s},{cap},{streak}")'),
 }
 
 
