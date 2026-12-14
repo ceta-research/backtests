@@ -58,6 +58,9 @@ MUTANTS = [   # (check, file, anchor, replacement, topics)
     (3, "qarp/generate_charts.py", "benchmark_money(spy_final_k, src,", "benchmark_money(spy_final_k, data,", ("qarp",)),
     (3, "high-yield/generate_charts.py", "benchmark_legend(all_results, key,", "benchmark_legend({key: data}, key,",
      ("high-yield",)),
+    (3, "high-yield/generate_charts.py", 'label="High Yield Quality")\n    ax.plot(years + [years[-1] + 1], spy_vals, "r--", '
+     'linewidth=1.5, label=bench_label)', 'label=bench_label)\n    ax.plot(years + [years[-1] + 1], spy_vals, "r--", '
+     'linewidth=1.5, label="High Yield Quality")', ("high-yield",)),
 ]
 FAIL = []
 
@@ -226,11 +229,15 @@ def local_failures(runs):
     prefix, and no legend reads 'S&P 500, USD'."""
     out = []
     for topic in runs:
+        usd_ends = set()   # the one S&P 500 series ends at the same value on every pinned chart
         for name in SERIES.get(topic, ()):
             fig = runs[topic]["figures"].get(name)
-            labels = [label for ax in fig or [] for label, *_ in ax["lines"]]
-            if sum("S&P 500, USD" in x for x in labels) != 1:
-                out.append(f"{topic}/{name}: lines {labels}, not one 'S&P 500, USD' (an S&P 500 series)")
+            usd = [(label, y) for ax in fig or [] for label, _, y in ax["lines"] if "S&P 500, USD" in label]
+            if len(usd) != 1:
+                out.append(f"{topic}/{name}: {len(usd)} lines labelled 'S&P 500, USD', not one (an S&P 500 series)")
+            usd_ends |= {round(y, 9) for _, y in usd}
+        if len(usd_ends) > 1:
+            out.append(f"{topic}: the 'S&P 500, USD' lines end at {sorted(usd_ends)}, not on one S&P 500 series")
         for name, want in LOCAL.get(topic, {}).items():
             fig = runs[topic]["figures"].get(name)
             if fig is None:
