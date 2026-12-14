@@ -3,8 +3,9 @@
 A topic's screen.py hands its backtest module to screen and main. The backtest gives leg_rules(exchanges) (its size
 floor and rule objects, as run_single builds them), BACKTEST_START (its grid's first year), DEFAULT_FREQUENCY and,
 where its grid sets months, DEFAULT_REBALANCE_MONTHS (its calendar), PRICE_LOOKBACK_DAYS where its screen reads
-prices before the day, GLOBAL_LEGS (the legs --global runs), fetch_data_via_api, which takes win (a
-data_utils.RunWindow that ends its price windows), and screen_stocks.
+prices before the day, DATA_CHECKS (its data checks' version: their windows set the fetch's), GLOBAL_LEGS (the legs
+--global runs), fetch_data_via_api, which takes win (a data_utils.RunWindow that ends its price windows), and
+screen_stocks.
 """
 
 import argparse
@@ -20,9 +21,6 @@ import data_utils
 from cr_client import CetaResearch
 
 ENTRY_WINDOW_DAYS = 11   # each grid date's price window [d, d + 11]: the entry bar's [d + 1, d + 11] among them
-# (ref_days, fetch_window_days) for a topic without data checks: the same nearby windows, which its oscillation
-# filter reads as a backtest run's does.
-NO_CHECKS_WINDOW = (400, ENTRY_WINDOW_DAYS)
 
 
 def utc_today():
@@ -35,9 +33,8 @@ def window_dates(mod, day, end):
     reference's ref_days of a window the screen reads: day's, or one in its price lookback (PRICE_LOOKBACK_DAYS).
     So data check T, which cleans a window against the others within ref_days of it, and the lookback see what a
     backtest run sees."""
-    cfg = getattr(mod, "DATA_CHECKS", None)
-    days = (cfg["sibling"]["ref_days"], cfg["fetch_window_days"]) if cfg else NO_CHECKS_WINDOW
-    span, fetch = (timedelta(days=n) for n in days)
+    cfg = mod.DATA_CHECKS
+    span, fetch = timedelta(days=cfg["sibling"]["ref_days"]), timedelta(days=cfg["fetch_window_days"])
     first = day - timedelta(days=getattr(mod, "PRICE_LOOKBACK_DAYS", 0)) - span
     grid = data_utils.generate_rebalance_dates(
         max(mod.BACKTEST_START, first.year), day.year + 2, mod.DEFAULT_FREQUENCY,

@@ -33,9 +33,11 @@ the end, nothing after it), screen_day (the leg's latest good day before today: 
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
 twin goes to AAA, alphabetical; a screen on today itself is refused), main(): a table, --csv (with its day on
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
-stderr only, --global running the topic's GLOBAL_LEGS one leg each, a run without --date taking screen_day's day for
-the leg and marking the picks provisional, --no-next-day reaching screen_stocks as offset_days 0, and --date today,
---frequency, --risk-free-rate and --no-costs refused.
+stderr only, --global running the topic's GLOBAL_LEGS one leg each (JSON, one table per leg, and CSV with a leading
+leg column on one screen_day for every leg), a run without --date taking screen_day's day for the leg and marking the
+picks provisional, a --date whose entry window isn't over marked provisional (D with today D + 5, not D + 12),
+--no-next-day reaching screen_stocks as offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs
+refused.
 
 Each screen-side mutant (the screen's fetch over the day's window alone, its data checks off, its floor at 0, its
 ranking figure dropped, its windows not cut before today) must fail a check on a wrong value, not an error.
@@ -366,6 +368,14 @@ def main_failures():
         with setattr_ctx(screens, "screen_day", stub):
             default, _ = screen_main(scr, src, ["--exchange", "NYSE"])
         glob, _ = screen_main(scr, src, ["--global", "--date", D.isoformat(), "--json"])
+        glob_tables, _ = screen_main(scr, src, ["--global", "--date", D.isoformat()])
+        with setattr_ctx(screens, "screen_day", stub):
+            glob_csv, glob_err = screen_main(scr, src, ["--global", "--csv"])
+        recent = {}   # --date D with today D + n: (the table, the JSON document)
+        for n in (5, 12):
+            with setattr_ctx(screens, "utc_today", lambda n=n: D + timedelta(days=n)):
+                recent[n] = (screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat()])[0],
+                             screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--json"])[0])
     except (Exception, SystemExit) as e:
         return [f"error: main: {type(e).__name__}: {e}"]
     listed = wh.listed(table)
@@ -386,7 +396,7 @@ def main_failures():
     if "No qualifying stocks found." not in empty:
         out.append(f"main on an empty leg printed {empty!r}")
     dlisted = wh.listed(default)
-    if days != [{"NYSE": ["NYSE"]}] or dlisted != book or "provisional" not in default:
+    if days[:1] != [{"NYSE": ["NYSE"]}] or dlisted != book or "provisional" not in default:
         out.append(f"main without --date: screen_day got {days}, listed {dlisted}, provisional "
                    f"{'provisional' in default}")
     try:
@@ -398,10 +408,27 @@ def main_failures():
     held = {"us": book, "germany": DELEV_BOOKS[("XETRA", D)], "uk": DELEV_BOOKS[("LSE", D)],
             "switzerland": [s.replace(".DE", ".SW") for s in DELEV_BOOKS[("XETRA", D)]],
             "norway": cf.SLOT_NAMES[:30]}     # the slot leg's 31 securities, cut to 30
+    want_global = {leg: held.get(leg, []) for leg in legs}
     if [g.get("leg") for g in glob] != legs:
         out.append(f"main --global ran legs {[g.get('leg') for g in glob]}, want GLOBAL_LEGS' {legs}")
-    elif got != {leg: held.get(leg, []) for leg in legs}:
+    elif got != want_global:
         out.append(f"main --global picks {got}")
+    titles = [ln for ln in glob_tables.splitlines() if ln.startswith("Deleveraging Screen: ")]
+    if [t.split(": ")[1].split(" on ")[0] for t in titles] != legs:
+        out.append(f"main --global printed tables for {titles}, want one per GLOBAL_LEGS leg")
+    rows = [r.split(",") for r in glob_csv.strip().splitlines()]
+    by_leg = {}
+    for r in rows[1:]:
+        by_leg.setdefault(r[0], []).append(r[2])
+    if rows[:1] != [["leg", "rank", "symbol", "name", "market_cap", "de_change"]] or \
+            by_leg != {k: v for k, v in want_global.items() if v}:
+        out.append(f"main --global --csv printed {rows[:3]}... by leg {by_leg}")
+    if days[-1:] != [dict(bt.GLOBAL_LEGS)] or f"screen on {D}, provisional" not in glob_err:
+        out.append(f"main --global without --date: screen_day got {days[-1:]}, stderr {glob_err[-200:]!r}")
+    for n, late in ((5, True), (12, False)):
+        table_n, doc_n = recent[n]
+        if ("provisional" in table_n) != late or json.loads(doc_n).get("provisional") is not late:
+            out.append(f"main --date {D} with today D + {n}: provisional should be {late}")
     return out
 
 
