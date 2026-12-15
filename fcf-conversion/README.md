@@ -185,8 +185,10 @@ python3 fcf-conversion/backtest.py --end-date 2026-11-12 --exchange NYSE,NASDAQ,
 # Every booked name per invested year (holdings_full), for review
 python3 fcf-conversion/backtest.py --end-year 2025 --exchange LSE --full-holdings
 
-# Screen current stocks (TTM data)
-python3 fcf-conversion/screen.py
+# The 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
+python3 fcf-conversion/screen.py --exchange NYSE,NASDAQ,AMEX
+python3 fcf-conversion/screen.py --exchange LSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 fcf-conversion/screen.py --global                                   # every market of --global, one table each
 
 # Generate charts from the results files
 python3 fcf-conversion/generate_charts.py
@@ -197,7 +199,7 @@ python3 fcf-conversion/generate_charts.py
 - `--no-costs` charges nothing and writes `"cost_model": null` in the results. A costed run writes `"cost_model": {"function": "costs.tiered_cost", "fx_per_usd": <the leg's rate>}`.
 - Use `--exchange` as above, not `--preset`: the Canada and Taiwan presets add TSXV and TWO to the universe.
 - `--global` runs these 16 markets on one end date and has no Singapore leg; no Singapore results are committed.
-- `screen.py` reads TTM rows. It runs ur-3's removals and leaves out the lines ur-3's line starts and line ends keep out of a screen on the day it runs, but not the listing rules, the dedup, the class twins, the statement window or the data checks.
+- `screen.py` lists up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`): ur-3 with its line starts, line ends and class twins, the listing rules, the dedup, the statement window and pair, and data checks dc-3 with check M at the floor. It stops before the entry test and the cash rule, which need an entry bar the day doesn't have yet; in the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its checked market cap in local units and its conversion as a ratio (1.5 for 150%). `--global` prints one table per market of the list above, where the old TTM screen printed one top 30 over every exchange, and `--cloud` is gone. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. Two differences remain: on a live day the dedup's preference for the line buyable at entry has no entry bar to read, so where the line it keeps hasn't traded, the security leaves the list; and the oscillation filter's tier 2 counts over the fetched windows, not the whole run.
 - `generate_charts.py` draws a run-window file's partial year as its last, hatched bar and takes each title's window from the file.
 - Each run reads the live data warehouse, so a rerun can differ slightly from the committed results.
 

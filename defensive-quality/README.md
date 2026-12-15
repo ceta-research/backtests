@@ -219,8 +219,10 @@ python3 defensive-quality/backtest.py --exchange LSE --exit-method drop
 # checks off (no cap either): an attribution arm only, never published
 python3 defensive-quality/backtest.py --exchange LSE --full-holdings
 
-# Current screen (what passes today)
+# The 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
 python3 defensive-quality/screen.py --exchange NYSE,NASDAQ,AMEX
+python3 defensive-quality/screen.py --exchange LSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 defensive-quality/screen.py --global                                   # every market of --global, one table each
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -259,7 +261,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 - One line per security isn't one line per company. Second share classes (ACO-X and ACO-Y, Essity A and B) have their own ISINs, so both can be held and each counts as a holding. Avg stocks counts lines, not companies.
 - **Unpriced names.** A screened name with no usable entry price takes its top-30 slot and isn't replaced; each period's `entry_unpriced` lists them. Some are delisted names with no price rows; some are lines whose price history starts on 2026-04-01 in the data, such as Essential Utilities (WTRG) in 2003 (DATA_QUALITY_ISSUES.md, Price history that starts in April 2026); and BD15.L, a second Tate & Lyle line with no ISIN and no bars, sits unpriced in 12 UK screens.
 - The entry floor of 1.00 is in local units: one Hong Kong dollar, one penny on the LSE, one baht.
-- `screen.py` (the current-day screen) keeps ordinary shares only and the 25% yield ceiling, but not the listing rules, the dedup or the cross-currency check (its TTM rows give no same-year dividends paid and cap). The backtest doesn't use it.
+- `screen.py` lists up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`): ordinary shares, the yield rule's ceiling and cross-currency check, the listing rules, the dedup and data checks dc-1 with check M at the floor. Like the backtest, it keeps a line profile no longer marks active and a line with no yield, both of which the old TTM screen left out. It stops before the entry test and the cash rule, and in the entry test's place drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. The yield prints as a ratio (0.04 for 4%) and the checked cap in local units; `--global` prints one table per market, and `--cloud` is gone. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. Two differences remain: on a live day the dedup's preference for the line buyable at entry has no entry bar to read, so where the line it keeps hasn't traded, the security leaves the list; and the oscillation filter's tier 2 counts over the fetched windows, not the whole run. The backtest doesn't use it.
 
 ## Data Requirements
 
@@ -275,7 +277,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen |
+| `screen.py` | The 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` and, for India and the UK, `results/returns_NSE.json` and `results/returns_LSE.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` (16 markets) |
