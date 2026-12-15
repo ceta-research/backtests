@@ -16,7 +16,7 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (money, money_axis_label, money_formatter, currency_prefix,
                          localize_money_title, benchmark_label, benchmark_legend, benchmark_tick,
-                         own_index_handles, own_index_verdict, style_own_index_bars)
+                         own_index_handles, own_index_verdict, style_own_index_bars, usd_proxy_note)
 import os
 import sys
 
@@ -180,7 +180,7 @@ def plot_comparison_cagr(all_data, output_path):
     benches = [d["spy"]["cagr"] for _, d in legs]
     excesses = [d.get("comparison", {}).get("excess_cagr", c - b)
                 for (_, d), c, b in zip(legs, cagrs, benches)]
-    verdicts = [own_index_verdict(all_data, exch) for exch, _ in legs]
+    verdicts = [own_index_verdict(all_data, exch, excess=e) for (exch, _), e in zip(legs, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(legs) * 0.6)))
     y = list(range(len(legs)))
@@ -205,15 +205,11 @@ def plot_comparison_cagr(all_data, output_path):
     ax.invert_yaxis()
 
     proxies = [ex for ex, v in zip(exchanges, verdicts) if v == "no_index"]
-    notes = []
-    if proxies:
-        notes.append(f"{', '.join(proxies)}: no local index, measured against the S&P 500 in USD, not counted.")
+    footer = ("Data: Ceta Research | Returns in local currency, each against its own market's index"
+              f"{usd_proxy_note(proxies)}.")
     if dropped:
-        notes.append(f"Excluded (truncated window or never invested): {', '.join(dropped)}.")
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Returns in local currency, each against its own market's index"
-             + ("\n" + " ".join(notes) if notes else ""),
-             ha="center", fontsize=8, color="gray")
+        footer += f"\nExcluded (truncated window or never invested): {', '.join(dropped)}."
+    fig.text(0.5, -0.02, footer, ha="center", fontsize=8, color="gray")
 
     plt.tight_layout()
     plt.savefig(output_path, dpi=150, bbox_inches="tight")

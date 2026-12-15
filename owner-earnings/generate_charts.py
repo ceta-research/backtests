@@ -216,7 +216,7 @@ def chart_comparison_cagr(filename):
     cagrs = [v["portfolio"]["cagr"] for _, v in exchanges_with_data]
     excess = [v["excess_cagr"] for _, v in exchanges_with_data]
     benches = [benchmark_cagr(data, k) for k in keys]
-    verdicts = [own_index_verdict(data, k) for k in keys]
+    verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(keys, excess)]
 
     fig, ax = plt.subplots(figsize=(12, 8))
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)

@@ -198,7 +198,6 @@ def generate_comparison_chart(all_results, output_dir):
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        from matplotlib.lines import Line2D
         from matplotlib.patches import Patch
     except ImportError:
         return
@@ -256,7 +255,7 @@ def generate_comparison_chart(all_results, output_dir):
     benches = [v["spy"]["cagr"] for _, v in rows]
     excesses = [round(v.get("comparison", {}).get("excess_cagr", c - b), 2)
                 for (_, v), c, b in zip(rows, cagrs, benches)]
-    verdicts = [own_index_verdict(all_results, k) for k in keys]
+    verdicts = [own_index_verdict(valid, k, excess=e) for k, e in zip(keys, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, max(6, n_rows * 0.6)))
     bars = ax.barh(range(n_rows), cagrs, alpha=0.85, height=0.6)
@@ -308,8 +307,7 @@ def generate_comparison_chart(all_results, output_dir):
     ax2.legend(handles=[
         Patch(color="#1f77b4", alpha=0.85, label="DCF Discount max drawdown"),
         *legend_extra,
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark max drawdown"),
+        benchmark_tick("Benchmark max drawdown"),
     ], fontsize=9, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False)
     ax2.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax2.set_axisbelow(True)

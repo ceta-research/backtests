@@ -28,13 +28,10 @@ import json
 import os
 import re
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chart_record import run_child, run_topics, use_chart_utils   # noqa: E402
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHART_UTILS = os.path.join(ROOT, "chart_utils.py")
+from chart_record import (CHART_UTILS, ROOT, json_hook, mutant_copy, no_layout, run_child,   # noqa: E402
+                          run_topics, use_chart_utils)
 LEG_KEYS = ("portfolio", "portfolios", "spy", "annual_returns")
 END_LABEL = re.compile(r"^(\D*?)-?\d[\d,]*(\.\d+)?[KM]\b")
 VALUE_AXIS = re.compile(
@@ -111,13 +108,8 @@ def child(out, stamped, chart_utils, topics):
     """Run each topic ("<topic>" or "<topic>=<source path>") and write its recorded figures to `out`."""
     use_chart_utils(chart_utils)
     if stamped:
-        load, loads = json.load, json.loads
-        json.load = lambda *a, **k: stamp(load(*a, **k))
-        json.loads = lambda *a, **k: stamp(loads(*a, **k))
-    import matplotlib.figure
-    import matplotlib.pyplot as plt
-    # a full draw per call, and no recorded label or line end depends on it
-    plt.tight_layout = matplotlib.figure.Figure.tight_layout = lambda *a, **k: None
+        json_hook(stamp)
+    no_layout()
     with open(out, "w") as fh:
         json.dump(run_topics(topics, snapshot), fh)
 
@@ -126,8 +118,7 @@ def child(out, stamped, chart_utils, topics):
 
 def run(topics, stamped, chart_utils=CHART_UTILS, sources=None):
     """Recorded figures per topic; `sources` maps a topic to a generate_charts.py to run in place of its own."""
-    args = [f"{t}={sources[t]}" if t in (sources or {}) else t for t in topics]
-    return run_child(os.path.abspath(__file__), ["1" if stamped else "0", chart_utils, *args])
+    return run_child(os.path.abspath(__file__), ["1" if stamped else "0", chart_utils], topics, sources)
 
 
 def ends(ax):
@@ -217,17 +208,10 @@ def mutant_failures():
     """Check 4: each mutant makes its check fail, on a copy of the file it breaks."""
     out = []
     for n, rel, old, new, topics in MUTANTS:
-        src = open(os.path.join(ROOT, rel)).read()
-        if not check(src.count(old) == 1, f"4 MUTANTS anchor for check {n} in {rel} not found once"):
-            continue
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, os.path.basename(rel))
-            with open(path, "w") as fh:
-                fh.write(src.replace(old, new))
-            if rel == "chart_utils.py":
-                failed = CHECKS[n](topics, path, None)
-            else:
-                failed = CHECKS[n](topics, CHART_UTILS, {os.path.dirname(rel): path})
+        with mutant_copy(rel, old, new) as copy:
+            if not check(copy is not None, f"4 MUTANTS anchor for check {n} in {rel} not found once"):
+                continue
+            failed = CHECKS[n](topics, *copy)
         if not failed:
             out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
     return out

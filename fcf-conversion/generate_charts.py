@@ -147,7 +147,7 @@ def comparison_cagr_chart(results, out_path):
     cagrs = [d[1] for d in data]
     benches = [d[2] for d in data]
     excesses = [results[k].get("comparison", {}).get("excess_cagr", c - b) for k, c, b in data]
-    verdicts = [own_index_verdict(results, k) for k in exchanges]
+    verdicts = [own_index_verdict(results, k, excess=e) for k, e in zip(exchanges, excesses)]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(data) * 0.6)))
     bars = ax.barh(range(len(exchanges)), cagrs, alpha=0.85, height=0.6)
@@ -168,14 +168,11 @@ def comparison_cagr_chart(results, out_path):
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({excesses[i]:+.2f} vs {benchmark_label(results, k)})",
                 va="center", fontsize=9)
 
-    proxies = sorted(k for k, v in zip(exchanges, verdicts) if v == "no_index")
     note = "Returns in local currency, each against its own market's index."
-    if proxies:
-        note += f" {', '.join(proxies)} (grey): S&P 500 in USD, not counted."
     if excluded:
         note += f" Excluded: {', '.join(excluded)}."
     lines = ["Data: Ceta Research | Same FCF conversion screen, annual rebalance, equal weight", note]
-    lines.extend(not_ranked_lines(results, exchanges, verdicts, no_index=False))
+    lines.extend(not_ranked_lines(results, exchanges, verdicts))
     fig.text(0.5, -0.02, "\n".join(lines), ha="center", fontsize=8, color="#7f8c8d")
 
     fig.tight_layout()

@@ -530,8 +530,8 @@ def leg_is_too_thin(counts):
 
 
 def tie_verdict(excess):
-    """Classify excess CAGR in percentage points."""
-    if abs(excess) < TIE_BAND:
+    """'ahead', 'tie' or 'behind' for an excess in CAGR points, as its 2dp label prints it."""
+    if abs(round(excess, 2)) < TIE_BAND:
         return "tie"
     return "behind" if excess < 0 else "ahead"
 
@@ -579,7 +579,7 @@ def _join_names(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def own_index_cagr_lines(keys=(), verdicts=()):
+def own_index_cagr_lines(keys, verdicts):
     """CAGR footer with the local-currency basis and any named dividend calls."""
     lines = ["Each market in its own currency against its own index."]
     for verdict, explanation in (
@@ -610,11 +610,11 @@ def usd_proxy_note(names):
     return f"; {_join_names(names)} against the S&P 500 in USD" if names else ""
 
 
-def not_ranked_lines(data, keys, verdicts, no_index=True):
+def not_ranked_lines(data, keys, verdicts):
     """Footnote lines naming the unranked legs and why."""
     stand_ins, thin = [], []
     for key, verdict in zip(keys, verdicts):
-        if no_index and verdict == "no_index":
+        if verdict == "no_index":
             stand_ins.append(market_name(key, short=True))
         elif verdict == "thin":
             name = market_name(key, short=True)

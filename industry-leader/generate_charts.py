@@ -178,7 +178,7 @@ def chart_comparison_cagr(filename):
     cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
     benches = [v["spy"]["cagr"] for k, v in exchanges_with_data]
     excess = [v["comparison"]["excess_cagr"] for k, v in exchanges_with_data]
-    verdicts = [own_index_verdict(data, k) for k in names]
+    verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(names, excess)]
 
     display_names = {
         "NYSE_NASDAQ_AMEX": "US (NYSE+NASDAQ+AMEX)",

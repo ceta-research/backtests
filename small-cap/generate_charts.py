@@ -206,7 +206,7 @@ def chart_comparison_cagr(filename):
     # recorded excess (unrounded inputs) so labels match the post: India +0.41, not 12.46-12.06
     excesses = [v.get("comparison", {}).get("excess_cagr", c - b)
                 for (k, v), c, b in zip(exchanges_with_data, cagrs, benches)]
-    verdicts = [own_index_verdict(data, k) for k in raw_keys]
+    verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(raw_keys, excesses)]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(names) * 0.6)))
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)

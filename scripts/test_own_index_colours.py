@@ -12,10 +12,10 @@ Each generator runs from a copy in a temp dir on its committed results, with sav
               "9 beat it by"); a match beside cash, invested, years, quarters or periods counts those, and a
               sentence listing too-thin legs lists their cash years
   2 COLOUR    on each chart whose rows print their excess ("(+0.01 vs ...)") or whose bars are the excess,
-              every bar outside its PINS' unranked rows has its band's colour: the tie colour under TIE_BAND
-              in size, the behind colour at -TIE_BAND or below, the ahead colour or a dividend call's at
-              TIE_BAND or above (the dividend tie's grey only in DIVIDEND_TIE_TOPICS). A label of +-0.20 is
-              ambiguous at 2dp and skipped; each chart checks at least one bar. Then every leg the results
+              every bar outside its PINS' unranked rows has its printed excess's colour: the tie colour under
+              TIE_BAND in size, the behind colour at -TIE_BAND or below, the ahead colour or a dividend call's
+              at TIE_BAND or above (the dividend tie's grey only in DIVIDEND_TIE_TOPICS); each chart checks at
+              least one bar. Then every leg the results
               load is nudged to beat its own index by half the band (nudge), and every ranked bar of every
               chart in COMPARISONS, drawdowns aside, must take the tie colour: a sign test fails here even
               where no committed leg sits near the band
@@ -27,7 +27,8 @@ Each generator runs from a copy in a temp dir on its committed results, with sav
               colour and hatch, one for each style drawn and none for a style not drawn (a drawdown chart's
               neutral entry, or a PAIRED chart's benchmark entry, besides)
   5 RUNS      every generator in scope runs to the end and draws its named charts
-  6 RULE      chart_utils.tie_verdict() splits at TIE_BAND either way, own_index_verdict() takes an excess and
+  6 RULE      chart_utils.tie_verdict() splits at TIE_BAND either way on the excess as its 2dp label prints it
+              (0.196 is ahead, 0.194 a tie), own_index_verdict() takes an excess and
               invested counts in place of the file's, and no generate_charts.py keeps a TIE_BAND or TIE_PP
   7 MUTANTS   each check above fails on code that breaks it
 
@@ -37,12 +38,11 @@ import argparse
 import os
 import re
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chart_record import ROOT, run_child, run_topics, use_chart_utils   # noqa: E402
+from chart_record import (CHART_UTILS, ROOT, json_hook, mutant_copy, no_layout, run_child,   # noqa: E402
+                          run_topics, use_chart_utils)
 
-CHART_UTILS = os.path.join(ROOT, "chart_utils.py")
 CAGR, EXCESS, PLAIN, DRAWDOWN = "cagr", "excess", "plain", "drawdown"   # PLAIN: rows print no excess
 COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     "deleveraging": {"1_comparison_cagr.png": CAGR, "2_comparison_excess.png": EXCESS},
@@ -124,17 +124,20 @@ THIN_LIST = re.compile(r"too thin to test", re.I)
 ROW_EXCESS = re.compile(r"\(([+-]\d+\.\d+)%? vs ")
 OWN_BAND = re.compile(r"^TIE_(BAND|PP)\s*=", re.M)
 MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
-    ((2, "2n", 3), "chart_utils.py", "abs(excess) < TIE_BAND", "abs(excess) < 0", ("deleveraging", "small-cap")),
+    ((2, "2n", 3), "chart_utils.py", "abs(round(excess, 2)) < TIE_BAND", "abs(round(excess, 2)) < 0",
+     ("deleveraging", "small-cap")),
     ((2,), "graham-timing/generate_charts.py", "own_index_verdict(data, ex, excess=e)",
      "own_index_verdict(data, ex, excess=e / 100)", ("graham-timing",)),
     ((1,), "deleveraging/generate_charts.py", "note = \"Returns in local currency, each against its own market's index\"",
      "note = \"8 of 13 beat their own benchmark. Returns in local currency, each against its own market's index\"",
      ("deleveraging",)),
-    (("2n",), "industry-leader/generate_charts.py", "verdicts = [own_index_verdict(data, k) for k in names]",
+    (("2n",), "industry-leader/generate_charts.py",
+     "verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(names, excess)]",
      'verdicts = ["ahead" if c > b else "behind" for c, b in zip(cagrs, benches)]', ("industry-leader",)),
-    ((3,), "asset-growth/generate_charts.py", "verdicts = [own_index_verdict(data, k) for k in names]",
-     'verdicts = [{"no_index": "behind"}.get(v, v) for v in (own_index_verdict(data, k) for k in names)]',
-     ("asset-growth",)),
+    ((3,), "asset-growth/generate_charts.py",
+     "verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(names, excesses)]",
+     'verdicts = [{"no_index": "behind"}.get(v, v) for v in '
+     '(own_index_verdict(data, k, excess=e) for k, e in zip(names, excesses))]', ("asset-growth",)),
     ((3,), "net-debt-ebitda/generate_charts.py",
      'verdicts = [own_index_verdict(comparison, e["key"]) for e in exchange_data]',
      'verdicts = ["ahead" if own_index_verdict(comparison, e["key"]) == "tie" else '
@@ -216,9 +219,8 @@ def child(out, chart_utils, nudged, topics):
     import json
     use_chart_utils(chart_utils)
     if nudged:
-        load, loads = json.load, json.loads
-        json.load = lambda *a, **k: nudge(load(*a, **k))
-        json.loads = lambda *a, **k: nudge(loads(*a, **k))
+        json_hook(nudge)
+    no_layout()
     with open(out, "w") as fh:
         json.dump(run_topics(topics, snapshot), fh)
 
@@ -228,17 +230,20 @@ def child(out, chart_utils, nudged, topics):
 def run(topics, chart_utils=CHART_UTILS, sources=None, nudged=False):
     """Recorded figures per topic, on the committed results or nudged ones; `sources` maps a topic to a
     generate_charts.py to run in place of its own."""
-    args = [f"{t}={sources[t]}" if t in (sources or {}) else t for t in topics]
-    return run_child(os.path.abspath(__file__), [chart_utils, "1" if nudged else "0", *args])
-
-
-def style():
-    """OWN_INDEX_STYLE as the repo's chart_utils holds it (never a mutant's)."""
-    return use_chart_utils(CHART_UTILS).OWN_INDEX_STYLE
+    return run_child(os.path.abspath(__file__), [chart_utils, "1" if nudged else "0"], topics, sources)
 
 
 def figure(runs, topic, name):
     return runs.get(topic, {}).get("figures", {}).get(name)
+
+
+def comparisons(runs, kinds=(CAGR, EXCESS, PLAIN, DRAWDOWN)):
+    """(topic, chart, kind, figure) for each drawn chart in COMPARISONS whose bars show one of `kinds`."""
+    for topic, charts in COMPARISONS.items():
+        for name, kind in charts.items():
+            fig = figure(runs, topic, name)
+            if fig is not None and kind in kinds:
+                yield topic, name, kind, fig
 
 
 def strategy_bars(topic, fig):
@@ -301,10 +306,8 @@ def bar_excess(topic, fig, bar, kind):
 
 
 def band_colours(topic, excess, s):
-    """The colours a ranked bar with this excess may take, or None when its 2dp label is ambiguous."""
-    if abs(round(excess, 2)) == 0.2:
-        return None
-    if abs(excess) < 0.2:
+    """The colours a ranked bar whose label prints this excess may take."""
+    if abs(round(excess, 2)) < 0.2:
         return {s["tie"][0]}
     if excess < 0:
         return {s["behind"][0]}
@@ -322,28 +325,22 @@ def unranked(topic, name, label):
 def colour_failures(runs, s):
     """Check 2."""
     out = []
-    for topic, charts in COMPARISONS.items():
-        for name, kind in charts.items():
-            fig = figure(runs, topic, name)
-            if fig is None or kind not in (CAGR, EXCESS):
+    for topic, name, kind, fig in comparisons(runs, (CAGR, EXCESS)):
+        checked = 0
+        for bar in strategy_bars(topic, fig):
+            if unranked(topic, name, row_label(topic, fig, bar)):
                 continue
-            checked = 0
-            for bar in strategy_bars(topic, fig):
-                if unranked(topic, name, row_label(topic, fig, bar)):
-                    continue
-                excess = bar_excess(topic, fig, bar, kind)
-                if excess is None:
-                    out.append(f"{topic}/{name}: row {row_label(topic, fig, bar)!r} prints no excess")
-                    continue
-                want = band_colours(topic, excess, s)
-                if want is None:
-                    continue
-                checked += 1
-                if bar["colour"] not in want:
-                    out.append(f"{topic}/{name}: row {row_label(topic, fig, bar)!r} ({excess:+.2f}) is "
-                               f"{bar['colour']}, not {' or '.join(sorted(want))}")
-            if not checked:
-                out.append(f"{topic}/{name}: no bar checked")
+            excess = bar_excess(topic, fig, bar, kind)
+            if excess is None:
+                out.append(f"{topic}/{name}: row {row_label(topic, fig, bar)!r} prints no excess")
+                continue
+            want = band_colours(topic, excess, s)
+            checked += 1
+            if bar["colour"] not in want:
+                out.append(f"{topic}/{name}: row {row_label(topic, fig, bar)!r} ({excess:+.2f}) is "
+                           f"{bar['colour']}, not {' or '.join(sorted(want))}")
+        if not checked:
+            out.append(f"{topic}/{name}: no bar checked")
     return out
 
 
@@ -351,45 +348,37 @@ def nudged_failures(runs, s):
     """Check 2 on nudged results: every ranked strategy bar of a chart in COMPARISONS, drawdowns aside, is the
     tie colour."""
     out = []
-    for topic, charts in COMPARISONS.items():
-        for name, kind in charts.items():
-            fig = figure(runs, topic, name)
-            if fig is None or kind == DRAWDOWN:
-                continue
-            ranked = [b for b in strategy_bars(topic, fig) if not unranked(topic, name, row_label(topic, fig, b))]
-            if not ranked:
-                out.append(f"{topic}/{name} nudged: no ranked bar")
-            for bar in ranked:
-                if bar["colour"] != s["tie"][0]:
-                    out.append(f"{topic}/{name} nudged: row {row_label(topic, fig, bar)!r} is {bar['colour']}, "
-                               "not the tie colour")
+    for topic, name, _, fig in comparisons(runs, (CAGR, EXCESS, PLAIN)):
+        ranked = [b for b in strategy_bars(topic, fig) if not unranked(topic, name, row_label(topic, fig, b))]
+        if not ranked:
+            out.append(f"{topic}/{name} nudged: no ranked bar")
+        for bar in ranked:
+            if bar["colour"] != s["tie"][0]:
+                out.append(f"{topic}/{name} nudged: row {row_label(topic, fig, bar)!r} is {bar['colour']}, "
+                           "not the tie colour")
     return out
 
 
 def pin_failures(runs, s):
     """Check 3."""
     out = []
-    for topic, charts in COMPARISONS.items():
-        for name, kind in charts.items():
-            fig = figure(runs, topic, name)
-            if fig is None:
-                continue
-            bars = strategy_bars(topic, fig)
-            for bar in bars:
-                label = row_label(topic, fig, bar)
-                want = unranked(topic, name, label)
-                got = (bar["colour"], bar["hatch"])
-                if want and got != s[want][:2]:
-                    out.append(f"{topic}/{name}: row {label!r} draws {got}, not the {want} style")
-                elif not want and bar["hatch"]:
-                    out.append(f"{topic}/{name}: row {label!r} is hatched but not pinned unranked")
-            if kind == DRAWDOWN:
-                plain = {b["colour"] for b in bars if not b["hatch"]}
-                if len(plain) != 1:
-                    out.append(f"{topic}/{name}: its ranked drawdown bars take {sorted(plain)}, not one colour")
+    for topic, name, kind, fig in comparisons(runs):
+        bars = strategy_bars(topic, fig)
+        for bar in bars:
+            label = row_label(topic, fig, bar)
+            want = unranked(topic, name, label)
+            got = (bar["colour"], bar["hatch"])
+            if want and got != s[want][:2]:
+                out.append(f"{topic}/{name}: row {label!r} draws {got}, not the {want} style")
+            elif not want and bar["hatch"]:
+                out.append(f"{topic}/{name}: row {label!r} is hatched but not pinned unranked")
+        if kind == DRAWDOWN:
+            plain = {b["colour"] for b in bars if not b["hatch"]}
+            if len(plain) != 1:
+                out.append(f"{topic}/{name}: its ranked drawdown bars take {sorted(plain)}, not one colour")
     for topic, name, prefix, verdict in ROWS:
         fig = figure(runs, topic, name)
-        if topic not in runs or fig is None:
+        if fig is None:
             continue
         hits = [b for b in strategy_bars(topic, fig) if (row_label(topic, fig, b) or "").startswith(prefix)]
         if len(hits) != 1:
@@ -405,30 +394,26 @@ def style_failures(runs, s):
     out = []
     by_label = {label: (c, h) for c, h, label in s.values()}
     order = [label for _, _, label in s.values()]
-    for topic, charts in COMPARISONS.items():
-        for name, kind in charts.items():
-            fig = figure(runs, topic, name)
-            if fig is None:
-                continue
-            drawn = {(b["colour"], b["hatch"]) for b in strategy_bars(topic, fig)
-                     if not (kind == DRAWDOWN and not b["hatch"])}
-            for c, h in sorted(drawn - set(by_label.values()), key=str):
-                out.append(f"{topic}/{name}: a bar in {c} hatch {h!r} is no OWN_INDEX_STYLE style")
-            patches = [e for e in fig["axes"][0]["legend"] if e[1] is not None]
-            ours = [e for e in patches if e[0] in by_label]
-            if len(patches) - len(ours) > (1 if kind == DRAWDOWN or topic in PAIRED else 0):
-                out.append(f"{topic}/{name}: legend patches {[e[0] for e in patches if e not in ours]} "
-                           "aren't OWN_INDEX_STYLE labels")
-            labels = [e[0] for e in ours]
-            if labels != sorted(labels, key=order.index):
-                out.append(f"{topic}/{name}: legend labels {labels} out of OWN_INDEX_STYLE order")
-            for label, c, h in ours:
-                if (c, h) != by_label[label]:
-                    out.append(f"{topic}/{name}: legend {label!r} drawn in {c} hatch {h!r}")
-            shown = {by_label[e[0]] for e in ours}
-            if shown - drawn or drawn - shown:
-                out.append(f"{topic}/{name}: legend styles {sorted(shown, key=str)} differ from the bars' "
-                           f"{sorted(drawn, key=str)}")
+    for topic, name, kind, fig in comparisons(runs):
+        drawn = {(b["colour"], b["hatch"]) for b in strategy_bars(topic, fig)
+                 if not (kind == DRAWDOWN and not b["hatch"])}
+        for c, h in sorted(drawn - set(by_label.values()), key=str):
+            out.append(f"{topic}/{name}: a bar in {c} hatch {h!r} is no OWN_INDEX_STYLE style")
+        patches = [e for e in fig["axes"][0]["legend"] if e[1] is not None]
+        ours = [e for e in patches if e[0] in by_label]
+        if len(patches) - len(ours) > (1 if kind == DRAWDOWN or topic in PAIRED else 0):
+            out.append(f"{topic}/{name}: legend patches {[e[0] for e in patches if e not in ours]} "
+                       "aren't OWN_INDEX_STYLE labels")
+        labels = [e[0] for e in ours]
+        if labels != sorted(labels, key=order.index):
+            out.append(f"{topic}/{name}: legend labels {labels} out of OWN_INDEX_STYLE order")
+        for label, c, h in ours:
+            if (c, h) != by_label[label]:
+                out.append(f"{topic}/{name}: legend {label!r} drawn in {c} hatch {h!r}")
+        shown = {by_label[e[0]] for e in ours}
+        if shown - drawn or drawn - shown:
+            out.append(f"{topic}/{name}: legend styles {sorted(shown, key=str)} differ from the bars' "
+                       f"{sorted(drawn, key=str)}")
     return out
 
 
@@ -446,15 +431,14 @@ def run_failures(runs, topics):
     return out
 
 
-def rule_failures(chart_utils=CHART_UTILS):
-    """Check 6."""
+def rule_failures(cu):
+    """Check 6, on the chart_utils module `cu`."""
     out = []
-    cu = use_chart_utils(chart_utils)
     tie = getattr(cu, "tie_verdict", None)
     if tie is None:
         return ["chart_utils has no tie_verdict"]
     for excess, want in ((0, "tie"), (0.19, "tie"), (-0.19, "tie"), (0.2, "ahead"), (-0.2, "behind"),
-                         (3.5, "ahead"), (-3.5, "behind")):
+                         (0.194, "tie"), (0.196, "ahead"), (-0.196, "behind"), (3.5, "ahead"), (-3.5, "behind")):
         if tie(excess) != want:
             out.append(f"tie_verdict({excess}) is {tie(excess)!r}, not {want!r}")
     us = "NYSE_NASDAQ_AMEX"
@@ -480,15 +464,10 @@ def mutant_failures(s):
     file it breaks."""
     out = []
     for checks, rel, old, new, topics in MUTANTS:
-        src = open(os.path.join(ROOT, rel)).read()
-        if not check(src.count(old) == 1, f"7 MUTANTS anchor {old!r} in {rel} not found once"):
-            continue
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, os.path.basename(rel))
-            with open(path, "w") as fh:
-                fh.write(src.replace(old, new))
-            cu, sources = (path, None) if rel == "chart_utils.py" else (CHART_UTILS, {os.path.dirname(rel): path})
-            runs = {nudged: run(topics, cu, sources, nudged) for nudged in {n == "2n" for n in checks}}
+        with mutant_copy(rel, old, new) as copy:
+            if not check(copy is not None, f"7 MUTANTS anchor {old!r} in {rel} not found once"):
+                continue
+            runs = {nudged: run(topics, *copy, nudged) for nudged in {n == "2n" for n in checks}}
         for n in checks:
             if not CHECKS[n](runs[n == "2n"], s):
                 out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
@@ -503,12 +482,13 @@ def main():
     if only:
         topics = [t for t in topics if t in only.split(",")]
     print(f"{len(topics)} generators")
-    s = style()
-    runs, nudged = run(topics), run(topics, nudged=True)
+    cu = use_chart_utils(CHART_UTILS)
+    s = cu.OWN_INDEX_STYLE   # the repo's, never a mutant's
+    runs, nudged = run(topics), run([t for t in topics if t in COMPARISONS], nudged=True)
     for n, label, failures in ((5, "RUNS", run_failures(runs, topics)), (1, "COUNT", count_failures(runs)),
                                (2, "COLOUR", colour_failures(runs, s)), (2, "NUDGED", nudged_failures(nudged, s)),
                                (3, "PINS", pin_failures(runs, s)),
-                               (4, "STYLE", style_failures(runs, s)), (6, "RULE", rule_failures())):
+                               (4, "STYLE", style_failures(runs, s)), (6, "RULE", rule_failures(cu))):
         for what in failures:
             check(False, f"{n} {label} {what}")
     if not only:

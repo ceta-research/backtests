@@ -17,7 +17,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
                          benchmark_money, benchmark_tick, currency_code, localize_money_title, money,
                          money_axis_label, money_formatter, own_index_handles, own_index_verdict,
-                         style_own_index_bars)
+                         style_own_index_bars, usd_proxy_note)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -358,7 +358,7 @@ def comparison_footer(legs, verdicts, left_out, thin):
     """Method, benchmark basis, markets not ranked, and cash quarters."""
     proxies = [short_name(k) for (k, _), v in zip(legs, verdicts) if v == "no_index"]
     note = "Returns in local currency, each against its own market's index"
-    note += f"; {', '.join(proxies)} against the S&P 500 in USD, not counted." if proxies else "."
+    note += usd_proxy_note(proxies) + "."
     if thin:
         note += f"\nToo thin to test (mostly cash, not ranked): {', '.join(thin)}."
     if left_out:
@@ -381,7 +381,7 @@ def chart_comparison_cagr(filename, legs, left_out, thin):
     cagrs = [v["portfolio"]["cagr"] for _, v in legs]
     benches = [v["spy"]["cagr"] for _, v in legs]
     excesses = [excess_cagr(v) for _, v in legs]
-    verdicts = [own_index_verdict(data, k) for k, _ in legs]
+    verdicts = [own_index_verdict(data, k, excess=e) for (k, _), e in zip(legs, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, max(5, len(names) * 0.65)))
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
@@ -422,7 +422,7 @@ def chart_comparison_excess(filename, legs, left_out, thin):
 
     names = [leg_label(k, v) for k, v in legs]
     excesses = [excess_cagr(v) for _, v in legs]
-    verdicts = [own_index_verdict(data, k) for k, _ in legs]
+    verdicts = [own_index_verdict(data, k, excess=e) for (k, _), e in zip(legs, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, max(5, len(names) * 0.65)))
     bars = ax.barh(range(len(names)), excesses, alpha=0.85, height=0.6)

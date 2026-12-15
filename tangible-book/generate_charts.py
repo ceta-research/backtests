@@ -191,7 +191,7 @@ def chart_comparison_cagr(filename):
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Price-to-Tangible-Book: CAGR vs Own Index (2000-2025)",
         ["Data: Ceta Research | Lowest 30 by P/TBV with ROE > 8%, ROA > 3%, OPM > 10%, annual July "
-         "rebalance, equal weight, 2000-2025."] + own_index_cagr_lines()
+         "rebalance, equal weight, 2000-2025."] + own_index_cagr_lines(keys, verdicts)
         + not_ranked_lines(data, keys, verdicts),
         not_clear_win=NOT_CLEAR_WIN)
 
