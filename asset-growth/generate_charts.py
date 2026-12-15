@@ -7,8 +7,9 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (annual_bars, benchmark_label, growth_series, hatch_partial, is_usd_benchmark_proxy,
-                         localize_money_title, money, money_axis_label, money_formatter,
+from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
+                         hatch_partial, is_usd_benchmark_proxy, localize_money_title,
+                         money, money_axis_label, money_formatter,
                          partial_note, window_end, window_text, windows_text)
 
 results_dir = Path(__file__).parent / "results"
@@ -94,7 +95,8 @@ def chart_cumulative(exchanges, filename, title, footer_universe,
     If benchmark_exchange is set, use that exchange's local benchmark.
     Otherwise use SPY. The title gets the window the results record.
     """
-    if not all(data[k].get("annual_returns") for k in exchanges + [benchmark_exchange or exchanges[0]]):
+    bench_key = benchmark_exchange or exchanges[0]
+    if not all(data[k].get("annual_returns") for k in exchanges + [bench_key]):
         print(f"  SKIP {filename}: empty annual_returns")
         return
     ex = data[exchanges[0]]
@@ -110,7 +112,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe,
         bench_name = "S&P 500"
 
     ax.plot(bench_years, bench_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{bench_name} ({bench_cagr}% CAGR)", linestyle="--")
+            label=f"{benchmark_legend(data, bench_key, name=bench_name)} ({bench_cagr}% CAGR)", linestyle="--")
 
     for ex_key in exchanges:
         leg = data[ex_key]
@@ -127,7 +129,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe,
                     fontsize=9, fontweight="bold", color=COLORS[ex_key])
 
     bench_final_k = bench_vals[-1] / 1000
-    ax.annotate(money(bench_final_k, exchanges[0], suffix="K"),
+    ax.annotate(benchmark_money(bench_final_k, data, bench_key, suffix="K"),
                 xy=(bench_years[-1], bench_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color=COLORS["SPY"])

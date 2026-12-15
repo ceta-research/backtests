@@ -75,7 +75,7 @@ def plot_cumulative(data, label, output_path, exch_key, bench, title_suffix=""):
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,
             label=f"Cyclical Timing  (CAGR: {data['portfolio']['cagr']:.1f}%)")
     ax.plot(x, spy_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
-            label=f"{bench}  (CAGR: {data['spy']['cagr']:.1f}%)")
+            label=f"{benchmark_legend({exch_key: data}, exch_key, name=bench)}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
     ax.set_title(f"Cyclical Sector Timing vs {bench}\n{label}{title_suffix}",
                  fontsize=14, fontweight="bold", pad=12)
