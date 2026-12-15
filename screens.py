@@ -1,0 +1,219 @@
+"""The live screens' shared runner: a topic backtest's own fetch and selector on one day, and the printing.
+
+A topic's screen.py hands its backtest module to screen and main. The backtest gives leg_rules(exchanges) (its size
+floor and rule objects, as run_single builds them), BACKTEST_START (its grid's first year), DEFAULT_FREQUENCY and,
+where its grid sets months, DEFAULT_REBALANCE_MONTHS (its calendar), PRICE_LOOKBACK_DAYS where its screen reads
+prices before the day, DATA_CHECKS (its data checks' version: their windows set the fetch's), GLOBAL_LEGS (the legs
+--global runs), fetch_data_via_api, which takes win (a data_utils.RunWindow that ends its price windows), and
+screen_stocks.
+"""
+
+import argparse
+import contextlib
+import csv
+import inspect
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+
+import cli_utils
+import data_utils
+from cr_client import CetaResearch
+
+ENTRY_WINDOW_DAYS = 11   # each grid date's price window [d, d + 11]: the entry bar's [d + 1, d + 11] among them
+# A pick must have traded (volume and adjusted close above zero) on one of the TRADED_DAYS calendar days ending on the
+# screen day, about 10 trading days: the screen's stand-in for the entry bar a backtest reads after the day. Never
+# under 52-week-high's own 11 days ([R - 10d, R]), so that screen loses nothing to it.
+TRADED_DAYS = 14
+TRADED_RULE = (f"Each pick traded on one of the {TRADED_DAYS} days to the screen day, a stand-in for the backtest's "
+               "entry bar; a pick that didn't is dropped, not replaced.")
+
+
+def utc_today():
+    return datetime.now(timezone.utc).date()
+
+
+def window_dates(mod, day, end):
+    """The dates the fetch takes for a screen on day: day itself, and the topic's rebalance calendar's dates, from
+    its first (BACKTEST_START) to end, whose fetch window [d, d + fetch_window_days] reaches within the sibling
+    reference's ref_days of a window the screen reads: day's, or one in its price lookback (PRICE_LOOKBACK_DAYS).
+    So data check T, which cleans a window against the others within ref_days of it, and the lookback see what a
+    backtest run sees."""
+    cfg = mod.DATA_CHECKS
+    span, fetch = timedelta(days=cfg["sibling"]["ref_days"]), timedelta(days=cfg["fetch_window_days"])
+    first = day - timedelta(days=getattr(mod, "PRICE_LOOKBACK_DAYS", 0)) - span
+    grid = data_utils.generate_rebalance_dates(
+        max(mod.BACKTEST_START, first.year), day.year + 2, mod.DEFAULT_FREQUENCY,
+        getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
+    nearby = {d for d in grid if d + fetch >= first and d <= min(day + span, end)}
+    return sorted(nearby | {day})
+
+
+def screen_day(client, legs, today=None):
+    """The latest good day before today shared by all requested legs."""
+    return data_utils.RunWindow.latest(client, data_utils.window_legs(legs), today=today).end_date
+
+
+def traded(client, symbols, day):
+    """The symbols with a traded bar (volume and adjClose above zero) in stock_eod on one of the TRADED_DAYS days
+    ending on day."""
+    symbol_list = data_utils._sql_list(symbols)
+    if not symbol_list:
+        return set()
+    since = day - timedelta(days=TRADED_DAYS - 1)
+    rows = client.query(f"""
+        SELECT DISTINCT symbol FROM stock_eod
+        WHERE symbol IN ({symbol_list}) AND date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
+    """, timeout=300) or []
+    return {row["symbol"] for row in rows}
+
+
+def provisional(day, today=None):
+    """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
+    return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
+
+
+def _accepted_kwargs(func, values):
+    parameters = inspect.signature(func).parameters
+    return {key: value for key, value in values.items() if key in parameters}
+
+
+def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=None):
+    """What the backtest's screen_stocks selects on day on this leg, before its entry test and cash rule: (symbol,
+    market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
+    Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
+    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. A selected line with
+    no traded bar on the TRADED_DAYS days to day leaves the list, as the backtest's entry test drops a line it can't
+    buy, without a replacement."""
+    today = today or utc_today()
+    if day >= today:
+        raise ValueError(f"a screen's day must be before today ({today}): {day}'s bars can be unfinished")
+    end = today - timedelta(days=1)
+    rules = mod.leg_rules(exchanges)
+    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, rules)
+    select_kw = _accepted_kwargs(mod.screen_stocks, {**rules, "figures": True, "offset_days": offset_days})
+    unused = set(rules) - set(fetch_kw) - set(select_kw)
+    if unused:
+        raise ValueError(f"leg_rules gives {sorted(unused)}, which neither the fetch nor screen_stocks takes")
+    con = mod.fetch_data_via_api(client, exchanges, window_dates(mod, day, end), verbose=verbose,
+                                 win=data_utils.RunWindow(end_date=end), **fetch_kw)
+    if con is None:
+        return []
+    try:
+        rows = [tuple(row) for row in mod.screen_stocks(con, day, **select_kw)]
+    finally:
+        con.close()
+    live = traded(client, [row[0] for row in rows], day)
+    return [row for row in rows if row[0] in live]
+
+
+def screen(mod, client, exchanges, day=None, verbose=False, today=None):
+    """A screen.py's screen(): run_day on day, the leg's screen_day when None."""
+    return run_day(mod, client, exchanges, day or screen_day(client, {"leg": exchanges}, today), verbose,
+                   today=today)
+
+
+def names(client, symbols):
+    """{symbol: profile companyName}, for display after the selection."""
+    symbol_list = data_utils._sql_list(symbols)
+    if not symbol_list:
+        return {}
+    rows = client.query(f"""
+        SELECT symbol, FIRST(companyName) AS companyName
+        FROM profile
+        WHERE symbol IN ({symbol_list}) AND companyName IS NOT NULL
+        GROUP BY symbol
+    """)
+    return {r["symbol"]: r["companyName"] for r in rows}
+
+
+def _document(leg, book, day, provisional, figures, company_names):
+    if any(len(row) != 2 + len(figures) for row in book):
+        raise ValueError(f"screen_stocks' rows don't carry the figures {figures}: {book[:1]}")
+    picks = [
+        {"rank": rank, "symbol": symbol, "name": company_names.get(symbol), "market_cap": cap,
+         **dict(zip(figures, values))}
+        for rank, (symbol, cap, *values) in enumerate(book, 1)
+    ]
+    return {"leg": leg, "day": day.isoformat(), "provisional": provisional, "picks": picks}
+
+
+def _print_csv(documents, figures, global_run):
+    columns = ["rank", "symbol", "name", "market_cap", *figures]
+    if global_run:
+        columns.insert(0, "leg")
+    writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
+    writer.writeheader()
+    for doc in documents:
+        leg = {"leg": doc["leg"]} if global_run else {}
+        writer.writerows({**leg, **pick} for pick in doc["picks"])
+
+
+def _figure(value):
+    return "N/A" if value is None else f"{value:.4f}" if isinstance(value, float) else str(value)
+
+
+def _print_table(doc, title, figures, rules_text):
+    print(f"{title} Screen: {doc['leg']} on {doc['day']}")
+    if doc["provisional"]:
+        print("The picks are provisional: later prints and filings can still change them.")
+    for line in (*rules_text, TRADED_RULE):
+        print(line)
+    print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
+          "".join(f"  {field:>15}" for field in figures))
+    for pick in doc["picks"]:
+        print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {pick['name'] or '':<32}  "
+              f"{pick['market_cap'] / 1e9:>10.2f}" + "".join(f"  {_figure(pick[field]):>15}" for field in figures))
+    if not doc["picks"]:
+        print("No qualifying stocks found.")
+    print("Data: Ceta Research (FMP financial data warehouse)")
+
+
+def main(mod, title, figures, rules_text):
+    """A screen.py's command line: each leg's picks as a table, --csv or --json, and --output's JSON file. figures:
+    the names of the values each pick carries after its market cap; rules_text: the table's rule lines. Without
+    --date the day is screen_day's for every leg; picks are provisional when chosen so or when the day's entry window
+    isn't over. --no-next-day screens as the backtest's same-day runs do; the backtest flags a screen has no use for
+    are refused."""
+    parser = argparse.ArgumentParser(description=f"{title} screen")
+    cli_utils.add_common_args(parser)
+    parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")
+    parser.add_argument("--csv", action="store_true", help="Print picks as CSV")
+    parser.add_argument("--json", action="store_true", help="Print picks as JSON")
+    args = parser.parse_args()
+    for flag, value in (("--frequency", args.frequency), ("--risk-free-rate", args.risk_free_rate),
+                        ("--no-costs", args.no_costs or None)):
+        if value is not None:
+            parser.error(f"{flag} sets a backtest run, not a screen")
+    today = utc_today()
+    if args.date is not None and args.date >= today:
+        parser.error(f"--date must be before today ({today}): that day's bars can be unfinished")
+
+    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    if args.global_bt:
+        legs = mod.GLOBAL_LEGS
+    else:
+        exchanges, name = cli_utils.resolve_exchanges(args)
+        legs = [(name, exchanges)]
+    day = args.date or screen_day(client, dict(legs), today)
+    offset_days = 0 if args.no_next_day else 1
+    with contextlib.redirect_stdout(sys.stderr):   # the fetch's progress
+        books = [(name, run_day(mod, client, exchanges, day, args.verbose, offset_days, today))
+                 for name, exchanges in legs]
+    company_names = names(client, {row[0] for _, book in books for row in book})
+    late = args.date is None or provisional(day, today)
+    documents = [_document(name, book, day, late, figures, company_names) for name, book in books]
+    output = documents if args.global_bt else documents[0]
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as file:
+            json.dump(output, file)
+    if args.json:
+        print(json.dumps(output))
+    elif args.csv:
+        print(f"{title} screen on {day}{', provisional' if late else ''}. {TRADED_RULE}", file=sys.stderr)
+        _print_csv(documents, figures, args.global_bt)
+    else:
+        for index, doc in enumerate(documents):
+            if index:
+                print()
+            _print_table(doc, title, figures, rules_text)

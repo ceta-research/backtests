@@ -139,6 +139,11 @@ python3 deleveraging/backtest.py --preset uk --exit-method drop
 
 # Every data check off and no return cap: measures what the checks change, never published
 python3 deleveraging/backtest.py --preset thailand --data-checks uncapped
+
+# The 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
+python3 deleveraging/screen.py --preset india
+python3 deleveraging/screen.py --exchange NYSE --date 2026-10-01 --csv    # a given day; --json, --output FILE
+python3 deleveraging/screen.py --global                                     # every market of --global, one table each
 ```
 
 The committed files were made one market at a time, each with `--preset <name> --output deleveraging/results/<file>` (now with `--end-year 2025`):
@@ -178,14 +183,14 @@ The committed files were made one market at a time, each with `--preset <name> -
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - The market-cap check catches only caps whose price was later scaled up 3 times or more by reverse splits. Factor flags record adjustment steps the close doesn't mirror but don't repair them. Both are listed in METHODOLOGY.md (Data Checks).
 - ASX and SAO are not run: adjClose split artifacts distort returns there.
-- `screen.py` reads ROE and market cap from `key_metrics_ttm` and has none of the backtest's listing rules, dedup or data checks, so its names can differ from a rebalance's. The backtest doesn't use it, and no result here depends on it.
+- `screen.py` lists the 30 names the backtest's own fetch and screen pick on one day, with its listing rules, dedup and data checks, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement (a when-issued line such as GEHCV, untraded since 2023, passes the screen on its filings). Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over: later prints and filings can still change them. It reads no bar from today, which can be unfinished. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. On a live day the dedup's preference for the line buyable at entry has no entry bar to read, so it keeps a line by its other preferences (an ordinary line over its linked NVDR or class twin, then the line profile marks active, the home-currency line, the first symbol), none of which reads a trade. Where the line it keeps hasn't traded, the screen drops it and the security leaves the list, though once a twin has a qualifying entry bar the backtest could select that twin. No result here depends on it.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen, from the latest two fiscal-year filings (see Known Limits) |
+| `screen.py` | The 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

@@ -997,10 +997,10 @@ Not fixed yet:
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
 - `graham-net-net/screen.py`, the live screen, still compares `adjClose` with
   `grahamNetNetTTM` across currencies.
-- Ten of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other two,
-  `dividend-growth/screen.py` and `rising-yield/screen.py`, run their backtest's own fetch
-  and screen.
+- Nine of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
+  the listing rules, the dedup or its topic's selection fix. The other three,
+  `dividend-growth/screen.py`, `rising-yield/screen.py` and `deleveraging/screen.py`, run
+  their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
