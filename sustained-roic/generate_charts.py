@@ -21,7 +21,7 @@ import numpy as np
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_label, localize_money_title, money_axis_label, money_formatter
+from chart_utils import benchmark_label, benchmark_legend, localize_money_title, money_axis_label, money_formatter
 
 CHART_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 RESULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -100,7 +100,8 @@ def plot_cumulative(data, exchange_name, region_key):
     # The "sp500" bucket holds whichever benchmark this exchange ran against.
     bench = benchmark_label({exchange_name: data}, exchange_name)
     ax.plot(x_labels, spy_growth, color=COLORS['spy'],
-            linewidth=2, linestyle='--', label=f'{bench} ({data["portfolios"]["sp500"]["cagr"]}% CAGR)')
+            linewidth=2, linestyle='--',
+            label=f'{benchmark_legend({exchange_name: data}, exchange_name)} ({data["portfolios"]["sp500"]["cagr"]}% CAGR)')
 
     ax.set_title(localize_money_title(
                      f'Growth of $10,000: Sustained ROIC vs {bench} ({TITLE_NAME.get(exchange_name, exchange_name)})',

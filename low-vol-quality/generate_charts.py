@@ -2,7 +2,8 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
+                         money_axis_label, money_formatter)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -136,7 +137,7 @@ def chart_cumulative(exchange_key, filename, title):
     spy_years, spy_vals = get_spy_cumulative(exchange_key)
     spy_cagr = data[exchange_key]["spy"]["cagr"]
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{bench_name} ({spy_cagr}% CAGR)", linestyle="--")
+            label=f"{benchmark_legend(data, exchange_key, name=bench_name)} ({spy_cagr}% CAGR)", linestyle="--")
 
     years, vals = get_cumulative_growth(exchange_key)
     ex = data[exchange_key]
@@ -151,7 +152,7 @@ def chart_cumulative(exchange_key, filename, title):
                 fontsize=9, fontweight="bold", color=COLORS[exchange_key])
 
     spy_final_k = spy_vals[-1] / 1000
-    ax.annotate(money(spy_final_k, exchange_key, suffix="K"),
+    ax.annotate(benchmark_money(spy_final_k, data, exchange_key, suffix="K"),
                 xy=(spy_years[-1], spy_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color=COLORS["SPY"])

@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, is_usd_benchmark_proxy, localize_money_title,
-                         money, money_axis_label, money_formatter)
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+                         is_usd_benchmark_proxy, localize_money_title, money, money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -79,7 +79,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
     spy_years, spy_vals = get_spy_cumulative(exchanges[0])
     spy_cagr = data[exchanges[0]]["spy"]["cagr"]
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{benchmark_label(data, exchanges[0])} ({spy_cagr}% CAGR)", linestyle="--")
+            label=f"{benchmark_legend(data, exchanges[0])} ({spy_cagr}% CAGR)", linestyle="--")
 
     for ex_key in exchanges:
         if ex_key not in data:
@@ -98,7 +98,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
                     color=COLORS.get(ex_key, "#95a5a6"))
 
     spy_final_k = spy_vals[-1] / 1000
-    ax.annotate(money(spy_final_k, exchanges[0], suffix="K"),
+    ax.annotate(benchmark_money(spy_final_k, data, exchanges[0], suffix="K"),
                 xy=(spy_years[-1], spy_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color=COLORS["SPY"])

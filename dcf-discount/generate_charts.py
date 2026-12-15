@@ -14,7 +14,7 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (RESULT_KEY_TO_EXCHANGE, benchmark_label, benchmark_legend,
+from chart_utils import (RESULT_KEY_TO_EXCHANGE, benchmark_label, benchmark_legend, benchmark_money,
                          is_usd_benchmark_proxy, localize_money_title, money, money_axis_label,
                          money_formatter)
 from data_utils import LOCAL_INDEX_BENCHMARKS
@@ -115,7 +115,8 @@ def generate_cumulative_chart(exchange, result, output_dir, strategy_name="DCF D
     x_labels = [str(years[0] - 1)] + [str(y) for y in years]
 
     # "spy" holds whichever benchmark the run used: the local index outside the US.
-    bench = benchmark_label({exchange: result}, exchange)
+    data = {exchange: result}
+    bench = benchmark_legend(data, exchange)
     port_cagr = result.get("portfolio", {}).get("cagr")
     bench_cagr = result.get("spy", {}).get("cagr")
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -124,7 +125,9 @@ def generate_cumulative_chart(exchange, result, output_dir, strategy_name="DCF D
     ax.plot(range(len(spy_cum)), spy_cum, color="#ff7f0e", linewidth=2, linestyle="--",
             label=f"{bench} ({bench_cagr:.2f}% CAGR)")
     for vals, color, dy in ((port_cum, "#1f77b4", 0), (spy_cum, "#ff7f0e", -12)):
-        ax.annotate(money(vals[-1] / 1000, exchange, suffix="K"), xy=(len(vals) - 1, vals[-1]),
+        final_k = vals[-1] / 1000
+        ax.annotate(benchmark_money(final_k, data, exchange, suffix="K") if vals is spy_cum
+                    else money(final_k, exchange, suffix="K"), xy=(len(vals) - 1, vals[-1]),
                     xytext=(6, dy), textcoords="offset points", fontsize=9,
                     fontweight="bold", color=color)
 

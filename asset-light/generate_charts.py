@@ -24,7 +24,7 @@ import matplotlib.ticker as mticker
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_label, currency_prefix
+from chart_utils import benchmark_legend, currency_prefix
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.path.join(SCRIPT_DIR, "results")
@@ -204,7 +204,7 @@ def main():
 
         plot_cumulative(data["annual_returns"], universe,
                        os.path.join(CHARTS_DIR, f"1_{slug}_cumulative_growth.png"),
-                       benchmark_label({universe: data}, universe))
+                       benchmark_legend({universe: data}, universe))
         plot_annual_returns(data["annual_returns"], universe,
                           os.path.join(CHARTS_DIR, f"2_{slug}_annual_returns.png"))
     else:
@@ -219,7 +219,7 @@ def main():
             print(f"\n  {name}:")
             plot_cumulative(result["annual_returns"], name,
                            os.path.join(CHARTS_DIR, f"1_{slug}_cumulative_growth.png"),
-                           benchmark_label(data, name))
+                           benchmark_legend(data, name))
             plot_annual_returns(result["annual_returns"], name,
                               os.path.join(CHARTS_DIR, f"2_{slug}_annual_returns.png"))
 

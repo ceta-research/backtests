@@ -21,7 +21,8 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_cumulative, benchmark_label, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+                         money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -144,7 +145,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, ref_key=None, 
         ref_key = exchanges[0]
     spy_years, spy_vals = benchmark_cumulative(data, ref_key, period_end=True)
     spy_cagr = data[ref_key]["spy"]["cagr"]
-    bench = benchmark_label(data, ref_key)
+    bench = benchmark_legend(data, ref_key)
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
             label=f"{bench} ({spy_cagr}% CAGR)", linestyle="--")
 
@@ -171,7 +172,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, ref_key=None, 
                     fontsize=9, fontweight="bold", color=COLORS.get(ex_key, "#95a5a6"))
 
     spy_final_k = spy_vals[-1] / 1000
-    ax.annotate(f"{currency}{spy_final_k:,.0f}K",
+    ax.annotate(benchmark_money(spy_final_k, data, ref_key, suffix="K", prefix=currency),
                 xy=(spy_years[-1], spy_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color=COLORS["SPY"])

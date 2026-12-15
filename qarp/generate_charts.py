@@ -6,8 +6,8 @@ per-exchange *_results.json, which carry the local index in "spy" and match the 
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, localize_money_title,
-                         money, money_axis_label, money_formatter)
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+                         localize_money_title, money, money_axis_label, money_formatter)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -76,7 +76,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, src=None, benc
 
     spy_years, spy_vals = benchmark_cumulative(src, bench_key)
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,
-            label=f"{benchmark_label(src, bench_key)} ({src[bench_key]['spy']['cagr']:.2f}% CAGR)",
+            label=f"{benchmark_legend(src, bench_key)} ({src[bench_key]['spy']['cagr']:.2f}% CAGR)",
             linestyle="--")
 
     for ex_key in exchanges:
@@ -95,7 +95,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, src=None, benc
 
     # SPY final value
     spy_final_k = spy_vals[-1] / 1000
-    ax.annotate(money(spy_final_k, exchanges[0], suffix="K"),
+    ax.annotate(benchmark_money(spy_final_k, src, bench_key, suffix="K"),
                 xy=(spy_years[-1], spy_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color=COLORS["SPY"])
