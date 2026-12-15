@@ -5,12 +5,13 @@ list_schemas, list_tables, get_table, batch_columns and search_tables each send 
 catalog route and return its JSON unchanged. A fake transport adapter on the client's requests session
 records each prepared request and answers from FIXTURES, hand-made in the routes' shapes; sockets are
 blocked, so a request sent any other way fails its check. Covered: each method's host (the configured
-base URL's), HTTP method, path, query string, body, X-API-Key header and timeout (CATALOG_TIMEOUT); one request per call, so a page of tables is one GET and 51
-pairs from a one-shot iterator are one POST, in order; subcategory's three states (left out, empty, a
-value); a "/" or a space in a schema or table name stays inside its own path segment in the prepared
-URL; a non-200 answer raises CetaResearchError holding the status and the body's first 500 characters;
-a base URL with a trailing slash; and a name that is empty, "." or ".." raises ValueError before any
-request, since requests removes dot segments and the request would reach another route.
+base URL's), HTTP method, path, query string, body, X-API-Key header and timeout (CATALOG_TIMEOUT);
+one request per call, so a page of tables is one GET and 51 pairs from a one-shot iterator are one
+POST, in order; subcategory's three states (left out, empty, a value); a "/" or a space in a schema or
+table name stays inside its own path segment in the prepared URL; a non-200 answer raises
+CetaResearchError holding the status and the body's first 500 characters; a base URL with a trailing
+slash; and a name that is empty, "." or ".." raises ValueError before any request, since requests
+removes dot segments and the request would reach another route.
 
 The client is built with a dummy key and base URL, so the CR_* and TS_* variables change nothing.
 
