@@ -98,6 +98,8 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
+    "screens.py",
     # The live screen takes defensive-quality's universe rules (ordinary shares, the 25% yield ceiling).
     "defensive-quality/screen.py",
     # The live screen takes asset growth's universe rules ur-2 and its prior-year guard.
