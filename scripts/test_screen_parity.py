@@ -30,6 +30,20 @@ order, but HOME's bar on 2015-04-06 has no volume and ten times its close as its
 grid window and the 390-day lookback, so the backtest's check T moves it and HOME ranks at 1.0; a fetch over the
 day's window alone keeps it and ranks HOME last.
 
+fcf-conversion, asset-growth and defensive-quality, the July topics, on D (XETRA, LSE, NYSE and OSL) and on
+PRIOR_JULY (NYSE), on july_source: on D NOI2, NOI1 and HOME, each a step better on its newest filing, rank first and
+the rest follow by symbol; on PRIOR_JULY every line ties. OSL's 31 tied securities are cut to 30 (defensive-quality
+ranks them by yield, S25 to S30 over the 25% ceiling). On NYSE AAA holds its twin's slot, BBB's entry bar having no
+volume, which check T moves; FLOR passes every floor, UNDR and CAPM (check M's cap, 0.8B) only asset-growth's low
+one, LOWW none; ur-3's hand list (JP) and line start (TKO) leave fcf-conversion's books only; defensive-quality's
+yield rule drops XCCY, quoted in euros against its dollar dividends paid, and NULLY, retired and with no yield, ranks
+last. check M reads its divisor from CAP_DIV (checked_caps): the fixture holds no bars it could measure one from.
+
+For every topic, run_single hands its fetch and each screen_stocks call the floor and objects its one leg_rules call
+gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
+GLOBAL_LEGS, and each July topic's is the list its main() held (global_failures). main --csv's rows carry the
+backtest's ranks and caps, the company names and the hand figures.
+
 screens.py: window_dates (the calendar's dates, from BACKTEST_START to the end date, whose [d, d + 11] window reaches
 within 400 days of a window the screen reads: the day's, or for 52-week-high one in its 390-day lookback, so on
 2015-07-01 back to 2013-07-01 (400 days before 2014-07-01, the first window in the lookback) and forward to
@@ -49,8 +63,9 @@ window's last day not yet read; not with today D + 12), each --global table list
 offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs refused.
 
 Each screen-side mutant (the screen's fetch over the day's window alone, its data checks off, its floor at 0, its
-ranking figure dropped, its windows not cut before today, its traded test off) must fail a check on a wrong value,
-not an error.
+ranking figure dropped, its windows not cut before today, its traded test off; for the July topics a floor, universe
+rules or data checks other than the backtest's, the sector switch on, the ranking figure dropped) must fail a check
+on a wrong value, not an error.
 
 Usage:
     python scripts/test_screen_parity.py [repo root]
@@ -59,6 +74,7 @@ import contextlib
 import csv
 import functools
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -122,13 +138,18 @@ STALE = "STAL"   # like GEHCV, a when-issued line: its filings pass the screen, 
 PRE_BARS = (EARLIER - timedelta(days=1), D - timedelta(days=1))
 
 
+def trade_before(src, days):
+    """Every line also trades on each of days, at its BAR close and volume."""
+    for day in days:
+        src.execute("INSERT INTO stock_eod SELECT symbol, ?, ?, adjClose, volume, close FROM stock_eod WHERE date = ?",
+                    [day, cf.ep(day), cf.BAR])
+
+
 def delev_source():
     src = cf.source_db()
     add_line(src, "FLOR", "NYSE", "US", "US00FLOR0001", "USD", 1.2 * NYSE_FLOOR)
     add_line(src, "UNDR", "NYSE", "US", "US00UNDR0001", "USD", 0.8 * NYSE_FLOOR)
-    for day in PRE_BARS:
-        src.execute("INSERT INTO stock_eod SELECT symbol, ?, ?, adjClose, volume, close FROM stock_eod WHERE date = ?",
-                    [day, cf.ep(day), cf.BAR])
+    trade_before(src, PRE_BARS)
     add_line(src, STALE, "NYSE", "US", None, "USD", 5e9, days=(date(2013, 1, 2),), live=False)
     cf.rule_columns(src)
     name_lines(src)
@@ -165,6 +186,72 @@ def wh52_source():
     return src
 
 
+FCF, AG, DQ = "fcf-conversion", "asset-growth", "defensive-quality"
+PRIOR_JULY = date(2014, 7, 1)   # the July topics' grid date before D
+# NYSE lines the July topics' fixture adds, each passing every topic's screen as campaign_fixture's lines do:
+# (symbol, FY market cap, profile currency, live in profile)
+JULY_LINES = (("FLOR", 1.2 * NYSE_FLOOR, "USD", True),    # over every floor
+              ("UNDR", 0.8 * NYSE_FLOOR, "USD", True),    # over asset-growth's low floor (half the default) only
+              ("LOWW", 0.4 * NYSE_FLOOR, "USD", True),    # under every floor
+              ("TKO", 5e9, "USD", True),                  # ur-3's line start (2023-09-12)
+              ("JP", 5e9, "USD", True),                   # on ur-3's hand list, an ADR the profile doesn't flag
+              ("NULLY", 5e9, "USD", False),               # retired in profile, with no dividend yield
+              ("XCCY", 5e9, "EUR", True),                 # quoted in euros, reporting in dollars
+              ("CAPM", 8e9, "USD", True))                 # check M divides its cap by CAP_DIV's 10
+CAP_DIV = {"CAPM": 10.0}
+BUMPS = {"NOI2": 3, "NOI1": 2, "HOME": 1}   # on every leg, that many steps better on its newest filing
+JULY_ROWS = {FCF: cf.rows_fcf, AG: cf.rows_asset_growth, DQ: cf.rows_defensive}
+
+
+def july_source(topic):
+    """campaign_fixture's warehouse for a July topic: JULY_LINES on NYSE; every line also trading the day before D
+    and PRIOR_JULY; BBB's NYSE entry bar on D + 1 with no volume, which check T moves; NULLY with no dividend yield;
+    BUMPS' lines ranking first on D (free cash flow 10 higher, total assets 10 lower and the dividend yield 1% higher
+    a step); then the topic's rows (XCCY's cash-flow rows in dollars for defensive-quality, whose yield rule then
+    finds its euro quote's yield disagree with its dividends paid), company names and check M's tables."""
+    src = cf.source_db()
+    for sym, cap, ccy, live in JULY_LINES:
+        add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
+    trade_before(src, (PRIOR_JULY - timedelta(days=1), D - timedelta(days=1)))
+    src.execute("UPDATE stock_eod SET volume = 0 WHERE symbol = 'BBB' AND date = ?", [cf.BAR])
+    src.execute("UPDATE financial_ratios SET dividendYield = NULL WHERE symbol = 'NULLY'")
+    for root, steps in BUMPS.items():
+        for table, col, step in (("cash_flow_statement", "freeCashFlow", 10.0), ("balance_sheet", "totalAssets", -10.0),
+                                 ("financial_ratios", "dividendYield", 0.01)):
+            src.execute(f"UPDATE {table} SET {col} = {col} + ? WHERE (symbol = ? OR symbol LIKE ?) AND date = ?",
+                        [step * steps, root, f"{root}.%", cf.FYS[-1]])
+    JULY_ROWS[topic](src)
+    if topic == DQ:
+        src.execute("UPDATE cash_flow_statement SET reportedCurrency = 'USD' WHERE symbol = 'XCCY'")
+    name_lines(src)
+    cf.rows_checks(src)
+    return src
+
+
+def checked_caps(mod):
+    """mod with check M reading CAP_DIV's divisor on every FY row of its lines (the fixture holds no bars or splits
+    check M could find one from), over the real rule's rows for every other line."""
+    real = mod.load_cap_check
+
+    def load_cap_check(client, con, *a, **k):
+        counts = real(client, con, *a, **k)
+        con.execute(f"DELETE FROM cap_check WHERE symbol IN ({du._sql_list(CAP_DIV)})")
+        con.executemany("INSERT INTO cap_check (symbol, filing_epoch, rule, cap_div) VALUES (?, ?, ?, ?)",
+                        [(s, cf.ep(fy), "cap_over_k", div) for s, div in CAP_DIV.items() for fy in cf.FYS])
+        return counts
+
+    mod.load_cap_check = load_cap_check
+    return mod
+
+
+def bumped(sym):
+    return BUMPS.get(sym.split(".")[0], 0)
+
+
+def slot(sym):
+    return int(sym[1:3])    # S07.OL -> 7
+
+
 # ---------------------------------------------------------------- the cases
 DELEV = "deleveraging"
 WH52 = "52-week-high"
@@ -181,50 +268,113 @@ def live(book):
     """A backtest book as the screen lists it: STALE, with no traded bar in the screen's TRADED_DAYS, left out."""
     return [s for s in book if s != STALE]
 WH52_BOOKS = {("NYSE", D): ["BBB", "DDD", "FFF", "FRGN", "HOME", "NOI1", "NOI2"]}
-# topic -> (fixture, {(leg, T): book}, the figure each screen tuple carries after the recorded ones)
-CASES = {DELEV: (delev_source, DELEV_BOOKS, ("de_change", -0.5)),
-         WH52: (wh52_source, WH52_BOOKS, ("proximity_ratio", 1.0))}
+# The July topics' books. On D BUMPS' lines rank first, then the rest by the symbol tie-break; on PRIOR_JULY, whose
+# filings no bump touched, every line ties. BBB's twin AAA holds the NYSE slot (check T moved BBB's entry bar).
+JULY_XETRA = ["NOI2.DE", "NOI1.DE", "HOME.DE", "BBB.DE", "DDD.DE", "FFF.DE"]
+JULY_LSE = ["NOI2.L", "NOI1.L", "HOME.L", "BBB.L", "DDD.L", "FFF.L", "FRGN.L"]
+FCF_BOOKS = {   # JP (ur-3's hand list), TKO (not started), CAPM (checked cap 0.8B), UNDR and LOWW stay out
+    ("XETRA", D): JULY_XETRA, ("LSE", D): JULY_LSE,
+    ("NYSE", D): ["NOI2", "NOI1", "HOME", "AAA", "DDD", "FFF", "FLOR", "FRGN", "NULLY", "XCCY"],
+    ("NYSE", PRIOR_JULY): ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2", "NULLY", "XCCY"],
+    ("OSL", D): cf.SLOT_NAMES[:30],    # 31 securities tie: the top 30 by symbol, S30 cut
+}
+AG_BOOKS = {    # ur-2 keeps JP and TKO; the low floor keeps CAPM and UNDR
+    ("XETRA", D): JULY_XETRA, ("LSE", D): JULY_LSE,
+    ("NYSE", D): ["NOI2", "NOI1", "HOME", "AAA", "CAPM", "DDD", "FFF", "FLOR", "FRGN", "JP", "NULLY", "TKO", "UNDR",
+                  "XCCY"],
+    ("NYSE", PRIOR_JULY): ["AAA", "CAPM", "DDD", "FFF", "FLOR", "FRGN", "HOME", "JP", "NOI1", "NOI2", "NULLY", "TKO",
+                           "UNDR", "XCCY"],
+    ("OSL", D): cf.SLOT_NAMES[:30],
+}
+DQ_BOOKS = {    # ur-1 keeps JP and TKO; the yield rule drops XCCY; NULLY, with no yield, ranks last
+    ("XETRA", D): JULY_XETRA, ("LSE", D): JULY_LSE,
+    ("NYSE", D): ["NOI2", "NOI1", "HOME", "AAA", "DDD", "FFF", "FLOR", "FRGN", "JP", "TKO", "NULLY"],
+    ("NYSE", PRIOR_JULY): ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "JP", "NOI1", "NOI2", "TKO", "NULLY"],
+    ("OSL", D): [cf.SLOT_NAMES[k] for k in range(24, -1, -1)],   # by yield; over the 25% ceiling, S25 to S30 drop
+}
+
+
+def dq_yield(sym, day):
+    if sym == "NULLY":
+        return None
+    if sym.endswith(".OL"):
+        return 0.01 * (slot(sym) + 1)
+    return 0.04 + 0.01 * bumped(sym) if day == D else 0.038
+
+
+# topic -> its fixture, {(leg, T): book}, the ranking figure a screen row carries after its cap and the figure's
+# value(symbol, T), the width of the selector's own tuples, and what the fixture needs of the topic's module
+CASES = {
+    DELEV: {"source": delev_source, "books": DELEV_BOOKS, "figure": "de_change", "value": lambda s, d: -0.5,
+            "width": 2},
+    WH52: {"source": wh52_source, "books": WH52_BOOKS, "figure": "proximity_ratio", "value": lambda s, d: 1.0,
+           "width": 3},
+    FCF: {"source": functools.partial(july_source, FCF), "books": FCF_BOOKS, "figure": "fcf_conversion",
+          "value": lambda s, d: 1.5 + 0.1 * bumped(s) if d == D else 1.75, "width": 2, "prepare": checked_caps},
+    AG: {"source": functools.partial(july_source, AG), "books": AG_BOOKS, "figure": "asset_growth",
+         "value": lambda s, d: 0.05 - 0.01 * bumped(s) if d == D else 0.0, "width": 2, "prepare": checked_caps},
+    DQ: {"source": functools.partial(july_source, DQ), "books": DQ_BOOKS, "figure": "dividend_yield",
+         "value": dq_yield, "width": 3, "prepare": checked_caps},
+}
 _SRC, _REF = {}, {}
 
 
 def source(topic):
     if topic not in _SRC:
-        _SRC[topic] = CASES[topic][0]()
+        _SRC[topic] = CASES[topic]["source"]()
     return _SRC[topic]
 
 
+def topic_module(topic, name="backtest.py", modname=None):
+    mod = load(topic, name, modname)
+    prepare = CASES[topic].get("prepare")
+    return prepare(mod) if prepare and name == "backtest.py" else mod
+
+
 def reference(topic, ex):
-    """({T: tuples}, leg_rules' calls, grid): what the backtest's own run_single selects on each grid date of the
-    fixture leg, read from its screen_stocks calls."""
+    """({T: tuples}, leg_rules' calls as (exchanges, the rules it gave), the fetch's and screen_stocks' calls as
+    (name, their keyword arguments, mktcap_min among them), grid): what the backtest's own run_single selects on each
+    grid date of the fixture leg, read from its screen_stocks calls, and what it handed them."""
     key = (topic, ex)
     if key not in _REF:
-        mod = load(topic)
-        calls, rules, orig, orig_rules = {}, [], mod.screen_stocks, mod.leg_rules
+        mod = topic_module(topic)
+        calls, made, seen = {}, [], []
+        orig, orig_fetch, orig_rules = mod.screen_stocks, mod.fetch_data_via_api, mod.leg_rules
 
         def spy(con, day, mktcap_min, *a, **k):
+            seen.append(("screen_stocks", {**k, "mktcap_min": mktcap_min}))
             out = orig(con, day, mktcap_min, *a, **k)
             calls[day] = [tuple(r) for r in out]
             return out
 
-        def rules_spy(exchanges, *a, **k):
-            rules.append(list(exchanges))
-            return orig_rules(exchanges, *a, **k)
+        def fetch_spy(client, exchanges, dates, *a, **k):
+            seen.append(("fetch_data_via_api", k))
+            return orig_fetch(client, exchanges, dates, *a, **k)
 
-        mod.screen_stocks, mod.leg_rules = spy, rules_spy
+        def rules_spy(exchanges, *a, **k):
+            made.append((list(exchanges), orig_rules(exchanges, *a, **k)))
+            return made[-1][1]
+
+        mod.screen_stocks, mod.fetch_data_via_api, mod.leg_rules = spy, fetch_spy, rules_spy
         with quiet():
             mod.run_single(tdc.FakeClient(source(topic)), [ex], ex, mod.DEFAULT_FREQUENCY, True, 0.02, False, None,
                            offset_days=1, exit_method="drop", win=du.RunWindow.typed(TYPED_END))
+        mod.screen_stocks, mod.fetch_data_via_api = orig, orig_fetch
         grid = du.generate_rebalance_dates(2000, TYPED_END, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
-        _REF[key] = (calls, rules, grid)
+        _REF[key] = (calls, made, seen, grid, mod)
     return _REF[key]
 
 
 def screen_module(topic):
     """screen.py loaded as a run from the root loads it: `backtest` is a fresh load of the topic's own."""
-    bt = load(topic, modname="backtest")
+    bt = topic_module(topic, modname="backtest")
     with wh.bound("backtest", bt):
         scr = load(topic, "screen.py", modname=f"screen_{topic.replace('-', '_')}")
     return scr, bt
+
+
+def close(a, b):
+    return a is None and b is None or a is not None and b is not None and abs(a - b) < 1e-9
 
 
 def screen_main(scr, src, args):
@@ -234,25 +384,30 @@ def screen_main(scr, src, args):
     return out, err.getvalue()
 
 
-def parity_failures(topic, patch=None):
-    """Each (leg, T) of the topic's case: the reference's calls, its leg_rules call, the screen's tuples, main's
-    --csv symbols and the hand book. patch(scr, bt, screens) returns a context that mutates the screen side."""
-    _make, books, (figure, value) = CASES[topic]
+def parity_failures(topic, patch=None, legs=None):
+    """Each (leg, T) of the topic's case (those in legs, when given): the reference's calls, its leg_rules call, its
+    tuples' width, the screen's tuples and figures, every row main --csv prints (rank, symbol, name, cap, figure) and
+    the hand book. patch(scr, bt, screens) returns a context that mutates the screen side."""
+    case = CASES[topic]
+    figure, value, n = case["figure"], case["value"], case["width"]
     out = []
-    for (ex, day), book in books.items():
+    for (ex, day), book in case["books"].items():
+        if legs is not None and (ex, day) not in legs:
+            continue
         try:
-            calls, rules, grid = reference(topic, ex)
+            calls, made, _seen, grid, _mod = reference(topic, ex)
         except Exception as e:
             return [f"error: {topic} {ex}: the reference run: {type(e).__name__}: {e}"]
         if sorted(calls) != grid[:-1]:
             out.append(f"{topic} {ex}: run_single screened {len(calls)} dates, want each of the {len(grid) - 1}")
-        if rules != [[ex]]:
-            out.append(f"{topic} {ex}: run_single's leg_rules calls {rules}, want one for [{ex!r}]")
+        if [e for e, _ in made] != [[ex]]:
+            out.append(f"{topic} {ex}: run_single's leg_rules calls {[e for e, _ in made]}, want one for [{ex!r}]")
         want = calls.get(day, [])
         if [t[0] for t in want] != book:
             out.append(f"{topic} {ex} {day}: the backtest selected {[t[0] for t in want]}, the hand book is {book}")
+        if any(len(t) != n for t in want):
+            out.append(f"{topic} {ex} {day}: screen_stocks' own tuples aren't {n} wide: {want[:1]}")
         scr, bt = screen_module(topic)
-        n = len(want[0]) if want else 0
         listed = [t for t in want if t[0] in live(book)]   # the screen drops only STALE
         with patch(scr, bt, screens) if patch else contextlib.nullcontext():
             try:
@@ -261,9 +416,9 @@ def parity_failures(topic, patch=None):
                 if [t[:n] for t in got] != listed:
                     out.append(f"{topic} {ex} {day}: the screen returned {[t[:n] for t in got]}, want the backtest's "
                                f"{listed}")
-                if any(len(t) != 3 or round(t[-1], 9) != value for t in got):
-                    out.append(f"{topic} {ex} {day}: the screen's {figure} isn't {value} after the recorded tuple: "
-                               f"{got}")
+                if any(len(t) != 3 or not close(t[-1], value(t[0], day)) for t in got):
+                    out.append(f"{topic} {ex} {day}: the screen's {figure} after the recorded tuple isn't the hand "
+                               f"figure: {got}")
             except Exception as e:
                 out.append(f"error: {topic} {ex} {day}: screen(): {type(e).__name__}: {e}")
             try:
@@ -271,18 +426,134 @@ def parity_failures(topic, patch=None):
             except (Exception, SystemExit) as e:
                 out.append(f"error: {topic} {ex} {day}: main(): {type(e).__name__}: {e}")
                 continue
-        lines = csv_out.strip().splitlines()
-        rows = [r.split(",") for r in lines[1:]]
-        if not lines or lines[0] != f"rank,symbol,name,market_cap,{figure}":
-            out.append(f"{topic} {ex} {day}: main --csv header {lines[:1]}")
-        elif [r[1] for r in rows] != live(book) or any(len(r) != 5 for r in rows):
-            out.append(f"{topic} {ex} {day}: main --csv printed {lines}")
-        elif rows and rows[0][2] != f"Co {book[0]}":
-            out.append(f"{topic} {ex} {day}: main --csv names {rows[0][2]!r}, want 'Co {book[0]}'")
+        rows = list(csv.reader(io.StringIO(csv_out)))
+        want_rows = [[str(rank), s, f"Co {s}", str(cap)] for rank, (s, cap, *_rest) in enumerate(listed, 1)]
+        if rows[:1] != [["rank", "symbol", "name", "market_cap", figure]]:
+            out.append(f"{topic} {ex} {day}: main --csv header {rows[:1]}")
+        elif ([r[:4] for r in rows[1:]] != want_rows or any(len(r) != 5 for r in rows[1:])
+              or not all(close(float(r[4]) if r[4] else None, value(r[1], day)) for r in rows[1:])):
+            out.append(f"{topic} {ex} {day}: main --csv printed {rows[1:]}, want {want_rows} with each hand figure")
         if "Fetching" not in err or f"screen on {day}" not in err or screens.TRADED_RULE not in err:
             out.append(f"{topic} {ex} {day}: stderr lacks the fetch's progress, the screen's day or its traded rule")
-    if topic == DELEV and STALE not in books[("NYSE", D)]:
+    if topic == DELEV and STALE not in case["books"][("NYSE", D)]:
         out.append(f"the fixture's {STALE} isn't in the backtest's NYSE book on {D}, so nothing tests the traded rule")
+    return out
+
+
+RULE_ATTRS = ("mode", "cfg", "sectors")
+
+
+def rule_key(value):
+    """What a leg_rules value is, to compare two builds of it: a number or None itself, an object its type and its
+    settings (a DataChecks' mode and version, a UniverseRules' version, a SectorExclusion's sectors)."""
+    if value is None or isinstance(value, (int, float)):
+        return value
+    return (type(value).__name__, *(getattr(value, a, None) for a in RULE_ATTRS))
+
+
+def handed(func, rules, kwargs):
+    """The leg_rules keys func takes whose value in kwargs isn't the one rules gave (the same object, or an equal
+    number)."""
+    params = inspect.signature(func).parameters
+    return [k for k, v in rules.items() if k in params
+            and not (kwargs.get(k) is v or isinstance(v, (int, float)) and kwargs.get(k) == v)]
+
+
+def rules_failures(topic, patch=None):
+    """run_single hands the fetch and every screen_stocks call the very objects and floor its one leg_rules call gave,
+    on each fixture leg; and on the case's first (leg, T) the screen's fetch and selector get rules equal to those
+    (rule_key), each key to whichever of the two takes it. patch: as parity_failures'."""
+    out, books = [], CASES[topic]["books"]
+    for ex in dict.fromkeys(ex for ex, _ in books):
+        try:
+            _calls, made, seen, _grid, mod = reference(topic, ex)
+        except Exception as e:
+            return [f"error: {topic} {ex}: the reference run: {type(e).__name__}: {e}"]
+        rules = made[0][1] if made else {}
+        if not seen or {name for name, _ in seen} != {"fetch_data_via_api", "screen_stocks"}:
+            out.append(f"{topic} {ex}: run_single called {sorted({name for name, _ in seen})}")
+        for name, kwargs in seen:
+            wrong = handed(getattr(mod, name), rules, kwargs)
+            if wrong:
+                out.append(f"{topic} {ex}: run_single hands {name} {wrong} other than leg_rules gave")
+    (ex, day), got = next(iter(books)), {}
+    rules = reference(topic, ex)[1][0][1]
+    scr, bt = screen_module(topic)
+
+    def recorded(name, func):
+        @functools.wraps(func)
+        def record(*a, **k):
+            got.setdefault(name, k)     # run_day passes the floor by keyword too
+            return func(*a, **k)
+        return record
+
+    for name in ("fetch_data_via_api", "screen_stocks"):
+        setattr(bt, name, recorded(name, getattr(bt, name)))
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            with quiet():
+                scr.screen(tdc.FakeClient(source(topic)), [ex], day)
+        except Exception as e:
+            return out + [f"error: {topic} {ex} {day}: screen(): {type(e).__name__}: {e}"]
+    for name in ("fetch_data_via_api", "screen_stocks"):
+        kwargs = got.get(name, {})
+        params = inspect.signature(getattr(bt, name)).parameters
+        wrong = [k for k, v in rules.items() if k in params and rule_key(kwargs.get(k)) != rule_key(v)]
+        if wrong:
+            out.append(f"{topic} {ex} {day}: the screen hands {name} {wrong} unlike run_single's "
+                       f"{[(k, rule_key(rules[k])) for k in wrong]}")
+    return out
+
+
+SENTINEL_LEGS = [("first", ["NYSE"]), ("second", ["XETRA"])]
+# Each July topic's --global legs as its main() listed them before they moved to GLOBAL_LEGS.
+JULY_GLOBAL = ["us:NYSE,NASDAQ,AMEX", "india:NSE", "germany:XETRA", "sweden:STO", "canada:TSX", "china:SHZ,SHH",
+               "hongkong:HKSE", "japan:JPX", "uk:LSE", "australia:ASX", "korea:KSC", "brazil:SAO", "switzerland:SIX",
+               "taiwan:TAI", "thailand:SET", "saudi:SAU"]
+GLOBAL_WAS = {FCF: JULY_GLOBAL, AG: JULY_GLOBAL,
+              DQ: ["us:NYSE,NASDAQ,AMEX", "india:NSE", "china:SHZ,SHH", "hongkong:HKSE", "thailand:SET", "japan:JPX",
+                   "uk:LSE", "germany:XETRA", "taiwan:TAI,TWO", "korea:KSC", "canada:TSX", "switzerland:SIX",
+                   "sweden:STO", "malaysia:KLS", "indonesia:JKT"]}
+
+
+class SpyWindow:
+    """Stands in for data_utils.RunWindow in a backtest's main(): from_args records the legs it is given."""
+    legs = []
+
+    @classmethod
+    def from_args(cls, args, client, legs):
+        cls.legs.append(dict(legs))
+
+
+def global_failures(topic):
+    """--global reads the topic's one GLOBAL_LEGS: with it set to SENTINEL_LEGS, the screen's main() takes the day
+    for those legs (screen_day) and runs those legs in order and no other, and the backtest's main() takes its end
+    date for them (RunWindow.from_args, keyed as the backtest keys its legs) and hands run_single the same legs. A
+    July topic's GLOBAL_LEGS is its main()'s list before the move (GLOBAL_WAS)."""
+    scr, bt = screen_module(topic)
+    out, days, ran, run = [], [], [], []
+    if topic in GLOBAL_WAS and [f"{n}:{','.join(ex)}" for n, ex in bt.GLOBAL_LEGS] != GLOBAL_WAS[topic]:
+        out.append(f"{topic}: GLOBAL_LEGS {bt.GLOBAL_LEGS}, want main()'s list as it was, {GLOBAL_WAS[topic]}")
+    SpyWindow.legs = []
+    try:
+        with setattr_ctx(bt, "GLOBAL_LEGS", SENTINEL_LEGS), \
+                setattr_ctx(screens, "screen_day", lambda client, legs, today=None: days.append(dict(legs)) or D), \
+                setattr_ctx(screens, "run_day", lambda mod, client, ex, *a, **k: ran.append(list(ex)) or []):
+            doc, _ = screen_main(scr, duckdb.connect(), ["--global", "--json"])
+            argv, sys.argv = sys.argv, ["backtest.py", "--global"]
+            try:
+                with setattr_ctx(bt, "RunWindow", SpyWindow), setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
+                        setattr_ctx(bt, "run_single", lambda cr, ex, *a, **k: run.append(list(ex))), quiet():
+                    bt.main()
+            finally:
+                sys.argv = argv
+    except (Exception, SystemExit) as e:
+        return out + [f"error: {topic} --global: {type(e).__name__}: {e}"]
+    legs = [ex for _, ex in SENTINEL_LEGS]
+    if days != [dict(SENTINEL_LEGS)] or ran != legs or [g.get("leg") for g in json.loads(doc)] != ["first", "second"]:
+        out.append(f"{topic}: the screen's --global took its day for {days}, ran {ran} and printed {doc[:200]}")
+    if SpyWindow.legs != [{"_".join(ex): ex for ex in legs}] or run != legs:
+        out.append(f"{topic}: the backtest's --global took its end date for {SpyWindow.legs} and ran {run}")
     return out
 
 
@@ -531,11 +802,43 @@ MUTANTS = {
 }
 
 
+def rules_with(**over):
+    """A screen-side mutant: the screen's leg_rules with these values, each a callable of the backtest module (so
+    each call builds its own objects) or a number."""
+    return lambda scr, bt, s: wh.leg_rules_with(bt, lambda b: {k: v(b) if callable(v) else v for k, v in over.items()})
+
+
+NYSE_D = {("NYSE", D)}     # where each July topic's witnesses sit
+UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))
+MUTANTS.update({
+    "fcf-conversion's floor at 0": (functools.partial(parity_failures, FCF, legs=NYSE_D), rules_with(mktcap_min=0)),
+    "fcf-conversion's universe rules at ur-2": (functools.partial(parity_failures, FCF, legs=NYSE_D), rules_with(
+        ur=lambda b: du.UniverseRules(du.UNIVERSE_RULES_V2))),
+    "fcf-conversion's sector switch on": (functools.partial(parity_failures, FCF, legs=NYSE_D), rules_with(
+        sectors=lambda b: b.SectorExclusion("Industrials"))),
+    "fcf-conversion's data checks off": (functools.partial(parity_failures, FCF, legs=NYSE_D), UNCAPPED),
+    "fcf-conversion's data checks at dc-1": (functools.partial(rules_failures, FCF), rules_with(
+        dc=lambda b: du.DataChecks("on", du.DATA_CHECKS_V1))),
+    "asset-growth's floor at the default one": (functools.partial(parity_failures, AG, legs=NYSE_D),
+                                                rules_with(mktcap_min=NYSE_FLOOR)),
+    "asset-growth's universe rules at ur-3": (functools.partial(parity_failures, AG, legs=NYSE_D), rules_with(
+        ur=lambda b: du.UniverseRules(du.UNIVERSE_RULES_V3))),
+    "asset-growth's data checks off": (functools.partial(parity_failures, AG, legs=NYSE_D), UNCAPPED),
+    "asset-growth's ranking figure dropped": (functools.partial(parity_failures, AG, legs=NYSE_D), no_figures),
+    "defensive-quality's floor at 0": (functools.partial(parity_failures, DQ, legs=NYSE_D), rules_with(mktcap_min=0)),
+    "defensive-quality's data checks off": (functools.partial(parity_failures, DQ, legs=NYSE_D), UNCAPPED),
+    "defensive-quality's universe rules at ur-2": (functools.partial(rules_failures, DQ), rules_with(
+        ur=lambda b: du.UniverseRules(du.UNIVERSE_RULES_V2))),
+})
+
+
 def main():
     checks = [("window_dates", window_failures), ("screen_day", day_failures), ("the cut", cut_failures),
-              ("screens.traded", traded_failures),
-              (DELEV, lambda: parity_failures(DELEV)), (WH52, lambda: parity_failures(WH52)),
-              ("main", main_failures)]
+              ("screens.traded", traded_failures)]
+    checks += [(t, functools.partial(parity_failures, t)) for t in CASES]
+    checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
+    checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
+    checks += [("main", main_failures)]
     for what, check in checks:
         got = check()
         if got:
@@ -553,7 +856,7 @@ def main():
     if survived or errored:
         print("test_screen_parity: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screen_parity: PASS ({len(CASES)} topics, {sum(len(c[1]) for c in CASES.values())} leg-days, "
+    print(f"test_screen_parity: PASS ({len(CASES)} topics, {sum(len(c['books']) for c in CASES.values())} leg-days, "
           f"{len(MUTANTS)} mutants caught)")
 
 
