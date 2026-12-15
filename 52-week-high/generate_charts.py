@@ -21,9 +21,9 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (annual_bars, benchmark_label, currency_prefix, growth_series, hatch_partial, leg_window,
-                         localize_money_title, money, money_axis_label, money_formatter, partial_note,
-                         run_window, RESULT_KEY_TO_EXCHANGE)
+from chart_utils import (annual_bars, benchmark_label, benchmark_legend, currency_prefix, growth_series,
+                         hatch_partial, leg_window, localize_money_title, money, money_axis_label,
+                         money_formatter, partial_note, run_window, RESULT_KEY_TO_EXCHANGE)
 import os
 import sys
 
@@ -77,18 +77,19 @@ def ranked_legs(all_data):
     return legs, " ".join(n for n in notes if n)
 
 
-def plot_cumulative(data, label, benchmark_name, output_path):
+def plot_cumulative(data, label, benchmark_name, output_path, all_data, key):
     """Cumulative growth chart: 52W-High Proximity vs local benchmark, each value at its period's end and a
     partial final year last."""
     x, port_curve = growth_series(data, "portfolio", initial=1.0)
     bench_curve = growth_series(data, "spy", initial=1.0)[1]
+    legend_name = benchmark_legend(all_data, key, name=benchmark_name)
 
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,
             label=f"52W-High Proximity  (CAGR: {data['portfolio']['cagr']:.1f}%)")
     ax.plot(x, bench_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
-            label=f"{benchmark_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
+            label=f"{legend_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
     span = measured_span(data)
     ax.set_title(f"52-Week High Proximity vs {benchmark_name}\n{label}"
@@ -313,7 +314,7 @@ def main():
 
         print(f"\n{region_label}")
         plot_cumulative(data, region_label, benchmark_name,
-                        os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"))
+                        os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"), all_data, uni_key)
         plot_annual(data, region_label, benchmark_name,
                     os.path.join(CHARTS_DIR, f"2_{region_slug}_annual_returns.png"))
 

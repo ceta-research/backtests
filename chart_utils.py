@@ -335,20 +335,20 @@ def is_usd_benchmark_proxy(data, exchange_key):
     return not _has_local_index(exchange_key)
 
 
-def benchmark_money(value, data, exchange_key, suffix="", decimals=0):
-    """Benchmark end label: 'US$66K' for an S&P 500 proxy, else money()."""
+def benchmark_money(value, data, exchange_key, suffix="", decimals=0, prefix=None):
+    """Benchmark end label: 'US$66K' for an S&P 500 proxy, else in `prefix` or the exchange's currency."""
     if is_usd_benchmark_proxy(data, exchange_key):
-        return f"US${value:,.{decimals}f}{suffix}"
-    return money(value, exchange_key, decimals=decimals, suffix=suffix)
+        prefix = "US$"
+    return money(value, exchange_key, decimals=decimals, suffix=suffix, prefix=prefix)
 
 
-def benchmark_legend(data, exchange_key):
-    """Benchmark legend name: 'S&P 500, USD' for an S&P 500 proxy, else benchmark_label()."""
+def benchmark_legend(data, exchange_key, name=None):
+    """Benchmark legend name: 'S&P 500, USD' for an S&P 500 proxy, else `name` or benchmark_label()."""
     if is_usd_benchmark_proxy(data, exchange_key):
         # not benchmark_label(): it guesses the local index ("OMX Stockholm 30")
         # for SPY runs on exchanges that have one
         return "S&P 500, USD"
-    return benchmark_label(data, exchange_key)
+    return benchmark_label(data, exchange_key) if name is None else name
 
 
 # ---------------------------------------------------------------------------
@@ -444,9 +444,9 @@ def currency_prefix(exchange_key):
     return CURRENCY_PREFIX.get(code, code + " ")
 
 
-def money(value, exchange_key, decimals=0, suffix=""):
-    """Format `value` as money in `exchange_key`'s currency."""
-    return f"{currency_prefix(exchange_key)}{value:,.{decimals}f}{suffix}"
+def money(value, exchange_key, decimals=0, suffix="", prefix=None):
+    """Format `value` as money in `exchange_key`'s currency, or with `prefix`."""
+    return f"{currency_prefix(exchange_key) if prefix is None else prefix}{value:,.{decimals}f}{suffix}"
 
 
 def money_formatter(exchange_key, decimals=0):

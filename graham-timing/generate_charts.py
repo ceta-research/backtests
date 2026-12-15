@@ -8,7 +8,8 @@ Usage:
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import benchmark_label, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, benchmark_money,
+                         localize_money_title, money, money_axis_label, money_formatter)
 import matplotlib.ticker as mticker
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -64,7 +65,7 @@ def chart_cumulative(exchange_key, color="#1a5276"):
     # SPY benchmark
     spy_years, spy_vals = get_spy_cumulative(exchange_key)
     ax.plot(spy_years, spy_vals, color="#95a5a6", linewidth=2,
-            label=f"{benchmark_label(data, exchange_key)} ({ex['spy']['cagr']*100:.2f}% CAGR)", linestyle="--")
+            label=f"{benchmark_legend(data, exchange_key)} ({ex['spy']['cagr']*100:.2f}% CAGR)", linestyle="--")
 
     # Portfolio
     years, vals = get_cumulative_growth(exchange_key)
@@ -76,7 +77,7 @@ def chart_cumulative(exchange_key, color="#1a5276"):
     spy_final_k = spy_vals[-1] / 1000
     port_final_k = vals[-1] / 1000
 
-    ax.annotate(money(spy_final_k, exchange_key, suffix="K"),
+    ax.annotate(benchmark_money(spy_final_k, data, exchange_key, suffix="K"),
                 xy=(spy_years[-1], spy_vals[-1]),
                 xytext=(8, -12), textcoords="offset points",
                 fontsize=9, fontweight="bold", color="#95a5a6")

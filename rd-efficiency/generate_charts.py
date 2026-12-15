@@ -12,7 +12,8 @@ as such on purpose.
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_cagr, benchmark_cumulative, benchmark_label, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
+                         benchmark_money, localize_money_title, money_axis_label, money_formatter)
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
@@ -87,7 +88,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, ref_key=None):
 
     ref = ref_key or exchanges[0]
     sym = cur(ref)
-    bench_name = benchmark_label(data, ref)
+    bench_name = benchmark_legend(data, ref)
     bench_years, bench_vals = benchmark_cumulative(data, ref)
     bench_cagr = benchmark_cagr(data, ref)
     ax.plot(bench_years, bench_vals, color=COLORS["SPY"], linewidth=1.8,
@@ -108,7 +109,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, ref_key=None):
 
     if bench_vals:
         bench_final_k = bench_vals[-1] / 1000
-        ax.annotate(f"{sym}{bench_final_k:,.0f}K",
+        ax.annotate(benchmark_money(bench_final_k, data, ref, suffix="K", prefix=sym),
                     xy=(bench_years[-1], bench_vals[-1]),
                     xytext=(8, -12), textcoords="offset points",
                     fontsize=9, fontweight="bold", color=COLORS["SPY"])
