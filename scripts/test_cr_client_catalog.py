@@ -4,8 +4,8 @@
 list_schemas, list_tables, get_table, batch_columns and search_tables each send one request to their
 catalog route and return its JSON unchanged. A fake transport adapter on the client's requests session
 records each prepared request and answers from FIXTURES, hand-made in the routes' shapes; sockets are
-blocked, so a request sent any other way fails its check. Covered: each method's HTTP method, path,
-query string, body and X-API-Key header; one request per call, so a page of tables is one GET and 51
+blocked, so a request sent any other way fails its check. Covered: each method's host (the configured
+base URL's), HTTP method, path, query string, body, X-API-Key header and timeout (CATALOG_TIMEOUT); one request per call, so a page of tables is one GET and 51
 pairs from a one-shot iterator are one POST, in order; subcategory's three states (left out, empty, a
 value); a "/" or a space in a schema or table name stays inside its own path segment in the prepared
 URL; a non-200 answer raises CetaResearchError holding the status and the body's first 500 characters;
@@ -29,7 +29,7 @@ from requests.adapters import BaseAdapter
 
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from cr_client import CetaResearch, CetaResearchError  # noqa: E402
+from cr_client import CATALOG_TIMEOUT, CetaResearch, CetaResearchError  # noqa: E402
 
 BASE = "https://example.test/api/v1"
 KEY = "test-key"
@@ -117,6 +117,7 @@ class FakeAdapter(BaseAdapter):
         self.content = (json.dumps(body) if text is None else text).encode()
 
     def send(self, request, **kwargs):
+        request.timeout_given = kwargs.get("timeout")
         self.sent.append(request)
         resp = requests.Response()
         resp.status_code = self.status
@@ -174,9 +175,11 @@ def test_requests():
         if req is None:
             continue
         url = urlsplit(req.url)
-        sent = (req.method, url.path, sorted(parse_qsl(url.query, keep_blank_values=True)))
-        check(sent == (method, path, sorted(query.items())), f"{name}: sent {sent}")
+        sent = (url.scheme, url.netloc, req.method, url.path, sorted(parse_qsl(url.query, keep_blank_values=True)))
+        want = (*urlsplit(BASE)[:2], method, path, sorted(query.items()))
+        check(sent == want, f"{name}: sent {sent}")
         check(req.headers.get("X-API-Key") == KEY, f"{name}: X-API-Key is not the client's key")
+        check(req.timeout_given == CATALOG_TIMEOUT, f"{name}: timeout {req.timeout_given!r}")
         if method == "POST":
             check_body(name, req, PAIRS)
 

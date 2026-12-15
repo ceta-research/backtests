@@ -46,6 +46,7 @@ import requests
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
 DEFAULT_POLL_INTERVAL = 5.0  # seconds (keep low to avoid 1000 req/hr rate limit on polls)
 DEFAULT_TIMEOUT = 300  # seconds
+CATALOG_TIMEOUT = 60  # seconds a catalog request may wait for the server
 
 
 class CetaResearchError(Exception):
@@ -390,7 +391,7 @@ class CetaResearch:
             CetaResearchError: If the response status is other than 200.
         """
         body = {"tables": [{"schema": schema, "table": table} for schema, table in tables]}
-        resp = self.session.post(self._catalog_url("columns"), json=body)
+        resp = self.session.post(self._catalog_url("columns"), json=body, timeout=CATALOG_TIMEOUT)
         return self._catalog_json(resp, "Batch columns")
 
     def search_tables(self, q, schema=None, limit=None):
@@ -420,7 +421,7 @@ class CetaResearch:
         return url
 
     def _catalog_get(self, what, *segments, params=None):
-        resp = self.session.get(self._catalog_url(*segments), params=params)
+        resp = self.session.get(self._catalog_url(*segments), params=params, timeout=CATALOG_TIMEOUT)
         return self._catalog_json(resp, what)
 
     @staticmethod
