@@ -350,9 +350,10 @@ class CetaResearch:
                 an iterable such as ["fmp.profile", "fmp.stock_eod"].
 
         Returns:
-            The server's compact schema JSON. A successful response lists unknown
-            tables under droppedTables and tables the server failed to fetch
-            under errors. Retry the tables listed under errors.
+            The server's compact schema JSON. A successful response lists tables
+            that don't exist or didn't fit its size budget under droppedTables
+            (truncated is true when any were cut for size), and tables the server
+            failed to fetch under errors. Retry the tables listed under errors.
 
         Raises:
             CetaResearchError: If the server returns a status other than 200.
