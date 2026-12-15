@@ -1,12 +1,20 @@
-"""The savefig recorder the chart tests share. Importing it builds nothing."""
+"""The savefig recorder and generator runner the chart tests share. Importing it builds nothing."""
 import contextlib
+import importlib.util
 import io
+import json
 import os
+import runpy
+import subprocess
+import sys
+import tempfile
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.figure   # noqa: E402
 import matplotlib.pyplot as plt   # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 @contextlib.contextmanager
@@ -22,3 +30,61 @@ def recorded(snapshot):
     finally:
         plt.savefig, matplotlib.figure.Figure.savefig = orig, orig_fig
         plt.close("all")
+
+
+def topic_copy(tmp, topic, source=None):
+    """tmp/<topic>/generate_charts.py, from `source` or the topic's own, beside links to the topic's other
+    files, with an empty charts/."""
+    src, dst = os.path.join(ROOT, topic), os.path.join(tmp, topic)
+    os.makedirs(os.path.join(dst, "charts"))
+    for name in os.listdir(src):
+        if name not in ("generate_charts.py", "charts"):
+            os.symlink(os.path.join(src, name), os.path.join(dst, name))
+    with open(source or os.path.join(src, "generate_charts.py")) as fh, \
+            open(os.path.join(dst, "generate_charts.py"), "w") as out:
+        out.write(fh.read())
+    return os.path.join(dst, "generate_charts.py")
+
+
+def use_chart_utils(path):
+    """Import chart_utils from `path` (a mutant's copy, say), so the generators run next take it."""
+    sys.path.insert(0, ROOT)
+    spec = importlib.util.spec_from_file_location("chart_utils", path)
+    sys.modules["chart_utils"] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sys.modules["chart_utils"])
+    return sys.modules["chart_utils"]
+
+
+def run_topics(topics, snapshot):
+    """{topic: {"figures": {file: snapshot}, "error": None or the exception}}: each "<topic>" or
+    "<topic>=<source path>" runs as __main__ from a copy in a temp dir, its savefig recorded."""
+    result = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for arg in topics:
+            topic, _, source = arg.partition("=")
+            path, argv, cwd = topic_copy(tmp, topic, source), sys.argv, os.getcwd()
+            sys.argv = [path]
+            os.chdir(os.path.dirname(path))
+            error = None
+            try:
+                with recorded(snapshot) as figs:
+                    runpy.run_path(path, run_name="__main__")
+            except BaseException as e:   # a script's own sys.exit counts as a failed run
+                error = f"{type(e).__name__}: {e}"
+            finally:
+                sys.argv = argv
+                os.chdir(cwd)
+            result[topic] = {"figures": figs, "error": error}
+    return result
+
+
+def run_child(script, args):
+    """What `python <script> --child <out> <args...>` writes to <out> as JSON: a fresh process, so each run
+    imports its own chart_utils and generators."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "figures.json")
+        r = subprocess.run([sys.executable, script, "--child", out, *args], capture_output=True, text=True)
+        if r.returncode or not os.path.exists(out):
+            raise SystemExit(f"FAIL: the chart run stopped: {r.stderr.strip()[-2000:]}")
+        with open(out) as fh:
+            return json.load(fh)
