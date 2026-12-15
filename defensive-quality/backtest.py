@@ -70,10 +70,40 @@ MAX_STOCKS = 30             # Top 30 by dividend yield
 MIN_STOCKS = 10             # Hold cash if fewer than 10 qualify
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (FY filings available, market settled from Q1 earnings)
+BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0       # Skip stocks with entry price < $1 (price data artifact)
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at the floor) clean the
 # inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V1
+
+GLOBAL_LEGS = [
+    ("us",          ["NYSE", "NASDAQ", "AMEX"]),
+    ("india",       ["NSE"]),
+    ("china",       ["SHZ", "SHH"]),
+    ("hongkong",    ["HKSE"]),
+    ("thailand",    ["SET"]),
+    ("japan",       ["JPX"]),
+    ("uk",          ["LSE"]),
+    ("germany",     ["XETRA"]),
+    ("taiwan",      ["TAI", "TWO"]),
+    ("korea",       ["KSC"]),
+    ("canada",      ["TSX"]),
+    ("switzerland", ["SIX"]),
+    ("sweden",      ["STO"]),
+    # JNB excluded: thin defensive universe, never reaches MIN_STOCKS=10
+    ("malaysia",    ["KLS"]),
+    ("indonesia",   ["JKT"]),
+]
+
+
+def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    """The leg's size floor and rule objects, by the fetch's and screen_stocks' argument names: run_single and
+    screen.py (through screens.run_day) build theirs here."""
+    return {
+        "mktcap_min": get_mktcap_threshold(exchanges),
+        "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
+        "ur": UniverseRules(),
+    }
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
@@ -538,9 +568,10 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     --end-year)."""
     win = win.for_leg(universe_name)
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
-    dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
-    ur = UniverseRules()
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    rules = leg_rules(exchanges, data_checks, full_holdings)
+    dc = rules["dc"]
+    ur = rules["ur"]
+    mktcap_threshold = rules["mktcap_min"]
     mktcap_label = (f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9
                     else f"{mktcap_threshold/1e6:.0f}M")
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
@@ -557,7 +588,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
+    rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win)
@@ -683,31 +714,12 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us",          ["NYSE", "NASDAQ", "AMEX"]),
-            ("india",       ["NSE"]),
-            ("china",       ["SHZ", "SHH"]),
-            ("hongkong",    ["HKSE"]),
-            ("thailand",    ["SET"]),
-            ("japan",       ["JPX"]),
-            ("uk",          ["LSE"]),
-            ("germany",     ["XETRA"]),
-            ("taiwan",      ["TAI", "TWO"]),
-            ("korea",       ["KSC"]),
-            ("canada",      ["TSX"]),
-            ("switzerland", ["SIX"]),
-            ("sweden",      ["STO"]),
-            # JNB excluded: thin defensive universe, never reaches MIN_STOCKS=10
-            ("malaysia",    ["KLS"]),
-            ("indonesia",   ["JKT"]),
-        ]
-
         offset_days = 0 if args.no_next_day else 1
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         # one end date for every leg: the latest day every leg traded, or the pin
-        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in presets_to_run})
+        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in GLOBAL_LEGS})
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None
