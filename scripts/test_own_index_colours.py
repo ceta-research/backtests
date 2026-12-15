@@ -24,8 +24,9 @@ Each generator runs from a copy in a temp dir on its committed results, with sav
               aren't hatched share one colour
   4 STYLE     every strategy bar takes a style from OWN_INDEX_STYLE (a drawdown chart's ranked bars one
               neutral colour); the legend's patches carry OWN_INDEX_STYLE labels in its order, each in its own
-              colour and hatch, one for each style drawn and none for a style not drawn (a drawdown chart's
-              neutral entry, or a PAIRED chart's benchmark entry, besides)
+              colour and hatch, one for each style drawn and none for a style not drawn; besides those, a
+              drawdown chart names its neutral ranked bars and a PAIRED chart its benchmark bars, each in
+              their bars' colour, and no other chart has another patch
   5 RUNS      every generator in scope runs to the end and draws its named charts
   6 RULE      chart_utils.tie_verdict() splits at TIE_BAND either way on the excess as its 2dp label prints it
               (0.196 is ahead, 0.194 a tie), own_index_verdict() takes an excess and
@@ -372,6 +373,11 @@ def pin_failures(runs, s):
                 out.append(f"{topic}/{name}: row {label!r} draws {got}, not the {want} style")
             elif not want and bar["hatch"]:
                 out.append(f"{topic}/{name}: row {label!r} is hatched but not pinned unranked")
+        labels = [row_label(topic, fig, bar) or "" for bar in bars]
+        for prefix in UNRANKED.get((topic, name), {}):
+            hits = sum(label.startswith(prefix) for label in labels)
+            if hits != 1:
+                out.append(f"{topic}/{name}: {hits} bars on the unranked row {prefix!r}, not one")
         if kind == DRAWDOWN:
             plain = {b["colour"] for b in bars if not b["hatch"]}
             if len(plain) != 1:
@@ -401,9 +407,14 @@ def style_failures(runs, s):
             out.append(f"{topic}/{name}: a bar in {c} hatch {h!r} is no OWN_INDEX_STYLE style")
         patches = [e for e in fig["axes"][0]["legend"] if e[1] is not None]
         ours = [e for e in patches if e[0] in by_label]
-        if len(patches) - len(ours) > (1 if kind == DRAWDOWN or topic in PAIRED else 0):
-            out.append(f"{topic}/{name}: legend patches {[e[0] for e in patches if e not in ours]} "
-                       "aren't OWN_INDEX_STYLE labels")
+        extra = [e for e in patches if e not in ours]
+        bars = fig["axes"][0]["bars"]
+        # a drawdown chart names its neutral ranked bars, a PAIRED chart its benchmark bars, each in their colour
+        others = ({b["colour"] for b in bars if not b["hatch"]} if kind == DRAWDOWN else
+                  {b["colour"] for b in bars[len(bars) // 2:]} if topic in PAIRED else set())
+        if [e[1] for e in extra] != sorted(others):
+            out.append(f"{topic}/{name}: legend patches {[e[0] for e in extra]} besides OWN_INDEX_STYLE's, "
+                       f"not one for the bars in {sorted(others)}")
         labels = [e[0] for e in ours]
         if labels != sorted(labels, key=order.index):
             out.append(f"{topic}/{name}: legend labels {labels} out of OWN_INDEX_STYLE order")
@@ -480,12 +491,17 @@ def main():
     only = ap.parse_args().topic
     topics = sorted({*COMPARISONS, *COUNT_ONLY})
     if only:
+        unknown = set(only.split(",")) - set(topics)
+        if unknown:
+            ap.error(f"not in scope: {', '.join(sorted(unknown))}")
         topics = [t for t in topics if t in only.split(",")]
     print(f"{len(topics)} generators")
     cu = use_chart_utils(CHART_UTILS)
     s = cu.OWN_INDEX_STYLE   # the repo's, never a mutant's
-    runs, nudged = run(topics), run([t for t in topics if t in COMPARISONS], nudged=True)
-    for n, label, failures in ((5, "RUNS", run_failures(runs, topics)), (1, "COUNT", count_failures(runs)),
+    nudged_topics = [t for t in topics if t in COMPARISONS]
+    runs, nudged = run(topics), run(nudged_topics, nudged=True)
+    for n, label, failures in ((5, "RUNS", run_failures(runs, topics)),
+                               (5, "RUNS nudged", run_failures(nudged, nudged_topics)), (1, "COUNT", count_failures(runs)),
                                (2, "COLOUR", colour_failures(runs, s)), (2, "NUDGED", nudged_failures(nudged, s)),
                                (3, "PINS", pin_failures(runs, s)),
                                (4, "STYLE", style_failures(runs, s)), (6, "RULE", rule_failures(cu))):

@@ -173,7 +173,7 @@ def comparison_cagr_chart(results, out_path):
         note += f" Excluded: {', '.join(excluded)}."
     lines = ["Data: Ceta Research | Same FCF conversion screen, annual rebalance, equal weight", note]
     lines.extend(not_ranked_lines(results, exchanges, verdicts))
-    fig.text(0.5, -0.02, "\n".join(lines), ha="center", fontsize=8, color="#7f8c8d")
+    fig.text(0.5, -0.02, "\n".join(lines), ha="center", va="top", fontsize=8, color="#7f8c8d")
 
     fig.tight_layout()
     fig.savefig(out_path, dpi=200, bbox_inches="tight")
