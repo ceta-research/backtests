@@ -524,24 +524,29 @@ def leg_invested(entry):
     return invested, total
 
 
-def leg_is_too_thin(entry):
+def leg_is_too_thin(counts):
     """Invested in fewer than half its rebalance periods (METHODOLOGY)."""
-    counts = leg_invested(entry)
     return counts is not None and counts[0] < counts[1] / 2
 
 
-def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=()):
-    """One leg's OWN_INDEX_STYLE key; the three sets carry the post's dividend calls."""
+def tie_verdict(excess):
+    """Classify excess CAGR in percentage points."""
+    if abs(excess) < TIE_BAND:
+        return "tie"
+    return "behind" if excess < 0 else "ahead"
+
+
+def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=(),
+                      excess=None, invested=None):
+    """Classify a leg using its recorded or supplied excess CAGR points and invested counts."""
     entry = data[key]
     if is_usd_benchmark_proxy(data, key):
         return "no_index"
-    if leg_is_too_thin(entry):
+    if leg_is_too_thin(leg_invested(entry) if invested is None else invested):
         return "thin"
-    excess = leg_excess(entry)
-    if abs(excess) < TIE_BAND:
-        return "tie"
-    if excess < 0:
-        return "behind"
+    verdict = tie_verdict(leg_excess(entry) if excess is None else excess)
+    if verdict != "ahead":
+        return verdict
     if key in dividend_ties:
         return "div_tie"
     if key in not_called:
@@ -573,16 +578,52 @@ def _join_names(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def not_ranked_lines(data, keys, verdicts):
+def own_index_cagr_lines(keys=(), verdicts=()):
+    """CAGR footer with the local-currency basis and any named dividend calls."""
+    lines = ["Each market in its own currency against its own index."]
+    for verdict, explanation in (
+        ("dividend", "by less than the dividends that price indices leave out"),
+        ("div_tie", "by less than the dividends that price indices leave out (a tie after dividends)"),
+        ("not_called", "within the 1.3%-3.5% range of dividends that price indices leave out, not called either way"),
+    ):
+        names = [market_name(k, short=True) for k, v in zip(keys, verdicts) if v == verdict]
+        if names:
+            verb = "leads" if len(names) == 1 else "lead"
+            lines.append(f"{_join_names(names)} {verb} {explanation}.")
+    if len(lines) == 1:
+        lines[0] += " Price indices leave out dividends."
+    return lines
+
+
+def usd_clearance_line(usd_cagrs, market_labels, beats):
+    """Name the markets that clear the USD benchmark, in descending USD CAGR order."""
+    ranked = sorted(((cagr, label.split(" (")[0]) for cagr, label, beat
+                     in zip(usd_cagrs, market_labels, beats) if beat), reverse=True)
+    if not ranked:
+        return "In USD, none clears it."
+    names = [name for _, name in ranked]
+    return f"In USD, {_join_names(names)} {'clears' if len(names) == 1 else 'clear'} it."
+
+
+def usd_proxy_note(names):
+    return f"; {_join_names(names)} against the S&P 500 in USD" if names else ""
+
+
+def not_ranked_lines(data, keys, verdicts, no_index=True):
     """Footnote lines naming the unranked legs and why."""
+    stand_ins, thin = [], []
+    for key, verdict in zip(keys, verdicts):
+        if no_index and verdict == "no_index":
+            stand_ins.append(market_name(key, short=True))
+        elif verdict == "thin":
+            name = market_name(key, short=True)
+            counts = leg_invested(data[key])
+            thin.append(f"{name} ({counts[0]} of {counts[1]})" if counts else name)
     lines = []
-    no_index = [market_name(k, short=True) for k, v in zip(keys, verdicts) if v == "no_index"]
-    if no_index:
-        lines.append(f"Not ranked: {_join_names(no_index)} {'has' if len(no_index) == 1 else 'have'} "
+    if stand_ins:
+        lines.append(f"Not ranked: {_join_names(stand_ins)} {'has' if len(stand_ins) == 1 else 'have'} "
                      "no local index in the data, so the run used the S&P 500 in USD, "
                      "which isn't comparable with a local-currency return.")
-    thin = [f"{market_name(k, short=True)} ({leg_invested(data[k])[0]} of {leg_invested(data[k])[1]})"
-            for k, v in zip(keys, verdicts) if v == "thin"]
     if thin:
         lines.append(f"Not ranked, too thin to test (invested in fewer than half its periods): "
                      f"{_join_names(thin)}.")
@@ -605,16 +646,35 @@ def short_window_lines(data, keys):
             "window, so it isn't ranked with full-window markets."]
 
 
-def own_index_counts(verdicts):
-    """Counts for a caption: ranked legs, legs ahead as measured, clear leads."""
-    ranked = [v for v in verdicts if v in RANKED_VERDICTS]
-    return {
-        "ranked": len(ranked),
-        "beat": sum(v in ("ahead", "not_called", "dividend", "div_tie") for v in ranked),
-        "clear": sum(v == "ahead" for v in ranked),
-        "behind": sum(v == "behind" for v in ranked),
-        "tie": sum(v == "tie" for v in ranked),
-    }
+def benchmark_tick(label="Benchmark CAGR"):
+    """Legend handle for the benchmark marker on a comparison chart."""
+    from matplotlib.lines import Line2D
+
+    return Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
+                  markeredgewidth=3, label=label)
+
+
+def own_index_handles(verdicts, only=None):
+    """Legend patches for the verdicts present, in the shared style order."""
+    from matplotlib.patches import Patch
+
+    present = set(verdicts)
+    if only is not None:
+        present.intersection_update(only)
+    return [Patch(facecolor=colour, alpha=0.85, hatch=hatch,
+                  edgecolor="white" if hatch else colour, label=label)
+            for verdict, (colour, hatch, label) in OWN_INDEX_STYLE.items() if verdict in present]
+
+
+def style_own_index_bars(bars, verdicts):
+    """Apply each verdict's colour and hatch to an existing bar."""
+    for bar, verdict in zip(bars, verdicts):
+        colour, hatch, _ = OWN_INDEX_STYLE[verdict]
+        bar.set_facecolor(colour)
+        bar.set_hatch(hatch)
+        if hatch:
+            bar.set_edgecolor("white")
+            bar.set_linewidth(0)
 
 
 def save_own_index_chart(data, keys, names, out_path, title, footer_lines,
@@ -628,7 +688,6 @@ def save_own_index_chart(data, keys, names, out_path, title, footer_lines,
     bracketed label by key. Returns the verdicts.
     """
     import matplotlib.pyplot as plt
-    from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
     verdicts = [own_index_verdict(data, k, not_clear_win, dividend_ties, not_called)
@@ -708,26 +767,14 @@ def save_own_index_chart(data, keys, names, out_path, title, footer_lines,
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    handles = []
     if metric == "cagr":
-        for verdict in OWN_INDEX_STYLE:
-            if verdict in verdicts:
-                colour, hatch, label = OWN_INDEX_STYLE[verdict]
-                handles.append(Patch(facecolor=colour, alpha=0.85, hatch=hatch,
-                                     edgecolor="white" if hatch else colour, label=label))
+        handles = own_index_handles(verdicts)
     else:
+        handles = own_index_handles(verdicts, only=("no_index", "thin"))
         if not all(unranked):
-            handles.append(Patch(color=bar_color, alpha=0.85, label="Strategy max drawdown"))
-        for verdict in ("no_index", "thin"):
-            if verdict in verdicts:
-                colour, hatch, label = OWN_INDEX_STYLE[verdict]
-                handles.append(Patch(facecolor=colour, alpha=0.85, hatch=hatch,
-                                     edgecolor="white", label=label))
+            handles.insert(0, Patch(color=bar_color, alpha=0.85, label="Strategy max drawdown"))
     if ticked:
-        handles.append(Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-                              markeredgewidth=3,
-                              label="Its own index" + (" CAGR" if metric == "cagr" else
-                                                       " max drawdown")))
+        handles.append(benchmark_tick("Its own index CAGR" if metric == "cagr" else "Its own index max drawdown"))
     # first corner where the legend covers no bar, tick or label; else below the axes
     plt.tight_layout()
     fig.canvas.draw()

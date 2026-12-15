@@ -15,8 +15,9 @@ import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (RESULT_KEY_TO_EXCHANGE, benchmark_label, benchmark_legend, benchmark_money,
-                         is_usd_benchmark_proxy, localize_money_title, money, money_axis_label,
-                         money_formatter)
+                         benchmark_tick, is_usd_benchmark_proxy, localize_money_title, money,
+                         money_axis_label, money_formatter, own_index_handles, own_index_verdict,
+                         style_own_index_bars)
 from data_utils import LOCAL_INDEX_BENCHMARKS
 import json
 import os
@@ -24,7 +25,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-TIE_PP = 0.2  # excess CAGR under this many points either way is a tie
 TOTAL_RETURN = {"SPY", "^GDAXI", "^BVSP", "^OSEAX"}  # benchmarks that include dividends (METHODOLOGY.md)
 
 # Region files are the committed results; returns_*.json (--global output) is read only when none exists.
@@ -214,8 +214,6 @@ def generate_comparison_chart(all_results, output_dir):
     if len(valid) < 2:
         return
 
-    # Each market against its OWN benchmark ("spy" holds the local index outside
-    # the US); S&P 500 proxies (no local index) are USD, so never counted as beats.
     proxy = {k for k in valid if is_usd_benchmark_proxy(valid, k)}
 
     def name(k):
@@ -256,16 +254,13 @@ def generate_comparison_chart(all_results, output_dir):
     keys = [k for k, _ in rows]
     cagrs = [v["portfolio"]["cagr"] for _, v in rows]
     benches = [v["spy"]["cagr"] for _, v in rows]
-    # Rounded as printed, so a bar's colour and the counts match its label.
     excesses = [round(v.get("comparison", {}).get("excess_cagr", c - b), 2)
                 for (_, v), c, b in zip(rows, cagrs, benches)]
-    tie_colour = "#f0b429"
-    colors = ["#9E9E9E" if k in proxy else "#27ae60" if e >= TIE_PP
-              else "#c0392b" if e <= -TIE_PP else tie_colour
-              for k, e in zip(keys, excesses)]
+    verdicts = [own_index_verdict(all_results, k) for k in keys]
 
     fig, ax = plt.subplots(figsize=(12, max(6, n_rows * 0.6)))
-    ax.barh(range(n_rows), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(n_rows), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(n_rows), marker="|", s=500, linewidths=3, color="black", zorder=3)
     ax.set_yticks(range(n_rows))
     ax.set_yticklabels([name(k) for k in keys], fontsize=11)
@@ -274,29 +269,17 @@ def generate_comparison_chart(all_results, output_dir):
     ax.set_xlim(left=min(0, min(cagrs), min(benches)), right=max(max(cagrs), max(benches)) + 9)
     ax.set_title("DCF Discount: CAGR vs Own Benchmark by Exchange (2000-2025)",
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=[
-        Patch(color="#27ae60", alpha=0.85, label=f"Beat its own benchmark by {TIE_PP} points or more"),
-        *([Patch(color=tie_colour, alpha=0.85, label=f"Within {TIE_PP} points (a tie)")]
-          if tie_colour in colors else []),
-        Patch(color="#c0392b", alpha=0.85, label=f"Trailed it by {TIE_PP} points or more"),
-        *legend_extra,
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
     for i, (k, c, b, e) in enumerate(zip(keys, cagrs, benches, excesses)):
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {benchmark_legend(valid, k)})",
                 va="center", fontsize=9)
-    own = [e for k, e in zip(keys, excesses) if k not in proxy]
-    beat, trail = sum(e >= TIE_PP for e in own), sum(e <= -TIE_PP for e in own)
     fig.text(0.5, -0.01,
              "Data: Ceta Research | FCF yield 8.78% to 50% on the latest annual filing, top 50, "
              "annual April rebalance, equal weight\n"
              f"Returns in local currency, each against its own market's index; {bench_note}\n"
-             f"{proxy_note}{thin_note}"
-             f"Of the {len(own)} markets ranked against their own index, {beat} beat it by {TIE_PP} "
-             f"points or more, {len(own) - beat - trail} within {TIE_PP} points and {trail} behind it.",
+             f"{proxy_note}{thin_note}".rstrip(),
              ha="center", va="top", fontsize=8, color="#7f8c8d")
     fig.tight_layout()
     out1 = os.path.join(output_dir, "1_comparison_cagr.png")

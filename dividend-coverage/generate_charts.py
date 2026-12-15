@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
-                         money_axis_label, money_formatter)
+                         money_axis_label, money_formatter, usd_clearance_line)
 import matplotlib.ticker as mticker
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -237,13 +237,11 @@ def chart_comparison_cagr(filename):
         ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
                 bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
 
-    winners = sorted((u, n.split(" (")[0]) for u, n, b in zip(usds, names, beats) if b)[::-1]
     fig.text(0.5, -0.05,
              "Data: Ceta Research | Coverage screen, annual rebalance (July), equal weight, 2000-2025\n"
              "Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
              "July 2000 to July 2025.\n"
-             f"Dashed line: S&P 500 total return (SPY) in USD. In USD, {len(winners)} of {len(keys)} clear it: "
-             f"{', '.join(n for u, n in winners)}.",
+             f"Dashed line: S&P 500 total return (SPY) in USD. {usd_clearance_line(usds, names, beats)}",
              ha="center", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

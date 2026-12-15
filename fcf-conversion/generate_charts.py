@@ -17,9 +17,10 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (annual_bars, benchmark_label, benchmark_legend, growth_series, hatch_partial,
-                         is_usd_benchmark_proxy, leg_window, localize_money_title, money, money_axis_label,
-                         money_formatter, partial_note, run_window, windows_text)
+from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_tick, growth_series,
+                         hatch_partial, leg_window, localize_money_title, money, money_axis_label,
+                         money_formatter, not_ranked_lines, own_index_handles, own_index_verdict,
+                         partial_note, run_window, style_own_index_bars, windows_text)
 import json
 import os
 import sys
@@ -29,8 +30,6 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mticker
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
 except ImportError:
     print("matplotlib required: pip install matplotlib")
     sys.exit(1)
@@ -148,12 +147,11 @@ def comparison_cagr_chart(results, out_path):
     cagrs = [d[1] for d in data]
     benches = [d[2] for d in data]
     excesses = [results[k].get("comparison", {}).get("excess_cagr", c - b) for k, c, b in data]
-    # No local index: measured against the S&P 500 in USD, a cross-currency gap.
-    proxy = {k for k in exchanges if is_usd_benchmark_proxy(results, k)}
-    colors = ["#9E9E9E" if k in proxy else "#27ae60" if c > b else "#c0392b" for k, c, b in data]
+    verdicts = [own_index_verdict(results, k) for k in exchanges]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(data) * 0.6)))
-    ax.barh(range(len(exchanges)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(exchanges)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(exchanges)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(exchanges)))
@@ -163,29 +161,22 @@ def comparison_cagr_chart(results, out_path):
     ax.set_xlim(right=max(max(cagrs), max(benches)) + 7)
     ax.set_title(f"FCF Conversion Quality: CAGR vs Own Benchmark by Exchange ({windows_text(results, exchanges)})",
                  fontsize=14, fontweight="bold")
-    ax.legend(handles=[
-        Patch(color="#27ae60", alpha=0.85, label="Beat its own benchmark"),
-        Patch(color="#c0392b", alpha=0.85, label="Trailed its own benchmark"),
-        Patch(color="#9E9E9E", alpha=0.85, label="No local index (vs S&P 500, USD)"),
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.axvline(x=0, color="black", linewidth=0.5)
 
     for i, (k, c, b) in enumerate(data):
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({excesses[i]:+.2f} vs {benchmark_label(results, k)})",
                 va="center", fontsize=9)
 
-    counted = [(c, b) for k, c, b in data if k not in proxy]
-    note = f"{sum(c > b for c, b in counted)} of {len(counted)} beat their own benchmark."
-    if proxy:
-        note += f" {', '.join(sorted(proxy))} (grey): S&P 500 in USD, not counted."
+    proxies = sorted(k for k, v in zip(exchanges, verdicts) if v == "no_index")
+    note = "Returns in local currency, each against its own market's index."
+    if proxies:
+        note += f" {', '.join(proxies)} (grey): S&P 500 in USD, not counted."
     if excluded:
         note += f" Excluded: {', '.join(excluded)}."
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Same FCF conversion screen, annual rebalance, equal weight\n"
-             f"Returns in local currency, each against its own market's index. {note}",
-             ha="center", fontsize=8, color="#7f8c8d")
+    lines = ["Data: Ceta Research | Same FCF conversion screen, annual rebalance, equal weight", note]
+    lines.extend(not_ranked_lines(results, exchanges, verdicts, no_index=False))
+    fig.text(0.5, -0.02, "\n".join(lines), ha="center", fontsize=8, color="#7f8c8d")
 
     fig.tight_layout()
     fig.savefig(out_path, dpi=200, bbox_inches="tight")

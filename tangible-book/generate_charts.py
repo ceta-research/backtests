@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, market_name, money, money_axis_label,
-                         money_formatter, not_ranked_lines, own_index_counts, own_index_verdict,
+                         money_formatter, not_ranked_lines, own_index_cagr_lines, own_index_verdict,
                          save_own_index_chart)
 import matplotlib.ticker as mticker
 import json
@@ -187,15 +187,11 @@ def chart_comparison_cagr(filename):
             and not v.get("window_truncated", False)]
     keys.sort(key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(data, k, NOT_CLEAR_WIN) for k in keys]
-    c = own_index_counts(verdicts)
     save_own_index_chart(
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Price-to-Tangible-Book: CAGR vs Own Index (2000-2025)",
         ["Data: Ceta Research | Lowest 30 by P/TBV with ROE > 8%, ROA > 3%, OPM > 10%, annual July "
-         "rebalance, equal weight, 2000-2025.",
-         f"Each market in its own currency against its own index. {c['beat']} of the {c['ranked']} "
-         f"markets with a local index beat it; {c['clear']} of those {c['beat']} keep the edge after "
-         "the dividends price indices leave out."]
+         "rebalance, equal weight, 2000-2025."] + own_index_cagr_lines()
         + not_ranked_lines(data, keys, verdicts),
         not_clear_win=NOT_CLEAR_WIN)
 

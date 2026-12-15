@@ -14,8 +14,9 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (money, money_axis_label, money_formatter, currency_prefix, localize_money_title,
-                         benchmark_label, benchmark_legend, is_usd_benchmark_proxy)
+from chart_utils import (money, money_axis_label, money_formatter, currency_prefix,
+                         localize_money_title, benchmark_label, benchmark_legend, benchmark_tick,
+                         own_index_handles, own_index_verdict, style_own_index_bars)
 import os
 import sys
 
@@ -25,8 +26,6 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mtick
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
     import numpy as np
 except ImportError:
     print("Error: matplotlib not installed. Run: pip install matplotlib")
@@ -181,14 +180,12 @@ def plot_comparison_cagr(all_data, output_path):
     benches = [d["spy"]["cagr"] for _, d in legs]
     excesses = [d.get("comparison", {}).get("excess_cagr", c - b)
                 for (_, d), c, b in zip(legs, cagrs, benches)]
-    # No local index: benchmark is the S&P 500 in USD, a cross-currency gap
-    proxy = [is_usd_benchmark_proxy(all_data, exch) for exch, _ in legs]
-    colors = [BENCHMARK_COLOR if p else POSITIVE_COLOR if c > b else NEGATIVE_COLOR
-              for p, c, b in zip(proxy, cagrs, benches)]
+    verdicts = [own_index_verdict(all_data, exch) for exch, _ in legs]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(legs) * 0.6)))
     y = list(range(len(legs)))
-    ax.barh(y, cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(y, cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, y, marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     # Label bars
@@ -203,25 +200,19 @@ def plot_comparison_cagr(all_data, output_path):
     ax.set_xlabel("CAGR (%, local currency)", fontsize=12)
     ax.set_xlim(right=max(cagrs + benches) + 9)
     ax.xaxis.set_major_formatter(mtick.PercentFormatter())
-    ax.legend(handles=[
-        Patch(color=POSITIVE_COLOR, alpha=0.85, label="Beat its own benchmark"),
-        Patch(color=NEGATIVE_COLOR, alpha=0.85, label="Trailed its own benchmark"),
-        Patch(color=BENCHMARK_COLOR, alpha=0.85, label="No local index (vs S&P 500, USD)"),
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, linestyle=":", axis="x")
     ax.invert_yaxis()
 
-    beat = sum(c > b for p, c, b in zip(proxy, cagrs, benches) if not p)
-    note = f"{beat} of {proxy.count(False)} beat their own benchmark."
-    grey = [x for x, p in zip(exchanges, proxy) if p]
-    if grey:
-        note += f" {', '.join(grey)}: no local index, measured against the S&P 500 in USD, not counted."
+    proxies = [ex for ex, v in zip(exchanges, verdicts) if v == "no_index"]
+    notes = []
+    if proxies:
+        notes.append(f"{', '.join(proxies)}: no local index, measured against the S&P 500 in USD, not counted.")
     if dropped:
-        note += f" Excluded (truncated window or never invested): {', '.join(dropped)}."
+        notes.append(f"Excluded (truncated window or never invested): {', '.join(dropped)}.")
     fig.text(0.5, -0.02,
-             "Data: Ceta Research | Returns in local currency, each against its own market's index\n" + note,
+             "Data: Ceta Research | Returns in local currency, each against its own market's index"
+             + ("\n" + " ".join(notes) if notes else ""),
              ha="center", fontsize=8, color="gray")
 
     plt.tight_layout()

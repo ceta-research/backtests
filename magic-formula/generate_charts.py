@@ -4,7 +4,7 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
                          market_name, money, money_axis_label, money_formatter, not_ranked_lines,
-                         own_index_counts, own_index_verdict, save_own_index_chart)
+                         own_index_cagr_lines, own_index_verdict, save_own_index_chart)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -175,21 +175,10 @@ def chart_comparison_cagr(filename):
     keys = sorted(legs, key=lambda k: legs[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(legs, k, dividend_ties=DIVIDEND_TIES, not_called=NOT_CALLED)
                 for k in keys]
-    c = own_index_counts(verdicts)
-    ties = [market_name(k, short=True) for k, v in zip(keys, verdicts) if v == "div_tie"]
-    uncalled = [market_name(k, short=True) for k, v in zip(keys, verdicts) if v == "not_called"]
-    beat = ("Every market with a local index leads it as measured."
-            if c["beat"] == c["ranked"] else
-            f"{c['beat']} of the {c['ranked']} markets with a local index lead it as measured.")
     save_own_index_chart(
         legs, keys, [market_name(k) for k in keys], content_charts_dir / filename,
         "Magic Formula: CAGR vs Own Index by Exchange (2000-2025)",
-        [FOOTER + ".",
-         f"Each market in its own currency against its own index. {beat}",
-         f"{', '.join(ties[:-1])} and {ties[-1]} lead by less than the bottom of the 1.3%-3.5% "
-         "dividend range their price indices leave out: ties.",
-         f"{', '.join(uncalled[:-1])} and {uncalled[-1]} lead by amounts within the 1.3%-3.5% "
-         "dividend range, not called either way."]
+        [FOOTER + "."] + own_index_cagr_lines(keys, verdicts)
         + not_ranked_lines(legs, keys, verdicts)
         + ["Not shown: Brazil and Australia, excluded for split-adjustment errors in their price data."],
         dividend_ties=DIVIDEND_TIES, not_called=NOT_CALLED)

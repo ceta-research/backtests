@@ -8,7 +8,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, market_name,
                          money, money_axis_label, money_formatter, not_ranked_lines,
-                         own_index_counts, own_index_verdict, save_own_index_chart,
+                         own_index_cagr_lines, own_index_verdict, save_own_index_chart,
                          short_window_lines)
 
 results_dir = Path(__file__).parent / "results"
@@ -197,14 +197,10 @@ def chart_comparison_cagr(filename):
     """CAGR by exchange, each against its own index."""
     keys = sorted(comparison_legs(), key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(data, k, NOT_CLEAR_WIN) for k in keys]
-    c = own_index_counts(verdicts)
     save_own_index_chart(
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Price-to-Book: CAGR vs Own Index by Exchange (2000-2025)",
-        [DATA_LINE,
-         f"Each market in its own currency against its own index. {c['beat']} of the {c['ranked']} "
-         f"full-window markets with a local index beat it; {c['clear']} of those {c['beat']} keep "
-         "the edge after the dividends price indices leave out."]
+        [DATA_LINE] + own_index_cagr_lines()
         + not_ranked_lines(data, keys, verdicts) + short_window_lines(data, data.keys()),
         not_clear_win=NOT_CLEAR_WIN)
 

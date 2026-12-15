@@ -21,14 +21,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, currency_prefix, is_usd_benchmark_proxy,
-                         money_formatter)
+                         money_formatter, own_index_handles, own_index_verdict, style_own_index_bars)
 
 try:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mticker
-    from matplotlib.patches import Patch
+    from matplotlib.lines import Line2D
     import numpy as np
 except ImportError:
     print("matplotlib not installed. Run: pip install matplotlib")
@@ -46,7 +46,6 @@ COLORS = {
     "cash": "#9e9e9e",       # Grey
 }
 MIN_STOCKS = 10  # backtest.py's cash rule: fewer names than this and the period is held in cash
-TIE_PP = 0.2     # excess CAGR under this many points either way is a tie
 
 EXCHANGE_LABELS = {
     "NYSE_NASDAQ_AMEX": "United States",
@@ -313,27 +312,14 @@ def plot_comparison_cagr(all_data, filename="1_comparison_cagr.png"):
     x = range(len(labels))
     width = 0.38
 
-    # Colour by the file's excess: under TIE_PP either way is a tie, not a beat or a trail.
-    def bar_colour(key, port, spy):
-        excess = (all_data[key].get("comparison") or {}).get("excess_cagr")
-        excess = port - spy if excess is None else excess
-        if excess >= TIE_PP:
-            return COLORS["positive"]
-        return COLORS["negative"] if excess <= -TIE_PP else COLORS["cash"]
-
-    colours = [bar_colour(*leg) for leg in legs]
+    verdicts = [own_index_verdict(all_data, key) for key, _, _ in legs]
     fig, ax = plt.subplots(figsize=(14, 7))
-    ax.bar([i - width/2 for i in x], port_cagrs, width, color=colours, alpha=0.85)
+    bars = ax.bar([i - width/2 for i in x], port_cagrs, width, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
     ax.bar([i + width/2 for i in x], spy_cagrs, width, color=COLORS["spy"], alpha=0.5)
-    # Explicit handles: an auto legend takes the first bar's colour, whatever it is.
-    used = set(colours)
-    handles = [Patch(color=colour, alpha=0.85, label=f"Low Debt Quality, {text}")
-               for colour, text in [
-                   (COLORS["positive"], f"ahead by {TIE_PP} points or more"),
-                   (COLORS["cash"], f"within {TIE_PP} points (a tie)"),
-                   (COLORS["negative"], f"behind by {TIE_PP} points or more")]
-               if colour in used]
-    handles.append(Patch(color=COLORS["spy"], alpha=0.5, label="Local Benchmark"))
+    handles = own_index_handles(verdicts)
+    handles.append(Line2D([], [], linewidth=7, solid_capstyle="butt", color=COLORS["spy"], alpha=0.5,
+                          label="Local Benchmark"))
 
     ax.set_title(f"Low Debt Quality CAGR by Exchange{window_of(all_data, legs)}",
                  fontsize=13, fontweight="bold", pad=12)

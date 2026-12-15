@@ -7,7 +7,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, market_name, money_axis_label, money_formatter,
-                         not_ranked_lines, own_index_counts, own_index_verdict, save_own_index_chart)
+                         not_ranked_lines, own_index_cagr_lines, own_index_verdict, save_own_index_chart)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -180,16 +180,10 @@ def chart_comparison_cagr(filename):
     """CAGR by exchange, each against its own index."""
     keys = sorted(comparison_legs(), key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(data, k, NOT_CLEAR_WIN) for k in keys]
-    c = own_index_counts(verdicts)
-    dropped = [market_name(k, short=True) for k, v in zip(keys, verdicts) if v == "dividend"]
     save_own_index_chart(
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Compounding Equity Screen: CAGR vs Own Index (2000-2025)",
-        [DATA_LINE,
-         f"Each market in its own currency against its own index. {c['beat']} of the {c['ranked']} "
-         f"markets with a local index beat it.",
-         f"{c['clear']} of those {c['beat']} keep the edge after the dividends price indices leave "
-         f"out ({', '.join(dropped)} doesn't)."]
+        [DATA_LINE] + own_index_cagr_lines(keys, verdicts)
         + not_ranked_lines(data, keys, verdicts),
         not_clear_win=NOT_CLEAR_WIN)
 

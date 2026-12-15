@@ -22,14 +22,15 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mtick
-    from matplotlib.patches import Patch
     import numpy as np
 except ImportError:
     print("Error: matplotlib not installed. Run: pip install matplotlib")
     sys.exit(1)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import benchmark_label, benchmark_legend, currency_prefix, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title,
+                         money, money_axis_label, money_formatter, own_index_handles,
+                         own_index_verdict, style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -40,8 +41,6 @@ STRATEGY_COLOR = "#E65100"    # Deep orange (value investing classic)
 BENCHMARK_COLOR = "#9E9E9E"   # Gray
 POSITIVE_COLOR = "#43A047"    # Green
 NEGATIVE_COLOR = "#E53935"    # Red
-TIE_COLOR = "#CFCFCF"         # Light grey: within TIE_BAND of its own benchmark
-TIE_BAND = 0.2                # CAGR points
 
 
 def cumulative_growth(returns):
@@ -157,24 +156,29 @@ def measured_span(data):
     return f"{start[:4]}-{end[:4]}" if start and end else data.get("window_label")
 
 
-def ranked_legs(all_data):
+def ranked_legs(all_data, require_benchmark_cagr=False):
     """Legs fit to rank across markets, plus a footnote naming the ones left out.
 
     A leg measured over a shorter window (Norway: its index starts in 2013) does
     not rank against full-window CAGRs and drawdowns.
     """
-    legs, cut = {}, []
+    legs, cut, missing = {}, [], []
     for exch, data in all_data.items():
         if "error" in data or not data.get("portfolio"):
             continue
+        label = EXCHANGE_LABELS.get(exch, (None, exch))[1]
         if data.get("window_truncated"):
-            label = EXCHANGE_LABELS.get(exch, (None, exch))[1]
             cut.append(f"{label}, measured {measured_span(data)}")
+        elif require_benchmark_cagr and (data.get("spy") or {}).get("cagr") is None:
+            missing.append(label)
         else:
             legs[exch] = data
-    note = ("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + "."
-            if cut else "")
-    return legs, note
+    notes = []
+    if cut:
+        notes.append("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + ".")
+    if missing:
+        notes.append("Not ranked, no benchmark CAGR: " + ", ".join(missing) + ".")
+    return legs, "\n".join(notes)
 
 
 def full_window(legs):
@@ -183,33 +187,16 @@ def full_window(legs):
     return f"{min(years)}-{max(years)}" if years else ""
 
 
-def excess_color(data):
-    """Bar colour from the leg's CAGR against ITS OWN benchmark, not the S&P 500 line."""
-    bench = (data.get("spy") or {}).get("cagr")
-    if bench is None:
-        return TIE_COLOR
-    excess = round(data["portfolio"]["cagr"] - bench, 2)
-    if abs(excess) < TIE_BAND:
-        return TIE_COLOR
-    return POSITIVE_COLOR if excess > 0 else NEGATIVE_COLOR
-
-
-def excess_legend_handles():
-    return [Patch(color=POSITIVE_COLOR, alpha=0.85, label=f"Ahead by {TIE_BAND} pts or more"),
-            Patch(color=NEGATIVE_COLOR, alpha=0.85, label=f"Behind by {TIE_BAND} pts or more"),
-            Patch(color=TIE_COLOR, alpha=0.85, label=f"Within {TIE_BAND} pts (tie)")]
-
-
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
     exchanges = []
     cagrs = []
-    colors = []
+    verdicts = []
     # Cross-market reference line. This is legitimately the S&P 500, so read it
     # from the US entry explicitly: taking whichever exchange happened to sort
     # first drew that market's LOCAL benchmark under an "S&P 500" label.
     spy_cagr = ((all_data.get(US_KEY) or {}).get("spy") or {}).get("cagr")
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = ranked_legs(all_data, require_benchmark_cagr=True)
 
     for exch, data in sorted(legs.items(),
                               key=lambda x: (x[1].get("portfolio") or {}).get("cagr") or -999,
@@ -218,15 +205,16 @@ def plot_comparison_cagr(all_data, output_path):
         if cagr is not None:
             exchanges.append(exch.replace("_", "+"))
             cagrs.append(cagr)
-            colors.append(excess_color(data))
+            verdicts.append(own_index_verdict(all_data, exch))
 
     if not exchanges:
         return
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    bars = ax.barh(exchanges, cagrs, color=colors, alpha=0.85)
+    bars = ax.barh(exchanges, cagrs, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
 
-    handles = excess_legend_handles()
+    handles = own_index_handles(verdicts)
     if spy_cagr:
         handles.append(ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
                                   label=f"S&P 500 ({spy_cagr:.1f}%)"))
@@ -338,11 +326,12 @@ def main():
         bench_label = benchmark_label(all_data, exch_key)
 
         print(f"\n  {label}  [benchmark: {bench_label}]")
-        plot_cumulative(
-            data, label, bench_label,
-            os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"),
-            legend_label=benchmark_legend(all_data, exch_key),
-        )
+        if (data.get("spy") or {}).get("cagr") is not None:
+            plot_cumulative(
+                data, label, bench_label,
+                os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"),
+                legend_label=benchmark_legend(all_data, exch_key),
+            )
         plot_annual_returns(
             data, label, bench_label,
             os.path.join(CHARTS_DIR, f"2_{region_slug}_annual_returns.png")
