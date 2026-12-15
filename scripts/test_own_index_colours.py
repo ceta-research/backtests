@@ -25,7 +25,7 @@ Each generator runs from a copy in a temp dir on its committed results, with sav
   4 STYLE     every strategy bar takes a style from OWN_INDEX_STYLE (a drawdown chart's ranked bars one
               neutral colour); the legend's patches carry OWN_INDEX_STYLE labels in its order, each in its own
               colour and hatch, one for each style drawn and none for a style not drawn (a drawdown chart's
-              neutral entry besides)
+              neutral entry, or a PAIRED chart's benchmark entry, besides)
   5 RUNS      every generator in scope runs to the end and draws its named charts
   6 RULE      chart_utils.tie_verdict() splits at TIE_BAND either way, own_index_verdict() takes an excess and
               invested counts in place of the file's, and no generate_charts.py keeps a TIE_BAND or TIE_PP
@@ -125,6 +125,26 @@ ROW_EXCESS = re.compile(r"\(([+-]\d+\.\d+)%? vs ")
 OWN_BAND = re.compile(r"^TIE_(BAND|PP)\s*=", re.M)
 MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((2, "2n", 3), "chart_utils.py", "abs(excess) < TIE_BAND", "abs(excess) < 0", ("deleveraging", "small-cap")),
+    ((2,), "graham-timing/generate_charts.py", "own_index_verdict(data, ex, excess=e)",
+     "own_index_verdict(data, ex, excess=e / 100)", ("graham-timing",)),
+    ((1,), "deleveraging/generate_charts.py", "note = \"Returns in local currency, each against its own market's index\"",
+     "note = \"8 of 13 beat their own benchmark. Returns in local currency, each against its own market's index\"",
+     ("deleveraging",)),
+    (("2n",), "industry-leader/generate_charts.py", "verdicts = [own_index_verdict(data, k) for k in names]",
+     'verdicts = ["ahead" if c > b else "behind" for c, b in zip(cagrs, benches)]', ("industry-leader",)),
+    ((3,), "asset-growth/generate_charts.py", "verdicts = [own_index_verdict(data, k) for k in names]",
+     'verdicts = [{"no_index": "behind"}.get(v, v) for v in (own_index_verdict(data, k) for k in names)]',
+     ("asset-growth",)),
+    ((3,), "net-debt-ebitda/generate_charts.py",
+     'verdicts = [own_index_verdict(comparison, e["key"]) for e in exchange_data]',
+     'verdicts = ["ahead" if own_index_verdict(comparison, e["key"]) == "tie" else '
+     'own_index_verdict(comparison, e["key"]) for e in exchange_data]', ("net-debt-ebitda",)),
+    ((3,), "cash-conversion/generate_charts.py", "bar.set_facecolor(C_LOW)",
+     'bar.set_facecolor("#27ae60" if verdict == "ahead" else "#c0392b")', ("cash-conversion",)),
+    ((4,), "deleveraging/generate_charts.py",
+     'ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")',
+     'ax.legend(handles=own_index_handles(verdicts)[::-1] + [benchmark_tick()], fontsize=9, loc="lower right")',
+     ("deleveraging",)),
 ]
 FAIL = []
 
@@ -396,7 +416,7 @@ def style_failures(runs, s):
                 out.append(f"{topic}/{name}: a bar in {c} hatch {h!r} is no OWN_INDEX_STYLE style")
             patches = [e for e in fig["axes"][0]["legend"] if e[1] is not None]
             ours = [e for e in patches if e[0] in by_label]
-            if len(patches) - len(ours) > (1 if kind == DRAWDOWN else 0):
+            if len(patches) - len(ours) > (1 if kind == DRAWDOWN or topic in PAIRED else 0):
                 out.append(f"{topic}/{name}: legend patches {[e[0] for e in patches if e not in ours]} "
                            "aren't OWN_INDEX_STYLE labels")
             labels = [e[0] for e in ours]
@@ -438,8 +458,7 @@ def rule_failures(chart_utils=CHART_UTILS):
         if tie(excess) != want:
             out.append(f"tie_verdict({excess}) is {tie(excess)!r}, not {want!r}")
     us = "NYSE_NASDAQ_AMEX"
-    leg = {us: {"portfolio": {"cagr": 10.0}, "spy": {"cagr": 5.0}, "excess_cagr": 5.0,
-                "invested_periods": 20, "total_rebalances": 20}}
+    leg = {us: {"portfolio": {"cagr": 10.0}, "spy": {"cagr": 5.0}, "excess_cagr": 5.0}}   # no counts: not thin
     for kw, want in (({"excess": 0.05}, "tie"), ({"excess": 0.0}, "tie"), ({"excess": -4.0}, "behind"), ({}, "ahead"),
                      ({"invested": (9, 20)}, "thin"), ({"invested": (10, 20)}, "ahead")):
         got = cu.own_index_verdict(leg, us, **kw)

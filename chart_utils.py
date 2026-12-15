@@ -538,7 +538,8 @@ def tie_verdict(excess):
 
 def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=(),
                       excess=None, invested=None):
-    """Classify a leg using its recorded or supplied excess CAGR points and invested counts."""
+    """One leg's OWN_INDEX_STYLE key; the three sets carry the post's dividend calls. `excess` (CAGR points)
+    and `invested` ((invested, total)) stand in for the file's where its shape differs."""
     entry = data[key]
     if is_usd_benchmark_proxy(data, key):
         return "no_index"

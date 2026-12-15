@@ -28,7 +28,7 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mticker
-    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
     import numpy as np
 except ImportError:
     print("matplotlib not installed. Run: pip install matplotlib")
@@ -318,8 +318,7 @@ def plot_comparison_cagr(all_data, filename="1_comparison_cagr.png"):
     style_own_index_bars(bars, verdicts)
     ax.bar([i + width/2 for i in x], spy_cagrs, width, color=COLORS["spy"], alpha=0.5)
     handles = own_index_handles(verdicts)
-    handles.append(Line2D([], [], linewidth=7, solid_capstyle="butt", color=COLORS["spy"], alpha=0.5,
-                          label="Local Benchmark"))
+    handles.append(Patch(color=COLORS["spy"], alpha=0.5, label="Local Benchmark"))
 
     ax.set_title(f"Low Debt Quality CAGR by Exchange{window_of(all_data, legs)}",
                  fontsize=13, fontweight="bold", pad=12)
