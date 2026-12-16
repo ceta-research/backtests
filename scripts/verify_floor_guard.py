@@ -221,6 +221,9 @@ SCOPE_ALLOW = {
     "metrics.py",
     # B041: the three pairs topics' shared per-year universe and pair-level exits (a root .py file).
     "pairs_universe.py",
+    # The API client gains the data catalog methods, and the README's API table lists them.
+    "cr_client.py",
+    "README.md",
     # Wave 3 rerun: each rerun topic's README restates its results.
     "52-week-high/README.md",
     "dcf-discount/README.md",

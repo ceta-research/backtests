@@ -86,11 +86,12 @@ See `examples/` for complete working examples.
 
 ## API surface
 
-The `cr_client.py` client provides three API groups:
+The `cr_client.py` client provides four API groups:
 
 | API | Methods | Use case |
 |-----|---------|----------|
 | **Data Explorer** | `query()`, `query_saved()` | SQL queries against financial data warehouse |
+| **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()` | Find schemas, tables and columns without downloading the whole catalog |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
