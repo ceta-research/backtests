@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""The campaign topics' shared fixture warehouse (no network): the FMP tables their fetches read, as made-up rows.
+
+source_db() holds, on XETRA, SIX, STO, LSE and NYSE legs, a home line, three same-ISIN twin pairs (one priced under
+the 1.00 entry floor, one retired in profile, one quoted in another currency), two lines with no ISIN, a foreign
+line and LSE's 0-lines, each passing every topic's screen on its latest filing at D; plus a sixth leg (OSL) of 31
+ranked securities and a twin. The rows_* functions add what one topic's fetch reads beyond it. Imported by
+test_domicile_dedup.py and test_screen_parity.py; builds nothing on import.
+"""
+import os
+import sys
+from datetime import date, datetime, timedelta, timezone
+
+import duckdb
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from data_utils import get_local_currency  # noqa: E402
+
+
+def ep(d):
+    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
+
+
+D = date(2015, 7, 1)          # rebalance; offset_days=1 -> entry window [07-02, 07-12]
+BAR = date(2015, 7, 2)
+
+# A sixth leg (no listing rule) for top-N cuts that are not `FROM (dedup) ORDER BY .. LIMIT`, and for 52-week-high,
+# whose lines all tie on the signal here: 31 securities ranked S00 (largest, deepest value, lowest yield) to S30,
+# and S00's twin ranked second.
+SLOT_LEG, SLOT_NAMES = "OSL", [f"S{i:02d}.OL" for i in range(31)]
+SLOT_LINES = [(s, i) for i, s in enumerate(SLOT_NAMES)] + [("S00B.OL", 0.5)]
+LEGS = {"XETRA": ".DE", "SIX": ".SW", "STO": ".ST", "LSE": ".L", "NYSE": ""}
+HOME = {"XETRA": "DE", "SIX": "CH", "STO": "SE", "LSE": "GB", "NYSE": "US"}
+FOREIGN = {"XETRA": "US", "SIX": "US", "STO": "CH", "LSE": "IE", "NYSE": "IE"}  # STO/LSE/NYSE's must stay
+QUOTE = {"XETRA": "EUR", "SIX": "CHF", "STO": "SEK", "LSE": "GBp", "NYSE": "USD"}
+OTHER_CCY = {"XETRA": "USD", "SIX": "USD", "STO": "EUR", "LSE": "USD", "NYSE": "EUR"}
+
+
+def topic_lines():
+    rows = []
+    for ex, sfx in LEGS.items():
+        h, fo, q = HOME[ex], FOREIGN[ex], QUOTE[ex]
+        rows += [(f"HOME{sfx}", ex, h, f"{h}00HOME{ex}", 50.0, True, q),
+                 (f"AAA{sfx}", ex, h, f"{h}00TWIN{ex}", 0.75, True, q),     # twin priced in [0.50, 1.0)
+                 (f"BBB{sfx}", ex, h, f"{h}00TWIN{ex}", 50.0, True, q),
+                 (f"CCC{sfx}", ex, h, f"{h}00LIVE{ex}", 50.0, False, q),    # twin retired in profile, sorts first
+                 (f"DDD{sfx}", ex, h, f"{h}00LIVE{ex}", 50.0, True, q),
+                 (f"EEE{sfx}", ex, h, f"{h}00CCY{ex}", 50.0, True, OTHER_CCY[ex]),  # twin in another currency
+                 (f"FFF{sfx}", ex, h, f"{h}00CCY{ex}", 50.0, True, q),
+                 (f"NOI1{sfx}", ex, h, None, 50.0, True, q),                # no ISIN, two profile rows
+                 (f"NOI2{sfx}", ex, h, None, 50.0, True, q),                # no ISIN: never merges with NOI1
+                 (f"FRGN{sfx}", ex, fo, f"{fo}00FRGN{ex}", 50.0, True, q)]
+    return rows + [("0R2V.L", "LSE", "US", "US0378331005", 50.0, True, "USD"),   # 0-lines in their home currency
+                   ("0QQ6.L", "LSE", "CH", "CH00000000Q6", 50.0, True, "CHF"),
+                   ("0A28.L", "LSE", "FR", "FR00000000A8", 50.0, True, "EUR"),
+                   ("SMSN.L", "LSE", "KR", "US7960508882", 50.0, True, "USD"),   # USD GDR, plain ticker
+                   ("NBS.L", "LSE", "GB", "GB00BBQ33664", 50.0, True, "GBP"),    # pounds, not pence
+                   ("0Y4Q.L", "LSE", "GB", "IE00BDB6Q211", 50.0, True, "USD")]   # USD line profile calls GB
+
+
+# Six consecutive FY filings, the newest 182 days before D: inside the 45-day lag and any filing-age cap.
+FYS = [date(y, 12, 31) for y in range(2009, 2015)]
+
+
+def then(prior, latest):
+    return (prior,) * (len(FYS) - 1) + (latest,)       # `prior` on every earlier filing, `latest` on the newest
+
+
+def rising(latest, step):
+    return tuple(latest - step * k for k in reversed(range(len(FYS))))    # up by `step` a year, ending at `latest`
+
+
+# FMP statement tables: column -> its value on every FY filing, or one value per filing (oldest first).
+# Every line passes every topic's screen on its LATEST filing; year-on-year tests hold on every pair.
+FY_TABLES = {
+    "key_metrics": {
+        "returnOnEquity": 0.2, "returnOnAssets": 0.1, "marketCap": 5e9, "grahamNetNet": 100.0, "currentRatio": 2.0,
+        "cashConversionCycle": 40.0, "daysOfSalesOutstanding": 10.0, "daysOfInventoryOutstanding": 10.0,
+        "daysOfPayablesOutstanding": 10.0, "returnOnInvestedCapital": 0.2, "freeCashFlowYield": 0.1,
+        "grahamNumber": 100.0,                          # above every line's price (50.0, 0.75)
+        "reportedCurrency": ""},                        # per line, see source_db
+    "balance_sheet": {                                  # with income and cash flow: Piotroski 9 of 9
+        "totalAssets": then(1000.0, 1050.0), "totalCurrentAssets": then(400.0, 500.0),
+        "totalCurrentLiabilities": 200.0, "longTermDebt": then(100.0, 50.0),
+        "totalStockholdersEquity": then(500.0, 600.0)},
+    "income_statement": {
+        "revenue": (790.0, 800.0, 820.0, 850.0, 900.0, 1000.0),         # growth 5.9% -> 11.1%: accelerating
+        "netIncome": then(80.0, 100.0), "grossProfit": then(300.0, 400.0),
+        "weightedAverageShsOut": 1e12,                  # price x shares above every marketCap: dogs-of-dow sizes on the cap
+        "filingDate": ""},                              # no date: 52-week-high's NYSE leg reads each row at 105 days
+    "cash_flow_statement": {
+        "freeCashFlow": rising(150.0, 10.0), "operatingCashFlow": 200.0,
+        "commonDividendsPaid": -50.0},                  # covered 3x by free cash flow
+    "financial_ratios": {
+        "operatingProfitMargin": 0.2, "grossProfitMargin": 0.4, "interestCoverageRatio": 10.0,
+        "priceToSalesRatio": 0.5, "priceToEarningsRatio": 5.0,          # a sixth of the dear names' 30.0
+        "debtToEquityRatio": then(0.4, 0.2),            # halved in the latest year, and under every cap
+        "dividendYield": rising(0.04, 0.002), "dividendPerShare": rising(1.5, 0.1), "dividendPayoutRatio": 0.3},
+}
+N_DEAR = {"Industrials": 20, "Energy": 5}     # dear names per leg: each sector's median P/E stays 30.0 under every mutant
+
+
+def fy_rows(src, sym, tables, **over):
+    """One row per FYS filing in each table: FY_TABLES' values, `over` replacing columns by name."""
+    for table in tables:
+        for k, fy in enumerate(FYS):
+            vals = [over.get(c, v[k] if isinstance(v, tuple) else v) for c, v in FY_TABLES[table].items()]
+            src.execute(f"INSERT INTO {table} VALUES (?, 'FY', ?, ?{', ?' * len(vals)})", [sym, fy, ep(fy), *vals])
+
+
+def source_db():
+    """The FMP tables the topics' fetches read, with every line passing every topic's screen."""
+    src = duckdb.connect()
+    src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
+                " sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
+    for table, cols in FY_TABLES.items():
+        src.execute(f"CREATE TABLE {table}(symbol VARCHAR, period VARCHAR, date DATE, dateEpoch BIGINT, " + ", ".join(
+            f"{c} {'VARCHAR' if isinstance(v, str) else 'DOUBLE'}" for c, v in cols.items()) + ")")
+    src.execute("CREATE TABLE dividend_calendar(symbol VARCHAR, date DATE, adjDividend DOUBLE)")
+    src.execute("CREATE TABLE dowjones_constituent(symbol VARCHAR)")
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE,"
+                " close DOUBLE)")
+    # dogs-of-dow sizes a line reporting or quoted in another currency (the EEE twins) through USDxxx
+    src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date DATE, dateEpoch BIGINT, close DOUBLE)")
+    for pair, rate in (("USDEUR", 0.9), ("USDCHF", 0.95), ("USDSEK", 8.5), ("USDGBP", 0.65)):
+        src.execute("INSERT INTO forex_prices_daily VALUES (?, ?, ?, ?)", [pair, BAR, ep(BAR), rate])
+    lines = [(*r, {}) for r in topic_lines()] + [
+        (sym, SLOT_LEG, "NO", f"NO00SLOT{int(k):02d}", 50.0, True, "NOK",
+         {"marketCap": 1e12 * (40 - k), "grahamNumber": 1000.0 - 10 * k, "dividendYield": 0.01 * (k + 1)})
+        for sym, k in SLOT_LINES]
+    for sym, ex, country, isin, px, live, ccy, over in lines:
+        src.execute("INSERT INTO profile VALUES (?, ?, ?, ?, 'Industrials', 5e9, ?, ?, FALSE)",
+                    [sym, ex, country, isin, live, ccy])
+        # reports in its quote currency (pence -> pounds): no FX fetch, graham-net-net's x100 only
+        fy_rows(src, sym, FY_TABLES, reportedCurrency="GBP" if ccy == "GBp" else ccy, **over)
+        for y in range(FYS[0].year - 1, FYS[-1].year + 1):     # one payment a year, raised every year
+            src.execute("INSERT INTO dividend_calendar VALUES (?, ?, ?)", [sym, date(y, 5, 15), 1.0 + 0.1 * (y - 2000)])
+        if ex == "NYSE":                                        # dogs-of-dow's US universe
+            src.execute("INSERT INTO dowjones_constituent VALUES (?)", [sym])
+        for day in (BAR, date(2016, 7, 5)):
+            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6, ?)", [sym, day, ep(day), px, px])
+    # A second profile row in another (cyclical) sector: cyclical-timing's and pe-mean-revert's profile_cache
+    # joins fan NOI1 out.
+    src.execute("INSERT INTO profile SELECT symbol, exchange, country, isin, 'Energy', marketCap,"
+                " isActivelyTrading, currency, isAdr FROM profile WHERE symbol LIKE 'NOI1%'")
+    # pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads
+    # are filled, so they pass no screen and rank below every line in dogs-of-dow's size cut.
+    dear = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
+            "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
+    for ex, sfx in LEGS.items():
+        for sector, n in N_DEAR.items():
+            for i in range(n):
+                sym = f"DEAR{sector[0]}{i:02d}{sfx}"
+                src.execute("INSERT INTO profile VALUES (?, ?, ?, NULL, ?, 1e9, TRUE, ?, FALSE)",
+                            [sym, ex, HOME[ex], sector, QUOTE[ex]])
+                fy_rows(src, sym, ("key_metrics", "financial_ratios"), **dear)
+    return src
+
+
+HISTORY_BARS = 100      # 52-week-high's MIN_HISTORY_ROWS: exactly enough bars
+YIELD_CAP = 0.50        # dcf-discount's FCF_YIELD_MAX: a yield of exactly this is still held
+
+
+def rows_52wh(src, bars=HISTORY_BARS):
+    """`bars` daily bars ending at D-1 with close = high: every line is at its 52-week high and ranks by the
+    tie-break (larger market cap, then symbol). adjClose runs lower, by more on S29, where it also stood twice
+    as high early on: a signal read from adjClose ranks S29 last. Plus the
+    columns its universe rules (ur-4) read, industry among them, none of which removes a line here."""
+    rule_columns(src)
+    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume)"
+                " SELECT symbol, date - CAST(i AS INTEGER), dateEpoch - 86400 * i, adjClose, volume"
+                f" FROM stock_eod, range(2, {bars + 2}) t(i) WHERE date = ?", [BAR])
+    for col in ("close", "high"):
+        src.execute(f"ALTER TABLE stock_eod ADD COLUMN IF NOT EXISTS {col} DOUBLE")
+    src.execute("UPDATE stock_eod SET close = adjClose * CASE WHEN symbol = ? THEN 2 ELSE 1.25 END", [SLOT_NAMES[29]])
+    src.execute("UPDATE stock_eod SET high = close")
+    src.execute("UPDATE stock_eod SET adjClose = adjClose * 2 WHERE symbol = ? AND date < ?",
+                [SLOT_NAMES[29], D - timedelta(days=bars // 2)])
+
+
+def leg_currency(src, table):
+    """`table` gains reportedCurrency: every line reports in its leg's currency."""
+    src.execute(f"ALTER TABLE {table} ADD COLUMN reportedCurrency VARCHAR")
+    for ex in (*LEGS, SLOT_LEG):
+        src.execute(f"UPDATE {table} SET reportedCurrency = ? WHERE symbol IN"
+                    " (SELECT symbol FROM profile WHERE exchange = ?)", [get_local_currency([ex]), ex])
+
+
+def rule_columns(src):
+    """The profile columns the universe rules read, all NULL: no line is removed."""
+    for col, typ in (("companyName", "VARCHAR"), ("cik", "VARCHAR"), ("isFund", "BOOLEAN"), ("isEtf", "BOOLEAN")):
+        src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+
+
+def rows_dcf(src, latest=YIELD_CAP):
+    """Free cash flow yield `latest` on the newest filing and 60%, over the cap, on every earlier one. Every line
+    reports in its leg's currency: the currency rule keeps the twin quoted in another one."""
+    for col in ("isFund", "isEtf"):
+        src.execute(f"ALTER TABLE profile ADD COLUMN {col} BOOLEAN DEFAULT FALSE")
+    leg_currency(src, "cash_flow_statement")
+    src.execute("UPDATE cash_flow_statement AS c SET freeCashFlow = k.marketCap * CASE WHEN c.date = ? THEN ?"
+                " ELSE 0.60 END FROM key_metrics AS k WHERE k.symbol = c.symbol AND k.date = c.date",
+                [FYS[-1], latest])
+
+
+def rows_defensive(src, first="Utilities"):
+    """Every line in a defensive sector (`first`), NOI1's second profile row in another: sector_map fans NOI1 out.
+    Plus the columns the universe rules read (defensive-quality), none of which removes or drops a line here."""
+    src.execute("UPDATE profile SET sector = CASE sector WHEN 'Energy' THEN 'Healthcare' ELSE ? END", [first])
+    rule_columns(src)
+    src.execute("ALTER TABLE financial_ratios ADD COLUMN reportedCurrency VARCHAR")
+    for col, typ in (("netDividendsPaid", "DOUBLE"), ("reportedCurrency", "VARCHAR")):
+        src.execute(f"ALTER TABLE cash_flow_statement ADD COLUMN {col} {typ}")
+
+
+def rows_asset_growth(src, latest_ccy=None):
+    """The columns asset-growth's universe rules read, and balance sheets in the leg's currency, so each line's
+    newest filing pairs with the one before. latest_ccy: the newest filing reports in it instead (a switch)."""
+    rule_columns(src)
+    leg_currency(src, "balance_sheet")
+    if latest_ccy:
+        src.execute("UPDATE balance_sheet SET reportedCurrency = ? WHERE date = ?", [latest_ccy, FYS[-1]])
+
+
+def rows_fcf(src, latest_ccy=None):
+    """The columns fcf-conversion's universe rules read, and cash-flow and income rows in the leg's currency, so
+    each line's cash-flow row pairs with its income row. latest_ccy: the newest cash-flow row reports in it
+    instead, so it pairs with no income row."""
+    rule_columns(src)
+    leg_currency(src, "cash_flow_statement")
+    leg_currency(src, "income_statement")
+    if latest_ccy:
+        src.execute("UPDATE cash_flow_statement SET reportedCurrency = ? WHERE date = ?", [latest_ccy, FYS[-1]])
+
+
+def rows_dg(src, flat=False):
+    """The columns dividend-growth's fetch reads that the shared fixture lacks: ur-4's profile columns, the raw
+    dividend beside adjDividend (equal), an empty splits_calendar and the cash-flow rows' reportedCurrency. flat:
+    the last complete year's dividend down to the year before's, so no line's streak reaches the rebalance."""
+    rule_columns(src)
+    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    leg_currency(src, "cash_flow_statement")
+    src.execute("ALTER TABLE dividend_calendar ADD COLUMN dividend DOUBLE")
+    if flat:
+        src.execute("UPDATE dividend_calendar SET adjDividend = adjDividend - 0.1 WHERE year(date) = ?", [D.year - 1])
+    src.execute("UPDATE dividend_calendar SET dividend = adjDividend")
+    src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, date DATE, dateEpoch BIGINT, numerator DOUBLE,"
+                " denominator DOUBLE)")
+
+
+def rows_ry(src, latest_ccy=None):
+    """The columns rising-yield's universe rules (ur-6) read, ratios and cash-flow rows in the leg's currency, and
+    each FY's dividends paid at its yield times its cap, so a line quoted in another currency agrees with the yield
+    rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
+    rule_columns(src)
+    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    src.execute("ALTER TABLE profile ADD COLUMN ipoDate VARCHAR")   # the listing guard's; none set, so none leaves
+    leg_currency(src, "financial_ratios")
+    leg_currency(src, "cash_flow_statement")
+    src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")
+    src.execute("UPDATE cash_flow_statement c SET commonDividendsPaid = -r.dividendYield * k.marketCap"
+                " FROM financial_ratios r, key_metrics k WHERE r.symbol = c.symbol AND r.dateEpoch = c.dateEpoch"
+                " AND k.symbol = c.symbol AND k.dateEpoch = c.dateEpoch")
+    if latest_ccy:
+        src.execute("UPDATE financial_ratios SET reportedCurrency = ? WHERE date = ?", [latest_ccy, FYS[-1]])
+
+
+def rows_checks(src):
+    """The tables data check M reads beside the fixture's own: EPS on the income rows, and no unadjusted bars or
+    splits, so check M finds no evidence against any FY cap and the floors read marketCap."""
+    src.execute("ALTER TABLE income_statement ADD COLUMN IF NOT EXISTS eps DOUBLE")
+    src.execute("UPDATE income_statement SET eps = netIncome / weightedAverageShsOut")
+    src.execute("CREATE TABLE IF NOT EXISTS stock_prices_non_split_adjusted_daily(symbol VARCHAR, date DATE,"
+                " dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
+    src.execute("CREATE TABLE IF NOT EXISTS splits_calendar(symbol VARCHAR, date DATE, dateEpoch BIGINT,"
+                " numerator DOUBLE, denominator DOUBLE)")
+
+
+# What a screen needs that the shared fixture lacks. Each topic runs on its own source_db() plus these rows.
+WAVE3_ROWS = {"52-week-high": rows_52wh, "dcf-discount": rows_dcf, "defensive-quality": rows_defensive,
+              "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf, "dividend-growth": rows_dg,
+              "rising-yield": rows_ry}
+
+
+def wave3_source(topic, rows=None):
+    src = source_db()
+    (rows or WAVE3_ROWS[topic])(src)
+    return src

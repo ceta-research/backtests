@@ -27,7 +27,8 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Run as `python3 high-yield/generate_charts.py` from the backtests root, so
 # sys.path[0] is THIS directory; the shared helper lives one level up.
 sys.path.insert(0, os.path.dirname(SCRIPT_DIR))
-from chart_utils import benchmark_label, currency_prefix, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, money,
+                         money_axis_label, money_formatter)
 
 RESULTS_DIR = os.path.join(SCRIPT_DIR, "results")
 CHARTS_DIR = os.path.join(SCRIPT_DIR, "charts")
@@ -185,7 +186,7 @@ def main():
         if _bench_series(data) in us_series:
             bench = "S&P 500"
         print(f"\n  {label} ({key}) vs {bench}:")
-        plot_cumulative(data, key, label, bench)
+        plot_cumulative(data, key, label, benchmark_legend(all_results, key, name=bench))
         plot_annual(data, key, label, bench)
 
     print("\n  Comparison:")

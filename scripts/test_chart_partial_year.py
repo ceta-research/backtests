@@ -46,10 +46,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-import matplotlib   # noqa: E402
-matplotlib.use("Agg")
-import matplotlib.figure   # noqa: E402
-import matplotlib.pyplot as plt   # noqa: E402
+from chart_record import recorded   # noqa: E402
 from test_data_checks import merge_base   # noqa: E402
 
 LEGACY_REF = "9d706a5"   # asset-growth's typed-year results, before its run-window rerun
@@ -254,22 +251,6 @@ def snapshot(fig):
     return {"axes": axes, "footers": [t.get_text() for t in fig.texts]}
 
 
-@contextlib.contextmanager
-def recorded():
-    """plt.savefig (asset-growth's) and Figure.savefig (fcf-conversion's) record the figure by file name and
-    write nothing."""
-    figs, orig, orig_fig = {}, plt.savefig, matplotlib.figure.Figure.savefig
-    plt.savefig = lambda out, *a, **k: figs.__setitem__(os.path.basename(str(out)), snapshot(plt.gcf()))
-    matplotlib.figure.Figure.savefig = lambda self, out, *a, **k: figs.__setitem__(os.path.basename(str(out)),
-                                                                                  snapshot(self))
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            yield figs
-    finally:
-        plt.savefig, matplotlib.figure.Figure.savefig = orig, orig_fig
-        plt.close("all")
-
-
 def topic_copy(tmp, name, src, topic="asset-growth", results=None):
     """generate_charts.py source in tmp/<name>/<topic>/, beside results/exchange_comparison.json: the topic's
     legacy file, or `results` (JSON text)."""
@@ -295,7 +276,7 @@ def run_main(mod):
 
 def base_figures(tmp, ref, topic="asset-growth"):
     path = topic_copy(tmp, "base", git_show(f"{ref}:{topic}/generate_charts.py"), topic)
-    with recorded() as figs:
+    with recorded(snapshot) as figs:
         mod = load(path, f"{topic.replace('-', '_')}_charts_base")   # an older base draws every chart on import
         if not figs and hasattr(mod, "main"):
             run_main(mod)
@@ -305,11 +286,11 @@ def base_figures(tmp, ref, topic="asset-growth"):
 def charts_failures(cu, path, base, data, topic="asset-growth"):
     t = CHART_TOPICS[topic]
     f = []
-    with recorded() as figs:
+    with recorded(snapshot) as figs:
         mod = load(path, f"{topic.replace('-', '_')}_charts_{abs(hash(path))}")
     if figs:
         f.append(f"importing generate_charts drew {len(figs)} charts: its charts belong in main()")
-    with recorded() as figs:
+    with recorded(snapshot) as figs:
         run_main(mod)
     if sorted(figs) != sorted(base):
         f.append(f"chart set {sorted(figs)} differs from the base's {sorted(base)}")
@@ -322,7 +303,7 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
     else:                        # main() reads its results when it runs
         with open(os.path.join(os.path.dirname(path), "results", "exchange_comparison.json"), "w") as fh:
             json.dump(legs, fh)
-    with recorded() as figs:
+    with recorded(snapshot) as figs:
         run_main(mod)
     for name, fig in sorted(figs.items()):
         ax = fig["axes"][0]
@@ -438,12 +419,15 @@ WH52_SLUGS = {"us": US, "india": "NSE", "uk": "LSE", "germany": "XETRA", "japan"
 
 def wh52_legacy(name, fig, got):
     """The base's snapshot of a 52-week-high typed-year chart, with the port's change (got: the new snapshot,
-    whose automatic ticks a cumulative chart takes)."""
+    whose automatic ticks a cumulative chart takes) and an S&P 500 stand-in line's legend read as "S&P 500, USD"."""
     fig = copy.deepcopy(fig)
     if name.endswith("_cumulative_growth.png"):
         for ax, ax_got in zip(fig["axes"], got["axes"]):
             ax["lines"] = [[(x + 1, y) for x, y in ln] for ln in ax["lines"]]
             ax["xticks"] = ax_got["xticks"]
+            if not name.startswith("1_us_"):   # a US chart's S&P 500 is its own index, never a stand-in
+                ax["legend"] = [g if g.replace("S&P 500, USD", "S&P 500", 1) == b else b
+                                for b, g in zip(ax["legend"], ax_got["legend"])] + ax["legend"][len(ax_got["legend"]):]
     return fig
 
 

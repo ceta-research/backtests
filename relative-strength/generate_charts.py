@@ -16,7 +16,8 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import money, money_axis_label, money_formatter, currency_prefix, localize_money_title, is_usd_benchmark_proxy
+from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_prefix,
+                         localize_money_title, is_usd_benchmark_proxy)
 import os
 import sys
 
@@ -68,7 +69,7 @@ def cumulative_growth(returns):
     return curve
 
 
-def plot_cumulative(data, label, output_path):
+def plot_cumulative(data, label, output_path, all_data, key):
     """Cumulative growth chart: Relative Strength vs SPY."""
     annual = data["annual_returns"]
     years = [ar["year"] for ar in annual]
@@ -79,6 +80,7 @@ def plot_cumulative(data, label, output_path):
     spy_curve = cumulative_growth(spy_rets)
 
     bench_name = data.get("benchmark_name", "S&P 500")
+    legend_name = benchmark_legend(all_data, key, name=bench_name)
 
     x = [years[0] - 1] + years
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -86,7 +88,7 @@ def plot_cumulative(data, label, output_path):
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,
             label=f"Relative Strength  (CAGR: {data['portfolio']['cagr']:.1f}%)")
     ax.plot(x, spy_curve, color=BENCHMARK_COLOR, linewidth=1.8, linestyle="--",
-            label=f"{bench_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
+            label=f"{legend_name}  (CAGR: {data['spy']['cagr']:.1f}%)")
 
     ax.set_title(f"Sector-Adjusted Momentum vs {bench_name}\n{label}",
                  fontsize=14, fontweight="bold", pad=12)
@@ -341,7 +343,7 @@ def main():
         cum_path = os.path.join(CHARTS_DIR, f"1_{slug}_cumulative_growth.png")
         bar_path = os.path.join(CHARTS_DIR, f"2_{slug}_annual_returns.png")
 
-        plot_cumulative(data, label, cum_path)
+        plot_cumulative(data, label, cum_path, all_data, key)
         plot_annual_returns(data, label, bar_path)
 
     print("\nGenerating comparison charts...")

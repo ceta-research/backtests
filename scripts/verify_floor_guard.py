@@ -98,6 +98,8 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
+    "screens.py",
     # The live screen takes defensive-quality's universe rules (ordinary shares, the 25% yield ceiling).
     "defensive-quality/screen.py",
     # The live screen takes asset growth's universe rules ur-2 and its prior-year guard.
@@ -221,9 +223,8 @@ SCOPE_ALLOW = {
     "metrics.py",
     # B041: the three pairs topics' shared per-year universe and pair-level exits (a root .py file).
     "pairs_universe.py",
-    # The API client's catalog groups and LLM-context wrappers (a root .py file).
+    # The API client gains the data catalog methods, and the README's API table lists them.
     "cr_client.py",
-    # The README's API table lists those two methods.
     "README.md",
     # Wave 3 rerun: each rerun topic's README restates its results.
     "52-week-high/README.md",
