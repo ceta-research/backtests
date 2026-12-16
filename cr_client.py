@@ -3,7 +3,7 @@
 Primary client for the Ceta Research platform. Used by default in backtest
 scripts. Provides access to:
   - SQL execution API (data queries, backtests)
-  - Data catalog API (find schemas, tables and columns)
+  - Data catalog API (find schemas, tables, columns and table groups; compact schema context for LLM prompts)
   - Code Execution API (run code on cloud compute)
   - Projects API (manage multi-file projects, run on cloud)
 
@@ -23,6 +23,8 @@ Usage:
     schemas = cr.list_schemas()
     matches = cr.search_tables("stock_prices", schema="fmp")
     table = cr.get_table("fmp", "profile")
+    groups = cr.list_groups("fmp")
+    context = cr.get_llm_context(["fmp.profile", "fmp.stock_eod"])
 
     # Code Execution API
     result = cr.execute_code("import pandas as pd; print(pd.__version__)", dependencies=["pandas"])
@@ -410,6 +412,50 @@ class CetaResearch:
         """
         params = {"q": q, "schema": schema, "limit": limit}
         return self._catalog_get("Search tables", "search", params=params)
+
+    def list_groups(self, schema, category=None, page=None, page_size=None):
+        """List one page of table groups with GET /data-explorer/catalog/{schema}/groups.
+
+        Args:
+            schema: Catalog schema name.
+            category: Parent category whose subcategories to list. Omit for level 0.
+            page: Page number, from 1 (server default 1).
+            page_size: Groups per page, 1 to 500 (server default 200).
+
+        Returns:
+            The page as returned by the server. Each group has value, tableCount
+            and hasChildren; hasChildren means the group has another level, which
+            list_groups(schema, category=value) lists.
+
+        Raises:
+            ValueError: If the schema is empty, "." or "..".
+            CetaResearchError: If the server returns a status other than 200.
+        """
+        return self._catalog_get(
+            "List catalog groups", schema, "groups",
+            params={"category": category, "page": page, "pageSize": page_size},
+        )
+
+    def get_llm_context(self, tables):
+        """Get compact schema JSON for LLM prompts with GET /data-explorer/catalog/llm-context.
+
+        Args:
+            tables: Fully qualified table names as a comma-separated string or
+                an iterable such as ["fmp.profile", "fmp.stock_eod"].
+
+        Returns:
+            The server's compact schema JSON. A successful response lists tables
+            that don't exist or didn't fit its size budget under droppedTables
+            (truncated is true when any were cut for size), and tables the server
+            failed to fetch under errors. Retry the tables listed under errors.
+
+        Raises:
+            CetaResearchError: If the server returns a status other than 200.
+                The server returns 400 if no names remain after trimming or
+                more than 200 tables are requested in one call.
+        """
+        joined = tables if isinstance(tables, str) else ",".join(tables)
+        return self._catalog_get("Get LLM context", "llm-context", params={"tables": joined})
 
     def _catalog_url(self, *segments):
         url = f"{self.base_url}/data-explorer/catalog"
