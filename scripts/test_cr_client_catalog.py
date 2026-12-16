@@ -67,7 +67,7 @@ FIXTURES = {
                             "category": "market_data"}]},
     "groups": {"groups": [{"value": "market_data", "tableCount": 12, "hasChildren": True},
                           {"value": "", "tableCount": 3, "hasChildren": False}],
-               "totalCount": 2, "page": 1, "pageSize": 200, "totalPages": 1},
+               "totalCount": 6, "page": 1, "pageSize": 2, "totalPages": 3},
     "llm": {"type_legend": {"s": "string", "d": "double"},
             "tables": {"fmp.profile": {"columns": {"symbol": "s", "price": "d"}, "pk": ["symbol"]},
                        "fmp.stock_eod": {"columns": {"symbol": "s", "date": "s", "close": "d"}}},
@@ -75,7 +75,8 @@ FIXTURES = {
             "droppedTables": ["fmp.no_such_table"], "errors": ["fmp.flaky_table"]},
 }
 
-# (name, fixture, call, method, path, query[, base URL]). list_tables' fixture says totalPages 4: still one GET.
+# (name, fixture, call, method, path, query[, base URL]). The tables and groups fixtures say more pages follow:
+# still one GET.
 CASES = [
     ("list_schemas", "index", lambda cr: cr.list_schemas(), "GET", CATALOG, {}),
     ("list_tables", "tables", lambda cr: cr.list_tables("fmp"), "GET", f"{CATALOG}/fmp", {}),
@@ -137,7 +138,7 @@ def refuse_network(*args, **kwargs):
     raise OSError("test_cr_client_catalog: the network is blocked")
 
 
-socket.socket.connect = refuse_network
+socket.socket.connect = socket.socket.connect_ex = refuse_network
 socket.create_connection = refuse_network
 socket.getaddrinfo = refuse_network
 
@@ -234,14 +235,17 @@ def test_errors():
     expect_error("get_table", CALLS["get_table"], 404, '{"error": "table not found"}')
     expect_error("batch_columns", CALLS["batch_columns"], 403, '{"error": "API key lacks the write scope"}')
     expect_error("search_tables", CALLS["search_tables"], 400, '{"error": "q is required"}')
-    expect_error("list_groups", CALLS["list_groups"], 404, '{"error": "Catalog resource not found"}')
     expect_error("list_groups(page=0, page_size=501)", CALLS["list_groups(page=0, page_size=501)"], 400,
                  '{"error": "page must be >= 1"}')
-    expect_error("get_llm_context(201)", CALLS["get_llm_context(201)"], 400,
-                 '{"error": "tables list cannot exceed 200 entries"}')
-    for name, label in (("list_groups", "List catalog groups"), ("get_llm_context", "Get LLM context")):
-        _, e = expect_error(name, CALLS[name], 500, "engine unavailable")
-        check(e is None or str(e) == f"{label} failed (500): engine unavailable", f"{name} on 500: message {e!s:.200}")
+    long_body = "y" * 500
+    for name, label, status, text, held in (
+            ("list_groups", "List catalog groups", 404, '{"error": "Catalog resource not found"}', None),
+            ("list_groups", "List catalog groups", 500, "engine unavailable", None),
+            ("get_llm_context(201)", "Get LLM context", 400, long_body + "TAIL", long_body),
+            ("get_llm_context", "Get LLM context", 500, "engine unavailable", None)):
+        _, e = expect_error(name, CALLS[name], status, text, held=held)
+        want = f"{label} failed ({status}): {held or text}"
+        check(e is None or str(e) == want, f"{name} on {status}: message {e!s:.200}")
 
     long_body = "x" * 500
     _, e = expect_error("list_schemas", CALLS["list_schemas"], 502, long_body + "TAIL", held=long_body)
