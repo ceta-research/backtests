@@ -185,7 +185,7 @@ python3 fcf-conversion/backtest.py --end-date 2026-11-12 --exchange NYSE,NASDAQ,
 # Every booked name per invested year (holdings_full), for review
 python3 fcf-conversion/backtest.py --end-year 2025 --exchange LSE --full-holdings
 
-# The 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
+# Up to 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
 python3 fcf-conversion/screen.py --exchange NYSE,NASDAQ,AMEX
 python3 fcf-conversion/screen.py --exchange LSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
 python3 fcf-conversion/screen.py --global                                   # every market of --global, one table each

@@ -219,7 +219,7 @@ python3 defensive-quality/backtest.py --exchange LSE --exit-method drop
 # checks off (no cap either): an attribution arm only, never published
 python3 defensive-quality/backtest.py --exchange LSE --full-holdings
 
-# The 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
+# Up to 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
 python3 defensive-quality/screen.py --exchange NYSE,NASDAQ,AMEX
 python3 defensive-quality/screen.py --exchange LSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
 python3 defensive-quality/screen.py --global                                   # every market of --global, one table each
@@ -277,7 +277,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | The 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
+| `screen.py` | Up to 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` and, for India and the UK, `results/returns_NSE.json` and `results/returns_LSE.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` (16 markets) |

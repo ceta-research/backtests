@@ -49,7 +49,8 @@ within 400 days of a window the screen reads: the day's, or for 52-week-high one
 2015-07-01 back to 2013-07-01 (400 days before 2014-07-01, the first window in the lookback) and forward to
 2016-07-01; deleveraging, which reads no prices before the day, back to
 2014-07-01, which counts for 2015-08-15, 410 days later; on 2000-04-01 nothing before 2000-01-01; with 2015-12-31 as
-the end, nothing after it), screen_day (the leg's latest good day before today: a Friday on the Sunday after), traded
+the end, nothing after it; for the July topics' annual calendar on 2015-07-01, the Julys of 2014, 2015 and 2016, on
+2015-09-15 that day between the Julys of 2015 and 2016, and with 2016-06-30 as the end, no 2016 July), screen_day (the leg's latest good day before today: a Friday on the Sunday after), traded
 (a bar on the day or 13 days before it counts; 14 days before, with no volume, with no positive adjClose, or after
 the day doesn't), the traded rule in the table and on a CSV run's stderr,
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
@@ -572,6 +573,10 @@ def window_failures():
                                                 + [date(2015, 8, 15)]),
         (WH52, date(2000, 4, 1), far): [d for d in quarters if d <= date(2001, 4, 1)],
         (DELEV, D, date(2015, 12, 31)): [d for d in quarters if date(2014, 7, 1) <= d <= date(2015, 10, 1)],
+        # the July topics' annual calendar: one window each side of the day's within 400 days
+        **{(t, D, far): [PRIOR_JULY, D, date(2016, 7, 1)] for t in (FCF, AG, DQ)},
+        (FCF, date(2015, 9, 15), far): [D, date(2015, 9, 15), date(2016, 7, 1)],
+        (AG, D, date(2016, 6, 30)): [PRIOR_JULY, D],
     }
     out = []
     for (topic, day, end), want in cases.items():

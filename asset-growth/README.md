@@ -155,7 +155,7 @@ python3 asset-growth/backtest.py --end-year 2025 --exchange LSE --full-holdings
 # Charts from results/exchange_comparison.json
 python3 asset-growth/generate_charts.py
 
-# The 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
+# Up to 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
 python3 asset-growth/screen.py --preset india
 python3 asset-growth/screen.py --exchange XETRA --date 2026-07-01 --csv    # a given day; --json, --output FILE
 python3 asset-growth/screen.py --global                                     # every market of --global, one table each
