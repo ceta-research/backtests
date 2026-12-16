@@ -569,8 +569,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     win = win.for_leg(universe_name)
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
     rules = leg_rules(exchanges, data_checks, full_holdings)
-    dc = rules["dc"]
-    ur = rules["ur"]
+    dc, ur = rules["dc"], rules["ur"]
     mktcap_threshold = rules["mktcap_min"]
     mktcap_label = (f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9
                     else f"{mktcap_threshold/1e6:.0f}M")

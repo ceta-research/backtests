@@ -10,16 +10,11 @@ under universe rules ur-3 by highest FCF conversion. Each security gets one line
 The backtest rebalances only in July. On another day the screen shows what a rebalance would
 pick from that day's filings. The portfolio held since July can differ.
 
-By default the screen uses the leg's latest good day (the latest common day with --global).
-Those picks are provisional. Use --date to select a day before today. The fetch reads no bar
-from today. It includes the rebalance dates the backtest's data checks compare (screens.window_dates).
-A pick with no traded bar in the 14 days ending on the screen day leaves the list (screens.traded),
-as the backtest's entry test drops a line it can't buy.
-
-The oscillation filter counts a line's mild price flips over the fetched windows. A full run counts
-them over its whole history. On a live day, when several lines represent one security, the screen
-has no entry bar to prefer a buyable line. If the line it keeps hasn't traded, the security leaves
-the list.
+By default the screen uses the leg's latest good day (the latest common day with --global), and its
+picks are provisional; --date selects a day before today. A pick with no traded bar in the 14 days
+ending on the screen day leaves the list (screens.traded), as the backtest's entry test drops a line
+it can't buy. How the fetch matches a backtest run, and what can still differ on a live day:
+METHODOLOGY.md, Universe Rules.
 
 Usage:
     python3 fcf-conversion/screen.py --preset india

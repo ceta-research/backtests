@@ -660,10 +660,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     win = win.for_leg(universe_name)
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
     rules = leg_rules(exchanges, data_checks, full_holdings, exclude_sector)
-    dc = rules["dc"]
-    ur = rules["ur"]
-    guard = rules["guard"]
-    sectors = rules["sectors"]
+    dc, ur, guard, sectors = rules["dc"], rules["ur"], rules["guard"], rules["sectors"]
     fx = get_fx_per_usd(exchanges)   # local currency per USD: the cost tiers' breakpoints in the leg's currency
 
     mktcap_threshold = rules["mktcap_min"]
