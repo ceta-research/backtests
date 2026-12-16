@@ -50,9 +50,10 @@ within 400 days of a window the screen reads: the day's, or for 52-week-high one
 2016-07-01; deleveraging, which reads no prices before the day, back to
 2014-07-01, which counts for 2015-08-15, 410 days later; on 2000-04-01 nothing before 2000-01-01; with 2015-12-31 as
 the end, nothing after it; for the July topics' annual calendar on 2015-07-01, the Julys of 2014, 2015 and 2016, on
-2015-09-15 that day between the Julys of 2015 and 2016, and with 2016-06-30 as the end, no 2016 July), screen_day (the leg's latest good day before today: a Friday on the Sunday after), traded
-(a bar on the day or 13 days before it counts; 14 days before, with no volume, with no positive adjClose, or after
-the day doesn't), the traded rule in the table and on a CSV run's stderr,
+2015-09-15 that day between the Julys of 2015 and 2016, and with 2016-06-30 as the end, no 2016 July), screen_day
+(the leg's latest good day before today: a Friday on the Sunday after), traded (a bar on the day or 13 days before it
+counts; 14 days before, with no volume, with no positive adjClose, or after the day doesn't), the traded rule in the
+table and on a CSV run's stderr, a table row as wide as its header whatever its company name's length,
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
 twin goes to AAA, alphabetical; a screen on today itself is refused), main(): a table, --csv (with its day on
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
@@ -641,6 +642,18 @@ def day_failures():
     return [] if got == FRIDAY else [f"screen_day on Sunday {SUNDAY}: {got}, want Friday {FRIDAY}"]
 
 
+def table_failures():
+    """A table row with a 40-character company name is as wide as the header: the name is cut to its column."""
+    doc = {"leg": "NYSE", "day": D.isoformat(), "provisional": False,
+           "picks": [{"rank": 1, "symbol": "LONG", "name": "N" * 40, "market_cap": 5e9, "de_change": -0.5}]}
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        screens._print_table(doc, "Deleveraging", ("de_change",), [])
+    lines = out.getvalue().splitlines()
+    header, row = next(ln for ln in lines if ln.startswith("Rank")), next(ln for ln in lines if ln.split()[:1] == ["1"])
+    return [] if len(row) == len(header) else [f"a 40-character name widens its table row: {row!r}"]
+
+
 def main_failures():
     """deleveraging's main() on the NYSE leg on D: the table, --json, --output, an empty leg, the default day,
     --global, --no-next-day and the refused flags."""
@@ -821,7 +834,7 @@ MUTANTS = {
 
 def main():
     checks = [("window_dates", window_failures), ("screen_day", day_failures), ("the cut", cut_failures),
-              ("screens.traded", traded_failures)]
+              ("screens.traded", traded_failures), ("the table", table_failures)]
     checks += [(t, functools.partial(parity_failures, t)) for t in CASES]
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]

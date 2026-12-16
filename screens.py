@@ -162,7 +162,7 @@ def _print_table(doc, title, figures, rules_text):
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
           "".join(f"  {field:>15}" for field in figures))
     for pick in doc["picks"]:
-        print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {pick['name'] or '':<32}  "
+        print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {(pick['name'] or '')[:32]:<32}  "
               f"{pick['market_cap'] / 1e9:>10.2f}" + "".join(f"  {_figure(pick[field]):>15}" for field in figures))
     if not doc["picks"]:
         print("No qualifying stocks found.")
