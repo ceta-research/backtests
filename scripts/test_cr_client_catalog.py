@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Offline check of cr_client's data catalog methods (no network).
 
-list_schemas, list_tables, get_table, batch_columns and search_tables each send one request to their
-catalog route and return its JSON unchanged. A fake transport adapter on the client's requests session
+list_schemas, list_tables, get_table, batch_columns, search_tables, list_groups and get_llm_context
+each send one request to their catalog route and return its JSON unchanged. A fake transport adapter on the client's requests session
 records each prepared request and answers from FIXTURES, hand-made in the routes' shapes; sockets are
 blocked, so a request sent any other way fails its check. Covered: each method's host (the configured
 base URL's), HTTP method, path, query string, body, X-API-Key header and timeout (CATALOG_TIMEOUT);
 one request per call, so a page of tables is one GET and 51 pairs from a one-shot iterator are one
-POST, in order; subcategory's three states (left out, empty, a value); a "/" or a space in a schema or
+POST, in order; subcategory's three states (left out, empty, a value); list_groups' category, page and
+page_size sent as given, out-of-range values and an empty category included; get_llm_context's tables
+from a list, a tuple or a string, sent comma-joined as given (order, duplicates and spaces kept, an empty
+list, 200 and 201 names: the server trims and caps them); a "/" or a space in a schema or
 table name stays inside its own path segment in the prepared URL; a non-200 answer raises
-CetaResearchError holding the status and the body's first 500 characters; a base URL with a trailing
+CetaResearchError holding the operation, the status and the body's first 500 characters; a base URL with a trailing
 slash; and a name that is empty, "." or ".." raises ValueError before any request, since requests
 removes dot segments and the request would reach another route.
 
@@ -36,6 +39,8 @@ BASE = "https://example.test/api/v1"
 KEY = "test-key"
 CATALOG = "/api/v1/data-explorer/catalog"
 PAIRS = [("fmp", "stock_prices_daily"), ("fmp", "profile")]
+TWO = ["fmp.profile", "fmp.stock_eod"]
+NAMES = [f"s.t{i}" for i in range(201)]
 
 FIXTURES = {
     "index": {"schemas": [{"name": "fmp", "tableCount": 148}, {"name": "nse", "tableCount": 7}], "count": 2},
@@ -60,6 +65,14 @@ FIXTURES = {
     "search": {"query": "stock_prices", "count": 1, "limit": 2,
                "results": [{"catalog_id": 2, "schema_name": "fmp", "table_name": "stock_prices_daily",
                             "category": "market_data"}]},
+    "groups": {"groups": [{"value": "market_data", "tableCount": 12, "hasChildren": True},
+                          {"value": "", "tableCount": 3, "hasChildren": False}],
+               "totalCount": 2, "page": 1, "pageSize": 200, "totalPages": 1},
+    "llm": {"type_legend": {"s": "string", "d": "double"},
+            "tables": {"fmp.profile": {"columns": {"symbol": "s", "price": "d"}, "pk": ["symbol"]},
+                       "fmp.stock_eod": {"columns": {"symbol": "s", "date": "s", "close": "d"}}},
+            "tableCount": 2, "columnCount": 5, "charCount": 180, "truncated": False,
+            "droppedTables": ["fmp.no_such_table"], "errors": ["fmp.flaky_table"]},
 }
 
 # (name, fixture, call, method, path, query[, base URL]). list_tables' fixture says totalPages 4: still one GET.
@@ -85,6 +98,27 @@ CASES = [
     ("search_tables(q only)", "search", lambda cr: cr.search_tables("stock prices"),
      "GET", f"{CATALOG}/search", {"q": "stock prices"}),
     ("trailing slash", "index", lambda cr: cr.list_schemas(), "GET", CATALOG, {}, BASE + "/"),
+    ("list_groups", "groups", lambda cr: cr.list_groups("fmp"), "GET", f"{CATALOG}/fmp/groups", {}),
+    ("list_groups(options)", "groups", lambda cr: cr.list_groups("fmp", category="market_data", page=2, page_size=50),
+     "GET", f"{CATALOG}/fmp/groups", {"category": "market_data", "page": "2", "pageSize": "50"}),
+    ("list_groups(category='')", "groups", lambda cr: cr.list_groups("fmp", category=""),
+     "GET", f"{CATALOG}/fmp/groups", {"category": ""}),
+    ("list_groups(page=0, page_size=501)", "groups", lambda cr: cr.list_groups("fmp", page=0, page_size=501),
+     "GET", f"{CATALOG}/fmp/groups", {"page": "0", "pageSize": "501"}),
+    ("list_groups('a/b c?')", "groups", lambda cr: cr.list_groups("a/b c?"), "GET", f"{CATALOG}/a%2Fb%20c%3F/groups", {}),
+    ("get_llm_context", "llm", lambda cr: cr.get_llm_context(TWO), "GET", f"{CATALOG}/llm-context",
+     {"tables": "fmp.profile,fmp.stock_eod"}),
+    ("get_llm_context(str)", "llm", lambda cr: cr.get_llm_context("fmp.profile,fmp.stock_eod"),
+     "GET", f"{CATALOG}/llm-context", {"tables": "fmp.profile,fmp.stock_eod"}),
+    ("get_llm_context(tuple)", "llm", lambda cr: cr.get_llm_context(tuple(TWO)),
+     "GET", f"{CATALOG}/llm-context", {"tables": "fmp.profile,fmp.stock_eod"}),
+    ("get_llm_context(as given)", "llm", lambda cr: cr.get_llm_context([" b.t", "a.t", "a.t"]),
+     "GET", f"{CATALOG}/llm-context", {"tables": " b.t,a.t,a.t"}),
+    ("get_llm_context([])", "llm", lambda cr: cr.get_llm_context([]), "GET", f"{CATALOG}/llm-context", {"tables": ""}),
+    ("get_llm_context(200)", "llm", lambda cr: cr.get_llm_context(NAMES[:200]),
+     "GET", f"{CATALOG}/llm-context", {"tables": ",".join(NAMES[:200])}),
+    ("get_llm_context(201)", "llm", lambda cr: cr.get_llm_context(NAMES),
+     "GET", f"{CATALOG}/llm-context", {"tables": ",".join(NAMES)}),
 ]
 CALLS = {case[0]: case[2] for case in CASES}
 
@@ -200,6 +234,14 @@ def test_errors():
     expect_error("get_table", CALLS["get_table"], 404, '{"error": "table not found"}')
     expect_error("batch_columns", CALLS["batch_columns"], 403, '{"error": "API key lacks the write scope"}')
     expect_error("search_tables", CALLS["search_tables"], 400, '{"error": "q is required"}')
+    expect_error("list_groups", CALLS["list_groups"], 404, '{"error": "Catalog resource not found"}')
+    expect_error("list_groups(page=0, page_size=501)", CALLS["list_groups(page=0, page_size=501)"], 400,
+                 '{"error": "page must be >= 1"}')
+    expect_error("get_llm_context(201)", CALLS["get_llm_context(201)"], 400,
+                 '{"error": "tables list cannot exceed 200 entries"}')
+    for name, label in (("list_groups", "List catalog groups"), ("get_llm_context", "Get LLM context")):
+        _, e = expect_error(name, CALLS[name], 500, "engine unavailable")
+        check(e is None or str(e) == f"{label} failed (500): engine unavailable", f"{name} on 500: message {e!s:.200}")
 
     long_body = "x" * 500
     _, e = expect_error("list_schemas", CALLS["list_schemas"], 502, long_body + "TAIL", held=long_body)
@@ -217,7 +259,8 @@ def test_dot_segments_refused():
     for bad in ("", ".", ".."):
         for name, fn in ((f"list_tables({bad!r})", lambda cr: cr.list_tables(bad)),
                          (f"get_table('fmp', {bad!r})", lambda cr: cr.get_table("fmp", bad)),
-                         (f"get_table({bad!r}, 'profile')", lambda cr: cr.get_table(bad, "profile"))):
+                         (f"get_table({bad!r}, 'profile')", lambda cr: cr.get_table(bad, "profile")),
+                         (f"list_groups({bad!r})", lambda cr: cr.list_groups(bad))):
             a = FakeAdapter(FIXTURES["table"])
             run(name, fn, a, expect=ValueError)
             check(not a.sent, f"{name}: sent {len(a.sent)} requests, expected none")
