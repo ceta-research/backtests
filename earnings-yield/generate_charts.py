@@ -4,7 +4,7 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, benchmark_money, is_usd_benchmark_proxy, leg_invested,
                          localize_money_title, market_name, money, money_axis_label, money_formatter,
-                         not_ranked_lines, own_index_counts, own_index_verdict, save_own_index_chart)
+                         not_ranked_lines, own_index_cagr_lines, own_index_verdict, save_own_index_chart)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -221,29 +221,12 @@ def chart_comparison_cagr(filename):
     keys = sorted(comparison_legs(), key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(data, k, dividend_ties=DIVIDEND_TIES, not_called=NOT_CALLED)
                 for k in keys]
-    c = own_index_counts(verdicts)
-
-    def named(verdict):
-        return _names([k for k, v in zip(keys, verdicts) if v == verdict])
-
-    beat = ("Every market with a local index leads it as measured, but not every lead is clear."
-            if c["beat"] == c["ranked"] else
-            f"{c['beat']} of the {c['ranked']} markets with a local index lead it as measured.")
     save_own_index_chart(
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Earnings Yield: CAGR vs Own Index by Exchange (2000-2025)",
-        [FOOTER + ".",
-         f"Each market in its own currency against its own index. {beat}",
-         f"{named('div_tie')} lead by less than the dividends their price indices leave out: ties.",
-         f"{named('not_called')} lead by amounts within the 1.3%-3.5% dividend range, not called "
-         "either way."]
+        [FOOTER + "."] + own_index_cagr_lines(keys, verdicts)
         + not_ranked_lines(data, keys, verdicts) + excluded_lines(),
         dividend_ties=DIVIDEND_TIES, not_called=NOT_CALLED, notes=usd_notes(keys))
-
-
-def _names(keys):
-    names = [market_name(k, short=True) for k in keys]
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def chart_comparison_drawdown(filename):

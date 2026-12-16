@@ -13,8 +13,8 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, leg_excess, leg_invested,
-                         leg_is_too_thin, market_name, not_ranked_lines, own_index_counts,
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, leg_invested,
+                         leg_is_too_thin, market_name, not_ranked_lines, own_index_cagr_lines,
                          own_index_verdict, save_own_index_chart)
 
 results_dir = Path(__file__).parent / "results"
@@ -198,8 +198,9 @@ def left_out_lines():
             continue
         with open(p) as f:
             entry = json.load(f)
-        if leg_is_too_thin(entry):
-            inv, tot = leg_invested(entry)
+        counts = leg_invested(entry)
+        if leg_is_too_thin(counts):
+            inv, tot = counts
             thin.append(f"{market_name(key, short=True)} (too thin to test, invested {inv} of "
                         f"{tot} quarters)")
     return [f"Not shown: {', '.join(thin)}."] if thin else []
@@ -209,18 +210,10 @@ def chart_comparison_cagr(filename):
     """CAGR by exchange, each against its own index."""
     keys = sorted(comparison_legs(), key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(data, k, NOT_CLEAR_WIN) for k in keys]
-    c = own_index_counts(verdicts)
-    in_band = [f"{market_name(k, short=True)}'s {leg_excess(data[k]):+.2f} over the "
-               f"{benchmark_label(data, k)}" for k, v in zip(keys, verdicts) if v == "dividend"]
-    beat = f"All {c['beat']}" if c["beat"] == c["ranked"] else f"{c['beat']} of the {c['ranked']}"
     save_own_index_chart(
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Sector Momentum Rotation: CAGR vs Own Index by Exchange (2000-2025)",
-        [DATA_LINE,
-         f"Each market in its own currency against its own index. {beat} markets beat it as "
-         "measured.",
-         f"{c['clear']} keep a clear lead after the dividends price indices leave out "
-         f"({', '.join(in_band)} doesn't)."]
+        [DATA_LINE] + own_index_cagr_lines(keys, verdicts)
         + not_ranked_lines(data, keys, verdicts) + left_out_lines(),
         not_clear_win=NOT_CLEAR_WIN)
 

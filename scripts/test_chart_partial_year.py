@@ -16,7 +16,9 @@ A run on the run window keeps full years in annual_returns and a short final yea
               rising-yield), its
               generate_charts.py draws every chart of its typed-year comparison file (pinned at the topic's
               legacy ref) as the base ref did (same files, titles, footers, lines and bars; 52-week-high's
-              with the port's one named change, wh52_legacy), draws a partial leg with the helpers' series
+              with the port's one named change, wh52_legacy; asset-growth's and fcf-conversion's comparison
+              footers, legends and hatches are test_own_index_colours.py's, own_index_legacy, and rising-yield's
+              USD sentence, usd_clearance_legacy), draws a partial leg with the helpers' series
               and its own window text, and types no window in its source
   5 MUTANTS   each rule above, broken in a copy of chart_utils.py or a topic's generate_charts.py, fails a check
 
@@ -431,6 +433,37 @@ def wh52_legacy(name, fig, got):
     return fig
 
 
+# Comparison charts that colour by own_index_verdict() and print no win count: their footers, legends and bar
+# hatches are test_own_index_colours.py's to check; everything else here is still the base's.
+OWN_INDEX_CHARTS = ("comparison_cagr.png", "comparison_cagr_excess.png", "1_comparison_cagr.png")
+
+
+def own_index_legacy(name, fig, got):
+    """The base's snapshot of a typed-year chart, with a comparison chart's footers, legends and hatches as drawn."""
+    if name not in OWN_INDEX_CHARTS:
+        return fig
+    fig = copy.deepcopy(fig)
+    fig["footers"] = got["footers"]
+    for ax, ax_got in zip(fig["axes"], got["axes"]):
+        ax["legend"] = ax_got["legend"]
+        ax["bars"] = [(*b[:4], g[4]) for b, g in zip(ax["bars"], ax_got["bars"])] + ax["bars"][len(ax_got["bars"]):]
+    return fig
+
+
+USD_SENTENCE = re.compile(r"In USD, [^\n]*")
+
+
+def usd_clearance_legacy(name, fig, got):
+    """rising-yield's typed-year chart: the base's, with the comparison chart's USD sentence as drawn (it names the
+    markets that clear the S&P 500, with no count; test_own_index_colours.py checks it)."""
+    if name != "1_comparison_cagr.png":
+        return fig
+    fig = copy.deepcopy(fig)
+    drawn = [m.group(0) for m in map(USD_SENTENCE.search, got["footers"]) if m]
+    fig["footers"] = [USD_SENTENCE.sub(drawn[0], f) if drawn else f for f in fig["footers"]]
+    return fig
+
+
 WH52_SERIES = ('x, port_curve = growth_series(data, "portfolio", initial=1.0)\n'
                '    bench_curve = growth_series(data, "spy", initial=1.0)[1]\n')
 WH52_GC_MUTANTS = [
@@ -510,10 +543,10 @@ DG_GC_MUTANTS = [
 CHART_TOPICS = {
     "asset-growth": {"legacy_ref": LEGACY_REF, "charts": 20, "slugs": SLUGS, "slug_at": 0, "partial": "data",
                      "title_end": "({})", "leg_footer": True, "end_label": True, "bar_order": ("spy", "portfolio"),
-                     "mutants": GC_MUTANTS},
+                     "legacy": own_index_legacy, "mutants": GC_MUTANTS},
     "fcf-conversion": {"legacy_ref": "2a741b7", "charts": 34, "slugs": FCF_SLUGS, "slug_at": 1, "partial": "results",
                        "title_end": "{})", "leg_footer": False, "end_label": False,
-                       "bar_order": ("portfolio", "spy"), "mutants": FCF_GC_MUTANTS},
+                       "bar_order": ("portfolio", "spy"), "legacy": own_index_legacy, "mutants": FCF_GC_MUTANTS},
     "52-week-high": {"legacy_ref": "203203b", "base_ref": "203203b", "charts": 38, "slugs": WH52_SLUGS, "slug_at": 1,
                      "partial": "results",
                      "title_end": ("{}", "{})"), "leg_footer": False, "end_label": False,
@@ -525,7 +558,7 @@ CHART_TOPICS = {
     "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
                      "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
                      "compared": ("Australia (ASX)", "Brazil (SAO)"), "ranked": "comparison_legs",
-                     "mutants": RY_GC_MUTANTS},
+                     "legacy": usd_clearance_legacy, "mutants": RY_GC_MUTANTS},
 }
 
 

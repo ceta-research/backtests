@@ -29,7 +29,8 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_legend, currency_prefix, money_formatter
+from chart_utils import (benchmark_legend, currency_prefix, money_formatter, own_index_handles,
+                         own_index_verdict, style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -172,6 +173,7 @@ def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
     exchanges = []
     cagrs = []
+    verdicts = []
     # SPY (USD) reference line uses the actual US benchmark, not the first exchange's local index
     spy_cagr = ((all_data.get("NYSE_NASDAQ_AMEX", {}) or {}).get("spy") or {}).get("cagr")
     legs, cut_note = ranked_legs(all_data)
@@ -183,18 +185,20 @@ def plot_comparison_cagr(all_data, output_path):
         if cagr is not None:
             exchanges.append(exch.replace("_", "+"))
             cagrs.append(cagr)
+            verdicts.append(own_index_verdict(all_data, exch))
 
     if not exchanges:
         return
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    colors = [POSITIVE_COLOR if c >= (spy_cagr or 0) else NEGATIVE_COLOR for c in cagrs]
-    bars = ax.barh(exchanges, cagrs, color=colors, alpha=0.85)
+    bars = ax.barh(exchanges, cagrs, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
 
+    handles = own_index_handles(verdicts)
     if spy_cagr:
-        ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
-                   label=f"S&P 500, USD ({spy_cagr:.1f}%)")
-        ax.legend(fontsize=11)
+        handles.append(ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
+                                  label=f"S&P 500, USD ({spy_cagr:.1f}%)"))
+    ax.legend(handles=handles, title="Bar colour: CAGR vs its own index", fontsize=11)
 
     for bar, val in zip(bars, cagrs):
         ax.text(val + 0.1, bar.get_y() + bar.get_height() / 2,

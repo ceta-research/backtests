@@ -1,16 +1,15 @@
 """Generate all Asset Growth charts for blog posts from exchange_comparison.json."""
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
-                         hatch_partial, is_usd_benchmark_proxy, localize_money_title,
-                         money, money_axis_label, money_formatter,
-                         partial_note, window_end, window_text, windows_text)
+from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money,
+                         benchmark_tick, growth_series, hatch_partial, localize_money_title, money,
+                         money_axis_label, money_formatter, own_index_handles, own_index_verdict,
+                         partial_note, style_own_index_bars, usd_proxy_note, window_end, window_text,
+                         windows_text)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -216,13 +215,11 @@ def chart_comparison_cagr(filename):
     benches = [v["spy"]["cagr"] for k, v in exchanges_with_data]
     excesses = [v.get("comparison", {}).get("excess_cagr", c - b)
                 for (k, v), c, b in zip(exchanges_with_data, cagrs, benches)]
-    # No local index: measured against the S&P 500 in USD, a cross-currency gap.
-    cross_ccy = [k for k in names if is_usd_benchmark_proxy(data, k)]
-    colors = ["#9E9E9E" if k in cross_ccy else "#27ae60" if c > b else "#c0392b"
-              for k, c, b in zip(names, cagrs, benches)]
+    verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(names, excesses)]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(names) * 0.6)))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(names)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(names)))
@@ -232,13 +229,7 @@ def chart_comparison_cagr(filename):
     ax.set_xlim(right=max(max(cagrs), max(benches)) + 7)
     ax.set_title(f"Asset Growth: CAGR vs Own Benchmark by Exchange ({windows_text(data, names)})",
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=[
-        Patch(color="#27ae60", alpha=0.85, label="Beat its own benchmark"),
-        Patch(color="#c0392b", alpha=0.85, label="Trailed its own benchmark"),
-        Patch(color="#9E9E9E", alpha=0.85, label="No local index (vs S&P 500, USD)"),
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
@@ -246,13 +237,10 @@ def chart_comparison_cagr(filename):
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {benchmark_label(data, k)})",
                 va="center", fontsize=9)
 
-    beat = sum(c > b for k, c, b in zip(names, cagrs, benches) if k not in cross_ccy)
+    proxies = [k for k, v in zip(names, verdicts) if v == "no_index"]
     footer = ("Data: Ceta Research | Asset growth -20% to +10% plus quality filters, "
               "annual rebalance, equal weight\nReturns in local currency, each against its own "
-              "market's index")
-    if cross_ccy:
-        footer += f"; {', '.join(cross_ccy)} against the S&P 500 in USD"
-    footer += f". {beat} of {len(names) - len(cross_ccy)} beat their own benchmark."
+              f"market's index{usd_proxy_note(proxies)}.")
     if excluded:
         footer += f"\nExcluded (truncated window or never invested): {', '.join(excluded)}."
     # va="top" keeps a third (exclusions) line clear of the x-axis label.

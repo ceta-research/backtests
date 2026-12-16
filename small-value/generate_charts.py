@@ -7,9 +7,9 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
-                         is_usd_benchmark_proxy, leg_excess, localize_money_title, market_name,
+                         is_usd_benchmark_proxy, localize_money_title, market_name,
                          money, money_axis_label, money_formatter, not_ranked_lines,
-                         own_index_counts, own_index_verdict, save_own_index_chart)
+                         own_index_cagr_lines, own_index_verdict, save_own_index_chart)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -193,18 +193,11 @@ def chart_comparison_cagr(filename):
             if v.get("invested_periods", 0) > 0 and not v.get("window_truncated", False)]
     keys.sort(key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
     verdicts = [own_index_verdict(data, k, NOT_CLEAR_WIN) for k in keys]
-    c = own_index_counts(verdicts)
-    in_band = [f"{market_name(k, short=True)}'s {leg_excess(data[k]):+.2f} over the "
-               f"{benchmark_label(data, k)}" for k, v in zip(keys, verdicts) if v == "dividend"]
     save_own_index_chart(
         data, keys, [market_name(k) for k in keys], charts_dir / filename,
         "Small-Cap Value: CAGR vs Own Index by Exchange (2000-2025)",
         ["Data: Ceta Research | Same signal (P/B<1.5, small-cap, ROE>5%), annual July rebalance, "
-         "equal weight.",
-         f"Each market in its own currency against its own index. {c['beat']} of the {c['ranked']} "
-         f"markets with a local index beat it.",
-         f"{c['clear']} of those {c['beat']} keep the edge after the dividends price indices leave "
-         f"out ({', '.join(in_band)} doesn't)."]
+         "equal weight."] + own_index_cagr_lines(keys, verdicts)
         + not_ranked_lines(data, keys, verdicts),
         not_clear_win=NOT_CLEAR_WIN)
 

@@ -8,11 +8,10 @@ Usage:
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, benchmark_money,
-                         localize_money_title, money, money_axis_label, money_formatter)
+from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, benchmark_tick,
+                         localize_money_title, market_name, money, money_axis_label, money_formatter,
+                         own_index_handles, own_index_verdict, style_own_index_bars, usd_proxy_note)
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 
@@ -30,9 +29,6 @@ with open(results_file) as f:
     data = {k: v for k, v in json.load(f).items() if "error" not in v}   # --global records failed markets
 
 print(f"Loaded {len(data)} exchanges from {results_file}\n")
-
-# No local index data: measured against the S&P 500 in USD, a cross-currency gap.
-CROSS_CCY = {"JKT"}
 
 
 def get_cumulative_growth(exchange_key, initial=10000):
@@ -154,11 +150,11 @@ def chart_comparison_cagr():
     cagrs = [data[ex]["portfolio"]["cagr"] * 100 for ex in exchanges]
     benches = [data[ex]["spy"]["cagr"] * 100 for ex in exchanges]
     excesses = [data[ex]["comparison"]["excess_cagr"] * 100 for ex in exchanges]
-    colors = ["#9E9E9E" if ex in CROSS_CCY else "#27ae60" if c > b else "#c0392b"
-              for ex, c, b in zip(exchanges, cagrs, benches)]
+    verdicts = [own_index_verdict(data, ex, excess=e) for ex, e in zip(exchanges, excesses)]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(exchanges) * 0.6)))
-    ax.barh(range(len(exchanges)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(exchanges)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(exchanges)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(exchanges)))
@@ -168,26 +164,19 @@ def chart_comparison_cagr():
     ax.set_xlim(right=max(max(cagrs), max(benches)) + 8)
     ax.set_title("Graham Number Timing: CAGR vs Own Benchmark by Exchange (2000-2025)",
                  fontsize=14, fontweight="bold", pad=15)
-    # Legend lists only the colours actually drawn
-    swatches = [("#27ae60", "Beat its own benchmark"), ("#c0392b", "Trailed its own benchmark"),
-                ("#9E9E9E", "No local index (vs S&P 500, USD)")]
-    ax.legend(handles=[Patch(color=c, alpha=0.85, label=l) for c, l in swatches if c in colors] + [
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
     for i, (ex, c, b, e) in enumerate(zip(exchanges, cagrs, benches, excesses)):
-        bench_name = benchmark_label(data, ex) + (" in USD" if ex in CROSS_CCY else "")
+        bench_name = benchmark_label(data, ex) + (" in USD" if verdicts[i] == "no_index" else "")
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {bench_name})",
                 va="center", fontsize=9)
 
-    beat = sum(c > b for ex, c, b in zip(exchanges, cagrs, benches) if ex not in CROSS_CCY)
+    proxies = [market_name(k, short=True) for k, v in zip(exchanges, verdicts) if v == "no_index"]
     fig.text(0.5, -0.02,
              "Data: Ceta Research | Graham Number timing, quarterly rebalance, 2000-2025\n"
-             "Returns in local currency, each against its own market's index; Indonesia against the "
-             f"S&P 500 in USD. {beat} of {len(exchanges)} beat their own benchmark.",
+             f"Returns in local currency, each against its own market's index{usd_proxy_note(proxies)}.",
              ha="center", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

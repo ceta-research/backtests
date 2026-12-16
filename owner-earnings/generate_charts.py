@@ -1,14 +1,13 @@
 """Generate all Owner Earnings Yield charts for blog posts from exchange_comparison.json."""
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
-                         benchmark_money, localize_money_title, money, money_axis_label, money_formatter)
+                         benchmark_money, benchmark_tick, localize_money_title, money, money_axis_label,
+                         money_formatter, own_index_handles, own_index_verdict, style_own_index_bars)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -68,11 +67,6 @@ FOOTER = "Data: Ceta Research | OE Yield >5%, ROE >10%, OPM >10%, annual rebalan
 
 # Excluded from the comparison post (EXCLUDED_PRESETS in backtest.py) but still in exchange_comparison.json
 COMPARISON_EXCLUDED = {"XETRA"}
-# No local index data: measured against SPY in USD, so the gap is cross-currency
-CROSS_CCY_EXCHANGES = {"JSE", "TLV", "SAU"}
-EXCESS_POS_COLOR = "#4CAF50"
-EXCESS_NEG_COLOR = "#F44336"
-CROSS_CCY_COLOR = "#9E9E9E"
 COMPARISON_NAMES = {
     "US_MAJOR": "US (NYSE+NASDAQ+AMEX)", "India": "India (NSE)", "STO": "Sweden (STO)", "LSE": "UK (LSE)",
     "JSE": "South Africa (JSE)", "China": "China (SHH+SHZ)", "TLV": "Israel (TLV)", "JPX": "Japan (JPX)",
@@ -83,7 +77,7 @@ COMPARISON_NAMES = {
 COMPARISON_NOTE = ("Each exchange in local currency vs its own local index. JSE, TLV and SAU have no local index data, "
                    "so their local returns sit against the S&P 500 in USD.\n"
                    "Converted to USD (Jul 2000-Jul 2025): JSE roughly 4.6% (USD/ZAR +3.9%/yr), TLV roughly 7.0%, "
-                   "SAU 3.6% (riyal pegged). All three trail the S&P 500's 7.85%.")
+                   "SAU 3.6% (riyal pegged).")
 
 
 def comparison_exchanges(extra=lambda v: True):
@@ -222,16 +216,16 @@ def chart_comparison_cagr(filename):
     cagrs = [v["portfolio"]["cagr"] for _, v in exchanges_with_data]
     excess = [v["excess_cagr"] for _, v in exchanges_with_data]
     benches = [benchmark_cagr(data, k) for k in keys]
-    colors = [CROSS_CCY_COLOR if k in CROSS_CCY_EXCHANGES
-              else EXCESS_POS_COLOR if e > 0 else EXCESS_NEG_COLOR for k, e in zip(keys, excess)]
+    verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(keys, excess)]
 
     fig, ax = plt.subplots(figsize=(12, 8))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(keys)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     for i, (k, cagr, ex, bench) in enumerate(zip(keys, cagrs, excess, benches)):
         # Cross-currency rows get no excess figure: local CAGR vs a USD index isn't alpha
-        label = (f"{cagr:.2f}% (no local index; S&P 500 in USD)" if k in CROSS_CCY_EXCHANGES
+        label = (f"{cagr:.2f}% (no local index; S&P 500 in USD)" if verdicts[i] == "no_index"
                  else f"{cagr:.2f}% ({ex:+.2f}% vs {benchmark_label(data, k)})")
         ax.text(max(cagr, bench, 0) + 0.4, i, label, va="center", fontsize=9)
 
@@ -242,13 +236,7 @@ def chart_comparison_cagr(filename):
     ax.set_xlim(0, max(max(c, b) for c, b in zip(cagrs, benches)) + 10)
     ax.set_title("Owner Earnings Yield CAGR vs Local Benchmark by Exchange (2000-2025)",
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=[
-        Patch(color=EXCESS_POS_COLOR, alpha=0.85, label="Beat local index"),
-        Patch(color=EXCESS_NEG_COLOR, alpha=0.85, label="Trailed local index"),
-        Patch(color=CROSS_CCY_COLOR, alpha=0.85, label="No local index (vs S&P 500, USD)"),
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=10, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=10, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 

@@ -22,14 +22,15 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as mtick
-    from matplotlib.patches import Patch
     import numpy as np
 except ImportError:
     print("Error: matplotlib not installed. Run: pip install matplotlib")
     sys.exit(1)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import benchmark_label, benchmark_legend, currency_prefix, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title,
+                         money, money_axis_label, money_formatter, own_index_handles,
+                         own_index_verdict, style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -40,8 +41,6 @@ STRATEGY_COLOR = "#E65100"    # Deep orange (value investing classic)
 BENCHMARK_COLOR = "#9E9E9E"   # Gray
 POSITIVE_COLOR = "#43A047"    # Green
 NEGATIVE_COLOR = "#E53935"    # Red
-TIE_COLOR = "#CFCFCF"         # Light grey: within TIE_BAND of its own benchmark
-TIE_BAND = 0.2                # CAGR points
 
 
 def cumulative_growth(returns):
@@ -183,33 +182,21 @@ def full_window(legs):
     return f"{min(years)}-{max(years)}" if years else ""
 
 
-def excess_color(data):
-    """Bar colour from the leg's CAGR against ITS OWN benchmark, not the S&P 500 line."""
-    bench = (data.get("spy") or {}).get("cagr")
-    if bench is None:
-        return TIE_COLOR
-    excess = round(data["portfolio"]["cagr"] - bench, 2)
-    if abs(excess) < TIE_BAND:
-        return TIE_COLOR
-    return POSITIVE_COLOR if excess > 0 else NEGATIVE_COLOR
-
-
-def excess_legend_handles():
-    return [Patch(color=POSITIVE_COLOR, alpha=0.85, label=f"Ahead by {TIE_BAND} pts or more"),
-            Patch(color=NEGATIVE_COLOR, alpha=0.85, label=f"Behind by {TIE_BAND} pts or more"),
-            Patch(color=TIE_COLOR, alpha=0.85, label=f"Within {TIE_BAND} pts (tie)")]
-
-
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
     exchanges = []
     cagrs = []
-    colors = []
+    verdicts = []
     # Cross-market reference line. This is legitimately the S&P 500, so read it
     # from the US entry explicitly: taking whichever exchange happened to sort
     # first drew that market's LOCAL benchmark under an "S&P 500" label.
     spy_cagr = ((all_data.get(US_KEY) or {}).get("spy") or {}).get("cagr")
     legs, cut_note = ranked_legs(all_data)
+    no_bench = [k for k, d in legs.items() if (d.get("spy") or {}).get("cagr") is None]
+    if no_bench:   # no own-index verdict without its index's CAGR
+        legs = {k: d for k, d in legs.items() if k not in no_bench}
+        cut_note = "\n".join(filter(None, [cut_note, "Not ranked, no benchmark CAGR: "
+                                           + ", ".join(EXCHANGE_LABELS.get(k, (None, k))[1] for k in no_bench) + "."]))
 
     for exch, data in sorted(legs.items(),
                               key=lambda x: (x[1].get("portfolio") or {}).get("cagr") or -999,
@@ -218,15 +205,16 @@ def plot_comparison_cagr(all_data, output_path):
         if cagr is not None:
             exchanges.append(exch.replace("_", "+"))
             cagrs.append(cagr)
-            colors.append(excess_color(data))
+            verdicts.append(own_index_verdict(all_data, exch))
 
     if not exchanges:
         return
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    bars = ax.barh(exchanges, cagrs, color=colors, alpha=0.85)
+    bars = ax.barh(exchanges, cagrs, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
 
-    handles = excess_legend_handles()
+    handles = own_index_handles(verdicts)
     if spy_cagr:
         handles.append(ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
                                   label=f"S&P 500 ({spy_cagr:.1f}%)"))

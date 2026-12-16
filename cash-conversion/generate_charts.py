@@ -3,11 +3,11 @@ import matplotlib
 matplotlib.use('Agg')
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, is_usd_benchmark_proxy,
-                         localize_money_title, money, money_axis_label, money_formatter)
+from chart_utils import (RANKED_VERDICTS, benchmark_label, benchmark_legend, benchmark_money,
+                         benchmark_tick, localize_money_title, money, money_axis_label, money_formatter,
+                         own_index_handles, own_index_verdict, style_own_index_bars, usd_proxy_note)
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 import json
 from pathlib import Path
@@ -60,7 +60,6 @@ C_LOW = "#2563eb"     # blue - Low CCC
 C_MID = "#6b7280"     # gray - Mid CCC
 C_HIGH = "#ea580c"    # orange - High CCC
 C_SPY = "#111827"     # black - SPY
-C_BEAT, C_TRAIL, C_PROXY = "#27ae60", "#c0392b", "#9E9E9E"  # vs own benchmark; grey = S&P 500 (USD) proxy
 
 
 def load_all_results():
@@ -225,24 +224,28 @@ def chart_annual_returns(data, universe, region):
 
 
 def comparison_legs(data, metric):
-    """(universe, low_ccc metric, own-benchmark metric, is USD proxy) per market, plus exclusions."""
+    """Market, Low CCC and benchmark metrics, CAGR excess and verdict, plus exclusions."""
     legs, excluded = [], []
     for universe, d in data.items():
-        invested = len(d.get("annual_returns", [])) - d.get("cash_periods", {}).get("low", 0)
+        total = len(d.get("annual_returns", []))
+        invested = total - cash_years(d, "low")
         if d.get("window_truncated", False) or invested <= 0:
             excluded.append(REGION_LABELS.get(universe, universe))
             continue
-        legs.append((universe, d["portfolios"]["low_ccc"][metric],
-                     d["portfolios"]["sp500"][metric], is_usd_benchmark_proxy(data, universe)))
+        low, bench = d["portfolios"]["low_ccc"], d["portfolios"]["sp500"]
+        excess = d.get("low_vs_spy")
+        if excess is None:
+            excess = low["cagr"] - bench["cagr"]
+        verdict = own_index_verdict(data, universe, excess=excess, invested=(invested, total))
+        legs.append((universe, low[metric], bench[metric], excess, verdict))
     return legs, excluded
 
 
-def comparison_footer(data, legs, excluded, n_beat, verb):
-    """Three-line footer: method, benchmark basis, beat count (proxies excluded), exclusions, cash."""
-    proxies = [REGION_LABELS.get(u, u) for u, _, _, p in legs if p]
+def comparison_footer(data, legs, excluded):
+    """Method, benchmark basis, exclusions and cash years."""
+    proxies = [REGION_LABELS.get(u, u) for u, *_, verdict in legs if verdict == "no_index"]
     note = "Returns in local currency, each against its own market's index"
-    note += f"; {', '.join(proxies)} against the S&P 500 in USD." if proxies else "."
-    note += f" {n_beat} of {len(legs) - len(proxies)} {verb} their own benchmark."
+    note += usd_proxy_note(proxies) + "."
     if excluded:
         note += f" Excluded (truncated window or never invested): {', '.join(excluded)}."
     if any(cash_years(data[u], "low") for u, *_ in legs):
@@ -258,16 +261,6 @@ def leg_label(data, universe):
     return f"{label}, {n} yrs cash" if n else label
 
 
-def comparison_legend(any_proxy, beat, trail, marker):
-    handles = [Patch(color=C_BEAT, alpha=0.85, label=beat),
-               Patch(color=C_TRAIL, alpha=0.85, label=trail)]
-    if any_proxy:
-        handles.append(Patch(color=C_PROXY, alpha=0.85, label="No local index (vs S&P 500, USD)"))
-    handles.append(Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-                          markeredgewidth=3, label=marker))
-    return handles
-
-
 def chart_comparison_cagr(data):
     """Chart 3: Low CCC CAGR by exchange, each against its own benchmark (marker)."""
     legs, excluded = comparison_legs(data, "cagr")
@@ -275,14 +268,13 @@ def chart_comparison_cagr(data):
         return
     legs.sort(key=lambda x: x[1], reverse=True)
 
-    names = [leg_label(data, u) for u, _, _, _ in legs]
-    cagrs = [c for _, c, _, _ in legs]
-    benches = [b for _, _, b, _ in legs]
-    colors = [C_PROXY if p else C_BEAT if c > b else C_TRAIL for _, c, b, p in legs]
+    universes, cagrs, benches, _, verdicts = zip(*legs)
+    names = [leg_label(data, u) for u in universes]
 
     fig, ax = plt.subplots(figsize=(12, 7))
 
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(names)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(names)))
@@ -292,19 +284,15 @@ def chart_comparison_cagr(data):
     ax.set_xlim(right=max(max(cagrs), max(benches)) + 7)
     ax.set_title("Low CCC Portfolio CAGR vs Own Benchmark by Exchange (2000-2025)",
                  fontsize=13, fontweight="bold", pad=15)
-    ax.legend(handles=comparison_legend(any(p for *_, p in legs), "Beat its own benchmark",
-                                        "Trailed its own benchmark", "Benchmark CAGR"),
-              fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.2, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    for i, (u, c, b, _) in enumerate(legs):
-        e = data[u].get("low_vs_spy", c - b)
+    for i, (u, c, b, e, _) in enumerate(legs):
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {bench_name(data, u)})",
                 va="center", fontsize=9)
 
-    beat = sum(c > b for _, c, b, p in legs if not p)
-    fig.text(0.5, -0.04, comparison_footer(data, legs, excluded, beat, "beat"),
+    fig.text(0.5, -0.04, comparison_footer(data, legs, excluded),
              ha="center", va="top", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()
@@ -322,14 +310,16 @@ def chart_comparison_drawdown(data):
     # Sort by drawdown: least negative (best) at top
     legs.sort(key=lambda x: x[1], reverse=True)
 
-    names = [leg_label(data, u) for u, _, _, _ in legs]
-    drawdowns = [dd for _, dd, _, _ in legs]
-    bench_dds = [b for _, _, b, _ in legs]
-    colors = [C_PROXY if p else C_BEAT if dd > b else C_TRAIL for _, dd, b, p in legs]
+    universes, drawdowns, bench_dds, _, verdicts = zip(*legs)
+    names = [leg_label(data, u) for u in universes]
 
     fig, ax = plt.subplots(figsize=(12, 7))
 
-    ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), drawdowns, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
+    for bar, verdict in zip(bars, verdicts):
+        if verdict in RANKED_VERDICTS:
+            bar.set_facecolor(C_LOW)
     ax.scatter(bench_dds, range(len(names)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(names)))
@@ -339,8 +329,9 @@ def chart_comparison_drawdown(data):
     ax.set_xlim(left=min(min(drawdowns), min(bench_dds)) - 8)
     ax.set_title("Low CCC Portfolio Max Drawdown vs Own Benchmark by Exchange (2000-2025)",
                  fontsize=13, fontweight="bold", pad=15)
-    ax.legend(handles=comparison_legend(any(p for *_, p in legs), "Shallower than its own benchmark",
-                                        "Deeper than its own benchmark", "Benchmark max drawdown"),
+    handles = [Patch(color=C_LOW, alpha=0.85, label="Low CCC max drawdown")]
+    handles += own_index_handles(verdicts, only=("no_index", "thin"))
+    ax.legend(handles=handles + [benchmark_tick("Benchmark max drawdown")],
               fontsize=9, loc="upper left", bbox_to_anchor=(1.01, 1))  # outside: in-axes it hid markers
     ax.grid(True, alpha=0.2, axis="x", linestyle="--")
     ax.set_axisbelow(True)
@@ -350,8 +341,7 @@ def chart_comparison_drawdown(data):
         x_pos = (b if 0 < dd - b < 6 else dd) - 0.5
         ax.text(x_pos, i, f"{dd:.1f}%", va="center", ha="right", fontsize=10, fontweight="bold")
 
-    beat = sum(dd > b for _, dd, b, p in legs if not p)
-    fig.text(0.5, -0.04, comparison_footer(data, legs, excluded, beat, "fell less than"),
+    fig.text(0.5, -0.04, comparison_footer(data, legs, excluded),
              ha="center", va="top", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

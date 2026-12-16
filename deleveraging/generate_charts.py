@@ -10,15 +10,14 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
-                         benchmark_money, currency_code, is_usd_benchmark_proxy, localize_money_title,
-                         money, money_axis_label, money_formatter)
+                         benchmark_money, benchmark_tick, currency_code, localize_money_title, money,
+                         money_axis_label, money_formatter, own_index_handles, own_index_verdict,
+                         style_own_index_bars, usd_proxy_note)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -47,7 +46,6 @@ COLORS = {
     "KSC": "#7d6608",
     "SPY": "#aab7b8",
 }
-C_BEAT, C_TRAIL, C_PROXY = "#27ae60", "#e74c3c", "#9E9E9E"  # comparison bars; grey = S&P 500 (USD) proxy
 
 EXCHANGE_LABELS = {
     "NYSE_NASDAQ_AMEX": "Deleveraging US",
@@ -356,24 +354,11 @@ def comparison_title(what, legs):
     return f"Deleveraging Strategy: {what} ({' / '.join(sorted({window(v) for _, v in legs}))})"
 
 
-def comparison_legend(any_proxy, marker=None):
-    handles = [Patch(color=C_BEAT, alpha=0.85, label="Beat its own benchmark"),
-               Patch(color=C_TRAIL, alpha=0.85, label="Trailed its own benchmark")]
-    if any_proxy:
-        handles.append(Patch(color=C_PROXY, alpha=0.85, label="No local index (vs S&P 500, USD)"))
-    if marker:
-        handles.append(Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-                              markeredgewidth=3, label=marker))
-    return handles
-
-
-def comparison_footer(legs, left_out, thin):
-    """Footer: method, benchmark basis, beat count (S&P 500 proxies not counted), markets not ranked, cash."""
-    proxies = [short_name(k) for k, _ in legs if is_usd_benchmark_proxy(data, k)]
-    counted = [v for k, v in legs if not is_usd_benchmark_proxy(data, k)]
+def comparison_footer(legs, verdicts, left_out, thin):
+    """Method, benchmark basis, markets not ranked, and cash quarters."""
+    proxies = [short_name(k) for (k, _), v in zip(legs, verdicts) if v == "no_index"]
     note = "Returns in local currency, each against its own market's index"
-    note += f"; {', '.join(proxies)} against the S&P 500 in USD, not counted." if proxies else "."
-    note += f" {sum(excess_cagr(v) > 0 for v in counted)} of {len(counted)} beat their own benchmark."
+    note += usd_proxy_note(proxies) + "."
     if thin:
         note += f"\nToo thin to test (mostly cash, not ranked): {', '.join(thin)}."
     if left_out:
@@ -396,11 +381,11 @@ def chart_comparison_cagr(filename, legs, left_out, thin):
     cagrs = [v["portfolio"]["cagr"] for _, v in legs]
     benches = [v["spy"]["cagr"] for _, v in legs]
     excesses = [excess_cagr(v) for _, v in legs]
-    proxy = [is_usd_benchmark_proxy(data, k) for k, _ in legs]
-    colors = [C_PROXY if p else C_BEAT if e > 0 else C_TRAIL for p, e in zip(proxy, excesses)]
+    verdicts = [own_index_verdict(data, k, excess=e) for (k, _), e in zip(legs, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, max(5, len(names) * 0.65)))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(names)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(names)))
@@ -410,7 +395,7 @@ def chart_comparison_cagr(filename, legs, left_out, thin):
     ax.set_xlim(right=max(cagrs + benches) + 7)
     ax.set_title(comparison_title("CAGR vs Own Benchmark by Exchange", legs),
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=comparison_legend(any(proxy), "Benchmark CAGR"), fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
@@ -418,7 +403,7 @@ def chart_comparison_cagr(filename, legs, left_out, thin):
         ax.text(max(cagr, bench, 0) + 0.3, i, f"{cagr:.2f}% ({exc:+.2f} vs {benchmark_legend(data, k)})",
                 va="center", fontsize=9)
 
-    fig.text(0.5, -0.02, comparison_footer(legs, left_out, thin), ha="center", va="top",
+    fig.text(0.5, -0.02, comparison_footer(legs, verdicts, left_out, thin), ha="center", va="top",
              fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()
@@ -437,11 +422,11 @@ def chart_comparison_excess(filename, legs, left_out, thin):
 
     names = [leg_label(k, v) for k, v in legs]
     excesses = [excess_cagr(v) for _, v in legs]
-    proxy = [is_usd_benchmark_proxy(data, k) for k, _ in legs]
-    colors = [C_PROXY if p else C_BEAT if e > 0 else C_TRAIL for p, e in zip(proxy, excesses)]
+    verdicts = [own_index_verdict(data, k, excess=e) for (k, _), e in zip(legs, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, max(5, len(names) * 0.65)))
-    ax.barh(range(len(names)), excesses, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), excesses, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
 
     ax.axvline(x=0, color="black", linewidth=1.0)
     ax.set_yticks(range(len(names)))
@@ -451,7 +436,7 @@ def chart_comparison_excess(filename, legs, left_out, thin):
     ax.margins(x=0.12)  # room for the value labels past both bar ends
     ax.set_title(comparison_title("Excess Return vs Own Benchmark by Exchange", legs),
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=comparison_legend(any(proxy)), fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts), fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
@@ -459,7 +444,7 @@ def chart_comparison_excess(filename, legs, left_out, thin):
         ax.text(exc + 0.1 if exc >= 0 else exc - 0.1, i, f"{exc:+.2f}%", va="center",
                 ha="left" if exc >= 0 else "right", fontsize=10, fontweight="bold")
 
-    fig.text(0.5, -0.02, comparison_footer(legs, left_out, thin), ha="center", va="top",
+    fig.text(0.5, -0.02, comparison_footer(legs, verdicts, left_out, thin), ha="center", va="top",
              fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

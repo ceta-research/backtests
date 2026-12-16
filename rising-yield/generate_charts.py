@@ -16,7 +16,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
                          hatch_partial, localize_money_title, money, money_axis_label, money_formatter, partial_note,
-                         window_end, window_text, windows_text)
+                         usd_clearance_line, window_end, window_text, windows_text)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -400,14 +400,11 @@ def chart_comparison_cagr(filename):
         ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
                 bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
 
-    winners = sorted((u, n.split(" (")[0]) for u, n, b in zip(usds, names, beats) if b)[::-1]
-    cleared = (f"{len(winners)} of {len(keys)} clear it: {', '.join(n for u, n in winners)}." if winners
-               else f"none of {len(keys)} clear it.")
     fig.text(0.5, -0.05,
              f"{footer(keys)}\n"
              "Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
              "July 2000 to July 2025.\n"
-             f"Dashed line: S&P 500 total return (SPY) in USD. In USD, {cleared}",
+             f"Dashed line: S&P 500 total return (SPY) in USD. {usd_clearance_line(usds, names, beats)}",
              ha="center", fontsize=8, color="#7f8c8d")
     if note:
         fig.text(0.5, -0.06, note, ha="center", va="top", fontsize=8, color="#7f8c8d")
