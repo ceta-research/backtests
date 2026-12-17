@@ -72,6 +72,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
+BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 FILING_LAG_DAYS = 45          # an FY row counts from 45 days after its period end
 CURRENT_ROW_MAX_DAYS = 410    # current FY rows: a period end after T-410 days (45 + 365)
@@ -81,6 +82,36 @@ PRIOR_FY_MAX_DAYS = 430       # (52/53-week years and a moved year-end fit; a sk
 # inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V1
 UNIVERSE_RULES = UNIVERSE_RULES_V2
+
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("germany", ["XETRA"]),
+    ("sweden", ["STO"]),
+    ("canada", ["TSX"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("japan", ["JPX"]),
+    ("uk", ["LSE"]),
+    ("australia", ["ASX"]),
+    ("korea", ["KSC"]),
+    ("brazil", ["SAO"]),
+    ("switzerland", ["SIX"]),
+    ("taiwan", ["TAI"]),
+    ("thailand", ["SET"]),
+    ("saudi", ["SAU"]),
+]
+
+
+def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    """The leg's size floor and rule objects, by the fetch's and screen_stocks' argument names: run_single and
+    screen.py (through screens.run_day) build theirs here."""
+    return {
+        "mktcap_min": get_mktcap_threshold(exchanges, use_low_threshold=True),
+        "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
+        "ur": UniverseRules(UNIVERSE_RULES),
+        "guard": PriorYearGuard(),
+    }
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
@@ -280,12 +311,13 @@ def _candidates_sql(cap_test, events=False):
 _paired = partial(guarded_sql, "prior_guard")
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None, guard=None):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None, guard=None, figures=False):
     """Screen for low asset growth quality stocks.
 
     Computes YoY asset growth from each company's current FY balance sheet and its own prior FY row.
     Returns list of (symbol, market_cap) tuples sorted by asset growth ASC, top MAX_STOCKS after the
     prior-year guard and the security dedup.
+    With figures=True each tuple also includes the asset growth.
     dc (data_utils.DataChecks): when on, NVDR twins share a security (check N); it also records the
     screen's twin and market-cap events. ur-2's class twins share a security in every mode, so an SAO
     company holds one line. ur: the leg's data_utils.UniverseRules (its removals act at the fetch, its
@@ -322,7 +354,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
         dc.twins(con, paired, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _ in picked])
         dc.caps(con, _paired(_started(_candidates_sql(CAP_FAIL_TEST, events=True), late)), params + [mktcap_min],
                 target_date, mktcap_min)
-    return picked
+    return rows if figures else picked
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -542,11 +574,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     --end-date or --end-year)."""
     win = win.for_leg(universe_name)
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
-    dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
-    ur = UniverseRules(UNIVERSE_RULES)
-    guard = PriorYearGuard()
-
-    mktcap_threshold = get_mktcap_threshold(exchanges, use_low_threshold=True)
+    rules = leg_rules(exchanges, data_checks, full_holdings)
+    dc, ur, guard = rules["dc"], rules["ur"], rules["guard"]
+    mktcap_threshold = rules["mktcap_min"]
     mktcap_label = f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9 else f"{mktcap_threshold/1e6:.0f}M"
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "Same-day close (legacy)" if offset_days == 0 else "Next-day close (MOC)"
@@ -561,7 +591,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
+    rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win)
@@ -689,30 +719,11 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("germany", ["XETRA"]),
-            ("sweden", ["STO"]),
-            ("canada", ["TSX"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("japan", ["JPX"]),
-            ("uk", ["LSE"]),
-            ("australia", ["ASX"]),
-            ("korea", ["KSC"]),
-            ("brazil", ["SAO"]),
-            ("switzerland", ["SIX"]),
-            ("taiwan", ["TAI"]),
-            ("thailand", ["SET"]),
-            ("saudi", ["SAU"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         # one end date for every leg: the latest day every leg traded, or the pin
-        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in presets_to_run})
+        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in GLOBAL_LEGS})
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

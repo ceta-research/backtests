@@ -1,7 +1,7 @@
 {
  "_note": "Stage B wave 3: the market legs of 6 topics, one backtest.py run per leg. Same layout as wave2.json: _source says what the legs mirror, _outputs maps a leg to the file under <topic>/results/ its ltp run is installed as, and exchange_comparison.json is rebuilt after that. _checks is the --check list that applies to the topic: run the gate once per check set, with --topic. pairs = the stage A gate pairs (load_legs needs one even where stage-a does not run). See scripts/LTP_GATE.md.",
  "52-week-high": {
-  "_source": "backtest.py --global presets_to_run, one run per market (taiwan is TAI and canada TSX there, as in the live files). us is --preset us: the same book as --global's NYSE,NASDAQ,AMEX, labelled US_MAJOR as the live file is. norway stays benchmark-truncated (^OSEAX starts 2013); it is the whole-topic ltp rerun's leg, not a wave3_osl.json repair. australia and brazil joined the presets when the topic moved to the data checks and ur-4. --end-date 2026-11-19: the window of the live files, a November 2026 rerun. --full-holdings, last on every leg: the topic's cost_model states its turnover convention (trades), and a committed leg's rows are recomputed from its holdings_full lists (scripts/cost_conventions.py, gate 15)",
+  "_source": "backtest.py GLOBAL_LEGS (the --global list), one run per market (taiwan is TAI and canada TSX there, as in the live files). us is --preset us: the same book as --global's NYSE,NASDAQ,AMEX, labelled US_MAJOR as the live file is. norway stays benchmark-truncated (^OSEAX starts 2013); it is the whole-topic ltp rerun's leg, not a wave3_osl.json repair. australia and brazil joined the presets when the topic moved to the data checks and ur-4. --end-date 2026-11-19: the window of the live files, a November 2026 rerun. --full-holdings, last on every leg: the topic's cost_model states its turnover convention (trades), and a committed leg's rows are recomputed from its holdings_full lists (scripts/cost_conventions.py, gate 15)",
   "_checks": "stage-a,det,flip: 5 runs a leg (both, drop, ltp, default, ltp.rep)",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
@@ -91,7 +91,7 @@
   }
  },
  "defensive-quality": {
-  "_source": "backtest.py --global presets_to_run, plus two legs it does not run and the comparison post cites: china_shh (SHH alone, the October post's China row; the charts' and the November posts' China is SHZ_SHH) and southafrica (JNB, cited as all cash). us is --exchange, so universe equals the comparison key; the live file was a --preset us run of the same exchanges. india is NSE: the live comparison key BSE_NSE has no leg. --end-year 2025: the published window, since the topic moved to the run window",
+  "_source": "backtest.py GLOBAL_LEGS (the --global list), plus two legs it does not run and the comparison post cites: china_shh (SHH alone, the October post's China row; the charts' and the November posts' China is SHZ_SHH) and southafrica (JNB, cited as all cash). us is --exchange, so universe equals the comparison key; the live file was a --preset us run of the same exchanges. india is NSE: the live comparison key BSE_NSE has no leg. --end-year 2025: the published window, since the topic moved to the run window",
   "_checks": "stage-a,det,flip: 5 runs a leg (both, drop, ltp, default, ltp.rep)",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {

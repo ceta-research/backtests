@@ -1217,7 +1217,8 @@ Not fixed yet, found in the third wave:
 - The live screens don't match the reruns: `dcf-discount/screen.py` has no currency, fund, cap,
   listing or dedup rule, and the pairs screens rank today's actively trading names.
   `52-week-high/screen.py` now runs the backtest's own fetch and screen on the day it runs (ur-4,
-  data checks dc-3, the traded-bar rule, the listing rules and the dedup).
+  data checks dc-3, the traded-bar rule, the listing rules and the dedup), and so does
+  `defensive-quality/screen.py` (ur-1 with the yield rule, data checks dc-1).
 - dcf-discount's Brazil and Australia legs are retraction pages and still read the price
   table whose split adjustments those pages blame, so whether their new figures are clean
   isn't determined.

@@ -122,7 +122,8 @@ wave1 holds every market leg of cyclical-timing (16), asset-growth (16), fcf-con
 cash-conversion (15) and graham-net-net (8), 71 legs. Each mirrors what the topic's own multi-market
 runner does, so a leg's JSON is the per-market file the global run writes:
 
-- cyclical-timing, asset-growth, fcf-conversion: the `--global` `presets_to_run` list, as
+- cyclical-timing, asset-growth, fcf-conversion: the `--global` list (cyclical-timing's `presets_to_run`, the
+  other two's `GLOBAL_LEGS`), as
   `--exchange <comma list>` (taiwan is `TAI,TWO` in cyclical-timing, `TAI` in the other two).
   Neither asset-growth's nor fcf-conversion's `--global` has a singapore entry any more (their old
   `"SGX"` matched no rows and was never published; `EXCHANGE_PRESETS` singapore is `SES`), so each
