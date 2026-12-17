@@ -175,6 +175,11 @@ python3 low-debt/generate_charts.py
 
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup, prior year fix and cash rule still apply)
 python3 low-debt/backtest.py --exchange LSE --exit-method drop
+
+# Live screen (see Known limits)
+python3 low-debt/screen.py --preset india
+python3 low-debt/screen.py --exchange NYSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 low-debt/screen.py --global                                     # every market of --global, one table each
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -209,7 +214,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 - One line per ISIN isn't one line per company. Second share classes, preference shares and Thai `-R` lines have their own ISINs, so they are held beside the ordinary share and each counts as a holding. Among the first 20 recorded names, two or more lines with the same ticker root appear in all 16 of Thailand's invested years (PTTEP.BK with PTTEP-R.BK, for example), all 16 of Sweden's (ATCO-A.ST with ATCO-B.ST), 21 of Canada's 23 (MFC.TO with MFC-PB.TO and MFC-PC.TO), 13 of the US's 25 (BRK-A with BRK-B) and 2 of the UK's 20 (BP.L with BP-B.L in 2005 and 2006). Germany's 2024 record holds HEN.DE with HEN3.DE, FPE.DE with FPE3.DE and KSB.DE with KSB3.DE. Avg stocks counts lines, not companies. Each record lists 20 names only, so these counts are lower bounds.
 - The four statements are each taken at their own latest row and aren't forced onto the same fiscal period.
 - Japan's 2024 book holds 4298.T, whose prices in the data sit around 19 billion yen a share. Entry and exit are on the same scale, so its return for the year is usable, but the price levels are corrupt upstream.
-- `screen.py` (the current-day screen) predates the listing rules, the dedup and the prior year fix. The backtest doesn't use it.
+- `screen.py` lists every name the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its 45-day lag, listing rules, dedup and prior year fix, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its F-Score and D/E. The old screen stood in for the F-Score with trailing-twelve-month profitability and interest cover and listed the 30 lowest D/E ratios. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -226,7 +231,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (see Known limits) |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

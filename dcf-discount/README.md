@@ -135,7 +135,7 @@ These results were rerun with the campaign's changes, described in METHODOLOGY.m
 - **Same-ISIN dedup.** A security listed under more than one ticker is held once, on every market.
 - **No `isActivelyTrading` filter.** The published run kept only companies still listed today, in every year. The universe now includes companies that stopped trading later, as far as the data holds them (see Known limits).
 - **Entry-side cash rule.** The published files predated the check that at least 10 screened names have a usable entry price. They decided cash on the screen count alone.
-- **Selection fix.** Each company is now tested on its latest fiscal-year filing. The published code took the latest filing that passed (positive free cash flow in the reporting currency), so a company whose cash flow had turned negative stayed in the screen on an older filing. The FCF yield is also capped at 50%, as the SQL screens printed in the topic's posts already were (`screen.py` isn't; see Known limits).
+- **Selection fix.** Each company is now tested on its latest fiscal-year filing. The published code took the latest filing that passed (positive free cash flow in the reporting currency), so a company whose cash flow had turned negative stayed in the screen on an older filing. The FCF yield is also capped at 50%, as the SQL screens printed in the topic's posts already were.
 
 What moved by more than 1pp, and the verdict changes:
 
@@ -163,8 +163,10 @@ python3 dcf-discount/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup, selection fix and cash rule still apply)
 python3 dcf-discount/backtest.py --preset uk --exit-method drop
 
-# Current-day screen (see Known limits)
+# Live screen (see Known limits)
 python3 dcf-discount/screen.py --preset india
+python3 dcf-discount/screen.py --exchange NYSE --date 2026-04-01 --csv    # a given day; --json, --output FILE
+python3 dcf-discount/screen.py --global                                     # every market of --global, one table each
 ```
 
 | Market | `--preset` | Exchanges | Output file | Listing rule |
@@ -200,7 +202,7 @@ python3 dcf-discount/screen.py --preset india
 - **Lines that aren't ordinary shares.** Preferred lines, Thai NVDR lines and other second lines of a company have their own ISINs, so they take their own slots. Among the first ten names recorded for each invested year (the highest-yielding ten), preferred lines take 78 of 250 slots in Canada (31.2%; MFC-PB.TO and POW-PC.TO, for example), preferred lines 43 of 190 in Korea (22.6%), preference shares 20 of 190 in the UK (10.5%; AV-A.L, AV-B.L, SANB.L, RSAB.L) and preferred lines 18 of 210 in Germany (8.6%; MAN3.DE, VOW3.DE). In Thailand NVDR lines take 70 of 200 (35.0%) and foreign-board lines 3 more, often beside the ordinary line (SCB.BK and SCB-R.BK). The US holds 10 preferred or note lines in 250 (4.0%). These were identified by ticker convention (for the named US and LSE lines, by name), not by a flag in the data. Each record lists ten names only, so these are counts over the highest-yielding names and the share in the whole book isn't known. Avg stocks counts lines, not companies.
 - China's books hold Shenzhen B shares (200xxx.SZ, quoted in Hong Kong dollars) in 13 of 250 recorded slots.
 - The entry floor of 1.00 is in local units. A name with no price bar in the 10-day entry window isn't buyable either; the pre-rerun replica found that this, not the floor, is what thins Switzerland's books.
-- `screen.py` (the current-day screen) predates the rerun: it takes the latest filing with positive free cash flow, applies no reporting-currency rule, no fund or ETF filter, no 50% cap, no listing rule and no dedup. The backtest doesn't use it.
+- `screen.py` lists the up to 50 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, reporting-currency rule, fund and ETF filter, 50% cap, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its FCF yield. Under `--global`, Singapore (SGX) has had no listed line in the data since at least December 2026, so the screen leaves it out of the choice of day, says so on stderr and prints its empty book. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -214,7 +216,7 @@ python3 dcf-discount/screen.py --preset india
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current-day screen (see Known limits) |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from the 16 region files |
 | `README.md` | This file |
 | `results/` | `<region>.json` per market |
