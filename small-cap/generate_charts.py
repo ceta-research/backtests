@@ -1,15 +1,13 @@
 """Generate all Small-Cap Growth charts for blog posts from exchange_comparison.json."""
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
-                         is_usd_benchmark_proxy, localize_money_title, money, money_axis_label,
-                         money_formatter)
+                         benchmark_tick, localize_money_title, money, money_axis_label, money_formatter,
+                         own_index_handles, own_index_verdict, style_own_index_bars, usd_proxy_note)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -208,13 +206,11 @@ def chart_comparison_cagr(filename):
     # recorded excess (unrounded inputs) so labels match the post: India +0.41, not 12.46-12.06
     excesses = [v.get("comparison", {}).get("excess_cagr", c - b)
                 for (k, v), c, b in zip(exchanges_with_data, cagrs, benches)]
-    # Local CAGR vs the S&P 500 in USD is a currency gap, not a beat: grey, not counted.
-    cross = [is_usd_benchmark_proxy(data, k) for k in raw_keys]
-    colors = ["#9E9E9E" if x else "#27ae60" if c > b else "#c0392b"
-              for x, c, b in zip(cross, cagrs, benches)]
+    verdicts = [own_index_verdict(data, k, excess=e) for k, e in zip(raw_keys, excesses)]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(names) * 0.6)))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
     ax.scatter(benches, range(len(names)), marker="|", s=500, linewidths=3, color="black", zorder=3)
 
     ax.set_yticks(range(len(names)))
@@ -224,29 +220,19 @@ def chart_comparison_cagr(filename):
     ax.set_xlim(right=max(max(cagrs), max(benches)) + 9)
     ax.set_title("Small-Cap Growth: CAGR vs Own Benchmark by Exchange (2000-2025)",
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=[
-        Patch(color="#27ae60", alpha=0.85, label="Beat its own index"),
-        Patch(color="#c0392b", alpha=0.85, label="Trailed its own index"),
-        Patch(color="#9E9E9E", alpha=0.85, label="No local index (vs S&P 500, USD)"),
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    for i, (k, x, c, b, e) in enumerate(zip(raw_keys, cross, cagrs, benches, excesses)):
-        note = (f"S&P 500 {b:.2f}% in USD" if x
+    for i, (k, v, c, b, e) in enumerate(zip(raw_keys, verdicts, cagrs, benches, excesses)):
+        note = (f"S&P 500 {b:.2f}% in USD" if v == "no_index"
                 else f"{e:+.2f} vs {benchmark_label(data, k)}")
         ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({note})", va="center", fontsize=9)
 
-    scored = [(c, b) for x, c, b in zip(cross, cagrs, benches) if not x]
-    beat = sum(c > b for c, b in scored)
-    proxies = [EXCHANGE_DISPLAY_NAMES.get(k, k).split(" (")[0] for k, x in zip(raw_keys, cross) if x]
-    proxy_note = f"; {', '.join(proxies)} against the S&P 500 in USD" if proxies else ""
+    proxies = [name.split(" (")[0] for name, v in zip(names, verdicts) if v == "no_index"]
     fig.text(0.5, -0.03,
              "Data: Ceta Research | Rev growth >15%, netIncome >0, D/E <2.0, annual rebalance (July)\n"
-             f"Returns in local currency, each against its own market's index{proxy_note}. "
-             f"{beat} of {len(scored)} beat their own index.",
+             f"Returns in local currency, each against its own market's index{usd_proxy_note(proxies)}.",
              ha="center", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

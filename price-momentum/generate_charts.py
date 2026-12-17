@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, market_name, money,
-                         money_axis_label, money_formatter, not_ranked_lines, own_index_counts,
+                         money_axis_label, money_formatter, not_ranked_lines, own_index_cagr_lines,
                          own_index_verdict, save_own_index_chart, short_window_lines)
 
 try:
@@ -185,17 +185,12 @@ def plot_comparison_cagr(all_data, output_path):
     if not keys:
         return
     verdicts = [own_index_verdict(all_data, k, NOT_CLEAR_WIN) for k in keys]
-    c = own_index_counts(verdicts)
-    lead_in_band = [market_name(k, short=True) for k, v in zip(keys, verdicts) if v == "dividend"]
     save_own_index_chart(
         all_data, keys, [market_name(k) for k in keys], output_path,
         f"12-Month Momentum: CAGR vs Own Index by Exchange ({full_window(legs)})",
-        ["Data: Ceta Research | Top 30 by 12M-1M return, semi-annual rebalance, equal weight.",
-         f"Each market in its own currency against its own index. {c['beat']} of the {c['ranked']} "
-         f"full-window markets with a local index beat it before dividends.",
-         f"{', '.join(lead_in_band[:-1])} and {lead_in_band[-1]} lead by less than the dividends "
-         f"their price indices leave out, which would make it {c['clear']} of {c['ranked']}."]
-        + not_ranked_lines(all_data, keys, verdicts) + short_window_lines(all_data, all_data.keys()),
+        ["Data: Ceta Research | Top 30 by 12M-1M return, semi-annual rebalance, equal weight."]
+        + own_index_cagr_lines(keys, verdicts) + not_ranked_lines(all_data, keys, verdicts)
+        + short_window_lines(all_data, all_data.keys()),
         not_clear_win=NOT_CLEAR_WIN)
 
 

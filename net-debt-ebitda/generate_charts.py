@@ -7,13 +7,13 @@ COMPARISON_FILES); exchange_comparison.json is an older run that disagrees with 
 """
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, currency_prefix,
-                         localize_money_title, money)
+                         localize_money_title, money, own_index_handles, own_index_verdict,
+                         style_own_index_bars)
 from cli_utils import get_mktcap_threshold
 
 results_dir = Path(__file__).parent / "results"
@@ -229,7 +229,6 @@ def chart_comparison_cagr():
             "key": key,
             "cagr": val["portfolio"]["cagr"],
             "bench": val["spy"]["cagr"],
-            "excess": val["comparison"]["excess_cagr"],
             "is_spy": ("US" if key == "NYSE_NASDAQ_AMEX" else key) in spy_keys,
         })
     exchange_data.sort(key=lambda x: x["cagr"], reverse=True)
@@ -238,14 +237,14 @@ def chart_comparison_cagr():
     cagrs = [e["cagr"] for e in exchange_data]
     x = range(len(labels))
 
-    # Colour = excess vs the exchange's OWN benchmark, which is the marker on each bar.
-    colors = ["#27ae60" if e["excess"] > 0 else "#c0392b" for e in exchange_data]
+    verdicts = [own_index_verdict(comparison, e["key"]) for e in exchange_data]
 
     fig, ax = plt.subplots(figsize=(14, 7))
     fig.patch.set_facecolor("#f8f9fa")
     ax.set_facecolor("#f8f9fa")
 
-    bars = ax.bar(x, cagrs, color=colors, alpha=0.85, edgecolor="white", linewidth=0.5)
+    bars = ax.bar(x, cagrs, alpha=0.85, edgecolor="white", linewidth=0.5)
+    style_own_index_bars(bars, verdicts)
     for is_spy, color, label in ((False, "#1a1a1a", "Own benchmark: local index CAGR (local currency)"),
                                  (True, "#1a5276", "Own benchmark: S&P 500 CAGR (USD)")):
         pts = [(i, e["bench"]) for i, e in enumerate(exchange_data) if e["is_spy"] == is_spy]
@@ -261,13 +260,11 @@ def chart_comparison_cagr():
     ax.set_ylabel("CAGR (%, local currency)", fontsize=11)
     ax.set_title(f"Net Debt/EBITDA Strategy CAGR: {len(comparison)} Exchanges (2000–2025)",
                  fontsize=13, fontweight="bold", pad=26)
-    ax.text(0.5, 1.015, f"Colour = CAGR vs own benchmark (marker): S&P 500 in USD for {', '.join(spy_keys)}; "
+    ax.text(0.5, 1.015, f"Colour = CAGR vs own index. Markers: S&P 500 in USD for {', '.join(spy_keys)}; "
             f"local index for the other {len(comparison) - len(spy_keys)}",
             transform=ax.transAxes, ha="center", fontsize=10)
     handles, _ = ax.get_legend_handles_labels()
-    ax.legend(handles=[Patch(color="#27ae60", alpha=0.85, label="Beats its own benchmark"),
-                       Patch(color="#c0392b", alpha=0.85, label="Trails its own benchmark")] + handles,
-              fontsize=10)
+    ax.legend(handles=own_index_handles(verdicts) + handles, fontsize=10)
     ax.grid(axis="y", alpha=0.3, color="#cccccc")
     ax.spines[["top", "right"]].set_visible(False)
     plt.figtext(0.5, -0.04, comparison_footer(), ha="center", fontsize=8, color="#666666")

@@ -24,17 +24,14 @@ or sp500.
 Usage:  python scripts/test_benchmark_usd_labels.py [--topic TOPIC[,TOPIC...]]
 """
 import argparse
-import importlib.util
 import json
 import os
 import re
-import runpy
-import subprocess
 import sys
-import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHART_UTILS = os.path.join(ROOT, "chart_utils.py")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chart_record import (CHART_UTILS, ROOT, json_hook, mutant_copy, no_layout, run_child,   # noqa: E402
+                          run_topics, use_chart_utils)
 LEG_KEYS = ("portfolio", "portfolios", "spy", "annual_returns")
 END_LABEL = re.compile(r"^(\D*?)-?\d[\d,]*(\.\d+)?[KM]\b")
 VALUE_AXIS = re.compile(
@@ -107,70 +104,21 @@ def snapshot(fig):
     return axes
 
 
-def topic_copy(tmp, topic, source=None):
-    """tmp/<topic>/generate_charts.py, from `source` or the topic's own, beside links to the topic's other
-    files, with an empty charts/."""
-    src, dst = os.path.join(ROOT, topic), os.path.join(tmp, topic)
-    os.makedirs(os.path.join(dst, "charts"))
-    for name in os.listdir(src):
-        if name not in ("generate_charts.py", "charts"):
-            os.symlink(os.path.join(src, name), os.path.join(dst, name))
-    with open(source or os.path.join(src, "generate_charts.py")) as fh, \
-            open(os.path.join(dst, "generate_charts.py"), "w") as out:
-        out.write(fh.read())
-    return os.path.join(dst, "generate_charts.py")
-
-
-def child(stamped, chart_utils, out, topics):
+def child(out, stamped, chart_utils, topics):
     """Run each topic ("<topic>" or "<topic>=<source path>") and write its recorded figures to `out`."""
-    sys.path.insert(0, ROOT)
-    sys.path.insert(0, os.path.join(ROOT, "scripts"))
-    from chart_record import recorded
-    spec = importlib.util.spec_from_file_location("chart_utils", chart_utils)
-    sys.modules["chart_utils"] = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sys.modules["chart_utils"])
+    use_chart_utils(chart_utils)
     if stamped:
-        load, loads = json.load, json.loads
-        json.load = lambda *a, **k: stamp(load(*a, **k))
-        json.loads = lambda *a, **k: stamp(loads(*a, **k))
-    import matplotlib.figure
-    import matplotlib.pyplot as plt
-    # a full draw per call, and no recorded label or line end depends on it
-    plt.tight_layout = matplotlib.figure.Figure.tight_layout = lambda *a, **k: None
-    result = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        for arg in topics:
-            topic, _, source = arg.partition("=")
-            path, argv, cwd = topic_copy(tmp, topic, source), sys.argv, os.getcwd()
-            sys.argv = [path]
-            os.chdir(os.path.dirname(path))
-            error = None
-            try:
-                with recorded(snapshot) as figs:
-                    runpy.run_path(path, run_name="__main__")
-            except BaseException as e:   # a script's own sys.exit counts as a failed run
-                error = f"{type(e).__name__}: {e}"
-            finally:
-                sys.argv = argv
-                os.chdir(cwd)
-            result[topic] = {"figures": figs, "error": error}
+        json_hook(stamp)
+    no_layout()
     with open(out, "w") as fh:
-        json.dump(result, fh)
+        json.dump(run_topics(topics, snapshot), fh)
 
 
 # ---------------------------------------------------------------- parent: checks
 
 def run(topics, stamped, chart_utils=CHART_UTILS, sources=None):
     """Recorded figures per topic; `sources` maps a topic to a generate_charts.py to run in place of its own."""
-    args = [f"{t}={sources[t]}" if t in (sources or {}) else t for t in topics]
-    with tempfile.TemporaryDirectory() as tmp:
-        out = os.path.join(tmp, "figures.json")
-        r = subprocess.run([sys.executable, os.path.abspath(__file__), "--child", "1" if stamped else "0",
-                            chart_utils, out, *args], capture_output=True, text=True)
-        if r.returncode or not os.path.exists(out):
-            raise SystemExit(f"FAIL: the chart run stopped: {r.stderr.strip()[-2000:]}")
-        with open(out) as fh:
-            return json.load(fh)
+    return run_child(os.path.abspath(__file__), ["1" if stamped else "0", chart_utils], topics, sources)
 
 
 def ends(ax):
@@ -260,17 +208,10 @@ def mutant_failures():
     """Check 4: each mutant makes its check fail, on a copy of the file it breaks."""
     out = []
     for n, rel, old, new, topics in MUTANTS:
-        src = open(os.path.join(ROOT, rel)).read()
-        if not check(src.count(old) == 1, f"4 MUTANTS anchor for check {n} in {rel} not found once"):
-            continue
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, os.path.basename(rel))
-            with open(path, "w") as fh:
-                fh.write(src.replace(old, new))
-            if rel == "chart_utils.py":
-                failed = CHECKS[n](topics, path, None)
-            else:
-                failed = CHECKS[n](topics, CHART_UTILS, {os.path.dirname(rel): path})
+        with mutant_copy(rel, old, new) as copy:
+            if not check(copy is not None, f"4 MUTANTS anchor for check {n} in {rel} not found once"):
+                continue
+            failed = CHECKS[n](topics, *copy)
         if not failed:
             out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
     return out
@@ -304,6 +245,6 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--child":
-        child(sys.argv[2] == "1", sys.argv[3], sys.argv[4], sys.argv[5:])
+        child(sys.argv[2], sys.argv[3] == "1", sys.argv[4], sys.argv[5:])
     else:
         main()
