@@ -13,9 +13,10 @@ Use --date to select a day before today; no bar from today is read. The fetch ta
 rebalance dates the backtest's data checks and lookback compare (screens.window_dates),
 so they see what a backtest run sees. A pick with no traded bar on the 14 days to the day
 would leave the list (screens.traded); the 10-day traded close above already keeps such
-lines out. Two things can still differ from a run: the oscillation filter counts a line's mild price
-flips over the fetched windows, not the run's whole history, and on a live day the
-rule that keeps one line per security has no entry bar to prefer the buyable line.
+lines out. On a live day the rule that keeps one line per security has no entry bar, so it
+prefers a line that traded on those 14 days before its other tie-breakers. One other
+difference remains: the oscillation filter counts a line's mild price flips over the
+fetched windows, not the run's whole history.
 
 Usage:
     python3 52-week-high/screen.py --preset india

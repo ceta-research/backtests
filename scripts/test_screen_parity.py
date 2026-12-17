@@ -40,6 +40,22 @@ one, LOWW none; ur-3's hand list (JP) and line start (TKO) leave fcf-conversion'
 yield rule drops XCCY, quoted in euros against its dollar dividends paid, and NULLY, retired and with no yield, ranks
 last. check M reads its divisor from CAP_DIV (checked_caps): the fixture holds no bars it could measure one from.
 
+cyclical-timing has a signal as well as picks: its backtest's select(con, day, floor, offset_days, dc) gives both,
+and run_backtest and the screen (screens.run_day's signal) both call it. Its fixture (cyc_source) is july_source's
+NYSE lines, CAPL and shrinkers (Energy lines whose revenue fell, ROE 0.02: counted, never picked) on NYSE and XETRA,
+with no CAP_DIV: check M finds CAPM's and CAPL's divisor (10) from their bars, so CAPM's 8B FY cap is 0.8B, under
+the floor, and out of both the signal and the picks, and CAPL's 20B is 2B. On D NYSE's signal is 17 of 34 rows,
+exactly the 50% threshold (SHR17's filing sits on the 45-day cutoff); XETRA's is 10 of 21, off, though six lines
+would be picked; LSE's is on with 7 picks, too few to invest. run_single on each leg must call select once a grid
+date, the signal inside it on the same connection, day, floor and checks, the picks only when it's on, and leg_rules
+once; the signal, its rows and check M's events for CAPM must be the hand ones, and run_day's picks and signal
+must equal select's. run_backtest's rows on the fixture are those of the code before select (OLD_CYC) on each leg,
+and between them reach the four branches (off, too few picked, too few buyable, invested); with select faked to
+report the signal off everywhere, every row is that cash row. The old screen's witnesses (cyc_rules_source) give
+the backtest's rules: CAPLOW (FY cap under the floor) and CAPEQ (on it) out, ROE 5% in, BOOM picked but past the
+signal's 10x, and 31 picks cut to 30. main() prints each leg's signal in the table, on --csv's stderr and in the
+JSON; a leg with the signal off prints the signal line and no rows. Its --global legs are the list its main() held.
+
 For every topic, run_single hands its fetch and each screen_stocks call the floor and objects its one leg_rules call
 gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
 GLOBAL_LEGS, and each July topic's is the list its main() held (global_failures). main --csv's rows carry the
@@ -67,8 +83,11 @@ offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs re
 
 Each screen-side mutant (the screen's fetch over the day's window alone, its data checks off, its floor at 0, its
 ranking figure dropped, its windows not cut before today, its traded test off; for the July topics a floor, universe
-rules or data checks other than the backtest's, the sector switch on, the ranking figure dropped) must fail a check
-on a wrong value, not an error.
+rules or data checks other than the backtest's, the sector switch on, the ranking figure dropped; for cyclical-timing
+the floor at 0, the data checks off, screen_stocks in place of select, the signal not handed back or not in the
+documents) and each of cyclical-timing's backtest mutants (the threshold strict, no listing rule, the signal's or the
+picks' floor on the raw cap, the signal read a day early, select picking with the signal off, run_backtest on its own
+gate) must fail a check on a wrong value, not an error.
 
 Usage:
     python scripts/test_screen_parity.py [repo root]
@@ -81,6 +100,7 @@ import inspect
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -511,7 +531,11 @@ JULY_GLOBAL = ["us:NYSE,NASDAQ,AMEX", "india:NSE", "germany:XETRA", "sweden:STO"
 GLOBAL_WAS = {FCF: JULY_GLOBAL, AG: JULY_GLOBAL,
               DQ: ["us:NYSE,NASDAQ,AMEX", "india:NSE", "china:SHZ,SHH", "hongkong:HKSE", "thailand:SET", "japan:JPX",
                    "uk:LSE", "germany:XETRA", "taiwan:TAI,TWO", "korea:KSC", "canada:TSX", "switzerland:SIX",
-                   "sweden:STO", "malaysia:KLS", "indonesia:JKT"]}
+                   "sweden:STO", "malaysia:KLS", "indonesia:JKT"],
+              "cyclical-timing": ["us:NYSE,NASDAQ,AMEX", "india:NSE", "germany:XETRA", "uk:LSE", "canada:TSX",
+                                  "china:SHZ,SHH", "hongkong:HKSE", "japan:JPX", "korea:KSC", "australia:ASX",
+                                  "taiwan:TAI,TWO", "sweden:STO", "switzerland:SIX", "brazil:SAO", "southafrica:JNB",
+                                  "saudi:SAU"]}
 
 
 def global_failures(topic):
@@ -519,9 +543,9 @@ def global_failures(topic):
     for those legs (screen_day) and runs those legs in order and no other, and the backtest's main() takes its end
     date for them (RunWindow.from_args, keyed as the backtest keys its legs) and hands run_single the same legs. A
     July topic's GLOBAL_LEGS is its main()'s list before the move (GLOBAL_WAS)."""
-    scr, bt = screen_module(topic)
+    scr, bt = cyc_screen_module() if topic == CYC else screen_module(topic)
     out, days, ran, run, windows = [], [], [], [], []
-    if topic in GLOBAL_WAS and [f"{n}:{','.join(ex)}" for n, ex in bt.GLOBAL_LEGS] != GLOBAL_WAS[topic]:
+    if topic in GLOBAL_WAS and [f"{n}:{','.join(ex)}" for n, ex in getattr(bt, "GLOBAL_LEGS", [])] != GLOBAL_WAS[topic]:
         out.append(f"{topic}: GLOBAL_LEGS {bt.GLOBAL_LEGS}, want main()'s list as it was, {GLOBAL_WAS[topic]}")
     spy_window = types.SimpleNamespace(from_args=lambda args, client, legs: windows.append(dict(legs)))
     try:
@@ -731,6 +755,8 @@ def window_failures():
         **{(t, D, far): [PRIOR_JULY, D, date(2016, 7, 1)] for t in (FCF, AG, DQ)},
         (FCF, date(2015, 9, 15), far): [D, date(2015, 9, 15), date(2016, 7, 1)],
         (AG, D, date(2016, 6, 30)): [PRIOR_JULY, D],
+        (CYC, D, far): [PRIOR_JULY, D, date(2016, 7, 1)],
+        (CYC, date(2001, 7, 1), far): [date(2001, 7, 1), date(2002, 7, 1)],     # from BACKTEST_START, 2001
     }
     out = []
     for (topic, day, end), want in cases.items():
@@ -918,6 +944,518 @@ def main_failures():
     return out
 
 
+# ---------------------------------------------------------------- cyclical-timing
+CYC = "cyclical-timing"
+CYC_LEGS = ("NYSE", "XETRA", "LSE")
+CYC_GRID = du.generate_rebalance_dates(2001, TYPED_END, "annual", [7])
+OLD_CYC = "9321cf6"     # main before cyclical-timing's backtest gave select
+# git show reads it, so a shallow clone fails here, and a later change that moves cyclical-timing's rows on purpose
+# must move OLD_CYC to its own parent.
+_CYC = {}
+
+
+def cap_evidence(src, sym):
+    """Check M's evidence against sym's FY caps: on each FY end a close of 50 and an unadjusted close of 5, so its
+    price factor is 10 (cap_over_pf, divisor 10)."""
+    for fy in cf.FYS:
+        src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close) VALUES (?, ?, ?, 50, 1e6,"
+                    " 50)", [sym, fy, cf.ep(fy)])
+        src.execute("INSERT INTO stock_prices_non_split_adjusted_daily VALUES (?, ?, ?, 5, 1e6)", [sym, fy, cf.ep(fy)])
+
+
+def shrinker(src, sym, ex, country, ccy):
+    """An Energy line whose FY2014 revenue (800) is under its FY2013 one, with ROE 0.02: counted in the signal,
+    never picked."""
+    add_line(src, sym, ex, country, f"{country}00{sym.split('.')[0]}01", ccy, 5e9)
+    src.execute("UPDATE profile SET sector = 'Energy' WHERE symbol = ?", [sym])
+    src.execute("UPDATE key_metrics SET returnOnEquity = 0.02 WHERE symbol = ?", [sym])
+    src.execute("UPDATE income_statement SET revenue = 800 WHERE symbol = ? AND date = ?", [sym, cf.FYS[-1]])
+
+
+def cyc_source():
+    """campaign_fixture's warehouse for cyclical-timing: JULY_LINES and CAPL (FY cap 20B) on NYSE, CAPM's and CAPL's
+    check M evidence (cap_used 0.8B and 2B), shrinkers SHR01 to SHR17 on NYSE and SHK01.DE to SHK11.DE on XETRA,
+    SHR17's FY2014 filing on D's 45-day cutoff, every line trading the day before D and PRIOR_JULY, BBB's NYSE entry
+    bar on D + 1 with no volume (check T moves it), and BUMPS' lines' FY2014 ROE a step (0.01) higher."""
+    src = cf.source_db()
+    for sym, cap, ccy, live in JULY_LINES + (("CAPL", 20e9, "USD", True),):
+        add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
+    for i in range(1, 18):
+        shrinker(src, f"SHR{i:02d}", "NYSE", "US", "USD")
+    for i in range(1, 12):
+        shrinker(src, f"SHK{i:02d}.DE", "XETRA", "DE", "EUR")
+    for table in ("income_statement", "key_metrics"):
+        src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?",
+                    [cf.ep(D - timedelta(days=45)), cf.FYS[-1]])
+    trade_before(src, (PRIOR_JULY - timedelta(days=1), D - timedelta(days=1)))
+    src.execute("UPDATE stock_eod SET volume = 0 WHERE symbol = 'BBB' AND date = ?", [cf.BAR])
+    for root, steps in BUMPS.items():
+        src.execute("UPDATE key_metrics SET returnOnEquity = returnOnEquity + ? WHERE (symbol = ? OR symbol LIKE ?)"
+                    " AND date = ?", [0.01 * steps, root, f"{root}.%", cf.FYS[-1]])
+    name_lines(src)
+    cf.rows_checks(src)
+    for sym in ("CAPM", "CAPL"):
+        cap_evidence(src, sym)
+    return src
+
+
+def rules_line(src, sym, sector, revs, roe, cap=5e9, profile_cap=5e9):
+    """A NYSE line in sector with FY revenue {days before D: revenue} and one FY key_metrics row (roe, cap) 60 days
+    before D; its profile cap profile_cap."""
+    add_line(src, sym, "NYSE", "US", f"US00{sym:0<6}01", "USD", profile_cap)
+    src.execute("UPDATE profile SET sector = ? WHERE symbol = ?", [sector, sym])
+    for table in ("income_statement", "key_metrics"):
+        src.execute(f"DELETE FROM {table} WHERE symbol = ?", [sym])
+    for back, rev in revs.items():
+        day = D - timedelta(days=back)
+        src.execute("INSERT INTO income_statement (symbol, period, date, dateEpoch, revenue, netIncome,"
+                    " weightedAverageShsOut) VALUES (?, 'FY', ?, ?, ?, 100, 1e12)", [sym, day, cf.ep(day), rev])
+    day = D - timedelta(days=60)
+    src.execute("INSERT INTO key_metrics (symbol, period, date, dateEpoch, returnOnEquity, marketCap, reportedCurrency)"
+                " VALUES (?, 'FY', ?, ?, ?, ?, 'USD')", [sym, day, cf.ep(day), roe, cap])
+
+
+def cyc_rules_source():
+    """The old screen's witnesses (test_screens' cyclical case) on NYSE on D, in a warehouse of their own."""
+    src = cf.source_db()
+    for table in ("profile", "income_statement", "key_metrics", "stock_eod"):
+        src.execute(f"DELETE FROM {table}")
+    rules_line(src, "CYA", "Industrials", {425: 1000.0, 60: 1100.0}, 0.20, profile_cap=0.5e9)   # the FY cap decides
+    rules_line(src, "CYB", "Energy", {425: 1000.0, 60: 1050.0}, 0.10)
+    rules_line(src, "CYC", "Basic Materials", {425: 1000.0, 60: 900.0}, 0.30)           # shrinks: counts, not picked
+    rules_line(src, "LAG", "Consumer Cyclical", {425: 1000.0, 60: 1200.0, 30: 500.0}, 0.15)   # 30 days: not yet
+    rules_line(src, "TECH", "Technology", {425: 1000.0, 60: 2000.0}, 0.40)              # not a cyclical sector
+    rules_line(src, "ONE", "Industrials", {500: 1000.0}, 0.25)                          # its own prior year
+    rules_line(src, "BOOM", "Energy", {425: 100.0, 60: 1500.0}, 0.08)                   # past 10x: picked, not counted
+    rules_line(src, "LOWROE", "Industrials", {425: 1000.0, 60: 1100.0}, 0.02)           # counts, not picked
+    rules_line(src, "CAPLOW", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=0.5e9)   # FY cap under the floor
+    rules_line(src, "CAPEQ", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=NYSE_FLOOR)   # on it: strict
+    rules_line(src, "ROE5", "Industrials", {425: 1000.0, 60: 1100.0}, 0.05)             # on the ROE floor: inclusive
+    for i in range(26):                                     # with ROE5, 31 picks: Z25 is cut
+        rules_line(src, f"Z{i:02d}", "Industrials", {425: 1000.0, 60: 1100.0}, 0.05)
+    trade_before(src, (D - timedelta(days=1),))
+    name_lines(src)
+    cf.rows_checks(src)
+    return src
+
+
+def cyc_src(which=cyc_source):
+    if which not in _CYC:
+        _CYC[which] = which()
+    return _CYC[which]
+
+
+def signal(active, ratio, n):
+    return {"signal_active": active, "expansion_ratio": ratio, "n_signal_stocks": n}
+
+
+def same_signal(got, want):
+    return (isinstance(got, dict) and set(got) == set(want) and got["signal_active"] is want["signal_active"]
+            and got["n_signal_stocks"] == want["n_signal_stocks"]
+            and close(got["expansion_ratio"], want["expansion_ratio"]))
+
+
+CYC_NYSE = ["NOI2", "NOI1", "HOME", "AAA", "CAPL", "DDD", "FFF", "FLOR", "FRGN", "JP", "NULLY", "TKO", "XCCY"]
+# (leg, day) -> (the signal, the picks). NYSE D: 17 of 34 rows grow, the threshold itself; XETRA D: 10 of 21, off,
+# though six growers would be selectable; PRIOR_JULY: every row grows and every pick ties on ROE.
+CYC_BOOKS = {
+    ("NYSE", D): (signal(True, 0.5, 34), CYC_NYSE),
+    ("NYSE", PRIOR_JULY): (signal(True, 1.0, 34), sorted(CYC_NYSE)),
+    ("XETRA", D): (signal(False, 10 / 21, 21), []),
+    ("LSE", D): (signal(True, 1.0, 10), JULY_LSE),
+}
+CYC_CAPS = {"CAPL": 2e9, "FLOR": 1.2 * NYSE_FLOOR}      # check M's cap_used for CAPL; every other pick 5e9
+TWINS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
+# The signal's rows on D: NOI1 twice (its second profile row), the twins and the retired CCC counted, CAPM (check M),
+# UNDR and LOWW (the floor) out; on XETRA FRGN.DE out by the listing rule, on LSE EEE.L (quoted in dollars).
+CYC_ROWS = {
+    "NYSE": sorted(TWINS + ["CAPL", "FLOR", "FRGN", "HOME", "JP", "NOI1", "NOI1", "NOI2", "NULLY", "TKO", "XCCY"]
+                   + [f"SHR{i:02d}" for i in range(1, 18)]),
+    "XETRA": sorted([f"{s}.DE" for s in TWINS + ["HOME", "NOI1", "NOI1", "NOI2"]]
+                    + [f"SHK{i:02d}.DE" for i in range(1, 12)]),
+    "LSE": sorted(f"{s}.L" for s in ["AAA", "BBB", "CCC", "DDD", "FFF", "FRGN", "HOME", "NOI1", "NOI1", "NOI2"]),
+}
+# check M's events on NYSE on D: CAPM out of the signal, then out of the picks; CAPL, over the floor at 2B, none
+CAPM_EVENTS = [(check, "CAPM", "2014-12-31", 8e9, "cap_over_pf", 10.0, 8e8, NYSE_FLOOR)
+               for check in ("signal_cap", "cap")]
+CAPM_ROWS = [("CAPL", "cap_over_pf", 10.0), ("CAPM", "cap_over_pf", 10.0)]
+CYC_RULES = (signal(True, 31 / 32, 32), ["CYA", "LAG", "CYB", "BOOM", "ROE5"] + [f"Z{i:02d}" for i in range(25)])
+CYC_RULES_ROE = {"CYA": 0.20, "LAG": 0.15, "CYB": 0.10, "BOOM": 0.08}   # 0.05 for the rest
+
+
+def cyc_roe(sym, day):
+    return 0.2 + 0.01 * bumped(sym) if day == D else 0.2
+
+
+def cyc_load(name, text=None, then=None):
+    """cyclical-timing's backtest as module name: its source, or text (a mutant of it); then(mod) patches it."""
+    if text is None:
+        mod = load(CYC, modname=name)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            mod = tdc.topic_from_text(text, tmp, name)
+    return then(mod) if then else mod
+
+
+def cyc_text(old, new):
+    """A loader of the backtest with old replaced by new (each anchor must be in the source)."""
+    with open(os.path.join(ROOT, CYC, "backtest.py")) as fh:
+        text = fh.read()
+    if old not in text:
+        raise ValueError(f"anchor not in cyclical-timing/backtest.py: {old!r}")
+    return functools.partial(cyc_load, text=text.replace(old, new))
+
+
+def cyc_old():
+    text = subprocess.run(["git", "-C", ROOT, "show", f"{OLD_CYC}:{CYC}/backtest.py"], capture_output=True, text=True,
+                          check=True).stdout
+    return cyc_load("cyc_old", text=text)
+
+
+def cyc_reference(ex, loader=cyc_load):
+    """run_single on the leg: order (each select, compute_expansion_signal and screen_stocks call as [name, its
+    bound arguments, what it returned], in call order), made (leg_rules' calls), events (check M's events for CAPM
+    and CAPL on D), cap_rows (cap_check's rules for them) and rows (the signal's symbols on D)."""
+    key = (ex, loader)
+    if key in _REF:
+        return _REF[key]
+    mod = loader("cyc_ref")
+    ref = types.SimpleNamespace(order=[], made=[], events=[], cap_rows=None, rows=None)
+
+    def spy(name):
+        orig = getattr(mod, name)
+
+        @functools.wraps(orig)
+        def call(*a, **k):
+            bound = inspect.signature(orig).bind(*a, **k)
+            bound.apply_defaults()
+            entry = [name, dict(bound.arguments), None]
+            ref.order.append(entry)
+            if name == "compute_expansion_signal" and bound.arguments["target_date"] == D and ref.rows is None:
+                con, floor = bound.arguments["con"], bound.arguments["mktcap_min"]
+                cut = du.utc_epoch(D - timedelta(days=45))
+                ref.rows = sorted(r[0] for r in con.execute(mod._signal_sql("km.cap_used > ?"), [
+                    cut, du.utc_epoch(D - timedelta(days=410)), cut, floor]).fetchall())
+                ref.cap_rows = con.execute("SELECT DISTINCT symbol, rule, cap_div FROM cap_check"
+                                           " WHERE symbol IN ('CAPM', 'CAPL') ORDER BY 1").fetchall()
+            entry[2] = orig(*a, **k)
+            return entry[2]
+        setattr(mod, name, call)
+
+    for name in ("select", "compute_expansion_signal", "screen_stocks"):
+        spy(name)
+    rules = mod.leg_rules
+
+    def rules_spy(exchanges, *a, **k):
+        ref.made.append((list(exchanges), rules(exchanges, *a, **k)))
+        return ref.made[-1][1]
+    mod.leg_rules = rules_spy
+    with quiet():
+        mod.run_single(tdc.FakeClient(cyc_src()), [ex], ex, mod.DEFAULT_FREQUENCY, True, 0.02, False, None,
+                       offset_days=1, exit_method="drop", win=du.RunWindow.typed(TYPED_END))
+    if ref.made:
+        ref.events = [(e["check"], e["symbol"], e["fy"], e["cap"], e["rule"], e["cap_div"], e["cap_used"], e["floor"])
+                      for e in ref.made[0][1]["dc"].events
+                      if e["symbol"] in ("CAPM", "CAPL") and e["rebalance_date"] == D.isoformat()]
+    if loader is cyc_load:
+        _REF[key] = ref
+    return ref
+
+
+def order_failures(ex, ref):
+    """One select per grid date but the last, in order; inside each, compute_expansion_signal on its connection,
+    day, floor and check object, then screen_stocks on the same and its offset_days only when the signal is on;
+    one leg_rules call, whose floor and checks select gets."""
+    out = []
+    selects = [e for e in ref.order if e[0] == "select"]
+    if [e[1]["target_date"] for e in selects] != CYC_GRID[:-1]:
+        out.append(f"{CYC} {ex}: run_single's select days {[str(e[1]['target_date']) for e in selects][:4]}..., "
+                   f"want each July from 2001 to {CYC_GRID[-2].year}")
+    want = []
+    for e in selects:
+        want += [e] + [["compute_expansion_signal"], ["screen_stocks"]][:1 + bool(e[2] and e[2][0]["signal_active"])]
+    if [e[0] for e in ref.order] != [e[0] for e in want]:
+        out.append(f"{CYC} {ex}: the calls ran as {[e[0] for e in ref.order][:6]}..., want select, its signal and "
+                   "its picks when on")
+    if [e for e, _ in ref.made] != [[ex]]:
+        return out + [f"{CYC} {ex}: run_single's leg_rules calls {[e for e, _ in ref.made]}, want one for [{ex!r}]"]
+    rules, current = ref.made[0][1], None
+    for name, args, _ in ref.order:
+        if name == "select":
+            current = args
+            if args["mktcap_min"] != rules["mktcap_min"] or args["dc"] is not rules["dc"]:
+                out.append(f"{CYC} {ex}: select on {args['target_date']} got a floor or checks other than leg_rules'")
+        elif current is None or any(args[k] is not current[k] for k in ("con", "dc")) or any(
+                args[k] != current[k] for k in ("target_date", "mktcap_min")) or (
+                name == "screen_stocks" and args["offset_days"] != current["offset_days"]):
+            out.append(f"{CYC} {ex}: {name} on {args.get('target_date')} ran outside select or on other arguments")
+    return out[:3]
+
+
+def cyc_screen_module(loader=cyc_load):
+    bt = loader("backtest")
+    with wh.bound("backtest", bt):
+        scr = load(CYC, "screen.py", modname="screen_cyclical_timing")
+    return scr, bt
+
+
+def cyc_failures(patch=None, legs=None, loader=cyc_load):
+    """Each (leg, day) of CYC_BOOKS (those in legs, when given): the reference's calls and recorded select result
+    against the hand signal and picks, and screens.run_day(signal=) against both; on NYSE D the signal's rows and
+    check M's rows and events; screen() on XETRA D, rows only. patch: a screen-side mutant (as parity_failures');
+    loader: a backtest mutant, both sides."""
+    out = []
+    for (ex, day), (want_sig, book) in CYC_BOOKS.items():
+        if legs is not None and (ex, day) not in legs:
+            continue
+        try:
+            ref = cyc_reference(ex, loader)
+        except Exception as e:
+            return out + [f"error: {CYC} {ex}: the reference run: {type(e).__name__}: {e}"]
+        out += order_failures(ex, ref)
+        rec = next((e[2] for e in ref.order if e[0] == "select" and e[1]["target_date"] == day), None)
+        rec_sig, rec_picks = rec if rec else ({}, [])
+        if not same_signal(rec_sig, want_sig) or [t[0] for t in rec_picks] != book:
+            out.append(f"{CYC} {ex} {day}: the backtest's select gave {rec_sig} and {[t[0] for t in rec_picks]}, the "
+                       f"hand values are {want_sig} and {book}")
+        if any(len(t) != 3 or not close(t[1], CYC_CAPS.get(t[0], 5e9)) or not close(t[2], cyc_roe(t[0], day))
+               for t in rec_picks):
+            out.append(f"{CYC} {ex} {day}: the picks' caps or ROE aren't the hand ones: {rec_picks}")
+        if (ex, day) == ("NYSE", D) and (ref.rows != CYC_ROWS[ex] or ref.events != CAPM_EVENTS
+                                         or ref.cap_rows != CAPM_ROWS):
+            out.append(f"{CYC} {ex} {day}: the signal's rows {ref.rows}, check M's events {ref.events} and rows "
+                       f"{ref.cap_rows}, want {CYC_ROWS[ex]}, {CAPM_EVENTS} and {CAPM_ROWS}")
+        elif day == D and ex != "NYSE" and ref.rows != CYC_ROWS[ex]:
+            out.append(f"{CYC} {ex} {day}: the signal's rows {ref.rows}, want {CYC_ROWS[ex]}")
+        scr, bt = cyc_screen_module(loader)
+        sig = {"stale": True}
+        with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+            try:
+                with quiet():
+                    got = screens.run_day(bt, tdc.FakeClient(cyc_src()), [ex], day, signal=sig)
+                    rows_only = scr.screen(tdc.FakeClient(cyc_src()), [ex], day) if (ex, day) == ("XETRA", D) else []
+            except Exception as e:
+                out.append(f"error: {CYC} {ex} {day}: run_day: {type(e).__name__}: {e}")
+                continue
+        if [tuple(t) for t in got] != [tuple(t) for t in rec_picks] or not same_signal(sig, rec_sig):
+            out.append(f"{CYC} {ex} {day}: the screen gave {sig} and {[t[0] for t in got]}, want the backtest's "
+                       f"{rec_sig} and {[t[0] for t in rec_picks]}")
+        if rows_only != []:
+            out.append(f"{CYC} {ex} {day}: screen() with the signal off returned {rows_only}")
+    return out
+
+
+def cyc_rules_failures():
+    """The old screen's witnesses on the backtest's rules (cyc_rules_source): the hand signal and picks."""
+    try:
+        _scr, bt = cyc_screen_module()
+        sig = {}
+        with quiet():
+            got = screens.run_day(bt, tdc.FakeClient(cyc_src(cyc_rules_source)), ["NYSE"], D, signal=sig)
+    except Exception as e:
+        return [f"error: {CYC} witnesses: run_day: {type(e).__name__}: {e}"]
+    want_sig, book = CYC_RULES
+    if not same_signal(sig, want_sig) or [t[0] for t in got] != book or any(
+            not close(t[2], CYC_RULES_ROE.get(t[0], 0.05)) or not close(t[1], 5e9) for t in got):
+        return [f"{CYC} witnesses: the signal {sig} and picks {got}, want {want_sig} and {book}"]
+    return []
+
+
+def cyc_results_failures(loader=cyc_load):
+    """The backtest's period rows from run_backtest at OLD_CYC and now, on one fetch per leg each: equal, and among
+    them each of the four branches (signal off, too few selected, too few buyable, invested). Then run_backtest on
+    a select that reports the signal off at 0.123 of 7 everywhere: every row is that cash row."""
+    out, kinds, win = [], set(), du.RunWindow.typed(TYPED_END)
+
+    def rows(mod, ex, then=None):
+        dates = win.grid(mod.BACKTEST_START, "annual", months=[7], offset_days=1)
+        dc = du.DataChecks("on", mod.DATA_CHECKS)
+        floor = get_mktcap_threshold([ex])
+        with quiet():
+            con = mod.fetch_data_via_api(tdc.FakeClient(cyc_src()), [ex], dates, mktcap_min=floor, dc=dc, win=win)
+            if then:
+                then(mod)
+            return mod.run_backtest(con, dates, floor, offset_days=1, exit_method="drop", dc=dc, win=win)
+    try:
+        old = cyc_old()
+        for ex in CYC_LEGS:
+            before, after = rows(old, ex), rows(loader(f"cyc_new_{ex}"), ex)
+            if before != after:
+                diff = next((a, b) for a, b in zip(before + [None] * len(after), after + [None] * len(before))
+                            if a != b)
+                out.append(f"{CYC} {ex}: run_backtest's rows changed, first {diff}")
+            for r in after:
+                kinds.add("off" if not r["signal_active"] else "few selected" if r["entry_buyable"] is None
+                          else "few buyable" if r["stocks_held"] == 0 else "invested")
+
+        def fake(mod):
+            mod.select = lambda con, day, *a, **k: (signal(False, 0.123, 7), [])
+        faked = rows(loader("cyc_fake"), "LSE", then=fake)
+    except Exception as e:
+        return out + [f"error: {CYC} results: {type(e).__name__}: {e}"]
+    if kinds != {"off", "few selected", "few buyable", "invested"}:
+        out.append(f"{CYC}: the fixture's rows reach {sorted(kinds)}, want all four branches")
+    if not faked or any((r["signal_active"], r["expansion_ratio"], r["n_signal_stocks"], r["stocks_held"])
+                        != (False, 0.123, 7, 0) for r in faked):
+        out.append(f"{CYC}: run_backtest's rows don't follow select's signal: {faked[:1]}")
+    return out
+
+
+class NoMetricsClient(tdc.EmptyBytesClient):
+    """EmptyBytesClient whose key_metrics fetch comes back empty: lines and revenue, but no FY metrics."""
+
+    def query(self, sql, format="json", **kw):
+        if format == "parquet" and "FROM key_metrics" in sql:
+            self.sqls.append(sql)
+            return b""
+        return super().query(sql, format=format, **kw)
+
+
+def cyc_empty_failures():
+    """No traceback on empty data, and the signal dict cleared on entry: a leg with no lines, and one with no FY
+    metrics (the fetch returns None: no signal), and a day before every filing (off at 0.0 of 0)."""
+    out, src = [], cyc_src()
+    _scr, bt = cyc_screen_module()
+    early = date(2005, 7, 1)
+    for client, ex, day, want in ((tdc.EmptyBytesClient(src), "TSX", D, {}), (NoMetricsClient(src), "NYSE", D, {}),
+                                  (tdc.FakeClient(src), "NYSE", early, signal(False, 0.0, 0))):
+        sig = {"stale": True}
+        try:
+            with quiet():
+                got = screens.run_day(bt, client, [ex], day, signal=sig)
+        except Exception as e:
+            out.append(f"error: {CYC} {ex} {day} on {type(client).__name__}: {type(e).__name__}: {e}")
+            continue
+        if got != [] or (sig != want if not want else not same_signal(sig, want)):
+            out.append(f"{CYC} {ex} {day} on {type(client).__name__}: {got} and {sig}, want [] and {want}")
+    return out
+
+
+TWO_LEGS = [("us", ["NYSE"]), ("germany", ["XETRA"])]
+
+
+def cyc_main_failures(patch=None):
+    """main(): --csv (with each leg's signal line on stderr), --json and --output (the signal dict), the table (its
+    signal line; off, that line and no rows in place of "No qualifying stocks found."), --global on TWO_LEGS (NYSE
+    D on, XETRA D off) and --no-next-day reaching select as offset_days 0."""
+    src, out, errors, offsets = cyc_src(), [], [], []
+    (on, book), (off, _none) = CYC_BOOKS[("NYSE", D)], CYC_BOOKS[("XETRA", D)]
+    day = ["--date", D.isoformat()]
+
+    def run(*args):     # each run on its own, so one that raises leaves the others' values to check
+        try:
+            return screen_main(scr, src, [*args, *day])
+        except (Exception, SystemExit) as e:
+            errors.append(f"error: {CYC} main {' '.join(args)}: {type(e).__name__}: {e}")
+            return "", ""
+    try:
+        scr, bt = cyc_screen_module()
+        on_text, off_text, none_text = scr.signal_text(on), scr.signal_text(off), scr.signal_text({})
+        select = bt.select
+    except Exception as e:
+        return [f"error: {CYC} main: {type(e).__name__}: {e}"]
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        csv_out, err = run("--exchange", "NYSE", "--csv")
+        doc, _ = run("--exchange", "NYSE", "--json")
+        table, _ = run("--exchange", "NYSE")
+        off_table, _ = run("--exchange", "XETRA")
+        with setattr_ctx(bt, "GLOBAL_LEGS", TWO_LEGS), tempfile.TemporaryDirectory() as tmp:
+            gdoc, _ = run("--global", "--json")
+            path = os.path.join(tmp, "out.json")
+            gtable, _ = run("--global", "--output", path)
+            saved = json.load(open(path)) if os.path.exists(path) else None
+            _gcsv, gerr = run("--global", "--csv")
+        with setattr_ctx(bt, "select", functools.wraps(select)(
+                lambda *a, **k: offsets.append(k.get("offset_days")) or select(*a, **k))):
+            run("--exchange", "NYSE", "--no-next-day")
+    if on_text == off_text or str(on["n_signal_stocks"]) not in on_text or str(off["n_signal_stocks"]) not in off_text \
+            or not isinstance(none_text, str) or none_text in (on_text, off_text):
+        out.append(f"{CYC}: signal_text gives {on_text!r} on, {off_text!r} off and {none_text!r} with no data")
+    rows = list(csv.reader(io.StringIO(csv_out)))
+    if rows[:1] != [["rank", "symbol", "name", "market_cap", "roe"]] or [r[:3] for r in rows[1:]] != [
+            [str(k), s, f"Co {s}"] for k, s in enumerate(book, 1)] or not all(
+            close(float(r[3]), CYC_CAPS.get(r[1], 5e9)) and close(float(r[4]), cyc_roe(r[1], D)) for r in rows[1:]):
+        out.append(f"{CYC} main --csv printed {rows[:3]}...")
+    if not any("NYSE" in ln and on_text in ln for ln in err.splitlines()):
+        out.append(f"{CYC} main --csv: no NYSE signal line on stderr: {err[-300:]!r}")
+    try:
+        doc, gdoc = json.loads(doc), json.loads(gdoc)
+    except ValueError:
+        return out + [f"{CYC} main --json printed {doc!r} and {gdoc!r}"] + errors
+    if not same_signal(doc.get("signal"), on) or [p["symbol"] for p in doc.get("picks", [])] != book:
+        out.append(f"{CYC} main --json printed {str(doc)[:300]}")
+    if table.count(on_text) != 1 or wh.listed(table) != book:
+        out.append(f"{CYC} main's table: its signal line {table.count(on_text)} times, picks {wh.listed(table)}")
+    if on_text in off_table or off_text not in off_table or wh.listed(off_table) or "No qualifying" in off_table:
+        out.append(f"{CYC} main's table with the signal off:\n{off_table}")
+    if ([g.get("leg") for g in gdoc] != ["us", "germany"] or not same_signal(gdoc[0].get("signal"), on)
+            or not same_signal(gdoc[1].get("signal"), off) or saved != gdoc
+            or [[p["symbol"] for p in g["picks"]] for g in gdoc] != [book, []]):
+        out.append(f"{CYC} main --global --json printed {str(gdoc)[:300]}, --output wrote {str(saved)[:100]}")
+    title = "Cyclical Sector Timing Screen: "
+    sections = [s.split("\n", 1)[-1] for s in gtable.split(title)[1:]]
+    if len(sections) != 2 or on_text not in sections[0] or off_text not in sections[1]:
+        out.append(f"{CYC} main --global's tables:\n{gtable}")
+    if not all(any(leg in ln and text in ln for ln in gerr.splitlines())
+               for leg, text in (("us", on_text), ("germany", off_text))):
+        out.append(f"{CYC} main --global --csv: each leg's signal line not on stderr: {gerr[-300:]!r}")
+    if offsets != [0]:
+        out.append(f"{CYC} main --no-next-day passed offset_days {offsets} to select, want [0]")
+    return out + errors
+
+
+@contextlib.contextmanager
+def without(obj, name):
+    saved = getattr(obj, name)
+    delattr(obj, name)
+    try:
+        yield
+    finally:
+        setattr(obj, name, saved)
+
+
+def day_off(mod):
+    """The signal read a day before the picks' day."""
+    orig = mod.compute_expansion_signal
+    mod.compute_expansion_signal = functools.wraps(orig)(
+        lambda con, day, *a, **k: orig(con, day - timedelta(days=1), *a, **k))
+    return mod
+
+
+def own_gate(mod):
+    """run_backtest as it was: its own signal and selector calls, no select."""
+    old = cyc_old().run_backtest
+    mod.run_backtest = types.FunctionType(old.__code__, vars(mod), "run_backtest", old.__defaults__)
+    return mod
+
+
+def blind_select(mod):
+    """select picking whatever its signal says."""
+    orig = mod.select
+    mod.select = functools.wraps(orig)(lambda con, day, mktcap_min, offset_days=1, dc=None: (
+        orig(con, day, mktcap_min, offset_days=offset_days, dc=dc)[0],
+        mod.screen_stocks(con, day, mktcap_min, offset_days=offset_days, dc=dc)))
+    return mod
+
+
+def no_signal(scr, bt, s):
+    run_day = s.run_day
+    return setattr_ctx(s, "run_day", lambda *a, signal=None, **k: run_day(*a, **k))
+
+
+def no_document_signal(scr, bt, s):
+    document = s._document
+    return setattr_ctx(s, "_document", lambda *a, **k: {
+        key: v for key, v in document(*a, **k).items() if key != "signal"})
+
+
+def cyc_at(*legs, loader=cyc_load):
+    return functools.partial(cyc_failures, legs=set(legs), loader=loader)
+
+
+CYC_NYSE_D, CYC_XETRA_D = ("NYSE", D), ("XETRA", D)
+
+
 # ---------------------------------------------------------------- screen-side mutants
 @contextlib.contextmanager
 def setattr_ctx(obj, name, value):
@@ -1043,6 +1581,23 @@ MUTANTS = {
     "defensive-quality's floor at 0": (at_nyse(DQ), rules_with(mktcap_min=0)),
     "defensive-quality's data checks off": (at_nyse(DQ), UNCAPPED),
     "defensive-quality's universe rules at ur-2": (functools.partial(rules_failures, DQ), UR_V2),
+    "cyclical-timing's screen floor at 0": (cyc_at(CYC_NYSE_D), rules_with(mktcap_min=0)),
+    "cyclical-timing's screen data checks off": (cyc_at(CYC_NYSE_D), UNCAPPED),
+    "cyclical-timing's screen without select": (cyc_at(CYC_XETRA_D), lambda scr, bt, s: without(bt, "select")),
+    "cyclical-timing's screen dropping the signal": (cyc_at(CYC_NYSE_D, CYC_XETRA_D), no_signal),
+    "cyclical-timing's documents without the signal": (cyc_main_failures, no_document_signal),
+}
+# name -> a loader of a backtest-side mutant of cyclical-timing, which cyc_failures must fail
+CYC_MUTANTS = {
+    "the threshold strict": cyc_text("expansion_ratio >= EXPANSION_THRESHOLD", "expansion_ratio > EXPANSION_THRESHOLD"),
+    "no listing rule": cyc_text("listing_cond = campaign_listing_condition(exchanges)", 'listing_cond = ""'),
+    "the signal on the raw cap": cyc_text('rows = con.execute(_signal_sql("km.cap_used > ?")',
+                                          'rows = con.execute(_signal_sql("km.marketCap > ?")'),
+    "the picks on the raw cap": cyc_text('candidates = _candidates_sql("km.cap_used > ?")',
+                                         'candidates = _candidates_sql("km.marketCap > ?")'),
+    "the signal a day early": functools.partial(cyc_load, then=day_off),
+    "select ignoring its signal": functools.partial(cyc_load, then=blind_select),
+    "run_backtest on its own gate": functools.partial(cyc_load, then=own_gate),
 }
 
 
@@ -1054,6 +1609,9 @@ def main():
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
     checks += [("main", main_failures)]
+    checks += [(CYC, cyc_failures), (f"{CYC}'s rules", cyc_rules_failures), (f"{CYC}'s results", cyc_results_failures),
+               (f"{CYC} on empty data", cyc_empty_failures), (f"{CYC} main", cyc_main_failures),
+               (f"{CYC} --global", functools.partial(global_failures, CYC))]
     for what, check in checks:
         got = check()
         if got:
@@ -1068,11 +1626,18 @@ def main():
             survived.append(name)
         elif all(x.startswith("error:") for x in got):
             errored.append(f"{name}: {got[0]}")
+    for name, loader in CYC_MUTANTS.items():
+        got = cyc_failures(loader=loader)
+        if not got:
+            survived.append(f"{CYC}: {name}")
+        elif all(x.startswith("error:") for x in got):
+            errored.append(f"{CYC}: {name}: {got[0]}")
     if survived or errored:
         print("test_screen_parity: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screen_parity: PASS ({len(CASES)} topics, {sum(len(c['books']) for c in CASES.values())} leg-days, "
-          f"{len(MUTANTS)} mutants caught)")
+    days = sum(len(c['books']) for c in CASES.values()) + len(CYC_BOOKS)
+    print(f"test_screen_parity: PASS ({len(CASES) + 1} topics, {days} leg-days, "
+          f"{len(MUTANTS) + len(CYC_MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

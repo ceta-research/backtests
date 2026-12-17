@@ -1085,8 +1085,9 @@ Not fixed yet:
   rerun it removed 25 names in 12 market-years: South Africa's +59.16% for 2005 is the
   average of 4 names, under the floor of 5, and Shenzhen's +139.50% for 2007 the average of
   6 of 10.
-- cyclical-timing's expansion signal counts same-ISIN twins twice (the signal, not the
-  holdings).
+- cyclical-timing's expansion signal counts same-ISIN twins twice, and a symbol with a
+  second cyclical profile row twice (the signal, not the holdings). Its live `screen.py`
+  prints the same signal, so the same double counts.
 - A reused ticker can carry its current holder's ISIN across the previous company's
   whole price history (OSG bars are Overseas Shipholding but carry Ambac's ISIN; ACH bars
   are the Aluminum Corp of China ADR but carry Owens & Minor's). If both lines pass the

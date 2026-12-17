@@ -72,6 +72,33 @@ MIN_ENTRY_PRICE = 1.0          # Skip penny stocks (price data artifacts)
 # the inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V1
 
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("germany", ["XETRA"]),
+    ("uk", ["LSE"]),
+    ("canada", ["TSX"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("japan", ["JPX"]),
+    ("korea", ["KSC"]),
+    ("australia", ["ASX"]),
+    ("taiwan", ["TAI", "TWO"]),
+    ("sweden", ["STO"]),
+    ("switzerland", ["SIX"]),
+    ("brazil", ["SAO"]),
+    ("southafrica", ["JNB"]),
+    ("saudi", ["SAU"]),
+]
+
+
+def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    """The leg's size floor and data checks for both run_single and screens.run_day."""
+    return {
+        "mktcap_min": get_mktcap_threshold(exchanges),
+        "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
+    }
+
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, win=None):
     """Fetch income statement, key metrics, and prices into DuckDB.
@@ -117,6 +144,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     n_profiles = query_parquet(client, profile_sql, con, "profile_cache", verbose=verbose)
     if n_profiles == 0:
         print("  No cyclical sector symbols found.")
+        con.close()
         return None
     print(f"  Cyclical universe: {n_profiles} symbols")
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
@@ -156,6 +184,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     n_metrics = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,
                               timeout=300, memory_mb=2048, threads=2)
     print(f"    -> {n_metrics} metrics rows")
+    if n_metrics == 0:   # an empty payload makes no table, so check M below would not bind
+        print("  No key metrics found.")
+        con.close()
+        return None
 
     # Check M (both floors read cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -342,6 +374,14 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     return picked
 
 
+def select(con, target_date, mktcap_min, offset_days=1, dc=None):
+    """Return the expansion signal and, only during expansion, the top cyclicals by ROE."""
+    active, ratio, n = compute_expansion_signal(con, target_date, mktcap_min, dc=dc)
+    signal = {"signal_active": active, "expansion_ratio": ratio, "n_signal_stocks": n}
+    picks = screen_stocks(con, target_date, mktcap_min, offset_days=offset_days, dc=dc) if active else []
+    return signal, picks
+
+
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
                  offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None):
     """Run Cyclical Timing backtest. Returns list of period result dicts.
@@ -358,17 +398,16 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         exit_date = rebalance_dates[i + 1]
         x_off = win.exit_offset(exit_date, offset_days)
 
-        # Check expansion signal
-        is_expanding, exp_ratio, n_qualifying = compute_expansion_signal(
-            con, entry_date, mktcap_min, dc=dc
-        )
+        signal, portfolio = select(con, entry_date, mktcap_min, offset_days=offset_days, dc=dc)
+        exp_ratio = signal["expansion_ratio"]
+        n_qualifying = signal["n_signal_stocks"]
 
         # Benchmark return (local index for non-US, SPY for US)
         spy_return = get_benchmark_return(
             con, benchmark_symbol, entry_date, exit_date, offset_days=offset_days, exit_offset_days=x_off)
 
         # Cash when signal is off
-        if not is_expanding:
+        if not signal["signal_active"]:
             results.append({
                 "rebalance_date": entry_date.isoformat(),
                 "exit_date": exit_date.isoformat(),
@@ -390,9 +429,6 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
             if verbose:
                 print(f"    {entry_date}: CASH (expansion={exp_ratio:.1%}, n={n_qualifying})")
             continue
-
-        # Expansion active: screen top stocks by revenue growth
-        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, dc=dc)
 
         if len(portfolio) < MIN_STOCKS:
             results.append({
@@ -613,8 +649,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     --end-date or --end-year)."""
     win = win.for_leg(universe_name)
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
-    dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    rules = leg_rules(exchanges, data_checks, full_holdings)
+    dc = rules["dc"]
+    mktcap_threshold = rules["mktcap_min"]
     mktcap_label = (f"{mktcap_threshold/1e9:.0f}B"
                     if mktcap_threshold >= 1e9 else f"{mktcap_threshold/1e6:.0f}M")
 
@@ -766,24 +803,7 @@ def main():
         print("  GLOBAL MODE: Running all exchange presets")
         print("=" * 65)
 
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("germany", ["XETRA"]),
-            ("uk", ["LSE"]),
-            ("canada", ["TSX"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("japan", ["JPX"]),
-            ("korea", ["KSC"]),
-            ("australia", ["ASX"]),
-            ("taiwan", ["TAI", "TWO"]),
-            ("sweden", ["STO"]),
-            ("switzerland", ["SIX"]),
-            ("brazil", ["SAO"]),
-            ("southafrica", ["JNB"]),
-            ("saudi", ["SAU"]),
-        ]
+        presets_to_run = GLOBAL_LEGS
 
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         all_results = {}
