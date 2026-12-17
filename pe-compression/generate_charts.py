@@ -358,7 +358,7 @@ for ex_key, region_slug, footer in EXCHANGE_CHART_CONFIGS:
     chart_cumulative(
         [ex_key], f"{region_slug}_cumulative_growth.png",
         f"Growth of {cur(ex_key)}10,000: P/E Compression {region_slug.title()} "
-        f"vs {bench} ({start_year}-{end_year})",
+        f"vs {bench} ({start_year}-{end_year + 1})",
         footer
     )
     chart_annual_bars(

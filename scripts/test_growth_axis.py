@@ -144,11 +144,16 @@ def ticks(ax):
 
 
 def spans(ax):
-    """(x0, x1) of each vertical span with a visible face."""
+    """(x0, x1) of each vertical span with a visible face: x in data, y in axes (a Rectangle from Matplotlib 3.9,
+    a Polygon before)."""
     import matplotlib.patches as mpatches
-    return [(float(p.get_x()), float(p.get_x() + p.get_width())) for p in ax.patches
-            if isinstance(p, mpatches.Rectangle) and p.get_transform().contains_branch(ax.get_xaxis_transform())
-            and p.get_facecolor()[3] > 0]
+    out = []
+    for p in ax.patches:
+        if (isinstance(p, (mpatches.Rectangle, mpatches.Polygon)) and p.get_facecolor()[3] > 0
+                and tuple(p.get_transform().contains_branch_seperately(ax.transData)) == (True, False)):
+            box = p.get_path().get_extents(p.get_patch_transform())
+            out.append((float(box.x0), float(box.x1)))
+    return out
 
 
 def snapshot(fig):

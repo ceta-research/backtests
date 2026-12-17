@@ -300,7 +300,7 @@ for ex_key, region_slug, footer in EXCHANGE_CHART_CONFIGS:
     region = REGION_NAMES.get(region_slug, region_slug.title())
     chart_cumulative(
         [ex_key], f"{region_slug}_cumulative_growth.png",
-        f"Growth of $10,000: EV/EBITDA Sector-Relative {region} vs {bench} ({start_year}-{end_year})",
+        f"Growth of $10,000: EV/EBITDA Sector-Relative {region} vs {bench} ({start_year}-{end_year + 1})",
         footer
     )
     chart_annual_bars(
