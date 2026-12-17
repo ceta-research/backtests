@@ -92,13 +92,18 @@ def load_event_returns(results_dir):
     return data
 
 
+def car_cell(results, slug, category, window):
+    """One index's CAR summary for a category and window ({} when absent)."""
+    return (results.get(slug, {})
+            .get("car_summary", {})
+            .get(category, {})
+            .get("windows", {})
+            .get(window, {}))
+
+
 def get_car_values(results, slug, category, window):
     """Extract mean CAR, t-stat, significance for one cell."""
-    car_data = (results.get(slug, {})
-                .get("car_summary", {})
-                .get(category, {})
-                .get("windows", {})
-                .get(window, {}))
+    car_data = car_cell(results, slug, category, window)
     return (
         car_data.get("mean_car_pct"),
         car_data.get("t_stat"),
@@ -277,11 +282,7 @@ def chart_removal_car_comparison(results, output_dir):
 
     notes = []
     for slug, label in (("sp500", "S&P 500"), ("ndx", "NDX")):
-        car_data = (results.get(slug, {})
-                    .get("car_summary", {})
-                    .get("removal", {})
-                    .get("windows", {})
-                    .get("T+21", {}))
+        car_data = car_cell(results, slug, "removal", "T+21")
         mean = car_data.get("mean_car_pct")
         median = car_data.get("median_car_pct")
         if mean is None or median is None:
@@ -289,6 +290,8 @@ def chart_removal_car_comparison(results, output_dir):
         stars = "**" if car_data.get("sig_1pct") else "*" if car_data.get("sig_5pct") else ""
         notes.append(f"{label} T+21: {mean:+.2f}%{stars} mean ({median:+.2f}% median)")
 
+    ymin, ymax = ax.get_ylim()
+    ax.set_ylim(ymin, ymax + (ymax - ymin) * 0.2)   # room for the note above the tallest bars
     ax.text(0.98, 0.98, "\n".join(notes),
             transform=ax.transAxes, ha="right", va="top",
             fontsize=STYLE["fontsize_annot"], color="gray",
