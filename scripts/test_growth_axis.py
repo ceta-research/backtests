@@ -22,8 +22,8 @@ whose step ratios compound a series to 1e-6: returns in percent or in fractions,
   4 RUNS      every generator runs to the end on its committed results, except the ones SKIP says can't
   5 COVERAGE  every generator whose source says "cumulative" (any case) draws a growth chart with a growth line,
               or NO_GROWTH says why it has none; a full run checks at least MIN_LINES lines on MIN_CHARTS charts
-  6 IMPORTS   every generate_charts.py that imports chart_utils puts its parent folder on sys.path first, since
-              the runs here preload chart_utils and can't see a missing path
+  6 IMPORTS   every generate_charts.py that imports chart_utils, run here or not, puts its parent folder on
+              sys.path first, since the runs here preload chart_utils and can't see a missing path
   7 MUTANTS   each check above fails on code that breaks it
 
 Usage:  python scripts/test_growth_axis.py [--topic TOPIC[,TOPIC...]]   (a filtered run skips 7 and the floor)
@@ -364,7 +364,7 @@ def main():
     for n, label, failures in ((1, "AXIS", axis_failures(found)), (2, "LINES", line_failures(found)),
                                (3, "SPANS", span_failures(found)), (4, "RUNS", run_failures(runs) + skip_failures()),
                                (5, "COVERAGE", coverage_failures(found)),
-                               (6, "IMPORTS", import_failures({t: source(t) for t in topics}))):
+                               (6, "IMPORTS", import_failures({t: source(t) for t in generators()}))):
         for what in failures:
             check(False, f"{n} {label} {what}")
     lines = [(t, name) for t, (_, ls) in found.items() for name, *_, ok in ls if ok is not None]

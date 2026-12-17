@@ -310,7 +310,7 @@ for _ex_key, _slug, _region, _footer in [
     chart_cumulative(
         _ex_key,
         f"1_{_slug}_cumulative_growth.png",
-        f"Growth of $10,000: Pairs Trading {_region} vs {_bench} (2005-2025)",
+        f"Growth of $10,000: Pairs Trading {_region} vs {_bench} (2005-2024)",
         _footer
     )
     chart_annual_bars(
