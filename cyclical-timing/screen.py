@@ -19,11 +19,10 @@ Its picks are provisional. Use --date to select a day before today. No bar from 
 is read. The fetch takes the rebalance dates the backtest's data checks compare
 (screens.window_dates), so they see what a backtest run sees. A pick with no traded bar on
 the 14 days to the day leaves the list (screens.traded), as the backtest's entry test
-drops a line it can't buy. The oscillation filter counts a line's mild price flips
-over the fetched windows alone. On a live day the same-security dedup has no entry
-bar to prefer the buyable line, so where the line it keeps hasn't traded, the security
-leaves the list, though once a twin has a qualifying entry bar the backtest could
-select that twin.
+drops a line it can't buy. On a live day the same-security dedup has no entry bar, so it
+prefers a line that traded on those 14 days before its other tie-breakers. One other
+difference remains: the oscillation filter counts a line's mild price flips over the
+fetched windows, not the run's whole history.
 
 Usage:
     python3 cyclical-timing/screen.py --preset india
