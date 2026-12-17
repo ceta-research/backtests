@@ -149,6 +149,7 @@ class StalledServer:
         self.port = self._sock.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}"
         self._stop = threading.Event()
+        self._lock = threading.Lock()
         self._conns = []
         self._thread = threading.Thread(target=self._serve, daemon=True)
 
@@ -156,11 +157,26 @@ class StalledServer:
         while not self._stop.is_set():
             try:
                 conn, _ = self._sock.accept()
-                self._conns.append(conn)
+                with self._lock:
+                    self._conns.append(conn)
             except socket.timeout:
                 continue
             except OSError:
                 break
+
+    def close_connections(self):
+        with self._lock:
+            conns = list(self._conns)
+            self._conns.clear()
+        for conn in conns:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                conn.close()
+            except OSError:
+                pass
 
     def __enter__(self):
         self._thread.start()
@@ -168,11 +184,7 @@ class StalledServer:
 
     def __exit__(self, exc_type, exc, tb):
         self._stop.set()
-        for conn in self._conns:
-            try:
-                conn.close()
-            except OSError:
-                pass
+        self.close_connections()
         try:
             self._sock.close()
         except OSError:
@@ -225,25 +237,34 @@ def test_redirects_blocked_by_default():
             check(token is None, f"_get_csrf_token on 302 returned {token!r}")
             check(len(target.requests) == 0, "_get_csrf_token followed redirect to target")
 
-            # POST methods without CSRF (_submit, batch_columns).
-            for name, fn in (
-                ("_submit", lambda c: c._submit("SELECT 1")),
-                ("batch_columns", lambda c: c.batch_columns([("fmp", "profile")])),
-            ):
-                redirect_status["code"] = 307
-                cr = make_client(base)
-                try:
-                    fn(cr)
-                    check(False, f"{name} on 307: expected CetaResearchError")
-                except CetaResearchError as e:
-                    check("(307)" in str(e), f"{name} on 307: error {e!s}")
-                check(len(target.requests) == 0, f"{name} followed redirect to target")
+            # POST methods without CSRF (_submit, batch_columns) across all 301/302/307/308.
+            for code in (301, 302, 307, 308):
+                for name, fn in (
+                    ("_submit", lambda c: c._submit("SELECT 1")),
+                    ("batch_columns", lambda c: c.batch_columns([("fmp", "profile")])),
+                ):
+                    redirect_status["code"] = code
+                    csrf_ok["enabled"] = False
+                    api.requests.clear()
+                    cr = make_client(base)
+                    try:
+                        fn(cr)
+                        check(False, f"POST {name} on {code}: expected CetaResearchError")
+                    except CetaResearchError as e:
+                        check(f"({code})" in str(e), f"POST {name} on {code}: error {e!s}")
+                    check(len(target.requests) == 0, f"POST {name} on {code}: followed redirect to target")
+                    check(
+                        len(api.requests) == 1 and api.requests[0]["headers"].get("x-api-key") == KEY,
+                        f"POST {name} on {code}: API did not receive X-API-Key",
+                    )
 
-            # CSRF-protected writes (POST, PUT, PATCH, DELETE) where /auth/csrf-token succeeds
-            # so X-CSRF-Token is attached, then the write returns 307/308.
+            # CSRF-protected POST (execute_code) across 301/302/307/308, plus PUT/PATCH/DELETE/GET.
             csrf_ok["enabled"] = True
             for code, name, fn in (
+                (301, "execute_code", lambda c: c.execute_code("print(1)", poll=False)),
+                (302, "execute_code", lambda c: c.execute_code("print(1)", poll=False)),
                 (307, "execute_code", lambda c: c.execute_code("print(1)", poll=False)),
+                (308, "execute_code", lambda c: c.execute_code("print(1)", poll=False)),
                 (308, "upsert_file", lambda c: c.upsert_file("p1", "main.py", "print(1)")),
                 (307, "update_project", lambda c: c.update_project("p1", name="new")),
                 (308, "cancel_execution", lambda c: c.cancel_execution(1)),
@@ -257,20 +278,48 @@ def test_redirects_blocked_by_default():
                     check(False, f"{name} on {code}: expected ExecutionError")
                 except ExecutionError as e:
                     check(f"({code})" in str(e), f"{name} on {code}: error {e!s}")
-                check(len(target.requests) == 0, f"{name} followed redirect to target")
+                check(len(target.requests) == 0, f"{name} on {code}: followed redirect to target")
                 last = api.requests[-1]
-                check(last["headers"].get("x-api-key") == KEY, f"{name}: API did not receive X-API-Key")
+                check(last["headers"].get("x-api-key") == KEY, f"{name} on {code}: API did not receive X-API-Key")
                 if name != "get_execution_status":
-                    check(last["headers"].get("x-csrf-token") == CSRF, f"{name}: API did not receive X-CSRF-Token")
+                    check(
+                        last["headers"].get("x-csrf-token") == CSRF,
+                        f"{name} on {code}: API did not receive X-CSRF-Token",
+                    )
 
-            # Low-level session methods default to allow_redirects=False, and resp.next is sanitized.
+            # Invalid redirect destinations (out-of-range port, malformed IPv6) must still reach
+            # API error handlers and leave resp.next as None instead of raising ValueError.
+            csrf_ok["enabled"] = False
             redirect_status["code"] = 302
+            for bad_loc in (f"http://127.0.0.1:99999/steal", "http://[::1/bad"):
+                redirect_location["loc"] = bad_loc
+                cr = make_client(base)
+                try:
+                    cr.list_schemas()
+                    check(False, f"invalid redirect {bad_loc}: expected CetaResearchError")
+                except CetaResearchError as e:
+                    check("(302)" in str(e), f"invalid redirect {bad_loc}: list_schemas error {e!s}")
+                try:
+                    cr.get_execution_limits()
+                    check(False, f"invalid redirect {bad_loc}: expected ExecutionError")
+                except ExecutionError as e:
+                    check("(302)" in str(e), f"invalid redirect {bad_loc}: get_execution_limits error {e!s}")
+                check(cr._get_csrf_token() is None, f"invalid redirect {bad_loc}: _get_csrf_token not None")
+                raw_resp = cr.session.get(f"{base}/x")
+                check(raw_resp.status_code == 302, f"invalid redirect {bad_loc}: status {raw_resp.status_code}")
+                check(raw_resp.next is None, f"invalid redirect {bad_loc}: resp.next was {raw_resp.next!r}")
+
+            # Low-level session methods default to allow_redirects=False (including positional params
+            # on session.get), and resp.next is sanitized.
+            redirect_status["code"] = 302
+            redirect_location["loc"] = f"{target.url}/steal"
             csrf_ok["enabled"] = False
             cr = make_client(base)
             cr.session.cookies.set("sid", "session-cookie", domain="127.0.0.1", path="/")
             extra_headers = {"X-CSRF-Token": CSRF}
             for label, call in (
                 ("session.get", lambda: cr.session.get(f"{base}/x", headers=extra_headers)),
+                ("session.get(pos-params)", lambda: cr.session.get(f"{base}/x", {"page": 2}, headers=extra_headers)),
                 ("session.options", lambda: cr.session.options(f"{base}/x", headers=extra_headers)),
                 ("session.head", lambda: cr.session.head(f"{base}/x", headers=extra_headers)),
                 ("session.request(kw)", lambda: cr.session.request("GET", f"{base}/x", headers=extra_headers)),
@@ -285,9 +334,15 @@ def test_redirects_blocked_by_default():
                     ),
                 ),
             ):
+                api.requests.clear()
                 resp = call()
                 check(resp.status_code == 302, f"{label}: status {resp.status_code}")
                 check(len(target.requests) == 0, f"{label}: followed redirect to target")
+                if label == "session.get(pos-params)":
+                    check(
+                        api.requests and api.requests[0]["path"] == "/api/v1/x?page=2",
+                        f"{label}: path was {api.requests[0]['path'] if api.requests else None!r}",
+                    )
                 check(resp.next is not None, f"{label}: expected resp.next to be populated")
                 if resp.next is not None:
                     lower_keys = {k.lower() for k in resp.next.headers}
@@ -358,10 +413,16 @@ def test_explicit_allow_redirects_and_rebuild_auth():
 
     # Direct unit tests of _APISession.rebuild_auth across schemes, hosts, ports, and header casings.
     sess = _APISession()
+    sess.trust_env = False
+    check(
+        sess.should_strip_auth("https://api.example.test/v1/a", "https://api.example.test:99999/v1/a") is True,
+        "should_strip_auth did not fail closed on out-of-range port",
+    )
     cases = [
         ("cross-host", "https://api.example.test/v1/a", "https://other.example/v1/a", True),
         ("https-to-http", "https://api.example.test/v1/a", "http://api.example.test/v1/a", True),
         ("cross-port", "https://api.example.test/v1/a", "https://api.example.test:8443/v1/a", True),
+        ("invalid-port", "https://api.example.test/v1/a", "https://api.example.test:99999/v1/a", True),
         ("same-origin", "https://api.example.test/v1/a", "https://api.example.test/v1/b", False),
     ]
     for label, src_url, dst_url, expect_strip in cases:
@@ -402,6 +463,31 @@ def test_explicit_allow_redirects_and_rebuild_auth():
                 check("cookie" in lower, f"{tag}: stripped cookie on same-origin")
 
 
+def _expect_timeout(stalled, label, fn, max_seconds=2.0, watchdog_seconds=3.0):
+    """Run fn against stalled with an independent watchdog so a regression cannot hang."""
+    fired = threading.Event()
+
+    def _trip():
+        fired.set()
+        stalled.close_connections()
+
+    timer = threading.Timer(watchdog_seconds, _trip)
+    timer.daemon = True
+    t0 = time.monotonic()
+    timer.start()
+    try:
+        fn()
+        check(False, f"stalled {label}: expected requests.Timeout")
+    except requests.Timeout:
+        elapsed = time.monotonic() - t0
+        check(not fired.is_set(), f"stalled {label}: watchdog fired after {watchdog_seconds:.1f}s")
+        check(elapsed < max_seconds, f"stalled {label}: timed out too slowly ({elapsed:.2f}s)")
+    except requests.RequestException as e:
+        check(False, f"stalled {label}: watchdog={fired.is_set()}, raised {type(e).__name__}: {e}")
+    finally:
+        timer.cancel()
+
+
 def test_stalled_server_timeouts():
     with StalledServer() as stalled:
         base = f"{stalled.url}/api/v1"
@@ -423,33 +509,17 @@ def test_stalled_server_timeouts():
                 ),
             ),
         ):
-            t0 = time.monotonic()
-            try:
-                fn()
-                check(False, f"stalled {label}: expected requests.Timeout")
-            except requests.Timeout:
-                elapsed = time.monotonic() - t0
-                check(elapsed < 2.0, f"stalled {label}: timed out too slowly ({elapsed:.2f}s)")
+            _expect_timeout(stalled, label, fn)
 
         # Tuple (connect, read) request_timeout works.
         cr_tuple = make_client(base, request_timeout=(0.2, 0.2))
-        t0 = time.monotonic()
-        try:
-            cr_tuple.list_schemas()
-            check(False, "stalled tuple timeout: expected requests.Timeout")
-        except requests.Timeout:
-            elapsed = time.monotonic() - t0
-            check(elapsed < 2.0, f"stalled tuple timeout: too slow ({elapsed:.2f}s)")
+        _expect_timeout(stalled, "tuple timeout", lambda: cr_tuple.list_schemas())
 
         # Explicit per-call timeout override is honored when request_timeout is larger.
         cr_long = make_client(base, request_timeout=10.0)
-        t0 = time.monotonic()
-        try:
-            cr_long.session.get(f"{base}/x", timeout=0.15)
-            check(False, "per-call timeout override: expected requests.Timeout")
-        except requests.Timeout:
-            elapsed = time.monotonic() - t0
-            check(elapsed < 1.5, f"per-call timeout override: ignored ({elapsed:.2f}s)")
+        _expect_timeout(
+            stalled, "per-call timeout override", lambda: cr_long.session.get(f"{base}/x", timeout=0.15), max_seconds=1.5
+        )
 
 
 def test_timeout_validation_and_pickle():
@@ -513,6 +583,8 @@ def test_happy_paths():
             path = rec["path"]
             if path == "/api/v1/data-explorer/catalog":
                 return 200, {}, {"schemas": [{"name": "fmp", "tableCount": 1}], "count": 1}
+            if path.startswith("/api/v1/data-explorer/catalog/fmp"):
+                return 200, {}, {"path": path}
             if path == "/api/v1/data-explorer/catalog/columns":
                 return 200, {}, {"tables": {}, "notFound": [], "errors": []}
             if path == "/api/v1/data-explorer/execute":
@@ -549,9 +621,14 @@ def test_happy_paths():
             try:
                 cr = make_client(base)
 
-                # Normal GET and POST catalog calls.
+                # Normal GET (including positional params) and POST catalog calls.
                 schemas = cr.list_schemas()
                 check(schemas["count"] == 1, f"list_schemas returned {schemas!r}")
+                pos_resp = cr.session.get(f"{base}/data-explorer/catalog/fmp", {"page": 2})
+                check(
+                    pos_resp.status_code == 200 and pos_resp.json() == {"path": "/api/v1/data-explorer/catalog/fmp?page=2"},
+                    f"positional params GET returned {pos_resp.status_code} {pos_resp.text!r}",
+                )
                 cols = cr.batch_columns([("fmp", "profile")])
                 check(cols["errors"] == [], f"batch_columns returned {cols!r}")
 

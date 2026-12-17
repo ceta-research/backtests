@@ -42,7 +42,7 @@ import os
 import time
 import json
 import base64
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import requests
 
@@ -77,9 +77,9 @@ class _APISession(requests.Session):
         super().__init__()
         self.timeout = _validate_timeout(timeout)
 
-    def get(self, url, **kwargs):
+    def get(self, url, params=None, **kwargs):
         kwargs.setdefault("allow_redirects", False)
-        return super().get(url, **kwargs)
+        return super().get(url, params=params, **kwargs)
 
     def options(self, url, **kwargs):
         kwargs.setdefault("allow_redirects", False)
@@ -96,11 +96,29 @@ class _APISession(requests.Session):
         kwargs["timeout"] = self.timeout if timeout is None else _validate_timeout(timeout)
         return super().send(request, **kwargs)
 
+    def should_strip_auth(self, old_url, new_url):
+        try:
+            return super().should_strip_auth(old_url, new_url)
+        except ValueError:
+            return True
+
     def rebuild_auth(self, prepared_request, response):
         super().rebuild_auth(prepared_request, response)
         if self.should_strip_auth(response.request.url, prepared_request.url):
             for key in [k for k in prepared_request.headers if k.lower() in self._SENSITIVE_HEADERS]:
                 del prepared_request.headers[key]
+
+    def resolve_redirects(self, resp, req, *args, **kwargs):
+        yield_requests = args[5] if len(args) >= 6 else kwargs.get("yield_requests", False)
+        if not yield_requests:
+            yield from super().resolve_redirects(resp, req, *args, **kwargs)
+            return
+        try:
+            for next_req in super().resolve_redirects(resp, req, *args, **kwargs):
+                urlparse(next_req.url).port
+                yield next_req
+        except ValueError:
+            return
 
 
 class CetaResearchError(Exception):
