@@ -49,7 +49,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
+from data_utils import (query_parquet, get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_local_currency, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations,
@@ -73,13 +73,39 @@ FCF_YIELD_MAX = 0.50        # FCF yield cap, as in the published regional screen
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 MAX_STOCKS = 50
 MIN_STOCKS = 10
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April (most FY filings available by then)
 MAX_SINGLE_RETURN = 2.0     # Cap individual returns at 200% (data quality)
 MIN_ENTRY_PRICE = 1.0       # Skip penny stocks / price data artifacts
 
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("china", ["SHZ", "SHH"]),
+    ("germany", ["XETRA"]),
+    ("hongkong", ["HKSE"]),
+    ("korea", ["KSC"]),
+    ("taiwan", ["TAI", "TWO"]),
+    ("thailand", ["SET"]),
+    ("canada", ["TSX"]),
+    ("australia", ["ASX"]),
+    ("sweden", ["STO"]),
+    ("uk", ["LSE"]),
+    ("japan", ["JPX"]),
+    ("switzerland", ["SIX"]),
+    ("brazil", ["SAO"]),
+    ("singapore", ["SGX"]),
+    ("saudi", ["SAU"]),
+]
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+
+def leg_rules(exchanges):
+    """The market cap floor for this leg."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges)}
+
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
@@ -89,7 +115,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
     """
+    win = win if win is not None else RunWindow.typed()
     # Quality filters at universe selection: exclude funds and ETFs.
     # isActivelyTrading is deliberately NOT used: it is today's snapshot, so it would
     # drop names delisted since and add survivorship bias to a historical run (B041).
@@ -165,7 +194,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -201,12 +230,13 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for high FCF yield (= deep DCF discount) stocks.
 
     Signal: FCF/MarketCap from FCF_YIELD_MIN (equivalent to 20% DCF discount) to FCF_YIELD_MAX,
     on each company's latest FY filing.
     Returns list of (symbol, market_cap) tuples sorted by FCF yield DESC (deepest discount first).
+    With figures=True each tuple also includes the FCF yield.
     """
     # 45-day lag for point-in-time (most FY filings available 6 weeks after fiscal year end)
     cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
@@ -249,7 +279,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     """, [cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch,
           mktcap_min, FCF_YIELD_MIN, FCF_YIELD_MAX, MAX_STOCKS]).fetchall()
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -451,7 +481,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     """Run backtest for a single exchange set. Returns output dict or None."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
 
-    mktcap_min = get_mktcap_threshold(exchanges)
+    mktcap_min = leg_rules(exchanges)["mktcap_min"]
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "Same-day close" if offset_days == 0 else "Next-day MOC"
     signal_desc = (f"FCF yield {FCF_YIELD_MIN*100:.2f}% (= {DISCOUNT_THRESHOLD*100:.0f}% DCF discount) to "
@@ -467,7 +497,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
@@ -573,29 +603,9 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("china", ["SHZ", "SHH"]),
-            ("germany", ["XETRA"]),
-            ("hongkong", ["HKSE"]),
-            ("korea", ["KSC"]),
-            ("taiwan", ["TAI", "TWO"]),
-            ("thailand", ["SET"]),
-            ("canada", ["TSX"]),
-            ("australia", ["ASX"]),
-            ("sweden", ["STO"]),
-            ("uk", ["LSE"]),
-            ("japan", ["JPX"]),
-            ("switzerland", ["SIX"]),
-            ("brazil", ["SAO"]),
-            ("singapore", ["SGX"]),
-            ("saudi", ["SAU"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

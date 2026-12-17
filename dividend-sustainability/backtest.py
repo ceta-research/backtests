@@ -12,7 +12,7 @@ Signal: 5-component composite score (0-10):
   - ROE: >15%=2, 8-15%=1, <8%=0
   - Piotroski F-Score: >=7=2, 5-6=1, <5=0 (computed from historical statements)
 
-Portfolio: Top 30 by score DESC (yield tiebreak), score >= 7, yield >= 2%.
+Portfolio: Top 30 by score DESC (yield tiebreak), score >= 7, yield > 2%.
            Cash if < 10 qualify.
 Rebalancing: Annual (July), 2000-2025.
 
@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
+from data_utils import (query_parquet, get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -54,13 +54,37 @@ YIELD_MIN = 0.02           # Minimum dividend yield (2%)
 MIN_SCORE = 7              # Minimum sustainability score for portfolio inclusion
 MAX_STOCKS = 30
 MIN_STOCKS = 10
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by ~May)
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("uk", ["LSE"]),
+    ("japan", ["JPX"]),
+    ("germany", ["XETRA"]),
+    ("canada", ["TSX"]),
+    ("india", ["NSE"]),
+    ("sweden", ["STO"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("switzerland", ["SIX"]),
+    ("australia", ["ASX"]),
+    ("korea", ["KSC"]),
+    ("taiwan", ["TAI"]),
+    ("france", ["PAR"]),
+    ("southafrica", ["JNB"]),
+]
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+
+def leg_rules(exchanges):
+    """The market cap floor for this leg."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges)}
+
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
     """Fetch financial statements, ratios, and price data into DuckDB.
 
     Fetches 5 data tables + prices for the sustainability score:
@@ -69,7 +93,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
       - key_metrics: ROE, market cap
       - income_statement: net income, gross profit, revenue (for Piotroski)
       - balance_sheet: assets, liabilities, equity (for Piotroski)
+
+    A screen passes win to cut price windows at the last completed day.
     """
+    win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -152,7 +179,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -188,7 +215,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for high-sustainability dividend stocks.
 
     Computes 5-component sustainability score:
@@ -198,8 +225,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     4. ROE (>15%=2, 8-15%=1, <8%=0)
     5. Piotroski F-Score (>=7=2, 5-6=1, <5=0) -- computed from historical statements
 
-    Filters: score >= MIN_SCORE, yield >= YIELD_MIN, mktcap > mktcap_min
+    Filters: score >= MIN_SCORE, yield > YIELD_MIN, mktcap > mktcap_min
     Returns list of (symbol, market_cap, score) sorted by score DESC, yield DESC.
+    With figures=True each tuple also includes the dividend yield.
     """
     cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
     prev_year_epoch = utc_epoch(target_date - timedelta(days=445))
@@ -375,7 +403,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
         MAX_STOCKS,                     # LIMIT ?
     ]).fetchall()
 
-    return [(r[0], r[1], r[2]) for r in rows]  # (symbol, market_cap, score)
+    return rows if figures else [row[:3] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -587,7 +615,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     """Run backtest for a single exchange set. Returns output dict or None."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
 
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
     mktcap_label = f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9 else f"{mktcap_threshold/1e6:.0f}M"
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "Next-day close (MOC)" if offset_days == 1 else "Same-day close"
@@ -602,7 +630,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
@@ -709,27 +737,9 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("uk", ["LSE"]),
-            ("japan", ["JPX"]),
-            ("germany", ["XETRA"]),
-            ("canada", ["TSX"]),
-            ("india", ["NSE"]),
-            ("sweden", ["STO"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("switzerland", ["SIX"]),
-            ("australia", ["ASX"]),
-            ("korea", ["KSC"]),
-            ("taiwan", ["TAI"]),
-            ("france", ["PAR"]),
-            ("southafrica", ["JNB"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None
