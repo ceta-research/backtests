@@ -16,7 +16,8 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import money, money_axis_label, money_formatter, currency_prefix, localize_money_title
+from chart_utils import (money, money_axis_label, money_formatter, currency_prefix,
+                         localize_money_title, period_end_years)
 import os
 import sys
 
@@ -91,7 +92,7 @@ def plot_cumulative(data, label, output_path):
     port_curve = cumulative_growth(port_rets)
     spy_curve = cumulative_growth(spy_rets)
 
-    x = [years[0] - 1] + years
+    x = period_end_years(years)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,

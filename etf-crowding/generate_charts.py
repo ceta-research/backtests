@@ -28,7 +28,7 @@ except ImportError:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
-                         money_formatter)
+                         money_formatter, period_end_years)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -67,7 +67,7 @@ def cumulative_growth_chart(results, exchange_name, output_path):
     ax.plot(range(len(spy_cum)), spy_cum, color=SPY_COLOR, linewidth=2,
             label=benchmark_legend({ex_key: results}, ex_key))
 
-    x_labels = [str(years[0] - 1)] + [str(y) for y in years]
+    x_labels = [str(y) for y in period_end_years(years)]
     ax.set_xticks(range(len(x_labels)))
     ax.set_xticklabels(x_labels, rotation=45, ha="right", fontsize=8)
     ax.yaxis.set_major_formatter(money_formatter(ex_key))

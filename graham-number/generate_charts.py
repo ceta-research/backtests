@@ -167,7 +167,7 @@ def get_spy_cumulative(ref_key, initial=10000):
     The "spy" field holds whichever index the exchange was measured against,
     which for non-US markets is the local index.
     """
-    return benchmark_cumulative(data, ref_key, initial, period_end=True)
+    return benchmark_cumulative(data, ref_key, initial)
 
 
 def chart_cumulative(exchanges, filename, title, footer_universe):

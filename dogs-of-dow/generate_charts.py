@@ -91,7 +91,7 @@ def get_spy_cumulative(exchange_key="US_MAJOR", initial=10000):
     The "spy" key holds whichever benchmark that exchange was measured
     against, which for non-US markets is the local index, not SPY.
     """
-    return benchmark_cumulative(data, exchange_key, initial, period_end=True)
+    return benchmark_cumulative(data, exchange_key, initial)
 
 
 def window(exchange_key, end=1):

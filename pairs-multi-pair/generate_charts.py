@@ -32,7 +32,7 @@ import numpy as np
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import localize_money_title, money, money_formatter
+from chart_utils import localize_money_title, money, money_formatter, period_end_years
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 _ROOT       = os.path.dirname(os.path.abspath(__file__))
@@ -136,8 +136,7 @@ def chart_cumulative_growth(us_data, output_path):
     eq_20_entry  = next((d for d in div_analysis
                          if d["n_pairs"] == 20 and d["allocation"] == "equal"), None)
 
-    # Build x-axis: years + final year
-    x_years = [years[0] - 1] + years   # starting point before first year
+    x_years = period_end_years(years)
 
     fig, ax = plt.subplots(figsize=(13, 6))
 

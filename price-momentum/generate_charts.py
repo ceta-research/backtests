@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, market_name, money,
                          money_axis_label, money_formatter, not_ranked_lines, own_index_cagr_lines,
-                         own_index_verdict, save_own_index_chart, short_window_lines)
+                         own_index_verdict, period_end_years, save_own_index_chart, short_window_lines)
 
 try:
     import matplotlib
@@ -60,7 +60,7 @@ def plot_cumulative(data, label, bench_label, output_path, all_data, key):
     spy_curve = cumulative_growth(spy_rets)
     legend_name = benchmark_legend(all_data, key, name=bench_label)
 
-    x = [years[0] - 1] + years
+    x = period_end_years(years)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,

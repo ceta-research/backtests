@@ -154,7 +154,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, benchmark_from
     bench = benchmark_legend(data, bench_ex)
     fig, ax = plt.subplots(figsize=(12, 6))
 
-    bench_years, bench_vals = benchmark_cumulative(data, bench_ex, period_end=True)
+    bench_years, bench_vals = benchmark_cumulative(data, bench_ex)
     bench_cagr = data[bench_ex].get("spy", {}).get("cagr", "?")
 
     if bench_years:

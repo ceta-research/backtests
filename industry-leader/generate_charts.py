@@ -7,7 +7,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          benchmark_tick, localize_money_title, money, money_axis_label, money_formatter,
-                         own_index_handles, own_index_verdict, style_own_index_bars)
+                         own_index_handles, own_index_verdict, period_end_years, style_own_index_bars)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -55,10 +55,9 @@ def get_cumulative_growth(exchange_key, initial=10000):
     """Compute cumulative growth from annual returns."""
     ex = data[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 

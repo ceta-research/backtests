@@ -24,7 +24,7 @@ import matplotlib.ticker as mticker
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_legend, currency_prefix
+from chart_utils import benchmark_legend, currency_prefix, period_end_years
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.path.join(SCRIPT_DIR, "results")
@@ -50,7 +50,7 @@ def plot_cumulative(data, universe, output_path, bench_name="S&P 500"):
     heavy_cum = cumulative_growth(heavy_rets)
     spy_cum = cumulative_growth(spy_rets)
 
-    x_labels = [str(years[0])] + [str(y + 1) for y in years]
+    x_labels = [str(y) for y in period_end_years(years)]
 
     fig, ax = plt.subplots(figsize=(12, 6))
     ax.plot(range(len(light_cum)), light_cum, 'b-', linewidth=2, label='Asset-Light (top 20%)')

@@ -13,6 +13,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 
+import os as _cu_os, sys as _cu_sys
+_cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
+from chart_utils import period_end_years
+
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
 charts_dir.mkdir(exist_ok=True)
@@ -26,19 +30,17 @@ SPY_COLOR = "#aab7b8"
 
 def get_cumulative_growth(initial=10000):
     values = [initial]
-    years = [data["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in data["annual_returns"]])
     for ar in data["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
 def get_spy_cumulative(initial=10000):
     values = [initial]
-    years = [data["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in data["annual_returns"]])
     for ar in data["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
-        years.append(ar["year"])
     return years, values
 
 

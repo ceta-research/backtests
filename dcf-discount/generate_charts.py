@@ -17,7 +17,7 @@ _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspa
 from chart_utils import (RESULT_KEY_TO_EXCHANGE, benchmark_label, benchmark_legend, benchmark_money,
                          benchmark_tick, is_usd_benchmark_proxy, localize_money_title, money,
                          money_axis_label, money_formatter, own_index_handles, own_index_verdict,
-                         style_own_index_bars)
+                         period_end_years, style_own_index_bars)
 from data_utils import LOCAL_INDEX_BENCHMARKS
 import json
 import os
@@ -112,7 +112,7 @@ def generate_cumulative_chart(exchange, result, output_dir, strategy_name="DCF D
     for pr, sr in zip(port_ret, spy_ret):
         port_cum.append(port_cum[-1] * (1 + pr))
         spy_cum.append(spy_cum[-1] * (1 + sr))
-    x_labels = [str(years[0] - 1)] + [str(y) for y in years]
+    x_labels = [str(y) for y in period_end_years(years)]
 
     # "spy" holds whichever benchmark the run used: the local index outside the US.
     data = {exchange: result}
