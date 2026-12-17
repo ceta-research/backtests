@@ -287,7 +287,7 @@
   }
  },
  "deleveraging": {
-  "_source": "EXCHANGE_PRESETS legs (--preset), not the --global list: the live files were made per preset, so canada is TSX+TSXV (--global runs TSX alone, under the same file name). The other 15 are the presets_to_run exchange sets. us and india install under the comparison keys' names: the live figures sit in returns_US.json and returns_nse.json. --end-year 2025: the published window, since the topic moved to the run window",
+  "_source": "EXCHANGE_PRESETS legs (--preset), not the --global list: the live files were made per preset, so canada is TSX+TSXV (--global runs TSX alone, under the same file name). The other 15 are the GLOBAL_LEGS exchange sets. us and india install under the comparison keys' names: the live figures sit in returns_US.json and returns_nse.json. --end-year 2025: the published window, since the topic moved to the run window",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
    "us": ["--end-year", "2025", "--preset", "us"],

@@ -100,11 +100,9 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
 SCOPE_ALLOW = {
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
-    # The live screen takes defensive-quality's universe rules (ordinary shares, the 25% yield ceiling).
+    # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
     "defensive-quality/screen.py",
-    # The live screen takes asset growth's universe rules ur-2 and its prior-year guard.
     "asset-growth/screen.py",
-    # The live screen takes fcf-conversion's universe rules ur-3.
     "fcf-conversion/screen.py",
     # The live screen runs 52-week-high's own fetch and screen: ur-4, check M's floor and the tie order.
     "52-week-high/screen.py",

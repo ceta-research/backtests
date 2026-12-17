@@ -155,9 +155,10 @@ python3 asset-growth/backtest.py --end-year 2025 --exchange LSE --full-holdings
 # Charts from results/exchange_comparison.json
 python3 asset-growth/generate_charts.py
 
-# Current screen
-python3 asset-growth/screen.py
+# Up to 30 names a rebalance on the market's latest good day would pick, before the entry test and cash rule
 python3 asset-growth/screen.py --preset india
+python3 asset-growth/screen.py --exchange XETRA --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 asset-growth/screen.py --global                                     # every market of --global, one table each
 ```
 
 Per-market runs, each with `--end-year 2025` or one `--end-date`:
@@ -217,7 +218,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` add
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest, from July 2000 to the latest close or to a typed end year |
-| `screen.py` | Current stock screen. Growth reads the FY balance sheets with the backtest's row windows and currency test; ROE, ROA, margin and size read TTM rows. It runs `ur-2`'s removals, but not the listing rules, the dedup, the class-twin stand-ins, the line starts (each listed line has started by today) or the data checks, so on SAO it can list a company's ordinary line beside its preferred line (PETR3.SA and PETR4.SA). It also excludes the Asset Management, Shell Companies and Closed-End Fund industries, which the backtest doesn't |
+| `screen.py` | Up to 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`): `ur-2` with its class twins and line starts, the listing rules, the dedup, the low size floor and data checks dc-1 with check M at the floor. It stops before the entry test and the cash rule, and in the entry test's place drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. Growth prints as a ratio (0.05 for 5%) and the checked cap in local units; `--global` prints one table per market. The old screen's TTM ratios, its exclusion of the Asset Management, Shell Companies and Closed-End Fund industries, which the backtest doesn't make, and `--cloud` are gone. `scripts/test_screen_parity.py` checks its picks against the backtest's own run; what can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules) |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

@@ -23,7 +23,7 @@
   }
  },
  "asset-growth": {
-  "_source": "backtest.py --global presets_to_run (its singapore \"SGX\" preset, which matched no rows and was never published, is gone; EXCHANGE_PRESETS singapore is SES: if the code adds it, add singapore as --exchange SES). --end-year 2025: the published window, since the topic moved to the run window",
+  "_source": "backtest.py GLOBAL_LEGS, the --global list (its singapore \"SGX\" preset, which matched no rows and was never published, is gone; EXCHANGE_PRESETS singapore is SES: if the code adds it, add singapore as --exchange SES). --end-year 2025: the published window, since the topic moved to the run window",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
    "us": ["--end-year", "2025", "--exchange", "NYSE,NASDAQ,AMEX"],
@@ -45,7 +45,7 @@
   }
  },
  "fcf-conversion": {
-  "_source": "backtest.py --global presets_to_run (its singapore \"SGX\" preset, which matched no rows and was never published, is gone; EXCHANGE_PRESETS singapore is SES: if the code adds it, add singapore as --exchange SES). --end-year 2025: the published window, since the topic moved to the run window",
+  "_source": "backtest.py GLOBAL_LEGS, the --global list (its singapore \"SGX\" preset, which matched no rows and was never published, is gone; EXCHANGE_PRESETS singapore is SES: if the code adds it, add singapore as --exchange SES). --end-year 2025: the published window, since the topic moved to the run window",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
    "us": ["--end-year", "2025", "--exchange", "NYSE,NASDAQ,AMEX"],
