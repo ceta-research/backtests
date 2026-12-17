@@ -22,8 +22,9 @@ when-issued NYSE line with no ISIN, not trading, whose last bar is in 2013, pass
 the backtest's entry test finds no bar for it after the day, and the screen, with no such bar to read on a live day,
 drops it for having no traded bar in the 14 days to the day (screens.traded). That drop is the one thing the screen
 adds to the backtest's selection here; every other line trades the day before each compared day, outside every grid
-window, so the backtest's run is unchanged. The fixture has no stale selected line paired with a recently traded
-twin: on a live day the screen drops such a security whole, which the deleveraging README states.
+window, so the backtest's run is unchanged. On a live day with no entry bar, the dedup prefers a twin that traded in
+the 14 days to the day before its other tie-breakers, so when only the later twin traded the security stays listed
+under that twin, and only when neither twin traded does the security leave the list (traded_twin_failures).
 
 52-week-high on NYSE on 2015-07-01: every line closes at a new high each weekday, so each ranks at 1.0 in symbol
 order, but HOME's bar on 2015-04-06 has no volume and ten times its close as its high. It sits inside the 2015-04-01
@@ -546,21 +547,157 @@ def global_failures(topic):
 
 
 def traded_failures():
-    """screens.traded on D: a traded bar on D or 13 days before it counts; one 14 days before, one with no volume,
-    one with no positive adjClose and one after D don't."""
+    """screens.traded on D: queries by exchange (short SQL, no symbol list); a traded bar on D or 13 days before it
+    counts; one 14 days before, with zero/NULL volume, with nonpositive/NULL adjClose, after D or on another exchange
+    doesn't; None reads every exchange; [] returns set() without querying; empty parquet bytes return set()."""
     src = duckdb.connect()
+    src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, adjClose DOUBLE, volume DOUBLE)")
-    bars = [("ONDAY", D, 50.0, 1e6), ("EDGE", D - timedelta(days=13), 50.0, 1e6),
-            ("PAST", D - timedelta(days=14), 50.0, 1e6), ("ZERO", D - timedelta(days=1), 50.0, 0.0),
-            ("NOPX", D, 0.0, 1e6), ("AFTER", D + timedelta(days=1), 50.0, 1e6)]
-    src.execute("INSERT INTO stock_eod VALUES " + wh.values((s, d.isoformat(), px, v) for s, d, px, v in bars))
+    bars = [("ONDAY", "NYSE", D, 50.0, 1e6), ("EDGE", "NYSE", D - timedelta(days=13), 50.0, 1e6),
+            ("PAST", "NYSE", D - timedelta(days=14), 50.0, 1e6), ("ZERO", "NYSE", D - timedelta(days=1), 50.0, 0.0),
+            ("NOPX", "NYSE", D, 0.0, 1e6), ("NULLV", "NYSE", D, 50.0, None), ("NULLP", "NYSE", D, None, 1e6),
+            ("AFTER", "NYSE", D + timedelta(days=1), 50.0, 1e6), ("OTHER", "LSE", D, 50.0, 1e6)]
+    src.executemany("INSERT INTO profile VALUES (?, ?)", [(s, ex) for s, ex, *_ in bars])
+    src.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?)",
+                    [(s, d.isoformat(), px, v) for s, _ex, d, px, v in bars])
+    out = []
     try:
-        got = screens.traded(tdc.FakeClient(src), [b[0] for b in bars], D)
-        none = screens.traded(tdc.FakeClient(src), [], D)
+        nyse_client = tdc.FakeClient(src)
+        got = screens.traded(nyse_client, ["NYSE"], D)
+        all_ex = screens.traded(tdc.FakeClient(src), None, D)
+        empty_client = tdc.FakeClient(src)
+        none = screens.traded(empty_client, [], D)
+        empty_bytes = screens.traded(tdc.EmptyBytesClient(src), ["XETRA"], D)
     except Exception as e:
         return [f"error: screens.traded: {type(e).__name__}: {e}"]
-    want = {"ONDAY", "EDGE"}
-    return [] if got == want and none == set() else [f"screens.traded on {D}: {got} and {none}, want {want} and set()"]
+    if got != {"ONDAY", "EDGE"}:
+        out.append(f"screens.traded(['NYSE']) on {D}: {got}, want {{'ONDAY', 'EDGE'}}")
+    if all_ex != {"ONDAY", "EDGE", "OTHER"}:
+        out.append(f"screens.traded(None) on {D}: {all_ex}, want {{'ONDAY', 'EDGE', 'OTHER'}}")
+    if none != set() or empty_client.sqls:
+        out.append(f"screens.traded([]) returned {none} with {len(empty_client.sqls)} queries")
+    if empty_bytes != set():
+        out.append(f"screens.traded on empty parquet bytes returned {empty_bytes}, want set()")
+    if len(nyse_client.sqls) != 1 or len(nyse_client.sqls[0]) > 1000 or "ONDAY" in nyse_client.sqls[0]:
+        out.append(f"screens.traded(['NYSE']) sent unexpected SQL: {nyse_client.sqls}")
+    return out
+
+
+LIVE_TWIN_BOOK = ["BBB", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
+LIVE_NEITHER_BOOK = ["DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
+LIVE_FCF_TWIN_BOOK = ["NOI2", "NOI1", "HOME", "BBB", "DDD", "FFF", "FLOR", "FRGN", "NULLY", "XCCY"]
+
+
+def _untrade(src, symbols):
+    """Remove every traded bar of symbols in [D - 13, D] and add boundary/invalid bars on AAA."""
+    since = D - timedelta(days=screens.TRADED_DAYS - 1)
+    syms = du._sql_list(symbols)
+    src.execute(f"DELETE FROM stock_eod WHERE symbol IN ({syms}) AND date >= ? AND date <= ?", [since, D])
+
+
+def traded_twin_failures(patch=None):
+    """On a live day (today = D + 1, no entry bars), the dedup prefers a twin that traded in TRADED_DAYS over an
+    untraded twin, for both deleveraging and a twin_key=True July topic (fcf-conversion); drops the security when
+    neither twin traded; and enforces buyable > traded > ordinary > live > home > symbol in both isin_dedup_sql
+    variants without fanning out on duplicate traded rows or changing the default SQL."""
+    out = []
+    scr, bt = screen_module(DELEV)
+    fcf_scr, fcf_bt = screen_module(FCF)
+
+    # 1. End-to-end deleveraging on NYSE on live day D (today = D + 1): AAA untraded (plus boundary/zero bars),
+    # BBB traded -> BBB listed.
+    src_one = delev_source()
+    _untrade(src_one, ["AAA"])
+    src_one.executemany(
+        "INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close) VALUES (?, ?, ?, ?, ?, ?)",
+        [("AAA", D - timedelta(days=screens.TRADED_DAYS), cf.ep(D - timedelta(days=screens.TRADED_DAYS)),
+          50.0, 1e6, 50.0),
+         ("AAA", D - timedelta(days=1), cf.ep(D - timedelta(days=1)), 50.0, 0.0, 50.0),
+         ("AAA", D, cf.ep(D), 0.0, 1e6, 0.0)])
+    # 2. Neither twin traded -> security dropped completely.
+    src_none = delev_source()
+    _untrade(src_none, ["AAA", "BBB"])
+    # 3. July twin_key=True topic (fcf-conversion) on live day D (today = D + 1): AAA untraded, BBB traded -> BBB.
+    src_fcf = july_source(FCF)
+    _untrade(src_fcf, ["AAA"])
+
+    # 4. Direct unit check of isin_dedup_sql (twin_key=False and twin_key=True) and nvdr_twins_sql priority order.
+    con = duckdb.connect()
+    con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN,"
+                " sec_key VARCHAR, nvdr BOOLEAN, class_twin BOOLEAN)")
+    pairs = [
+        # (symbol, isin, live, home, sec_key, nvdr, class_twin)
+        # Entry-bar beats traded (even when the entry-buyable line didn't trade recently)
+        ("ENT_UN", "ISIN_ENT", True, True, None, None, None),
+        ("NOE_TR", "ISIN_ENT", True, True, None, None, None),
+        # Live day (no entry bar): traded beats alphabetical
+        ("AAA_UN", "ISIN_ALP", True, True, None, None, None),
+        ("ZZZ_TR", "ISIN_ALP", True, True, None, None, None),
+        # Live day: traded beats isActivelyTrading
+        ("DEAD_TR", "ISIN_LIV", False, True, None, None, None),
+        ("LIVE_UN", "ISIN_LIV", True, True, None, None, None),
+        # Live day: traded beats home_ccy
+        ("FX_TR", "ISIN_CCY", True, False, None, None, None),
+        ("HOME_UN", "ISIN_CCY", True, True, None, None, None),
+        # Live day (twin_key=True): traded beats ordinary over NVDR and class twin
+        ("TWN.BK", "TH0001010001", True, True, None, None, None),
+        ("TWN-R.BK", "TH0001010R19", True, True, "TH0001010001", True, None),
+        ("CLS3.SA", "BRCLS0ACNOR1", True, True, None, None, None),
+        ("CLS4.SA", "BRCLS0ACNPR9", True, True, "BRCLS0ACNOR1", None, True),
+        # Live day: both traded -> ordinary / alphabetical tie-breaker preserved
+        ("ORD.BK", "TH0002010001", True, True, None, None, None),
+        ("ORD-R.BK", "TH0002010R19", True, True, "TH0002010001", True, None),
+        ("BOTH_A", "ISIN_BTH", True, True, None, None, None),
+        ("BOTH_B", "ISIN_BTH", True, True, None, None, None),
+    ]
+    con.executemany("INSERT INTO isin_map VALUES (?, ?, ?, ?, ?, ?, ?)", pairs)
+    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE)")
+    con.execute("INSERT INTO prices_cache VALUES ('ENT_UN', ?, 50.0)", [cf.ep(cf.BAR)])
+    con.execute("CREATE TABLE cands AS SELECT symbol FROM isin_map")
+    traded_syms = ["NOE_TR", "ZZZ_TR", "DEAD_TR", "FX_TR", "TWN-R.BK", "CLS4.SA",
+                   "ORD.BK", "ORD-R.BK", "BOTH_A", "BOTH_B", "ZZZ_TR"]   # duplicate ZZZ_TR must not fan out
+    con.execute("CREATE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol", [traded_syms])
+
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            with quiet():
+                got_one = [t[0] for t in scr.screen(tdc.FakeClient(src_one), ["NYSE"], D, today=D + timedelta(days=1))]
+                got_none = [t[0] for t in scr.screen(tdc.FakeClient(src_none), ["NYSE"], D, today=D + timedelta(days=1))]
+                got_fcf = [t[0] for t in fcf_scr.screen(tdc.FakeClient(src_fcf), ["NYSE"], D,
+                                                        today=D + timedelta(days=1))]
+        except Exception as e:
+            return [f"error: live traded twin: {type(e).__name__}: {e}"]
+        if got_one != LIVE_TWIN_BOOK:
+            out.append(f"deleveraging live day (AAA untraded, BBB traded): {got_one}, want {LIVE_TWIN_BOOK}")
+        if got_none != LIVE_NEITHER_BOOK:
+            out.append(f"deleveraging live day (neither twin traded): {got_none}, want {LIVE_NEITHER_BOOK}")
+        if got_fcf != LIVE_FCF_TWIN_BOOK:
+            out.append(f"fcf-conversion live day (AAA untraded, BBB traded): {got_fcf}, want {LIVE_FCF_TWIN_BOOK}")
+        try:
+            default_sql = du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0)
+            default_tw_sql = du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0, twin_key=True)
+            if "_tr" in default_sql or "_tr" in default_tw_sql:
+                out.append("default isin_dedup_sql carries traded join outside dedup_prefer_traded")
+            with du.dedup_prefer_traded("traded_symbols"):
+                got_std = [r[0] for r in con.execute(
+                    du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0)).fetchall()]
+                got_tw = [r[0] for r in con.execute(
+                    du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0, twin_key=True)).fetchall()]
+                nvdr_rows = sorted(con.execute(
+                    du.nvdr_twins_sql("SELECT symbol FROM cands", D, 1, 1.0)).fetchall())
+        except Exception as e:
+            return out + [f"error: isin_dedup_sql traded priority: {type(e).__name__}: {e}"]
+        want_std = ["BOTH_A", "CLS3.SA", "CLS4.SA", "DEAD_TR", "ENT_UN", "FX_TR",
+                    "ORD-R.BK", "ORD.BK", "TWN-R.BK", "TWN.BK", "ZZZ_TR"]
+        want_tw = ["BOTH_A", "CLS4.SA", "DEAD_TR", "ENT_UN", "FX_TR", "ORD.BK", "TWN-R.BK", "ZZZ_TR"]
+        if sorted(got_std) != want_std or len(got_std) != len(want_std):
+            out.append(f"isin_dedup_sql(twin_key=False) with traded preference: {sorted(got_std)}, want {want_std}")
+        if sorted(got_tw) != want_tw or len(got_tw) != len(want_tw):
+            out.append(f"isin_dedup_sql(twin_key=True) with traded preference: {sorted(got_tw)}, want {want_tw}")
+        want_nvdr = [("ORD.BK", "ORD-R.BK", False), ("TWN-R.BK", "TWN.BK", True)]
+        if nvdr_rows != want_nvdr:
+            out.append(f"nvdr_twins_sql with traded preference: {nvdr_rows}, want {want_nvdr}")
+    return out
 
 
 # ---------------------------------------------------------------- screens.py
@@ -802,6 +939,17 @@ def at_nyse(topic):
     return functools.partial(parity_failures, topic, legs=NYSE_D)
 
 
+def drop_traded_clause(fn_name):
+    """Mutant removing the traded-symbol ORDER BY term from data_utils.<fn_name>."""
+    term = "CASE WHEN _tr.symbol IS NOT NULL THEN 0 ELSE 1 END,\n                         "
+
+    def patch(scr, bt, s):
+        orig = getattr(du, fn_name)
+        return setattr_ctx(du, fn_name, lambda *a, **k: orig(*a, **k).replace(term, ""))
+
+    return patch
+
+
 UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))
 UR_V2 = rules_with(ur=lambda b: du.UniverseRules(du.UNIVERSE_RULES_V2))
 # name -> (the check it must fail, the patch on the screen side)
@@ -814,7 +962,12 @@ MUTANTS = {
     "the screen's ranking figure dropped": (at_nyse(DELEV), no_figures),
     "the screen's windows not cut before today": (cut_failures, no_cut),
     "the screen keeps a line with no recent trade": (at_nyse(DELEV), lambda scr, bt, s: setattr_ctx(
-        s, "traded", lambda client, symbols, day: set(symbols))),
+        s, "traded", lambda client, exchanges, day, verbose=False: {
+            r["symbol"] for r in client.query("SELECT DISTINCT symbol FROM profile")})),
+    "the screen's dedup ignores recent trades": (traded_twin_failures, lambda scr, bt, s: setattr_ctx(
+        du, "dedup_prefer_traded", lambda *a, **k: contextlib.nullcontext())),
+    "isin_dedup_sql drops traded preference (standard)": (traded_twin_failures, drop_traded_clause("isin_dedup_sql")),
+    "isin_dedup_sql drops traded preference (twin_key)": (traded_twin_failures, drop_traded_clause("_twin_ranked_sql")),
     "fcf-conversion's floor at 0": (at_nyse(FCF), rules_with(mktcap_min=0)),
     "fcf-conversion's universe rules at ur-2": (at_nyse(FCF), UR_V2),
     "fcf-conversion's sector switch on": (at_nyse(FCF), rules_with(sectors=lambda b: b.SectorExclusion("Industrials"))),
@@ -834,7 +987,8 @@ MUTANTS = {
 
 def main():
     checks = [("window_dates", window_failures), ("screen_day", day_failures), ("the cut", cut_failures),
-              ("screens.traded", traded_failures), ("the table", table_failures)]
+              ("screens.traded", traded_failures), ("live traded twins", traded_twin_failures),
+              ("the table", table_failures)]
     checks += [(t, functools.partial(parity_failures, t)) for t in CASES]
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
