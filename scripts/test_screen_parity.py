@@ -1104,25 +1104,87 @@ SUNDAY, FRIDAY = date(2015, 7, 12), date(2015, 7, 10)
 
 
 def day_source():
-    """The two tables screen_day reads: five NYSE lines and SPY trading every weekday of the 60 days to FRIDAY."""
+    """The two tables screen_day reads: five NYSE lines and SPY trading every weekday of the 60 days to FRIDAY, and
+    two XETRA lines trading on them with no bar of XETRA's benchmark. SGX has no line."""
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, adjClose DOUBLE, volume DOUBLE)")
     lines = ["HOME", "BBB", "DDD", "FFF", "NOI1"]
-    src.execute("INSERT INTO profile VALUES " + wh.values((s, "NYSE") for s in lines))
+    src.execute("INSERT INTO profile VALUES " + wh.values(
+        [(s, "NYSE") for s in lines] + [("HOME.DE", "XETRA"), ("BBB.DE", "XETRA")]))
     src.execute("INSERT INTO stock_eod VALUES " + wh.values(
-        (s, d.isoformat(), 50.0, 1e6) for s in ["SPY", *lines]
+        (s, d.isoformat(), 50.0, 1e6) for s in ["SPY", *lines, "HOME.DE", "BBB.DE"]
         for d in tdc.weekdays(FRIDAY - timedelta(days=59), FRIDAY)))
     return src
 
 
+def left_out_lines(err):
+    """screen_day's stderr lines that leave a leg out."""
+    return [ln for ln in err.splitlines() if "left out" in ln]
+
+
 def day_failures():
+    """screen_day on Sunday: Friday for NYSE; with SGX, a leg with no line, left out and named in one stderr line;
+    SGX alone, and XETRA (lines but no benchmark bar, so no good day), still refused."""
+    out = []
+    for legs, want_left in (({"NYSE": ["NYSE"]}, []), ({"NYSE": ["NYSE"], "singapore": ["SGX"]}, ["singapore"])):
+        err = io.StringIO()
+        try:
+            with quiet(), contextlib.redirect_stderr(err):
+                got = screens.screen_day(tdc.FakeClient(day_source()), legs, today=SUNDAY)
+        except Exception as e:
+            out.append(f"error: screen_day {sorted(legs)}: {type(e).__name__}: {e}")
+            continue
+        left = left_out_lines(err.getvalue())
+        if got != FRIDAY:
+            out.append(f"screen_day {sorted(legs)} on Sunday {SUNDAY}: {got}, want Friday {FRIDAY}")
+        if len(left) != len(want_left) or not all(n in ln for n, ln in zip(want_left, left)):
+            out.append(f"screen_day {sorted(legs)} printed {left}, want one line naming each of {want_left}")
+    for legs in ({"singapore": ["SGX"]}, {"NYSE": ["NYSE"], "germany": ["XETRA"]}):
+        try:
+            with quiet(), contextlib.redirect_stderr(io.StringIO()):
+                got = screens.screen_day(tdc.FakeClient(day_source()), legs, today=SUNDAY)
+            out.append(f"screen_day {sorted(legs)} gave {got}, want it refused")
+        except ValueError:
+            pass
+        except Exception as e:
+            out.append(f"error: screen_day {sorted(legs)}: {type(e).__name__}: {e}")
+    return out
+
+
+def empty_leg_failures():
+    """dcf-discount's main() with --global and no --date, its GLOBAL_LEGS us and singapore (SGX, no line), today the
+    day after DCF_DAY, SPY and every NYSE line trading each weekday of the 60 days to DCF_DAY: one stderr line
+    leaves singapore out of the day, and the output is --global --date DCF_DAY's, us's picks and singapore empty."""
+    scr, bt = screen_module(DCF)
+    src = source(DCF)
+    syms = [r[0] for r in src.execute("SELECT DISTINCT p.symbol FROM profile p WHERE p.exchange = 'NYSE'").fetchall()]
+    for d in tdc.weekdays(DCF_DAY - timedelta(days=59), DCF_DAY):
+        for s in ["SPY", *syms]:
+            src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close)"
+                        " SELECT ?, ?, ?, 50.0, 1e6, 50.0 WHERE NOT EXISTS"
+                        " (SELECT 1 FROM stock_eod WHERE symbol = ? AND date = ?)", [s, d, cf.ep(d), s, d])
+    legs = [("us", ["NYSE"]), ("singapore", ["SGX"])]
     try:
-        with quiet():
-            got = screens.screen_day(tdc.FakeClient(day_source()), {"NYSE": ["NYSE"]}, today=SUNDAY)
-    except Exception as e:
-        return [f"error: screen_day: {type(e).__name__}: {e}"]
-    return [] if got == FRIDAY else [f"screen_day on Sunday {SUNDAY}: {got}, want Friday {FRIDAY}"]
+        with setattr_ctx(bt, "GLOBAL_LEGS", legs), \
+                setattr_ctx(screens, "utc_today", lambda: DCF_DAY + timedelta(days=1)):
+            dated, _ = screen_main(scr, src, ["--global", "--date", DCF_DAY.isoformat(), "--json"])
+            undated, err = screen_main(scr, src, ["--global", "--json"])
+    except (Exception, SystemExit) as e:
+        return [f"error: main --global with an empty leg: {type(e).__name__}: {e}"]
+    out, left = [], left_out_lines(err)
+    if len(left) != 1 or "singapore" not in left[0]:
+        out.append(f"main --global printed {left} on stderr, want one line leaving singapore out")
+    try:
+        dated, undated = json.loads(dated), json.loads(undated)
+    except ValueError:
+        return out + [f"main --global --json printed {dated!r} and {undated!r}"]
+    picks = {g.get("leg"): [p["symbol"] for p in g.get("picks", [])] for g in undated}
+    if [g.get("leg") for g in undated] != ["us", "singapore"] or not picks["us"] or picks["singapore"]:
+        out.append(f"main --global with no --date picked {picks}, want us's picks and singapore empty")
+    if [{**g, "provisional": None} for g in undated] != [{**g, "provisional": None} for g in dated]:
+        out.append(f"main --global with no --date printed {undated}, want --date {DCF_DAY}'s {dated}")
+    return out
 
 
 def table_failures():
@@ -1950,7 +2012,8 @@ CYC_MUTANTS = {
 
 
 def main():
-    checks = [("window_dates", window_failures), ("screen_day", day_failures), ("the cut", cut_failures),
+    checks = [("window_dates", window_failures), ("screen_day", day_failures),
+              ("an empty --global leg", empty_leg_failures), ("the cut", cut_failures),
               ("screens.traded", traded_failures), ("live traded twins", traded_twin_failures),
               ("the table", table_failures)]
     checks += [(t, functools.partial(parity_failures, t)) for t in CASES]
