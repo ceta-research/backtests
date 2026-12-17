@@ -17,6 +17,8 @@ import json
 import sys
 from datetime import date, datetime, timedelta, timezone
 
+import duckdb
+
 import cli_utils
 import data_utils
 from cr_client import CetaResearch
@@ -55,18 +57,31 @@ def screen_day(client, legs, today=None):
     return data_utils.RunWindow.latest(client, data_utils.window_legs(legs), today=today).end_date
 
 
-def traded(client, symbols, day):
-    """The symbols with a traded bar (volume and adjClose above zero) in stock_eod on one of the TRADED_DAYS days
-    ending on day."""
-    symbol_list = data_utils._sql_list(symbols)
-    if not symbol_list:
+def traded(client, exchanges, day, verbose=False):
+    """The symbols on exchanges (every exchange when None) with a traded bar (volume and adjClose above zero)
+    in stock_eod on one of the TRADED_DAYS days ending on day. Queries by exchange so the SQL stays short for
+    a whole leg."""
+    if exchanges is not None and not exchanges:
         return set()
     since = day - timedelta(days=TRADED_DAYS - 1)
-    rows = client.query(f"""
-        SELECT DISTINCT symbol FROM stock_eod
-        WHERE symbol IN ({symbol_list}) AND date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
-    """, timeout=300) or []
-    return {row["symbol"] for row in rows}
+    if exchanges:
+        sql = f"""
+            SELECT DISTINCT e.symbol FROM stock_eod e
+            JOIN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({data_utils._sql_list(exchanges)})) p
+              ON p.symbol = e.symbol
+            WHERE e.date >= '{since}' AND e.date <= '{day}' AND e.volume > 0 AND e.adjClose > 0
+        """
+    else:
+        sql = f"""
+            SELECT DISTINCT symbol FROM stock_eod
+            WHERE symbol IS NOT NULL AND date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
+        """
+    con = duckdb.connect()
+    try:
+        n = data_utils.query_parquet(client, sql, con, "t", verbose=verbose)
+        return {row[0] for row in con.execute("SELECT symbol FROM t WHERE symbol IS NOT NULL").fetchall()} if n else set()
+    finally:
+        con.close()
 
 
 def provisional(day, today=None):
@@ -84,9 +99,10 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     If given, the signal dict is cleared and filled with the signal from the backtest's optional select.
     Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
-    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. A selected line with
-    no traded bar on the TRADED_DAYS days to day leaves the list, as the backtest's entry test drops a line it can't
-    buy, without a replacement."""
+    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. On a provisional
+    day whose entry window isn't over, the same-security dedup prefers a line that traded on the TRADED_DAYS days
+    to day (loaded before selection); on every day, any selected line with no such bar leaves the list without a
+    replacement."""
     if signal is not None:
         signal.clear()
     today = today or utc_today()
@@ -109,7 +125,15 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     if con is None:
         return []
     try:
-        result = selector(con, day, **select_kw)
+        live = traded(client, exchanges, day, verbose=verbose)
+        if provisional(day, today):
+            con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
+                        [sorted(live)])
+            dedup_ctx = data_utils.dedup_prefer_traded("traded_symbols")
+        else:
+            dedup_ctx = contextlib.nullcontext()
+        with dedup_ctx:
+            result = selector(con, day, **select_kw)
         if with_signal:
             day_signal, picks = result
             if signal is not None:
@@ -119,7 +143,6 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
         rows = [tuple(row) for row in picks]
     finally:
         con.close()
-    live = traded(client, [row[0] for row in rows], day)
     return [row for row in rows if row[0] in live]
 
 

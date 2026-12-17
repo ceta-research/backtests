@@ -16,6 +16,8 @@ Usage:
     dates = generate_rebalance_dates(2000, 2025, "semi-annual")
 """
 
+import contextlib
+import contextvars
 import copy
 import json
 import math
@@ -244,37 +246,64 @@ def load_isin_map(client, con, exchanges, sym_filter_sql, verbose=False):
     return n
 
 
+_DEDUP_TRADED_TABLE = contextvars.ContextVar("_dedup_traded_table", default=None)
+
+
+@contextlib.contextmanager
+def dedup_prefer_traded(table):
+    """Have isin_dedup_sql and its twin_key variant prefer lines present in `table` (a `symbol` table
+    in the DuckDB connection) right after the entry-bar term, for live-day screens with no entry bar."""
+    token = _DEDUP_TRADED_TABLE.set(table)
+    try:
+        yield
+    finally:
+        _DEDUP_TRADED_TABLE.reset(token)
+
+
+def _dedup_traded_clauses(traded_table):
+    traded = _DEDUP_TRADED_TABLE.get() if traded_table is None else traded_table
+    if not traded:
+        return "", ""
+    return ("CASE WHEN _tr.symbol IS NOT NULL THEN 0 ELSE 1 END,\n                         ",
+            f"\n            LEFT JOIN (SELECT DISTINCT symbol FROM {traded}) _tr"
+            f"\n                ON _tr.symbol = _c.symbol")
+
+
 def isin_dedup_sql(candidates_sql, target_date, offset_days, min_entry_price,
-                   window_days=10, isin_table="isin_map", prices_table="prices_cache", twin_key=False):
+                   window_days=10, isin_table="isin_map", prices_table="prices_cache", twin_key=False,
+                   traded_table=None):
     """Wrap a screen's candidate SELECT so one security keeps one row.
 
     A security is its normalised ISIN, else its symbol: a symbol fanned out by a join keeps
     one row, and lines of different symbols with no ISIN never merge; share classes have
     their own ISINs and stay. Rule per security: the line buyable at entry wins (get_prices'
-    bar for the same window passes entry_usable), then a line profile still marks
-    isActivelyTrading (a retired ticker's bars stop at the rename), then the line quoted in
-    the leg's home currency (TSX HOM-UN.TO over HOM-U.TO, HKSE 9988.HK over 89988.HK), then
-    the alphabetically first symbol. `candidates_sql` exposes `symbol` and has no ORDER
-    BY/LIMIT: rank and LIMIT go outside, so a collapsed twin frees its slot for the next
-    name. `isin_table` is load_isin_map()'s (symbol, isin, isActivelyTrading, home_ccy).
+    bar for the same window passes entry_usable), then (when `traded_table` or
+    dedup_prefer_traded() is set) a line in that table of recently traded symbols, then a line
+    profile still marks isActivelyTrading (a retired ticker's bars stop at the rename), then
+    the line quoted in the leg's home currency (TSX HOM-UN.TO over HOM-U.TO, HKSE 9988.HK over
+    89988.HK), then the alphabetically first symbol. `candidates_sql` exposes `symbol` and has
+    no ORDER BY/LIMIT: rank and LIMIT go outside, so a collapsed twin frees its slot for the
+    next name. `isin_table` is load_isin_map()'s (symbol, isin, isActivelyTrading, home_ccy).
 
     twin_key=True (data check N, after mark_nvdr_twins): a security is COALESCE(sec_key, ISIN,
     symbol), so a SET NVDR line shares its ordinary line's key, and the ordinary line ranks
-    before the NVDR right after the buyable term. False returns the SQL this function always did.
+    before the NVDR right after the buyable (and optional traded) term. False returns the SQL
+    this function always did when no traded preference is set.
     """
     if twin_key:
         return (f"\n        SELECT * EXCLUDE (_isin_rn, _tw_key, _tw_nvdr) FROM ("
-                f"{_twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, window_days, isin_table, prices_table)}"
+                f"{_twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, window_days, isin_table, prices_table, traded_table=traded_table)}"
                 f"\n        ) _d WHERE _isin_rn = 1")
     shifted = target_date + timedelta(days=offset_days)
     lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=window_days))
+    traded_order, traded_join = _dedup_traded_clauses(traded_table)
     return f"""
         SELECT * EXCLUDE (_isin_rn) FROM (
             SELECT _c.*, ROW_NUMBER() OVER (
                 PARTITION BY COALESCE(_i.isin, _c.symbol)
                 ORDER BY CASE WHEN _px.adjClose > 0 AND _px.adjClose >= {float(min_entry_price)}
                               THEN 0 ELSE 1 END,
-                         CASE WHEN _i.live THEN 0 ELSE 1 END, CASE WHEN _i.home THEN 0 ELSE 1 END,
+                         {traded_order}CASE WHEN _i.live THEN 0 ELSE 1 END, CASE WHEN _i.home THEN 0 ELSE 1 END,
                          _c.symbol) AS _isin_rn
             FROM ({candidates_sql}) _c
             LEFT JOIN (SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) AS isin,
@@ -284,7 +313,7 @@ def isin_dedup_sql(candidates_sql, target_date, offset_days, min_entry_price,
                        WHERE trade_epoch >= {lo} AND trade_epoch <= {hi}
                        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol
                            ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST) = 1) _px
-                ON _px.symbol = _c.symbol
+                ON _px.symbol = _c.symbol{traded_join}
         ) _d WHERE _isin_rn = 1"""
 
 
@@ -2348,10 +2377,11 @@ def mark_nvdr_twins(con, table="isin_map"):
 
 
 def _twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, window_days=10,
-                     isin_table="isin_map", prices_table="prices_cache"):
+                     isin_table="isin_map", prices_table="prices_cache", traded_table=None):
     """isin_dedup_sql's ranking under the twin key, every row kept, with _tw_key, _tw_nvdr, _isin_rn."""
     shifted = target_date + timedelta(days=offset_days)
     lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=window_days))
+    traded_order, traded_join = _dedup_traded_clauses(traded_table)
     return f"""
             SELECT _c.*, COALESCE(_i.sec_key, _i.isin, _c.symbol) AS _tw_key,
                    COALESCE(_i.nvdr, FALSE) AS _tw_nvdr,
@@ -2359,7 +2389,7 @@ def _twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, 
                 PARTITION BY COALESCE(_i.sec_key, _i.isin, _c.symbol)
                 ORDER BY CASE WHEN _px.adjClose > 0 AND _px.adjClose >= {float(min_entry_price)}
                               THEN 0 ELSE 1 END,
-                         CASE WHEN COALESCE(_i.nvdr, FALSE) OR COALESCE(_i.class_twin, FALSE) THEN 1 ELSE 0 END,
+                         {traded_order}CASE WHEN COALESCE(_i.nvdr, FALSE) OR COALESCE(_i.class_twin, FALSE) THEN 1 ELSE 0 END,
                          CASE WHEN _i.live THEN 0 ELSE 1 END, CASE WHEN _i.home THEN 0 ELSE 1 END,
                          _c.symbol) AS _isin_rn
             FROM ({candidates_sql}) _c
@@ -2371,15 +2401,15 @@ def _twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, 
                        WHERE trade_epoch >= {lo} AND trade_epoch <= {hi}
                        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol
                            ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST) = 1) _px
-                ON _px.symbol = _c.symbol"""
+                ON _px.symbol = _c.symbol{traded_join}"""
 
 
 def nvdr_twins_sql(candidates_sql, target_date, offset_days, min_entry_price, window_days=10,
-                   isin_table="isin_map", prices_table="prices_cache"):
+                   isin_table="isin_map", prices_table="prices_cache", traded_table=None):
     """(kept, merged, kept_nvdr) for every pair isin_dedup_sql(twin_key=True) collapses across an NVDR
     link. Binds the same `?` parameters as candidates_sql, once."""
     r = _twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, window_days,
-                         isin_table, prices_table)
+                         isin_table, prices_table, traded_table=traded_table)
     return f"""
         WITH _r AS ({r})
         SELECT DISTINCT k.symbol AS kept, m.symbol AS merged, k._tw_nvdr AS kept_nvdr
