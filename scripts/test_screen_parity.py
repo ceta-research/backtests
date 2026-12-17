@@ -556,6 +556,7 @@ def traded_failures():
     bars = [("ONDAY", "NYSE", D, 50.0, 1e6), ("EDGE", "NYSE", D - timedelta(days=13), 50.0, 1e6),
             ("PAST", "NYSE", D - timedelta(days=14), 50.0, 1e6), ("ZERO", "NYSE", D - timedelta(days=1), 50.0, 0.0),
             ("NOPX", "NYSE", D, 0.0, 1e6), ("NULLV", "NYSE", D, 50.0, None), ("NULLP", "NYSE", D, None, 1e6),
+            (None, "NYSE", D, 50.0, 1e6),
             ("AFTER", "NYSE", D + timedelta(days=1), 50.0, 1e6), ("OTHER", "LSE", D, 50.0, 1e6)]
     src.executemany("INSERT INTO profile VALUES (?, ?)", [(s, ex) for s, ex, *_ in bars])
     src.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?)",
@@ -565,6 +566,7 @@ def traded_failures():
         nyse_client = tdc.FakeClient(src)
         got = screens.traded(nyse_client, ["NYSE"], D)
         all_ex = screens.traded(tdc.FakeClient(src), None, D)
+        sorted(all_ex)
         empty_client = tdc.FakeClient(src)
         none = screens.traded(empty_client, [], D)
         empty_bytes = screens.traded(tdc.EmptyBytesClient(src), ["XETRA"], D)
@@ -586,6 +588,7 @@ def traded_failures():
 LIVE_TWIN_BOOK = ["BBB", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
 LIVE_NEITHER_BOOK = ["DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
 LIVE_FCF_TWIN_BOOK = ["NOI2", "NOI1", "HOME", "BBB", "DDD", "FFF", "FLOR", "FRGN", "NULLY", "XCCY"]
+FINALIZED_NO_FFF_BOOK = ["BBB", "DDD", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
 
 
 def _untrade(src, symbols):
@@ -620,6 +623,11 @@ def traded_twin_failures(patch=None):
     # 3. July twin_key=True topic (fcf-conversion) on live day D (today = D + 1): AAA untraded, BBB traded -> BBB.
     src_fcf = july_source(FCF)
     _untrade(src_fcf, ["AAA"])
+    # 3b. Finalized historical day (today = D + 30, entry window closed): both EEE and FFF have valid entry bars,
+    # only EEE traded in [D - 13, D]. The dedup stays on historical rules (keeping FFF), then traded drops FFF
+    # rather than substituting EEE.
+    src_hist = delev_source()
+    _untrade(src_hist, ["FFF"])
 
     # 4. Direct unit check of isin_dedup_sql (twin_key=False and twin_key=True) and nvdr_twins_sql priority order.
     con = duckdb.connect()
@@ -665,6 +673,8 @@ def traded_twin_failures(patch=None):
                 got_none = [t[0] for t in scr.screen(tdc.FakeClient(src_none), ["NYSE"], D, today=D + timedelta(days=1))]
                 got_fcf = [t[0] for t in fcf_scr.screen(tdc.FakeClient(src_fcf), ["NYSE"], D,
                                                         today=D + timedelta(days=1))]
+                got_hist = [t[0] for t in scr.screen(tdc.FakeClient(src_hist), ["NYSE"], D,
+                                                     today=D + timedelta(days=30))]
         except Exception as e:
             return [f"error: live traded twin: {type(e).__name__}: {e}"]
         if got_one != LIVE_TWIN_BOOK:
@@ -673,6 +683,8 @@ def traded_twin_failures(patch=None):
             out.append(f"deleveraging live day (neither twin traded): {got_none}, want {LIVE_NEITHER_BOOK}")
         if got_fcf != LIVE_FCF_TWIN_BOOK:
             out.append(f"fcf-conversion live day (AAA untraded, BBB traded): {got_fcf}, want {LIVE_FCF_TWIN_BOOK}")
+        if got_hist != FINALIZED_NO_FFF_BOOK:
+            out.append(f"finalized historical day (FFF untraded, both buyable): {got_hist}, want {FINALIZED_NO_FFF_BOOK}")
         try:
             default_sql = du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0)
             default_tw_sql = du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0, twin_key=True)
@@ -683,6 +695,8 @@ def traded_twin_failures(patch=None):
                     du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0)).fetchall()]
                 got_tw = [r[0] for r in con.execute(
                     du.isin_dedup_sql("SELECT symbol FROM cands", D, 1, 1.0, twin_key=True)).fetchall()]
+                raw_tw = con.execute(
+                    du._twin_ranked_sql("SELECT symbol FROM cands", D, 1, 1.0)).fetchall()
                 nvdr_rows = sorted(con.execute(
                     du.nvdr_twins_sql("SELECT symbol FROM cands", D, 1, 1.0)).fetchall())
         except Exception as e:
@@ -694,6 +708,8 @@ def traded_twin_failures(patch=None):
             out.append(f"isin_dedup_sql(twin_key=False) with traded preference: {sorted(got_std)}, want {want_std}")
         if sorted(got_tw) != want_tw or len(got_tw) != len(want_tw):
             out.append(f"isin_dedup_sql(twin_key=True) with traded preference: {sorted(got_tw)}, want {want_tw}")
+        if len(raw_tw) != len(pairs):
+            out.append(f"_twin_ranked_sql with duplicate traded_symbols fanned out: {len(raw_tw)} rows, want {len(pairs)}")
         want_nvdr = [("ORD.BK", "ORD-R.BK", False), ("TWN-R.BK", "TWN.BK", True)]
         if nvdr_rows != want_nvdr:
             out.append(f"nvdr_twins_sql with traded preference: {nvdr_rows}, want {want_nvdr}")
@@ -939,15 +955,49 @@ def at_nyse(topic):
     return functools.partial(parity_failures, topic, legs=NYSE_D)
 
 
-def drop_traded_clause(fn_name):
+def drop_traded_clause(fn_name, std_only=False):
     """Mutant removing the traded-symbol ORDER BY term from data_utils.<fn_name>."""
     term = "CASE WHEN _tr.symbol IS NOT NULL THEN 0 ELSE 1 END,\n                         "
 
     def patch(scr, bt, s):
         orig = getattr(du, fn_name)
-        return setattr_ctx(du, fn_name, lambda *a, **k: orig(*a, **k).replace(term, ""))
+
+        def wrapped(*a, **k):
+            sql = orig(*a, **k)
+            if std_only and k.get("twin_key", False):
+                return sql
+            if du._DEDUP_TRADED_TABLE.get() or k.get("traded_table"):
+                if term not in sql:
+                    raise AssertionError(f"mutant anchor missing in {fn_name}")
+                return sql.replace(term, "")
+            return sql
+
+        return setattr_ctx(du, fn_name, wrapped)
 
     return patch
+
+
+def drop_traded_distinct(scr, bt, s):
+    """Mutant removing DISTINCT from _dedup_traded_clauses's traded_symbols subquery."""
+    orig = du._dedup_traded_clauses
+
+    def wrapped(traded_table):
+        order, join = orig(traded_table)
+        if join:
+            if "SELECT DISTINCT symbol FROM " not in join:
+                raise AssertionError("mutant anchor missing in _dedup_traded_clauses")
+            join = join.replace("SELECT DISTINCT symbol FROM ", "SELECT symbol FROM ")
+        return order, join
+
+    return setattr_ctx(du, "_dedup_traded_clauses", wrapped)
+
+
+def expect_failure(check_fn, needle):
+    """Wrap a check so a mutant is caught only when a failure matching `needle` is reported."""
+    def wrapped(patch=None):
+        got = check_fn(patch)
+        return [g for g in got if g.startswith("error:") or needle in g]
+    return wrapped
 
 
 UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))
@@ -964,10 +1014,21 @@ MUTANTS = {
     "the screen keeps a line with no recent trade": (at_nyse(DELEV), lambda scr, bt, s: setattr_ctx(
         s, "traded", lambda client, exchanges, day, verbose=False: {
             r["symbol"] for r in client.query("SELECT DISTINCT symbol FROM profile")})),
-    "the screen's dedup ignores recent trades": (traded_twin_failures, lambda scr, bt, s: setattr_ctx(
-        du, "dedup_prefer_traded", lambda *a, **k: contextlib.nullcontext())),
-    "isin_dedup_sql drops traded preference (standard)": (traded_twin_failures, drop_traded_clause("isin_dedup_sql")),
-    "isin_dedup_sql drops traded preference (twin_key)": (traded_twin_failures, drop_traded_clause("_twin_ranked_sql")),
+    "the screen's dedup ignores recent trades": (
+        expect_failure(traded_twin_failures, "deleveraging live day (AAA untraded, BBB traded)"),
+        lambda scr, bt, s: setattr_ctx(du, "dedup_prefer_traded", lambda *a, **k: contextlib.nullcontext())),
+    "the screen's traded dedup leaks onto finalized historical dates": (
+        expect_failure(traded_twin_failures, "finalized historical day"),
+        lambda scr, bt, s: setattr_ctx(s, "provisional", lambda *a, **k: True)),
+    "isin_dedup_sql drops traded preference (standard)": (
+        expect_failure(traded_twin_failures, "isin_dedup_sql(twin_key=False)"),
+        drop_traded_clause("isin_dedup_sql", std_only=True)),
+    "isin_dedup_sql drops traded preference (twin_key)": (
+        expect_failure(traded_twin_failures, "isin_dedup_sql(twin_key=True)"),
+        drop_traded_clause("_twin_ranked_sql")),
+    "traded_symbols join fans out on duplicates": (
+        expect_failure(traded_twin_failures, "fanned out"),
+        drop_traded_distinct),
     "fcf-conversion's floor at 0": (at_nyse(FCF), rules_with(mktcap_min=0)),
     "fcf-conversion's universe rules at ur-2": (at_nyse(FCF), UR_V2),
     "fcf-conversion's sector switch on": (at_nyse(FCF), rules_with(sectors=lambda b: b.SectorExclusion("Industrials"))),

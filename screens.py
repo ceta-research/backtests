@@ -73,12 +73,12 @@ def traded(client, exchanges, day, verbose=False):
     else:
         sql = f"""
             SELECT DISTINCT symbol FROM stock_eod
-            WHERE date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
+            WHERE symbol IS NOT NULL AND date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
         """
     con = duckdb.connect()
     try:
         n = data_utils.query_parquet(client, sql, con, "t", verbose=verbose)
-        return {row[0] for row in con.execute("SELECT symbol FROM t").fetchall()} if n else set()
+        return {row[0] for row in con.execute("SELECT symbol FROM t WHERE symbol IS NOT NULL").fetchall()} if n else set()
     finally:
         con.close()
 
@@ -97,9 +97,10 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     """What the backtest's screen_stocks selects on day on this leg, before its entry test and cash rule: (symbol,
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
-    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. On a day with
-    no entry bar, the same-security dedup prefers a line that traded on the TRADED_DAYS days to day (loaded
-    before selection), and any selected line with no such bar still leaves the list without a replacement."""
+    The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. On a provisional
+    day whose entry window isn't over, the same-security dedup prefers a line that traded on the TRADED_DAYS days
+    to day (loaded before selection); on every day, any selected line with no such bar leaves the list without a
+    replacement."""
     today = today or utc_today()
     if day >= today:
         raise ValueError(f"a screen's day must be before today ({today}): {day}'s bars can be unfinished")
@@ -116,9 +117,13 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
         return []
     try:
         live = traded(client, exchanges, day, verbose=verbose)
-        con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
-                    [sorted(live)])
-        with data_utils.dedup_prefer_traded("traded_symbols"):
+        if provisional(day, today):
+            con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
+                        [sorted(live)])
+            dedup_ctx = data_utils.dedup_prefer_traded("traded_symbols")
+        else:
+            dedup_ctx = contextlib.nullcontext()
+        with dedup_ctx:
             rows = [tuple(row) for row in mod.screen_stocks(con, day, **select_kw)]
     finally:
         con.close()
