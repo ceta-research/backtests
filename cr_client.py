@@ -37,6 +37,7 @@ Usage:
     print(run["stdout"])
 """
 
+import math
 import os
 import time
 import json
@@ -48,7 +49,58 @@ import requests
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
 DEFAULT_POLL_INTERVAL = 5.0  # seconds (keep low to avoid 1000 req/hr rate limit on polls)
 DEFAULT_TIMEOUT = 300  # seconds
-CATALOG_TIMEOUT = 60  # seconds a catalog request may wait for the server
+REQUEST_TIMEOUT = 60  # seconds per HTTP API request
+CATALOG_TIMEOUT = REQUEST_TIMEOUT  # alias kept for callers importing CATALOG_TIMEOUT
+
+
+def _validate_timeout(timeout):
+    """Validate that a request timeout is positive and finite."""
+    if isinstance(timeout, tuple):
+        if len(timeout) != 2:
+            raise ValueError(f"request_timeout tuple must have 2 items, got {len(timeout)}")
+        parts = timeout
+    else:
+        parts = (timeout,)
+    for part in parts:
+        if isinstance(part, bool) or not isinstance(part, (int, float)) or not math.isfinite(part) or part <= 0:
+            raise ValueError(f"request_timeout must be positive and finite, got {timeout!r}")
+    return timeout
+
+
+class _APISession(requests.Session):
+    """Session with bounded per-request timeouts and redirect credential protection."""
+
+    __attrs__ = requests.Session.__attrs__ + ["timeout"]
+    _SENSITIVE_HEADERS = frozenset({"x-api-key", "x-csrf-token", "cookie"})
+
+    def __init__(self, timeout=REQUEST_TIMEOUT):
+        super().__init__()
+        self.timeout = _validate_timeout(timeout)
+
+    def get(self, url, **kwargs):
+        kwargs.setdefault("allow_redirects", False)
+        return super().get(url, **kwargs)
+
+    def options(self, url, **kwargs):
+        kwargs.setdefault("allow_redirects", False)
+        return super().options(url, **kwargs)
+
+    def request(self, method, url, *args, **kwargs):
+        if len(args) < 8:
+            kwargs.setdefault("allow_redirects", False)
+        return super().request(method, url, *args, **kwargs)
+
+    def send(self, request, **kwargs):
+        kwargs.setdefault("allow_redirects", False)
+        timeout = kwargs.get("timeout")
+        kwargs["timeout"] = self.timeout if timeout is None else _validate_timeout(timeout)
+        return super().send(request, **kwargs)
+
+    def rebuild_auth(self, prepared_request, response):
+        super().rebuild_auth(prepared_request, response)
+        if self.should_strip_auth(response.request.url, prepared_request.url):
+            for key in [k for k in prepared_request.headers if k.lower() in self._SENSITIVE_HEADERS]:
+                del prepared_request.headers[key]
 
 
 class CetaResearchError(Exception):
@@ -76,9 +128,11 @@ class CetaResearch:
         api_key: Your API key (from cetaresearch.com).
                  Falls back to CR_API_KEY, then TS_API_KEY environment variable.
         base_url: API base URL. Defaults to production.
+        request_timeout: Per-request HTTP timeout in seconds, or a
+                         (connect, read) tuple. Defaults to REQUEST_TIMEOUT.
     """
 
-    def __init__(self, api_key=None, base_url=None):
+    def __init__(self, api_key=None, base_url=None, request_timeout=None):
         self.api_key = (
             api_key
             or os.environ.get("CR_API_KEY")
@@ -95,8 +149,11 @@ class CetaResearch:
             or os.environ.get("TS_BASE_URL")
             or DEFAULT_BASE_URL
         ).rstrip("/")
+        self.request_timeout = (
+            REQUEST_TIMEOUT if request_timeout is None else _validate_timeout(request_timeout)
+        )
         self.verbose = False
-        self.session = requests.Session()
+        self.session = _APISession(timeout=self.request_timeout)
         self.session.headers.update({
             "X-API-Key": self.api_key,
             "Content-Type": "application/json",
@@ -393,7 +450,7 @@ class CetaResearch:
             CetaResearchError: If the response status is other than 200.
         """
         body = {"tables": [{"schema": schema, "table": table} for schema, table in tables]}
-        resp = self.session.post(self._catalog_url("columns"), json=body, timeout=CATALOG_TIMEOUT)
+        resp = self.session.post(self._catalog_url("columns"), json=body)
         return self._catalog_json(resp, "Batch columns")
 
     def search_tables(self, q, schema=None, limit=None):
@@ -467,7 +524,7 @@ class CetaResearch:
         return url
 
     def _catalog_get(self, what, *segments, params=None):
-        resp = self.session.get(self._catalog_url(*segments), params=params, timeout=CATALOG_TIMEOUT)
+        resp = self.session.get(self._catalog_url(*segments), params=params)
         return self._catalog_json(resp, what)
 
     @staticmethod
