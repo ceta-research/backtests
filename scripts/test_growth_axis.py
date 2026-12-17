@@ -6,9 +6,9 @@ it starts at the first year and puts each year's value at year + 1 (chart_utils.
 year's at its year plus its year_fraction. Each generator runs from a copy in a temp dir on its committed results,
 with savefig recorded (scripts/chart_record.py), so nothing is written under a topic's folder. A growth chart is a
 figure saved as *cumulative_growth.png. A series is a list of rows with an int "year" in the loaded results, one
-per numeric field (also over the rows that hold a number in it, and with None read as 0), with the entry's
-partial_year after it when it has one. A growth line is a line of 3 or more points whose step ratios compound a
-series to 1e-6: returns in percent or in fractions, or a cumulative return in percent.
+per numeric field (also over the rows that hold a number in it, and with None read as 0); an annual_returns
+beside a partial_year counts only with that partial point after it. A growth line is a line of 3 or more points
+whose step ratios compound a series to 1e-6: returns in percent or in fractions, or a cumulative return in percent.
 
   1 AXIS      every growth line starts in its series' first year and puts each later point at its period's end.
               On a numeric axis that is x = period_end_years(years) then the partial point, or for the generators
@@ -18,7 +18,7 @@ series to 1e-6: returns in percent or in fractions, or a cumulative return in pe
   2 LINES     every line of 3 or more points on a growth chart is a growth line or shares its x values with one
               on the same axes, so no strategy line goes unchecked
   3 SPANS     each filled vertical span on a growth chart (a year in cash) runs between two x values of a
-              growth line on its axes, over which that line is flat (not on FRACTIONAL's date-based spans)
+              growth line on its axes, over which that line is flat (not on DATE_SPANS's, drawn from period dates)
   4 RUNS      every generator runs to the end on its committed results, except the ones SKIP says can't
   5 COVERAGE  every generator whose source says "cumulative" (any case) draws a growth chart with a growth line,
               or NO_GROWTH says why it has none; a full run checks at least MIN_LINES lines on MIN_CHARTS charts
@@ -59,6 +59,7 @@ NO_GROWTH = {
     "sector-correlation": "monthly returns on dates, no annual series",
 }
 FRACTIONAL = {"price-to-sales", "deleveraging"}
+DATE_SPANS = {"deleveraging"}
 MUTANTS = [   # (check, file, anchor, replacement, topics): each topic's run must fail the check on its own
     (1, "chart_utils.py", "return [years[0]] + [y + 1 for y in years]", "return [years[0] - 1] + list(years)",
      ("qarp", "dcf-discount")),
@@ -95,9 +96,6 @@ def source(topic):
 
 # ---------------------------------------------------------------- child: run generators, record lines and series
 
-LOADED = []
-
-
 def number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -108,30 +106,30 @@ def year_rows(obj):
 
 
 def series_of(rows, partial, out):
-    for field in sorted({k for r in rows for k in r if k != "year"}):
+    """A series per field over the rows that hold a number in it, and one with None read as 0 where some don't."""
+    for field in {k for r in rows for k in r if k != "year"}:
         kept = [r for r in rows if number(r.get(field))]
         if not kept:
             continue
-        py = [partial["year"] + partial["year_fraction"], float(partial[field])] if (
-            partial and number(partial.get(field)) and number(partial.get("year_fraction"))) else None
-        variants = {(tuple(r["year"] for r in kept), tuple(float(r[field]) for r in kept))}
+        py = ((partial["year"] + partial["year_fraction"], float(partial[field]))
+              if partial and number(partial.get(field)) and number(partial.get("year_fraction")) else None)
+        out.add((tuple(r["year"] for r in kept), field, tuple(float(r[field]) for r in kept), py))
         if len(kept) < len(rows):
-            variants.add((tuple(r["year"] for r in rows), tuple(float(r.get(field) or 0) for r in rows)))
-        for years, values in variants:
-            out.add((years, field, values, tuple(py) if py else None))
+            out.add((tuple(r["year"] for r in rows), field, tuple(float(r.get(field) or 0) for r in rows), py))
 
 
 def series_in(obj, out):
-    """Every series a loaded file holds (see the module docstring)."""
+    """Every series a loaded file holds; an annual_returns beside a partial_year only with its partial point."""
+    if year_rows(obj):
+        series_of(obj, None, out)
     if isinstance(obj, dict):
         partial = obj.get("partial_year") if isinstance(obj.get("partial_year"), dict) else None
         for k, v in obj.items():
-            if year_rows(v):
-                series_of(v, partial if k == "annual_returns" else None, out)
-            series_in(v, out)
+            if k == "annual_returns" and partial and year_rows(v):
+                series_of(v, partial, out)
+            else:
+                series_in(v, out)
     elif isinstance(obj, list):
-        if year_rows(obj):
-            series_of(obj, None, out)
         for v in obj:
             series_in(v, out)
 
@@ -148,34 +146,35 @@ def ticks(ax):
 def spans(ax):
     """(x0, x1) of each vertical span with a visible face."""
     import matplotlib.patches as mpatches
-    out = []
-    for p in ax.patches:
-        if (isinstance(p, mpatches.Rectangle) and p.get_transform().contains_branch(ax.get_xaxis_transform())
-                and p.get_facecolor()[3] > 0):
-            out.append((float(p.get_x()), float(p.get_x() + p.get_width())))
-    return out
+    return [(float(p.get_x()), float(p.get_x() + p.get_width())) for p in ax.patches
+            if isinstance(p, mpatches.Rectangle) and p.get_transform().contains_branch(ax.get_xaxis_transform())
+            and p.get_facecolor()[3] > 0]
 
 
 def snapshot(fig):
-    return [{"ticks": ticks(ax), "spans": spans(ax),
-             "lines": [{"label": ln.get_label(), "xy": [[float(a), float(b)] for a, b in ln.get_xydata()]}
-                       for ln in ax.lines if len(ln.get_xydata()) >= 3]} for ax in fig.axes]
+    out = []
+    for ax in fig.axes:
+        lines = [{"label": ln.get_label(), "xy": [[float(a), float(b)] for a, b in ln.get_xydata()]}
+                 for ln in ax.lines if len(ln.get_xydata()) >= 3]
+        out.append({"ticks": ticks(ax), "spans": spans(ax) if lines else [], "lines": lines})
+    return out
 
 
 def child(out, chart_utils, topics):
     """Run each topic ("<topic>" or "<topic>=<source path>"); write its figures, error and loaded series to `out`."""
+    loaded = []
     use_chart_utils(chart_utils)
-    json_hook(lambda obj: LOADED.append(obj) or obj)
+    json_hook(lambda obj: loaded.append(obj) or obj)
     no_layout()
     result = {}
     for arg in topics:
-        LOADED.clear()
+        loaded.clear()
         topic = arg.partition("=")[0]
-        found = set()
         result[topic] = run_topics([arg], snapshot)[topic]
-        for obj in LOADED:
+        found = set()
+        for obj in {id(o): o for o in loaded}.values():   # json.load hands its object to the hooked loads too
             series_in(obj, found)
-        result[topic]["series"] = sorted(found, key=repr)
+        result[topic]["series"] = list(found)
     with open(out, "w") as fh:
         json.dump(result, fh)
 
@@ -186,23 +185,26 @@ def run(topics, chart_utils=CHART_UTILS, sources=None):
     return run_child(os.path.abspath(__file__), [chart_utils], topics, sources)
 
 
-def compounds(ys, values, partial):
-    """Whether ys steps through values, then the partial point when the series has one."""
-    steps = list(values) + ([partial[1]] if partial else [])
-    if len(values) < 2 or len(ys) != len(steps) + 1:
+def curves(ys):
+    """(curve, scale) for each reading of a line: values or a cumulative return in percent against percent returns,
+    values against fractions; a curve with a zero before its last point is left out."""
+    pct = [1 + y / 100 for y in ys]
+    return [(c, s) for c, s in ((ys, 100), (pct, 100), (ys, 1)) if all(abs(v) >= 1e-12 for v in c[:-1])]
+
+
+def compounds(cs, n, values, partial):
+    """Whether a line of n points, read as cs, steps through values, then the partial point when the series has one."""
+    if len(values) < 2 or n != len(values) + 1 + bool(partial):
         return False
-    for curve, scale in ((ys, 100), ([1 + y / 100 for y in ys], 100), (ys, 1)):
-        if any(abs(c) < 1e-12 for c in curve[:-1]):
-            continue
-        if all(abs(curve[i + 1] / curve[i] - 1 - v / scale) <= TOL * (1 + abs(v / scale)) for i, v in enumerate(steps)):
-            return True
-    return False
+    steps = list(values) + ([partial[1]] if partial else [])
+    return any(all(abs(c[i + 1] / c[i] - 1 - v / s) <= TOL * (1 + abs(v / s)) for i, v in enumerate(steps))
+               for c, s in cs)
 
 
 def index_ok(years, ticks):
     """An index axis's year ticks: the first at 0 reads the first year, each later one a year's end."""
     m = len(years)
-    labels = {int(p): int(s) for p, s in ticks if float(p).is_integer() and 0 <= p <= m and YEAR.fullmatch(s.strip())}
+    labels = {int(p): int(s) for p, s in ticks if p.is_integer() and 0 <= p <= m and YEAR.fullmatch(s.strip())}
     annual = len(set(years)) == m
     return labels.get(0) == years[0] and all(
         year == years[k - 1] + 1 and (years[k] != years[k - 1] if k < m else annual)
@@ -222,59 +224,62 @@ def axis_ok(xs, years, partial, ticks, fractional):
 
 def start(xs, ticks):
     """The first point's place: its x, or on an index axis the tick label at 0."""
-    label = [s for p, s in ticks if p == 0 and xs[0] == 0]
+    label = [s for p, s in ticks if p == 0] if xs[0] == 0 else []
     return f"label {label[0]!r}" if label else f"x={xs[0]:g}"
 
 
 def chart_lines(topic, r):
-    """(chart, axes index, line label, first point, verdict or None for a line that isn't a growth line, x)."""
+    """(chart, axes index, axes, line, verdict) for every recorded line: the verdict is None for a line that
+    compounds no series, else whether a series it compounds passes check 1."""
     out = []
     for name, axes in r["figures"].items():
         for i, ax in enumerate(axes):
             for ln in ax["lines"]:
                 xs, ys = [p[0] for p in ln["xy"]], [p[1] for p in ln["xy"]]
+                cs = curves(ys)
                 verdicts = [axis_ok(xs, years, partial, ax["ticks"], topic in FRACTIONAL)
-                            for years, _, values, partial in r["series"] if compounds(ys, values, partial)]
-                out.append((name, i, ln["label"], start(xs, ax["ticks"]), any(verdicts) if verdicts else None, xs))
+                            for years, _, values, partial in r["series"] if compounds(cs, len(ys), values, partial)]
+                out.append((name, i, ax, ln, any(verdicts) if verdicts else None))
     return out
 
 
-def growth_lines(topic, r):
-    return [line for line in chart_lines(topic, r) if line[4] is not None]
+def analysed(runs):
+    """{topic: (its run, its chart_lines)}, which checks 1, 2, 3 and 5 read."""
+    return {t: (r, chart_lines(t, r)) for t, r in runs.items()}
 
 
-def axis_failures(runs):
-    return [f"{topic}/{name}: line {label!r} starts at {first} on a series from another year, or a later point "
-            f"is not at its period's end" for topic, r in runs.items()
-            for name, _, label, first, ok, _ in growth_lines(topic, r) if not ok]
+def axis_failures(found):
+    return [f"{topic}/{name}: line {ln['label']!r} starts at {start([p[0] for p in ln['xy']], ax['ticks'])} on a "
+            f"series from another year, or a later point is not at its period's end"
+            for topic, (_, lines) in found.items() for name, _, ax, ln, ok in lines if ok is False]
 
 
-def line_failures(runs):
+def line_failures(found):
     out = []
-    for topic, r in runs.items():
-        lines = chart_lines(topic, r)
-        checked = {(name, i, tuple(xs)) for name, i, _, _, ok, xs in lines if ok is not None}
-        for name, i, label, first, ok, xs in lines:
-            if (name.endswith(GROWTH_CHART) and topic not in NO_GROWTH and ok is None
-                    and (name, i, tuple(xs)) not in checked):
-                out.append(f"{topic}/{name}: line {label!r} compounds no annual series and shares no growth line's x")
-    return out
-
-
-def span_failures(runs):
-    out = []
-    for topic, r in runs.items():
-        if topic in FRACTIONAL:   # their spans follow period dates, not the line's points
+    for topic, (_, lines) in found.items():
+        if topic in NO_GROWTH:
             continue
-        growth = {(name, i, label) for name, i, label, *_ in growth_lines(topic, r)}
-        for name, axes in r["figures"].items():
-            for i, ax in enumerate(axes):
-                lines = [ln["xy"] for ln in ax["lines"] if (name, i, ln["label"]) in growth]
-                for x0, x1 in ax["spans"] if lines else []:
-                    flat = any(abs(y0 - y1) <= TOL * max(1, abs(y0))
-                               for xy in lines for a, y0 in xy for b, y1 in xy if a == x0 and b == x1)
-                    if not flat:
-                        out.append(f"{topic}/{name}: the span {x0:g} to {x1:g} is not a flat stretch of a growth line")
+        xs = {id(ln): tuple(p[0] for p in ln["xy"]) for _, _, _, ln, _ in lines}
+        checked = {(name, i, xs[id(ln)]) for name, i, _, ln, ok in lines if ok is not None}
+        out += [f"{topic}/{name}: line {ln['label']!r} compounds no annual series and shares no growth line's x"
+                for name, i, _, ln, ok in lines
+                if ok is None and name.endswith(GROWTH_CHART) and (name, i, xs[id(ln)]) not in checked]
+    return out
+
+
+def span_failures(found):
+    out = []
+    for topic, (_, lines) in found.items():
+        if topic in DATE_SPANS:
+            continue
+        growth = {}
+        for name, i, ax, ln, ok in lines:
+            if ok is not None:
+                growth.setdefault((name, i), (ax, []))[1].append(dict(map(tuple, ln["xy"])))
+        for (name, _), (ax, points) in growth.items():
+            for x0, x1 in ax["spans"]:
+                if not any(x0 in p and x1 in p and abs(p[x0] - p[x1]) <= TOL * max(1, abs(p[x0])) for p in points):
+                    out.append(f"{topic}/{name}: the span {x0:g} to {x1:g} is not a flat stretch of a growth line")
     return out
 
 
@@ -287,13 +292,13 @@ def skip_failures():
             if path and os.path.exists(os.path.join(ROOT, path))]
 
 
-def coverage_failures(runs, no_growth=NO_GROWTH):
+def coverage_failures(found, no_growth=NO_GROWTH):
     out = []
-    for topic, r in runs.items():
-        n = sum(1 for name, *_ in growth_lines(topic, r) if name.endswith(GROWTH_CHART))
+    for topic, (_, lines) in found.items():
+        n = sum(1 for name, *_, ok in lines if ok is not None and name.endswith(GROWTH_CHART))
         if topic in no_growth and n:
             out.append(f"{topic}: NO_GROWTH says {no_growth[topic]!r}, but {n} growth lines were checked")
-        elif "cumulative" in source(topic).lower() and topic not in no_growth and not n:
+        elif not n and topic not in no_growth and "cumulative" in source(topic).lower():
             out.append(f"{topic}: its source says cumulative, but no growth chart holds a growth line")
     return out
 
@@ -311,28 +316,28 @@ def import_failures(sources):
 CHECKS = {1: axis_failures, 3: span_failures}
 
 
-def mutant_failures():
+def mutant_failures(found):
     """Check 7: each mutant fails its check on every topic it names, and each list check fails without its entry."""
     out = []
     for n, rel, old, new, topics in MUTANTS:
         with mutant_copy(rel, old, new) as copy:
-            if not check(copy is not None, f"7 MUTANTS anchor for check {n} in {rel} not found once"):
+            if copy is None:
+                out.append(f"anchor for check {n} in {rel} not found once")
                 continue
             for topic in topics:
-                if not CHECKS[n](run([topic], *copy)):
+                if not CHECKS[n](analysed(run([topic], *copy))):
                     out.append(f"check {n} passes on {topic} with {rel}: {old.strip()!r} -> {new.strip()!r}")
-    runs = run(["sector-correlation", "pairs-multi-pair"])
-    if not coverage_failures(runs, {k: v for k, v in NO_GROWTH.items() if k != "sector-correlation"}):
+    if not coverage_failures({"sector-correlation": found["sector-correlation"]},
+                             {k: v for k, v in NO_GROWTH.items() if k != "sector-correlation"}):
         out.append("check 5 passes with sector-correlation left out of NO_GROWTH")
-    r = runs["pairs-multi-pair"]
+    r, _ = found["pairs-multi-pair"]
     shifted = {name: [{**ax, "lines": [{**ln, "xy": [[x + 0.5, y] for x, y in ln["xy"]]} if "idealised" in ln["label"]
                                        else ln for ln in ax["lines"]]} for ax in axes] for name, axes in r["figures"].items()}
-    if not line_failures({"pairs-multi-pair": {**r, "figures": shifted}}):
+    if not line_failures(analysed({"pairs-multi-pair": {**r, "figures": shifted}})):
         out.append("check 2 passes with pairs-multi-pair's idealised line off its growth lines' x")
     if not run_failures({"qarp": {"error": "KeyError: 'portfolio'"}}):
         out.append("check 4 passes on a generator that stopped")
-    qarp = source("qarp")
-    if not import_failures({"qarp": PATH.sub("sys.path.remove(", qarp)}):
+    if not import_failures({"qarp": PATH.sub("sys.path.remove(", source("qarp"))}):
         out.append("check 6 passes on qarp with its sys.path line gone")
     return out
 
@@ -343,24 +348,26 @@ def main():
     only = ap.parse_args().topic
     topics = [t for t in generators() if t not in SKIP]
     if only:
-        unknown = set(only.split(",")) - set(topics)
+        wanted = only.split(",")
+        unknown = set(wanted) - set(topics)
         if unknown:
             ap.error(f"not a generator this test runs: {', '.join(sorted(unknown))}")
-        topics = [t for t in topics if t in only.split(",")]
+        topics = [t for t in topics if t in wanted]
     print(f"{len(topics)} generators ({len(SKIP)} skipped: {', '.join(sorted(SKIP))})")
     runs = run(topics)
-    for n, label, failures in ((1, "AXIS", axis_failures(runs)), (2, "LINES", line_failures(runs)),
-                               (3, "SPANS", span_failures(runs)), (4, "RUNS", run_failures(runs) + skip_failures()),
-                               (5, "COVERAGE", coverage_failures(runs)),
+    found = analysed(runs)
+    for n, label, failures in ((1, "AXIS", axis_failures(found)), (2, "LINES", line_failures(found)),
+                               (3, "SPANS", span_failures(found)), (4, "RUNS", run_failures(runs) + skip_failures()),
+                               (5, "COVERAGE", coverage_failures(found)),
                                (6, "IMPORTS", import_failures({t: source(t) for t in topics}))):
         for what in failures:
             check(False, f"{n} {label} {what}")
-    lines = [(t, line[0]) for t, r in runs.items() for line in growth_lines(t, r)]
+    lines = [(t, name) for t, (_, ls) in found.items() for name, *_, ok in ls if ok is not None]
     print(f"  {len(lines)} growth lines on {len(set(lines))} charts checked")
     if not only:
         check(len(lines) >= MIN_LINES and len(set(lines)) >= MIN_CHARTS,
               f"5 COVERAGE only {len(lines)} growth lines on {len(set(lines))} charts")
-        for what in mutant_failures():
+        for what in mutant_failures(found):
             check(False, f"7 MUTANTS {what}")
     if FAIL:
         print(f"FAIL: {len(FAIL)} checks failed")

@@ -111,10 +111,7 @@ def period_end_years(years):
 def benchmark_cumulative(data, exchange_key, initial=10000):
     """Cumulative growth of THAT exchange's own benchmark series.
 
-    Returns (years, values). Empty lists if the exchange has no annual returns.
-
-    Place `initial` at the first period's start year and each compounded
-    value at its period's end (year + 1).
+    Returns (years, values) on period_end_years' axis. Empty lists if the exchange has no annual returns.
     """
     entry = (data or {}).get(exchange_key) or {}
     annual = entry.get("annual_returns") or []
@@ -181,8 +178,7 @@ def run_window(results, keys):
 def growth_series(entry, field="portfolio", initial=10000):
     """(xs, values): `initial` compounded through annual_returns[field] (percent), then partial_year's.
 
-    Use the same axis as benchmark_cumulative, with any partial year at
-    its year plus its year_fraction.
+    The axis is period_end_years', then the partial year at its year plus its year_fraction.
     """
     annual = entry.get("annual_returns") or []
     py = entry.get("partial_year")
