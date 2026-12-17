@@ -103,25 +103,24 @@ def benchmark_label(data, exchange_key, default="S&P 500"):
     return default
 
 
-def benchmark_cumulative(data, exchange_key, initial=10000, period_end=False):
+def period_end_years(years):
+    """The growth axis for periods that start in `years`: the first start year, then each period's end."""
+    return [years[0]] + [y + 1 for y in years]
+
+
+def benchmark_cumulative(data, exchange_key, initial=10000):
     """Cumulative growth of THAT exchange's own benchmark series.
 
     Returns (years, values). Empty lists if the exchange has no annual returns.
 
-    annual_returns "year" is the year a holding period STARTS. period_end=True
-    puts `initial` at the first period's start year and each value at its
-    period's end (year + 1), to pair with a portfolio curve built as
-    [years[0]] + [y + 1 for y in years]. The default is the legacy axis, one
-    year early (first year - 1, then each period's own year), kept for the
-    generators whose portfolio curve still uses it.
+    Place `initial` at the first period's start year and each compounded
+    value at its period's end (year + 1).
     """
     entry = (data or {}).get(exchange_key) or {}
     annual = entry.get("annual_returns") or []
     if not annual:
         return [], []
-    shift = 1 if period_end else 0
-    years = [annual[0]["year"] - 1 + shift] + [ar["year"] + shift for ar in annual]
-    return years, _compound(annual, "spy", initial)
+    return period_end_years([ar["year"] for ar in annual]), _compound(annual, "spy", initial)
 
 
 def _compound(rows, field, initial):
@@ -182,15 +181,14 @@ def run_window(results, keys):
 def growth_series(entry, field="portfolio", initial=10000):
     """(xs, values): `initial` compounded through annual_returns[field] (percent), then partial_year's.
 
-    The axis is benchmark_cumulative(period_end=True)'s: `initial` at the first
-    period's start year, each full year's value at year + 1, and the partial
-    year's at its year plus its year_fraction.
+    Use the same axis as benchmark_cumulative, with any partial year at
+    its year plus its year_fraction.
     """
     annual = entry.get("annual_returns") or []
     py = entry.get("partial_year")
     if not annual and not py:
         return [], []
-    xs = [annual[0]["year"] if annual else py["year"]] + [ar["year"] + 1 for ar in annual]
+    xs = period_end_years([ar["year"] for ar in annual]) if annual else [py["year"]]
     if py:
         xs.append(py["year"] + py["year_fraction"])
     return xs, _compound(annual + ([py] if py else []), field, initial)

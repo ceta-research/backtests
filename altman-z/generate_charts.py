@@ -23,7 +23,8 @@ import matplotlib.ticker as mticker
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
-                         localize_money_title, money, money_axis_label, money_formatter)
+                         localize_money_title, money, money_axis_label, money_formatter,
+                         period_end_years)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -80,7 +81,7 @@ def chart_cumulative_growth(exchange_key, filename):
         print(f"  Skipping {filename}: only {len(ar)} valid years")
         return
 
-    start_year = ar[0]["year"] - 1
+    years = period_end_years([y["year"] for y in ar])
     label = EXCHANGE_LABELS.get(exchange_key, exchange_key)
 
     tracks = [
@@ -93,13 +94,11 @@ def chart_cumulative_growth(exchange_key, filename):
 
     for track_label, key, color, ls, lw in tracks:
         vals = [10000]
-        years = [start_year]
         for y in ar:
             ret = y[key]
             if ret is None:
                 ret = 0
             vals.append(vals[-1] * (1 + ret / 100))
-            years.append(y["year"])
 
         p = data["portfolios"]
         track_map = {"safe": "safe_zone", "distress": "distress_zone", "spy": "sp500"}

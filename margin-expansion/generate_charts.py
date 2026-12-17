@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money, money_axis_label, money_formatter)
+                         money, money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -109,7 +109,7 @@ def chart_cumulative_growth(data, universe, region):
     """Chart 1: Cumulative growth - Expanding vs Stable vs Contracting vs SPY."""
     d = data[universe]
     ar = d["annual_returns"]
-    years = [ar[0]["year"] - 1] + [row["year"] for row in ar]
+    years = period_end_years([row["year"] for row in ar])
 
     exp_returns = [row["expanding"] for row in ar]
     stb_returns = [row["stable"] for row in ar]

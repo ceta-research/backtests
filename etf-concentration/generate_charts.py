@@ -30,7 +30,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (localize_money_title, money_axis_label, money_formatter,
                          benchmark_label, benchmark_cagr, benchmark_legend,
                          benchmark_money, currency_code, money,
-                         is_usd_benchmark_proxy)
+                         is_usd_benchmark_proxy, period_end_years)
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
@@ -98,7 +98,7 @@ def cumulative_growth_chart(results, exchange_name, output_path, bench_label="S&
     ax.plot(range(len(spy_cum)), spy_cum, color=BENCH_COLOR, linewidth=2,
             label=bench_label)
 
-    x_labels = [str(years[0] - 1)] + [str(y) for y in years]
+    x_labels = [str(y) for y in period_end_years(years)]
     ax.set_xticks(range(len(x_labels)))
     ax.set_xticklabels(x_labels, rotation=45, ha="right", fontsize=8)
     ex_key = results.get("universe")

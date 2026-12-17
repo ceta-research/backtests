@@ -15,7 +15,8 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import currency_code, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (currency_code, localize_money_title, money, money_axis_label,
+                         money_formatter, period_end_years)
 import json
 import os
 import sys
@@ -109,7 +110,7 @@ def generate_cumulative_chart(exchange, result, output_dir):
         port_cum.append(port_cum[-1] * (1 + pr))
         spy_cum.append(spy_cum[-1] * (1 + sr))
 
-    x_labels = [str(years[0] - 1)] + [str(y) for y in years]
+    x_labels = [str(y) for y in period_end_years(years)]
     label = EXCHANGE_LABELS.get(exchange, exchange)
     color = EXCHANGE_COLORS.get(exchange, STRATEGY_COLOR)
 

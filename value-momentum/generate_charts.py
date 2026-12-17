@@ -30,7 +30,7 @@ except ImportError:
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title,
                          money, money_axis_label, money_formatter, own_index_handles,
-                         own_index_verdict, style_own_index_bars)
+                         own_index_verdict, period_end_years, style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -66,7 +66,7 @@ def plot_cumulative(data, label, bench_label, output_path, legend_label=None):
     port_curve = cumulative_growth(port_rets)
     spy_curve = cumulative_growth(spy_rets)
 
-    x = [years[0] - 1] + years
+    x = period_end_years(years)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,

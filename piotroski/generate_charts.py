@@ -14,7 +14,7 @@ import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money, money_axis_label, money_formatter)
+                         money, money_axis_label, money_formatter, period_end_years)
 import os
 from pathlib import Path
 
@@ -73,7 +73,7 @@ def chart_cumulative_piotroski(exchange_key, region_label, filename):
         print(f"  Skipping {filename}: only {len(ar)} valid years")
         return
 
-    start_year = ar[0]["year"] - 1
+    years = period_end_years([y["year"] for y in ar])
     tracks = {
         "Score 8-9": ("high", COLORS["score_8_9"]),
         "All Value": ("all", COLORS["all_value"]),
@@ -86,13 +86,11 @@ def chart_cumulative_piotroski(exchange_key, region_label, filename):
 
     for label, (key, color) in tracks.items():
         vals = [10000]
-        years = [start_year]
         for y in ar:
             ret = y[key]
             if ret is None:
                 ret = 0
             vals.append(vals[-1] * (1 + ret / 100))
-            years.append(y["year"])
 
         ls = "--" if key == "spy" else "-"
         lw = 1.8 if key == "spy" else 2.2

@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
-                         money_axis_label, money_formatter)
+                         money_axis_label, money_formatter, period_end_years)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -40,10 +40,9 @@ def get_cumulative_growth(exchange_key, initial=10000):
     """Compute cumulative growth from annual returns."""
     ex = data[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]  # start year
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
@@ -52,10 +51,9 @@ def get_benchmark_cumulative(exchange_key, initial=10000):
     ex = data[exchange_key]
     bench_name = ex.get("benchmark_name", "S&P 500")
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
-        years.append(ar["year"])
     return years, values, bench_name
 
 

@@ -3,7 +3,8 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_legend, benchmark_money,
-                         localize_money_title, money, money_axis_label, money_formatter)
+                         localize_money_title, money, money_axis_label, money_formatter,
+                         period_end_years)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -87,10 +88,9 @@ def get_cumulative_growth(exchange_key, initial=10000, src=None):
     """Compute cumulative growth from annual returns."""
     ex = (data if src is None else src)[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
@@ -116,9 +116,9 @@ def chart_cumulative(exchanges, filename, title, footer_universe, src=None):
         cash = f", cash {total - invested} of {total} yrs" if total > invested else ""
         label = f"{EXCHANGE_LABELS.get(ex_key, ex_key)} ({cagr}% CAGR{cash})"
         ax.plot(years, vals, color=COLORS.get(ex_key, "#95a5a6"), linewidth=2.2, label=label)
-        # Legacy axis: period Y's value sits at x=Y, so a cash year is the flat stretch Y-1 to Y.
+        # A cash year is the flat stretch from y to y + 1.
         for i, y in enumerate(sorted(cash_years(ex))):
-            ax.axvspan(y - 1, y, color=COLORS["SPY"], alpha=0.25, linewidth=0,
+            ax.axvspan(y, y + 1, color=COLORS["SPY"], alpha=0.25, linewidth=0,
                        label=f"In cash (fewer than {MIN_STOCKS} stocks to buy)" if i == 0 else None)
 
         final_k = vals[-1] / 1000

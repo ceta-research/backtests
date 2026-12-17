@@ -48,24 +48,18 @@ def cumulative_growth_chart(data, out_dir):
     biased_vals = [10000]
     unbiased_vals = [10000]
     spy_vals = [10000]
-    labels = [f"{quarters[0]['year'] - 1}"]
 
     for q in quarters:
         biased_vals.append(biased_vals[-1] * (1 + q["biased"] / 100))
         unbiased_vals.append(unbiased_vals[-1] * (1 + q["unbiased"] / 100))
         spy_ret = q["spy"] if q["spy"] is not None else 0
         spy_vals.append(spy_vals[-1] * (1 + spy_ret / 100))
-        labels.append(f"{q['year']}Q{q['quarter']}")
 
     x = list(range(len(biased_vals)))
 
     # Compute year positions for x-axis labels (show only Q1 of each year)
-    tick_positions = [0]
-    tick_labels = [str(quarters[0]["year"] - 1)]
-    for i, q in enumerate(quarters):
-        if q["quarter"] == 1:
-            tick_positions.append(i + 1)
-            tick_labels.append(str(q["year"]))
+    tick_positions = [i for i, q in enumerate(quarters) if q["quarter"] == 1]
+    tick_labels = [str(quarters[i]["year"]) for i in tick_positions]
 
     fig, ax = plt.subplots(figsize=(12, 6))
 
