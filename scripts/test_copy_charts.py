@@ -5,7 +5,7 @@ Covers the topic table (main's pairs at ac956ee less high-yield's, plus the 20 p
 draws, no content topic targeted twice), the content topics whose images come from elsewhere (CONTENT_OWN),
 a bulk run naming each content topic it doesn't know and counting it in --apply's exit, a mapped topic with
 no charts/ counted as unmatched, a single-topic run naming no other topic, roe-dupont's {key}_{N}_{key}_
-chart names with Brazil, the older name forms resolving as before, --apply writing only the named topic and
+chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
 never a skipped region, the bare --apply refusal, and CONTENT_DIR. The script runs with ROOT and CONTENT
 pointed at temporary trees, so nothing of either repo is read or written. Needs the history (git show ac956ee).
 
@@ -204,6 +204,25 @@ def roe_dupont_names(mod, tmp):
          f"a roe-dupont form beat an existing alias form: {src}")
 
 
+def region_subfolder_charts(mod, tmp):
+    t = Trees(mod, tmp)
+    charts = os.path.join(t.root, "pre-earnings", "charts")
+    t.chart("pre-earnings", "comparison/1_comparison_t10.png")
+    t.chart("pre-earnings", "korea/2_ksc_window_progression.png")
+    t.chart("pre-earnings", "us_major/1_us_major_category_car.png")
+    for region, blog, want in (("comparison", "1_comparison_t10.png", "comparison/1_comparison_t10.png"),
+                               ("korea", "2_korea_window_progression.png", "korea/2_ksc_window_progression.png"),
+                               ("us", "1_us_category_car.png", "us_major/1_us_major_category_car.png")):
+        src, _ = mod.resolve(charts, f"x/{region}/{blog}", region)
+        need(src == os.path.join(charts, want), f"pre-earnings {region}/{blog} -> {src}, want {want}")
+    t.chart("both", "us/1_us_annual_returns.png", "sub")
+    t.chart("both", "1_us_annual_returns.png", "flat")
+    src, _ = mod.resolve(os.path.join(t.root, "both", "charts"), "x/us/1_us_annual_returns.png", "us")
+    need(src and read(src) == b"flat", f"a region subfolder beat a flat chart: {src}")
+    src, _ = mod.resolve(charts, "x/japan/2_ksc_window_progression.png", "japan")
+    need(src is None, f"another region's subfolder answered: {src}")
+
+
 def older_forms_resolve_as_before(mod, tmp):
     t = Trees(mod, tmp)
     cases = [  # (charts present, blog image, region, wanted source)
@@ -271,7 +290,7 @@ def run_without_content_raises_nothing(mod, tmp):
 
 CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bulk_run_names_unknown_topics,
           known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
-          topic_without_charts_counts, roe_dupont_names, older_forms_resolve_as_before,
+          topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
           apply_writes_only_the_named_topic, cli_refusals_and_content_dir, run_without_content_raises_nothing]
 
 

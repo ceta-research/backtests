@@ -179,7 +179,8 @@ def resolve(charts_dir, blog_png, region):
     whether the region appears in the filename at all (price-to-sales blogs
     are 1_cumulative_growth.png against canada_cumulative_growth.png), and
     what the region is called (altman-z writes usmajor for the us blog).
-    Try roe-dupont's {key}_{N}_{key}_<chart>.png form last.
+    Try roe-dupont's {key}_{N}_{key}_<chart>.png form last, then every form
+    in charts/<alias>/ for each region alias, where pre-earnings writes.
     """
     name = os.path.basename(blog_png)
     stripped = name.split("_", 1)[1] if name[:1].isdigit() and "_" in name else name
@@ -199,14 +200,12 @@ def resolve(charts_dir, blog_png, region):
     if rest is not None:
         cands += [f"{alias}_{prefix}{alias}_{rest}" for alias in aliases]
 
-    seen = set()
-    for cand in cands:
-        if cand in seen:
-            continue
-        seen.add(cand)
-        p = os.path.join(charts_dir, cand)
-        if os.path.exists(p):
-            return p, cand
+    cands = list(dict.fromkeys(cands))
+    for folder in [charts_dir] + [os.path.join(charts_dir, alias) for alias in aliases]:
+        for cand in cands:
+            p = os.path.join(folder, cand)
+            if os.path.isfile(p):
+                return p, cand
     return None, stripped
 
 

@@ -276,7 +276,7 @@ def chart_removal_car_comparison(results, output_dir):
     ax.set_xticklabels(WINDOWS, fontsize=STYLE["fontsize_tick"])
     ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
     ax.set_ylabel("Mean CAR (%)", fontsize=STYLE["fontsize_axis"])
-    ax.legend(fontsize=STYLE["fontsize_tick"])
+    ax.legend(fontsize=STYLE["fontsize_tick"], loc="upper left")   # the note sits upper right
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
