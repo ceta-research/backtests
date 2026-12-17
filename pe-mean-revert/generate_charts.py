@@ -114,7 +114,7 @@ def remove_stale(filenames):
 
 def get_cumulative_growth(exchange_key, initial=10000):
     # "year" is the year a holding period starts (January to January): the start value sits
-    # there and each value at its period's end, as benchmark_cumulative(period_end=True) does
+    # there and each value at its period's end.
     ex = data[exchange_key]
     values = [initial]
     years = [ex["annual_returns"][0]["year"]]
@@ -143,7 +143,7 @@ def chart_cumulative(exchanges, filename, title, footer_universe, ref_key=None, 
 
     if ref_key is None:
         ref_key = exchanges[0]
-    spy_years, spy_vals = benchmark_cumulative(data, ref_key, period_end=True)
+    spy_years, spy_vals = benchmark_cumulative(data, ref_key)
     spy_cagr = data[ref_key]["spy"]["cagr"]
     bench = benchmark_legend(data, ref_key)
     ax.plot(spy_years, spy_vals, color=COLORS["SPY"], linewidth=1.8,

@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money, money_axis_label, money_formatter)
+                         money, money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -70,10 +70,9 @@ def get_cumulative_growth(exchange_key, initial=10000):
     """Compute cumulative growth from annual returns."""
     ex = data[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
@@ -85,10 +84,9 @@ def get_spy_cumulative(exchange_key="NYSE_NASDAQ_AMEX", initial=10000):
     """
     ex = data[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
-        years.append(ar["year"])
     return years, values
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 # backtests root, so sys.path[0] is the topic dir, not the repo root.
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money_axis_label, money_formatter)
+                         money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -89,10 +89,9 @@ def get_cumulative_growth(exchange_key, initial=10000):
     """Compute cumulative growth from annual returns."""
     ex = data[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
@@ -106,10 +105,9 @@ def get_benchmark_cumulative(ref_key="NYSE_NASDAQ_AMEX", initial=10000):
     """
     ex = data[ref_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
@@ -360,7 +358,7 @@ for ex_key, region_slug, footer in EXCHANGE_CHART_CONFIGS:
     chart_cumulative(
         [ex_key], f"{region_slug}_cumulative_growth.png",
         f"Growth of {cur(ex_key)}10,000: P/E Compression {region_slug.title()} "
-        f"vs {bench} ({start_year}-{end_year})",
+        f"vs {bench} ({start_year}-{end_year + 1})",
         footer
     )
     chart_annual_bars(

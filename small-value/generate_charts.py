@@ -9,7 +9,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          is_usd_benchmark_proxy, localize_money_title, market_name,
                          money, money_axis_label, money_formatter, not_ranked_lines,
-                         own_index_cagr_lines, own_index_verdict, save_own_index_chart)
+                         own_index_cagr_lines, own_index_verdict, period_end_years,
+                         save_own_index_chart)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -72,10 +73,9 @@ def get_cumulative_growth(exchange_key, initial=10000):
     """Compute cumulative growth from annual returns."""
     ex = data[exchange_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
@@ -83,10 +83,9 @@ def get_spy_cumulative(ref_key, initial=10000):
     """Get SPY cumulative from any exchange (all have same SPY data)."""
     ex = data[ref_key]
     values = [initial]
-    years = [ex["annual_returns"][0]["year"] - 1]
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
-        years.append(ar["year"])
     return years, values
 
 
