@@ -796,6 +796,8 @@ CYC = "cyclical-timing"
 CYC_LEGS = ("NYSE", "XETRA", "LSE")
 CYC_GRID = du.generate_rebalance_dates(2001, TYPED_END, "annual", [7])
 OLD_CYC = "9321cf6"     # main before cyclical-timing's backtest gave select
+# git show reads it, so a shallow clone fails here, and a later change that moves cyclical-timing's rows on purpose
+# must move OLD_CYC to its own parent.
 _CYC = {}
 
 
@@ -1146,13 +1148,23 @@ def cyc_results_failures(loader=cyc_load):
     return out
 
 
+class NoMetricsClient(tdc.EmptyBytesClient):
+    """EmptyBytesClient whose key_metrics fetch comes back empty: lines and revenue, but no FY metrics."""
+
+    def query(self, sql, format="json", **kw):
+        if format == "parquet" and "FROM key_metrics" in sql:
+            self.sqls.append(sql)
+            return b""
+        return super().query(sql, format=format, **kw)
+
+
 def cyc_empty_failures():
-    """No traceback on empty data, and the signal dict cleared on entry: a leg with no lines (the fetch returns None:
-    no signal), and a day before every filing (off at 0.0 of 0)."""
+    """No traceback on empty data, and the signal dict cleared on entry: a leg with no lines, and one with no FY
+    metrics (the fetch returns None: no signal), and a day before every filing (off at 0.0 of 0)."""
     out, src = [], cyc_src()
     _scr, bt = cyc_screen_module()
     early = date(2005, 7, 1)
-    for client, ex, day, want in ((tdc.EmptyBytesClient(src), "TSX", D, {}),
+    for client, ex, day, want in ((tdc.EmptyBytesClient(src), "TSX", D, {}), (NoMetricsClient(src), "NYSE", D, {}),
                                   (tdc.FakeClient(src), "NYSE", early, signal(False, 0.0, 0))):
         sig = {"stale": True}
         try:

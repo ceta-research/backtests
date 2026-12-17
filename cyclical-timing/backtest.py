@@ -144,6 +144,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     n_profiles = query_parquet(client, profile_sql, con, "profile_cache", verbose=verbose)
     if n_profiles == 0:
         print("  No cyclical sector symbols found.")
+        con.close()
         return None
     print(f"  Cyclical universe: {n_profiles} symbols")
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
@@ -183,6 +184,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     n_metrics = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,
                               timeout=300, memory_mb=2048, threads=2)
     print(f"    -> {n_metrics} metrics rows")
+    if n_metrics == 0:   # an empty payload makes no table, so check M below would not bind
+        print("  No key metrics found.")
+        con.close()
+        return None
 
     # Check M (both floors read cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
