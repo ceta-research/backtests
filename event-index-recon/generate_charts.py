@@ -275,8 +275,21 @@ def chart_removal_car_comparison(results, output_dir):
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
-    ax.text(0.98, 0.98,
-            "S&P 500 T+21: +7.22% mean (+0.73% median)\nNDX T+21: +5.13%** (median +2.61%)",
+    notes = []
+    for slug, label in (("sp500", "S&P 500"), ("ndx", "NDX")):
+        car_data = (results.get(slug, {})
+                    .get("car_summary", {})
+                    .get("removal", {})
+                    .get("windows", {})
+                    .get("T+21", {}))
+        mean = car_data.get("mean_car_pct")
+        median = car_data.get("median_car_pct")
+        if mean is None or median is None:
+            continue
+        stars = "**" if car_data.get("sig_1pct") else "*" if car_data.get("sig_5pct") else ""
+        notes.append(f"{label} T+21: {mean:+.2f}%{stars} mean ({median:+.2f}% median)")
+
+    ax.text(0.98, 0.98, "\n".join(notes),
             transform=ax.transAxes, ha="right", va="top",
             fontsize=STYLE["fontsize_annot"], color="gray",
             bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="lightgray"))
