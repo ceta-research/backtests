@@ -210,8 +210,8 @@ def legacy_failures(cu, data):
         e = data[k]
         if cu.growth_series(e, "portfolio") != ref_growth(e, "portfolio"):
             f.append(f"{k}: portfolio series changed")
-        if cu.growth_series(e, "spy") != cu.benchmark_cumulative(data, k, period_end=True):
-            f.append(f"{k}: benchmark series differs from benchmark_cumulative(period_end=True)")
+        if cu.growth_series(e, "spy") != cu.benchmark_cumulative(data, k):
+            f.append(f"{k}: benchmark series differs from benchmark_cumulative")
         for field in ("portfolio", "spy"):
             if cu.annual_bars(e, field) != full_years(e, field):
                 f.append(f"{k}: {field} bars changed")
@@ -411,7 +411,7 @@ FCF_GC_MUTANTS = [
 
 # 52-week-high's typed-year charts are the base's with the port's one change: each cumulative series is on
 # growth_series' axis, its points a year later than before (each value at its period's end, as
-# benchmark_cumulative(period_end=True) has it), so the axis's automatic year ticks move with it. The CAGR chart
+# benchmark_cumulative has it), so the axis's automatic year ticks move with it. The CAGR chart
 # prints no count of the legs that beat their own benchmark, so its footer is the base's.
 WH52_SLUGS = {"us": US, "india": "NSE", "uk": "LSE", "germany": "XETRA", "japan": "JPX", "china": "SHZ_SHH",
               "hongkong": "HKSE", "korea": "KSC", "taiwan": "TAI", "canada": "TSX", "switzerland": "SIX",
