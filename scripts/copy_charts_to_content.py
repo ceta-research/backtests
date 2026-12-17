@@ -15,7 +15,7 @@ its old chart while the run looks successful.
 So: try the exact filename first, then the stripped one, and report every
 unmatched blog image loudly.
 
-CONTENT_DIR points to the content/_ready root, as in check_pct_tokens.py.
+Set CONTENT_DIR to read another content/_ready (default: the TSCR checkout's).
 Dry-run by default. Copy one topic with `<backtest-dir> --apply`; every topic
 needs `--apply --all`.
 """
@@ -196,10 +196,8 @@ def resolve(charts_dir, blog_png, region):
         if rest is not None:
             cands.append(f"{alias}_{rest}")
             cands.append(f"{prefix}{alias}_{rest}")
-    for alias in aliases:
-        if rest is not None:
-            cands.append(f"{alias}_{prefix}{alias}_{rest}")
-        cands.append(f"{alias}_{prefix}{alias}_{stripped}")
+    if rest is not None:
+        cands += [f"{alias}_{prefix}{alias}_{rest}" for alias in aliases]
 
     seen = set()
     for cand in cands:
