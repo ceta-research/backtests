@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Show the expansion signal and the picks a cyclical rebalance would make before the entry test and cash rule.
+"""Show the expansion signal and, when it is on, the picks a cyclical-timing rebalance would make on a day.
 
-The backtest's signal turns on when at least half the qualifying cyclical rows
-show positive year-over-year revenue growth. When it is on, the screen ranks up
-to 30 growing stocks by return on equity (ROE), taking one line per security
-with ROE of at least 5% and market cap above the leg's floor.
+The screen uses the backtest's fetch, signal and selection. The signal turns on
+when at least half the qualifying cyclical rows show positive year-over-year
+revenue growth. When it is on, the screen ranks up to 30 growing stocks by
+return on equity (ROE), taking one line per security with ROE of at least 5%.
+Both the signal and the picks read check M's checked market cap against the
+leg's floor. The picks come before the entry test and cash rule: under 10 names,
+or under 10 with an entry price, the backtest would hold cash.
 
 The signal counts both twins with the same ISIN and counts a symbol twice if it
 has a second cyclical profile row. Annual figures enter with a 45-day lag from

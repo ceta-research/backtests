@@ -129,8 +129,8 @@ SCOPE_ALLOW = {
     "pairs-fundamentals/screen.py",
     "pairs-zscore/screen.py",
     "pairs-multi-pair/screen.py",
-    # Ten live screens named a column or table the warehouse doesn't hold; cyclical-timing's signal and
-    # fcf-compounders' FCF window took their backtests' rules.
+    # Ten live screens named a column or table the warehouse doesn't hold; fcf-compounders' FCF window took its
+    # backtest's rule, and cyclical-timing's screen now runs its backtest's own fetch, signal and screen.
     "52-week-low/screen.py",
     "cyclical-timing/screen.py",
     "etf-concentration/screen.py",
