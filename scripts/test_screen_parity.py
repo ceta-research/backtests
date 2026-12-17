@@ -68,11 +68,13 @@ within 400 days of a window the screen reads: the day's, or for 52-week-high one
 2014-07-01, which counts for 2015-08-15, 410 days later; on 2000-04-01 nothing before 2000-01-01; with 2015-12-31 as
 the end, nothing after it; for the July topics' annual calendar on 2015-07-01, the Julys of 2014, 2015 and 2016, on
 2015-09-15 that day between the Julys of 2015 and 2016, and with 2016-06-30 as the end, no 2016 July), screen_day
-(the leg's latest good day before today: a Friday on the Sunday after), traded (a bar on the day or 13 days before it
+(the leg's latest good day before today: a Friday on the Sunday after; a leg with no line in profile left out and
+named on stderr; one whose lines trade on its last day alone, or with no benchmark bar, refused), traded (a bar on the day or 13 days before it
 counts; 14 days before, with no volume, with no positive adjClose, or after the day doesn't), the traded rule in the
 table and on a CSV run's stderr, a table row as wide as its header whatever its company name's length,
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
-twin goes to AAA, alphabetical; a screen on today itself is refused), main(): a table, --csv (with its day on
+twin goes to AAA, alphabetical; a screen on today itself is refused; the four typed topics on a Sunday the day
+before today, whose price window the API sends as no bytes, give the picks of an empty price table), main(): a table, --csv (with its day on
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
 stderr only, --global running the topic's GLOBAL_LEGS one leg each (JSON, one table per leg, and CSV with a leading
 leg column on one screen_day for every leg), a run without --date taking screen_day's day for the leg and marking the
@@ -82,7 +84,8 @@ window's last day not yet read; not with today D + 12), each --global table list
 offset_days 0, and --date today, --frequency, --risk-free-rate and --no-costs refused.
 
 Each screen-side mutant (the screen's fetch over the day's window alone, its data checks off, its floor at 0, its
-ranking figure dropped, its windows not cut before today, its traded test off; for the July topics a floor, universe
+ranking figure dropped, its windows not cut before today, its traded test off, screen_day leaving out a thinly
+traded leg, an empty price window's placeholder kept; for the July topics a floor, universe
 rules or data checks other than the backtest's, the sector switch on, the ranking figure dropped; for cyclical-timing
 the floor at 0, the data checks off, screen_stocks in place of select, the signal not handed back or not in the
 documents) and each of cyclical-timing's backtest mutants (the threshold strict, no listing rule, the signal's or the
@@ -1108,9 +1111,10 @@ def cut_failures(patch=None):
 SUNDAY, FRIDAY = date(2015, 7, 12), date(2015, 7, 10)
 
 
-def day_source():
+def day_source(thin=False):
     """The two tables screen_day reads: five NYSE lines and SPY trading every weekday of the 60 days to FRIDAY, and
-    two XETRA lines trading on them with no bar of XETRA's benchmark. SGX has no line."""
+    two XETRA lines trading on them (thin: on FRIDAY alone, a zero median) with no bar of XETRA's benchmark. SGX has
+    no line."""
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, adjClose DOUBLE, volume DOUBLE)")
@@ -1120,6 +1124,8 @@ def day_source():
     src.execute("INSERT INTO stock_eod VALUES " + wh.values(
         (s, d.isoformat(), 50.0, 1e6) for s in ["SPY", *lines, "HOME.DE", "BBB.DE"]
         for d in tdc.weekdays(FRIDAY - timedelta(days=59), FRIDAY)))
+    if thin:
+        src.execute("UPDATE stock_eod SET volume = 0 WHERE symbol LIKE '%.DE' AND date < ?", [FRIDAY])
     return src
 
 
@@ -1128,9 +1134,17 @@ def left_out_lines(err):
     return [ln for ln in err.splitlines() if "left out" in ln]
 
 
-def day_failures():
+def day_failures(patch=None):
     """screen_day on Sunday: Friday for NYSE; with SGX, a leg with no line, left out and named in one stderr line;
-    SGX alone, and XETRA (lines but no benchmark bar, so no good day), still refused."""
+    SGX alone, and XETRA (lines but no benchmark bar, so no good day), still refused, also when its lines trade on
+    FRIDAY alone. patch: as parity_failures'."""
+    out = []
+    with patch(None, None, screens) if patch else contextlib.nullcontext():
+        out += _day_failures()
+    return out
+
+
+def _day_failures():
     out = []
     for legs, want_left in (({"NYSE": ["NYSE"]}, []), ({"NYSE": ["NYSE"], "singapore": ["SGX"]}, ["singapore"])):
         err = io.StringIO()
@@ -1145,15 +1159,44 @@ def day_failures():
             out.append(f"screen_day {sorted(legs)} on Sunday {SUNDAY}: {got}, want Friday {FRIDAY}")
         if len(left) != len(want_left) or not all(n in ln for n, ln in zip(want_left, left)):
             out.append(f"screen_day {sorted(legs)} printed {left}, want one line naming each of {want_left}")
-    for legs in ({"singapore": ["SGX"]}, {"NYSE": ["NYSE"], "germany": ["XETRA"]}):
+    germany = {"NYSE": ["NYSE"], "germany": ["XETRA"]}
+    for legs, thin in (({"singapore": ["SGX"]}, False), (germany, False), (germany, True)):
         try:
             with quiet(), contextlib.redirect_stderr(io.StringIO()):
-                got = screens.screen_day(tdc.FakeClient(day_source()), legs, today=SUNDAY)
-            out.append(f"screen_day {sorted(legs)} gave {got}, want it refused")
+                got = screens.screen_day(tdc.FakeClient(day_source(thin)), legs, today=SUNDAY)
+            out.append(f"screen_day {sorted(legs)}{' (thin XETRA)' if thin else ''} gave {got}, want it refused")
         except ValueError:
             pass
         except Exception as e:
             out.append(f"error: screen_day {sorted(legs)}: {type(e).__name__}: {e}")
+    return out
+
+
+CLOSED_DAY = date(2015, 7, 5)   # a Sunday: with today the Monday after, the screen's price window holds no bar
+
+
+def closed_day_failures(patch=None):
+    """Each typed topic screened on NYSE on CLOSED_DAY, the day before today: its fetch's price window holds no bar,
+    which the API sends as no bytes (EmptyBytesClient). The picks are those of a client sending the empty table
+    with its columns (FakeClient), and the run raises nothing. patch: as parity_failures'."""
+    out = []
+    for topic in sorted(TYPED):
+        scr, bt = screen_module(topic)
+        src = source(topic)
+        if src.execute("SELECT count(*) FROM stock_eod WHERE date = ?", [CLOSED_DAY]).fetchone()[0]:
+            return [f"error: the {topic} fixture trades on {CLOSED_DAY}"]
+        books = []
+        with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+            for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
+                try:
+                    with quiet():
+                        books.append(screens.run_day(bt, client, ["NYSE"], CLOSED_DAY,
+                                                     today=CLOSED_DAY + timedelta(days=1)))
+                except Exception as e:
+                    books.append(f"{type(e).__name__}: {e}")
+        if not isinstance(books[0], list) or not books[0] or books[1] != books[0]:
+            out.append(f"{topic} NYSE on {CLOSED_DAY}, the day before today: {books[1]} with no price bytes,"
+                       f" want the picks with an empty price table, {books[0]}")
     return out
 
 
@@ -1932,6 +1975,18 @@ def drop_traded_distinct(scr, bt, s):
     return setattr_ctx(du, "_dedup_traded_clauses", wrapped)
 
 
+def median_listed(scr, bt, s):
+    """screen_day judging a leg listed by a traded-line median above zero, so a thinly traded leg is left out."""
+    def day(client, legs, today=None):
+        markets = du.window_legs(legs)
+        ratios = du.traded_ratios(client, markets, today - timedelta(days=1))
+        active = {name: market for name, market in markets.items() if ratios[0][name]} or markets
+        for name in set(markets) - set(active):
+            print(f"screen day: {name} left out", file=sys.stderr)
+        return du.RunWindow.latest(client, active, today=today, ratios=ratios).end_date
+    return setattr_ctx(s, "screen_day", day)
+
+
 def expect_failure(check_fn, needle):
     """Wrap a check so a mutant is caught only when a failure matching `needle` is reported."""
     def wrapped(patch=None):
@@ -1995,6 +2050,9 @@ MUTANTS = {
     "dividend-sustainability's yield order dropped": (at_nyse(DS), by_score),
     "the screen's fetch over the grid alone, off the grid": (offgrid_failures, grid_only),
     "no data checks on the data-checks formula": (window_failures, checks_formula),
+    "screen_day leaving out a thinly traded leg": (day_failures, median_listed),
+    "an empty price window's placeholder kept": (closed_day_failures, lambda scr, bt, s: setattr_ctx(
+        bt, "typed_if_empty", lambda *a: None)),
 }
 # name -> a loader of a backtest-side mutant of cyclical-timing, which cyc_failures must fail
 CYC_MUTANTS = {
@@ -2012,7 +2070,8 @@ CYC_MUTANTS = {
 
 def main():
     checks = [("window_dates", window_failures), ("screen_day", day_failures),
-              ("an empty --global leg", empty_leg_failures), ("the cut", cut_failures),
+              ("an empty --global leg", empty_leg_failures), ("a closed day before today", closed_day_failures),
+              ("the cut", cut_failures),
               ("screens.traded", traded_failures), ("live traded twins", traded_twin_failures),
               ("the table", table_failures)]
     checks += [(t, functools.partial(parity_failures, t)) for t in CASES]

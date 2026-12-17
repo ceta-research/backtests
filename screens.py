@@ -61,20 +61,20 @@ def window_dates(mod, day, end):
 
 
 def screen_day(client, legs, today=None):
-    """Return the latest good day before today shared by legs with traded lines in the lookback.
+    """Return the latest good day before today shared by the legs with a line in profile.
 
-    Report each leg left out of the date choice. RunWindow.latest still refuses a leg with lines
-    but no good day, or a request where every leg has no lines.
+    Report each leg left out of the date choice: it has no line, so its book is empty on any day.
+    RunWindow.latest still refuses a leg with lines but no good day, or a request where every leg has no lines.
     """
-    today = today or utc_today()
     markets = data_utils.window_legs(legs)
-    ratios = data_utils.traded_ratios(client, markets, today - timedelta(days=1))
-    active = {name: market for name, market in markets.items() if ratios[0][name]} or markets
+    exchanges = sorted({e for exs, _ in markets.values() for e in exs})
+    listed = {row["exchange"] for row in client.query(
+        f"SELECT DISTINCT exchange FROM profile WHERE exchange IN ({data_utils._sql_list(exchanges)})") or []}
+    active = {name: market for name, market in markets.items() if listed & set(market[0])} or markets
     for name in markets:
         if name not in active:
-            print(f"screen day: {name} left out, no listed line in the last {data_utils.DATA_END_LOOKBACK_DAYS} days",
-                  file=sys.stderr)
-    return data_utils.RunWindow.latest(client, active, today=today, ratios=ratios).end_date
+            print(f"screen day: {name} left out, no line listed on {', '.join(markets[name][0])}", file=sys.stderr)
+    return data_utils.RunWindow.latest(client, active, today=today).end_date
 
 
 def traded(client, exchanges, day, verbose=False):
