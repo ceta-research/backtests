@@ -59,7 +59,7 @@ from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, floor_rules, EXCHANGE_PRESETS)
+                       get_risk_free_rate, floor_rules, EXCHANGE_PRESETS)
 
 # --- Signal parameters ---
 GROWTH_RATE = 0.025         # g = 2.5% terminal growth
@@ -71,7 +71,7 @@ DISCOUNT_THRESHOLD = 0.20   # 20% discount to computed DCF
 FCF_YIELD_MIN = (1 + DISCOUNT_THRESHOLD) / DCF_MULTIPLE  # ~8.78%
 FCF_YIELD_MAX = 0.50        # FCF yield cap, as in the published regional screens
 
-# MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
+# MKTCAP_MIN removed - now computed per-exchange via floor_rules()
 MAX_STOCKS = 50
 MIN_STOCKS = 10
 BACKTEST_START = 2000

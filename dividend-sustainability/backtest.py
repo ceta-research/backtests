@@ -48,7 +48,7 @@ from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, floor_rules, EXCHANGE_PRESETS)
+                       get_risk_free_rate, floor_rules, EXCHANGE_PRESETS)
 
 # --- Signal parameters ---
 YIELD_MIN = 0.02           # Minimum dividend yield (2%)
