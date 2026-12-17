@@ -47,7 +47,7 @@ from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_risk_free_rate, get_mktcap_threshold, floor_rules, EXCHANGE_PRESETS)
 
 # --- Signal parameters ---
 YIELD_MIN = 0.02           # Minimum dividend yield (2%)
@@ -79,9 +79,7 @@ GLOBAL_LEGS = [
 ]
 
 
-def leg_rules(exchanges):
-    """The market cap floor for this leg."""
-    return {"mktcap_min": get_mktcap_threshold(exchanges)}
+leg_rules = floor_rules
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):

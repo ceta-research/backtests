@@ -41,22 +41,17 @@ def utc_today():
 def window_dates(mod, day, end):
     """Fetch day itself and the needed rebalance dates from BACKTEST_START through end.
 
-    Without DATA_CHECKS, include dates whose [d, d + ENTRY_WINDOW_DAYS] overlaps the price lookback
-    [day - PRICE_LOOKBACK_DAYS, day). With no lookback, fetch only day.
+    Without DATA_CHECKS, the dates whose [d, d + ENTRY_WINDOW_DAYS] meets the price lookback
+    [day - PRICE_LOOKBACK_DAYS, day); with no lookback either, day alone.
     With DATA_CHECKS, check T also needs every window [d, d + fetch_window_days] that reaches within
     the sibling reference's ref_days of the day's window or one in the lookback.
     """
     cfg = getattr(mod, "DATA_CHECKS", None)
     lookback = getattr(mod, "PRICE_LOOKBACK_DAYS", 0)
-    if cfg is None:
-        if not lookback:
-            return [day]
-        first = day - timedelta(days=lookback + ENTRY_WINDOW_DAYS)
-        grid = data_utils.generate_rebalance_dates(
-            mod.BACKTEST_START, day.year, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
-        return [d for d in grid if first <= d < day and d <= end] + [day]
-
-    span, fetch = timedelta(days=cfg["sibling"]["ref_days"]), timedelta(days=cfg["fetch_window_days"])
+    if cfg is None and not lookback:
+        return [day]
+    span = timedelta(days=cfg["sibling"]["ref_days"] if cfg else 0)
+    fetch = timedelta(days=cfg["fetch_window_days"] if cfg else ENTRY_WINDOW_DAYS)
     first = day - timedelta(days=lookback) - span
     grid = data_utils.generate_rebalance_dates(
         max(mod.BACKTEST_START, first.year), day.year + 2, mod.DEFAULT_FREQUENCY,

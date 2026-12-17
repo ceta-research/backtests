@@ -8,17 +8,10 @@ margin above 20%, operating margin above 5% and return on equity above 10%.
 
 The backtest rebalances on the first of January, April, July and October. On
 another day the screen shows what a rebalance would pick from that day's filings.
-The old screen used trailing twelve-month figures and kept the lowest passing
-P/S for each symbol.
 
-The default is the leg's latest good day (the latest common day with --global).
-The picks are provisional. Use --date to select a day before today. The screen
-reads no bar from today. A pick with no traded bar on the 14 days to the day
-leaves the list (screens.traded), as the backtest's entry test drops a line it
-can't buy. On a live day the same-security dedup has no entry bar, so it prefers
-a line that traded on those 14 days before its other tie-breakers. The oscillation
-filter counts a line's mild price flips over the fetched windows. The backtest
-counts them over the run's whole history.
+By default the screen uses the leg's latest good day (the latest common day with --global), and its
+picks are provisional; --date selects a day before today. How the fetch matches a backtest run, and
+what can still differ on a live day: METHODOLOGY.md, Universe Rules.
 
 Usage:
     python3 price-to-sales/screen.py --preset india

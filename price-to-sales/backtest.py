@@ -468,9 +468,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                domicile=False, exclude_funds=False, exit_method="drop"):
     """Run one leg, using its market cap floor unless the caller supplies mktcap_threshold."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
-    rules = leg_rules(exchanges, domicile=domicile, exclude_funds=exclude_funds)
     if mktcap_threshold is None:
-        mktcap_threshold = rules["mktcap_min"]
+        mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
 
     signal_desc = (f"P/S {PS_MIN}-{PS_MAX}, GrossMargin > {GROSS_MARGIN_MIN*100:.0f}%, "
                    f"OpMargin > {OP_MARGIN_MIN*100:.0f}%, ROE > {ROE_MIN*100:.0f}%, "
@@ -479,7 +478,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     exec_model = "same-bar (close)" if offset_days == 0 else "next-bar (MOC)"
     print(f"  Frequency: {frequency}, Costs: {'size-tiered' if use_costs else 'none'}")
     print(f"  Execution: {exec_model}, Benchmark: {benchmark_name} ({benchmark_symbol})")
-    if rules["exclude_funds"]:
+    if exclude_funds:
         print("  Universe guard: closed-end funds and ETFs excluded (isFund/isEtf)")
     print(f"  Risk-free rate: {risk_free_rate*100:.1f}%")
     print("=" * 65)
@@ -490,7 +489,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             domicile=rules["domicile"], exclude_funds=rules["exclude_funds"])
+                             domicile=domicile, exclude_funds=exclude_funds)
     if con is None:
         print("No data available. Skipping.")
         return None

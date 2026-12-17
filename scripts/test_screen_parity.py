@@ -169,6 +169,17 @@ def trade_before(src, days):
                     [day, cf.ep(day), cf.BAR])
 
 
+def add_bars(src, syms, bars):
+    """Each of syms trades on each (day, px) of bars at close px, where it has no bar that day."""
+    days, pxs = zip(*bars)
+    src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close)"
+                " SELECT s.symbol, b.day, b.epoch, b.px, 1e6, b.px"
+                " FROM (SELECT UNNEST(?::VARCHAR[]) AS symbol) s,"
+                " (SELECT UNNEST(?::DATE[]) AS day, UNNEST(?::BIGINT[]) AS epoch, UNNEST(?::DOUBLE[]) AS px) b"
+                " WHERE NOT EXISTS (SELECT 1 FROM stock_eod o WHERE o.symbol = s.symbol AND o.date = b.day)",
+                [sorted(set(syms)), list(days), [cf.ep(d) for d in days], list(pxs)])
+
+
 def delev_source():
     src = cf.source_db()
     add_line(src, "FLOR", "NYSE", "US", "US00FLOR0001", "USD", 1.2 * NYSE_FLOOR)
@@ -512,12 +523,10 @@ def reference(topic, ex):
             return made[-1][1]
 
         mod.screen_stocks, mod.fetch_data_via_api, mod.leg_rules = spy, fetch_spy, rules_spy
+        # a TYPED topic isn't on the run window: its grid ends in the typed TYPED_END itself
+        win = {} if topic in TYPED else {"win": du.RunWindow.typed(TYPED_END)}
         with quiet():
-            if topic in TYPED:      # not on the run window: its grid ends in the typed TYPED_END itself
-                mod.run_single(tdc.FakeClient(source(topic)), **run_kwargs(mod, ex))
-            else:
-                mod.run_single(tdc.FakeClient(source(topic)), [ex], ex, mod.DEFAULT_FREQUENCY, True, 0.02, False,
-                               None, offset_days=1, exit_method="drop", win=du.RunWindow.typed(TYPED_END))
+            mod.run_single(tdc.FakeClient(source(topic)), **run_kwargs(mod, ex), **win)
         grid = du.generate_rebalance_dates(2000, TYPED_END, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
         _REF[key] = types.SimpleNamespace(calls=calls, made=made, seen=seen, grid=grid)
     return _REF[key]
@@ -670,13 +679,7 @@ def priced_source(topic, mod):
     src = CASES[topic]["source"]()
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
-    for i, d in enumerate(grid):
-        day, px = d + timedelta(days=1), 50.0 * (1 + 0.02 * i)
-        for s in syms:
-            src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close)"
-                        " SELECT ?, ?, ?, ?, 1e6, ? WHERE NOT EXISTS"
-                        " (SELECT 1 FROM stock_eod WHERE symbol = ? AND date = ?)",
-                        [s, day, cf.ep(day), px, px, s, day])
+    add_bars(src, syms, [(d + timedelta(days=1), 50.0 * (1 + 0.02 * i)) for i, d in enumerate(grid)])
     return src
 
 
@@ -801,7 +804,10 @@ GLOBAL_WAS = {FCF: JULY_GLOBAL, AG: JULY_GLOBAL,
               DCF: ["us:NYSE,NASDAQ,AMEX", "india:NSE", "china:SHZ,SHH", "germany:XETRA", "hongkong:HKSE", "korea:KSC",
                     "taiwan:TAI,TWO", "thailand:SET", "canada:TSX", "australia:ASX", "sweden:STO", "uk:LSE", "japan:JPX",
                     "switzerland:SIX", "brazil:SAO", "singapore:SGX", "saudi:SAU"]}
-TYPED = {DS, LD, PS, DCF}   # topics whose grid ends in a typed year: their --global asks for no run window
+# topics whose grid ends in a typed year (their --global asks for no run window), each with a NYSE leg-day its
+# mutants run on
+TYPED_LEG = {DS: ("NYSE", D), LD: ("NYSE", D), PS: ("NYSE", D), DCF: ("NYSE", DCF_DAY)}
+TYPED = set(TYPED_LEG)
 
 
 def global_failures(topic):
@@ -822,8 +828,7 @@ def global_failures(topic):
             doc, _ = screen_main(scr, duckdb.connect(), ["--global", "--json"])
             argv, sys.argv = sys.argv, ["backtest.py", "--global"]
             try:
-                with (setattr_ctx(bt, "RunWindow", spy_window) if hasattr(bt, "RunWindow")
-                      else contextlib.nullcontext()), setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
+                with setattr_ctx(bt, "RunWindow", spy_window), setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
                         setattr_ctx(bt, "run_single", lambda cr, ex, *a, **k: run.append(list(ex))), quiet():
                     bt.main()
             finally:
@@ -1157,13 +1162,9 @@ def empty_leg_failures():
     day after DCF_DAY, SPY and every NYSE line trading each weekday of the 60 days to DCF_DAY: one stderr line
     leaves singapore out of the day, and the output is --global --date DCF_DAY's, us's picks and singapore empty."""
     scr, bt = screen_module(DCF)
-    src = source(DCF)
+    src = CASES[DCF]["source"]()
     syms = [r[0] for r in src.execute("SELECT DISTINCT p.symbol FROM profile p WHERE p.exchange = 'NYSE'").fetchall()]
-    for d in tdc.weekdays(DCF_DAY - timedelta(days=59), DCF_DAY):
-        for s in ["SPY", *syms]:
-            src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close)"
-                        " SELECT ?, ?, ?, 50.0, 1e6, 50.0 WHERE NOT EXISTS"
-                        " (SELECT 1 FROM stock_eod WHERE symbol = ? AND date = ?)", [s, d, cf.ep(d), s, d])
+    add_bars(src, ["SPY", *syms], [(d, 50.0) for d in tdc.weekdays(DCF_DAY - timedelta(days=59), DCF_DAY)])
     legs = [("us", ["NYSE"]), ("singapore", ["SGX"])]
     try:
         with setattr_ctx(bt, "GLOBAL_LEGS", legs), \
@@ -1987,10 +1988,8 @@ MUTANTS = {
     "cyclical-timing's screen without select": (cyc_at(CYC_XETRA_D), lambda scr, bt, s: without(bt, "select")),
     "cyclical-timing's screen dropping the signal": (cyc_at(CYC_NYSE_D, CYC_XETRA_D), no_signal),
     "cyclical-timing's documents without the signal": (cyc_main_failures, no_document_signal),
-    **{f"{t}'s floor at 0": (at_leg(t, leg), rules_with(mktcap_min=0))
-       for t, leg in ((DS, ("NYSE", D)), (LD, ("NYSE", D)), (PS, ("NYSE", D)), (DCF, ("NYSE", DCF_DAY)))},
-    **{f"{t}'s figures dropped": (at_leg(t, leg), no_figures)
-       for t, leg in ((DS, ("NYSE", D)), (LD, ("NYSE", D)), (PS, ("NYSE", D)), (DCF, ("NYSE", DCF_DAY)))},
+    **{f"{t}'s floor at 0": (at_leg(t, leg), rules_with(mktcap_min=0)) for t, leg in TYPED_LEG.items()},
+    **{f"{t}'s figures dropped": (at_leg(t, leg), no_figures) for t, leg in TYPED_LEG.items()},
     "price-to-sales' fund switch on": (at_nyse(PS), rules_with(exclude_funds=True)),
     "price-to-sales' domicile switch on": (at_nyse(PS), rules_with(domicile=True)),
     "dividend-sustainability's yield order dropped": (at_nyse(DS), by_score),
