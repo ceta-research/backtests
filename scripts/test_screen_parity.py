@@ -56,8 +56,22 @@ the backtest's rules: CAPLOW (FY cap under the floor) and CAPEQ (on it) out, ROE
 signal's 10x, and 31 picks cut to 30. main() prints each leg's signal in the table, on --csv's stderr and in the
 JSON; a leg with the signal off prints the signal line and no rows. Its --global legs are the list its main() held.
 
-For every topic, run_single hands its fetch and each screen_stocks call the floor and objects its one leg_rules call
-gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
+graham-net-net and graham-number have no run_single: their oracle is main() with --exchange <leg> --exit-method drop
+on graham_source (campaign_fixture's lines with the Graham figure at 100 and BUMPS' raised on FY2014, every line also
+trading on each compared day and the day before, USDEUR on those days), the topic's ccy_excluded recorded too. Books
+run by price / figure: AAA (0.75) first, then on the newer day BUMPS' lines and EURR (NYSE, reports EUR: 0.45), the
+rest at 0.5 and EDGI at 0.999; EDGO at 1.0, CHFR (no fresh FX) and UFLR (under both floors) stay out; LSE's pence
+lines take their figure x100; OSL's 31 slots are cut to 30. graham-number's 2015-01-01 can't see FY2014 (the 45-day
+lag), so no bump shows there. graham-net-net's screen applies sr-1 on top (screens.non_ordinary): its US legs' six
+odd GNET lines and OSL's fund S05.OL leave, with no line taking their place, and COG, whose line ends 2021-10-01,
+stays in 2015; graham-number's lists its odd line GNET-WT. Both main()s' results are those of GRAHAM_MAIN's code on
+priced_source, a Graham screen on a closed day before today lists nothing and asks sr-1 nothing, CUTX, priced only
+on today's bar, isn't listed, an off-grid day's screen is the backtest's fetch and selector run on it, each
+GLOBAL_LEGS is its run_all_exchanges.py list on GRAHAM_MAIN (read by ast) and run_all reads it without running at
+import, and the backtest's own --global stays one pooled run at the global default floor.
+
+For every topic, the backtest's run hands its fetch and each screen_stocks call the floor and objects its one
+leg_rules call gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
 GLOBAL_LEGS, and each July topic's is the list its main() held (global_failures). main --csv's rows carry the
 backtest's ranks and caps, the company names and the hand figures.
 
@@ -88,13 +102,18 @@ ranking figure dropped, its windows not cut before today, its traded test off, s
 traded leg, an empty price window's placeholder kept; for the July topics a floor, universe
 rules or data checks other than the backtest's, the sector switch on, the ranking figure dropped; for cyclical-timing
 the floor at 0, the data checks off, screen_stocks in place of select, the signal not handed back or not in the
-documents) and each of cyclical-timing's backtest mutants (the threshold strict, no listing rule, the signal's or the
+documents; for the Graham topics the floor at 0, the figure or its order dropped, the FX table emptied, the fetch
+over the grid alone, the cut removed, a GLOBAL_LEGS leg renamed, sr-1 off on graham-net-net or on for
+graham-number, sr-1's line ends on UTC today, the cut refilled after sr-1, graham-number's lag at 0, sr-1 queried
+with no picks) and each of cyclical-timing's backtest mutants (the threshold strict, no listing rule, the signal's or the
 picks' floor on the raw cap, the signal read a day early, select picking with the signal off, run_backtest on its own
 gate) must fail a check on a wrong value, not an error.
 
 Usage:
     python scripts/test_screen_parity.py [repo root]
 """
+import argparse
+import ast
 import contextlib
 import csv
 import functools
@@ -462,6 +481,103 @@ def dcf_yield(sym, day):
     return load(DCF).FCF_YIELD_MIN if sym == "YMIN" else DCF_YIELDS.get(sym.split(".")[0], 0.30)
 
 
+# The two Graham topics: no run_single, so main() is their reference (reference_main).
+GNN, GN = "graham-net-net", "graham-number"
+GRAHAM = (GNN, GN)
+GRAHAM_COL = {GNN: "grahamNetNet", GN: "grahamNumber"}
+# Each one's newer and older compared grid dates: FY2014 and FY2013 are each the latest filing past the 45-day lag.
+GRAHAM_DAYS = {GNN: (EARLIER, date(2014, 4, 1)), GN: (date(2016, 1, 1), date(2015, 1, 1))}
+US_LEGS = "NYSE,NASDAQ,AMEX"
+ODD_GNET = [s for s, _ in cf.odd_kinds("GNET")]
+COG = "COG"                     # on sr-1's line-end list (2021-10-01): ordinary until then
+GRAHAM_FUND = "S05.OL"
+EDGE = {"EDGI": 0.999, "EDGO": 1.0}     # price / figure on every filing: EDGI in, EDGO (not under) out
+ODD_PX = 10.0                   # the odd lines' price: a ratio of 0.1, ahead of every plain line
+
+
+def graham_source(topic):
+    """campaign_fixture's warehouse for a Graham topic, its figure 100 a share on every filing, so a 50.0 line sits
+    at 0.5: BUMPS' lines' figure 10 higher a step on FY2014 only; on NYSE EURR (quoted in dollars, reporting euros:
+    USDEUR 0.9 on each compared day, so 0.45), CHFR (reporting francs, no USDCHF within a week: out), EDGE's pair,
+    UFLR (a 40M cap, under both floors), COG and the six odd lines (three on NASDAQ) at ODD_PX; GRAHAM_FUND a fund.
+    Every line trades at its BAR close on each compared day (its signal bar) and on the day before (the screen's
+    traded test)."""
+    src = cf.source_db()
+    col, days = GRAHAM_COL[topic], GRAHAM_DAYS[topic]
+    for sym, ccy, cap in (("EURR", "EUR", 5e9), ("CHFR", "CHF", 5e9), ("EDGI", "USD", 5e9), ("EDGO", "USD", 5e9),
+                          ("UFLR", "USD", 40e6), (COG, "USD", 5e9)):
+        add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", "USD", cap)
+        src.execute("UPDATE key_metrics SET reportedCurrency = ? WHERE symbol = ?", [ccy, sym])
+    for sym, prof in cf.odd_kinds("GNET"):
+        add_line(src, sym, prof.get("exchange", "NYSE"), "US", f"US00{sym.replace('-', ''):0<5}01", "USD", 5e9,
+                 px=ODD_PX)
+    for sym, ratio in EDGE.items():
+        src.execute(f"UPDATE key_metrics SET {col} = ? WHERE symbol = ?", [50.0 / ratio, sym])
+    bump(src, "key_metrics", col, 10.0)
+    for day in days:
+        src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [day, cf.ep(day)])
+    trade_before(src, days + tuple(d - timedelta(days=1) for d in days))
+    cf.rule_columns(src)
+    name_lines(src)
+    src.execute("UPDATE profile SET isFund = TRUE WHERE symbol IN (?, ?)", ["GNETF", GRAHAM_FUND])
+    src.execute("UPDATE profile SET companyName = 'Chesapeake Energy Corporation' WHERE symbol = 'CHKEL'")
+    return src
+
+
+ODD_NYSE = ["GNET-PA", "GNET-WT", "GNETF"]
+
+
+def graham_books(new, old, us=False):
+    """A Graham topic's books by price / figure, then symbol: AAA (0.75) and the odd lines (ODD_PX) first; on the
+    newer day BUMPS' lines, with EURR's 0.45 among them, then the rest at 0.5; EDGI's 0.999 last. AAA holds its
+    twin's slot (no entry bar in [d + 1, d + 11]: the live line, the home currency, then the symbol), DDD its retired
+    twin's, FFF its other-currency twin's. CHFR (no fresh FX), EDGO (at its figure) and UFLR (under both floors) stay
+    out. On OSL the 31 slots: net-net ties them all at 0.5, graham-number ranks S00 first; S30 is cut either way. us:
+    the US legs too, where the three NASDAQ odd lines join."""
+    nyse_new = ["AAA", *ODD_NYSE, "NOI2", "NOI1", "EURR", "HOME", COG, "DDD", "FFF", "FRGN", "EDGI"]
+    books = {("NYSE", new): nyse_new,
+             ("NYSE", old): ["AAA", *ODD_NYSE, "EURR", COG, "DDD", "FFF", "FRGN", "HOME", "NOI1", "NOI2", "EDGI"],
+             ("XETRA", new): ["AAA.DE", "NOI2.DE", "NOI1.DE", "HOME.DE", "DDD.DE", "FFF.DE"],
+             ("LSE", new): ["AAA.L", "NOI2.L", "NOI1.L", "HOME.L", "DDD.L", "FFF.L", "FRGN.L"],
+             ("OSL", new): cf.SLOT_NAMES[:30]}
+    if us:
+        books[(US_LEGS, new)] = ["AAA", "CHKEL", "GNET-PA", "GNET-WT", "GNETF", "GNETR", "GNETU", *nyse_new[4:]]
+    return books
+
+
+def graham_ratio(topic, sym, day):
+    """A Graham screen row's figure: price / figure, the figure in the price's unit (x100 on a pence line)."""
+    if sym in EDGE:
+        return (EDGE[sym],)
+    if sym == "EURR":
+        return (0.45,)
+    stem = sym.split(".")[0]
+    if sym.endswith(".OL") and topic == GN:
+        fig = 1000.0 - 10 * int(stem[1:3])
+    else:
+        fig = 100.0 + 10.0 * (BUMPS.get(stem, 0) if day == GRAHAM_DAYS[topic][0] else 0)
+    px = ODD_PX if sym in ODD_GNET else 0.75 if stem == "AAA" else 50.0
+    return (px / (fig * (100 if sym.endswith(".L") else 1)),)
+
+
+# each Graham topic's floor on a leg, by hand: graham-net-net's own table (its global default 50M), graham-number's
+# the shared one
+NETNET_FLOORS = {"NYSE": 50e6, "NASDAQ": 50e6, "AMEX": 50e6, "XETRA": 20e6, "LSE": 15e6, "OSL": 200e6}
+GRAHAM_FLOOR = {GNN: lambda exs: 50e6 if exs is None else min(NETNET_FLOORS[e] for e in exs),
+                GN: get_mktcap_threshold}
+
+
+def run_main(mod, client, args):
+    """The backtest's main() with args, its CetaResearch standing in as client, its output quieted."""
+    argv, sys.argv, saved = sys.argv, ["backtest.py", *args], mod.CetaResearch
+    mod.CetaResearch = lambda *a, **k: client
+    try:
+        with quiet():
+            mod.main()
+    finally:
+        sys.argv, mod.CetaResearch = argv, saved
+
+
 # topic -> its fixture, {(leg, T): book}, the figures a screen row carries after its cap and their values
 # value(symbol, T), and the width of the selector's own tuples
 CASES = {
@@ -483,6 +599,12 @@ CASES = {
          "value": lambda s, d: (0.99 if s == "PSIN" else 0.5 - 0.1 * bumped(s),), "width": 2},
     DCF: {"source": functools.partial(july_source, DCF), "books": DCF_BOOKS, "figures": ("fcf_yield",),
           "value": lambda s, d: (dcf_yield(s, d),), "width": 2},
+    # drop: the book's lines the screen leaves out (net-net's sr-1: the odd lines and the fund)
+    GNN: {"source": functools.partial(graham_source, GNN), "books": graham_books(*GRAHAM_DAYS[GNN], us=True),
+          "figures": ("price_to_ncav",), "value": functools.partial(graham_ratio, GNN), "width": 2,
+          "drop": {*ODD_GNET, GRAHAM_FUND}},
+    GN: {"source": functools.partial(graham_source, GN), "books": graham_books(*GRAHAM_DAYS[GN]),
+         "figures": ("price_to_gn",), "value": functools.partial(graham_ratio, GN), "width": 2},
 }
 _SRC, _REF = {}, {}
 
@@ -501,15 +623,17 @@ def topic_module(topic, modname=None):
 
 
 def reference(topic, ex):
-    """What the backtest's own run_single selects on each grid date of the fixture leg, and what it hands its fetch
-    and selector: calls ({T: screen_stocks' tuples}), made (leg_rules' calls as (exchanges, the rules it gave)),
-    seen (the fetch's and screen_stocks' calls as (name, their keyword arguments, mktcap_min among them)) and
-    grid."""
+    """What the backtest's own run selects on each grid date of the fixture leg (ex: exchanges joined by commas), and
+    what it hands its fetch and selector: calls ({T: screen_stocks' tuples}), made (leg_rules' calls as (exchanges,
+    the rules it gave)), seen (the fetch's, screen_stocks' and a Graham topic's ccy_excluded's calls as (name, their
+    keyword arguments, mktcap_min among them)) and grid. The run is run_single, or for a Graham topic, which has
+    none, main() with --exchange ex --exit-method drop."""
     key = (topic, ex)
     if key not in _REF:
         mod = topic_module(topic)
         calls, made, seen = {}, [], []
         orig, orig_fetch, orig_rules = mod.screen_stocks, mod.fetch_data_via_api, mod.leg_rules
+        orig_ccy = getattr(mod, "ccy_excluded", None)
 
         def spy(con, day, mktcap_min, *a, **k):
             seen.append(("screen_stocks", {**k, "mktcap_min": mktcap_min}))
@@ -525,12 +649,21 @@ def reference(topic, ex):
             made.append((list(exchanges), orig_rules(exchanges, *a, **k)))
             return made[-1][1]
 
+        def ccy_spy(con, day, mktcap_min, *a, **k):
+            seen.append(("ccy_excluded", {**k, "mktcap_min": mktcap_min}))
+            return orig_ccy(con, day, mktcap_min, *a, **k)
+
         mod.screen_stocks, mod.fetch_data_via_api, mod.leg_rules = spy, fetch_spy, rules_spy
-        # a TYPED topic isn't on the run window: its grid ends in the typed TYPED_END itself
-        win = {} if topic in TYPED else {"win": du.RunWindow.typed(TYPED_END)}
-        with quiet():
-            mod.run_single(tdc.FakeClient(source(topic)), **run_kwargs(mod, ex), **win)
-        grid = du.generate_rebalance_dates(2000, TYPED_END, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
+        if topic in GRAHAM:
+            mod.ccy_excluded = ccy_spy
+            run_main(mod, tdc.FakeClient(source(topic)), ["--exchange", ex, "--exit-method", "drop"])
+        else:
+            # a TYPED topic isn't on the run window: its grid ends in the typed TYPED_END itself
+            win = {} if topic in TYPED else {"win": du.RunWindow.typed(TYPED_END)}
+            with quiet():
+                mod.run_single(tdc.FakeClient(source(topic)), **run_kwargs(mod, ex), **win)
+        grid = du.generate_rebalance_dates(mod.BACKTEST_START if topic in GRAHAM else 2000, TYPED_END,
+                                           mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
         _REF[key] = types.SimpleNamespace(calls=calls, made=made, seen=seen, grid=grid)
     return _REF[key]
 
@@ -561,7 +694,8 @@ def screen_main(scr, src, args):
 def parity_failures(topic, patch=None, legs=None):
     """Each (leg, T) of the topic's case (those in legs, when given): the reference's calls, its leg_rules call, its
     tuples' width, the screen's tuples and figures, every row main --csv prints (rank, symbol, name, cap, figures)
-    and the hand book. patch(scr, bt, screens) returns a context that mutates the screen side."""
+    and the hand book. The screen lists the backtest's book less STALE and the case's drop. patch(scr, bt, screens)
+    returns a context that mutates the screen side."""
     case = CASES[topic]
     figures, value, n = case["figures"], case["value"], case["width"]
     out = []
@@ -575,21 +709,22 @@ def parity_failures(topic, patch=None, legs=None):
         except Exception as e:
             return [f"error: {topic} {ex}: the reference run: {type(e).__name__}: {e}"]
         if sorted(ref.calls) != ref.grid[:-1]:
-            out.append(f"{topic} {ex}: run_single screened {len(ref.calls)} dates, want each of the "
+            out.append(f"{topic} {ex}: the run screened {len(ref.calls)} dates, want each of the "
                        f"{len(ref.grid) - 1}")
-        if [e for e, _ in ref.made] != [[ex]]:
-            out.append(f"{topic} {ex}: run_single's leg_rules calls {[e for e, _ in ref.made]}, want one for [{ex!r}]")
+        exs = ex.split(",")
+        if [e for e, _ in ref.made] != [exs]:
+            out.append(f"{topic} {ex}: the run's leg_rules calls {[e for e, _ in ref.made]}, want one for {exs}")
         want = ref.calls.get(day, [])
         if [t[0] for t in want] != book:
             out.append(f"{topic} {ex} {day}: the backtest selected {[t[0] for t in want]}, the hand book is {book}")
         if any(len(t) != n for t in want):
             out.append(f"{topic} {ex} {day}: screen_stocks' own tuples aren't {n} wide: {want[:1]}")
         scr, bt = screen_module(topic)
-        listed = [t for t in want if t[0] in live(book)]   # the screen drops only STALE
+        listed = [t for t in want if t[0] in live(book) and t[0] not in case.get("drop", ())]
         with patch(scr, bt, screens) if patch else contextlib.nullcontext():
             try:
                 with quiet():
-                    got = scr.screen(tdc.FakeClient(source(topic)), [ex], day)
+                    got = scr.screen(tdc.FakeClient(source(topic)), exs, day)
                 if [t[:n] for t in got] != listed:
                     out.append(f"{topic} {ex} {day}: the screen returned {[t[:n] for t in got]}, want the backtest's "
                                f"{listed}")
@@ -713,6 +848,231 @@ def typed_results_failures():
     return out
 
 
+
+# ---------------------------------------------------------------- the Graham topics' own checks
+GRAHAM_MAIN = "79cdcdb"     # main before the Graham screens moved onto screens.py
+GRAHAM_CCY = {GNN: "ncav_ccy_excluded", GN: "gn_ccy_excluded"}
+
+
+def git_text(ref, path):
+    return subprocess.run(["git", "-C", ROOT, "show", f"{ref}:{path}"], capture_output=True, text=True,
+                          check=True).stdout
+
+
+def graham_results_failures():
+    """Each Graham topic's main() with --exit-method drop --output on NYSE and OSL on priced_source, as on GRAHAM_MAIN
+    and as now: the same JSON, with an invested period, and on NYSE the currency exclusion counted."""
+    out = []
+    for topic in GRAHAM:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                old = tdc.topic_from_text(git_text(GRAHAM_MAIN, f"{topic}/backtest.py"), tmp,
+                                          f"graham_old_{topic.replace('-', '_')}")
+                new = load(topic, modname="graham_new")
+                src = priced_source(topic, new)
+                for ex in ("NYSE", "OSL"):
+                    got = []
+                    for i, mod in enumerate((old, new)):
+                        path = os.path.join(tmp, f"{ex}_{i}.json")
+                        run_main(mod, tdc.FakeClient(src), ["--exchange", ex, "--exit-method", "drop",
+                                                            "--output", path])
+                        with open(path) as fh:
+                            got.append(json.load(fh))
+                    if got[0] != got[1]:
+                        out.append(f"{topic} {ex}: main()'s results changed from {GRAHAM_MAIN}'s")
+                    if not any(not str(p.get("holdings", "CASH")).startswith("CASH") for p in got[1]["period_data"]):
+                        out.append(f"{topic} {ex}: no invested period on the priced fixture")
+                    if ex == "NYSE" and not got[1][GRAHAM_CCY[topic]]["total"]:
+                        out.append(f"{topic} NYSE: {GRAHAM_CCY[topic]} counted no line")
+        except Exception as e:
+            out.append(f"error: {topic}: {type(e).__name__}: {e}")
+    return out
+
+
+def graham_closed_failures(patch=None):
+    """Each Graham topic screened on NYSE on CLOSED_DAY, the day before today: its selector prices inside
+    [day, day + 10], which holds no bar yet, so both clients give [] and raise nothing, and no sr-1 query runs.
+    patch: as parity_failures'."""
+    out = []
+    for topic in GRAHAM:
+        scr, bt = screen_module(topic)
+        src = source(topic)
+        if src.execute("SELECT count(*) FROM stock_eod WHERE date BETWEEN ? AND ?",
+                       [CLOSED_DAY, CLOSED_DAY + timedelta(days=10)]).fetchone()[0]:
+            return [f"error: the {topic} fixture trades within ten days of {CLOSED_DAY}"]
+        with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+            for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
+                try:
+                    with quiet():
+                        got = scr.screen(client, ["NYSE"], CLOSED_DAY, today=CLOSED_DAY + timedelta(days=1))
+                except Exception as e:
+                    out.append(f"error: {topic} {type(client).__name__} on {CLOSED_DAY}: {type(e).__name__}: {e}")
+                    continue
+                if got:
+                    out.append(f"{topic} NYSE on {CLOSED_DAY}, the day before today: {got}, want []")
+                if any("_sr" in q for q in client.sqls):
+                    out.append(f"{topic} NYSE on {CLOSED_DAY}: an sr-1 query ran with no picks")
+    return out
+
+
+def cut_source(topic, day):
+    """graham_source plus CUTX, HOME's copy on its own ISIN, trading the day before day and on day + 1 alone."""
+    src = graham_source(topic)
+    for (table,) in src.execute("SELECT DISTINCT table_name FROM information_schema.columns "
+                                "WHERE column_name = 'symbol'").fetchall():
+        src.execute(f"INSERT INTO {table} SELECT * REPLACE ('CUTX' AS symbol) FROM {table} WHERE symbol = 'HOME'")
+    src.execute("UPDATE profile SET isin = 'XX000CUTX000', companyName = 'Co CUTX' WHERE symbol = 'CUTX'")
+    src.execute("DELETE FROM stock_eod WHERE symbol = 'CUTX' AND date <> ?", [day - timedelta(days=1)])
+    nxt = day + timedelta(days=1)
+    src.execute("INSERT INTO stock_eod SELECT * REPLACE (CAST(? AS DATE) AS date, ? AS dateEpoch) FROM stock_eod "
+                "WHERE symbol = 'CUTX'", [nxt, cf.ep(nxt)])
+    return src
+
+
+def graham_cut_failures(topic, patch=None):
+    """The topic on NYSE on its newer day with today the day after: CUTX's one signal bar is today's, so it isn't
+    listed; with today a day later it is. patch: as parity_failures'."""
+    day = GRAHAM_DAYS[topic][0]
+    scr, bt = screen_module(topic)
+    src, got = cut_source(topic, day), {}
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        for n in (1, 2):
+            try:
+                with quiet():
+                    got[n] = [t[0] for t in scr.screen(tdc.FakeClient(src), ["NYSE"], day,
+                                                       today=day + timedelta(days=n))]
+            except Exception as e:
+                return [f"error: {topic} NYSE {day}, today + {n}: {type(e).__name__}: {e}"]
+    out = []
+    if "CUTX" in got[1]:
+        out.append(f"{topic} NYSE {day} with today the day after: CUTX listed on today's bar")
+    if "CUTX" not in got[2]:
+        return [f"error: {topic} NYSE {day} with today two days after: CUTX not listed, {got[2]}"]
+    return out
+
+
+OFF_DAY = date(2015, 9, 15)     # off both Graham grids
+
+
+def graham_offgrid_failures(topic, patch=None):
+    """The topic screened on NYSE on OFF_DAY, every line trading then and the day before: the screen's rows are the
+    backtest's fetch over [OFF_DAY] and its screen_stocks run directly. patch: as parity_failures'."""
+    scr, bt = screen_module(topic)
+    src = graham_source(topic)
+    trade_before(src, (OFF_DAY - timedelta(days=1), OFF_DAY))
+    try:
+        floor = bt.leg_rules(["NYSE"])["mktcap_min"]
+        with quiet():
+            con = bt.fetch_data_via_api(tdc.FakeClient(src), ["NYSE"], [OFF_DAY])
+            want = [tuple(r) for r in bt.screen_stocks(con, OFF_DAY, floor, figures=True)]
+    except Exception as e:
+        return [f"error: {topic} NYSE {OFF_DAY}: the direct run: {type(e).__name__}: {e}"]
+    if not want:
+        return [f"error: {topic} NYSE {OFF_DAY}: the direct run selected nothing"]
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            with quiet():
+                got = [tuple(t) for t in scr.screen(tdc.FakeClient(src), ["NYSE"], OFF_DAY,
+                                                    today=OFF_DAY + timedelta(days=30))]
+        except Exception as e:
+            return [f"error: {topic} NYSE {OFF_DAY}: screen(): {type(e).__name__}: {e}"]
+    drop = CASES[topic].get("drop", ())
+    want = [t for t in want if t[0] not in drop]
+    if [t[:2] for t in got] != [t[:2] for t in want] or not all(same(g[2:], w[2:]) for g, w in zip(got, want)):
+        return [f"{topic} NYSE {OFF_DAY}: the screen returned {got}, want the direct run's {want}"]
+    return []
+
+
+def old_exchanges(topic):
+    """run_all_exchanges.py's EXCHANGES on GRAHAM_MAIN, read by ast (never run)."""
+    tree = ast.parse(git_text(GRAHAM_MAIN, f"{topic}/run_all_exchanges.py"))
+    return next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                and any(getattr(t, "id", None) == "EXCHANGES" for t in n.targets))
+
+
+def resolved(flags):
+    """(exchanges, universe name) a run_all row's flags resolve to, as the backtest resolves them."""
+    from cli_utils import resolve_exchanges
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--preset")
+    ap.add_argument("--exchange")
+    args = ap.parse_args(flags)
+    args.global_bt = False
+    return resolve_exchanges(args)
+
+
+def run_all_module(topic, bt):
+    """The topic's run_all_exchanges.py imported with bt as its backtest, any subprocess run or directory made
+    recorded instead: (the module, what it ran or made)."""
+    did = []
+    folder = os.path.join(ROOT, topic)
+    sys.path.insert(0, folder)
+    try:
+        with wh.bound("backtest", bt), \
+                setattr_ctx(subprocess, "run", lambda *a, **k: did.append(("run", a))), \
+                setattr_ctx(os, "makedirs", lambda *a, **k: did.append(("makedirs", a))), \
+                setattr_ctx(__import__("pathlib").Path, "mkdir", lambda *a, **k: did.append(("mkdir", a))), quiet():
+            mod = load(topic, "run_all_exchanges.py", modname=f"run_all_{topic.replace('-', '_')}")
+    finally:
+        sys.path.remove(folder)
+    return mod, did
+
+
+def graham_runall_failures(topic, patch=None):
+    """GLOBAL_LEGS is the topic's run_all list on GRAHAM_MAIN: graham-net-net's EXCHANGES verbatim, graham-number's
+    17 rows by name with the exchanges and universe name each row's flags resolve to. run_all builds its rows from
+    it, each resolving as before (so its result files keep their names), and importing it runs and makes nothing.
+    patch: as parity_failures'."""
+    scr, bt = screen_module(topic)
+    out = []
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            was = old_exchanges(topic)
+            legs = [(n, list(ex)) for n, ex in getattr(bt, "GLOBAL_LEGS", None) or []]
+            run_all, did = run_all_module(topic, bt)
+        except Exception as e:
+            return [f"error: {topic}: run_all: {type(e).__name__}: {e}"]
+    if did:
+        out.append(f"{topic}: importing run_all_exchanges.py ran or made {did}")
+    rows = [(n, list(x)) for n, x in run_all.EXCHANGES]
+    if topic == GNN:
+        if legs != was or rows != was:
+            out.append(f"{topic}: GLOBAL_LEGS {legs} and run_all's rows {rows}, want {GRAHAM_MAIN}'s {was}")
+        return out
+    want = [(n, resolved(flags)) for n, flags in was]
+    if legs != [(n, r[0]) for n, r in want]:
+        out.append(f"{topic}: GLOBAL_LEGS {legs}, want {GRAHAM_MAIN}'s rows resolved, {[(n, r[0]) for n, r in want]}")
+    if [(n, resolved(flags)) for n, flags in rows] != want:
+        out.append(f"{topic}: run_all's rows {rows} resolve unlike {GRAHAM_MAIN}'s {was}")
+    return out
+
+
+def ordinary_failures(patch=None):
+    """screens.non_ordinary on graham-net-net's fixture: COG kept on its line end, 2021-10-01, and dropped the day
+    after; a pick with no profile row kept; CLR, an ended line with no profile row, dropped; DUPL, with HOME's profile
+    row and the fund's, dropped; one query a call, none for no picks. patch: as parity_failures'."""
+    src = graham_source(GNN)
+    src.execute("INSERT INTO profile SELECT * REPLACE ('DUPL' AS symbol) FROM profile WHERE symbol IN ('HOME', ?)",
+                [GRAHAM_FUND])
+    cases = [(["COG", "HOME"], date(2021, 10, 1), set()), (["COG", "HOME"], date(2021, 10, 2), {"COG"}),
+             (["NOPROF"], date(2021, 10, 2), set()), (["CLR", "HOME"], date(2023, 1, 2), {"CLR"}),
+             (["DUPL", "HOME"], date(2021, 10, 2), {"DUPL"}), ([], date(2021, 10, 2), set())]
+    out = []
+    with patch(None, None, screens) if patch else contextlib.nullcontext():
+        for syms, day, want in cases:
+            client = tdc.FakeClient(src)
+            try:
+                got = set(screens.non_ordinary(client, syms, day))
+            except Exception as e:
+                out.append(f"error: non_ordinary({syms}, {day}): {type(e).__name__}: {e}")
+                continue
+            if got != want:
+                out.append(f"non_ordinary({syms}, {day}): {sorted(got)}, want {sorted(want)}")
+            if len(client.sqls) != (1 if syms else 0):
+                out.append(f"non_ordinary({syms}, {day}) ran {len(client.sqls)} queries, want {1 if syms else 0}")
+    return out
+
+
 RULE_ATTRS = ("mode", "cfg", "sectors")
 
 
@@ -731,10 +1091,10 @@ def taken(func, rules):
 
 
 def rules_failures(topic, patch=None):
-    """run_single hands the fetch and every screen_stocks call the very objects and floor its one leg_rules call gave
-    (the same object, or an equal number), on each fixture leg; and on the case's first (leg, T) the screen's fetch
-    and selector get rules equal to those (rule_key), each key to whichever of the two takes it. patch: as
-    parity_failures'."""
+    """The backtest's run hands the fetch and every screen_stocks call (and a Graham topic's both ccy_excluded
+    passes) the very objects and floor its one leg_rules call gave (the same object, or an equal number), on each
+    fixture leg; and on the case's first (leg, T) the screen's fetch and selector get rules equal to those (rule_key),
+    each key to whichever of the two takes it. patch: as parity_failures'."""
     out, books, first = [], CASES[topic]["books"], None
     scr, bt = screen_module(topic)
     for ex in dict.fromkeys(ex for ex, _ in books):
@@ -744,18 +1104,22 @@ def rules_failures(topic, patch=None):
             return [f"error: {topic} {ex}: the reference run: {type(e).__name__}: {e}"]
         rules = ref.made[0][1] if ref.made else {}
         first = rules if first is None else first
-        if topic in TYPED:
-            want = {"mktcap_min": get_mktcap_threshold([ex]),
+        if topic in TYPED or topic in GRAHAM:
+            want = {"mktcap_min": GRAHAM_FLOOR[topic](ex.split(",")) if topic in GRAHAM else get_mktcap_threshold([ex]),
                     **({"domicile": False, "exclude_funds": False} if topic == PS else {})}
             if rules != want:
                 out.append(f"{topic} {ex}: leg_rules gave {rules}, want {want}")
-        if {name for name, _ in ref.seen} != {"fetch_data_via_api", "screen_stocks"}:
-            out.append(f"{topic} {ex}: run_single called {sorted({name for name, _ in ref.seen})}")
+        called = {"fetch_data_via_api", "screen_stocks", *(["ccy_excluded"] if topic in GRAHAM else [])}
+        if {name for name, _ in ref.seen} != called:
+            out.append(f"{topic} {ex}: the run called {sorted({name for name, _ in ref.seen})}, want {sorted(called)}")
+        if topic in GRAHAM and sorted({bool(k.get("receipts")) for n, k in ref.seen if n == "ccy_excluded"}) != [
+                False, True]:
+            out.append(f"{topic} {ex}: main() didn't run both ccy_excluded passes (lines and receipts)")
         for name, kwargs in ref.seen:
             wrong = [k for k, v in taken(getattr(bt, name), rules).items()
                      if not (kwargs.get(k) is v or isinstance(v, (int, float)) and kwargs.get(k) == v)]
             if wrong:
-                out.append(f"{topic} {ex}: run_single hands {name} {wrong} other than leg_rules gave")
+                out.append(f"{topic} {ex}: the run hands {name} {wrong} other than leg_rules gave")
     (ex, day), got, rules = next(iter(books)), {}, first
 
     def recorded(name, func):
@@ -770,7 +1134,7 @@ def rules_failures(topic, patch=None):
     with patch(scr, bt, screens) if patch else contextlib.nullcontext():
         try:
             with quiet():
-                scr.screen(tdc.FakeClient(source(topic)), [ex], day)
+                scr.screen(tdc.FakeClient(source(topic)), ex.split(","), day)
         except Exception as e:
             return out + [f"error: {topic} {ex} {day}: screen(): {type(e).__name__}: {e}"]
     for name in ("fetch_data_via_api", "screen_stocks"):
@@ -817,7 +1181,9 @@ def global_failures(topic):
     """--global reads the topic's one GLOBAL_LEGS: with it set to SENTINEL_LEGS, the screen's main() takes the day
     for those legs (screen_day) and runs those legs in order and no other, and the backtest's main() takes its end
     date for them (RunWindow.from_args, keyed as the backtest keys its legs; none for a TYPED topic) and hands
-    run_single the same legs. GLOBAL_WAS' topics' GLOBAL_LEGS is its main()'s list before the move."""
+    run_single the same legs. GLOBAL_WAS' topics' GLOBAL_LEGS is its main()'s list before the move. A Graham
+    backtest's --global stays one pooled run: its fetch gets exchanges None, its floor the global default
+    (graham_pooled)."""
     scr, bt = cyc_screen_module() if topic == CYC else screen_module(topic)
     out, days, ran, run, windows = [], [], [], [], []
     legs_now = getattr(bt, "GLOBAL_LEGS", None)
@@ -829,21 +1195,53 @@ def global_failures(topic):
                 setattr_ctx(screens, "screen_day", lambda client, legs, today=None: days.append(dict(legs)) or D), \
                 setattr_ctx(screens, "run_day", lambda mod, client, ex, *a, **k: ran.append(list(ex)) or []):
             doc, _ = screen_main(scr, duckdb.connect(), ["--global", "--json"])
-            argv, sys.argv = sys.argv, ["backtest.py", "--global"]
-            try:
-                with setattr_ctx(bt, "RunWindow", spy_window), setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
-                        setattr_ctx(bt, "run_single", lambda cr, ex, *a, **k: run.append(list(ex))), quiet():
-                    bt.main()
-            finally:
-                sys.argv = argv
+            if topic in GRAHAM:
+                pooled = graham_pooled(bt)
+            else:
+                argv, sys.argv = sys.argv, ["backtest.py", "--global"]
+                try:
+                    with setattr_ctx(bt, "RunWindow", spy_window), \
+                            setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
+                            setattr_ctx(bt, "run_single", lambda cr, ex, *a, **k: run.append(list(ex))), quiet():
+                        bt.main()
+                finally:
+                    sys.argv = argv
     except (Exception, SystemExit) as e:
         return out + [f"error: {topic} --global: {type(e).__name__}: {e}"]
     legs = [ex for _, ex in SENTINEL_LEGS]
     if days != [dict(SENTINEL_LEGS)] or ran != legs or [g.get("leg") for g in json.loads(doc)] != ["first", "second"]:
         out.append(f"{topic}: the screen's --global took its day for {days}, ran {ran} and printed {doc[:200]}")
-    if windows != ([] if topic in TYPED else [{"_".join(ex): ex for ex in legs}]) or run != legs:
+    if topic in GRAHAM:
+        if pooled != ([None], {GRAHAM_FLOOR[topic](None)}):
+            out.append(f"{topic}: the backtest's --global fetched for {pooled[0]} at floors {pooled[1]}, want one "
+                       f"pooled run ([None]) at the global default {GRAHAM_FLOOR[topic](None)}")
+    elif windows != ([] if topic in TYPED else [{"_".join(ex): ex for ex in legs}]) or run != legs:
         out.append(f"{topic}: the backtest's --global took its end date for {windows} and ran {run}")
     return out
+
+
+class StopRun(Exception):
+    pass
+
+
+def graham_pooled(bt):
+    """A Graham backtest's main() with --global, stopped at run_backtest: (the exchanges each fetch got, the floors
+    ccy_excluded and run_backtest got)."""
+    fetched, floors = [], set()
+
+    def stop(con, dates, mktcap_min, *a, **k):
+        floors.add(mktcap_min)
+        raise StopRun
+
+    with setattr_ctx(bt, "fetch_data_via_api", lambda client, exchanges, *a, **k: fetched.append(exchanges)
+                     or duckdb.connect()), \
+            setattr_ctx(bt, "ccy_excluded", lambda con, d, mktcap_min, *a, **k: floors.add(mktcap_min) or 0), \
+            setattr_ctx(bt, "run_backtest", stop):
+        try:
+            run_main(bt, None, ["--global", "--exit-method", "drop"])
+        except StopRun:
+            pass
+    return fetched, floors
 
 
 def traded_failures():
@@ -1043,6 +1441,8 @@ def _window_failures():
         **{(t, day, end): [day] for t, grid_day in ((DS, D), (LD, D), (PS, D), (DCF, DCF_DAY))
            for day, end in ((grid_day, far), (date(2015, 9, 15), far), (grid_day, grid_day + timedelta(days=30)))},
         (PS, date(2015, 7, 2), far): [date(2015, 7, 2)],    # the day after a grid date: not that date's window
+        # the Graham topics, no data checks and no lookback either: the day alone, on the grid or off it
+        **{(t, day, far): [day] for t in GRAHAM for day in (GRAHAM_DAYS[t][0], OFF_DAY)},
         # no data checks, a 30-day lookback: a grid date d is in when [d, d + 11] meets [day - 30, day), so up to
         # 41 days before day
         (LOOKBACK, date(2015, 8, 5), far): [D, date(2015, 8, 5)],
@@ -1995,6 +2395,44 @@ def expect_failure(check_fn, needle):
     return wrapped
 
 
+def empty_fx(scr, bt, s):
+    """The screen's fetch with its FX table emptied: a line reporting in another currency has no rate."""
+    fetch = bt.fetch_data_via_api
+
+    def emptied(*a, **k):
+        con = fetch(*a, **k)
+        con.execute("DELETE FROM fx_cache")
+        return con
+    return setattr_ctx(bt, "fetch_data_via_api", functools.wraps(fetch)(emptied))
+
+
+def renamed_leg(scr, bt, s):
+    return setattr_ctx(bt, "GLOBAL_LEGS", [("US", ex) if n == "US_MAJOR" else (n, ex) for n, ex in bt.GLOBAL_LEGS])
+
+
+def with_ordinary(scr, bt, s):
+    """run_day with sr-1 on whatever the screen asks."""
+    run_day = s.run_day
+    return setattr_ctx(s, "run_day", functools.wraps(run_day)(lambda *a, **k: run_day(*a, **{**k, "ordinary": True})))
+
+
+def on_utc_today(scr, bt, s):
+    """non_ordinary reading sr-1's line ends on UTC today, not the screen day."""
+    helper = s.non_ordinary
+    return setattr_ctx(s, "non_ordinary", lambda client, symbols, day: helper(client, symbols, None))
+
+
+def sr1_always(scr, bt, s):
+    """non_ordinary sending its query even with no picks."""
+    helper = s.non_ordinary
+    return setattr_ctx(s, "non_ordinary", lambda client, symbols, day: helper(client, list(symbols) or ["NONE"], day))
+
+
+def no_lag(scr, bt, s):
+    """The selector's 45-day filing lag at 0 days."""
+    return setattr_ctx(bt, "timedelta", lambda days=0, **k: timedelta(days=0 if days == 45 else days, **k))
+
+
 UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))
 UR_V2 = rules_with(ur=lambda b: du.UniverseRules(du.UNIVERSE_RULES_V2))
 # name -> (the check it must fail, the patch on the screen side)
@@ -2053,6 +2491,24 @@ MUTANTS = {
     "screen_day leaving out a thinly traded leg": (day_failures, median_listed),
     "an empty price window's placeholder kept": (closed_day_failures, lambda scr, bt, s: setattr_ctx(
         bt, "typed_if_empty", lambda *a: None)),
+    **{f"{t}'s floor at 0": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), rules_with(mktcap_min=0)) for t in GRAHAM},
+    **{f"{t}'s figures dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), no_figures) for t in GRAHAM},
+    **{f"{t}'s ratio order dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), by_score) for t in GRAHAM},
+    **{f"{t}'s FX table emptied": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), empty_fx) for t in GRAHAM},
+    **{f"{t}'s fetch over the grid alone, off the grid": (functools.partial(graham_offgrid_failures, t), grid_only)
+       for t in GRAHAM},
+    **{f"{t}'s windows not cut before today": (functools.partial(graham_cut_failures, t), no_cut) for t in GRAHAM},
+    **{f"{t}'s GLOBAL_LEGS with a leg renamed": (functools.partial(graham_runall_failures, t), renamed_leg)
+       for t in GRAHAM},
+    "graham-net-net's screen without sr-1": (at_leg(GNN, (US_LEGS, GRAHAM_DAYS[GNN][0])), lambda scr, bt, s: setattr_ctx(
+        s, "non_ordinary", lambda client, symbols, day: set())),
+    "graham-number's screen with sr-1": (at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][0])), with_ordinary),
+    "sr-1's line ends on UTC today (the screen)": (at_leg(GNN, ("NYSE", GRAHAM_DAYS[GNN][0])), on_utc_today),
+    "sr-1's line ends on UTC today (the helper)": (ordinary_failures, on_utc_today),
+    "graham-net-net's screen refilling the cut after sr-1": (at_leg(GNN, ("OSL", GRAHAM_DAYS[GNN][0])),
+                                                             lambda scr, bt, s: setattr_ctx(bt, "MAX_STOCKS", 31)),
+    "graham-number's screen lag at 0 days": (at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][1])), no_lag),
+    "a Graham screen querying sr-1 with no picks": (graham_closed_failures, sr1_always),
 }
 # name -> a loader of a backtest-side mutant of cyclical-timing, which cyc_failures must fail
 CYC_MUTANTS = {
@@ -2079,6 +2535,11 @@ def main():
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
     checks += [("main", main_failures), ("an off-grid day", offgrid_failures),
                ("price-to-sales' switches", switch_failures), ("the typed topics' results", typed_results_failures)]
+    checks += [("the Graham topics' results", graham_results_failures),
+               ("a Graham screen on a closed day", graham_closed_failures), ("sr-1's helper", ordinary_failures)]
+    checks += [(f"{t} {what}", functools.partial(fn, t)) for t in GRAHAM for what, fn in (
+        ("the cut", graham_cut_failures), ("off the grid", graham_offgrid_failures),
+        ("run_all", graham_runall_failures))]
     checks += [(CYC, cyc_failures), (f"{CYC}'s rules", cyc_rules_failures), (f"{CYC}'s results", cyc_results_failures),
                (f"{CYC} on empty data", cyc_empty_failures), (f"{CYC} main", cyc_main_failures),
                (f"{CYC} --global", functools.partial(global_failures, CYC))]
