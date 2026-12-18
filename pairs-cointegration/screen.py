@@ -151,7 +151,8 @@ def compute_current_zscore(con, pair):
     sym_a       = pair["symbol_a"]
     sym_b       = pair["symbol_b"]
     beta        = float(pair["hedge_ratio"])
-    spread_mean = float(pair["spread_mean"])
+    # OLS puts the fit window's mean of price_a - beta * price_b at the intercept, whichever spread_mean a file holds.
+    spread_mean = float(pair["intercept"])
     spread_std  = float(pair["spread_std"])
 
     if spread_std < 1e-10:

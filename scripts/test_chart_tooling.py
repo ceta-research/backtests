@@ -3,7 +3,7 @@
   1 LABEL     chart_utils.benchmark_label reads a dict `benchmark`'s name, then its symbol; benchmark_name still
               comes first, and a dict with neither falls back as an empty entry does.
   2 SPY       chart_utils._recorded_benchmark_is_spy reads the same dict.
-  3 CASH      cash-conversion's regional charts name each market's recorded dict benchmark.
+  3 CASH      cash-conversion's regional charts, each market's own two, name its recorded dict benchmark.
   4 GRAHAM    graham-timing's dashed benchmark line compounds its fractional annual series from 10,000, its
               legend prints the recorded CAGR in percent, and its annual bars show the series in percent.
   5 PAIRS     pairs-screening's and pairs-cointegration's generators run from the repo alone.
@@ -12,6 +12,9 @@
               NO_BENCH_LINE where it would have said NO_BENCH_LABEL, and nowhere else.
   8 REPO      on this repo, every topic keeps the verdict BASE's classifier gives it, except the five event
               topics, which move from NO_BENCH_LABEL to NO_BENCH_LINE.
+  9 ZSCORE    pairs-cointegration's screen scores a pair at its fitted line as z = 0 and one spread_std above
+              it as z = 1, both for the committed file (residual stats, spread_mean 0) and for a fresh run's
+              (spread_mean = mean of price_a - beta * price_b, which OLS makes the intercept).
 
 Every mutant must fail a check. Offline; writes only under a temp dir. Run from the repo root:
 python3 scripts/test_chart_tooling.py
@@ -25,13 +28,12 @@ import io
 import json
 import math
 import os
-import runpy
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chart_record import ROOT, recorded, run_topics, topic_copy, use_chart_utils   # noqa: E402
+from chart_record import ROOT, run_topics, use_chart_utils   # noqa: E402
 
 BASE = "b782251"   # the classifier before NO_BENCH_LINE
 CAR_TOPICS = {"beat-streaks", "earnings-surprise", "post-earnings-dip", "pre-earnings", "upgrade-cluster"}
@@ -102,8 +104,8 @@ def figure_labels(fig):
              [c.get_label() for c in ax.containers]) for ax in fig.axes]
 
 
-def cash_failures(cu_path):
-    """The cumulative chart's dashed line and the annual chart's bars name each market's recorded benchmark."""
+def cash_failures(cu_path, source=None):
+    """Each market's own cumulative chart's dashed line and annual chart's bars name its recorded benchmark."""
     real = use_chart_utils(os.path.join(ROOT, "chart_utils.py"))
     data = {}
     for path in sorted(glob.glob(os.path.join(ROOT, "cash-conversion", "results", "ccc_metrics_*.json"))):
@@ -122,25 +124,25 @@ def cash_failures(cu_path):
     use_chart_utils(cu_path)
     json.load = renamed
     try:
-        run = run_topics(["cash-conversion"], figure_labels)["cash-conversion"]
+        run = run_topics(["cash-conversion" + (f"={source}" if source else "")], figure_labels)["cash-conversion"]
     finally:
         json.load = load_json
     if run["error"]:
         return [f"CASH: the generator stopped: {run['error']}"]
     figs, out, named = run["figures"], [], 0
-    cum = [f for f in figs if f.startswith("1_") and f.endswith("_cumulative_growth.png")]
-    bars = [f for f in figs if f.startswith("2_") and f.endswith("_annual_returns.png")]
+    regions = constants(CASH, read(CASH))["REGION_MAP"]
     for universe, d in data.items():
         bench = d.get("benchmark")
-        if not isinstance(bench, dict) or not bench.get("name"):
+        if not isinstance(bench, dict) or not bench.get("name") or universe not in regions:
             continue
         want = "S&P 500, USD" if real.is_usd_benchmark_proxy(data, universe) else bench["name"]
         named += 1
-        if not any(lab.startswith(f"{want} (") for f in cum for lines, _ in figs[f]
-                   for lab, style in lines if style == "--"):
-            out.append(f"CASH: no cumulative chart's dashed line reads '{want} (...)' for {universe}")
-        if not any(bench["name"] in labels for f in bars for _, labels in figs[f]):
-            out.append(f"CASH: no annual chart's bars are labelled {bench['name']!r} for {universe}")
+        cum = figs.get(f"1_{regions[universe]}_cumulative_growth.png") or []
+        if not any(lab.startswith(f"{want} (") for lines, _ in cum for lab, style in lines if style == "--"):
+            out.append(f"CASH: {universe}'s cumulative chart has no dashed line reading '{want} (...)'")
+        bars = figs.get(f"2_{regions[universe]}_annual_returns.png") or []
+        if not any(bench["name"] in labels for _, labels in bars):
+            out.append(f"CASH: {universe}'s annual chart has no bars labelled {bench['name']!r}")
     if named < 10:
         out.append(f"CASH: only {named} markets record a dict benchmark, want 10 or more")
     return out
@@ -199,25 +201,11 @@ def graham_failures(source=None):
 
 def pairs_failures(topic, charts, source=None):
     """Run the topic's generator from a temp repo holding it and pairs-screening; record its charts."""
-    with tempfile.TemporaryDirectory() as tmp:
-        repo = os.path.join(tmp, "repo")
-        path = topic_copy(repo, topic, source)
-        if topic != "pairs-screening":
-            os.symlink(os.path.join(ROOT, "pairs-screening"), os.path.join(repo, "pairs-screening"))
-        argv, cwd, error = sys.argv, os.getcwd(), None
-        sys.argv = [path]
-        os.chdir(repo)
-        try:
-            with recorded(lambda fig: len(fig.axes)) as figs:
-                runpy.run_path(path, run_name="__main__")
-        except BaseException as e:
-            error = f"{type(e).__name__}: {e}"
-        finally:
-            sys.argv = argv
-            os.chdir(cwd)
-    if error:
-        return [f"PAIRS: {topic}: the generator stopped: {error}"]
-    missing = sorted(set(charts) - set(figs))
+    beside = () if topic == "pairs-screening" else ("pairs-screening",)
+    run = run_topics([topic + (f"={source}" if source else "")], lambda fig: len(fig.axes), beside)[topic]
+    if run["error"]:
+        return [f"PAIRS: {topic}: the generator stopped: {run['error']}"]
+    missing = sorted(set(charts) - set(run["figures"]))
     return [f"PAIRS: {topic}: no {', '.join(missing)}"] if missing else []
 
 
@@ -262,6 +250,32 @@ def path_failures(sources=None):
     if (len(candidates), len(pairs)) != (2579, 516) or not set(pairs) <= candidates:
         out.append(f"PATHS: {len(pairs)} cointegrated pairs from {len(candidates)} candidates, "
                    f"{len(set(pairs) - candidates)} not among them; the README says 516 of 2,579")
+    return out
+
+
+def zscore_failures(src=None):
+    """compute_current_zscore from screen.py's source (its imports need the network client, so only the def runs)."""
+    import duckdb
+    tree = ast.parse(src or read(SC))
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "compute_current_zscore")
+    env = {}
+    exec(compile(ast.Module([fn], []), SC, "exec"), env)
+    with open(COINTEGRATED_CSV) as fh:
+        pair = next(csv.DictReader(fh))
+    beta, c, sd = float(pair["hedge_ratio"]), float(pair["intercept"]), float(pair["spread_std"])
+    out = []
+    for name, row in (("committed", pair), ("fresh", {**pair, "spread_mean": pair["intercept"]})):
+        for off, want in ((0.0, 0.0), (sd, 1.0)):
+            con = duckdb.connect()
+            con.execute("CREATE TABLE prices (symbol VARCHAR, trade_date DATE, adjClose DOUBLE)")
+            for day in range(1, 7):
+                b = 30.0 + day
+                con.execute("INSERT INTO prices VALUES (?, ?, ?), (?, ?, ?)",
+                            [pair["symbol_a"], f"2025-01-0{day}", c + beta * b + off,
+                             pair["symbol_b"], f"2025-01-0{day}", b])
+            got = env["compute_current_zscore"](con, row)
+            if got is None or not math.isclose(got[0], want, abs_tol=1e-6):
+                out.append(f"ZSCORE: {name} row, price_a {off:+.4f} off the fitted line: z {got and got[0]}, want {want}")
     return out
 
 
@@ -361,6 +375,7 @@ PC = "pairs-cointegration/generate_charts.py"
 BT = "pairs-cointegration/backtest.py"
 SC = "pairs-cointegration/screen.py"
 CL = "scripts/classify_chart_bug.py"
+CASH = "cash-conversion/generate_charts.py"
 OLD_CONTENT = '"..", "ts-content-creator", "content", "_current", '
 
 MUTANTS = [   # (name, file, old, new, check of the mutated source)
@@ -375,6 +390,16 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
      cu_mutant_check(lambda p: label_failures(load(p, "cu_mutant")))),
     ("cash-conversion on a label that ignores a dict", CU, "if isinstance(bench, dict):", "if False:",
      cu_mutant_check(cash_failures)),
+    ("cash-conversion swaps Germany's and Japan's line labels", CASH,
+     'spy_cagr = d["portfolios"]["sp500"]["cagr"]\n    bench = benchmark_label(data, universe)',
+     'spy_cagr = d["portfolios"]["sp500"]["cagr"]\n    bench = benchmark_label(data, {"XETRA": "JPX", "JPX": "XETRA"}'
+     '.get(universe, universe))',
+     gen_mutant_check(CASH, lambda p: cash_failures(os.path.join(ROOT, CU), p))),
+    ("cash-conversion swaps Germany's and Japan's bar labels", CASH,
+     'spy_returns = [row["spy"] for row in ar]\n    bench = benchmark_label(data, universe)',
+     'spy_returns = [row["spy"] for row in ar]\n    bench = benchmark_label(data, {"XETRA": "JPX", "JPX": "XETRA"}'
+     '.get(universe, universe))',
+     gen_mutant_check(CASH, lambda p: cash_failures(os.path.join(ROOT, CU), p))),
     ("graham-timing compounds percent", GT, '(1 + ar["benchmark"]))', '(1 + ar["benchmark"] / 100))',
      gen_mutant_check(GT, graham_failures)),
     ("graham-timing compounds the portfolio", GT, '(1 + ar["benchmark"]))', '(1 + ar["portfolio"]))',
@@ -414,6 +439,8 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
      'os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")',
      'os.path.join(_ROOT, ' + OLD_CONTENT + '"pairs-03-cointegration", "results", "cointegrated_pairs.csv")',
      lambda s: path_failures({SC: s})),
+    ("screen centres the spread on the file's spread_mean", SC, 'float(pair["intercept"])',
+     'float(pair["spread_mean"])', zscore_failures),
     ("classifier on a fixed machine path", CL,
      "ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))",
      'ROOT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"', classify_failures),
@@ -441,6 +468,7 @@ def main():
     for topic, charts in PAIR_CHARTS.items():
         failures += pairs_failures(topic, charts)
     failures += path_failures()
+    failures += zscore_failures()
     failures += classify_failures(read(CL))
     failures += repo_failures(read(CL))
     for f in failures:
