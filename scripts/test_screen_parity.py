@@ -1233,12 +1233,13 @@ def empty_leg_failures():
 
 def dcf_singapore_global_failures(patch=None):
     """dcf-discount's real GLOBAL_LEGS maps singapore to SES (matching EXCHANGE_PRESETS), and both --global backtest
-    leg selection and screen.py --global select SES Singapore lines on an offline fixture instead of skipping singapore
-    as empty."""
+    run_single and screen.py --global select SES Singapore lines on an offline fixture, with Singapore participating
+    in screen_day's common-day choice (US trades one day past DCF_DAY; Singapore ends on DCF_DAY)."""
     scr, bt = screen_module(DCF)
     src = CASES[DCF]["source"]()
     # Keep NYSE lines plus one qualifying Singapore (SES) line so only us and singapore are listed in profile.
     src.execute("DELETE FROM profile WHERE exchange != 'NYSE'")
+    nyse_syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM profile").fetchall()]
     sg_cap = float(get_mktcap_threshold(["SES"]))
     src.execute("INSERT INTO profile (symbol, exchange, country, isin, sector, marketCap, isActivelyTrading, currency,"
                 " isAdr, isFund, isEtf, companyName) VALUES ('SG_OK.SI', 'SES', 'SG', 'SG0000000001', 'Industrials',"
@@ -1247,45 +1248,47 @@ def dcf_singapore_global_failures(patch=None):
                 " VALUES ('SG_OK.SI', 'FY', ?, ?, ?, 'SGD')", [cf.FYS[-1], cf.ep(cf.FYS[-1]), 0.30 * sg_cap])
     src.execute("INSERT INTO key_metrics (symbol, period, date, dateEpoch, marketCap)"
                 " VALUES ('SG_OK.SI', 'FY', ?, ?, ?)", [cf.FYS[-1], cf.ep(cf.FYS[-1]), sg_cap])
-    syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM profile").fetchall()]
-    add_bars(src, ["SPY", "^STI", *syms], [(d, 50.0) for d in tdc.weekdays(DCF_DAY - timedelta(days=59), DCF_DAY)])
+    # US trades one weekday past DCF_DAY while Singapore ends on DCF_DAY, so undated --global picks DCF_DAY only
+    # when Singapore participates in screen_day's common-day choice.
+    add_bars(src, ["SPY", *nyse_syms],
+             [(d, 50.0) for d in tdc.weekdays(DCF_DAY - timedelta(days=59), DCF_DAY + timedelta(days=1))])
+    add_bars(src, ["^STI", "SG_OK.SI"],
+             [(d, 50.0) for d in tdc.weekdays(DCF_DAY - timedelta(days=59), DCF_DAY)])
     out = []
     with patch(scr, bt, screens) if patch else contextlib.nullcontext():
         sg_ex = dict(bt.GLOBAL_LEGS).get("singapore")
         want_ex = EXCHANGE_PRESETS["singapore"]["exchanges"]
         if sg_ex != want_ex:
             out.append(f"dcf-discount GLOBAL_LEGS singapore is {sg_ex}, want {want_ex}")
-        # Backtest --global leg selection on the singapore entry
-        bt_legs = {}
-        argv, sys.argv = sys.argv, ["backtest.py", "--global"]
-        try:
-            def _run_single(cr, exchanges, uni_name, *a, **k):
-                bt_legs[uni_name] = list(exchanges)
-                if exchanges == sg_ex:
-                    con = bt.fetch_data_via_api(tdc.FakeClient(src), exchanges, [DCF_DAY])
-                    if con is None:
-                        bt_legs["singapore_book"] = None
-                    else:
-                        try:
-                            floor = bt.leg_rules(exchanges)["mktcap_min"]
-                            bt_legs["singapore_book"] = [r[0] for r in bt.screen_stocks(con, DCF_DAY, floor)]
-                        finally:
-                            con.close()
-                return None
+        # Exercise the real run_single -> fetch_data_via_api -> run_backtest -> screen_stocks path for --global's
+        # singapore leg (skipping the other 16 legs to keep the check fast).
+        sg_calls = {}
+        orig_run_single, orig_screen = bt.run_single, bt.screen_stocks
 
-            with setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
-                    setattr_ctx(bt, "run_single", _run_single), quiet():
+        def _spy_screen(con, day, mktcap_min, *a, **k):
+            rows = orig_screen(con, day, mktcap_min, *a, **k)
+            sg_calls[day] = [r[0] for r in rows]
+            return rows
+
+        def _run_sg_only(cr, exchanges, *a, **k):
+            return orig_run_single(cr, exchanges, *a, **k) if exchanges == sg_ex else None
+
+        argv, sys.argv = sys.argv, ["backtest.py", "--global", "--exit-method", "drop"]
+        try:
+            with setattr_ctx(bt, "CetaResearch", lambda **_k: tdc.FakeClient(src)), \
+                    setattr_ctx(bt, "run_single", _run_sg_only), \
+                    setattr_ctx(bt, "screen_stocks", _spy_screen), quiet():
                 bt.main()
         except (Exception, SystemExit) as e:
             return out + [f"error: dcf-discount backtest --global: {type(e).__name__}: {e}"]
         finally:
             sys.argv = argv
-        if bt_legs.get("singapore_book") != ["SG_OK.SI"]:
-            out.append(f"dcf-discount backtest --global singapore book {bt_legs.get('singapore_book')},"
+        if sg_calls.get(DCF_DAY) != ["SG_OK.SI"]:
+            out.append(f"dcf-discount backtest --global singapore book on {DCF_DAY} is {sg_calls.get(DCF_DAY)},"
                        " want ['SG_OK.SI']")
         # Screen --global (dated and undated) on the real GLOBAL_LEGS
         try:
-            with setattr_ctx(screens, "utc_today", lambda: DCF_DAY + timedelta(days=1)):
+            with setattr_ctx(screens, "utc_today", lambda: DCF_DAY + timedelta(days=2)):
                 dated, _ = screen_main(scr, src, ["--global", "--date", DCF_DAY.isoformat(), "--json"])
                 undated, err = screen_main(scr, src, ["--global", "--json"])
         except (Exception, SystemExit) as e:
@@ -1297,6 +1300,9 @@ def dcf_singapore_global_failures(patch=None):
             dated, undated = json.loads(dated), json.loads(undated)
         except ValueError:
             return out + [f"dcf-discount screen --global --json printed {dated!r} and {undated!r}"]
+        days = {g.get("day") for g in undated}
+        if days != {DCF_DAY.isoformat()}:
+            out.append(f"dcf-discount screen --global undated chose days {sorted(days)}, want {[DCF_DAY.isoformat()]}")
         picks = {g.get("leg"): [p["symbol"] for p in g.get("picks", [])] for g in undated}
         if picks.get("singapore") != ["SG_OK.SI"] or not picks.get("us"):
             out.append(f"dcf-discount screen --global picked {picks}, want us non-empty and singapore ['SG_OK.SI']")
@@ -2129,6 +2135,11 @@ MUTANTS = {
         bt, "typed_if_empty", lambda *a: None)),
     "dcf-discount --global singapore as SGX": (dcf_singapore_global_failures, lambda scr, bt, s: setattr_ctx(
         bt, "GLOBAL_LEGS", [(n, ["SGX"] if n == "singapore" else ex) for n, ex in bt.GLOBAL_LEGS])),
+    "dcf-discount --global singapore omitted from screen_day": (
+        dcf_singapore_global_failures,
+        lambda scr, bt, s, orig=screens.screen_day: setattr_ctx(
+            s, "screen_day", lambda client, legs, today=None: orig(
+                client, {k: v for k, v in legs.items() if k != "singapore"}, today=today))),
 }
 # name -> a loader of a backtest-side mutant of cyclical-timing, which cyc_failures must fail
 CYC_MUTANTS = {
