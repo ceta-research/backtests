@@ -34,6 +34,7 @@ PATH = os.path.join(ROOT, "dcf-discount", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+import cli_utils  # noqa: E402
 
 D = date(2020, 4, 1)
 FLOOR, NO_FLOOR, MC = 5e9, -1e30, 1e10
@@ -122,6 +123,13 @@ MIXED = {
 }
 # the XETRA listing rule: the line of a company domiciled elsewhere is out
 XETRA = {"HOME.DE": (one(0.20, ccy="EUR"), "DE"), "FRGN.DE": (one(0.30, ccy="EUR"), "US")}
+# Singapore (SES) leg: S$500M floor, SGD reporting currency
+SES_FLOOR = 500_000_000
+SES = {
+    "SG_OK.SI": one(0.30, mc=SES_FLOOR, ccy="SGD"),
+    "SG_SMALL.SI": one(0.30, mc=SES_FLOOR - 1, ccy="SGD"),
+    "SG_USD.SI": one(0.30, mc=600_000_000, ccy="USD"),
+}
 ISIN = {"TWIN_A": "SE0000000001", "TWIN_B": "SE0000000001", "C01": "NO0000000001", "C01Z": "NO0000000001"}
 PRICE = {"TWIN_A": 0.5}
 
@@ -155,7 +163,8 @@ def warehouse():
     lines = ([(s, f, "STO", "SE", "SEK") for s, f in STO.items()]
              + [(s, f, "OSL", "NO", "NOK") for s, f in OSL.items()]
              + [(s, f, ex, "US", "USD" if ex == "NYSE" else "CAD") for s, (f, ex) in MIXED.items()]
-             + [(s, f, "XETRA", country, "EUR") for s, (f, country) in XETRA.items()])
+             + [(s, f, "XETRA", country, "EUR") for s, (f, country) in XETRA.items()]
+             + [(s, f, "SES", "SG", "SGD") for s, f in SES.items()])
     bar = D + timedelta(days=1)
     for n, (s, (cash_flows, caps), ex, country, quote) in enumerate(lines):
         src.execute("INSERT INTO profile VALUES (?, ?, ?, ?, ?, ?, FALSE, TRUE)",
@@ -209,6 +218,21 @@ def failures(src):
             # universe, isin_map, cash flow, key metrics, prices: the fix adds no query
             if len(client.sent) != 5:
                 out.append(f"{leg}: {len(client.sent)} queries sent, not 5")
+        sg_ex = dict(mod.GLOBAL_LEGS).get("singapore")
+        want_sg = cli_utils.EXCHANGE_PRESETS["singapore"]["exchanges"]
+        if sg_ex != want_sg:
+            out.append(f"GLOBAL_LEGS singapore is {sg_ex}, want {want_sg}")
+        sg_client = _Client(WAREHOUSE)
+        with contextlib.redirect_stdout(io.StringIO()):
+            sg_con = mod.fetch_data_via_api(sg_client, sg_ex, [D])
+        if sg_con is None:
+            out.append(f"singapore ({sg_ex}): fetch returned None, want SES book")
+        else:
+            sg_floor = mod.leg_rules(sg_ex)["mktcap_min"]
+            got_sg = [(r[0], r[1]) for r in mod.screen_stocks(sg_con, D, sg_floor, offset_days=1)]
+            sg_con.close()
+            if got_sg != [("SG_OK.SI", float(SES_FLOOR))]:
+                out.append(f"singapore ({sg_ex}): book {got_sg} != [('SG_OK.SI', {float(SES_FLOOR)})]")
     except Exception as e:  # a mutant that breaks the module or its SQL fails loudly
         return [f"error: {type(e).__name__}: {str(e).splitlines()[0][:200]}"]
     return out
@@ -295,6 +319,7 @@ MUTANTS = {
     "lowest yield first": (CUT, CUT.replace("DESC", "ASC")),
     "one name more": ("MAX_STOCKS = 50", "MAX_STOCKS = 51"),
     "one name fewer": ("MAX_STOCKS = 50", "MAX_STOCKS = 49"),
+    "singapore uses SGX instead of SES": ('("singapore", ["SES"])', '("singapore", ["SGX"])'),
 }
 
 
@@ -313,7 +338,7 @@ def main():
     if survived:
         print("test_dcf_selection: FAIL (mutants survived:", survived, ")")
         sys.exit(1)
-    n = len(STO) + len(OSL) + len(MIXED) + len(XETRA)
+    n = len(STO) + len(OSL) + len(MIXED) + len(XETRA) + len(SES)
     print(f"test_dcf_selection: PASS ({n} companies, {len(MUTANTS)} mutants caught)")
 
 

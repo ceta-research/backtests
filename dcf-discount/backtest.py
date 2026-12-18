@@ -96,7 +96,7 @@ GLOBAL_LEGS = [
     ("japan", ["JPX"]),
     ("switzerland", ["SIX"]),
     ("brazil", ["SAO"]),
-    ("singapore", ["SGX"]),
+    ("singapore", ["SES"]),
     ("saudi", ["SAU"]),
 ]
 
