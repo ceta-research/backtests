@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Offline checks for scripts/copy_charts_to_content.py (temporary directories only, no network).
+
+Covers the topic table (main's pairs at ac956ee less high-yield's, plus the 20 pipeline pairs a backtest
+draws, no content topic targeted twice), the content topics whose images come from elsewhere (CONTENT_OWN),
+a bulk run naming each content topic it doesn't know and counting it in --apply's exit, a mapped topic with
+no charts/ counted as unmatched, a single-topic run naming no other topic, roe-dupont's {key}_{N}_{key}_
+chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
+never a skipped region, the bare --apply refusal, and CONTENT_DIR. The script runs with ROOT and CONTENT
+pointed at temporary trees, so nothing of either repo is read or written. Needs the history (git show ac956ee).
+
+Usage:
+    python scripts/test_copy_charts.py
+"""
+import contextlib
+import importlib.util
+import io
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PATH = os.path.join(ROOT, "scripts", "copy_charts_to_content.py")
+BASE = "ac956ee"
+
+NEW_PAIRS = {
+    ("stock-split", "event-03-stock-split"), ("interest-coverage", "risk-02-interest-coverage"),
+    ("event-index-recon", "event-02-index-recon"), ("peg-ratio", "value-07-peg-ratio"),
+    ("pead", "event-01-pead"), ("pre-earnings", "event-06-pre-earnings"),
+    ("ma-arbitrage", "event-04-ma-arbitrage"), ("post-earnings-dip", "reversion-02-post-earnings-dip"),
+    ("earnings-surprise", "momentum-03-earnings-surprise"), ("sector-correlation", "sector-02-correlation"),
+    ("etf-overlap", "etf-01-overlap"), ("sector-pe-compression", "sector-06-pe-compression"),
+    ("spinoff", "event-05-spinoff"), ("beat-streaks", "event-07-beat-streaks"),
+    ("upgrade-cluster", "event-08-upgrade-cluster"), ("pairs-screening", "pairs-02-screening"),
+    ("pairs-cointegration", "pairs-03-cointegration"), ("pairs-zscore", "pairs-04-zscore"),
+    ("pairs-multi-pair", "pairs-06-multi-pair"), ("sp500-survivorship", "index-01-sp500-survivorship"),
+}
+OWN = {"dividend-01-high-yield", "index-02-additions", "index-03-removals", "ai-runbooks"}
+QARP_CHART = ("qarp", "factor-02-qarp", "us", "1_us_cumulative_growth.png")
+
+
+def need(cond, what):
+    if not cond:
+        raise AssertionError(what)
+
+
+def load(src=None):
+    spec = importlib.util.spec_from_file_location("copy_charts_under_test", PATH)
+    mod = importlib.util.module_from_spec(spec)
+    if src is None:
+        spec.loader.exec_module(mod)
+    else:
+        exec(compile(src, PATH, "exec"), mod.__dict__)
+    return mod
+
+
+def pair_list(mod):
+    return [(t, c) for t, v in mod.TOPIC_DIRS.items() for c in ([v] if isinstance(v, str) else v)]
+
+
+class Trees:
+    """A fake backtests root (<topic>/charts/) and a fake content/_ready, with the module pointed at them."""
+
+    def __init__(self, mod, tmp):
+        self.mod, self.root, self.content = mod, os.path.join(tmp, "bt"), os.path.join(tmp, "content")
+        os.makedirs(self.root)
+        os.makedirs(self.content)
+        mod.ROOT, mod.CONTENT = self.root, self.content
+
+    def chart(self, topic, name, data=None):
+        return self._write(os.path.join(self.root, topic, "charts", name), data or f"{topic}/{name}")
+
+    def blog(self, cdir, region, name, data=b"old"):
+        return self._write(os.path.join(self.content, cdir, "blogs", region, name), data)
+
+    def matched(self, topic, cdir, region, name):
+        self.chart(topic, name)
+        return self.blog(cdir, region, name)
+
+    def _write(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data if isinstance(data, bytes) else data.encode())
+        return path
+
+    def run(self, **kw):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ret = self.mod.run(**kw)
+        return ret, buf.getvalue()
+
+
+def read(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def lines_with(out, word):
+    return [ln for ln in out.splitlines() if word in ln]
+
+
+def table_is_main_less_high_yield_plus_new(mod, tmp):
+    base = load(subprocess.run(["git", "-C", ROOT, "show", f"{BASE}:scripts/copy_charts_to_content.py"],
+                               capture_output=True, text=True, check=True).stdout)
+    want = {p for p in pair_list(base) if p[0] != "high-yield"} | NEW_PAIRS
+    have = pair_list(mod)
+    need(not want - set(have), f"pairs missing: {sorted(want - set(have))}")
+    need(not set(have) - want, f"pairs not expected: {sorted(set(have) - want)}")
+    targets = [c for _, c in have]
+    need(len(targets) == len(set(targets)), f"a content dir targeted twice: "
+         f"{sorted({c for c in targets if targets.count(c) > 1})}")
+
+
+def own_topics_have_no_source(mod, tmp):
+    need("high-yield" not in mod.TOPIC_DIRS, "high-yield is still in TOPIC_DIRS")
+    own = getattr(mod, "CONTENT_OWN", {})
+    need(OWN <= set(own), f"CONTENT_OWN lacks {sorted(OWN - set(own))}")
+    clash = set(own) & {c for _, c in pair_list(mod)}
+    need(not clash, f"a table entry targets {sorted(clash)}")
+
+
+def bulk_run_names_unknown_topics(mod, tmp):
+    t = Trees(mod, tmp)
+    t.matched(*QARP_CHART)
+    t.blog("zz-99-new", "us", "1_x.png")
+    t.blog("zz-99-new", "uk", "1_y.png")
+    for site in ("cr", "ts"):
+        t.blog("ai-runbooks", site, "step3-table-selector.png")
+    os.makedirs(os.path.join(t.content, "zz-98-empty", "blogs", "us"))   # blogs, no image
+    os.makedirs(os.path.join(t.content, "zz-97-bare"))                    # no blogs
+    ret, out = t.run(apply=False)
+    unknown = lines_with(out, "UNKNOWN")
+    need(len(unknown) == 1 and "zz-99-new" in unknown[0], f"UNKNOWN lines: {unknown}\n{out[-800:]}")
+    need("zz-98-empty" not in out and "zz-97-bare" not in out, out[-800:])
+    ret, out = t.run(apply=True)
+    need(ret >= 1, f"--apply --all returned {ret} with an unknown topic")
+    need(read(os.path.join(t.content, "factor-02-qarp/blogs/us/1_us_cumulative_growth.png"))
+         == b"qarp/1_us_cumulative_growth.png", "qarp's chart was not copied")
+    t.blog("factor-02-qarp", "us", "2_us_nothing.png")
+    ret, out = t.run(apply=True)
+    need(ret == 2, f"one unmatched image and one unknown topic returned {ret}")
+
+
+def known_topics_only_return_zero(mod, tmp):
+    t = Trees(mod, tmp)
+    t.matched(*QARP_CHART)
+    ret, out = t.run(apply=True)
+    need(ret == 0, f"returned {ret} with every image matched and no unknown topic\n{out[-800:]}")
+    need(not lines_with(out, "UNKNOWN"), out[-800:])
+
+
+def own_topic_is_never_written(mod, tmp):
+    t = Trees(mod, tmp)
+    for topic in ("high-yield", "high-yield-quality"):
+        t.chart(topic, "1_us_cumulative_growth.png")
+    blog = t.blog("dividend-01-high-yield", "us", "1_us_cumulative_growth.png", b"drawn by content")
+    for cdir in OWN - {"dividend-01-high-yield"}:
+        t.blog(cdir, "us", "1_x.png")
+    ret, out = t.run(apply=True)
+    need(read(blog) == b"drawn by content", "dividend-01's chart was overwritten")
+    need(not lines_with(out, "UNKNOWN"), f"an own-images topic was named unknown\n{out[-800:]}")
+    for cdir in OWN:
+        need(any(cdir in ln for ln in lines_with(out, "own images")), f"{cdir} not listed under own images")
+
+
+def single_topic_run_lists_no_others(mod, tmp):
+    t = Trees(mod, tmp)
+    t.matched(*QARP_CHART)
+    t.blog("zz-99-new", "us", "1_x.png")
+    t.blog("dividend-01-high-yield", "us", "1_us_cumulative_growth.png")
+    ret, out = t.run(apply=False, only=["qarp"])
+    need(not lines_with(out, "UNKNOWN") and not lines_with(out, "own images"), out)
+    need("zz-99-new" not in out and "dividend-01" not in out, out)
+
+
+def topic_without_charts_counts(mod, tmp):
+    t = Trees(mod, tmp)
+    t.blog("value-05-price-to-book", "us", "1_us_cumulative_growth.png")
+    t.blog("value-05-price-to-book", "brazil", "1_brazil_cumulative_growth.png")   # a SKIP_REGIONS region
+    ret, out = t.run(apply=True, only=["price-to-book"])
+    need(ret == 1, f"a mapped topic with no charts/ and one live blog image returned {ret}\n{out}")
+    need(any("1 blog images not copied" in ln for ln in lines_with(out, "NO charts/ dir")), out)
+
+
+def roe_dupont_names(mod, tmp):
+    t = Trees(mod, tmp)
+    charts = os.path.join(t.root, "roe-dupont", "charts")
+    for key in ("sao", "us_major", "nse"):
+        for n, chart in ((1, "cumulative_growth"), (2, "annual_returns")):
+            t.chart("roe-dupont", f"{key}_{n}_{key}_{chart}.png")
+    t.chart("roe-dupont", "1_comparison_cagr.png")
+    for region, key in (("brazil", "sao"), ("us", "us_major"), ("india", "nse")):
+        for n, chart in ((1, "cumulative_growth"), (2, "annual_returns")):
+            src, _ = mod.resolve(charts, f"x/{region}/{n}_{region}_{chart}.png", region)
+            want = f"{key}_{n}_{key}_{chart}.png"
+            need(src and os.path.basename(src) == want, f"roe-dupont {region} {n}_{chart} -> {src}, want {want}")
+    src, _ = mod.resolve(charts, "x/comparison/1_comparison_cagr.png", "comparison")
+    need(src and os.path.basename(src) == "1_comparison_cagr.png", f"comparison -> {src}")
+    t.chart("clash", "us_1_us_annual_returns.png")
+    t.chart("clash", "1_us_major_annual_returns.png")
+    src, _ = mod.resolve(os.path.join(t.root, "clash", "charts"), "x/us/1_us_annual_returns.png", "us")
+    need(src and os.path.basename(src) == "1_us_major_annual_returns.png",
+         f"a roe-dupont form beat an existing alias form: {src}")
+
+
+def region_subfolder_charts(mod, tmp):
+    t = Trees(mod, tmp)
+    charts = os.path.join(t.root, "pre-earnings", "charts")
+    t.chart("pre-earnings", "comparison/1_comparison_t10.png")
+    t.chart("pre-earnings", "korea/2_ksc_window_progression.png")
+    t.chart("pre-earnings", "us_major/1_us_major_category_car.png")
+    for region, blog, want in (("comparison", "1_comparison_t10.png", "comparison/1_comparison_t10.png"),
+                               ("korea", "2_korea_window_progression.png", "korea/2_ksc_window_progression.png"),
+                               ("us", "1_us_category_car.png", "us_major/1_us_major_category_car.png")):
+        src, _ = mod.resolve(charts, f"x/{region}/{blog}", region)
+        need(src == os.path.join(charts, want), f"pre-earnings {region}/{blog} -> {src}, want {want}")
+    t.chart("both", "us/1_us_annual_returns.png", "sub")
+    t.chart("both", "1_us_annual_returns.png", "flat")
+    src, _ = mod.resolve(os.path.join(t.root, "both", "charts"), "x/us/1_us_annual_returns.png", "us")
+    need(src and read(src) == b"flat", f"a region subfolder beat a flat chart: {src}")
+    src, _ = mod.resolve(charts, "x/japan/2_ksc_window_progression.png", "japan")
+    need(src is None, f"another region's subfolder answered: {src}")
+
+
+def older_forms_resolve_as_before(mod, tmp):
+    t = Trees(mod, tmp)
+    cases = [  # (charts present, blog image, region, wanted source)
+        (["1_china_cumulative_growth.png", "china_cumulative_growth.png"],
+         "1_china_cumulative_growth.png", "china", "1_china_cumulative_growth.png"),
+        (["china_cumulative_growth.png"], "1_china_cumulative_growth.png", "china", "china_cumulative_growth.png"),
+        (["canada_cumulative_growth.png"], "1_cumulative_growth.png", "canada", "canada_cumulative_growth.png"),
+        (["1_usmajor_annual_returns.png"], "1_annual_returns.png", "us", "1_usmajor_annual_returns.png"),
+        (["1_nyse_nasdaq_amex_annual_returns.png"], "1_us_annual_returns.png", "us",
+         "1_nyse_nasdaq_amex_annual_returns.png"),
+        (["hkse_cumulative_growth.png"], "1_hongkong_cumulative_growth.png", "hongkong",
+         "hkse_cumulative_growth.png"),
+    ]
+    for i, (present, blog, region, want) in enumerate(cases):
+        for name in present:
+            t.chart(f"case{i}", name)
+        src, _ = mod.resolve(os.path.join(t.root, f"case{i}", "charts"), f"x/{region}/{blog}", region)
+        need(src and os.path.basename(src) == want, f"{blog} ({region}) with {present} -> {src}, want {want}")
+    src, _ = mod.resolve(os.path.join(t.root, "case0", "charts"), "x/us/9_nothing.png", "us")
+    need(src is None, f"an unmatched image resolved to {src}")
+
+
+def apply_writes_only_the_named_topic(mod, tmp):
+    t = Trees(mod, tmp)
+    qarp = t.matched(*QARP_CHART)
+    lowpe = t.matched("low-pe", "value-01-classic-pe", "us", "1_us_cumulative_growth.png")
+    t.chart("graham-net-net", "1_us_cumulative_growth.png")
+    gnn = [t.blog(c, "us", "1_us_cumulative_growth.png") for c in ("value-02-graham-net-net", "balance-01-ncav")]
+    t.chart("price-to-book", "1_brazil_cumulative_growth.png")
+    ptb = t.blog("value-05-price-to-book", "brazil", "1_brazil_cumulative_growth.png")
+    t.run(apply=False)
+    need(all(read(p) == b"old" for p in (qarp, lowpe, *gnn, ptb)), "a dry run wrote a file")
+    t.run(apply=True, only=["qarp"])
+    need(read(qarp) == b"qarp/1_us_cumulative_growth.png", "qarp not copied")
+    need(read(lowpe) == b"old", "low-pe written by a qarp-only run")
+    t.run(apply=True, only=["graham-net-net", "price-to-book"])
+    need(all(read(p) == b"graham-net-net/1_us_cumulative_growth.png" for p in gnn),
+         "a list entry did not copy into both content dirs")
+    need(read(ptb) == b"old", "price-to-book's skipped brazil blog was written")
+
+
+def cli_refusals_and_content_dir(mod, tmp):
+    t = Trees(mod, tmp)
+    blog = t.blog("zz-99-new", "us", "1_x.png")
+
+    def cli(*argv, content=t.content):
+        return subprocess.run([sys.executable, PATH, *argv], capture_output=True, text=True,
+                              env={**os.environ, "CONTENT_DIR": content})
+    r = cli("--apply")
+    need(r.returncode != 0 and "refusing --apply without a topic" in r.stderr, f"bare --apply: {r}")
+    need(read(blog) == b"old", "the refused run wrote a file")
+    r = cli()
+    need(r.returncode == 0 and "zz-99-new" in r.stdout, f"CONTENT_DIR not read:\n{(r.stdout + r.stderr)[-600:]}")
+    r = cli("qarp", content=os.path.join(tmp, "no-such-dir"))
+    need(r.returncode != 0 and "no content dir" in r.stderr, f"a missing CONTENT_DIR: {r.returncode} {r.stderr}")
+
+
+def run_without_content_raises_nothing(mod, tmp):
+    Trees(mod, tmp)
+    mod.CONTENT = os.path.join(tmp, "no-such-dir")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod.run(apply=False)
+
+
+CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bulk_run_names_unknown_topics,
+          known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
+          topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
+          apply_writes_only_the_named_topic, cli_refusals_and_content_dir, run_without_content_raises_nothing]
+
+
+def main():
+    failed = 0
+    for fn in CHECKS:
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                fn(mod, tmp)
+                print(f"ok    {fn.__name__}")
+            except Exception as e:
+                failed += 1
+                print(f"FAIL  {fn.__name__}: {type(e).__name__}: {str(e)[:1500]}")
+    print(f"\n{len(CHECKS) - failed} of {len(CHECKS)} checks pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

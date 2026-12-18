@@ -219,14 +219,15 @@ def chart_split_frequency(freq_path, output_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Generate stock split event study charts")
-    parser.add_argument("--results", type=str, default="stock-split/results",
+    here = os.path.dirname(os.path.abspath(__file__))
+    parser.add_argument("--results", type=str, default=os.path.join(here, "results"),
                         help="Results directory (default: stock-split/results)")
-    parser.add_argument("--output", type=str, default=None,
-                        help="Output directory (default: same as --results)")
+    parser.add_argument("--output", type=str, default=os.path.join(here, "charts"),
+                        help="Output directory (default: stock-split/charts)")
     args = parser.parse_args()
 
     results_dir = args.results
-    output_dir = args.output or results_dir
+    output_dir = args.output
 
     metrics_path = os.path.join(results_dir, "summary_metrics.json")
     freq_path = os.path.join(results_dir, "event_frequency.csv")

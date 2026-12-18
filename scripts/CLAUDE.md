@@ -1,11 +1,11 @@
 # scripts/
 
-Checks and tools for the topic backtests: 50 offline tests, the LTP exit-method gate, results scanners and one-off fixers. Nothing outside `scripts/` imports from here. Run every command from the repo root with the root venv (see the root CLAUDE.md).
+Checks and tools for the topic backtests: 51 offline tests, the LTP exit-method gate, results scanners and one-off fixers. Nothing outside `scripts/` imports from here. Run every command from the repo root with the root venv (see the root CLAUDE.md).
 
 ## Before you change anything
 
 - `patch_chart_benchmarks.py`, `patch_chart_titles.py` and `patch_chart_footers.py` rewrite `generate_charts.py` files. Each is a dry run unless given `--apply`.
-- `copy_charts_to_content.py` copies charts into the published posts' content: dry run by default, `<topic> --apply` for one topic, `--apply --all` for every topic.
+- `copy_charts_to_content.py` copies charts into the published posts' content: dry run by default, `<topic> --apply` for one topic, `--apply --all` for every topic. `CONTENT_DIR` names the content repo's `content/_ready` (default: the TSCR checkout's). A bulk run lists the content topics it has no backtest folder for; `CONTENT_OWN` holds the ones whose images come from elsewhere.
 - Machine-specific: `check_rerun_vintage.py`, `classify_chart_bug.py`, `copy_charts_to_content.py`, `patch_chart_benchmarks.py` and `patch_chart_titles.py` hard-code a local path, and `batch_rerun_diff.py` reads a content checkout beside this repo.
 
 ## Offline tests (`test_*.py`)
