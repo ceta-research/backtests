@@ -9,11 +9,8 @@ Usage:
     python3 pairs-screening/generate_charts.py
 
 Charts are saved to pairs-screening/charts/.
-Move them to the blog directory after generation:
-    mv pairs-screening/charts/1_sector_distribution.png \\
-       ../ts-content-creator/content/_current/pairs-02-screening/blogs/us/
-    mv pairs-screening/charts/2_correlation_distribution.png \\
-       ../ts-content-creator/content/_current/pairs-02-screening/blogs/us/
+Copy them into the posts with this command:
+    python3 scripts/copy_charts_to_content.py pairs-screening --apply
 """
 
 import json
@@ -22,7 +19,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 
-results_dir = Path(__file__).parent.parent.parent / "ts-content-creator" / "content" / "_current" / "pairs-02-screening" / "results"
+results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
 charts_dir.mkdir(exist_ok=True)
 
@@ -163,8 +160,5 @@ print("Generating pairs-screening charts...")
 chart_sector_distribution()
 chart_correlation_distribution()
 print(f"\nDone. Charts saved to {charts_dir}/")
-print("\nNext: move charts to blog directory:")
-print("  mv pairs-screening/charts/1_sector_distribution.png \\")
-print("     ../ts-content-creator/content/_current/pairs-02-screening/blogs/us/")
-print("  mv pairs-screening/charts/2_correlation_distribution.png \\")
-print("     ../ts-content-creator/content/_current/pairs-02-screening/blogs/us/")
+print("\nTo copy the charts into the posts, run")
+print("  python3 scripts/copy_charts_to_content.py pairs-screening --apply")

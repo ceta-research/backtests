@@ -37,10 +37,7 @@ from cr_client import CetaResearch
 
 # ─── Default paths ────────────────────────────────────────────────────────────
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_INPUT = os.path.join(
-    _ROOT, "..", "ts-content-creator", "content", "_current",
-    "pairs-03-cointegration", "results", "cointegrated_pairs.csv"
-)
+DEFAULT_INPUT = os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")
 
 # ─── Screen parameters ────────────────────────────────────────────────────────
 DEFAULT_TOP_N        = 20

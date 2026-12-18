@@ -85,17 +85,27 @@ def _clean_benchmark_name(name):
     return name
 
 
+def _benchmark_names(entry):
+    """The benchmark names a results entry records, in the order a legend prefers them."""
+    entry = entry or {}
+    bench = entry.get("benchmark")
+    if isinstance(bench, dict):
+        bench = [bench.get("name"), bench.get("symbol")]
+    else:
+        bench = [bench]
+    names = [entry.get("benchmark_name"), *bench]
+    return [n.strip() for n in names if isinstance(n, str) and n.strip()]
+
+
 def benchmark_label(data, exchange_key, default="S&P 500"):
     """Human name of the benchmark an exchange was measured against.
 
-    Prefers the benchmark_name recorded by the backtest. Falls back to the
-    local index for that exchange, then to `default` for exchanges that
-    genuinely used SPY (no local index available at run time).
+    Prefers benchmark_name, then benchmark as a string or a dict's name
+    or symbol. Falls back to the exchange's local index, then to `default`.
     """
-    entry = (data or {}).get(exchange_key) or {}
-    name = entry.get("benchmark_name") or entry.get("benchmark")
-    if isinstance(name, str) and name:
-        return _clean_benchmark_name(name)
+    names = _benchmark_names((data or {}).get(exchange_key))
+    if names:
+        return _clean_benchmark_name(names[0])
     ex = RESULT_KEY_TO_EXCHANGE.get(exchange_key, exchange_key)
     symbol = LOCAL_INDEX_BENCHMARKS.get(ex)
     if symbol:
@@ -278,10 +288,7 @@ def _series_matches_us(data, exchange_key, tol=0.02, min_years=5):
 
 def _recorded_benchmark_is_spy(entry):
     """True if the recorded benchmark is SPY/S&P 500, False if it names another, None if none."""
-    names = [
-        (entry or {}).get(f)
-        for f in ("benchmark_symbol", "benchmark_name", "benchmark")
-    ]
+    names = [(entry or {}).get("benchmark_symbol"), *_benchmark_names(entry)]
     names = [n for n in names if isinstance(n, str) and n.strip()]
     if not names:
         return None
