@@ -2,8 +2,8 @@
 """Generate charts for pairs cointegration analysis.
 
 Reads from:
-    - pairs-02-screening results: candidate_pairs.csv
-    - pairs-03-cointegration results: cointegrated_pairs.csv
+    - pairs-screening/results/candidate_pairs.csv
+    - pairs-cointegration/results/cointegrated_pairs.csv
 
 Produces 2 charts saved to pairs-cointegration/charts/:
     1. 1_cointegration_pass_rates.png — sector-level candidates vs cointegrated bar chart
@@ -27,14 +27,8 @@ import numpy as np
 # ─── Input paths ──────────────────────────────────────────────────────────────
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 _BACKTESTS_ROOT = os.path.dirname(_ROOT)
-CANDIDATES_CSV = os.path.join(
-    _BACKTESTS_ROOT, "..", "ts-content-creator", "content", "_ready",
-    "pairs-02-screening", "results", "candidate_pairs.csv"
-)
-COINTEGRATED_CSV = os.path.join(
-    _BACKTESTS_ROOT, "..", "ts-content-creator", "content", "_current",
-    "pairs-03-cointegration", "results", "cointegrated_pairs.csv"
-)
+CANDIDATES_CSV = os.path.join(_BACKTESTS_ROOT, "pairs-screening", "results", "candidate_pairs.csv")
+COINTEGRATED_CSV = os.path.join(_ROOT, "results", "cointegrated_pairs.csv")
 
 # ─── Output path ──────────────────────────────────────────────────────────────
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -242,11 +236,8 @@ def main():
     print()
     print("Done. Charts saved to pairs-cointegration/charts/")
     print()
-    print("Next: move charts to blog directory:")
-    print("  mv pairs-cointegration/charts/1_cointegration_pass_rates.png \\")
-    print("     ../ts-content-creator/content/_current/pairs-03-cointegration/blogs/us/")
-    print("  mv pairs-cointegration/charts/2_halflife_distribution.png \\")
-    print("     ../ts-content-creator/content/_current/pairs-03-cointegration/blogs/us/")
+    print("To copy the charts into the posts, run")
+    print("  python3 scripts/copy_charts_to_content.py pairs-cointegration --apply")
 
 
 if __name__ == "__main__":

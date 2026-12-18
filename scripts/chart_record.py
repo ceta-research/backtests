@@ -69,11 +69,14 @@ def no_layout():
     plt.tight_layout = matplotlib.figure.Figure.tight_layout = lambda *a, **k: None
 
 
-def run_topics(topics, snapshot):
+def run_topics(topics, snapshot, beside=()):
     """{topic: {"figures": {file: snapshot}, "error": None or the exception}}: each "<topic>" or
-    "<topic>=<source path>" runs as __main__ from a copy in a temp dir, its savefig recorded."""
+    "<topic>=<source path>" runs as __main__ from a copy in a temp dir, its savefig recorded. Each topic
+    in `beside` is linked into that dir whole, for a generator that reads another topic's results."""
     result = {}
     with tempfile.TemporaryDirectory() as tmp:
+        for other in beside:
+            os.symlink(os.path.join(ROOT, other), os.path.join(tmp, other))
         for arg in topics:
             topic, _, source = arg.partition("=")
             path, argv, cwd = topic_copy(tmp, topic, source), sys.argv, os.getcwd()
