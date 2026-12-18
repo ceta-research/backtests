@@ -59,7 +59,7 @@ def get_cumulative_growth(exchange_key, initial=10000):
     """Compute cumulative growth from annual returns."""
     ex = data[exchange_key]
     values = [initial]
-    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
     return years, values
@@ -69,7 +69,7 @@ def get_spy_cumulative(ref_key="NYSE_NASDAQ_AMEX", initial=10000):
     """Get benchmark cumulative from an exchange's "spy" field (local index for non-US)."""
     ex = data[ref_key]
     values = [initial]
-    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
     return years, values

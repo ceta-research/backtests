@@ -60,30 +60,39 @@ def load_results():
         return json.load(f)
 
 
+def month_end(d):
+    """The first day of the month after d's."""
+    return datetime(d.year + d.month // 12, d.month % 12 + 1, 1)
+
+
 def build_cumulative(monthly_returns):
-    """Build cumulative return series. Returns (dates, strategy, spy) lists."""
+    """Return dates, strategy and SPY growth factors, and the regime for each counted month."""
     dates = []
     port_cum = [1.0]
     spy_cum = [1.0]
+    regimes = []
 
     for r in monthly_returns:
         port_ret = r.get("portfolio_return")
         spy_ret = r.get("spy_return")
         if port_ret is None or spy_ret is None:
             continue
-        dates.append(datetime.strptime(r["date"], "%Y-%m-%d"))
+        # Start at the first counted month's opening value, then plot each month's close.
+        start = datetime.strptime(r["date"], "%Y-%m-%d")
+        if not dates:
+            dates.append(start)
+        dates.append(month_end(start))
         port_cum.append(port_cum[-1] * (1 + port_ret))
         spy_cum.append(spy_cum[-1] * (1 + spy_ret))
+        regimes.append(r.get("regime", "medium"))
 
-    # dates are month starts; cumulative values are after that month
-    # align: dates[0] = Jan 2000 entry, port_cum[1] = end of Jan 2000
-    return dates, port_cum[1:], spy_cum[1:]
+    return dates, port_cum, spy_cum, regimes
 
 
 def chart_1_cumulative(data, charts_dir):
     """Cumulative growth of $10,000 — strategy vs SPY."""
     monthly = data.get("monthly_returns", [])
-    dates, port_cum, spy_cum = build_cumulative(monthly)
+    dates, port_cum, spy_cum, regimes = build_cumulative(monthly)
     if not dates:
         print("  ERROR: No monthly return data.")
         return
@@ -101,13 +110,9 @@ def chart_1_cumulative(data, charts_dir):
             linewidth=2, linestyle="--", label=f"SPY Buy & Hold ({spy_cagr:.2f}% CAGR)", zorder=2)
 
     # Shade regime periods
-    for i, r in enumerate(monthly):
-        if i >= len(dates):
-            break
-        regime = r.get("regime", "medium")
+    for i, regime in enumerate(regimes):
         color = {"high": HIGH_COLOR, "low": LOW_COLOR, "medium": MEDIUM_COLOR}[regime]
-        ax.axvspan(dates[i],
-                   dates[i + 1] if i + 1 < len(dates) else dates[-1],
+        ax.axvspan(dates[i], dates[i + 1],
                    alpha=0.3, color=color, linewidth=0, zorder=1)
 
     # Legend patches for regimes

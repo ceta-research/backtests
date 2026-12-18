@@ -6,7 +6,8 @@ import textwrap
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, is_usd_benchmark_proxy, localize_money_title, money, money_axis_label, money_formatter
+from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, growth_x,
+                         is_usd_benchmark_proxy, localize_money_title, money, money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -174,35 +175,18 @@ def skip_chart(filename, why):
           + ("deleted the stale PNG from an earlier run" if stale else "no earlier PNG to delete"))
 
 
-def growth_x(exchange_key):
-    """x of the start value, then of each annual_returns year's end, in fractional years.
-
-    A year ends at its last quarter's exit date: a 2025 of three quarters at 2025.75, not 2026.
-    Files from before the B006 rerun carry no period_data: whole years there.
-    """
-    ex = data[exchange_key]
-    span = {}  # year -> [first quarter's start, last quarter's end]
-    for p in ex.get("period_data") or []:
-        if p.get("portfolio_return") is None or p.get("spy_return") is None:
-            continue  # not in annual_returns
-        start, end = (int(d[:4]) + (int(d[5:7]) - 1) / 12 for d in (p["rebalance_date"], p["exit_date"]))
-        span.setdefault(int(start), [start, end])[1] = end
-    years = [ar["year"] for ar in ex["annual_returns"]]
-    return [span.get(years[0], [years[0]])[0]] + [span.get(y, [y, y + 1])[1] for y in years]
-
-
 def get_cumulative_growth(exchange_key, initial=10000):
     """Cumulative growth from annual returns: initial at the first year's start, each value at its year's end."""
     ex = data[exchange_key]
     values = [initial]
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
-    return growth_x(exchange_key), values
+    return growth_x(data[exchange_key]), values
 
 
 def get_spy_cumulative(ref_key, initial=10000):
     """Cumulative growth of ref_key's own benchmark (local index or S&P 500), on the portfolio line's x."""
-    return growth_x(ref_key), benchmark_cumulative(data, ref_key, initial)[1]
+    return growth_x(data[ref_key]), benchmark_cumulative(data, ref_key, initial)[1]
 
 
 def chart_cumulative(exchanges, filename, title, footer_universe, ref_key=None):

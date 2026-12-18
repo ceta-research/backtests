@@ -60,7 +60,7 @@ def plot_cumulative(data, label, output_path, all_data, key, bench_label="S&P 50
     spy_curve = cumulative_growth(spy_rets)
     legend_name = benchmark_legend(all_data, key, name=bench_label)
 
-    x = period_end_years(years)
+    x = period_end_years(years, data)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,

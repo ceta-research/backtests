@@ -109,7 +109,7 @@ def chart_cumulative_growth(data, universe, region):
     """Chart 1: Cumulative growth - Expanding vs Stable vs Contracting vs SPY."""
     d = data[universe]
     ar = d["annual_returns"]
-    years = period_end_years([row["year"] for row in ar])
+    years = period_end_years([row["year"] for row in ar], d)
 
     exp_returns = [row["expanding"] for row in ar]
     stb_returns = [row["stable"] for row in ar]
