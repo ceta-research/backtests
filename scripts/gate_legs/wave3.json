@@ -50,7 +50,7 @@
   }
  },
  "dcf-discount": {
-  "_source": "EXCHANGE_PRESETS legs (--preset), one per region file generate_charts.py REGIONS reads: canada is TSX+TSXV and taiwan TAI+TWO, as in the live files. Not the --global list: it runs canada as TSX alone and singapore as SGX (no rows), and writes returns_<KEY>.json, which the charts read only when no region file exists. australia and brazil are legs because REGIONS reads their files; their posts are retraction pages and the comparison chart leaves both out",
+  "_source": "EXCHANGE_PRESETS legs (--preset), one per region file generate_charts.py REGIONS reads: canada is TSX+TSXV and taiwan TAI+TWO, as in the live files. Not the --global list: it runs canada as TSX alone and singapore as SES, and writes returns_<KEY>.json, which the charts read only when no region file exists. australia and brazil are legs because REGIONS reads their files; their posts are retraction pages and the comparison chart leaves both out",
   "_checks": "stage-a,det,flip: 5 runs a leg (both, drop, ltp, default, ltp.rep)",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
