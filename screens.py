@@ -109,15 +109,16 @@ def traded(client, exchanges, day, verbose=False):
 
 
 def non_ordinary(client, symbols, day):
-    """Return the picked symbols that fail the ordinary-share rule on day."""
-    values = ", ".join(f"({data_utils._sql_list([symbol])})" for symbol in symbols)
-    if not values:
+    """The symbols among the picks that sr-1 (data_utils.screen_ordinary_sql) calls non-ordinary on day: one
+    query driven by the picks, so a line with no profile row is judged by its ticker and line end alone."""
+    if not symbols:
         return set()
+    values = ", ".join(f"({data_utils._sql_list([symbol])})" for symbol in symbols)
     rows = client.query(f"""
         SELECT s.symbol FROM (VALUES {values}) s(symbol)
         WHERE NOT ({data_utils.screen_ordinary_sql('s.symbol', day)})
     """)
-    return {row["symbol"] for row in rows}
+    return {row["symbol"] for row in rows or []}
 
 
 def provisional(day, today=None):

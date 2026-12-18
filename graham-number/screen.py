@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""List stocks trading below their Graham Number before the entry test and cash rule.
+"""List the stocks below their Graham Number a rebalance would pick before the entry test and cash rule.
 
-The backtest ranks up to 30 securities by lowest price divided by the Graham
-Number from the latest annual filing 45 to 540 days old. The price must be
-positive and below that figure, and market cap must exceed the leg's floor.
-The old screen ranked trailing twelve-month (TTM) P/E times P/B. This one
-compares the adjusted close with the Graham Number in the same currency and
-quote units.
+The backtest ranks up to 30 securities by lowest price to Graham Number, from the latest annual
+filing 45 to 540 days old. The Graham Number is restated in the price's unit (sub-unit quotes such
+as pence x100, a USDxxx rate at most 7 days old across currencies; a line with no currency or no
+fresh rate, or a depositary receipt across currencies, drops out). The adjusted close must be
+positive and below the Graham Number, and market cap above the leg's floor. The listing rules and
+the same-security dedup apply as in the backtest.
 
-The annual rebalance falls on January 1. The screen defaults to the latest good
-day, common to the 17 markets with --global. Use --date YYYY-MM-DD to see what
-a rebalance would pick on another day before today.
+The backtest rebalances on January 1. On another day the screen shows what a rebalance would pick
+from that day's filings.
 
-A pick must have positive volume and adjusted close on at least one of the
-14 days through the screen day or it drops out without replacement. While the
-entry window is open, the picks are provisional and recent trading breaks ties
-between lines of the same security after the entry price test.
+By default the screen uses the leg's latest good day (the latest common day with --global, over
+run_all_exchanges.py's 17 markets, not the backtest's pooled --global run), and its picks are
+provisional; --date selects a day before today. The old screen ranked trailing P/E x P/B with no
+currency restatement, listing rule or dedup; this one doesn't. How the fetch matches a backtest run,
+and what can still differ on a live day: METHODOLOGY.md, Universe Rules.
 
 Usage:
     python3 graham-number/screen.py --preset india
