@@ -86,18 +86,51 @@ SPLIT_RATIO_MAX = 1e4      # a record past this ratio either way is not a split 
 ODD_TERM = 20              # a ratio with a term over this is recorded as not a plain split or bonus
 REPAIR_SHARE = 0.05        # a raw row this far off both neighbours' adj/raw ratio, which agree within it, is repaired
 MINOR_UNITS = {**SUBUNIT_CURRENCY, "GBX": "GBP"}   # a minor-unit quote's currency; GBX is another vendor spelling
-# One-off payments the vendor books as dividends, each with a public source: (symbol, ex-date, the vendor row's raw
-# dividend, the raw amount kept as an ordinary dividend, kind, source).
+# Hand-listed dividend rows, each with a public source: (symbol, ex-date, the vendor row's raw dividend, the raw amount
+# kept, kind, source). A spin-off or special is a one-off payment the vendor books as a dividend, kept to its ordinary
+# part; a scale row is a paid dividend the vendor holds at a multiple of itself, kept to the amount paid. The tuple
+# stays a pure literal (no names inside), so contentkit reads it from the code as a method constant.
 ONE_OFF_PAYMENTS = (
+    ("MMM", "1996-07-16", 2.0067, 0.0, "spin-off",
+     "Imation shares, one for every ten (record 28 Jun 1996, distributed 1 Jul). 3M, Form 8-K, 24 Jul 1996, "
+     "https://www.sec.gov/Archives/edgar/data/0000066740/000089710196000526/0000897101-96-000526.txt"),
+    ("PEP", "1997-10-07", 3.2, 0.0, "spin-off",
+     "TRICON Global Restaurants shares, one for every ten (held 19 Sep 1997, distributed 6 Oct). PepsiCo, Form 10-K "
+     "for 1997, https://www.sec.gov/Archives/edgar/data/0000077476/000007747698000014/0000077476-98-000014.txt"),
     ("HPQ", "2000-06-05", 31.179, 0.0, "spin-off",
      "Agilent Technologies shares, 0.3814 a share. HP, 'HP sets final stock distribution ratio for Agilent "
      "Technologies', 10 May 2000, https://hp.com/hpinfo/investor/resources/faq/pr050900.htm"),
     ("PBI", "2001-12-03", 0.972, 0.0, "spin-off",
      "Imagistics International shares, 0.08 a share. Pitney Bowes, Form 8-K, 3 Dec 2001, "
      "https://www.sec.gov/Archives/edgar/data/0000078814/000007881401500021/ed120301.txt"),
+    ("C", "2002-08-21", 2.415, 0.0, "spin-off",
+     "Travelers Property Casualty shares, about 4.32 class A and 8.88 class B for each 100 Citigroup shares "
+     "(distributed 20 Aug 2002). Travelers Property Casualty, Form 10-K for 2002, "
+     "https://www.sec.gov/Archives/edgar/data/0000919482/000095012303002429/y82392e10vk.htm"),
     ("MRK", "2003-08-20", 2.876, 0.0, "spin-off",
      "Medco Health Solutions shares, 0.1206 a share. Merck, Form 8-K, 3 Sep 2003, "
      "https://www.sec.gov/Archives/edgar/data/0000064978/000095012303010057/y89660e8vk.txt"),
+    ("MSFT", "2004-11-15", 3.08, 0.08, "special",
+     "A one-time special dividend of $3.00 a share beside the quarterly $0.08, both of record 17 Nov 2004, booked on "
+     "one row. Microsoft, Form 10-Q for the quarter to 30 Sep 2004, "
+     "https://www.sec.gov/Archives/edgar/data/789019/000119312504189841/d10q.htm"),
+    ("MO", "2007-04-02", 21.909, 0.0, "spin-off",
+     "Kraft Foods shares, 0.692024 a share (record 16 Mar 2007, distributed 30 Mar). Altria, Form 8-K Ex. 99.1, "
+     "20 Mar 2007, https://www.sec.gov/Archives/edgar/data/0000764180/000119312507058775/dex991.htm"),
+    ("SCHW", "2007-07-20", 1.05, 0.05, "special",
+     "A special cash dividend of $1.00 a share, of record 24 Jul 2007, beside the quarter's regular $0.05 (dividends "
+     "declared of $1.050 a share that quarter), booked on one row. Schwab, Form 10-Q for the quarter to 30 Sep 2007, "
+     "https://www.sec.gov/Archives/edgar/data/0000316709/000119312507238225/d10q.htm"),
+    ("ABC", "2007-08-01", 1.397, 0.0, "spin-off",
+     "PharMerica shares, 0.0833752 a share (record 20 Jul 2007, completed 31 Jul). AmerisourceBergen, Form 8-K "
+     "Ex. 99.1, 30 Jul 2007, https://www.sec.gov/Archives/edgar/data/1140859/000119312507165252/dex991.htm"),
+    ("COR", "2007-08-01", 1.397, 0.0, "spin-off",
+     "The ABC entry's PharMerica distribution, on the same company's later ticker. AmerisourceBergen, Form 8-K "
+     "Ex. 99.1, 30 Jul 2007, https://www.sec.gov/Archives/edgar/data/1140859/000119312507165252/dex991.htm"),
+    ("SJM", "2008-09-26", 5.0, 0.0, "special",
+     "A special dividend of $5 a share to holders before the Folgers merger, record 30 Sep 2008, paid 31 Oct. "
+     "Smucker, Form 8-K Ex. 99.1, 15 Sep 2008, "
+     "https://www.sec.gov/Archives/edgar/data/0000091419/000119312508196682/dex991.htm"),
     ("SCL.TO", "2009-05-19", 0.26, 0.07, "special",
      "A special dividend of C$0.26 a Class A share, beside regular dividends of C$0.275 for 2009; the row holds the "
      "special alone and that quarter's regular C$0.07 has no row, so the entry keeps 0.07. ShawCor, 2009 Annual "
@@ -113,14 +146,43 @@ ONE_OFF_PAYMENTS = (
      "Cenovus Energy shares, one a share. EnCana, 'EnCana closes transaction to split into two distinct and "
      "independent companies', Form 6-K Ex. 99.1, 30 Nov 2009, "
      "https://www.sec.gov/Archives/edgar/data/0001157806/000095012309066692/c93203exv99w1.htm"),
+    ("OVV", "2009-12-09", 23.75, 0.0, "spin-off",
+     "The OVV.TO entry's Cenovus distribution on the NYSE line, where Cenovus traded regular-way from 9 Dec 2009. "
+     "EnCana, Form 6-K Ex. 99.1, 30 Nov 2009, "
+     "https://www.sec.gov/Archives/edgar/data/0001157806/000095012309066692/c93203exv99w1.htm"),
+    ("CCEP", "2010-10-04", 10.0, 0.0, "special",
+     "A one-time $10 a share to Coca-Cola Enterprises' public holders, beside a share of the new CCE for each share, "
+     "at its merger with The Coca-Cola Company. Coca-Cola Enterprises, Form 425, 1 Mar 2010, "
+     "https://www.sec.gov/Archives/edgar/data/804055/000095016210000079/coca425_030110.htm"),
     ("TIH.TO", "2011-06-03", 12.0, 0.0, "spin-off",
      "Enerflex shares, one a share. Canadian Rental Service, 'Toromont completes spin-off of Enerflex', 3 Jun 2011, "
      "https://www.canadianrentalservice.com/toromont-completes-spin-off-of-enerflex-2169/"),
+    ("DRREDDY.NS", "2011-06-30", 971.7976, 11.25, "scale",
+     "86.38 times the Rs 11.25 a share paid in the year to March 2012 (cash dividend per equity share). Dr. "
+     "Reddy's, Form 20-F for the year to 31 Mar 2014, "
+     "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm"),
+    ("DRREDDY.NS", "2012-06-28", 1187.7525, 13.75, "scale",
+     "86.38 times the Rs 13.75 a share paid in the year to March 2013 (cash dividend per equity share). Dr. "
+     "Reddy's, Form 20-F for the year to 31 Mar 2014, "
+     "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm"),
+    ("DRREDDY.NS", "2013-07-12", 1295.73, 15.0, "scale",
+     "86.38 times the Rs 15 a share paid in the year to March 2014 (cash dividend per equity share). Dr. "
+     "Reddy's, Form 20-F for the year to 31 Mar 2014, "
+     "https://www.sec.gov/Archives/edgar/data/1135951/000119312514251335/d748399d20f.htm"),
+    ("KDP", "2018-07-10", 103.75, 0.0, "special",
+     "The special cash dividend of $103.75 a share at the Keurig merger, of record 6 Jul 2018, paid 10 Jul. Keurig "
+     "Dr Pepper, Form 8-K, 9 Jul 2018, "
+     "https://www.sec.gov/Archives/edgar/data/0001418135/000110465918044357/a18-16509_38k.htm"),
+    ("DKS", "2021-09-09", 5.938, 0.4375, "special",
+     "A special dividend of $5.50 a share beside the quarterly $0.4375, both of record 10 Sep 2021, booked on one "
+     "row. Dick's Sporting Goods, Form 8-K, 19 Aug 2021, "
+     "https://www.sec.gov/Archives/edgar/data/1089063/000108906321000099/dks-20210819.htm"),
 )
 STREAK_RULE = (
     f"a line's streak is its run of calendar years ending the year before the rebalance whose adjDividend sum (by "
     f"ex-date) beat the year before's by more than {RISE_TOLERANCE:g} of it. Before the sums: exact duplicate rows "
-    f"count once; a payment on the one-off list keeps only its listed ordinary part in both columns; a split record "
+    f"count once; a row on the hand list keeps only its listed amount in both columns (a one-off payment its "
+    f"ordinary part, a dividend the vendor holds at a multiple of itself the amount paid); a split record "
     f"of {REBASE_MIN_RATIO:g} or more either way that the vendor's adjDividend missed (its adj/raw ratio flat across "
     f"the date while the raw dividend steps by the split) divides the rows before it; a lookback_clip line (universe "
     f"rules) reads its rows from its first own day; a raw dividend whose adj/raw ratio differs by more than "
@@ -667,6 +729,11 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     return picked
 
 
+def _six(x):
+    """A period row's return at the file's 6 decimals (None stays None), on cash rows as on invested ones."""
+    return None if x is None else round(x, 6)
+
+
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
                  offset_days=1, benchmark_symbol="SPY", ltp=None, ur=None, win=None, fx=1.0, exit_method="drop",
                  dc=None, streak=None):
@@ -699,7 +766,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "rebalance_date": entry_date.isoformat(),
                 "exit_date": exit_date.isoformat(),
                 "portfolio_return": 0.0,
-                "spy_return": bench_return,
+                "spy_return": _six(bench_return),
                 "stocks_held": 0,
                 "screened": len(portfolio),
                 "entry_buyable": None,
@@ -754,7 +821,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "rebalance_date": entry_date.isoformat(),
                 "exit_date": exit_date.isoformat(),
                 "portfolio_return": 0.0,
-                "spy_return": bench_return,
+                "spy_return": _six(bench_return),
                 "stocks_held": 0,
                 "screened": len(portfolio),
                 "entry_buyable": buyable,
@@ -779,7 +846,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
             "rebalance_date": entry_date.isoformat(),
             "exit_date": exit_date.isoformat(),
             "portfolio_return": round(port_return, 6),
-            "spy_return": round(bench_return, 6) if bench_return is not None else None,
+            "spy_return": _six(bench_return),
             "stocks_held": len(returns),
             "screened": len(portfolio),
             "entry_buyable": buyable,

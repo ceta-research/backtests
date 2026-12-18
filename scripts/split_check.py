@@ -132,7 +132,7 @@ def grouped(items, build, max_len):
         if max(map(len, build(by[s]))) > max_len:
             raise ValueError(f"{s}'s windows alone need a query over {max_len} characters")
         group += by[s]
-    return out + [build(group)]
+    return out + ([build(group)] if group else [])   # no items, no query
 
 
 def _queries(sp):

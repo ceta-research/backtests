@@ -744,7 +744,7 @@ MUTANTS = {
     "a key matching no candidate taken": [("    if unmatched:\n", "    if False:\n")],
     "no groups: every line in one query": [("if group and max(map(len, build(group + by[s]))) > max_len:",
                                             "if False:")],
-    "the last group dropped": [("return out + [build(group)]", "return out")],
+    "the last group dropped": [("return out + ([build(group)] if group else [])", "return out")],
     "main reads the first group only": [("for group in queries(res) or ():", "for group in (queries(res) or ())[:1]:")],
     "groups by window, not by line": [("by[x[0]].append(x)", "by[x].append(x)")],
     "a group closed at the limit, not over it": [("if group and max(map(len, build(group + by[s]))) > max_len:",
