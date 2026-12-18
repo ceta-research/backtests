@@ -539,6 +539,16 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, ti
             raise
 
 
+PRICES_CACHE_COLUMNS = "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE"
+
+
+def typed_if_empty(con, table_name, count, columns):
+    """Give an empty query_parquet result its columns: the placeholder it writes has none of them."""
+    if not count:
+        con.execute(f"DROP TABLE {table_name}")
+        con.execute(f"CREATE TABLE {table_name}({columns})")
+
+
 def entry_usable(entry_price, min_entry_price=1.0):
     """True when a name could be BOUGHT on the ENTRY leg of the period.
 

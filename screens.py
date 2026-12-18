@@ -1,12 +1,14 @@
-"""The live screens' shared runner: a topic backtest's own fetch and selector on one day, and the printing.
+"""Run a topic's own backtest fetch and selector on one day and print the picks.
 
-A topic's screen.py hands its backtest module to screen and main. The backtest gives leg_rules(exchanges) (its size
-floor and rule objects, as run_single builds them), BACKTEST_START (its grid's first year), DEFAULT_FREQUENCY and,
-where its grid sets months, DEFAULT_REBALANCE_MONTHS (its calendar), PRICE_LOOKBACK_DAYS where its screen reads
-prices before the day, DATA_CHECKS (its data checks' version: their windows set the fetch's), GLOBAL_LEGS (the legs
---global runs), fetch_data_via_api, which takes win (a data_utils.RunWindow that ends its price windows), and
-screen_stocks. A backtest with a signal also gives select, which returns (signal, picks) and calls screen_stocks
-only when the signal is active.
+A topic's screen.py hands its backtest module to screen and main. The backtest supplies leg_rules(exchanges)
+for the floor and rules shared with run_single, GLOBAL_LEGS for --global, fetch_data_via_api and screen_stocks.
+The fetch takes win, a data_utils.RunWindow that ends its price windows. A backtest with a signal also gives
+select, which returns (signal, picks) and calls screen_stocks only when the signal is active.
+
+BACKTEST_START, DEFAULT_FREQUENCY and optional DEFAULT_REBALANCE_MONTHS set the rebalance calendar.
+Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without DATA_CHECKS the fetch
+needs only the screen day and any calendar windows that overlap the topic's PRICE_LOOKBACK_DAYS.
+With neither data checks nor a price lookback it takes just the day.
 """
 
 import argparse
@@ -37,14 +39,20 @@ def utc_today():
 
 
 def window_dates(mod, day, end):
-    """The dates the fetch takes for a screen on day: day itself, and the topic's rebalance calendar's dates, from
-    its first (BACKTEST_START) to end, whose fetch window [d, d + fetch_window_days] reaches within the sibling
-    reference's ref_days of a window the screen reads: day's, or one in its price lookback (PRICE_LOOKBACK_DAYS).
-    So data check T, which cleans a window against the others within ref_days of it, and the lookback see what a
-    backtest run sees."""
-    cfg = mod.DATA_CHECKS
-    span, fetch = timedelta(days=cfg["sibling"]["ref_days"]), timedelta(days=cfg["fetch_window_days"])
-    first = day - timedelta(days=getattr(mod, "PRICE_LOOKBACK_DAYS", 0)) - span
+    """Fetch day itself and the needed rebalance dates from BACKTEST_START through end.
+
+    Without DATA_CHECKS, the dates whose [d, d + ENTRY_WINDOW_DAYS] meets the price lookback
+    [day - PRICE_LOOKBACK_DAYS, day); with no lookback either, day alone.
+    With DATA_CHECKS, check T also needs every window [d, d + fetch_window_days] that reaches within
+    the sibling reference's ref_days of the day's window or one in the lookback.
+    """
+    cfg = getattr(mod, "DATA_CHECKS", None)
+    lookback = getattr(mod, "PRICE_LOOKBACK_DAYS", 0)
+    if cfg is None and not lookback:
+        return [day]
+    span = timedelta(days=cfg["sibling"]["ref_days"] if cfg else 0)
+    fetch = timedelta(days=cfg["fetch_window_days"] if cfg else ENTRY_WINDOW_DAYS)
+    first = day - timedelta(days=lookback) - span
     grid = data_utils.generate_rebalance_dates(
         max(mod.BACKTEST_START, first.year), day.year + 2, mod.DEFAULT_FREQUENCY,
         getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
@@ -53,8 +61,20 @@ def window_dates(mod, day, end):
 
 
 def screen_day(client, legs, today=None):
-    """The latest good day before today shared by all requested legs."""
-    return data_utils.RunWindow.latest(client, data_utils.window_legs(legs), today=today).end_date
+    """Return the latest good day before today shared by the legs with a line in profile.
+
+    Report each leg left out of the date choice: it has no line, so its book is empty on any day.
+    RunWindow.latest still refuses a leg with lines but no good day, or a request where every leg has no lines.
+    """
+    markets = data_utils.window_legs(legs)
+    exchanges = sorted({e for exs, _ in markets.values() for e in exs})
+    listed = {row["exchange"] for row in client.query(
+        f"SELECT DISTINCT exchange FROM profile WHERE exchange IN ({data_utils._sql_list(exchanges)})") or []}
+    active = {name: market for name, market in markets.items() if listed & set(market[0])} or markets
+    for name in markets:
+        if name not in active:
+            print(f"screen day: {name} left out, no line listed on {', '.join(markets[name][0])}", file=sys.stderr)
+    return data_utils.RunWindow.latest(client, active, today=today).end_date
 
 
 def traded(client, exchanges, day, verbose=False):
@@ -196,11 +216,13 @@ def _figure(value):
 
 
 def _print_picks(doc, figures):
+    columns = [(field, max(15, len(field))) for field in figures]
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
-          "".join(f"  {field:>15}" for field in figures))
+          "".join(f"  {field:>{width}}" for field, width in columns))
     for pick in doc["picks"]:
         print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {(pick['name'] or '')[:32]:<32}  "
-              f"{pick['market_cap'] / 1e9:>10.2f}" + "".join(f"  {_figure(pick[field]):>15}" for field in figures))
+              f"{pick['market_cap'] / 1e9:>10.2f}" +
+              "".join(f"  {_figure(pick[field]):>{width}}" for field, width in columns))
     if not doc["picks"]:
         print("No qualifying stocks found.")
 
@@ -219,12 +241,14 @@ def _print_table(doc, title, figures, rules_text, signal_text=None):
 
 
 def main(mod, title, figures, rules_text, signal_text=None):
-    """A screen.py's command line: each leg's picks as a table, --csv or --json, and --output's JSON file. figures:
-    the names of the values each pick carries after its market cap; rules_text: the table's rule lines.
-    signal_text formats each leg's optional signal for the table or --csv's stderr. Without
-    --date the day is screen_day's for every leg; picks are provisional when chosen so or when the day's entry window
-    isn't over. --no-next-day screens as the backtest's same-day runs do; the backtest flags a screen has no use for
-    are refused."""
+    """Print each leg's picks as a table, --csv or --json and optionally write JSON to --output.
+
+    figures names the values after market cap. rules_text gives the table's rule lines and signal_text
+    formats an optional signal for the table or --csv's stderr. Without --date, screen_day chooses one
+    day for all legs. Even a leg left out of that choice runs and prints its empty book. Picks are
+    provisional on the default day or while the entry window is open. --no-next-day uses the backtest's
+    same-day execution. Flags that only apply to backtests are refused.
+    """
     parser = argparse.ArgumentParser(description=f"{title} screen")
     cli_utils.add_common_args(parser)
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")

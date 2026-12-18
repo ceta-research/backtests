@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Offline check of twenty-one live screens that once stopped before printing a row (no network).
+"""Offline check of twenty live screens that once stopped before printing a row (no network).
 
-deleveraging's and cyclical-timing's screens run their backtests' own fetch and screen now:
+deleveraging's, cyclical-timing's and low-debt's screens run their backtests' own fetch and screen now:
 scripts/test_screen_parity.py checks them.
 
-revenue-accel and low-debt: each screen.py compiles, and its SQL for NSE runs on a warehouse built
+revenue-accel: its screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
 india, main() in its default mode sends that SQL once and prints that row as a table row. With --cloud it sends
 the Code Execution API one program and prints what the run printed; the program compiles and, run against a
@@ -133,11 +133,6 @@ BRACE = {
          "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 25.0},
         ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "25.00B"],
         ["RAC", "accel=+4.0pp", "growth=12.0%"]),
-    "low-debt": (
-        {"exchange": "NSE", "symbol": "LDQ", "companyName": "Low Debt Co", "sector": "Utilities", "de_ratio": 0.123,
-         "roe_pct": 15.0, "opm_pct": 20.0, "interest_coverage": 12.5, "fcf_yield_pct": 4.0, "mktcap_b": 72.5},
-        ["LDQ", "Low Debt Co", "Utilities", "0.123", "15.0%", "20.0%", "12.5", "72.50B"],
-        ["LDQ", "D/E=0.123", "ROE=15.0%"]),
 }
 # The warehouse's types for each column the screens read (the data-explorer schema, 10 and 11 Dec 2026)
 SCHEMA = {
@@ -177,10 +172,7 @@ SCREEN_ROWS = [
     ("income_statement", {"symbol": "RAC", "revenue": 120.96, "dateEpoch": utc_epoch(TODAY - timedelta(days=70)),
                           "period": "FY"}),
     ("key_metrics_ttm", {"symbol": "RAC", "returnOnEquityTTM": 0.18, "marketCap": 25e9}),
-    ("key_metrics_ttm", {"symbol": "LDQ", "returnOnEquityTTM": 0.15, "marketCap": 72.5e9, "freeCashFlowYieldTTM": 0.04}),
     ("financial_ratios_ttm", {"symbol": "RAC", "debtToEquityRatioTTM": 0.45}),
-    ("financial_ratios_ttm", {"symbol": "LDQ", "debtToEquityRatioTTM": 0.123, "operatingProfitMarginTTM": 0.20,
-                              "interestCoverageRatioTTM": 12.5}),
 ] + [("profile", {"symbol": r["symbol"], "companyName": r["companyName"], "exchange": "NSE", "sector": r["sector"],
                   "isActivelyTrading": True}) for r, _, _ in BRACE.values()]
 
@@ -299,10 +291,6 @@ BRACE_MUTANTS = {
     "revenue-accel": {
         **brace_mutants("growth={{r.get('growth_pct',0):.1f}}%"),
         "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
-    },
-    "low-debt": {
-        **brace_mutants("ROE={{r.get('roe_pct',0):.1f}}%"),
-        "inactive lines picked": ("AND p.isActivelyTrading = true", "AND p.isActivelyTrading = false"),
     },
 }
 
