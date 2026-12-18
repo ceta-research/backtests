@@ -178,7 +178,7 @@ Run from the repository root. `--exit-method` defaults to `ltp`. The listing rul
 ```bash
 # One market, written to the committed results file
 python3 graham-number/backtest.py --preset us --output graham-number/results/us_major_results.json
-python3 graham-number/backtest.py --exchange HKSE --output graham-number/results/hkse_results.json
+python3 graham-number/backtest.py --preset hongkong --output graham-number/results/hkse_results.json
 
 # The 12-market comparison file the charts read, built from the per-market files
 python3 scripts/rebuild_comparison.py graham-number --keep US_MAJOR India Germany Canada Sweden Brazil Korea HKSE Taiwan Switzerland Japan UK
@@ -190,9 +190,10 @@ python3 graham-number/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the other four changes still apply)
 python3 graham-number/backtest.py --preset uk --exit-method drop
 
-# Current screen
-python3 graham-number/screen.py
-python3 graham-number/screen.py --exchange NSE
+# Live screen
+python3 graham-number/screen.py --preset india
+python3 graham-number/screen.py --exchange NYSE --date 2016-01-01 --csv    # a given day; --json, --output FILE
+python3 graham-number/screen.py --global                                     # each of the 17 markets, one table each
 ```
 
 The committed files were made one market at a time. Each row is `python3 graham-number/backtest.py <arguments> --output graham-number/results/<output file>`:
@@ -207,7 +208,7 @@ The committed files were made one market at a time. Each row is `python3 graham-
 | Brazil | `--preset brazil` | SAO | `brazil_results.json` |  |
 | Korea | `--preset korea` | KSC | `korea_results.json` |  |
 | Australia | `--preset australia` | ASX | `australia_results.json` |  |
-| Hong Kong | `--exchange HKSE` | HKSE | `hkse_results.json` |  |
+| Hong Kong | `--preset hongkong` | HKSE | `hkse_results.json` |  |
 | Taiwan | `--preset taiwan` | TAI, TWO | `taiwan_results.json` |  |
 | Switzerland | `--preset switzerland` | SIX | `switzerland_results.json` | Switzerland-domiciled only |
 | Norway | `--preset norway` | OSL | `norway_results.json` |  |
@@ -218,6 +219,8 @@ The committed files were made one market at a time. Each row is `python3 graham-
 | Singapore | `--preset singapore` | SES | `singapore_results.json` |  |
 
 `graham-number/run_all_exchanges.py` runs the same 17 markets and writes the same per-market files, but it also replaces `exchange_comparison.json` with all 17 markets. Run the two `rebuild_comparison.py` lines after it to get the 12-market file back. `backtest.py --global` pools every exchange into a single 30-stock portfolio; it is not what the tables above report.
+
+`screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, currency restatement, cap floor, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. It applies no ordinary-share rule, as the backtest doesn't, so the lines in [Lines that are not ordinary shares](#lines-that-are-not-ordinary-shares) can appear. The backtest rebalances in January, so on another day the list is what a rebalance on that day's filings would pick, not the book held since January. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its price to Graham Number. Its `--global` prints one book for each of the 17 markets above, not the backtest's pooled `--global` portfolio. The old screen ranked trailing P/E x P/B with no currency restatement, listing rule or dedup and took `--cloud`; both are gone. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -232,7 +235,7 @@ The committed files were made one market at a time. Each row is `python3 graham-
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025), one market per run |
 | `run_all_exchanges.py` | Runs the 17 markets in turn and writes a 17-market `exchange_comparison.json` |
-| `screen.py` | Current stock screen on trailing figures (P/E x P/B below 22.5). No currency restatement, listing rules or dedup |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `<market>_results.json` per market and `exchange_comparison.json` |

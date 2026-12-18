@@ -1,7 +1,7 @@
 """Run a topic's own backtest fetch and selector on one day and print the picks.
 
 A topic's screen.py hands its backtest module to screen and main. The backtest supplies leg_rules(exchanges)
-for the floor and rules shared with run_single, GLOBAL_LEGS for --global, fetch_data_via_api and screen_stocks.
+for the floor and rules shared with the backtest, GLOBAL_LEGS for --global, fetch_data_via_api and screen_stocks.
 The fetch takes win, a data_utils.RunWindow that ends its price windows. A backtest with a signal also gives
 select, which returns (signal, picks) and calls screen_stocks only when the signal is active.
 
@@ -9,6 +9,9 @@ BACKTEST_START, DEFAULT_FREQUENCY and optional DEFAULT_REBALANCE_MONTHS set the 
 Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without DATA_CHECKS the fetch
 needs only the screen day and any calendar windows that overlap the topic's PRICE_LOOKBACK_DAYS.
 With neither data checks nor a price lookback it takes just the day.
+
+The graham-net-net screen passes ordinary=True. After the traded filter, this drops picks that fail
+the sr-1 ordinary-share rule on the screen day without filling their places.
 """
 
 import argparse
@@ -32,6 +35,7 @@ ENTRY_WINDOW_DAYS = 11   # each grid date's price window [d, d + 11]: the entry 
 TRADED_DAYS = 14
 TRADED_RULE = (f"Each pick traded on one of the {TRADED_DAYS} days to the screen day, a stand-in for the backtest's "
                "entry bar; a pick that didn't is dropped, not replaced.")
+ORDINARY_RULE = "The screen drops picks that fail the sr-1 ordinary-share rule on the screen day without replacing them."
 
 
 def utc_today():
@@ -104,6 +108,19 @@ def traded(client, exchanges, day, verbose=False):
         con.close()
 
 
+def non_ordinary(client, symbols, day):
+    """The symbols among the picks that sr-1 (data_utils.screen_ordinary_sql) calls non-ordinary on day: one
+    query driven by the picks, so a line with no profile row is judged by its ticker and line end alone."""
+    if not symbols:
+        return set()
+    values = ", ".join(f"({data_utils._sql_list([symbol])})" for symbol in symbols)
+    rows = client.query(f"""
+        SELECT s.symbol FROM (VALUES {values}) s(symbol)
+        WHERE NOT ({data_utils.screen_ordinary_sql('s.symbol', day)})
+    """)
+    return {row["symbol"] for row in rows or []}
+
+
 def provisional(day, today=None):
     """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
     return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
@@ -114,7 +131,7 @@ def _accepted_kwargs(func, values):
     return {key: value for key, value in values.items() if key in parameters}
 
 
-def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=None, signal=None):
+def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=None, signal=None, ordinary=False):
     """What the backtest selects on day on this leg, before its entry test and cash rule: (symbol,
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     If given, the signal dict is cleared and filled with the signal from the backtest's optional select.
@@ -163,13 +180,17 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
         rows = [tuple(row) for row in picks]
     finally:
         con.close()
-    return [row for row in rows if row[0] in live]
+    rows = [row for row in rows if row[0] in live]
+    if ordinary:
+        excluded = non_ordinary(client, [row[0] for row in rows], day)
+        rows = [row for row in rows if row[0] not in excluded]
+    return rows
 
 
-def screen(mod, client, exchanges, day=None, verbose=False, today=None):
+def screen(mod, client, exchanges, day=None, verbose=False, today=None, ordinary=False):
     """A screen.py's screen(): run_day on day, the leg's screen_day when None."""
     return run_day(mod, client, exchanges, day or screen_day(client, {"leg": exchanges}, today), verbose,
-                   today=today)
+                   today=today, ordinary=ordinary)
 
 
 def names(client, symbols):
@@ -231,7 +252,7 @@ def _print_table(doc, title, figures, rules_text, signal_text=None):
     print(f"{title} Screen: {doc['leg']} on {doc['day']}")
     if doc["provisional"]:
         print("The picks are provisional: later prints and filings can still change them.")
-    for line in (*rules_text, TRADED_RULE):
+    for line in rules_text:
         print(line)
     if signal_text is not None:
         print(signal_text(doc["signal"]))
@@ -240,7 +261,7 @@ def _print_table(doc, title, figures, rules_text, signal_text=None):
     print("Data: Ceta Research (FMP financial data warehouse)")
 
 
-def main(mod, title, figures, rules_text, signal_text=None):
+def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
     """Print each leg's picks as a table, --csv or --json and optionally write JSON to --output.
 
     figures names the values after market cap. rules_text gives the table's rule lines and signal_text
@@ -277,19 +298,21 @@ def main(mod, title, figures, rules_text, signal_text=None):
     with contextlib.redirect_stdout(sys.stderr):   # the fetch's progress
         for name, exchanges in legs:
             signal = {} if signal_text is not None else None
-            book = run_day(mod, client, exchanges, day, args.verbose, offset_days, today, signal=signal)
+            book = run_day(mod, client, exchanges, day, args.verbose, offset_days, today,
+                           signal=signal, ordinary=ordinary)
             books.append((name, book, signal))
     company_names = names(client, {row[0] for _, book, _ in books for row in book})
     late = args.date is None or provisional(day, today)
     documents = [_document(name, book, day, late, figures, company_names, signal) for name, book, signal in books]
     output = documents if args.global_bt else documents[0]
+    screen_rules = (TRADED_RULE, ORDINARY_RULE) if ordinary else (TRADED_RULE,)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as file:
             json.dump(output, file)
     if args.json:
         print(json.dumps(output))
     elif args.csv:
-        print(f"{title} screen on {day}{', provisional' if late else ''}. {TRADED_RULE}", file=sys.stderr)
+        print(f"{title} screen on {day}{', provisional' if late else ''}. " + "\n".join(screen_rules), file=sys.stderr)
         if signal_text is not None:
             for doc in documents:
                 print(f"{doc['leg']}: {signal_text(doc['signal'])}", file=sys.stderr)
@@ -298,4 +321,4 @@ def main(mod, title, figures, rules_text, signal_text=None):
         for index, doc in enumerate(documents):
             if index:
                 print()
-            _print_table(doc, title, figures, rules_text, signal_text)
+            _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text)

@@ -47,6 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -55,9 +56,22 @@ from cli_utils import add_common_args, resolve_exchanges, print_header
 # --- Signal parameters ---
 MIN_STOCKS = 5       # Hold cash if fewer qualify (net-nets are rare)
 MAX_STOCKS = 30      # Portfolio cap
+BACKTEST_START = 2001
 DEFAULT_FREQUENCY = "annual"
+DEFAULT_REBALANCE_MONTHS = [4]
 DATA_LAG_DAYS = 45   # Filing lag for annual data
 MAX_FILING_AGE_DAYS = 540   # a company whose latest FY filing is older drops out (as in dcf-discount)
+
+GLOBAL_LEGS = [
+    ("US_MAJOR",  ["NYSE", "NASDAQ", "AMEX"]),
+    ("JPX",       ["JPX"]),
+    ("HKSE",      ["HKSE"]),
+    ("India",     ["NSE"]),
+    ("KSC",       ["KSC"]),
+    ("LSE",       ["LSE"]),
+    ("TSX",       ["TSX"]),
+    ("TAI",       ["TAI", "TWO"]),
+]
 
 # Net-net specific market cap thresholds (local currency).
 # Much lower than standard strategies — net-nets are inherently small/micro-cap.
@@ -110,13 +124,18 @@ def get_netnet_mktcap_threshold(exchanges):
     return min(thresholds)
 
 
+def leg_rules(exchanges):
+    return {"mktcap_min": get_netnet_mktcap_threshold(exchanges)}
+
+
 def major_ccy_sql(col):
     """SQL: `col` with sub-unit quotes mapped to their unit (GBp -> GBP)."""
     return f"CASE {col} " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in SUBUNIT_CCY.items()) + f" ELSE {col} END"
 
 
-def fetch_fx(client, con, rebalance_dates, verbose=False):
-    """fx_cache(ccy, fx_epoch, per_usd): USDxxx closes for every currency a mismatched line needs."""
+def fetch_fx(client, con, rebalance_dates, verbose=False, win=None):
+    """Load USD exchange rates for mismatched currencies through the end of each price window."""
+    win = win if win is not None else RunWindow.typed()
     ccys = [r[0] for r in con.execute(f"""
         SELECT DISTINCT c FROM (
             SELECT UNNEST([t, r]) AS c FROM (
@@ -126,7 +145,7 @@ def fetch_fx(client, con, rebalance_dates, verbose=False):
     n = 0
     if ccys:
         wins = " OR ".join(f"(dateEpoch >= {utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))}"
-                           f" AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})" for d in rebalance_dates)
+                           f" AND dateEpoch <= {utc_epoch(win.fetch_end(d, 11))})" for d in rebalance_dates)
         # USDxxx (units per USD), not xxxUSD: EURUSD stops in 2026-02 while USDEUR runs on.
         n = query_parquet(client, f"""
             SELECT SUBSTR(symbol, 4, 3) AS ccy, dateEpoch AS fx_epoch, close AS per_usd
@@ -140,7 +159,7 @@ def fetch_fx(client, con, rebalance_dates, verbose=False):
     return n
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
@@ -152,6 +171,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 
     Returns DuckDB connection or None.
     """
+    win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -177,24 +197,23 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         return None
     print(f"  Universe: {len(profiles)} symbols")
 
-    sym_values = ",".join(f"('{r['symbol']}')" for r in profiles)
-    con.execute(f"CREATE TABLE universe(symbol VARCHAR); INSERT INTO universe VALUES {sym_values}")
     # Trading currency per line (the price unit), set against reportedCurrency in screen_stocks.
     con.execute("CREATE TABLE ccy_map AS SELECT UNNEST(?::VARCHAR[]) AS symbol, UNNEST(?::VARCHAR[]) AS currency,"
                 " UNNEST(?::BOOLEAN[]) AS is_adr",
                 [[r["symbol"] for r in profiles], [r.get("currency") for r in profiles],
                  [r.get("isAdr") for r in profiles]])
+    con.execute("CREATE TABLE universe AS SELECT symbol FROM ccy_map")
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
 
     # 2. key_metrics FY: grahamNetNet, marketCap, currentRatio
+    # Every FY filing, NULL NCAVs included: screen_stocks tests each company's LATEST one.
     print("  Fetching key metrics (grahamNetNet, marketCap, currentRatio)...")
     metrics_sql = f"""
         SELECT symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency,
                dateEpoch as filing_epoch
         FROM key_metrics
         WHERE period = 'FY'
-          AND grahamNetNet IS NOT NULL
           AND {sym_filter_sql}
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,
@@ -204,7 +223,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     if count == 0:
         print("  No metrics data found.")
         return None
-    fetch_fx(client, con, rebalance_dates, verbose=verbose)
+    fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Stock prices at rebalance date windows
     # Need prices at entry AND exit dates (+ benchmarks)
@@ -220,7 +239,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -239,6 +258,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5_000_000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -319,14 +339,14 @@ def ccy_excluded(con, target_date, mktcap_min, receipts=False):
     return con.execute(ctes + f" SELECT COUNT(*) FROM conv WHERE ncav_px IS NULL{dr}", params).fetchone()[0]
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for Graham net-net stocks at target_date.
 
     Finds stocks where current price < grahamNetNet per share
     (NCAV per share from most recent FY filing, with 45-day lag), with NCAV
     restated in the price's unit by ncav_lines_sql().
 
-    Returns list of (symbol, market_cap) tuples.
+    Return symbol and market cap, with price divided by NCAV per share when figures is true.
     """
     ctes, params = ncav_lines_sql(target_date, mktcap_min)
     # Converted before the dedup, so a twin that fails conversion frees its slot.
@@ -338,12 +358,13 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     # One row per ISIN BEFORE the top-N cut; 0.50 matches this topic's entry floor.
     rows = con.execute(f"""
         SELECT symbol, marketCap
+             , price_to_ncav
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, 0.50)})
         ORDER BY price_to_ncav ASC, symbol
         LIMIT ?
     """, params + [MAX_STOCKS]).fetchall()
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -512,7 +533,7 @@ def main():
 
     from cli_utils import get_risk_free_rate
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
-    mktcap_threshold = get_netnet_mktcap_threshold(exchanges)
+    mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
 
     freq_map = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}
@@ -531,7 +552,7 @@ def main():
 
     print("\nPhase 1: Fetching data via API...")
     # Annual: April each year (after December FY filings + 45-day lag)
-    rebalance_dates = generate_rebalance_dates(2001, 2025, frequency, months=[4])
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency, DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
     if con is None:

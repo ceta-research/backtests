@@ -16,47 +16,23 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from backtest import GLOBAL_MARKETS
 from data_utils import add_exit_method_arg
 
 RESULTS_DIR = Path(__file__).parent / "results"
-RESULTS_DIR.mkdir(exist_ok=True)
-
-EXCHANGES = [
-    # Tier 1: Deep history, large universe, clean data
-    ("US_MAJOR",    ["--preset", "us"]),
-    ("India",       ["--preset", "india"]),
-    ("Germany",     ["--preset", "germany"]),
-    ("Canada",      ["--preset", "canada"]),
-    ("Sweden",      ["--preset", "sweden"]),
-    ("Brazil",      ["--preset", "brazil"]),
-    ("Korea",       ["--preset", "korea"]),
-    ("Australia",   ["--preset", "australia"]),
-    ("HKSE",        ["--exchange", "HKSE"]),
-    ("Taiwan",      ["--preset", "taiwan"]),
-    ("Switzerland", ["--preset", "switzerland"]),
-    ("Norway",      ["--preset", "norway"]),
-    # Tier 2: Good data, smaller universe or shorter history
-    ("UK",          ["--preset", "uk"]),
-    ("France",      ["--preset", "france"]),
-    ("Japan",       ["--preset", "japan"]),
-    ("SouthAfrica", ["--preset", "southafrica"]),
-    ("Singapore",   ["--preset", "singapore"]),
-]
+EXCHANGES = [(name, ["--preset", key]) for name, key in GLOBAL_MARKETS]
 
 SCRIPT = str(Path(__file__).parent / "backtest.py")
 PYTHON = sys.executable
-_ap = argparse.ArgumentParser(add_help=False)
-add_exit_method_arg(_ap)
-EXIT_METHOD = _ap.parse_known_args()[0].exit_method
 
 
-def run_exchange(name, args):
+def run_exchange(name, args, exit_method):
     output_file = RESULTS_DIR / f"{name.lower()}_results.json"
 
     cmd = [PYTHON, SCRIPT] + args + [
         "--output", str(output_file),
         "--verbose",
-        "--exit-method", EXIT_METHOD,   # always forwarded: the child's own default must not decide
+        "--exit-method", exit_method,
     ]
 
     print(f"\n{'='*65}")
@@ -88,6 +64,11 @@ def merge_results(all_results):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    add_exit_method_arg(parser)
+    options, _ = parser.parse_known_args()
+    RESULTS_DIR.mkdir(exist_ok=True)
+
     print("Graham Number: Running backtests across all exchanges")
     print(f"Exchanges: {', '.join(name for name, _ in EXCHANGES)}")
     print(f"Results dir: {RESULTS_DIR}")
@@ -96,7 +77,7 @@ def main():
     total_t0 = time.time()
 
     for name, args in EXCHANGES:
-        result = run_exchange(name, args)
+        result = run_exchange(name, args, options.exit_method)
         if result is not None:
             all_results[name] = result
         else:
