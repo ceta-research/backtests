@@ -419,13 +419,16 @@ WH52_SLUGS = {"us": US, "india": "NSE", "uk": "LSE", "germany": "XETRA", "japan"
               "malaysia": "KLS", "singapore": "SES", "australia": "ASX", "brazil": "SAO"}
 
 
+WH52_END = 2025.75   # every 203203b leg's last 2025 period exits on 2025-10-01
+
+
 def wh52_legacy(name, fig, got):
     """The base's snapshot of a 52-week-high typed-year chart, with the port's change (got: the new snapshot,
-    whose automatic ticks a cumulative chart takes) and an S&P 500 stand-in line's legend read as "S&P 500, USD"."""
+    whose automatic ticks a cumulative chart takes; its last period ends at WH52_END, not a year after it starts) and an S&P 500 stand-in line's legend read as "S&P 500, USD"."""
     fig = copy.deepcopy(fig)
     if name.endswith("_cumulative_growth.png"):
         for ax, ax_got in zip(fig["axes"], got["axes"]):
-            ax["lines"] = [[(x + 1, y) for x, y in ln] for ln in ax["lines"]]
+            ax["lines"] = [[(x + 1, y) for x, y in ln[:-1]] + [(WH52_END, y) for _, y in ln[-1:]] for ln in ax["lines"]]
             ax["xticks"] = ax_got["xticks"]
             if not name.startswith("1_us_"):   # a US chart's S&P 500 is its own index, never a stand-in
                 ax["legend"] = [g if g.replace("S&P 500, USD", "S&P 500", 1) == b else b
