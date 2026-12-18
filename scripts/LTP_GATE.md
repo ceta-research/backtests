@@ -235,7 +235,7 @@ python3 scripts/gate_ltp.py run scripts/gate_legs/wave3_osl.json --check det --d
   offline). The gate does not read `_checks`: run on the whole file with `stage-a`, these 24 legs get
   48 runs that fail all four attempts and report "both run missing". Always pass `--topic`.
 - dcf-discount is run per region, `--preset <region>` to `<region>.json`, the 16 files its charts
-  read. Its `--global` runs canada as TSX alone and singapore as SGX (no rows) and writes
+  read. Its `--global` runs canada as TSX alone and singapore as SES and writes
   `returns_<KEY>.json`, which the charts read only when no region file exists.
 - `wave3_osl.json` is the Norway leg of 13 topics whose other markets are not rerun. Each is a
   drop-mode repair: `--exit-method drop`, so the file matches its sibling markets, on today's period

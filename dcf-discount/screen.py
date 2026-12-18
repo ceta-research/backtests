@@ -11,9 +11,8 @@ The backtest rebalances on April 1. On another day the screen shows what a rebal
 would pick from that day's filings.
 
 By default the screen uses the leg's latest good day (the latest common day with --global), and its
-picks are provisional; --date selects a day before today. While SGX has no listed lines, --global
-leaves Singapore out of the day choice and prints its empty book. How the fetch matches a backtest
-run, and what can still differ on a live day: METHODOLOGY.md, Universe Rules.
+picks are provisional; --date selects a day before today. How the fetch matches a backtest run,
+and what can still differ on a live day: METHODOLOGY.md, Universe Rules.
 
 Usage:
     python3 dcf-discount/screen.py --preset india
