@@ -206,6 +206,9 @@ SCOPE_ALLOW = {
     "graham-number/README.md",
     # The shared chart helpers: the growth axis (period_end_years) and the benchmark series.
     "chart_utils.py",
+    # pairs-cointegration reads and writes its own results/, which hold the published pairs file.
+    "pairs-cointegration/screen.py",
+    "pairs-cointegration/results/cointegrated_pairs.csv",
     # B006: its CAGR chart gated on `cash_periods < total_periods`, comparing a
     # full-run cash count against the truncated metrics window, so a truncated
     # leg was read as 100%-cash and dropped from the chart with no trace. The
