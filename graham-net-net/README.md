@@ -97,7 +97,7 @@ Known limits:
 
 - Fiscal-year rows are used 45 days after the fiscal year end. Many companies publish annual results later than that, so a row can be used weeks to a couple of months before it was public.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
-- `screen.py` (the current-day screen) compares price with trailing NCAV without the currency conversion above.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, currency restatement, 0.50 price floor, net-net cap floor, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, and on top of the backtest's book it drops the picks that aren't ordinary shares (screen rules sr-1 on that day: METHODOLOGY.md, [Screen Rules](../METHODOLOGY.md#screen-rules)); neither is replaced, so the list can hold fewer than 30. The backtest rebalances in April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its price to NCAV. Its `--global` prints one book for each of `run_all_exchanges.py`'s eight markets, not the backtest's pooled `--global` portfolio. The old screen compared trailing NCAV with the price across currencies, listed 50 names and printed a second quality list (current ratio, ROE); those and its `--cloud` flag are gone. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Exchange Notes
 
@@ -136,9 +136,10 @@ python3 graham-net-net/backtest.py --exchange NYSE,NASDAQ,AMEX --output graham-n
 # Charts (read results/exchange_comparison.json, write charts/)
 python3 graham-net-net/generate_charts.py
 
-# Current-day screen (see the limits above)
-python3 graham-net-net/screen.py
+# Live screen (see Data Quality)
 python3 graham-net-net/screen.py --preset india
+python3 graham-net-net/screen.py --exchange NYSE --date 2015-04-01 --csv    # a given day; --json, --output FILE
+python3 graham-net-net/screen.py --global                                     # each of run_all_exchanges.py's markets, one table each
 ```
 
 Last-traded-price exits are the default (`--exit-method ltp`). `backtest.py --global` pools every exchange into a single 30-stock portfolio; it is not what the table above reports.
