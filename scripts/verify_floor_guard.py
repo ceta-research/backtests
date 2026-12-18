@@ -114,6 +114,7 @@ SCOPE_ALLOW = {
     "dividend-sustainability/screen.py",
     "price-to-sales/screen.py",
     "dcf-discount/screen.py",
+    "graham-number/screen.py",
     # Three live screens stopped on a lone f-string brace in their --cloud code before running anything,
     # and deleveraging's SQL read its own date alias in place of CURRENT_DATE.
     "deleveraging/screen.py",

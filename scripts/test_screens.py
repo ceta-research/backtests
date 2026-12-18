@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Offline check of twenty live screens that once stopped before printing a row (no network).
+"""Offline check of nineteen live screens that once stopped before printing a row (no network).
 
-deleveraging's, cyclical-timing's and low-debt's screens run their backtests' own fetch and screen now:
-scripts/test_screen_parity.py checks them.
+deleveraging's, cyclical-timing's, low-debt's and graham-net-net's screens run their backtests' own fetch and
+screen now: scripts/test_screen_parity.py checks them.
 
 revenue-accel: its screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
@@ -26,15 +26,15 @@ tests' own arithmetic, and their returns pair only within a sector. Each date ca
 must fail on the binder's refusal; each widened window and the cross-sector join must change the
 rows.
 
-Nine screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, etf-concentration,
-industry-leader, fcf-compounders, price-to-book, small-value, pead, pre-earnings and graham-net-net. Each runs the
+Eight screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, etf-concentration,
+industry-leader, fcf-compounders, price-to-book, small-value, pead and pre-earnings. Each runs the
 same way with --preset us (pre-earnings with --category habitual_beater too), its last query returns the rows NAMED
 wants, and it prints each of its token lines, a missing value as N/A. fcf-compounders reads the six latest FY
 filings: five changes, four of them growth, every FCF over 0. Each fixed name put back (MOVED, one mutant a line)
 must fail on the binder's refusal; each rule loosened must change the rows printed.
 
-Seven of them list ordinary shares only, by data_utils' screen_ordinary_sql (universe rules sr-1): small-value,
-price-to-book, industry-leader, graham-net-net, 52-week-low, pead and etf-concentration. Each one's warehouse also
+Six of them list ordinary shares only, by data_utils' screen_ordinary_sql (universe rules sr-1): small-value,
+price-to-book, industry-leader, 52-week-low, pead and etf-concentration. Each one's warehouse also
 holds six lines that pass its screen ahead of its picks and aren't ordinary shares (odd_kinds: a warrant, a
 preferred, a SPAC unit, a SPAC right, a fund and CHKEL, a warrant only the hand list names): its rows stay as above,
 and no line main() prints names one. industry-leader's Gold reaches three lines and 5% growth only with them;
@@ -66,6 +66,7 @@ import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
 import test_split_check as tsc  # noqa: E402  (fake_cr_client)
 import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
+from campaign_fixture import odd_kinds  # noqa: E402
 from data_utils import utc_epoch  # noqa: E402
 
 TODAY = datetime.now(timezone.utc).date()
@@ -604,9 +605,8 @@ DATED = {
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
-# oversold-quality: its TTM filter, then its RSI on the lines that pass. graham-net-net: its plain list, then its
-# quality list.
-QUERIES = {"oversold-quality": 2, "graham-net-net": 2}
+# oversold-quality: its TTM filter, then its RSI on the lines that pass
+QUERIES = {"oversold-quality": 2}
 ARGS = {"pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
 ANSWER = "its last query returned"
 BINDER = "Binder Error"     # DuckDB's refusal of a column or table the warehouse doesn't hold
@@ -623,7 +623,7 @@ def topic_backtest(topic):
 
 
 def load_screen(topic, src):
-    """topic's screen.py from src, its backtest.py bound as `backtest` (graham-net-net imports from it)."""
+    """topic's screen.py from src, its backtest.py bound as `backtest`."""
     with wh.bound("backtest", topic_backtest(topic)):
         return wh.load(src, path(topic))
 
@@ -734,23 +734,8 @@ def upcoming(sym, ahead, est=1.0):
     return "earnings_calendar", {"symbol": sym, "date": str(day(-ahead)), "epsEstimated": est}
 
 
-def netnet(sym, close, roe, ratios=True, **profile):
-    """sym, NCAV 20 a share and current ratio 2, its latest close `close` 2 days back (30 ten days back)."""
-    return listed(sym, ttm={"grahamNetNetTTM": 20.0, "currentRatioTTM": 2.0, "returnOnEquityTTM": roe},
-                  ratios={} if ratios else None, bars=closes({10: 30.0, 2: close}), **profile)
-
-
 def rows_with(rows, **same):
     return [{**same, **r} for r in rows]
-
-
-def odd_kinds(stem):
-    """The lines a screen must not list, from a four-letter stem (symbol, profile columns): a warrant, a preferred, a
-    SPAC unit and a SPAC right (each read by its ticker), a fund (read by its profile flag) and CHKEL, a warrant only
-    the screens' hand list names."""
-    return [(f"{stem}-WT", {}), (f"{stem}-PA", {}), (f"{stem}U", {"exchange": "NASDAQ"}),
-            (f"{stem}R", {"exchange": "NASDAQ"}), (f"{stem}F", {"isFund": True}),
-            ("CHKEL", {"exchange": "NASDAQ", "companyName": "Chesapeake Energy Corporation"})]
 
 
 def odd(topic, make):
@@ -761,7 +746,7 @@ def odd(topic, make):
 
 # topic: the stem of its odd lines
 ODD_STEMS = {"52-week-low": "LOWQ", "etf-concentration": "ETFC", "industry-leader": "GOLD", "price-to-book": "PBVX",
-             "small-value": "SVAL", "pead": "PEAD", "graham-net-net": "GNET"}
+             "small-value": "SVAL", "pead": "PEAD"}
 ODD = {t: {s for s, _ in odd_kinds(stem)} for t, stem in ODD_STEMS.items()}
 
 
@@ -885,18 +870,6 @@ NAMED = {
                   epsEstimated=1.0, total_reports=10, category="habitual_beater", last_report_date=day(30)),
         [["PR1", str(day(-3)), "90.0%", "10", "habitual_beater", "5.0"],
          ["PR3", str(day(-7)), "80.0%", "10", "habitual_beater", "N/A"]]),
-    "graham-net-net": (
-        netnet("GN1", 10.0, 0.05) + netnet("GN2", 12.0, -0.02)    # GN2's ROE is under 0: the plain list only
-        + netnet("GN3", 16.0, 0.10, ratios=False)                  # no ratios row: both lists
-        + odd("graham-net-net", lambda s, **p: netnet(s, 8.0, 0.05, **p)),
-        rows_with([{"symbol": "GN1", "price": 10.0, "price_to_ncav": 0.5, "discount_pct": 50.0, "roe_pct": 5.0},
-                   {"symbol": "GN3", "price": 16.0, "price_to_ncav": 0.8, "discount_pct": 20.0, "roe_pct": 10.0}],
-                  exchange="NYSE", sector="Technology", ncav_per_share=20.0, current_ratio=2.0,
-                  mktcap_m_local=5000.0),
-        [["GN1", "NYSE", "10.00", "20.00", "0.500", "50.0%", "Technology"],
-         ["GN1", "NYSE", "10.00", "20.00", "0.500", "2.00", "5.0%", "Technology"],
-         ["GN2", "NYSE", "12.00", "20.00", "0.600", "40.0%"], ["GN3", "NYSE", "16.00", "20.00", "0.800", "20.0%"],
-         ["GN3", "NYSE", "16.00", "20.00", "0.800", "2.00", "10.0%"]]),
 }
 RUNS = {**DATED, **NAMED}
 
@@ -918,7 +891,6 @@ MOVED = {
                     ("r.debtToEquityRatioTTM", "k.debtToEquityTTM", 2)],
     "pead": [("ORDER BY su.event_date DESC", "ORDER BY k.date DESC", 1)],
     "pre-earnings": [("ORDER BY u.earnings_date,", "ORDER BY k.date DESC,", 1)],
-    "graham-net-net": [("k.returnOnEquityTTM", "r.returnOnEquityTTM", 2)],
 }
 CAP_TEST = "(k.marketCap IS NULL OR k.marketCap > {mcap_threshold})"
 # The rules each fix brought, each undone or loosened: the SQL runs and returns other rows
@@ -950,10 +922,9 @@ PEAD_GLOBAL = (NAMED["pead"][1][:2] + rows_with([{"symbol": "PD7", "event_date":
                                                 epsEstimated=1.0, direction="BEAT") + NAMED["pead"][1][2:],
                NAMED["pead"][2] + [["PD7", str(day(7)), "1.25", "1.00", "+25.0%", "BEAT", "N/A"]])
 RULE = "screen_ordinary_sql("
-# topic: the places it applies the rule: calls of screen_ordinary_sql, and graham-net-net's template placeholders
+# topic: the places it applies the rule, its calls of screen_ordinary_sql
 RULE_SITES = {t: {RULE: 1} for t in ODD_STEMS}
-RULE_SITES["graham-net-net"]["{ordinary_filter}"] = 2
-NO_RULE = {RULE: '(lambda *_a: "TRUE")(', "{ordinary_filter}": ""}
+NO_RULE = {RULE: '(lambda *_a: "TRUE")('}
 
 
 def rule_mutants(text, sites, ctx=200):

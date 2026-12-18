@@ -5,7 +5,7 @@ source_db() holds, on XETRA, SIX, STO, LSE and NYSE legs, a home line, three sam
 the 1.00 entry floor, one retired in profile, one quoted in another currency), two lines with no ISIN, a foreign
 line and LSE's 0-lines, each passing every topic's screen on its latest filing at D; plus a sixth leg (OSL) of 31
 ranked securities and a twin. The rows_* functions add what one topic's fetch reads beyond it. Imported by
-test_domicile_dedup.py and test_screen_parity.py; builds nothing on import.
+test_domicile_dedup.py, test_screen_parity.py and (odd_kinds) test_screens.py; builds nothing on import.
 """
 import os
 import sys
@@ -191,6 +191,15 @@ def rule_columns(src):
     """The profile columns the universe rules read, all NULL: no line is removed."""
     for col, typ in (("companyName", "VARCHAR"), ("cik", "VARCHAR"), ("isFund", "BOOLEAN"), ("isEtf", "BOOLEAN")):
         src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+
+
+def odd_kinds(stem):
+    """The lines a screen must not list, from a four-letter stem (symbol, profile columns): a warrant, a preferred, a
+    SPAC unit and a SPAC right (each read by its ticker), a fund (read by its profile flag) and CHKEL, a warrant only
+    the screens' hand list names."""
+    return [(f"{stem}-WT", {}), (f"{stem}-PA", {}), (f"{stem}U", {"exchange": "NASDAQ"}),
+            (f"{stem}R", {"exchange": "NASDAQ"}), (f"{stem}F", {"isFund": True}),
+            ("CHKEL", {"exchange": "NASDAQ", "companyName": "Chesapeake Energy Corporation"})]
 
 
 def rows_dcf(src, latest=YIELD_CAP):

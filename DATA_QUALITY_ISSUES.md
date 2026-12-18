@@ -572,7 +572,9 @@ separately). Receipts go because FMP's per-share basis for them is mixed: agains
 home lines it's per receipt for TSM, PKX and RDY but 1.7-2.2x off for TAK and CAJ, and
 the converted US top 30 picked up CMCM and CCM at 0.01-0.26x NCAV (8 line-years over
 2001-2024). Receipts in their reporting currency (Amarin, Formula Systems) stay and carry
-the same unverified basis as before.
+the same unverified basis as before. The live `screen.py` now runs the backtest's own
+fetch and screen (December 2026), so it applies the same restatement; before, it compared
+`adjClose` with `grahamNetNetTTM` across currencies.
 
 **graham-net-net: the latest filing decides (fixed 2026-10).** The screen loaded only
 filings with positive NCAV and applied the size floor before picking each company's latest
@@ -995,13 +997,11 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- `graham-net-net/screen.py`, the live screen, still compares `adjClose` with
-  `grahamNetNetTTM` across currencies.
-- Six of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other six,
+- Five of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
+  the listing rules, the dedup or its topic's selection fix. The other seven,
   `dividend-growth/screen.py`, `rising-yield/screen.py`, `deleveraging/screen.py`,
-  `dividend-sustainability/screen.py`, `low-debt/screen.py` and `price-to-sales/screen.py`,
-  run their backtest's own fetch and screen.
+  `dividend-sustainability/screen.py`, `low-debt/screen.py`, `price-to-sales/screen.py` and
+  `graham-number/screen.py`, run their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
