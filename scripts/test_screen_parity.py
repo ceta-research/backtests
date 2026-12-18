@@ -488,6 +488,7 @@ GRAHAM_COL = {GNN: "grahamNetNet", GN: "grahamNumber"}
 # Each one's newer and older compared grid dates: FY2014 and FY2013 are each the latest filing past the 45-day lag.
 GRAHAM_DAYS = {GNN: (EARLIER, date(2014, 4, 1)), GN: (date(2016, 1, 1), date(2015, 1, 1))}
 US_LEGS = "NYSE,NASDAQ,AMEX"
+SR1_LINE = "fail the sr-1 ordinary-share rule"   # graham-net-net's rule line alone
 ODD_GNET = [s for s, _ in cf.odd_kinds("GNET")]
 COG = "COG"                     # on sr-1's line-end list (2021-10-01): ordinary until then
 GRAHAM_FUND = "S05.OL"
@@ -694,7 +695,8 @@ def screen_main(scr, src, args):
 def parity_failures(topic, patch=None, legs=None):
     """Each (leg, T) of the topic's case (those in legs, when given): the reference's calls, its leg_rules call, its
     tuples' width, the screen's tuples and figures, every row main --csv prints (rank, symbol, name, cap, figures)
-    and the hand book. The screen lists the backtest's book less STALE and the case's drop. patch(scr, bt, screens)
+    and the hand book, and the sr-1 rule line on stderr, graham-net-net's alone. The screen lists the backtest's
+    book less STALE and the case's drop. patch(scr, bt, screens)
     returns a context that mutates the screen side."""
     case = CASES[topic]
     figures, value, n = case["figures"], case["value"], case["width"]
@@ -747,6 +749,8 @@ def parity_failures(topic, patch=None, legs=None):
             out.append(f"{topic} {ex} {day}: main --csv printed {rows[1:]}, want {want_rows} with each hand figure")
         if "Fetching" not in err or f"screen on {day}" not in err or screens.TRADED_RULE not in err:
             out.append(f"{topic} {ex} {day}: stderr lacks the fetch's progress, the screen's day or its traded rule")
+        if (SR1_LINE in err) != (topic == GNN):
+            out.append(f"{topic} {ex} {day}: stderr {'lacks' if topic == GNN else 'carries'} the sr-1 rule line")
     if topic == DELEV and STALE not in case["books"][("NYSE", D)]:
         out.append(f"the fixture's {STALE} isn't in the backtest's NYSE book on {D}, so nothing tests the traded rule")
     return out
@@ -2589,6 +2593,12 @@ MUTANTS = {
     "graham-net-net's screen without sr-1": (at_leg(GNN, (US_LEGS, GRAHAM_DAYS[GNN][0])), lambda scr, bt, s: setattr_ctx(
         s, "non_ordinary", lambda client, symbols, day: set())),
     "graham-number's screen with sr-1": (at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][0])), with_ordinary),
+    "graham-net-net's rule lines without sr-1's": (
+        expect_failure(at_leg(GNN, ("NYSE", GRAHAM_DAYS[GNN][0])), "the sr-1 rule line"),
+        lambda scr, bt, s: setattr_ctx(s, "ORDINARY_RULE", "")),
+    "graham-number's rule lines with sr-1's": (
+        expect_failure(at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][0])), "the sr-1 rule line"),
+        lambda scr, bt, s: setattr_ctx(s, "TRADED_RULE", f"{s.TRADED_RULE}\n{s.ORDINARY_RULE}")),
     "sr-1's line ends on UTC today (the screen)": (at_leg(GNN, ("NYSE", GRAHAM_DAYS[GNN][0])), on_utc_today),
     "sr-1's line ends on UTC today (the helper)": (ordinary_failures, on_utc_today),
     "graham-net-net's screen refilling the cut after sr-1": (at_leg(GNN, ("OSL", GRAHAM_DAYS[GNN][0])),
