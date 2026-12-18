@@ -265,7 +265,7 @@ def chart_global_comparison(all_data, output_dir):
                     fontsize=10, color="black")
 
     plt.tight_layout()
-    fname = "1_comparison_pre_earnings_t10.png"
+    fname = "1_comparison_t10.png"
     path = os.path.join(output_dir, fname)
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()

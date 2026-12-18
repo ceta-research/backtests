@@ -9,7 +9,7 @@ Produces 3 charts:
 
 Usage:
     python3 pead/generate_charts.py
-    python3 pead/generate_charts.py --output pead/results/charts/
+    python3 pead/generate_charts.py --output <dir>
 """
 
 import glob
@@ -28,7 +28,7 @@ import numpy as np
 # Config
 # ---------------------------------------------------------------------------
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
-DEFAULT_OUTPUT = os.path.join(RESULTS_DIR, "charts")
+DEFAULT_OUTPUT = os.path.join(os.path.dirname(__file__), "charts")
 
 EXCHANGE_LABELS = {
     "NYSE_NASDAQ_AMEX": "US",

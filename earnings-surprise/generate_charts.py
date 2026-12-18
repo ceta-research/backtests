@@ -5,8 +5,8 @@ Generate charts for Earnings Surprise (PEAD) event study.
 Charts produced:
   1. 1_us_car_by_window.png    - US beats vs misses CAR at T+1/5/21/63 (grouped bar)
   2. 2_us_quintile_drift.png   - T+63 CAR by Q1-Q5 (monotonic drift bar chart)
-  3. 3_comparison_car_t1.png   - T+1 CAR across all exchanges (sorted horizontal bar)
-  4. 4_comparison_car_t63.png  - T+63 CAR across all exchanges (sorted horizontal bar)
+  3. 1_comparison_car_t1.png   - T+1 CAR across all exchanges (sorted horizontal bar)
+  4. 2_comparison_car_t63.png  - T+63 CAR across all exchanges (sorted horizontal bar)
 
 Usage:
     python3 earnings-surprise/generate_charts.py
@@ -302,7 +302,7 @@ def chart_comparison_t1(comparison_data, output_dir):
              ha="right", va="bottom", fontsize=7, color="gray")
 
     fig.tight_layout()
-    return save(fig, output_dir, "3_comparison_car_t1.png")
+    return save(fig, output_dir, "1_comparison_car_t1.png")
 
 
 # ---------------------------------------------------------------------------
@@ -365,7 +365,7 @@ def chart_comparison_t63(comparison_data, output_dir):
              ha="right", va="bottom", fontsize=7, color="gray")
 
     fig.tight_layout()
-    return save(fig, output_dir, "4_comparison_car_t63.png")
+    return save(fig, output_dir, "2_comparison_car_t63.png")
 
 
 # ---------------------------------------------------------------------------
