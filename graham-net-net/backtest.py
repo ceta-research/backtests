@@ -207,13 +207,13 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
 
     # 2. key_metrics FY: grahamNetNet, marketCap, currentRatio
+    # Every FY filing, NULL NCAVs included: screen_stocks tests each company's LATEST one.
     print("  Fetching key metrics (grahamNetNet, marketCap, currentRatio)...")
     metrics_sql = f"""
         SELECT symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency,
                dateEpoch as filing_epoch
         FROM key_metrics
         WHERE period = 'FY'
-          AND grahamNetNet IS NOT NULL
           AND {sym_filter_sql}
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,

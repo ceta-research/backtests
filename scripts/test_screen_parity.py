@@ -752,28 +752,44 @@ def parity_failures(topic, patch=None, legs=None):
     return out
 
 
+def direct_and_screened(topic, src, day, patch=None, today=None):
+    """(want, got, error) for topic on NYSE on day: want is the backtest's fetch over [day] and its screen_stocks
+    run directly, got the screen's rows (None after an error). patch: as parity_failures'."""
+    scr, bt = screen_module(topic)
+    try:
+        floor = bt.leg_rules(["NYSE"])["mktcap_min"]
+        with quiet():
+            con = bt.fetch_data_via_api(tdc.FakeClient(src), ["NYSE"], [day])
+            want = [tuple(r) for r in bt.screen_stocks(con, day, floor, figures=True)]
+    except Exception as e:
+        return None, None, f"error: {topic} NYSE {day}: the direct run: {type(e).__name__}: {e}"
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            with quiet():
+                got = [tuple(t) for t in scr.screen(tdc.FakeClient(src), ["NYSE"], day, today=today)]
+        except Exception as e:
+            return want, None, f"error: {topic} NYSE {day}: screen(): {type(e).__name__}: {e}"
+    return want, got, None
+
+
+def same_rows(got, want):
+    """Same symbols and caps in order, and the same figures."""
+    return [t[:2] for t in got] == [t[:2] for t in want] and all(same(g[2:], w[2:]) for g, w in zip(got, want))
+
+
 def offgrid_failures(patch=None):
     """dcf-discount screened on NYSE on D, a July day off its April grid: the screen's rows are the backtest's fetch
     over [D] and its screen_stocks on D run directly, and BBB, priced in D's window, holds its twin's slot (AAA's
     entry price leaves it under the floor). patch: as parity_failures'."""
-    scr, bt = screen_module(DCF)
-    try:
-        floor = bt.leg_rules(["NYSE"])["mktcap_min"]
-        with quiet():
-            con = bt.fetch_data_via_api(tdc.FakeClient(source(DCF)), ["NYSE"], [D])
-            want = [tuple(r) for r in bt.screen_stocks(con, D, floor, figures=True)]
-    except Exception as e:
-        return [f"error: {DCF} NYSE {D}: the direct run: {type(e).__name__}: {e}"]
+    want, got, error = direct_and_screened(DCF, source(DCF), D, patch)
+    if want is None:
+        return [error]
     out = []
     if "BBB" not in [t[0] for t in want] or "AAA" in [t[0] for t in want]:
         out.append(f"{DCF} NYSE {D}: the direct run selected {[t[0] for t in want]}, want BBB and not AAA")
-    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
-        try:
-            with quiet():
-                got = [tuple(t) for t in scr.screen(tdc.FakeClient(source(DCF)), ["NYSE"], D)]
-        except Exception as e:
-            return out + [f"error: {DCF} NYSE {D}: screen(): {type(e).__name__}: {e}"]
-    if [t[:2] for t in got] != [t[:2] for t in want] or not all(same(g[2:], w[2:]) for g, w in zip(got, want)):
+    if got is None:
+        return out + [error]
+    if not same_rows(got, want):
         out.append(f"{DCF} NYSE {D}: the screen returned {got}, want the direct run's {want}")
     return out
 
@@ -957,28 +973,18 @@ OFF_DAY = date(2015, 9, 15)     # off both Graham grids
 def graham_offgrid_failures(topic, patch=None):
     """The topic screened on NYSE on OFF_DAY, every line trading then and the day before: the screen's rows are the
     backtest's fetch over [OFF_DAY] and its screen_stocks run directly. patch: as parity_failures'."""
-    scr, bt = screen_module(topic)
     src = graham_source(topic)
     trade_before(src, (OFF_DAY - timedelta(days=1), OFF_DAY))
-    try:
-        floor = bt.leg_rules(["NYSE"])["mktcap_min"]
-        with quiet():
-            con = bt.fetch_data_via_api(tdc.FakeClient(src), ["NYSE"], [OFF_DAY])
-            want = [tuple(r) for r in bt.screen_stocks(con, OFF_DAY, floor, figures=True)]
-    except Exception as e:
-        return [f"error: {topic} NYSE {OFF_DAY}: the direct run: {type(e).__name__}: {e}"]
+    want, got, error = direct_and_screened(topic, src, OFF_DAY, patch, today=OFF_DAY + timedelta(days=30))
+    if want is None:
+        return [error]
     if not want:
         return [f"error: {topic} NYSE {OFF_DAY}: the direct run selected nothing"]
-    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
-        try:
-            with quiet():
-                got = [tuple(t) for t in scr.screen(tdc.FakeClient(src), ["NYSE"], OFF_DAY,
-                                                    today=OFF_DAY + timedelta(days=30))]
-        except Exception as e:
-            return [f"error: {topic} NYSE {OFF_DAY}: screen(): {type(e).__name__}: {e}"]
+    if got is None:
+        return [error]
     drop = CASES[topic].get("drop", ())
     want = [t for t in want if t[0] not in drop]
-    if [t[:2] for t in got] != [t[:2] for t in want] or not all(same(g[2:], w[2:]) for g, w in zip(got, want)):
+    if not same_rows(got, want):
         return [f"{topic} NYSE {OFF_DAY}: the screen returned {got}, want the direct run's {want}"]
     return []
 
