@@ -36,6 +36,9 @@ Gates:
                (scripts/cost_conventions.py); where a topic's backtest.py writes that
                convention, each of its committed files with a cost_model states one; where it
                writes lag_rule, each of its committed data-checks files carries lr-1's block
+ 16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
+               caches with lag.load, writes the lag_rule block, keeps no 45-day lag and no
+               filing_epoch <= cut) or LAG_PENDING, and no listed name is stale
 
 Usage:  python scripts/verify_floor_guard.py
 """
@@ -816,6 +819,81 @@ def lag_results_problem(res):
     if not count(rows) or not (count(dated) and dated <= rows if us else dated is None):
         return f"lag_rule counts {b['counts']}: us_filing_dated is at most rows on a US leg and null elsewhere"
     return None
+
+
+# ---------------------------------------------------------------------------
+# Lag rule (gate 16). Every file that reads FY rows (each */backtest.py, and pairs_universe.py) sits in one of two
+# sets: LAG_TOPICS dates its FY rows through a data_utils.LagRule, LAG_PENDING still cuts them at a fixed lag from
+# the period end. A topic moves from one to the other in the PR that moves its code; LAG_PENDING ends empty.
+LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield"}
+LAG_PENDING = {
+    '52-week-low', 'altman-z', 'analyst-revision', 'asset-growth', 'asset-light', 'beat-streaks',
+    'capex-efficiency', 'cash-conversion', 'cyclical-timing', 'dcf-discount', 'dcf-threshold',
+    'defensive-quality', 'deleveraging', 'dividend-coverage', 'dividend-sustainability', 'dogs-of-dow',
+    'earnings-consistency', 'earnings-surprise', 'earnings-yield', 'equity-growth', 'etf-concentration',
+    'etf-crowding', 'etf-rebalancing', 'etf-underowned', 'ev-ebitda', 'ev-ebitda-relative', 'fcf-compounders',
+    'fcf-conversion', 'fcf-growth', 'fcf-yield', 'garp', 'graham-net-net', 'graham-number', 'graham-timing',
+    'high-yield', 'high-yield-quality', 'income-quality', 'industry-leader', 'interest-coverage', 'low-debt',
+    'low-pe', 'low-vol-quality', 'ma-arbitrage', 'magic-formula', 'margin-expansion', 'market-share',
+    'net-debt-ebitda', 'ocf-growth', 'oversold-quality', 'owner-earnings', 'pairs_universe', 'pe-compression',
+    'pe-mean-revert', 'pead', 'peg-ratio', 'piotroski', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
+    'price-to-book', 'price-to-sales', 'qarp', 'quality-momentum', 'rd-efficiency', 'relative-strength',
+    'revenue-accel', 'revenue-surprise', 'roe-dupont', 'sector-pe-compression', 'small-cap', 'small-value',
+    'sp500-survivorship', 'stock-split', 'sustained-roic', 'tangible-book', 'trending-value', 'upgrade-cluster',
+    'value-momentum', 'volume-confirmed-momentum', 'working-capital', 'yield-gap'}
+READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
+FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
+FILING_CUT = re.compile(r"\bfiling_epoch\s*<=")
+
+
+def lag_files(root):
+    """{name: path} of every file gate 16 reads for FY rows: each */backtest.py by its topic, pairs_universe.py by its
+    stem."""
+    out = {p.parent.name: p for p in sorted(root.glob("*/backtest.py"))}
+    shared = root / "pairs_universe.py"
+    if shared.exists():
+        out["pairs_universe"] = shared
+    return out
+
+
+def lag_wiring(src):
+    """Why a LAG_TOPICS file doesn't date its FY rows through the lag rule, as a list (empty when it does): it names
+    its rule (LAG_RULES = LAG_RULES_V<n>), dates its caches (lag.load(client, con ...)), writes the rule's block into
+    its results ("lag_rule"), and keeps no fixed 45-day lag and no read cut on the period end (filing_epoch <=)."""
+    why = []
+    if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V\d+\s*$", src, re.M):
+        why.append("names no rule (LAG_RULES = LAG_RULES_V<n>)")
+    if not re.search(r"\.load\(\s*client\s*,\s*con\b", src):
+        why.append("dates no cache (lag.load(client, con, ...))")
+    if not writes_lag_rule(ast.parse(src)):
+        why.append('writes no "lag_rule" block')
+    why += [f"line {src.count(chr(10), 0, m.start()) + 1}: a fixed 45-day lag ({m.group(0)})"
+            for m in FIXED_LAG.finditer(src)]
+    why += [f"line {src.count(chr(10), 0, m.start()) + 1}: reads FY rows by period end ({m.group(0)})"
+            for m in FILING_CUT.finditer(src)]
+    return why
+
+
+def lag_census(files):
+    """(listed, problems) for gate 16 over {name: source}: each problem a (name, why). A file that reads FY rows is in
+    exactly one of LAG_TOPICS and LAG_PENDING; each listed name is such a file; a LAG_TOPICS file is wired
+    (lag_wiring); a LAG_PENDING file that already is belongs in LAG_TOPICS."""
+    out = []
+    for name in sorted((LAG_TOPICS | LAG_PENDING) - set(files)):
+        out.append((name, "listed, but no such file"))
+    for name in sorted(LAG_TOPICS & LAG_PENDING):
+        out.append((name, "in both LAG_TOPICS and LAG_PENDING"))
+    for name, src in sorted(files.items()):
+        fy, topic, pending = bool(READS_FY.search(src)), name in LAG_TOPICS, name in LAG_PENDING
+        if fy and not (topic or pending):
+            out.append((name, "reads FY rows, but is in neither LAG_TOPICS nor LAG_PENDING"))
+        elif not fy and (topic or pending):
+            out.append((name, "listed, but reads no FY rows"))
+        elif topic:
+            out += [(name, w) for w in lag_wiring(src)]
+        elif pending and not lag_wiring(src):
+            out.append((name, "wired to the lag rule: move it from LAG_PENDING to LAG_TOPICS"))
+    return len(LAG_TOPICS | LAG_PENDING), out
 
 
 def dc_results_problem(res, stated=False, lagged=False):
@@ -2068,6 +2146,64 @@ def main():
         if bool(got) != want:
             print(f"    SELF-TEST FAIL: gate 15 reads {label} wrong")
             fails.append(("gate 15 lag-rule probe", label))
+
+    # ---- gate 16: every file that reads FY rows dates them through the lag rule, or is listed as still pending
+    files16 = {n: p.read_text() for n, p in lag_files(ROOT).items()}
+    listed16, bad16 = lag_census(files16)
+    print(f"16 LAGRULE    {len(LAG_TOPICS)} files on the lag rule, {len(LAG_PENDING)} pending; "
+          f"{sum(bool(READS_FY.search(s)) for s in files16.values())} files read FY rows, {len(bad16)} problems")
+    for b in bad16:
+        print("    LAG:", b)
+    fails += [("lag rule", b) for b in bad16]
+    # SELF-TESTS. A wired file passes; each wiring fault, and each census fault, is flagged.
+    ok16 = ('LAG_RULES = LAG_RULES_V1\n'
+            'def fetch(client, con, ex):\n'
+            '    q = "SELECT symbol FROM key_metrics WHERE period = \'FY\'"\n'
+            '    lag.load(client, con, ex, ["metrics_cache"], s)\n'
+            'def screen(con, t):\n'
+            '    return con.execute("SELECT 1 FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?")\n'
+            'def run(lag):\n    return {"lag_rule": lag.block()}\n')
+    if lag_wiring(ok16):
+        print(f"    SELF-TEST FAIL: gate 16 flags the CORRECT wiring: {lag_wiring(ok16)}")
+        fails.append(("gate 16 false positive", "wired probe"))
+    for label, src in (
+            ("no rule named", ok16.replace("LAG_RULES = LAG_RULES_V1\n", "")),
+            ("a rule named off the module's top", ok16.replace("LAG_RULES = LAG_RULES_V1\n", "X = 1  # LAG_RULES = LAG_RULES_V1\n")),
+            ("no cache dated", ok16.replace("    lag.load(client, con, ex, [\"metrics_cache\"], s)\n", "")),
+            ("no block written", ok16.replace('{"lag_rule": lag.block()}', "lag.block()")),
+            ("a timedelta of 45 days", ok16 + "cut = t - timedelta(days=45)\n"),
+            ("a 45-day constant", ok16 + "FILING_LAG_DAYS = 45\n"),
+            ("45 days in seconds", ok16 + "cut = e - 45 * 86400\n"),
+            ("an FY read cut on the period end", ok16.replace("avail_epoch <= ?", "filing_epoch <= ?")),
+            ("a cut on an event day", ok16 + 'w = "m.filing_epoch <= EPOCH(s.event_date)"\n')):
+        if not lag_wiring(src):
+            print(f"    SELF-TEST FAIL: gate 16 no longer flags {label}")
+            fails.append(("gate 16 wiring probe", label))
+    if lag_wiring(ok16 + "MAX_LAG_DAYS = 450\nstale = t - timedelta(days=450)\n"):
+        print("    SELF-TEST FAIL: gate 16 reads a 450-day staleness bound as a 45-day lag")
+        fails.append(("gate 16 false positive", "450 days"))
+    fy, plain = "q = \"WHERE period = 'FY'\"\ncut = timedelta(days=45)\n", "x = 1\n"
+    some_topic, some_pending = sorted(LAG_TOPICS)[0], sorted(LAG_PENDING)[0]
+    census = {**{n: ok16 for n in LAG_TOPICS}, **{n: fy for n in LAG_PENDING}}
+    if lag_census(census)[1]:
+        print(f"    SELF-TEST FAIL: gate 16 faults a clean census: {lag_census(census)[1]}")
+        fails.append(("gate 16 census false positive", "clean"))
+    for label, files in (
+            ("an unlisted FY reader", {**census, "new-topic": fy}),
+            ("a listed file that is gone", {k: v for k, v in census.items() if k != some_pending}),
+            ("a listed file that reads no FY rows", {**census, some_pending: plain}),
+            ("a LAG_TOPICS file back on 45 days", {**census, some_topic: fy}),
+            ("a pending file already wired", {**census, some_pending: ok16})):
+        if not lag_census(files)[1]:
+            print(f"    SELF-TEST FAIL: gate 16's census misses {label}")
+            fails.append(("gate 16 census probe", label))
+    if lag_census({**census, "no-fy-topic": plain})[1]:
+        print("    SELF-TEST FAIL: gate 16 faults a topic that reads no FY rows and is in neither set")
+        fails.append(("gate 16 census false positive", "no FY"))
+    # Coverage, measured on 9cb68c5: 84 files read FY rows (83 topics and pairs_universe.py).
+    if sum(bool(READS_FY.search(s)) for s in files16.values()) < 84:
+        print("    SELF-TEST FAIL: gate 16 finds fewer than 84 FY readers; READS_FY has probably stopped matching")
+        fails.append(("gate 16 coverage", "FY readers"))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")
