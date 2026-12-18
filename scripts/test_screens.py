@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Offline check of twenty-two live screens that once stopped before printing a row (no network).
+"""Offline check of twenty live screens that once stopped before printing a row (no network).
 
-deleveraging's screen runs its backtest's own fetch and screen now: scripts/test_screen_parity.py checks it.
+deleveraging's, cyclical-timing's and low-debt's screens run their backtests' own fetch and screen now:
+scripts/test_screen_parity.py checks them.
 
-revenue-accel and low-debt: each screen.py compiles, and its SQL for NSE runs on a warehouse built
+revenue-accel: its screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
 india, main() in its default mode sends that SQL once and prints that row as a table row. With --cloud it sends
 the Code Execution API one program and prints what the run printed; the program compiles and, run against a
@@ -25,15 +26,12 @@ tests' own arithmetic, and their returns pair only within a sector. Each date ca
 must fail on the binder's refusal; each widened window and the cross-sector join must change the
 rows.
 
-Ten screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, cyclical-timing,
-etf-concentration, industry-leader, fcf-compounders, price-to-book, small-value, pead, pre-earnings and
-graham-net-net. Each runs the same way with --preset us (pre-earnings with --category habitual_beater too), its
-last query returns the rows NAMED wants, and it prints each of its token lines, a missing value as N/A.
-cyclical-timing takes its backtest's rule: FY rows count once 45 days old, the prior year is the latest filed 410
-days back and another filing, ROE and market cap come from FY key_metrics, the signal counts growth from -99% to
-10x and the picks need growth over 0 and ROE of 5%. fcf-compounders reads the six latest FY filings: five
-changes, four of them growth, every FCF over 0. Each fixed name put back (MOVED, one mutant a line) must fail on
-the binder's refusal; each rule loosened must change the rows or the signal printed.
+Nine screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, etf-concentration,
+industry-leader, fcf-compounders, price-to-book, small-value, pead, pre-earnings and graham-net-net. Each runs the
+same way with --preset us (pre-earnings with --category habitual_beater too), its last query returns the rows NAMED
+wants, and it prints each of its token lines, a missing value as N/A. fcf-compounders reads the six latest FY
+filings: five changes, four of them growth, every FCF over 0. Each fixed name put back (MOVED, one mutant a line)
+must fail on the binder's refusal; each rule loosened must change the rows printed.
 
 Seven of them list ordinary shares only, by data_utils' screen_ordinary_sql (universe rules sr-1): small-value,
 price-to-book, industry-leader, graham-net-net, 52-week-low, pead and etf-concentration. Each one's warehouse also
@@ -135,11 +133,6 @@ BRACE = {
          "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 25.0},
         ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "25.00B"],
         ["RAC", "accel=+4.0pp", "growth=12.0%"]),
-    "low-debt": (
-        {"exchange": "NSE", "symbol": "LDQ", "companyName": "Low Debt Co", "sector": "Utilities", "de_ratio": 0.123,
-         "roe_pct": 15.0, "opm_pct": 20.0, "interest_coverage": 12.5, "fcf_yield_pct": 4.0, "mktcap_b": 72.5},
-        ["LDQ", "Low Debt Co", "Utilities", "0.123", "15.0%", "20.0%", "12.5", "72.50B"],
-        ["LDQ", "D/E=0.123", "ROE=15.0%"]),
 }
 # The warehouse's types for each column the screens read (the data-explorer schema, 10 and 11 Dec 2026)
 SCHEMA = {
@@ -179,10 +172,7 @@ SCREEN_ROWS = [
     ("income_statement", {"symbol": "RAC", "revenue": 120.96, "dateEpoch": utc_epoch(TODAY - timedelta(days=70)),
                           "period": "FY"}),
     ("key_metrics_ttm", {"symbol": "RAC", "returnOnEquityTTM": 0.18, "marketCap": 25e9}),
-    ("key_metrics_ttm", {"symbol": "LDQ", "returnOnEquityTTM": 0.15, "marketCap": 72.5e9, "freeCashFlowYieldTTM": 0.04}),
     ("financial_ratios_ttm", {"symbol": "RAC", "debtToEquityRatioTTM": 0.45}),
-    ("financial_ratios_ttm", {"symbol": "LDQ", "debtToEquityRatioTTM": 0.123, "operatingProfitMarginTTM": 0.20,
-                              "interestCoverageRatioTTM": 12.5}),
 ] + [("profile", {"symbol": r["symbol"], "companyName": r["companyName"], "exchange": "NSE", "sector": r["sector"],
                   "isActivelyTrading": True}) for r, _, _ in BRACE.values()]
 
@@ -301,10 +291,6 @@ BRACE_MUTANTS = {
     "revenue-accel": {
         **brace_mutants("growth={{r.get('growth_pct',0):.1f}}%"),
         "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
-    },
-    "low-debt": {
-        **brace_mutants("ROE={{r.get('roe_pct',0):.1f}}%"),
-        "inactive lines picked": ("AND p.isActivelyTrading = true", "AND p.isActivelyTrading = false"),
     },
 }
 
@@ -618,9 +604,9 @@ DATED = {
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
-# oversold-quality: its TTM filter, then its RSI on the lines that pass. cyclical-timing: its signal, then its picks.
-# graham-net-net: its plain list, then its quality list.
-QUERIES = {"oversold-quality": 2, "cyclical-timing": 2, "graham-net-net": 2}
+# oversold-quality: its TTM filter, then its RSI on the lines that pass. graham-net-net: its plain list, then its
+# quality list.
+QUERIES = {"oversold-quality": 2, "graham-net-net": 2}
 ARGS = {"pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
 ANSWER = "its last query returned"
 BINDER = "Binder Error"     # DuckDB's refusal of a column or table the warehouse doesn't hold
@@ -715,12 +701,6 @@ def low_line(sym, now, ttm, ratios=None, **profile):
             + listed(sym, ttm=ttm, ratios=ratios, bars=closes({300: 50.0, 100: 70.0, 2: now}), **profile))
 
 
-def cyclical(sym, sector, revs, roe, cap=5e9, **profile):
-    """sym's profile, its FY revenue rows {days back: revenue} and an FY key_metrics row 60 days back."""
-    return (listed(sym, sector=sector, **profile) + [fy("income_statement", sym, b, revenue=r) for b, r in revs.items()]
-            + [fy("key_metrics", sym, 60, returnOnEquity=roe, marketCap=cap)])
-
-
 def held(asset, n, weight):
     """asset held at weight (%) by n ETFs."""
     return [("etf_holder", {"symbol": f"ETF{i}", "asset": asset, "weightPercentage": weight}) for i in range(n)]
@@ -799,23 +779,6 @@ NAMED = {
          for s, px, pct, roe, pe in (("LOW2", 54.0, 8.0, None, None), ("LOW1", 55.0, 10.0, 15.0, 12.5))],
         [["LOW2", "LOW2 Inc", "NYSE", "9", "54.0", "50.0", "8.0", "5.0", "N/A"],
          ["LOW1", "LOW1 Inc", "NYSE", "9", "55.0", "50.0", "10.0", "5.0", "15.0"]]),
-    "cyclical-timing": (
-        # CYA's profile cap is under the floor and CAPLOW's over it: the FY caps decide
-        cyclical("CYA", "Industrials", {425: 1000.0, 60: 1100.0}, 0.20, marketCap=0.5e9)
-        + cyclical("CYB", "Energy", {425: 1000.0, 60: 1050.0}, 0.10)
-        + cyclical("CYC", "Basic Materials", {425: 1000.0, 60: 900.0}, 0.30)
-        + cyclical("LAG", "Consumer Cyclical", {425: 1000.0, 60: 1200.0, 30: 500.0}, 0.15)   # 30 days: not yet
-        + cyclical("TECH", "Technology", {425: 1000.0, 60: 2000.0}, 0.40)
-        + cyclical("ONE", "Industrials", {500: 1000.0}, 0.25)          # one filing, both windows' row
-        + cyclical("BOOM", "Energy", {425: 100.0, 60: 1500.0}, 0.08)    # picked, but past the signal's 10x
-        + cyclical("LOWROE", "Industrials", {425: 1000.0, 60: 1100.0}, 0.02)   # counts, isn't picked
-        + cyclical("CAPLOW", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=0.5e9, marketCap=5e9),
-        rows_with([{"symbol": "CYA", "sector": "Industrials", "rev_growth_pct": 10.0, "roe_pct": 20.0},
-                   {"symbol": "LAG", "sector": "Consumer Cyclical", "rev_growth_pct": 20.0, "roe_pct": 15.0},
-                   {"symbol": "CYB", "sector": "Energy", "rev_growth_pct": 5.0, "roe_pct": 10.0},
-                   {"symbol": "BOOM", "sector": "Energy", "rev_growth_pct": 1400.0, "roe_pct": 8.0}],
-                  exchange="NYSE", market_cap_b=5.0),
-        [["CYA", "Industrials", "10.0%", "20.0%", "5.0B"], ["Growing", "YoY:", "4", "(80.0%)"]]),
     "etf-concentration": (
         listed("EF", ttm={"returnOnEquityTTM": 0.15}, ratios={"priceToEarningsRatioTTM": 20.0}) + held("EF", 5, 1.0)
         + listed("ET", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("ET", 10, 0.6)
@@ -958,18 +921,10 @@ MOVED = {
     "graham-net-net": [("k.returnOnEquityTTM", "r.returnOnEquityTTM", 2)],
 }
 CAP_TEST = "(k.marketCap IS NULL OR k.marketCap > {mcap_threshold})"
-# The rules each fix brought, each undone or loosened: the SQL runs and returns other rows (or prints another signal)
+# The rules each fix brought, each undone or loosened: the SQL runs and returns other rows
 NAMED_MUTANTS = {
     "52-week-low": {"lines without a ratios row dropped": ("LEFT JOIN financial_ratios_ttm r",
                                                            "JOIN financial_ratios_ttm r", ANSWER)},
-    "cyclical-timing": {
-        "no filing lag": ("FILING_LAG_DAYS = 45", "FILING_LAG_DAYS = 0", ANSWER),
-        "the prior year read at the current cutoff": ("PRIOR_LAG_DAYS = FILING_LAG_DAYS + 365",
-                                                      "PRIOR_LAG_DAYS = FILING_LAG_DAYS"),
-        "the ROE floor at 15%": ("ROE_MIN = 0.05", "ROE_MIN = 0.15", ANSWER),
-        "Technology read as cyclical": ("'Consumer Cyclical')", "'Consumer Cyclical', 'Technology')", ANSWER),
-        "a filing read as its own prior year": ("AND rc.dateEpoch != rp.de_prior", "AND TRUE", "printed"),
-    },
     "industry-leader": {"marketCapTTM back in key_mc's SELECT": ("SELECT symbol, marketCap\n",
                                                                  "SELECT symbol, marketCapTTM AS marketCap\n", BINDER),
                         "marketCapTTM back in its null test": ("WHERE marketCap IS NOT NULL",

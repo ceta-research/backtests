@@ -997,10 +997,11 @@ Not fixed yet:
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
 - `graham-net-net/screen.py`, the live screen, still compares `adjClose` with
   `grahamNetNetTTM` across currencies.
-- Nine of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other three,
-  `dividend-growth/screen.py`, `rising-yield/screen.py` and `deleveraging/screen.py`, run
-  their backtest's own fetch and screen.
+- Six of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
+  the listing rules, the dedup or its topic's selection fix. The other six,
+  `dividend-growth/screen.py`, `rising-yield/screen.py`, `deleveraging/screen.py`,
+  `dividend-sustainability/screen.py`, `low-debt/screen.py` and `price-to-sales/screen.py`,
+  run their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
@@ -1085,8 +1086,9 @@ Not fixed yet:
   rerun it removed 25 names in 12 market-years: South Africa's +59.16% for 2005 is the
   average of 4 names, under the floor of 5, and Shenzhen's +139.50% for 2007 the average of
   6 of 10.
-- cyclical-timing's expansion signal counts same-ISIN twins twice (the signal, not the
-  holdings).
+- cyclical-timing's expansion signal counts same-ISIN twins twice, and a symbol with a
+  second cyclical profile row twice (the signal, not the holdings). Its live `screen.py`
+  prints the same signal, so the same double counts.
 - A reused ticker can carry its current holder's ISIN across the previous company's
   whole price history (OSG bars are Overseas Shipholding but carry Ambac's ISIN; ACH bars
   are the Aluminum Corp of China ADR but carry Owens & Minor's). If both lines pass the
@@ -1214,8 +1216,9 @@ Not fixed yet, found in the third wave:
   `scripts/verify_floor_guard.py` doesn't cover them. peg-ratio's charts leave out its Norway
   leg, which is testable (+2.62 points), because their filter drops every truncated window.
   Leaving it unranked is the rule, but no footnote names it.
-- The live screens don't match the reruns: `dcf-discount/screen.py` has no currency, fund, cap,
-  listing or dedup rule, and the pairs screens rank today's actively trading names.
+- The pairs screens don't match the reruns: they rank today's actively trading names.
+  `dcf-discount/screen.py` runs the backtest's own fetch and screen (the currency, fund, cap,
+  listing and dedup rules).
   `52-week-high/screen.py` now runs the backtest's own fetch and screen on the day it runs (ur-4,
   data checks dc-3, the traded-bar rule, the listing rules and the dedup), and so does
   `defensive-quality/screen.py` (ur-1 with the yield rule, data checks dc-1).

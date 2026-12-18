@@ -261,6 +261,11 @@ def get_risk_free_rate(exchanges, user_override=None):
     return sum(rates) / len(rates)
 
 
+def floor_rules(exchanges):
+    """leg_rules for a backtest whose one leg rule is the market cap floor."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges)}
+
+
 def get_mktcap_threshold(exchanges, use_low_threshold=False):
     """Get market cap threshold (local currency) for given exchanges.
 

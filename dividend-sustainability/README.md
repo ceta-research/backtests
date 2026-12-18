@@ -121,9 +121,10 @@ MPLBACKEND=Agg python3 dividend-sustainability/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and cash rule still apply)
 python3 dividend-sustainability/backtest.py --preset uk --exit-method drop
 
-# Current screen
-python3 dividend-sustainability/screen.py
+# Live screen (see Known limits)
 python3 dividend-sustainability/screen.py --preset india
+python3 dividend-sustainability/screen.py --exchange NYSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 dividend-sustainability/screen.py --global                                     # every market of --global, one table each
 ```
 
 | Market | `--preset` | Exchanges | Output file | Listing rule |
@@ -154,7 +155,7 @@ python3 dividend-sustainability/screen.py --preset india
 - The screen has no fund filter. A fund whose ticker carries company fundamentals in the data can pass and be held. Each period record lists the first 10 names held, and in the US file those include mutual-fund-style tickers (five letters ending in X) in 4 of the 25 years: FTEMX in 2014, 2016 and 2018, TGABX in 2016 and 2018, FLCSX in 2017 and PRGTX in 2018. In 2018 they are 3 of the 10 recorded names. The LSE file records the listed investment funds PSH.L (2020), TFIF.L (2021), NESF.L (2022) and UKW.L (2023). These were picked out by ticker, not by a fund flag in the data. The backtest has no option to leave funds out, so their effect on the results isn't measured.
 - One line per ISIN isn't one line per company. Preference shares and second share classes have their own ISINs, so they are held beside the ordinary share and each takes one of the 30 slots. Among the first 10 recorded names, two or more lines with the same ticker root appear in 15 of Canada's 22 invested years, 20 of Sweden's 21 (an A and a B share in 19 of them), 10 of Germany's 21 and 2 of the UK's 21. Canada 2016 held GWO.TO with GWO-PI.TO, GWO-PM.TO and GWO-PN.TO, and TCL-A.TO with TCL-B.TO. Canada 2021 held IFC.TO with IFC-PA.TO, IFC-PE.TO and IFC-PG.TO, and CF.TO with CF-PC.TO. Germany's pairs include FPE.DE with FPE3.DE and HEN.DE with HEN3.DE, and the UK's is BP.L with BP-B.L in 2005 and 2006. Germany 2011 also held BAS.DE with BASA.DE, which looks like a second line of the same company and hasn't been checked against a source. Avg stocks counts lines, not companies.
 - Each period record lists the first 10 names only, and lines are grouped by ticker root, so the counts in the two points above are lower bounds.
-- `screen.py` (the current-day screen) reads the F-Score from the `scores` snapshot table and applies neither the listing rules nor the dedup.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its 45-day lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its score and dividend yield. The old screen read the F-Score from the `scores` snapshot, applied no filing lag and listed 50 names. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -170,7 +171,7 @@ python3 dividend-sustainability/screen.py --preset india
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (see Known limits) |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

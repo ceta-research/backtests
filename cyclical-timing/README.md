@@ -32,7 +32,7 @@ When invested, select top 30 by ROE (return on equity) among stocks with positiv
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Full historical backtest (2001–2025) |
-| `screen.py` | Current qualifying stocks |
+| `screen.py` | The expansion signal and, when it is on, the 30 names a rebalance on a day would pick, on the backtest's own fetch, signal and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from results JSON |
 | `results/returns_<market>.json` | One market's results: metrics, every period, last-traded-price fills |
 | `results/exchange_comparison.json` | All 16 markets in one file |
@@ -62,8 +62,10 @@ python3 cyclical-timing/backtest.py --exchange NSE --exit-method both
 # Every data check off and no return cap: measures what the checks change, never published
 python3 cyclical-timing/backtest.py --exchange SAU --data-checks uncapped
 
-# Current screen
+# The expansion signal on the market's latest good day and, when it is on, the 30 names a rebalance would pick
 python3 cyclical-timing/screen.py --preset us
+python3 cyclical-timing/screen.py --exchange NYSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 cyclical-timing/screen.py --global                                     # every market of --global, one table each
 
 # Generate charts
 python3 cyclical-timing/generate_charts.py
@@ -71,7 +73,7 @@ python3 cyclical-timing/generate_charts.py
 
 The other markets use the same pattern (with `--end-year 2025` for the committed window) with `--exchange NSE`, `TSX`, `SHZ,SHH`, `HKSE`, `JPX`, `KSC`, `ASX`, `TAI,TWO`, `STO`, `SAO`, `JNB` or `SAU`. Use `--exchange`, not `--preset`, to match the committed files. Five presets write a different universe name from the committed one (`us` writes US_MAJOR, `canada` Canada, `china` China, `taiwan` Taiwan and `southafrica` JSE), and `--preset canada` also adds TSXV.
 
-`screen.py` doesn't apply the listing rules or the same-ISIN dedup, so on XETRA, SIX and LSE it can list lines the backtest excludes.
+`screen.py` prints the backtest's expansion signal on one day (on or off, the share of rows that grew and their count) and, when it is on, the 30 names the backtest's own screen picks, with its listing rules, dedup and data checks, both market-cap floors on check M's checked cap. It lists them before the entry test and the cash rule, which need an entry bar the day doesn't have yet: under 10 names, or under 10 with an entry price, the backtest would hold cash. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July; on another day the screen shows what a rebalance on that day's filings would decide. Its day is the market's latest good day unless `--date` names one before today, its picks are marked provisional when it chose the day or the day's entry window isn't over, and it reads no bar from today. `scripts/test_screen_parity.py` checks its signal and picks against the backtest's own run. On a live day the dedup has no entry bar to read, so it prefers a line that traded on the 14 days to the day before its other tie-breakers; where no twin traded, the security leaves the list. The signal counts same-ISIN twins, and a symbol with a second cyclical profile row, twice (DATA_QUALITY_ISSUES.md), as the backtest does. The screen no longer has `run_screen()`, its median-growth line or `--cloud`: `screen()` returns the picks, and `--json` carries the signal.
 
 ## Key Results (US, 2001–2025)
 

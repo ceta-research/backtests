@@ -44,7 +44,8 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
+from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
+                        get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, domicile_sql_condition, utc_epoch,
@@ -63,15 +64,42 @@ OP_MARGIN_MIN = 0.05       # Operating margin > 5% (operationally profitable)
 ROE_MIN = 0.10             # Return on equity > 10% (quality filter)
 MAX_STOCKS = 30            # Top 30 by P/S, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
 
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("taiwan", ["TAI"]),
+    ("thailand", ["SET"]),
+    ("germany", ["XETRA"]),
+    ("korea", ["KSC"]),
+    ("canada", ["TSX"]),
+    ("sweden", ["STO"]),
+    ("switzerland", ["SIX"]),
+    ("southafrica", ["JNB"]),
+    ("norway", ["OSL"]),
+    ("singapore", ["SES"]),
+    ("brazil", ["SAO"]),
+    ("malaysia", ["KLS"]),
+    ("japan", ["JPX"]),
+    ("uk", ["LSE"]),
+]
+
+
+def leg_rules(exchanges, domicile=False, exclude_funds=False):
+    """The market cap floor and optional listing filters for this leg."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges), "domicile": domicile, "exclude_funds": exclude_funds}
+
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False,
-                       exclude_funds=False):
+                       exclude_funds=False, win=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
@@ -82,7 +110,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
     """
+    win = win if win is not None else RunWindow.typed()
     # EXPERIMENTAL, opt-in via --domicile-filter, default OFF. Restricts the
     # universe to companies domiciled in the exchange's home country, stripping
     # foreign secondary listings. No published result uses it. See
@@ -160,7 +191,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -188,6 +219,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -195,11 +227,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for low P/S stocks with quality filters.
 
     Returns list of (symbol, market_cap) tuples sorted by P/S ascending.
     Uses 45-day lag for point-in-time data integrity.
+    With figures=True each tuple also includes the P/S ratio.
     """
     cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
@@ -233,7 +266,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
-        SELECT symbol, marketCap
+        SELECT symbol, marketCap, priceToSalesRatio
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY priceToSalesRatio ASC, symbol
         LIMIT ?
@@ -241,7 +274,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
           PS_MIN, PS_MAX, GROSS_MARGIN_MIN, OP_MARGIN_MIN, ROE_MIN, mktcap_min,
           MAX_STOCKS]).fetchall()
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -432,11 +465,13 @@ def build_output(metrics, annual, valid, results, universe_name, frequency, peri
 
 
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
-               risk_free_rate, mktcap_threshold, verbose, output_path=None,
+               risk_free_rate, mktcap_threshold=None, verbose=False, output_path=None,
                offset_days=1, benchmark_symbol="SPY", benchmark_name="S&P 500",
                domicile=False, exclude_funds=False, exit_method="drop"):
-    """Run backtest for a single exchange set. Returns output dict or None."""
+    """Run one leg, using its market cap floor unless the caller supplies mktcap_threshold."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
+    if mktcap_threshold is None:
+        mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
 
     signal_desc = (f"P/S {PS_MIN}-{PS_MAX}, GrossMargin > {GROSS_MARGIN_MIN*100:.0f}%, "
                    f"OpMargin > {OP_MARGIN_MIN*100:.0f}%, ROE > {ROE_MIN*100:.0f}%, "
@@ -452,7 +487,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
@@ -567,33 +602,11 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("taiwan", ["TAI"]),
-            ("thailand", ["SET"]),
-            ("germany", ["XETRA"]),
-            ("korea", ["KSC"]),
-            ("canada", ["TSX"]),
-            ("sweden", ["STO"]),
-            ("switzerland", ["SIX"]),
-            ("southafrica", ["JNB"]),
-            ("norway", ["OSL"]),
-            ("singapore", ["SES"]),
-            ("brazil", ["SAO"]),
-            ("malaysia", ["KLS"]),
-            ("japan", ["JPX"]),
-            ("uk", ["LSE"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
-            mktcap_threshold = get_mktcap_threshold(preset_exchanges)
             output_path = None
             if args.output:
                 out_dir = os.path.dirname(args.output) or "."
@@ -606,7 +619,7 @@ def main():
             bench_sym, bench_name = get_local_benchmark(preset_exchanges)
             try:
                 result = run_single(cr, preset_exchanges, uni_name, frequency,
-                                    use_costs, rfr, mktcap_threshold, args.verbose, output_path,
+                                    use_costs, rfr, verbose=args.verbose, output_path=output_path,
                                     offset_days=offset_days,
                                     benchmark_symbol=bench_sym, benchmark_name=bench_name,
                                     exclude_funds=args.exclude_funds,
@@ -667,11 +680,10 @@ def main():
 
     # Single exchange mode
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
-    mktcap_threshold = get_mktcap_threshold(exchanges)
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     run_single(cr, exchanges, universe_name, frequency, use_costs,
-               risk_free_rate, mktcap_threshold, args.verbose, args.output,
+               risk_free_rate, verbose=args.verbose, output_path=args.output,
                offset_days=offset_days, benchmark_symbol=benchmark_symbol,
                benchmark_name=benchmark_name,
                domicile=getattr(args, "domicile_filter", False),

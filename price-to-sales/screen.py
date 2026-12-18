@@ -1,127 +1,43 @@
 #!/usr/bin/env python3
-"""
-Price-to-Sales (P/S) Value - Current Stock Screen
+"""List the picks a price-to-sales rebalance would make before the entry test and cash rule.
 
-Screens for low P/S stocks using TTM data: P/S < 1.0,
-Gross Margin > 20%, Operating Margin > 5%, ROE > 10%,
-market cap > local currency threshold.
+The backtest ranks up to 30 securities by lowest price-to-sales ratio (P/S),
+using the latest annual figures 45 to 540 days old. P/S must be positive and
+below 1, and market cap must exceed the leg's floor. The screen requires gross
+margin above 20%, operating margin above 5% and return on equity above 10%.
+
+The backtest rebalances on the first of January, April, July and October. On
+another day the screen shows what a rebalance would pick from that day's filings.
+
+By default the screen uses the leg's latest good day (the latest common day with --global), and its
+picks are provisional; --date selects a day before today. How the fetch matches a backtest run, and
+what can still differ on a live day: METHODOLOGY.md, Universe Rules.
 
 Usage:
-    python3 price-to-sales/screen.py
     python3 price-to-sales/screen.py --preset india
-    python3 price-to-sales/screen.py --exchange XETRA
-    python3 price-to-sales/screen.py --cloud
+    python3 price-to-sales/screen.py --exchange NYSE --date 2015-07-01 --csv
+    python3 price-to-sales/screen.py --global --json
 """
 
-import argparse
-import json
 import os
 import sys
+from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cr_client import CetaResearch
-from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+import backtest
+import screens
 
-# Signal parameters (match backtest.py)
-PS_MAX = 1.0
-PS_MIN = 0.0
-GROSS_MARGIN_MIN = 0.20
-OP_MARGIN_MIN = 0.05
-ROE_MIN = 0.10
-MAX_STOCKS = 30
-
-
-def run_screen(client, exchanges, mktcap_min, verbose=False):
-    """Run live screen using TTM data. Returns list of dicts."""
-    if exchanges:
-        ex_filter = ", ".join(f"'{e}'" for e in exchanges)
-        exchange_filter = f"AND p.exchange IN ({ex_filter})"
-    else:
-        exchange_filter = ""
-
-    sql = f"""
-        SELECT
-            f.symbol,
-            p.companyName,
-            p.exchange,
-            p.sector,
-            ROUND(f.priceToSalesRatioTTM, 3) AS ps_ratio,
-            ROUND(f.grossProfitMarginTTM * 100, 1) AS gross_margin_pct,
-            ROUND(f.operatingProfitMarginTTM * 100, 1) AS op_margin_pct,
-            ROUND(k.returnOnEquityTTM * 100, 1) AS roe_pct,
-            ROUND(k.marketCap / 1e9, 2) AS mktcap_b
-        FROM financial_ratios_ttm f
-        JOIN key_metrics_ttm k ON f.symbol = k.symbol
-        JOIN profile p ON f.symbol = p.symbol
-        WHERE f.priceToSalesRatioTTM > {PS_MIN}
-          AND f.priceToSalesRatioTTM < {PS_MAX}
-          AND f.grossProfitMarginTTM > {GROSS_MARGIN_MIN}
-          AND f.operatingProfitMarginTTM > {OP_MARGIN_MIN}
-          AND k.returnOnEquityTTM > {ROE_MIN}
-          AND k.marketCap > {mktcap_min}
-          {exchange_filter}
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY f.symbol ORDER BY f.priceToSalesRatioTTM ASC) = 1
-        ORDER BY f.priceToSalesRatioTTM ASC
-        LIMIT {MAX_STOCKS}
-    """
-
-    results = client.query(sql, verbose=verbose)
-    return results or []
+screen = partial(screens.screen, backtest)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Price-to-Sales value live screen")
-    add_common_args(parser)
-    parser.add_argument("--cloud", action="store_true",
-                        help="Run on Ceta Research cloud compute")
-    parser.add_argument("--json", dest="output_json", action="store_true",
-                        help="Output as JSON")
-    args = parser.parse_args()
-
-    if args.cloud:
-        from cr_client import CetaResearch as CR
-        cr = CR(api_key=args.api_key, base_url=args.base_url)
-        cloud_args = [a for a in sys.argv[1:] if a != "--cloud"]
-        result = cr.execute_code(
-            f"python3 price-to-sales/screen.py {' '.join(cloud_args)}",
-            verbose=True
-        )
-        print(result)
-        return
-
-    exchanges, universe_name = resolve_exchanges(args)
-    mktcap_min = get_mktcap_threshold(exchanges)
-    cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-
-    print(f"Price-to-Sales Screen | Universe: {universe_name}")
-    print(f"Filters: P/S {PS_MIN}-{PS_MAX}, GrossMargin > {GROSS_MARGIN_MIN*100:.0f}%, "
-          f"OpMargin > {OP_MARGIN_MIN*100:.0f}%, ROE > {ROE_MIN*100:.0f}%, "
-          f"MCap > {mktcap_min/1e9:.1f}B local")
-    print("=" * 90)
-
-    results = run_screen(cr, exchanges, mktcap_min, verbose=args.verbose)
-
-    if not results:
-        print("No qualifying stocks found.")
-        return
-
-    if args.output_json:
-        print(json.dumps(results, indent=2))
-        return
-
-    print(f"\n{'#':<5} {'Symbol':<12} {'Company':<28} {'P/S':>6} {'GrMgn':>7} "
-          f"{'OpMgn':>7} {'ROE%':>6} {'MCap$B':>8}")
-    print("-" * 90)
-    for i, r in enumerate(results, 1):
-        company = (r.get("companyName") or "")[:26]
-        print(f"{i:<5} {r.get('symbol', ''):<12} {company:<28} "
-              f"{r.get('ps_ratio', 'N/A'):>6} "
-              f"{r.get('gross_margin_pct', 'N/A'):>6}% "
-              f"{r.get('op_margin_pct', 'N/A'):>6}% "
-              f"{r.get('roe_pct', 'N/A'):>6} "
-              f"{r.get('mktcap_b', 'N/A'):>8}")
-
-    print(f"\n{len(results)} stocks qualify. Data: Ceta Research (FMP), TTM metrics.")
+    screens.main(backtest, "Price-to-Sales", ("ps_ratio",), [
+        f"Top {backtest.MAX_STOCKS} by lowest P/S, with {backtest.PS_MIN:g} < P/S < {backtest.PS_MAX:g} "
+        "and one line per security.",
+        f"Gross margin > {backtest.GROSS_MARGIN_MIN:.0%}, operating margin > {backtest.OP_MARGIN_MIN:.0%}, "
+        f"ROE > {backtest.ROE_MIN:.0%} and market cap above the leg's floor.",
+        f"The backtest holds cash if fewer than {backtest.MIN_STOCKS} picks are buyable at entry.",
+    ])
 
 
 if __name__ == "__main__":

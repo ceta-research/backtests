@@ -207,9 +207,10 @@ python3 price-to-sales/backtest.py --verbose
 # The old exit rule (doesn't reproduce the June results: the other five changes still apply)
 python3 price-to-sales/backtest.py --preset uk --exit-method drop
 
-# Current screen, on trailing-twelve-month data
-python3 price-to-sales/screen.py
+# Live screen (see Known limits)
 python3 price-to-sales/screen.py --preset india
+python3 price-to-sales/screen.py --exchange NYSE --date 2026-10-01 --csv    # a given day; --json, --output FILE
+python3 price-to-sales/screen.py --global                                     # every market of --global, one table each
 ```
 
 ## Academic References
@@ -225,7 +226,6 @@ python3 price-to-sales/screen.py --preset india
 - `key_metrics` (FY): returnOnEquity, marketCap
 - `stock_eod`: adjClose after each rebalance date, and the last traded price for exits
 - `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break), isin and isActivelyTrading (dedup), isFund and isEtf (funds-excluded diagnostic only)
-- `screen.py` reads `financial_ratios_ttm` and `key_metrics_ttm`
 
 ## Known Limits
 
@@ -234,14 +234,14 @@ python3 price-to-sales/screen.py --preset india
 - Share classes and preference shares of one issuer are separate ISINs and are all held. Whether a preference line belongs in a price-to-sales book is an open question; the results above include them.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - The cost tiers are in US dollars and are applied to local-currency market caps.
-- `screen.py` lists every line on the exchange, without the listing rules or dedup, and tests trailing-twelve-month figures, not the latest fiscal-year filing.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so funds stay in and `--exclude-funds` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each quarter, so on another day the list is what a rebalance on that day's filings would pick, not the book held since the quarter began. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its P/S. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Files
 
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen, on trailing-twelve-month data |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market (16) and `exchange_comparison.json` (15, without Singapore) |
