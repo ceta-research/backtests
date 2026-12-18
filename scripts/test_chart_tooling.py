@@ -1,0 +1,465 @@
+"""Chart tooling: dict benchmarks, graham-timing's fractional series, the pairs paths and classify_chart_bug.
+
+  1 LABEL     chart_utils.benchmark_label reads a dict `benchmark`'s name, then its symbol; benchmark_name still
+              comes first, and a dict with neither falls back as an empty entry does.
+  2 SPY       chart_utils._recorded_benchmark_is_spy reads the same dict.
+  3 CASH      cash-conversion's regional charts name each market's recorded dict benchmark.
+  4 GRAHAM    graham-timing's dashed benchmark line compounds its fractional annual series from 10,000, its
+              legend prints the recorded CAGR in percent, and its annual bars show the series in percent.
+  5 PAIRS     pairs-screening's and pairs-cointegration's generators run from the repo alone.
+  6 PATHS     pairs-cointegration's backtest, screen and charts read and write the repo's tracked files.
+  7 CLASSIFY  classify_chart_bug reads the repo it sits in and reports a hand-checked event topic as
+              NO_BENCH_LINE where it would have said NO_BENCH_LABEL, and nowhere else.
+  8 REPO      on this repo, every topic keeps the verdict BASE's classifier gives it, except the five event
+              topics, which move from NO_BENCH_LABEL to NO_BENCH_LINE.
+
+Every mutant must fail a check. Offline; writes only under a temp dir. Run from the repo root:
+python3 scripts/test_chart_tooling.py
+"""
+import ast
+import contextlib
+import csv
+import glob
+import importlib.util
+import io
+import json
+import math
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chart_record import ROOT, recorded, run_topics, topic_copy, use_chart_utils   # noqa: E402
+
+BASE = "b782251"   # the classifier before NO_BENCH_LINE
+CAR_TOPICS = {"beat-streaks", "earnings-surprise", "post-earnings-dip", "pre-earnings", "upgrade-cluster"}
+SCREENING_CSV = os.path.join(ROOT, "pairs-screening", "results", "candidate_pairs.csv")
+COINTEGRATED_CSV = os.path.join(ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")
+
+
+def read(rel):
+    with open(os.path.join(ROOT, rel)) as fh:
+        return fh.read()
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(text)
+    return path
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# 1, 2 -------------------------------------------------------------------------------------------------
+
+LABELS = [   # (entry, results key, benchmark_label)
+    ({"benchmark": {"name": "CSI 300 Custom", "symbol": "000300.SS"}}, "China", "CSI 300 Custom"),
+    ({"benchmark": {"symbol": "^TWII"}}, "Taiwan", "TAIEX"),
+    ({"benchmark": {"name": " ", "symbol": ""}}, "NSE", "Sensex"),
+    ({"benchmark": {"cagr": 7.1, "sharpe": 0.4}}, "NSE", "Sensex"),
+    ({"benchmark_name": "Nikkei 225", "benchmark": {"name": "S&P 500", "symbol": "SPY"}}, "JPX", "Nikkei 225"),
+    ({"benchmark_name": "Nikkei 225", "benchmark": "SPY"}, "JPX", "Nikkei 225"),
+    ({"benchmark": "FTSE 100 (^FTSE)"}, "LSE", "FTSE 100"),
+    ({"benchmark_symbol": "^TWII"}, "XETRA", "DAX"),
+]
+SPY_CASES = [   # (entry, _recorded_benchmark_is_spy)
+    ({"benchmark": {"name": "S&P 500", "symbol": "SPY"}}, True),
+    ({"benchmark": {"name": "DAX", "symbol": "^GDAXI"}}, False),
+    ({"benchmark": {"cagr": 7.1}}, None),
+    ({"benchmark_symbol": "SPY", "benchmark": {"name": "S&P 500"}}, True),
+    ({"benchmark_name": "Hang Seng"}, False),
+    ({"benchmark_name": "Hang Seng", "benchmark": {"name": "S&P 500"}}, True),
+]
+DICT_NAME = ("XETRA", "DAX (dict)")   # every real dict name equals its market's fallback, so CASH renames one
+
+
+def label_failures(cu):
+    out = []
+    for entry, key, want in LABELS:
+        got = cu.benchmark_label({key: entry}, key)
+        if got != want:
+            out.append(f"LABEL: benchmark_label({entry}) on {key} is {got!r}, want {want!r}")
+    for entry, want in SPY_CASES:
+        got = cu._recorded_benchmark_is_spy(entry)
+        if got is not want:
+            out.append(f"SPY: _recorded_benchmark_is_spy({entry}) is {got!r}, want {want!r}")
+    return out
+
+
+# 3 ----------------------------------------------------------------------------------------------------
+
+def figure_labels(fig):
+    """[([(line label, linestyle)], [bar label])] for each axes."""
+    return [([(line.get_label(), line.get_linestyle()) for line in ax.get_lines()],
+             [c.get_label() for c in ax.containers]) for ax in fig.axes]
+
+
+def cash_failures(cu_path):
+    """The cumulative chart's dashed line and the annual chart's bars name each market's recorded benchmark."""
+    real = use_chart_utils(os.path.join(ROOT, "chart_utils.py"))
+    data = {}
+    for path in sorted(glob.glob(os.path.join(ROOT, "cash-conversion", "results", "ccc_metrics_*.json"))):
+        with open(path) as fh:
+            d = json.load(fh)
+        if "error" not in d and "annual_returns" in d:
+            data[d["universe"]] = d
+    data[DICT_NAME[0]]["benchmark"]["name"] = DICT_NAME[1]
+    load_json = json.load
+
+    def renamed(*a, **k):
+        d = load_json(*a, **k)
+        if isinstance(d, dict) and d.get("universe") == DICT_NAME[0] and isinstance(d.get("benchmark"), dict):
+            d["benchmark"]["name"] = DICT_NAME[1]
+        return d
+    use_chart_utils(cu_path)
+    json.load = renamed
+    try:
+        run = run_topics(["cash-conversion"], figure_labels)["cash-conversion"]
+    finally:
+        json.load = load_json
+    if run["error"]:
+        return [f"CASH: the generator stopped: {run['error']}"]
+    figs, out, named = run["figures"], [], 0
+    cum = [f for f in figs if f.startswith("1_") and f.endswith("_cumulative_growth.png")]
+    bars = [f for f in figs if f.startswith("2_") and f.endswith("_annual_returns.png")]
+    for universe, d in data.items():
+        bench = d.get("benchmark")
+        if not isinstance(bench, dict) or not bench.get("name"):
+            continue
+        want = "S&P 500, USD" if real.is_usd_benchmark_proxy(data, universe) else bench["name"]
+        named += 1
+        if not any(lab.startswith(f"{want} (") for f in cum for lines, _ in figs[f]
+                   for lab, style in lines if style == "--"):
+            out.append(f"CASH: no cumulative chart's dashed line reads '{want} (...)' for {universe}")
+        if not any(bench["name"] in labels for f in bars for _, labels in figs[f]):
+            out.append(f"CASH: no annual chart's bars are labelled {bench['name']!r} for {universe}")
+    if named < 10:
+        out.append(f"CASH: only {named} markets record a dict benchmark, want 10 or more")
+    return out
+
+
+# 4 ----------------------------------------------------------------------------------------------------
+
+def figure_series(fig):
+    """[(lines: [(label, style, x, y)], bars: [(label, heights)])] for each axes."""
+    return [([(ln.get_label(), ln.get_linestyle(), list(map(float, ln.get_xdata())), list(map(float, ln.get_ydata())))
+              for ln in ax.get_lines()],
+             [(c.get_label(), [p.get_height() for p in c.patches]) for c in ax.containers])
+            for ax in fig.axes]
+
+
+def close(a, b, tol=1e-6):
+    return len(a) == len(b) and all(math.isclose(x, y, rel_tol=tol, abs_tol=tol) for x, y in zip(a, b))
+
+
+def graham_failures(source=None):
+    cu = use_chart_utils(os.path.join(ROOT, "chart_utils.py"))
+    with open(os.path.join(ROOT, "graham-timing", "results", "exchange_comparison.json")) as fh:
+        data = {k: v for k, v in json.load(fh).items() if "error" not in v}
+    arg = "graham-timing" + (f"={source}" if source else "")
+    run = run_topics([arg], figure_series)["graham-timing"]
+    if run["error"]:
+        return [f"GRAHAM: the generator stopped: {run['error']}"]
+    out = []
+    for key, ex in data.items():
+        rows = ex["annual_returns"]
+        want_y = [10000.0]
+        for r in rows:
+            want_y.append(want_y[-1] * (1 + r["benchmark"]))
+        want_x = [float(x) for x in cu.period_end_years([r["year"] for r in rows])]
+        cagr = f"({ex['spy']['cagr'] * 100:.2f}% CAGR)"
+        cum = run["figures"].get(f"{key.lower()}_cumulative_growth.png")
+        dashed = [ln for lines, _ in (cum or []) for ln in lines if ln[1] == "--"]
+        if len(dashed) != 1:
+            out.append(f"GRAHAM: {key}: {len(dashed)} dashed lines on the cumulative chart, want 1")
+        else:
+            label, _, x, y = dashed[0]
+            if not close(y, want_y):
+                out.append(f"GRAHAM: {key}: benchmark line ends at {y[-1]:.0f}, want {want_y[-1]:.0f}")
+            if not close(x, want_x):
+                out.append(f"GRAHAM: {key}: benchmark line's years {x[:2]}..., want {want_x[:2]}...")
+            if not label.endswith(cagr):
+                out.append(f"GRAHAM: {key}: legend {label!r} doesn't end {cagr!r}")
+        bars = run["figures"].get(f"{key.lower()}_annual_returns.png") or []
+        want_h = [r["benchmark"] * 100 for r in rows]
+        if not any(close(h, want_h) for _, containers in bars for _, h in containers):
+            out.append(f"GRAHAM: {key}: no annual bar series equals the benchmark series in percent")
+    return out
+
+
+# 5, 6 -------------------------------------------------------------------------------------------------
+
+def pairs_failures(topic, charts, source=None):
+    """Run the topic's generator from a temp repo holding it and pairs-screening; record its charts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = os.path.join(tmp, "repo")
+        path = topic_copy(repo, topic, source)
+        if topic != "pairs-screening":
+            os.symlink(os.path.join(ROOT, "pairs-screening"), os.path.join(repo, "pairs-screening"))
+        argv, cwd, error = sys.argv, os.getcwd(), None
+        sys.argv = [path]
+        os.chdir(repo)
+        try:
+            with recorded(lambda fig: len(fig.axes)) as figs:
+                runpy.run_path(path, run_name="__main__")
+        except BaseException as e:
+            error = f"{type(e).__name__}: {e}"
+        finally:
+            sys.argv = argv
+            os.chdir(cwd)
+    if error:
+        return [f"PAIRS: {topic}: the generator stopped: {error}"]
+    missing = sorted(set(charts) - set(figs))
+    return [f"PAIRS: {topic}: no {', '.join(missing)}"] if missing else []
+
+
+PAIR_CHARTS = {
+    "pairs-screening": ("1_sector_distribution.png", "2_correlation_distribution.png"),
+    "pairs-cointegration": ("1_cointegration_pass_rates.png", "2_halflife_distribution.png"),
+}
+PATH_FILES = {   # file: {constant: the repo file it must name}
+    "pairs-cointegration/backtest.py": {"DEFAULT_INPUT": SCREENING_CSV, "DEFAULT_OUTPUT": COINTEGRATED_CSV},
+    "pairs-cointegration/screen.py": {"DEFAULT_INPUT": COINTEGRATED_CSV},
+    "pairs-cointegration/generate_charts.py": {"CANDIDATES_CSV": SCREENING_CSV, "COINTEGRATED_CSV": COINTEGRATED_CSV},
+}
+
+
+def constants(rel, src):
+    """The module-level string constants of `src`, evaluated as if it sat at ROOT/rel (nothing imported)."""
+    env = {"os": os, "__file__": os.path.join(ROOT, rel)}
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets):
+            try:
+                exec(compile(ast.Module([node], []), rel, "exec"), env)
+            except Exception:
+                pass
+    return env
+
+
+def path_failures(sources=None):
+    out = []
+    for rel, want in PATH_FILES.items():
+        env = constants(rel, (sources or {}).get(rel) or read(rel))
+        for name, path in want.items():
+            got = env.get(name)
+            if not isinstance(got, str) or os.path.normpath(got) != os.path.normpath(path):
+                out.append(f"PATHS: {rel} {name} is {got!r}, want {os.path.relpath(path, ROOT)}")
+    for path in (SCREENING_CSV, COINTEGRATED_CSV):
+        if not os.path.exists(path):
+            return out + [f"PATHS: {os.path.relpath(path, ROOT)} is missing"]
+    with open(SCREENING_CSV) as fh:
+        candidates = {(r["symbol_a"], r["symbol_b"]) for r in csv.DictReader(fh)}
+    with open(COINTEGRATED_CSV) as fh:
+        pairs = [(r["symbol_a"], r["symbol_b"]) for r in csv.DictReader(fh)]
+    if (len(candidates), len(pairs)) != (2579, 516) or not set(pairs) <= candidates:
+        out.append(f"PATHS: {len(pairs)} cointegrated pairs from {len(candidates)} candidates, "
+                   f"{len(set(pairs) - candidates)} not among them; the README says 516 of 2,579")
+    return out
+
+
+# 7, 8 -------------------------------------------------------------------------------------------------
+
+def classifier(src, root):
+    """classify_chart_bug from `src`, sitting at root/scripts/."""
+    return load(write(os.path.join(root, "scripts", "classify_chart_bug.py"), src), "classify_chart_bug_under_test")
+
+
+VERDICTS = {"WRONG_SERIES", "STALE_RESULTS", "REVIEW_BRANCHED", "MISLABEL", "PARSE_ERROR", "NO_BENCH_LABEL",
+            "NO_BENCH_LINE", "OK"}
+
+
+def verdicts(src, root):
+    """{topic: verdict} from the table main() prints, for the classifier in `src` run on `root`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        module = classifier(src, tmp)
+    module.ROOT = root
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        module.main()
+    table = {}
+    for line in buf.getvalue().splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] in VERDICTS:
+            table[parts[1]] = parts[0]
+    return table
+
+
+AFFECTED = {"exchange_comparison.json": {"US_MAJOR": {"benchmark_name": "S&P 500"}, "NSE": {"benchmark_name": "Sensex"}}}
+HARDCODED = "def chart_cumulative(data):\n    return data['US_MAJOR']['spy']\n"
+FAKE_TOPICS = {   # topic: (generate_charts.py, verdict)
+    "pre-earnings": ("import matplotlib\n", "NO_BENCH_LINE"),
+    "other-event": ("import matplotlib\n", "NO_BENCH_LABEL"),
+    "upgrade-cluster": (HARDCODED, "WRONG_SERIES"),
+}
+
+
+def classify_failures(src):
+    out = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = getattr(classifier(src, tmp), "ROOT", None)
+        if os.path.normpath(str(root)) != os.path.normpath(tmp):
+            out.append(f"CLASSIFY: ROOT is {root!r}, not the repo the script sits in")
+        for topic, (charts, _) in FAKE_TOPICS.items():
+            for name, body in AFFECTED.items():
+                write(os.path.join(tmp, topic, "results", name), json.dumps(body))
+            write(os.path.join(tmp, topic, "generate_charts.py"), charts)
+        got = verdicts(src, tmp)
+    for topic, (_, want) in FAKE_TOPICS.items():
+        if got.get(topic) != want:
+            out.append(f"CLASSIFY: {topic} reports {got.get(topic)}, want {want}")
+    return out
+
+
+def repo_failures(src):
+    base = subprocess.run(["git", "-C", ROOT, "show", f"{BASE}:scripts/classify_chart_bug.py"],
+                          capture_output=True, text=True)
+    if base.returncode:
+        return [f"REPO: can't read the classifier at {BASE}: {base.stderr.strip()}"]
+    before, after = verdicts(base.stdout, ROOT), verdicts(src, ROOT)
+    want = {t: ("NO_BENCH_LINE" if t in CAR_TOPICS and v == "NO_BENCH_LABEL" else v) for t, v in before.items()}
+    out = [f"REPO: {t} reports {after.get(t)}, want {want.get(t)} ({BASE}: {before.get(t)})"
+           for t in sorted(set(want) | set(after)) if want.get(t) != after.get(t)]
+    if sorted(t for t, v in after.items() if v == "NO_BENCH_LINE") != sorted(CAR_TOPICS):
+        out.append(f"REPO: NO_BENCH_LINE isn't the five event topics: {sorted(CAR_TOPICS)}")
+    return out
+
+
+# Mutants ----------------------------------------------------------------------------------------------
+
+def mutant(rel, old, new):
+    src = read(rel)
+    return src.replace(old, new) if src.count(old) == 1 else None
+
+
+def cu_mutant_check(check):
+    def run(src):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(os.path.join(tmp, "chart_utils.py"), src)
+            return check(path)
+    return run
+
+
+def gen_mutant_check(rel, check):
+    def run(src):
+        with tempfile.TemporaryDirectory() as tmp:
+            return check(write(os.path.join(tmp, os.path.basename(rel)), src))
+    return run
+
+
+CU = "chart_utils.py"
+GT = "graham-timing/generate_charts.py"
+PS = "pairs-screening/generate_charts.py"
+PC = "pairs-cointegration/generate_charts.py"
+BT = "pairs-cointegration/backtest.py"
+SC = "pairs-cointegration/screen.py"
+CL = "scripts/classify_chart_bug.py"
+OLD_CONTENT = '"..", "ts-content-creator", "content", "_current", '
+
+MUTANTS = [   # (name, file, old, new, check of the mutated source)
+    ("label ignores a dict", CU, "if isinstance(bench, dict):", "if False:",
+     cu_mutant_check(lambda p: label_failures(load(p, "cu_mutant")))),
+    ("label reads symbol before name", CU, '[bench.get("name"), bench.get("symbol")]',
+     '[bench.get("symbol"), bench.get("name")]', cu_mutant_check(lambda p: label_failures(load(p, "cu_mutant")))),
+    ("label reads benchmark before benchmark_name", CU, '[entry.get("benchmark_name"), *bench]',
+     '[*bench, entry.get("benchmark_name")]', cu_mutant_check(lambda p: label_failures(load(p, "cu_mutant")))),
+    ("spy check ignores a dict", CU, "*_benchmark_names(entry)]",
+     '(entry or {}).get("benchmark_name"), (entry or {}).get("benchmark")]',
+     cu_mutant_check(lambda p: label_failures(load(p, "cu_mutant")))),
+    ("cash-conversion on a label that ignores a dict", CU, "if isinstance(bench, dict):", "if False:",
+     cu_mutant_check(cash_failures)),
+    ("graham-timing compounds percent", GT, '(1 + ar["benchmark"]))', '(1 + ar["benchmark"] / 100))',
+     gen_mutant_check(GT, graham_failures)),
+    ("graham-timing compounds the portfolio", GT, '(1 + ar["benchmark"]))', '(1 + ar["portfolio"]))',
+     gen_mutant_check(GT, graham_failures)),
+    ("graham-timing bars in fractions", GT, '[ar["benchmark"] * 100 for ar', '[ar["benchmark"] for ar',
+     gen_mutant_check(GT, graham_failures)),
+    ("graham-timing benchmark a year late", GT, '(1 + ar["benchmark"]))\n    return years, values',
+     '(1 + ar["benchmark"]))\n    return [y + 1 for y in years], values',
+     gen_mutant_check(GT, graham_failures)),
+    ("graham-timing legend CAGR as a fraction", GT, "ex['spy']['cagr']*100:.2f", "ex['spy']['cagr']:.2f",
+     gen_mutant_check(GT, graham_failures)),
+    ("pairs-screening reads content _current", PS, 'results_dir = Path(__file__).parent / "results"',
+     'results_dir = Path(__file__).parent.parent.parent / "ts-content-creator" / "content" / "_current" / '
+     '"pairs-02-screening" / "results"',
+     gen_mutant_check(PS, lambda p: pairs_failures("pairs-screening", PAIR_CHARTS["pairs-screening"], p))),
+    ("pairs-cointegration charts read main's candidates", PC,
+     'os.path.join(_BACKTESTS_ROOT, "pairs-screening", "results", "candidate_pairs.csv")',
+     'os.path.join(_BACKTESTS_ROOT, "..", "ts-content-creator", "content", "_ready", '
+     '"pairs-02-screening", "results", "candidate_pairs.csv")',
+     gen_mutant_check(PC, lambda p: pairs_failures("pairs-cointegration", PAIR_CHARTS["pairs-cointegration"], p))),
+    ("pairs-cointegration charts read content candidates", PC,
+     'os.path.join(_BACKTESTS_ROOT, "pairs-screening", "results", "candidate_pairs.csv")',
+     'os.path.join(_BACKTESTS_ROOT, ' + OLD_CONTENT + '"pairs-02-screening", "results", "candidate_pairs.csv")',
+     gen_mutant_check(PC, lambda p: pairs_failures("pairs-cointegration", PAIR_CHARTS["pairs-cointegration"], p))),
+    ("pairs-cointegration charts read content pairs", PC,
+     'os.path.join(_ROOT, "results", "cointegrated_pairs.csv")',
+     'os.path.join(_BACKTESTS_ROOT, ' + OLD_CONTENT + '"pairs-03-cointegration", "results", "cointegrated_pairs.csv")',
+     gen_mutant_check(PC, lambda p: pairs_failures("pairs-cointegration", PAIR_CHARTS["pairs-cointegration"], p))),
+    ("backtest input in content", BT, 'os.path.join(_ROOT, "pairs-screening", "results", "candidate_pairs.csv")',
+     'os.path.join(_ROOT, ' + OLD_CONTENT + '"pairs-02-screening", "results", "candidate_pairs.csv")',
+     lambda s: path_failures({BT: s})),
+    ("backtest output in content", BT,
+     'os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")',
+     'os.path.join(_ROOT, ' + OLD_CONTENT + '"pairs-03-cointegration", "results", "cointegrated_pairs.csv")',
+     lambda s: path_failures({BT: s})),
+    ("screen input in content", SC,
+     'os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")',
+     'os.path.join(_ROOT, ' + OLD_CONTENT + '"pairs-03-cointegration", "results", "cointegrated_pairs.csv")',
+     lambda s: path_failures({SC: s})),
+    ("classifier on a fixed machine path", CL,
+     "ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))",
+     'ROOT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"', classify_failures),
+    ("classifier has no NO_BENCH_LINE topics", CL, "NO_BENCH_LINE = {", "NO_BENCH_LINE = {} and {",
+     classify_failures),
+    ("classifier checks its allowlist first", CL, "def classify(topic):\n",
+     'def classify(topic):\n    if topic in NO_BENCH_LINE:\n        return "NO_BENCH_LINE", []\n', classify_failures),
+    ("classifier drops one CAR topic", CL, '    "upgrade-cluster": CAR_BARS,\n', "", repo_failures),
+]
+
+
+def caught(check, src):
+    try:
+        return bool(check(src))
+    except Exception as e:   # a mutant that crashes the check is caught too
+        print(f"  (mutant raised {type(e).__name__}: {e})")
+        return True
+
+
+def main():
+    cu_real = os.path.join(ROOT, "chart_utils.py")
+    failures = label_failures(load(cu_real, "cu_head"))
+    failures += cash_failures(cu_real)
+    failures += graham_failures()
+    for topic, charts in PAIR_CHARTS.items():
+        failures += pairs_failures(topic, charts)
+    failures += path_failures()
+    failures += classify_failures(read(CL))
+    failures += repo_failures(read(CL))
+    for f in failures:
+        print(f"FAIL {f}")
+    survivors = 0
+    for name, rel, old, new, check in MUTANTS:
+        src = mutant(rel, old, new)
+        if src is None:
+            print(f"FAIL mutant {name!r}: its anchor isn't in {rel} once")
+            survivors += 1
+        elif not caught(check, src):
+            print(f"FAIL mutant {name!r} survived")
+            survivors += 1
+    use_chart_utils(cu_real)
+    if failures or survivors:
+        print(f"{len(failures)} failures, {survivors} of {len(MUTANTS)} mutants not caught")
+        sys.exit(1)
+    print(f"OK: every check holds and all {len(MUTANTS)} mutants fail one")
+
+
+if __name__ == "__main__":
+    main()
