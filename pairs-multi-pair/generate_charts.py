@@ -136,7 +136,7 @@ def chart_cumulative_growth(us_data, output_path):
     eq_20_entry  = next((d for d in div_analysis
                          if d["n_pairs"] == 20 and d["allocation"] == "equal"), None)
 
-    x_years = period_end_years(years)
+    x_years = period_end_years(years, us_data)
 
     fig, ax = plt.subplots(figsize=(13, 6))
 

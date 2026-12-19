@@ -37,10 +37,7 @@ from cr_client import CetaResearch
 
 # ─── Default paths ────────────────────────────────────────────────────────────
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_INPUT = os.path.join(
-    _ROOT, "..", "ts-content-creator", "content", "_current",
-    "pairs-03-cointegration", "results", "cointegrated_pairs.csv"
-)
+DEFAULT_INPUT = os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")
 
 # ─── Screen parameters ────────────────────────────────────────────────────────
 DEFAULT_TOP_N        = 20
@@ -154,7 +151,8 @@ def compute_current_zscore(con, pair):
     sym_a       = pair["symbol_a"]
     sym_b       = pair["symbol_b"]
     beta        = float(pair["hedge_ratio"])
-    spread_mean = float(pair["spread_mean"])
+    # OLS puts the fit window's mean of price_a - beta * price_b at the intercept, whichever spread_mean a file holds.
+    spread_mean = float(pair["intercept"])
     spread_std  = float(pair["spread_std"])
 
     if spread_std < 1e-10:

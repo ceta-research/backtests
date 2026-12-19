@@ -7,6 +7,8 @@ Two severities:
   MISLABEL     - the series is the charted exchange's own benchmark, but the
                  legend/title calls it "S&P 500".
 
+NO_BENCH_LINE marks reviewed event studies with no regional benchmark line to label.
+
 Affected = the topic's results prove at least one non-US exchange was measured
 against a non-SPY benchmark (its stored benchmark series differs from the US
 one, or it carries an explicit non-SPY benchmark_name).
@@ -18,7 +20,7 @@ import os
 import re
 import sys
 
-ROOT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 US_KEYS = {"US_MAJOR", "NYSE_NASDAQ_AMEX", "US", "NYSE", "NASDAQ", "NYSE_NASDAQ"}
 # Benchmark-awareness is spelled at least eight different ways across topics.
 # Every spelling missing from this list becomes a FALSE POSITIVE: the topic is
@@ -36,6 +38,17 @@ HARDCODED_LABEL = re.compile(r'["\']S&P 500|["\']SPY["\']|label\s*=\s*["\']SPY')
 # Listed here so the classifier can reach a clean zero instead of a standing
 # count that everyone has to remember to ignore.
 REVIEW_ALLOWLIST = {"fcf-compounders", "high-yield-quality"}
+
+# Checked by hand: event studies that chart abnormal returns (CAR), with no benchmark line or index
+# name on a regional chart, so no label is missing.
+CAR_BARS = "event study: abnormal returns (CAR), no benchmark line on a regional chart"
+NO_BENCH_LINE = {
+    "beat-streaks": CAR_BARS + "; its comparison chart's TAI_TWO and SET legs ran against SPY (RESULTS_PROVENANCE.md)",
+    "earnings-surprise": CAR_BARS,
+    "post-earnings-dip": CAR_BARS,
+    "pre-earnings": CAR_BARS,
+    "upgrade-cluster": CAR_BARS,
+}
 
 
 def bench_series(entry):
@@ -169,12 +182,14 @@ def classify(topic):
         return "MISLABEL", []
     if AWARE.search(src):
         return "OK", []
+    if topic in NO_BENCH_LINE:
+        return "NO_BENCH_LINE", [NO_BENCH_LINE[topic]]
     return "NO_BENCH_LABEL", []
 
 
 def main():
     out = {"WRONG_SERIES": [], "STALE_RESULTS": [], "REVIEW_BRANCHED": [], "MISLABEL": [],
-           "OK": [], "NO_BENCH_LABEL": [], "PARSE_ERROR": []}
+           "OK": [], "NO_BENCH_LABEL": [], "NO_BENCH_LINE": [], "PARSE_ERROR": []}
     for cg in sorted(glob.glob(f"{ROOT}/*/generate_charts.py")):
         topic = os.path.basename(os.path.dirname(cg))
         affected, names = topic_is_affected(topic)
@@ -186,7 +201,7 @@ def main():
     print(f"{'VERDICT':<16}{'TOPIC':<30}{'BENCHMARKS':<40}REASON")
     print("-" * 120)
     for verdict in ["WRONG_SERIES", "STALE_RESULTS", "REVIEW_BRANCHED", "MISLABEL",
-                    "PARSE_ERROR", "NO_BENCH_LABEL", "OK"]:
+                    "PARSE_ERROR", "NO_BENCH_LABEL", "NO_BENCH_LINE", "OK"]:
         for topic, names, reasons in out[verdict]:
             r = reasons[0] if reasons else ""
             print(f"{verdict:<16}{topic:<30}{str(names)[:38]:<40}{r}")

@@ -66,7 +66,7 @@ def plot_cumulative(data, label, bench_label, output_path, legend_label=None):
     port_curve = cumulative_growth(port_rets)
     spy_curve = cumulative_growth(spy_rets)
 
-    x = period_end_years(years)
+    x = period_end_years(years, data)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,

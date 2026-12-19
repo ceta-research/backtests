@@ -15,7 +15,7 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
-                         benchmark_money, benchmark_tick, currency_code, localize_money_title, money,
+                         benchmark_money, benchmark_tick, currency_code, growth_x, localize_money_title, money,
                          money_axis_label, money_formatter, own_index_handles, own_index_verdict,
                          style_own_index_bars, usd_proxy_note)
 
@@ -154,23 +154,6 @@ def skip_chart(filename, why):
     stale = out.exists()
     out.unlink(missing_ok=True)
     print(f"  Skipping {filename}: {why}" + (" (deleted the stale PNG)" if stale else ""))
-
-
-def growth_x(ex):
-    """x of the start value, then of each annual_returns year's end, in fractional years.
-
-    "year" is the year its quarters start in. It ends at its last quarter's exit date: a 2025
-    of three quarters at 2025.75, not 2026. Files from before the rerun carry no period_data:
-    whole years there.
-    """
-    span = {}  # year -> [first quarter's start, last quarter's end]
-    for p in ex.get("period_data") or []:
-        if p.get("portfolio_return") is None or p.get("spy_return") is None:
-            continue  # not in annual_returns
-        start, end = (int(d[:4]) + (int(d[5:7]) - 1) / 12 for d in (p["rebalance_date"], p["exit_date"]))
-        span.setdefault(int(start), [start, end])[1] = end
-    years = [ar["year"] for ar in ex["annual_returns"]]
-    return [span.get(years[0], [years[0]])[0]] + [span.get(y, [y, y + 1])[1] for y in years]
 
 
 def get_cumulative_growth(exchange_key, initial=10000):

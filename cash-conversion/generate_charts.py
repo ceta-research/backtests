@@ -92,14 +92,6 @@ def cash_years(d, t):
     return d.get("cash_periods", {}).get(t, 0)
 
 
-def bench_name(data, universe):
-    """Name of the index the "spy"/"sp500" fields hold (local index after the rerun)."""
-    b = data[universe].get("benchmark")
-    if isinstance(b, dict) and b.get("name"):
-        return b["name"]
-    return benchmark_label(data, universe)
-
-
 def chart_cumulative_growth(data, universe, region):
     """Chart 1: Cumulative growth - Low CCC vs Mid CCC vs High CCC vs SPY."""
     d = data[universe]
@@ -121,7 +113,7 @@ def chart_cumulative_growth(data, universe, region):
     mid_cagr = d["portfolios"]["mid_ccc"]["cagr"]
     high_cagr = d["portfolios"]["high_ccc"]["cagr"]
     spy_cagr = d["portfolios"]["sp500"]["cagr"]
-    bench = bench_name(data, universe)
+    bench = benchmark_label(data, universe)
     cash = {t: f", cash {cash_years(d, t)} of {len(ar)} yrs" if cash_years(d, t) else ""
             for t in ("low", "mid", "high")}
 
@@ -181,7 +173,7 @@ def chart_annual_returns(data, universe, region):
     years = [row["year"] for row in ar]
     low_returns = [row["low"] for row in ar]
     spy_returns = [row["spy"] for row in ar]
-    bench = bench_name(data, universe)
+    bench = benchmark_label(data, universe)
 
     fig, ax = plt.subplots(figsize=(12, 7))
 
@@ -289,7 +281,7 @@ def chart_comparison_cagr(data):
     ax.set_axisbelow(True)
 
     for i, (u, c, b, e, _) in enumerate(legs):
-        ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {bench_name(data, u)})",
+        ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {benchmark_label(data, u)})",
                 va="center", fontsize=9)
 
     fig.text(0.5, -0.04, comparison_footer(data, legs, excluded),

@@ -10,6 +10,7 @@ entirely.
 Use `benchmark_label(data, key)` for the legend and `benchmark_cumulative(
 data, key)` for the series, both keyed on the exchange being charted.
 """
+import math
 import os
 import re
 import sys
@@ -85,17 +86,27 @@ def _clean_benchmark_name(name):
     return name
 
 
+def _benchmark_names(entry):
+    """The benchmark names a results entry records, in the order a legend prefers them."""
+    entry = entry or {}
+    bench = entry.get("benchmark")
+    if isinstance(bench, dict):
+        bench = [bench.get("name"), bench.get("symbol")]
+    else:
+        bench = [bench]
+    names = [entry.get("benchmark_name"), *bench]
+    return [n.strip() for n in names if isinstance(n, str) and n.strip()]
+
+
 def benchmark_label(data, exchange_key, default="S&P 500"):
     """Human name of the benchmark an exchange was measured against.
 
-    Prefers the benchmark_name recorded by the backtest. Falls back to the
-    local index for that exchange, then to `default` for exchanges that
-    genuinely used SPY (no local index available at run time).
+    Prefers benchmark_name, then benchmark as a string or a dict's name
+    or symbol. Falls back to the exchange's local index, then to `default`.
     """
-    entry = (data or {}).get(exchange_key) or {}
-    name = entry.get("benchmark_name") or entry.get("benchmark")
-    if isinstance(name, str) and name:
-        return _clean_benchmark_name(name)
+    names = _benchmark_names((data or {}).get(exchange_key))
+    if names:
+        return _clean_benchmark_name(names[0])
     ex = RESULT_KEY_TO_EXCHANGE.get(exchange_key, exchange_key)
     symbol = LOCAL_INDEX_BENCHMARKS.get(ex)
     if symbol:
@@ -103,9 +114,105 @@ def benchmark_label(data, exchange_key, default="S&P 500"):
     return default
 
 
-def period_end_years(years):
-    """The growth axis for periods that start in `years`: the first start year, then each period's end."""
-    return [years[0]] + [y + 1 for y in years]
+PERIODS_PER_YEAR = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}
+
+
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _fractional_year(date):
+    """A YYYY-MM-DD date as a fractional year by its month: 2025-07-01 is 2025.5."""
+    return int(date[:4]) + (int(date[5:7]) - 1) / 12
+
+
+def _priced_periods(entry):
+    """(start, end) in fractional years of each period_data row that annual_returns counts: a dict whose
+    portfolio_return is set, whose spy_return is set or absent, and whose two dates read as YYYY-MM-DD."""
+    for p in entry.get("period_data") or []:
+        if not isinstance(p, dict) or p.get("portfolio_return") is None or p.get("spy_return", 0) is None:
+            continue
+        dates = [p.get("rebalance_date"), p.get("exit_date")]
+        if all(isinstance(d, str) and DATE.match(d) and 1 <= int(d[5:7]) <= 12 for d in dates):
+            yield _fractional_year(dates[0]), _fractional_year(dates[1])
+
+
+def periods_per_year(entry):
+    """An entry's periods a year: from its frequency, else (no frequency field) from n_periods / years; None
+    unless that gives 1, 2, 4 or 12."""
+    if entry.get("frequency") is not None:
+        return PERIODS_PER_YEAR.get(entry["frequency"])
+    n, years = entry.get("n_periods"), entry.get("years")
+    if not (_number(n) and _number(years) and n > 0 and years > 0):
+        return None
+    ppy = round(n / years)
+    return ppy if ppy in PERIODS_PER_YEAR.values() else None
+
+
+def last_period_end(entry):
+    """Where an entry's last annual_returns year ends when it holds less than a year, else None.
+
+    The latest exit of its dated periods that start that year, else its period count: k periods of a year of ppy
+    end at year + k / ppy, for metrics.compute_annual_returns' floor (at least half a year) up to a whole year.
+    k is what total_rebalances leaves after whole years, as each grid starts a year, else n_periods less the
+    earlier rows' periods, which a short first year or a dropped period throws off.
+    None for an entry with a partial_year, whose short year is that partial point.
+    """
+    annual = entry.get("annual_returns") or []
+    if not annual or entry.get("partial_year") or not isinstance(annual[-1], dict):
+        return None
+    year = annual[-1].get("year")
+    if not isinstance(year, int) or isinstance(year, bool):
+        return None
+    ends = [end for start, end in _priced_periods(entry) if int(start) == year]
+    if ends:
+        end = max(ends)
+    else:
+        ppy, n, total = periods_per_year(entry), entry.get("n_periods"), entry.get("total_rebalances")
+        if not ppy:
+            return None
+        if _number(total) and total == int(total) and total > 0:
+            k = (int(total) - 1) % ppy + 1
+        elif _number(n) and n == int(n):
+            k = n - ppy * (len(annual) - 1)
+        else:
+            return None
+        if not max(1, ppy // 2) <= k < ppy:
+            return None
+        end = year + k / ppy
+    return end if end < year + 1 else None
+
+
+def _end_short_year(xs, entry, last_year):
+    """xs with its last point moved to last_period_end(entry), when the entry's last year is last_year."""
+    end = last_period_end(entry) if entry else None
+    if end is not None and entry["annual_returns"][-1]["year"] == last_year:
+        xs[-1] = end
+    return xs
+
+
+def growth_x(entry):
+    """x of the start value, then of each annual_returns year's end, in fractional years.
+
+    A year ends at its last period's exit date: a 2025 of three quarters at 2025.75, not 2026. An entry with no
+    period_data puts each year's end at year + 1, its short last year's at last_period_end.
+    """
+    span = {}  # year -> [first period's start, last period's end], in any row order
+    for start, end in _priced_periods(entry):
+        s = span.setdefault(int(start), [start, end])
+        s[0], s[1] = min(s[0], start), max(s[1], end)
+    years = [ar["year"] for ar in entry["annual_returns"]]
+    xs = [span.get(years[0], [years[0]])[0]] + [span.get(y, [y, y + 1])[1] for y in years]
+    return _end_short_year(xs, entry, years[-1])
+
+
+def period_end_years(years, entry=None):
+    """The growth axis for periods that start in `years`: the first start year, then each period's end. Given the
+    entry the years come from, a short last year ends at last_period_end(entry)."""
+    return _end_short_year([years[0]] + [y + 1 for y in years], entry, years[-1])
 
 
 def benchmark_cumulative(data, exchange_key, initial=10000):
@@ -117,7 +224,7 @@ def benchmark_cumulative(data, exchange_key, initial=10000):
     annual = entry.get("annual_returns") or []
     if not annual:
         return [], []
-    return period_end_years([ar["year"] for ar in annual]), _compound(annual, "spy", initial)
+    return period_end_years([ar["year"] for ar in annual], entry), _compound(annual, "spy", initial)
 
 
 def _compound(rows, field, initial):
@@ -184,7 +291,7 @@ def growth_series(entry, field="portfolio", initial=10000):
     py = entry.get("partial_year")
     if not annual and not py:
         return [], []
-    xs = period_end_years([ar["year"] for ar in annual]) if annual else [py["year"]]
+    xs = period_end_years([ar["year"] for ar in annual], entry) if annual else [py["year"]]
     if py:
         xs.append(py["year"] + py["year_fraction"])
     return xs, _compound(annual + ([py] if py else []), field, initial)
@@ -278,10 +385,7 @@ def _series_matches_us(data, exchange_key, tol=0.02, min_years=5):
 
 def _recorded_benchmark_is_spy(entry):
     """True if the recorded benchmark is SPY/S&P 500, False if it names another, None if none."""
-    names = [
-        (entry or {}).get(f)
-        for f in ("benchmark_symbol", "benchmark_name", "benchmark")
-    ]
+    names = [(entry or {}).get("benchmark_symbol"), *_benchmark_names(entry)]
     names = [n for n in names if isinstance(n, str) and n.strip()]
     if not names:
         return None

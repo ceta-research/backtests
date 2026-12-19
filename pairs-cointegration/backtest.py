@@ -63,14 +63,8 @@ from cr_client import CetaResearch
 
 # ─── Default paths ────────────────────────────────────────────────────────────
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_INPUT = os.path.join(
-    _ROOT, "..", "ts-content-creator", "content", "_current",
-    "pairs-02-screening", "results", "candidate_pairs.csv"
-)
-DEFAULT_OUTPUT = os.path.join(
-    _ROOT, "..", "ts-content-creator", "content", "_current",
-    "pairs-03-cointegration", "results", "cointegrated_pairs.csv"
-)
+DEFAULT_INPUT = os.path.join(_ROOT, "pairs-screening", "results", "candidate_pairs.csv")
+DEFAULT_OUTPUT = os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")
 
 # ─── Analysis parameters ──────────────────────────────────────────────────────
 ADF_PVALUE_THRESHOLD = 0.05     # ADF test significance level
