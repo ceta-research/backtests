@@ -2142,12 +2142,14 @@ SCREEN_KINDS = [
      "fund_flag"),
 ]
 # sr-1's own hand list, each line beside its common, which stays: the live finds as the profile read them on
-# 2026-12-13, then the lines METHODOLOGY.md and DATA_QUALITY_ISSUES.md document, as it read them on 2026-12-19
+# 2026-12-13, then the lines METHODOLOGY.md and DATA_QUALITY_ISSUES.md document and WHLRD, as it read them on
+# 2026-12-19
 SCREEN_FINDS = {"AGNCL": "preferred", "HBANL": "preferred", "BHFAL": "debentures", "ZIONL": "notes", "FGSN": "notes",
                 "BNH": "notes", "SWH": "second line",
                 "ADAMH": "notes", "CIMO": "notes", "CIMP": "notes", "FCRZ": "notes", "FITBI": "preferred",
                 "GAINL": "notes", "NEWTL": "notes", "NYMTL": "preferred", "PMTV": "notes", "KTH": "certificate",
-                "NSS": "notes", "TANNL": "notes", "DHCNL": "notes", "OPINL": "notes", "WHLRL": "notes"}
+                "NSS": "notes", "TANNL": "notes", "DHCNL": "notes", "OPINL": "notes", "WHLRL": "notes",
+                "WHLRD": "preferred"}
 PROFILE_SR1 = [
     ("AGNCL", "NASDAQ", "AGNC Investment Corp.", "US00123Q8565", "0001423689", F, F, F, "REIT - Mortgage", "known", None),
     ("AGNC", "NASDAQ", "AGNC Investment Corp.", "US00123Q1040", "0001423689", F, F, F, "REIT - Mortgage", None, None),
@@ -2228,6 +2230,8 @@ PROFILE_SR1 = [
     ("OPI", "NASDAQ", "Office Properties Income Trust", "US67623C3079", "0001456772", F, F, F, "REIT - Office", None,
      None),
     ("WHLRL", "NASDAQ", "Wheeler Real Estate Investment Trust, Inc.", "US9630258047", "0001527541", F, F, F,
+     "REIT - Retail", "known", None),
+    ("WHLRD", "NASDAQ", "Wheeler Real Estate Investment Trust, Inc.", "US9630256066", "0001527541", F, F, F,
      "REIT - Retail", "known", None),
     ("WHLR", "NASDAQ", "Wheeler Real Estate Investment Trust, Inc.", "US9630256975", "0001527541", F, F, F,
      "REIT - Retail", None, None),
