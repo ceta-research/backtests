@@ -40,7 +40,8 @@ Gates:
                file from before the move
  16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
                caches with lag.load, writes the lag_rule block, keeps no 45-day lag and no
-               filing_epoch <= cut) or LAG_PENDING, and no listed name is stale
+               filing_epoch or filing_date <= cut, nor < ?) or LAG_PENDING, and no listed
+               name is stale
 
 Usage:  python scripts/verify_floor_guard.py
 """
@@ -881,7 +882,7 @@ LAG_PENDING = {
     'value-momentum', 'volume-confirmed-momentum', 'working-capital', 'yield-gap'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
-FILING_CUT = re.compile(r"\bfiling_epoch\s*<=")
+FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter
 LAG_MARKER = re.compile(r"\bLAG_RULES\b|\bLagRule\b|\bavail_epoch\b|[\"']lag_rule[\"']")   # a file's start on the rule
 
 
@@ -903,7 +904,7 @@ def dates_caches(tree):
 def lag_wiring(src):
     """Why a LAG_TOPICS file doesn't date its FY rows through the lag rule, as a list (empty when it does): it names
     its rule (LAG_RULES = LAG_RULES_V<n>), dates its caches (lag.load(client, con ...)), writes the rule's block into
-    its results ("lag_rule"), and keeps no fixed 45-day lag and no read cut on the period end (filing_epoch <=)."""
+    its results ("lag_rule"), and keeps no fixed 45-day lag and no read cut on the period end (filing_epoch or filing_date <=, or < ?)."""
     why, tree = [], ast.parse(src)
     if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V\d+\s*$", src, re.M):
         why.append("names no rule (LAG_RULES = LAG_RULES_V<n>)")
@@ -2290,10 +2291,15 @@ def main():
             ("a 45-day constant", ok16 + "FILING_LAG_DAYS = 45\n"),
             ("45 days in seconds", ok16 + "cut = e - 45 * 86400\n"),
             ("an FY read cut on the period end", ok16.replace("avail_epoch <= ?", "filing_epoch <= ?")),
-            ("a cut on an event day", ok16 + 'w = "m.filing_epoch <= EPOCH(s.event_date)"\n')):
+            ("a cut on an event day", ok16 + 'w = "m.filing_epoch <= EPOCH(s.event_date)"\n'),
+            ("a strict cut on the period end", ok16.replace("avail_epoch <= ?", "filing_epoch > ? AND filing_epoch < ?")),
+            ("a cut on a filing_date column", ok16 + 'w = "km.filing_date <= s.event_date"\n')):
         if not lag_wiring(src):
             print(f"    SELF-TEST FAIL: gate 16 no longer flags {label}")
             fails.append(("gate 16 wiring probe", label))
+    if lag_wiring(ok16 + 'w = f"filing_epoch < CASE symbol {whens} END"\n'):
+        print("    SELF-TEST FAIL: gate 16 reads a row's own-day bound (filing_epoch < CASE) as a read cut")
+        fails.append(("gate 16 false positive", "own-day bound"))
     if lag_wiring(ok16 + "MAX_LAG_DAYS = 450\nstale = t - timedelta(days=450)\n"):
         print("    SELF-TEST FAIL: gate 16 reads a 450-day staleness bound as a 45-day lag")
         fails.append(("gate 16 false positive", "450 days"))
