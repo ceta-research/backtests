@@ -30,9 +30,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (localize_money_title, money_axis_label, money_formatter,
                          benchmark_label, benchmark_cagr, benchmark_legend,
                          benchmark_money, currency_code, money,
-                         is_usd_benchmark_proxy, period_end_years)
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
+                         is_usd_benchmark_proxy, period_end_years, benchmark_tick, comparison_legend,
+                         has_cagrs, leg_excess, not_ranked_lines, own_index_handles, own_index_verdict,
+                         style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -40,8 +40,6 @@ CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 STRATEGY_NAME = "ETF Anti-Concentration"
 STRATEGY_COLOR = "#7B1FA2"  # Purple (distinct from crowding's blue)
 BENCH_COLOR = "#FF9800"
-EXCESS_POS_COLOR = "#4CAF50"
-EXCESS_NEG_COLOR = "#F44336"
 
 # Benchmark labels per exchange (matches LOCAL_INDEX_NAMES in data_utils.py)
 BENCHMARK_LABELS = {
@@ -64,9 +62,6 @@ COMPARISON_UNIVERSES = {
     "HKSE": "HKSE (Hong Kong)", "TAI": "TAI (Taiwan)", "JPX": "JPX (Japan)",
     "NYSE_NASDAQ": "NYSE+NASDAQ (US)",
 }
-# No local index data: measured against SPY in USD, so the gap is cross-currency
-CROSS_CCY_UNIVERSES = {"JNB"}
-CROSS_CCY_COLOR = "#9E9E9E"
 COMPARISON_NOTE = ("Each exchange in local currency vs its own local index. JNB has no local index data, "
                    "so its ZAR returns sit against the S&P 500 in USD (ZAR fell 4.8%/yr vs USD, 2005-2025).\n"
                    "*Norway: 12 periods (2013-2024). SAO and ASX excluded for data quality.")
@@ -171,51 +166,40 @@ def annual_returns_chart(results, exchange_name, output_path, bench_label="S&P 5
 
 def comparison_cagr_chart(all_results, output_path):
     """CAGR per exchange, with each exchange's own local benchmark CAGR as a marker."""
-    data = []
-    for uni, r in all_results.items():
-        if "error" in r or not r.get("portfolio"):
-            continue
-        cagr = r["portfolio"].get("cagr")
-        excess = r["comparison"].get("excess_cagr")
-        bench = benchmark_cagr(all_results, uni)
-        if cagr is not None and excess is not None and bench is not None:
-            data.append((uni, cagr, excess, bench, benchmark_label(all_results, uni)))
-
+    keys = [k for k, v in all_results.items() if "error" not in v and has_cagrs(v)]
+    if not keys:
+        return
     # Sorted by excess vs local index, as in the post's table
-    data.sort(key=lambda x: x[2], reverse=True)
-    names = [COMPARISON_UNIVERSES.get(d[0], d[0]) for d in data]
-    cagrs = [d[1] for d in data]
-    colors = [CROSS_CCY_COLOR if d[0] in CROSS_CCY_UNIVERSES
-              else EXCESS_POS_COLOR if d[2] > 0 else EXCESS_NEG_COLOR for d in data]
+    keys.sort(key=lambda k: leg_excess(all_results[k]), reverse=True)
+    names = [COMPARISON_UNIVERSES.get(k, k) for k in keys]
+    cagrs = [all_results[k]["portfolio"]["cagr"] for k in keys]
+    benches = [benchmark_cagr(all_results, k) for k in keys]
+    verdicts = [own_index_verdict(all_results, k) for k in keys]
 
     fig, ax = plt.subplots(figsize=(12, 8))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85)
-    ax.scatter([d[3] for d in data], range(len(data)), marker="|", s=500,
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    ax.scatter(benches, range(len(keys)), marker="|", s=500,
                linewidths=3, color="black", zorder=3)
 
-    for i, (uni, cagr, excess, bench, bname) in enumerate(data):
-        suffix = ", cross-currency" if uni in CROSS_CCY_UNIVERSES else ""
-        label = f"{cagr:.2f}% ({excess:+.2f}% vs {bname}{suffix})"
+    for i, (key, cagr, bench) in enumerate(zip(keys, cagrs, benches)):
+        excess = leg_excess(all_results[key])
+        label = f"{cagr:.2f}% ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
         ax.text(max(cagr, bench, 0) + 0.4, i, label, va="center", fontsize=8)
 
     ax.axvline(x=0, color="black", linewidth=0.5)
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=9)
     ax.set_xlabel("CAGR (%, local currency)")
-    ax.set_xlim(right=max(max(d[1], d[3]) for d in data) + 9)
+    ax.set_xlim(right=max(cagrs + benches) + 9)
     ax.set_title(f"{STRATEGY_NAME}: CAGR vs Local Benchmark by Exchange (2005-2025)",
                  fontsize=13, fontweight="bold")
-    ax.legend(handles=[
-        Patch(color=EXCESS_POS_COLOR, alpha=0.85, label="Beat local index"),
-        Patch(color=EXCESS_NEG_COLOR, alpha=0.85, label="Trailed local index"),
-        Patch(color=CROSS_CCY_COLOR, alpha=0.85, label="No local index (vs S&P 500, USD)"),
-        Line2D([], [], color="black", marker="|", linestyle="none", markersize=14,
-               markeredgewidth=3, label="Benchmark CAGR"),
-    ], loc="lower right")
+    comparison_legend(ax, own_index_handles(verdicts) + [benchmark_tick()])
     ax.grid(True, alpha=0.3, axis="x")
     ax.invert_yaxis()
-    fig.text(0.01, 0.005, COMPARISON_NOTE, fontsize=7.5, color="#555555", ha="left")
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.tight_layout()
+    notes = [COMPARISON_NOTE, *not_ranked_lines(all_results, keys, verdicts)]
+    fig.text(0.01, -0.01, "\n".join(notes), fontsize=7.5, color="#555555", ha="left", va="top")
     fig.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {output_path}")

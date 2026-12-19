@@ -3,10 +3,9 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
-                         money_axis_label, money_formatter, period_end_years, usd_clearance_line)
+                         money_axis_label, money_formatter, period_end_years, estimated_usd_bars,
+                         has_cagrs)
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 from pathlib import Path
 
@@ -197,23 +196,20 @@ def chart_comparison_cagr(filename):
     """
     exchanges_with_data = [
         (k, v) for k, v in data.items()
-        if v.get("invested_periods", 0) > 0 and not v.get("window_truncated", False)
+        if v.get("invested_periods", 0) > 0 and not v.get("window_truncated") and has_cagrs(v)
     ]
+    spy_cagr = ((data.get("NYSE_NASDAQ_AMEX") or {}).get("spy") or {}).get("cagr")
+    if not exchanges_with_data or spy_cagr is None:
+        return
     exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
 
     keys = [k for k, v in exchanges_with_data]
     names = [EXCHANGE_LABELS[k].replace("Coverage ", "", 1) for k in keys]
     cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
-    spy_cagr = data["NYSE_NASDAQ_AMEX"]["spy"]["cagr"]
     usds = [usd_cagr(k, c) for k, c in zip(keys, cagrs)]
-    beats = [u > spy_cagr for u in usds]
-    colors = ["#27ae60" if b else "#95a5a6" for b in beats]
 
     fig, ax = plt.subplots(figsize=(11, 7))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
-    fx_rows = [i for i, k in enumerate(keys) if k != "NYSE_NASDAQ_AMEX"]
-    ax.scatter([usds[i] for i in fx_rows], fx_rows, marker="D", s=40, color="black", zorder=3)
-    ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--")
+    clearance = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=11)
@@ -221,12 +217,6 @@ def chart_comparison_cagr(filename):
     ax.set_xlabel("CAGR (%, local currency)", fontsize=12, fontweight="bold")
     ax.set_xlim(0, max(cagrs + usds) + 6)
     ax.set_title("Dividend Coverage CAGR by Exchange (2000-2025)", fontsize=14, fontweight="bold", pad=15)
-    ax.legend(handles=[
-        Patch(color="#27ae60", alpha=0.85, label="Clears S&P 500 in USD (est.)"),
-        Patch(color="#95a5a6", alpha=0.85, label="Trails S&P 500 in USD (est.)"),
-        Line2D([], [], color="black", marker="D", linestyle="none", markersize=6, label="Est. USD CAGR"),
-        Line2D([], [], color="#e74c3c", linewidth=1.5, linestyle="--", label=f"S&P 500 ({spy_cagr}%, USD)"),
-    ], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
@@ -239,7 +229,7 @@ def chart_comparison_cagr(filename):
              "Data: Ceta Research | Coverage screen, annual rebalance (July), equal weight, 2000-2025\n"
              "Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
              "July 2000 to July 2025.\n"
-             f"Dashed line: S&P 500 total return (SPY) in USD. {usd_clearance_line(usds, names, beats)}",
+             f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}",
              ha="center", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

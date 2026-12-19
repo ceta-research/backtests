@@ -16,7 +16,7 @@ import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (currency_code, localize_money_title, money, money_axis_label,
-                         money_formatter, period_end_years)
+                         money_formatter, period_end_years, cagr_keys, leg_excess, style_sp500_comparison)
 import json
 import os
 import sys
@@ -204,20 +204,16 @@ def generate_comparison_chart(all_results, output_dir):
     except ImportError:
         return
 
-    valid = {k: v for k, v in all_results.items()
-             if v.get("portfolio", {}).get("cagr") is not None
-             and "error" not in v}
-    if len(valid) < 2:
+    keys = cagr_keys(all_results)
+    if len(keys) < 2:
         return
 
-    sorted_ex = sorted(valid.items(),
-                       key=lambda x: x[1]["portfolio"]["cagr"],
-                       reverse=True)
+    sorted_ex = [(k, all_results[k]) for k in keys]
     labels = [EXCHANGE_LABELS.get(k, k) for k, _ in sorted_ex]
     colors = [EXCHANGE_COLORS.get(k, STRATEGY_COLOR) for k, _ in sorted_ex]
     port_cagr = [v["portfolio"]["cagr"] for _, v in sorted_ex]
     spy_cagr = [v["spy"]["cagr"] for _, v in sorted_ex]
-    excess = [v["comparison"]["excess_cagr"] for _, v in sorted_ex]
+    excess = [leg_excess(v) for _, v in sorted_ex]
 
     # --- CAGR comparison ---
     x = range(len(labels))
@@ -227,8 +223,9 @@ def generate_comparison_chart(all_results, output_dir):
            color=colors, alpha=0.85)
     ax.bar([i for i in x], spy_cagr, width, label="SPY",
            color=SPY_COLOR, alpha=0.75)
-    ax.bar([i + width for i in x], excess, width, label="Excess CAGR",
-           color=["#2ca02c" if e >= 0 else "#d62728" for e in excess], alpha=0.85)
+    bars = ax.bar([i + width for i in x], excess, width, alpha=0.85)
+    handles, _ = ax.get_legend_handles_labels()
+    handles.extend(style_sp500_comparison(ax, bars, all_results, keys))
 
     ax.axhline(0, color="black", linewidth=0.5)
     ax.set_xticks(list(x))
@@ -236,7 +233,7 @@ def generate_comparison_chart(all_results, output_dir):
     ax.set_title(f"{STRATEGY_NAME}: CAGR Comparison Across Exchanges (2000–2025)",
                  fontsize=13, pad=12)
     ax.set_ylabel("CAGR (%)")
-    ax.legend()
+    ax.legend(handles=handles, loc="upper right", ncol=2, fontsize=9)
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
     out1 = os.path.join(output_dir, "1_comparison_cagr.png")

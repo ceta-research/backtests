@@ -17,7 +17,8 @@ import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_code,
-                         currency_prefix, localize_money_title, period_end_years)
+                         currency_prefix, localize_money_title, period_end_years, cagr_keys,
+                         comparison_legend, style_sp500_comparison)
 import os
 import sys
 
@@ -146,33 +147,19 @@ def plot_annual_returns(data, label, output_path):
 
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
-    exchanges = []
-    cagrs = []
-    spy_cagr = None
-
-    for exch, data in sorted(all_data.items(),
-                              key=lambda x: (x[1].get("portfolio") or {}).get("cagr") or -999,
-                              reverse=True):
-        if "error" in data or not data.get("portfolio"):
-            continue
-        cagr = data["portfolio"].get("cagr")
-        if cagr is not None:
-            exchanges.append(exch.replace("_", "+"))
-            cagrs.append(cagr)
-            if spy_cagr is None:
-                spy_cagr = data["spy"].get("cagr")
-
-    if not exchanges:
+    keys = cagr_keys(all_data)
+    if not keys:
         return
+    exchanges = [k.replace("_", "+") for k in keys]
+    cagrs = [all_data[k]["portfolio"]["cagr"] for k in keys]
+    spy_cagr = all_data[keys[0]]["spy"]["cagr"]
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    colors = [POSITIVE_COLOR if c >= (spy_cagr or 0) else NEGATIVE_COLOR for c in cagrs]
-    bars = ax.barh(exchanges, cagrs, color=colors, alpha=0.85)
-
-    if spy_cagr:
-        ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
-                   label=f"S&P 500, USD ({spy_cagr:.1f}%)")
-        ax.legend(fontsize=11)
+    bars = ax.barh(exchanges, cagrs, alpha=0.85)
+    handles = style_sp500_comparison(ax, bars, all_data, keys)
+    handles.append(ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
+                              label=f"S&P 500, USD ({spy_cagr:.2f}%)"))
+    comparison_legend(ax, handles)
 
     for bar, val in zip(bars, cagrs):
         ax.text(val + 0.1, bar.get_y() + bar.get_height() / 2,

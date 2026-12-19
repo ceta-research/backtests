@@ -587,7 +587,7 @@ def localize_money_title(title, exchange_key):
 
 
 # ---------------------------------------------------------------------------
-# Comparison charts: each market against its own index, never one S&P 500 line.
+# Comparison charts: each market against its own index or the S&P 500 in USD.
 # ---------------------------------------------------------------------------
 
 TIE_BAND = 0.2  # excess CAGR points, either way, that count as a tie
@@ -603,6 +603,26 @@ OWN_INDEX_STYLE = {  # verdict -> (colour, hatch, legend label)
     "thin": ("#9e9e9e", "..", "Too thin to test: not ranked"),
 }
 RANKED_VERDICTS = ("ahead", "not_called", "dividend", "div_tie", "tie", "behind")
+
+SP500_STYLE = {
+    "ahead": (*OWN_INDEX_STYLE["ahead"][:2], "Ahead of the S&P 500 in USD"),
+    "tie": (*OWN_INDEX_STYLE["tie"][:2], f"Within {TIE_BAND} pts of the S&P 500 (tie)"),
+    "behind": (*OWN_INDEX_STYLE["behind"][:2], "Trailed the S&P 500 in USD"),
+    "thin": OWN_INDEX_STYLE["thin"],
+}
+SP500_NOTE = ("Colours compare each market's local-currency CAGR with the S&P 500 in USD: "
+              "outside the US that gap is cross-currency, not an own-index verdict.")
+
+
+def has_cagrs(entry):
+    """Both the strategy and benchmark have a measured CAGR."""
+    return all((entry.get(series) or {}).get("cagr") is not None for series in ("portfolio", "spy"))
+
+
+def cagr_keys(data):
+    """Complete comparison rows in descending strategy CAGR order."""
+    return sorted((k for k, v in data.items() if "error" not in v and has_cagrs(v)),
+                  key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
 
 
 def leg_excess(entry):
@@ -632,6 +652,11 @@ def tie_verdict(excess):
     if abs(round(excess, 2)) < TIE_BAND:
         return "tie"
     return "behind" if excess < 0 else "ahead"
+
+
+def sp500_verdict(excess, invested=None):
+    """Verdict against the S&P 500 in USD, in CAGR points."""
+    return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)
 
 
 def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=(),
@@ -753,7 +778,7 @@ def benchmark_tick(label="Benchmark CAGR"):
                   markeredgewidth=3, label=label)
 
 
-def own_index_handles(verdicts, only=None):
+def own_index_handles(verdicts, only=None, style=OWN_INDEX_STYLE):
     """Legend patches for the verdicts present, in the shared style order."""
     from matplotlib.patches import Patch
 
@@ -762,18 +787,48 @@ def own_index_handles(verdicts, only=None):
         present.intersection_update(only)
     return [Patch(facecolor=colour, alpha=0.85, hatch=hatch,
                   edgecolor="white" if hatch else colour, label=label)
-            for verdict, (colour, hatch, label) in OWN_INDEX_STYLE.items() if verdict in present]
+            for verdict, (colour, hatch, label) in style.items() if verdict in present]
 
 
-def style_own_index_bars(bars, verdicts):
+def style_own_index_bars(bars, verdicts, style=OWN_INDEX_STYLE):
     """Apply each verdict's colour and hatch to an existing bar."""
     for bar, verdict in zip(bars, verdicts):
-        colour, hatch, _ = OWN_INDEX_STYLE[verdict]
+        colour, hatch, _ = style[verdict]
         bar.set_facecolor(colour)
         bar.set_hatch(hatch)
         if hatch:
             bar.set_edgecolor("white")
             bar.set_linewidth(0)
+
+
+def comparison_legend(ax, handles):
+    """Keep the legend below horizontal bars and their end labels."""
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.12),
+              ncol=min(3, len(handles)), fontsize=9, frameon=False)
+
+
+def style_sp500_comparison(ax, bars, data, keys):
+    """Style local-currency returns compared with SPY and return their legend patches."""
+    verdicts = [sp500_verdict(leg_excess(data[k]), leg_invested(data[k])) for k in keys]
+    style_own_index_bars(bars, verdicts, style=SP500_STYLE)
+    ax.figure.text(0.5, -0.01, SP500_NOTE, ha="center", va="top", fontsize=8, color="#555555")
+    return own_index_handles(verdicts, style=SP500_STYLE)
+
+
+def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr):
+    """Draw local CAGRs with USD markers and return the footer's USD verdict sentence."""
+    from matplotlib.lines import Line2D
+
+    verdicts = [sp500_verdict(round(u - spy_cagr, 2)) for u in usds]
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts, style=SP500_STYLE)
+    fx_rows = [i for i, k in enumerate(keys) if k != "NYSE_NASDAQ_AMEX"]
+    ax.scatter([usds[i] for i in fx_rows], fx_rows, marker="D", s=40, color="black", zorder=3)
+    line = ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
+                      label=f"S&P 500 ({spy_cagr}%, USD)")
+    marker = Line2D([], [], color="black", marker="D", linestyle="none", markersize=6, label="Est. USD CAGR")
+    comparison_legend(ax, own_index_handles(verdicts, style=SP500_STYLE) + [marker, line])
+    return usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])
 
 
 def save_own_index_chart(data, keys, names, out_path, title, footer_lines,

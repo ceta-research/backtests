@@ -28,7 +28,8 @@ except ImportError:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
-                         money_formatter, period_end_years)
+                         money_formatter, period_end_years, cagr_keys, comparison_legend,
+                         style_sp500_comparison)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -36,8 +37,6 @@ CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 STRATEGY_NAME = "ETF Anti-Crowding"
 STRATEGY_COLOR = "#2196F3"
 SPY_COLOR = "#FF9800"
-EXCESS_POS_COLOR = "#4CAF50"
-EXCESS_NEG_COLOR = "#F44336"
 
 
 def load_results(filename):
@@ -121,38 +120,29 @@ def annual_returns_chart(results, exchange_name, output_path):
 
 def comparison_cagr_chart(all_results, output_path):
     """CAGR comparison across all exchanges."""
-    data = []
-    for uni, r in all_results.items():
-        if "error" in r or not r.get("portfolio"):
-            continue
-        cagr = r["portfolio"].get("cagr")
-        excess = r["comparison"].get("excess_cagr")
-        avg_etf = r.get("avg_etf_count", 0)
-        signal = "Strong" if avg_etf < 30 else ("Moderate" if avg_etf < 80 else "Weak")
-        if cagr is not None:
-            data.append((uni, cagr, excess or 0, signal))
-
-    data.sort(key=lambda x: x[1], reverse=True)
-    names = [d[0] for d in data]
-    cagrs = [d[1] for d in data]
-    colors = [EXCESS_POS_COLOR if d[2] > 0 else EXCESS_NEG_COLOR for d in data]
-    signals = [d[3] for d in data]
-
+    names = cagr_keys(all_results)
+    if not names:
+        return
+    cagrs = [all_results[k]["portfolio"]["cagr"] for k in names]
     fig, ax = plt.subplots(figsize=(12, 8))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85)
+    handles = style_sp500_comparison(ax, bars, all_results, names)
 
-    # Add signal strength labels
-    for i, (name, cagr, excess, signal) in enumerate(data):
+    for i, (name, cagr) in enumerate(zip(names, cagrs)):
+        avg_etf = all_results[name].get("avg_etf_count", 0)
+        signal = "Strong" if avg_etf < 30 else ("Moderate" if avg_etf < 80 else "Weak")
         label = f" {cagr:.1f}% ({signal})"
         ax.text(max(cagr + 0.3, 0.5), i, label, va="center", fontsize=8)
 
-    ax.axvline(x=10.61, color=SPY_COLOR, linewidth=2, linestyle="--", label="SPY (10.61%)")
+    spy_cagr = all_results[names[0]]["spy"]["cagr"]
+    handles.append(ax.axvline(x=spy_cagr, color=SPY_COLOR, linewidth=2, linestyle="--",
+                              label=f"SPY ({spy_cagr:.2f}%)"))
+    comparison_legend(ax, handles)
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=9)
     ax.set_xlabel("CAGR (%)")
     ax.set_title(f"{STRATEGY_NAME}: CAGR by Exchange (2005-2025)",
                  fontsize=13, fontweight="bold")
-    ax.legend(loc="lower right")
     ax.grid(True, alpha=0.3, axis="x")
     ax.invert_yaxis()
     fig.tight_layout()

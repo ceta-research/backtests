@@ -28,7 +28,8 @@ except ImportError:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
-                         money_formatter, period_end_years)
+                         money_formatter, period_end_years, cagr_keys, comparison_legend, leg_excess,
+                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -36,8 +37,6 @@ CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 STRATEGY_NAME = "Low Rebalancing Exposure"
 STRATEGY_COLOR = "#7B1FA2"  # Purple (distinct from anti-crowding blue)
 SPY_COLOR = "#FF9800"
-EXCESS_POS_COLOR = "#4CAF50"
-EXCESS_NEG_COLOR = "#F44336"
 
 
 def load_results(filename):
@@ -120,7 +119,7 @@ def annual_returns_chart(results, exchange_name, output_path):
 
 
 SHORT_WINDOW_NAMES = {"OSL": "Norway (OSL)"}
-US_KEY = "NYSE_NASDAQ"   # the SPY reference lines read this leg's benchmark
+US_KEY = "NYSE_NASDAQ"   # the drawdown reference line reads this leg's benchmark
 
 
 def measured_span(r):
@@ -152,40 +151,36 @@ def ranked_legs(all_results):
 
 def comparison_cagr_chart(all_results, output_path):
     """CAGR comparison across all exchanges."""
-    data = []
     legs, cut_note = ranked_legs(all_results)
-    for uni, r in legs.items():
-        cagr = r["portfolio"].get("cagr")
-        excess = r["comparison"].get("excess_cagr")
-        avg_ratio = r.get("avg_ownership_ratio", 0)
-        if cagr is not None:
-            data.append((uni, cagr, excess or 0, avg_ratio))
-
-    data.sort(key=lambda x: x[1], reverse=True)
-    names = [d[0] for d in data]
-    cagrs = [d[1] for d in data]
-    colors = [EXCESS_POS_COLOR if d[2] > 0 else EXCESS_NEG_COLOR for d in data]
+    names = cagr_keys(legs)
+    if not names:
+        return
+    cagrs = [legs[k]["portfolio"]["cagr"] for k in names]
+    excesses = [leg_excess(legs[k]) for k in names]
+    verdicts = [own_index_verdict(all_results, k, excess=e) for k, e in zip(names, excesses)]
 
     fig, ax = plt.subplots(figsize=(12, 8))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85)
+    bars = ax.barh(range(len(names)), cagrs, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    for i, (key, cagr, excess) in enumerate(zip(names, cagrs, excesses)):
+        label = f"{cagr:.1f}% ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
+        ax.text(max(cagr, 0) + 0.3, i, label, va="center", fontsize=8)
 
-    for i, (name, cagr, excess, ratio) in enumerate(data):
-        label = f" {cagr:.1f}% (ex: {excess:+.1f}%)"
-        ax.text(max(cagr + 0.3, 0.5), i, label, va="center", fontsize=8)
-
-    spy_cagr = all_results[US_KEY]["spy"]["cagr"]
-    ax.axvline(x=spy_cagr, color=SPY_COLOR, linewidth=2, linestyle="--", label=f"SPY ({spy_cagr:.2f}%)")
+    ax.set_xlim(right=max(cagrs) + 9)
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=9)
     ax.set_xlabel("CAGR (%)")
     ax.set_title(f"{STRATEGY_NAME}: CAGR by Exchange vs Local Benchmarks (2005-2025)",
                  fontsize=13, fontweight="bold")
-    ax.legend(loc="lower right")
+    comparison_legend(ax, own_index_handles(verdicts))
     ax.grid(True, alpha=0.3, axis="x")
     ax.invert_yaxis()
     fig.tight_layout()
+    notes = not_ranked_lines(all_results, names, verdicts)
     if cut_note:
-        fig.text(0.5, -0.01, cut_note, ha="center", va="top", fontsize=9, color="#555555")
+        notes.append(cut_note)
+    if notes:
+        fig.text(0.5, -0.01, "\n".join(notes), ha="center", va="top", fontsize=8, color="#555555")
     fig.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {output_path}")
