@@ -42,7 +42,8 @@ the posts. Each generator runs from a copy in a temp dir on its committed result
   8 ROE       roe-dupont's comparison draws its four series each in its own colour, as its legend names them,
               and says in a footer that bar colours mark the portfolio, not a verdict
   9 RUNS      every generator in scope runs to the end and draws its named charts
- 10 MUTANTS   each check above fails on code that breaks it
+ 10 MUTANTS   each check above fails on code that breaks it: each of MUTANTS runs its topics the way its
+              checks read them (as committed, nudged, or on the window file; 6 reads chart_utils alone)
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -189,6 +190,8 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("52-week-high", C1, "NYSE", "behind"),                # -2.84
     ("income-quality", C1, "Korea", "ahead"),              # +1.64
     ("income-quality", C1, "India", "behind"),             # -1.18
+    ("income-quality", C1, "UK", "ahead"),                 # +6.30, its high-low spread 0.05
+    ("income-quality", C1, "Taiwan", "ahead"),             # +2.63, its high-low spread -0.84
     ("etf-underowned", C1, "XETRA", "behind"),             # -1.38 against the S&P 500
     ("etf-crowding", C1, "SAO", "ahead"),                  # +1.02
     ("etf-crowding", C1, "JNB", "ahead"),                  # +0.36
@@ -242,6 +245,37 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      'ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")',
      'ax.legend(handles=own_index_handles(verdicts)[::-1] + [benchmark_tick()], fontsize=9, loc="lower right")',
      ("deleveraging",)),
+    (("2n",), "high-yield/generate_charts.py", "verdicts = [own_index_verdict(all_results, k) for k in keys]",
+     'verdicts = ["ahead" if all_results[k]["portfolio"]["cagr"] > all_results[k]["spy"]["cagr"] else "behind" '
+     'for k in keys]', ("high-yield",)),
+    ((3,), "etf-rebalancing/generate_charts.py",
+     "verdicts = [own_index_verdict(all_results, k, excess=e) for k, e in zip(names, excesses)]",
+     'verdicts = ["tie" for k in names]', ("etf-rebalancing",)),
+    ((3,), "income-quality/generate_charts.py", "verdict = own_index_verdict(all_data, key, excess=leg_excess(leg))",
+     'verdict = {"ahead": "behind", "behind": "ahead"}.get(v := own_index_verdict(all_data, key, '
+     'excess=leg_excess(leg)), v)', ("income-quality",)),
+    ((3,), "income-quality/generate_charts.py", "'excess_cagr': data.get('high_excess_cagr')",
+     "'excess_cagr': data.get('high_low_spread')", ("income-quality",)),
+    (("2n",), "quality-momentum/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_data, keys)",
+     'handles = style_sp500_comparison(ax, bars, all_data, keys); [b.set_facecolor("#27ae60" if c >= spy_cagr '
+     'else "#c0392b") for b, c in zip(bars, cagrs)]', ("quality-momentum",)),
+    ((4,), "dcf-threshold/generate_charts.py", "bars = ax.bar([i + width for i in x], excess, width, alpha=0.85)",
+     "bars = ax.bar([i + width for i in x], excess, width, alpha=0.85); bars = ax.containers[0]",
+     ("dcf-threshold",)),
+    (("5n",), "chart_utils.py", 'usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])',
+     "usd_clearance_line(usds, names, [u > spy_cagr for u in usds])", ("dividend-coverage",)),
+    ((4,), "relative-strength/generate_charts.py", 'fontsize=8, color="#333333")',
+     'fontsize=8, color="#27ae60" if exc >= 0 else "#c0392b")', ("relative-strength",)),
+    ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
+    ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
+     "return tie_verdict(excess)", ()),
+    ((7,), "rising-yield/generate_charts.py",
+     "verdicts = [own_index_verdict(data, k, excess=leg_excess(v)) for k, v in ranked]",
+     'verdicts = [__import__("chart_utils").sp500_verdict(round(usd_cagr(k, v["portfolio"]["cagr"]) '
+     '- us_spy("cagr"), 2)) for k, v in ranked]', ("rising-yield",)),
+    ((3,), "etf-underowned/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_results, names)",
+     'handles = style_sp500_comparison(ax, bars, {k: {"portfolio": all_results[k]["portfolio"], '
+     '"spy": all_results[k]["spy"]} for k in names}, names)', ("etf-underowned",)),
 ]
 FAIL = []
 
@@ -725,21 +759,28 @@ def rule_failures(cu):
     return out
 
 
-CHECKS = {1: count_failures, 2: colour_failures, "2n": nudged_failures, 3: pin_failures, 4: style_failures}
+CHECKS = {   # check -> (results mode, failures(runs, st, cu)); 6 reads only the mutant's chart_utils
+    1: ("", lambda r, st, cu: count_failures(r)), 2: ("", lambda r, st, cu: colour_failures(r, st)),
+    "2n": ("nudge", lambda r, st, cu: nudged_failures(r, st)), 3: ("", lambda r, st, cu: pin_failures(r, st)),
+    4: ("", lambda r, st, cu: style_failures(r, st)), 5: ("", sp500_failures), "5n": ("nudge", sp500_failures),
+    6: (None, lambda r, st, cu: rule_failures(cu)), 7: ("window", lambda r, st, cu: window_failures(r, st)),
+}
 
 
-def mutant_failures(st):
-    """Check 10: each mutant makes each check it names fail ("2n": check 2 on nudged results), on a copy of the
+def mutant_failures(st, cu):
+    """Check 10: each mutant makes each check it names fail ("2n", "5n": on nudged results), on a copy of the
     file it breaks."""
     out = []
     for checks, rel, old, new, topics in MUTANTS:
         with mutant_copy(rel, old, new) as copy:
             if not check(copy is not None, f"10 MUTANTS anchor {old!r} in {rel} not found once"):
                 continue
-            runs = {nudged: run(topics, *copy, "nudge" if nudged else "")
-                    for nudged in {n == "2n" for n in checks}}
+            runs = {m: run(topics, *copy, m) for m in {CHECKS[n][0] for n in checks} - {None}}
+            mutant_cu = use_chart_utils(copy[0]) if copy[0] != CHART_UTILS else cu
+            failed = {n: CHECKS[n][1](runs.get(CHECKS[n][0]), st, mutant_cu) for n in checks}
+            use_chart_utils(CHART_UTILS)
         for n in checks:
-            if not CHECKS[n](runs[n == "2n"], st):
+            if not failed[n]:
                 out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
     return out
 
@@ -775,7 +816,7 @@ def main():
         for what in failures:
             check(False, f"{n} {label} {what}")
     if not only:
-        for what in mutant_failures(st):
+        for what in mutant_failures(st, cu):
             check(False, f"10 MUTANTS {what}")
     if FAIL:
         print(f"FAIL: {len(FAIL)} checks failed")
