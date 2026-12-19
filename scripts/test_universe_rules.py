@@ -2127,7 +2127,7 @@ ADR_LINES = {"RDS-B", "WIMI", "JP", "CEO"}   # ur-6's hand-list lines of kind AD
 SR1_ORDER = [r for r in V4_ORDER if r not in INDEX_REASONS]
 # The lines sr-1 keeps and ur-6 removes, each by an index reason or as an unflagged ADR
 SR1_KEPT = {"NVS", "PBR", "SJT", "DMLP", "EPD", "MPLX", "MARPS", "APLP", "NEN", "MSB", "FISK", "8951.T", "3269.T",
-            *ADR_LINES}
+            "NS", *ADR_LINES}
 # Lines shaped like the live screens' lists (symbol, exchange, companyName, isin, cik, isFund, isEtf, isAdr,
 # industry, sr-1 reason wanted, ur-6 reason wanted): a warrant, a preferred, a SPAC unit, a SPAC right and a fund
 SCREEN_KINDS = [
@@ -2141,9 +2141,15 @@ SCREEN_KINDS = [
     ("STSGX", "NASDAQ", "American Beacon Stephens Small Cap Growth Fund", None, None, T, F, F, None, "fund_flag",
      "fund_flag"),
 ]
-# The live finds on sr-1's own hand list, as the profile read them on 2026-12-13, each beside its common, which stays
+# sr-1's own hand list, each line beside its common, which stays: the live finds as the profile read them on
+# 2026-12-13, then the lines METHODOLOGY.md and DATA_QUALITY_ISSUES.md document and WHLRD, as it read them on
+# 2026-12-19
 SCREEN_FINDS = {"AGNCL": "preferred", "HBANL": "preferred", "BHFAL": "debentures", "ZIONL": "notes", "FGSN": "notes",
-                "BNH": "notes", "SWH": "second line"}
+                "BNH": "notes", "SWH": "second line",
+                "ADAMH": "notes", "CIMO": "notes", "CIMP": "notes", "FCRZ": "notes", "FITBI": "preferred",
+                "GAINL": "notes", "NEWTL": "notes", "NYMTL": "preferred", "PMTV": "notes", "KTH": "certificate",
+                "NSS": "notes", "TANNL": "notes", "DHCNL": "notes", "OPINL": "notes", "WHLRL": "notes",
+                "WHLRD": "preferred"}
 PROFILE_SR1 = [
     ("AGNCL", "NASDAQ", "AGNC Investment Corp.", "US00123Q8565", "0001423689", F, F, F, "REIT - Mortgage", "known", None),
     ("AGNC", "NASDAQ", "AGNC Investment Corp.", "US00123Q1040", "0001423689", F, F, F, "REIT - Mortgage", None, None),
@@ -2168,6 +2174,67 @@ PROFILE_SR1 = [
      "known", "us_adr"),
     ("SWK", "NYSE", "Stanley Black & Decker, Inc.", "US8545021011", "0000093556", F, F, F,
      "Manufacturing - Tools & Accessories", None, None),
+    ("ADAMH", "NASDAQ", "Adamas Trust, Inc.", "US6496048165", "0001273685", F, F, F, "REIT - Mortgage", "known", None),
+    ("ADAM", "NASDAQ", "Adamas Trust, Inc.", "US6496048405", "0001273685", F, F, F, "REIT - Mortgage", None, None),
+    ("CIMO", "NYSE", "Chimera Investment Corporation", "US16934Q8776", "0001409493", F, F, F, "REIT - Mortgage",
+     "known", None),
+    ("CIMP", "NYSE", "Chimera Investment Corporation", "US16934Q8693", "0001409493", F, F, F, "REIT - Mortgage",
+     "known", None),
+    ("CIM", "NYSE", "Chimera Investment Corporation", "US16934Q8024", "0001409493", F, F, F, "REIT - Mortgage", None,
+     None),
+    ("FCRZ", "NYSE", "First Eagle Alternative Capital", None, "0001464963", F, F, F, "Asset Management", "known", None),
+    ("FCRD", "NASDAQ", "First Eagle Alternative Capital BDC, Inc.", "US26943B1008", "0001464963", F, F, F,
+     "Asset Management", None, None),
+    # FITBI's ISIN trades as FITB-PI, which its suffix removes under both
+    ("FITBI", "NASDAQ", "Fifth Third Bancorp", "US3167736053", "0000035527", F, F, F, "Banks - Regional", "known", None),
+    ("FITB-PI", "NYSE", "Fifth Third Bancorp", "US3167736053", "0000035527", F, F, F, "Banks - Regional", "us_suffix",
+     "us_suffix"),
+    ("FITB", "NYSE", "Fifth Third Bancorp", "US3167731005", "0000035527", F, F, F, "Banks - Regional", None, None),
+    ("GAINL", "NASDAQ", "Gladstone Investment Corporation", "US3765468752", "0001321741", F, F, F, "Asset Management",
+     "known", None),
+    ("GAIN", "NASDAQ", "Gladstone Investment Corp.", "US3765461070", "0001321741", F, F, F, "Asset Management", None,
+     None),
+    ("NEWTL", "NASDAQ", "Newtek Business Services Corp.", "US6525266093", "0001587987", F, F, F, "Asset Management",
+     "known", None),
+    ("NEWT", "NASDAQ", "NewtekOne, Inc.", "US6525262035", "0001587987", F, F, F, "Banks - Regional", None, None),
+    # NYMTL's ISIN trades as ADAML, which its name removes under both
+    ("NYMTL", "NASDAQ", "New York Mortgage Trust, Inc.", "US6496048652", "0001273685", F, F, F, "REIT - Mortgage",
+     "known", None),
+    ("ADAML", "NASDAQ", "Adamas Trust, Inc. - 6.875% Series F Fixed-to-Floating Rate Cumulative Redeemable Preferred "
+     "Stock, $0.01 par value per share", "US6496048652", "0001273685", F, F, F, "REIT - Mortgage", "name_term",
+     "name_term"),
+    ("NYMT", "NASDAQ", "New York Mortgage Trust, Inc.", "US6496048405", "0001273685", F, F, F, "REIT - Mortgage", None,
+     None),
+    ("PMTV", "NYSE", "PennyMac Mortgage Investment Tr", "US70931T7072", "0001464423", F, F, F, "REIT - Mortgage",
+     "known", None),
+    ("PMT", "NYSE", "PennyMac Mortgage Investment Trust", "US70931T1034", "0001464423", F, F, F, "REIT - Mortgage",
+     None, None),
+    # on its own CIK, which no other line shares
+    ("KTH", "NYSE", "Corts Trust Peco Energy Capital Trust III", "US22080R2067", "0001283464", F, F, F,
+     "Asset Management", "known", None),
+    # ur-6 removes NuStar's notes and its common as a trust or LP line; sr-1 keeps the common
+    ("NSS", "NYSE", "NuStar Logistics, L.P. SB NT FX/FL 43", "US67059T2042", "0001110805", F, F, F,
+     "Oil & Gas Midstream", "known", "us_trust_lp"),
+    ("NS", "NYSE", "NuStar Energy L.P.", "US67058H1023", "0001110805", F, F, F, "Oil & Gas Midstream", None,
+     "us_trust_lp"),
+    ("TANNL", "NASDAQ", "TravelCenters of America LLC SR NT", None, "0001378453", F, F, F, "Banks - Diversified",
+     "known", None),
+    ("TA", "NASDAQ", "TravelCenters of America Inc.", "US89421B1098", "0001378453", F, F, F, "Specialty Retail", None,
+     None),
+    ("DHCNL", "NASDAQ", "Diversified Healthcare Trust", "US25525P3055", "0001075415", F, F, F,
+     "REIT - Healthcare Facilities", "known", None),
+    ("DHC", "NASDAQ", "Diversified Healthcare Trust", "US25525P1075", "0001075415", F, F, F,
+     "REIT - Healthcare Facilities", None, None),
+    ("OPINL", "NASDAQ", "Office Properties Income Trust", "US67623C2089", "0001456772", F, F, F, "REIT - Office",
+     "known", None),
+    ("OPI", "NASDAQ", "Office Properties Income Trust", "US67623C3079", "0001456772", F, F, F, "REIT - Office", None,
+     None),
+    ("WHLRL", "NASDAQ", "Wheeler Real Estate Investment Trust, Inc.", "US9630258047", "0001527541", F, F, F,
+     "REIT - Retail", "known", None),
+    ("WHLRD", "NASDAQ", "Wheeler Real Estate Investment Trust, Inc.", "US9630256066", "0001527541", F, F, F,
+     "REIT - Retail", "known", None),
+    ("WHLR", "NASDAQ", "Wheeler Real Estate Investment Trust, Inc.", "US9630256975", "0001527541", F, F, F,
+     "REIT - Retail", None, None),
 ]
 
 
@@ -2180,8 +2247,8 @@ def sr1_rows():
 
 def sr1_failures(m=du):
     """sr-1's and ur-6's reasons on sr1_rows: each kind the live screens listed reads its reason under both, the
-    live finds read known under sr-1 alone and their commons stay, the lines in SR1_KEPT read NULL under sr-1 alone,
-    and every other ur-6 case reads as it does under ur-6."""
+    lines on sr-1's own hand list read known under sr-1 alone and their commons stay, the lines in SR1_KEPT read
+    NULL under sr-1 alone, and every other ur-6 case reads as it does under ur-6."""
     rows = sr1_rows()
     f = version_reason_failures(m, rows, (("sr-1", "SCREEN_RULES_V1", 9), ("ur-6", "UNIVERSE_RULES_V6", 10)),
                                 industry=True)
@@ -2195,7 +2262,7 @@ def sr1_failures(m=du):
 
 
 def sr1_shape_failures(m=du):
-    """sr-1 is ur-6's config with its own version, hand list (ur-6's less its ADR lines, then the live finds) and
+    """sr-1 is ur-6's config with its own version, hand list (ur-6's less its ADR lines, then its own lines) and
     texts, and the index rule off; its CASE emits its order."""
     f, cfg, r = [], m.SCREEN_RULES_V1, m.ORDINARY_RULES_SR1
     known = m.NON_ORDINARY_KNOWN_SR1
@@ -2306,6 +2373,15 @@ def sr1_mutants():
                                 (sr1_failures, sr1_shape_failures)),
         "the common listed for its preferred": (with_known(listed_for("AGNCL", "AGNC")(du.NON_ORDINARY_KNOWN_SR1)),
                                                 (sr1_failures,)),
+        "a documented line dropped": (with_known(without("KTH")(du.NON_ORDINARY_KNOWN_SR1)),
+                                      (sr1_failures, sr1_shape_failures)),
+        "a documented line ur-6 removes dropped": (with_known(without("NSS")(du.NON_ORDINARY_KNOWN_SR1)),
+                                                   (sr1_failures, sr1_shape_failures)),
+        "the common listed beside its notes": (with_known(du.NON_ORDINARY_KNOWN_SR1 + (("NS", "notes", "x"),)),
+                                               (sr1_failures, sr1_shape_failures)),
+        "a documented line's kind changed": (with_known(tuple((s, "notes" if s == "FITBI" else k, e)
+                                                              for s, k, e in du.NON_ORDINARY_KNOWN_SR1)),
+                                             (sr1_shape_failures,)),
         **{f"screen_ordinary_sql: {k}": (du_with(screen_ordinary_sql=fn), (screen_filter_failures,))
            for k, fn in screen_filter_mutants().items()},
     }
