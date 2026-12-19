@@ -16,7 +16,8 @@ import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (currency_code, localize_money_title, money, money_axis_label,
-                         money_formatter, period_end_years, cagr_keys, leg_excess, style_sp500_comparison)
+                         money_formatter, period_end_years, cagr_keys, sp500_cagr, sp500_excess,
+                         style_sp500_comparison)
 import json
 import os
 import sys
@@ -212,16 +213,17 @@ def generate_comparison_chart(all_results, output_dir):
     labels = [EXCHANGE_LABELS.get(k, k) for k, _ in sorted_ex]
     colors = [EXCHANGE_COLORS.get(k, STRATEGY_COLOR) for k, _ in sorted_ex]
     port_cagr = [v["portfolio"]["cagr"] for _, v in sorted_ex]
-    spy_cagr = [v["spy"]["cagr"] for _, v in sorted_ex]
-    excess = [leg_excess(v) for _, v in sorted_ex]
+    spy = sp500_cagr(all_results)
+    excess = [sp500_excess(v, spy) for _, v in sorted_ex]
 
     # --- CAGR comparison ---
     x = range(len(labels))
     width = 0.28
     fig, ax = plt.subplots(figsize=(14, 6))
+    # one strategy colour: exchange colours would clash with the verdict colours of the excess bars
     ax.bar([i - width for i in x], port_cagr, width, label=STRATEGY_NAME,
-           color=colors, alpha=0.85)
-    ax.bar([i for i in x], spy_cagr, width, label="SPY",
+           color=STRATEGY_COLOR, alpha=0.85)
+    ax.bar([i for i in x], [spy] * len(labels), width, label="SPY",
            color=SPY_COLOR, alpha=0.75)
     bars = ax.bar([i + width for i in x], excess, width, alpha=0.85)
     handles, _ = ax.get_legend_handles_labels()
@@ -233,10 +235,11 @@ def generate_comparison_chart(all_results, output_dir):
     ax.set_title(f"{STRATEGY_NAME}: CAGR Comparison Across Exchanges (2000–2025)",
                  fontsize=13, pad=12)
     ax.set_ylabel("CAGR (%)")
-    ax.legend(handles=handles, loc="upper right", ncol=2, fontsize=9)
+    ax.legend(handles=handles, loc="upper right", ncol=2, fontsize=9,
+              title="Third bar of each market: excess CAGR over SPY", title_fontsize=9)
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
-    out1 = os.path.join(output_dir, "1_comparison_cagr.png")
+    out1 =os.path.join(output_dir, "1_comparison_cagr.png")
     fig.savefig(out1, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {out1}")

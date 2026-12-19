@@ -18,7 +18,7 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_code,
                          currency_prefix, localize_money_title, period_end_years, cagr_keys,
-                         comparison_legend, style_sp500_comparison, benchmark_cagr)
+                         comparison_legend, style_sp500_comparison, sp500_cagr)
 import os
 import sys
 
@@ -152,7 +152,7 @@ def plot_comparison_cagr(all_data, output_path):
         return
     exchanges = [k.replace("_", "+") for k in keys]
     cagrs = [all_data[k]["portfolio"]["cagr"] for k in keys]
-    spy_cagr = benchmark_cagr(all_data, keys[0])
+    spy_cagr = sp500_cagr(all_data)
 
     fig, ax = plt.subplots(figsize=(12, 6))
     bars = ax.barh(exchanges, cagrs, alpha=0.85)

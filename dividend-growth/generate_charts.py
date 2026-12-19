@@ -25,7 +25,8 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (money_formatter, currency_prefix, benchmark_legend, annual_bars,
                          growth_series, hatch_partial, leg_window, partial_note, run_window, has_cagrs,
-                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars)
+                         leg_invested, not_ranked_lines, own_index_handles, own_index_verdict,
+                         style_own_index_bars)
 import os
 import sys
 
@@ -95,7 +96,11 @@ def cash_years(data):
 
 
 def invested_years(data):
-    """(years invested, years charted)."""
+    """(years invested, years run): the recorded rebalance counts, which not_ranked_lines also reads, else the
+    full years charted."""
+    counts = leg_invested(data)
+    if counts:
+        return counts
     total = len(data.get("annual_returns") or [])
     return total - len(cash_years(data)), total
 

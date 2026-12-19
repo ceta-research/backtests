@@ -659,6 +659,22 @@ def sp500_verdict(excess, invested=None):
     return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)
 
 
+def sp500_cagr(data):
+    """The S&P 500's CAGR: the US leg's benchmark, whatever index the other legs ran against."""
+    for key in _US_RESULT_KEYS:
+        cagr = benchmark_cagr(data, key)
+        if cagr is not None:
+            return cagr
+    raise ValueError("no US leg to read the S&P 500 from")
+
+
+def sp500_excess(entry, spy):
+    """Excess CAGR over the S&P 500: the recorded excess when the leg ran against it."""
+    if entry["spy"]["cagr"] == spy:
+        return leg_excess(entry)
+    return round(entry["portfolio"]["cagr"] - spy, 2)
+
+
 def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=(),
                       excess=None, invested=None):
     """One leg's OWN_INDEX_STYLE key; the three sets carry the post's dividend calls. `excess` (CAGR points)
@@ -816,17 +832,19 @@ def add_footnotes(fig, *notes, fontsize=8):
 
 def style_sp500_comparison(ax, bars, data, keys):
     """Style local-currency returns compared with SPY and return their legend patches."""
-    verdicts = [sp500_verdict(leg_excess(data[k]), leg_invested(data[k])) for k in keys]
+    spy = sp500_cagr(data)
+    verdicts = [sp500_verdict(sp500_excess(data[k], spy), leg_invested(data[k])) for k in keys]
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
-    add_footnotes(ax.figure, SP500_NOTE)
+    add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts))
     return own_index_handles(verdicts, style=SP500_STYLE)
 
 
-def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr):
-    """Draw local CAGRs with USD markers and end labels; return the footer's bar, diamond and line sentences."""
+def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr, data=None):
+    """Draw local CAGRs with USD markers and end labels; return the footer's bar, diamond and line sentences.
+    `data` gives each leg's invested periods, so a thin leg is never coloured or named as clearing SPY."""
     from matplotlib.lines import Line2D
 
-    verdicts = [sp500_verdict(u - spy_cagr) for u in usds]
+    verdicts = [sp500_verdict(u - spy_cagr, leg_invested(data[k]) if data else None) for k, u in zip(keys, usds)]
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
     fx_rows = [i for i, k in enumerate(keys) if k != "NYSE_NASDAQ_AMEX"]
@@ -840,9 +858,10 @@ def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr):
         ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
                 bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
     clearance = usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])
-    return ("Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
-            "July 2000 to July 2025.\n"
-            f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}")
+    return "\n".join(["Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
+                      "July 2000 to July 2025.",
+                      f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}",
+                      *(not_ranked_lines(data, keys, verdicts) if data else [])])
 
 
 def save_own_index_chart(data, keys, names, out_path, title, footer_lines,

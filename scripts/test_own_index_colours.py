@@ -114,7 +114,7 @@ OTHER_PATCHES = {   # (topic, chart) -> the legend's patches besides its style m
     ("52-week-high", C1): [("Benchmark (named under each exchange)", "#9e9e9e")],
     ("income-quality", C1): [("Local benchmark", "#6b7280")],
     ("rising-yield@window", C1): [("Its local benchmark", "#aab7b8")],
-    ("dcf-threshold", C1): [("DCF Threshold", "#1f77b4"), ("SPY", "#ff7f0e")],
+    ("dcf-threshold", C1): [("DCF Threshold", "#1a6faf"), ("SPY", "#ff7f0e")],
 }
 ONE_TEXT_COLOUR = {("relative-strength", C1)}   # its excess annotations: no sign colour beside the bar's verdict
 ROE = ("roe-dupont", C1, [("Quality ROE", "#2196f3"), ("Margin-Driven", "#4caf50"), ("Leverage-Driven", "#f44336"),
@@ -264,6 +264,9 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      ("dcf-threshold",)),
     (("5n",), "chart_utils.py", 'usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])',
      "usd_clearance_line(usds, names, [u > spy_cagr for u in usds])", ("dividend-coverage",)),
+    ((4,), "low-debt/generate_charts.py",
+     'ax.bar([i + width/2 for i in x], spy_cagrs, width, color=COLORS["spy"], alpha=0.5)',
+     'ax.bar([i + width/2 for i in x], spy_cagrs, width, color="#27ae60", alpha=0.5)', ("low-debt",)),
     ((4,), "relative-strength/generate_charts.py", 'fontsize=8, color="#333333")',
      'fontsize=8, color="#27ae60" if exc >= 0 else "#c0392b")', ("relative-strength",)),
     ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
@@ -597,6 +600,9 @@ def style_failures(runs, st, registry=None):
         elif extra != OTHER_PATCHES.get((topic, name), []):
             out.append(f"{topic}/{name}: legend patches {extra} besides the style map's, not "
                        f"{OTHER_PATCHES.get((topic, name), [])}")
+        elif {b["colour"] for b in rest} != {c for _, c in extra}:
+            out.append(f"{topic}/{name}: its other series take {sorted({b['colour'] for b in rest})}, not their "
+                       f"legend patches' {sorted({c for _, c in extra})}")
         labels = [e[0] for e in ours]
         if labels != sorted(labels, key=order.index):
             out.append(f"{topic}/{name}: legend labels {labels} out of the style map's order")

@@ -209,7 +209,7 @@ def chart_comparison_cagr(filename):
     usds = [usd_cagr(k, c) for k, c in zip(keys, cagrs)]
 
     fig, ax = plt.subplots(figsize=(11, 7))
-    usd_footer = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
+    usd_footer = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr, data)
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=11)
