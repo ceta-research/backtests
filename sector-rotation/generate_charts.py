@@ -81,7 +81,7 @@ EXCHANGE_UNIVERSE_LABELS = {
 def get_cumulative(key, initial=10000):
     ex = data[key]
     values = [initial]
-    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
     return years, values

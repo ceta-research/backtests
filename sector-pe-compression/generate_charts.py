@@ -30,7 +30,7 @@ SPY_COLOR = "#aab7b8"
 
 def get_cumulative_growth(initial=10000):
     values = [initial]
-    years = period_end_years([ar["year"] for ar in data["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in data["annual_returns"]], data)
     for ar in data["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
     return years, values
@@ -38,7 +38,7 @@ def get_cumulative_growth(initial=10000):
 
 def get_spy_cumulative(initial=10000):
     values = [initial]
-    years = period_end_years([ar["year"] for ar in data["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in data["annual_returns"]], data)
     for ar in data["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
     return years, values

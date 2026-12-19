@@ -82,7 +82,7 @@ def plot_cumulative(data, label, output_path, all_data, key):
     bench_name = data.get("benchmark_name", "S&P 500")
     legend_name = benchmark_legend(all_data, key, name=bench_name)
 
-    x = period_end_years(years)
+    x = period_end_years(years, data)
     fig, ax = plt.subplots(figsize=(10, 6))
 
     ax.plot(x, port_curve, color=STRATEGY_COLOR, linewidth=2.5,

@@ -176,7 +176,7 @@ def graham_failures(source=None):
         want_y = [10000.0]
         for r in rows:
             want_y.append(want_y[-1] * (1 + r["benchmark"]))
-        want_x = [float(x) for x in cu.period_end_years([r["year"] for r in rows])]
+        want_x = [float(x) for x in cu.period_end_years([r["year"] for r in rows], ex)]
         cagr = f"({ex['spy']['cagr'] * 100:.2f}% CAGR)"
         cum = run["figures"].get(f"{key.lower()}_cumulative_growth.png")
         dashed = [ln for lines, _ in (cum or []) for ln in lines if ln[1] == "--"]

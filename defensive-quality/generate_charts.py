@@ -88,7 +88,7 @@ def get_cumulative_growth(exchange_key, initial=10000, src=None):
     """Compute cumulative growth from annual returns."""
     ex = (data if src is None else src)[exchange_key]
     values = [initial]
-    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
     return years, values

@@ -77,7 +77,7 @@ def get_cumulative_growth(exchange_key, initial=10000):
     if "annual_returns" not in ex or not ex["annual_returns"]:
         return [], []
     values = [initial]
-    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["portfolio"] / 100))
     return years, values
@@ -91,7 +91,7 @@ def get_spy_cumulative(exchange_key="US_MAJOR", initial=10000):
     if "annual_returns" not in ex or not ex["annual_returns"]:
         return [], []
     values = [initial]
-    years = period_end_years([ar["year"] for ar in ex["annual_returns"]])
+    years = period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)
     for ar in ex["annual_returns"]:
         values.append(values[-1] * (1 + ar["spy"] / 100))
     return years, values
