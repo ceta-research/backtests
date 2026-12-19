@@ -4854,8 +4854,8 @@ class ListingGuard:
 
 
 # ---------------------------------------------------------------------------
-# Lag rule lr-1 (METHODOLOGY.md, Filing Lag): the day a fiscal-year row becomes readable. Opt-in per topic like the
-# universe rules: 52-week-high runs it, and every other topic keeps the 45-day lag until its own rerun.
+# Lag rules (METHODOLOGY.md, Filing Lag): the day a fiscal-year row becomes readable. Each version is frozen once a
+# topic's committed results store it: lr-1 dates a leg's rows with one count, lr-2 each row by its line's exchange.
 
 LAG_DAY = 86400
 _FOUR_MONTHS = "the annual financial report within four months of the year end"   # no national rule read
@@ -4908,6 +4908,13 @@ LAG_ERAS_V1 = {   # exchange: its earlier deadlines, each for a row whose period
     "SES": [{"period_end_before": "2003-12-31", "days": 90}],     # three months, a 12-month year begun before 2003
     "ASX": [{"period_end_before": "2004-06-30", "days": 75}],     # the preliminary final report's 75 days
 }
+
+
+def _lag_markets(markets, eras):
+    """A rule's markets block: {exchange: {days, source, eras where it has some}}."""
+    return {e: {"days": d, "source": s, **({"eras": eras[e]} if e in eras else {})} for e, (d, s) in markets.items()}
+
+
 LAG_RULES_V1 = {
     "version": "lr-1",
     "rule": ("a fiscal-year row is read from its availability day: on NYSE, NASDAQ and AMEX the earliest filing date "
@@ -4918,9 +4925,33 @@ LAG_RULES_V1 = {
            "no_date_days": 105,
            "source": ("Form 10-K General Instruction A.(2)(c): 90 days after the year end for a filer neither large "
                       "accelerated nor accelerated, plus the 15 days of Rule 12b-25(b)(2)(ii)")},
-    "markets": {e: {"days": d, "source": s, **({"eras": LAG_ERAS_V1[e]} if e in LAG_ERAS_V1 else {})}
-                for e, (d, s) in LAG_MARKETS_V1.items()},
+    "markets": _lag_markets(LAG_MARKETS_V1, LAG_ERAS_V1),
 }
+LAG_MARKETS_V2 = {
+    **LAG_MARKETS_V1,
+    "TSXV": (120, "NI 51-102 s. 4.2(b): the audited annual financial statements by the 120th day after the year end "
+                  "for a venture issuer"),
+    "MEX": (120, "CNBV Disposiciones de carácter general aplicables a las emisoras, Art. 33 fr. I(b): the annual "
+                 "report by 30 April; the audited annual statements follow the shareholders' meeting held within four "
+                 "months of the year end (fr. I(a))"),
+    "TLV": (90, "Securities Regulations (Periodic and Immediate Reports) 5730-1970, reg. 7(a): the periodic report, "
+                "with the audited annual statements, within three months of the end of the reporting year"),
+}
+_CANADA_PRE_2004 = [{"period_end_before": "2004-12-31", "days": 140}]   # NI 51-102 applies from years begun 2004
+LAG_ERAS_V2 = {**LAG_ERAS_V1, "TSX": _CANADA_PRE_2004, "TSXV": _CANADA_PRE_2004}
+LAG_RULES_V2 = {
+    "version": "lr-2",
+    "rule": ("a fiscal-year row is read from its availability day, set by its line's exchange in profile: on NYSE, "
+             "NASDAQ and AMEX the earliest filing date the vendor holds for it, after its period end and within "
+             "window_days of it, else no_date_days after the period end; on any other exchange with an entry its "
+             "market's days after the period end, the deadline its source names, or for a period end before an era's "
+             "period_end_before date the days of the earliest such era; a row whose line's exchange has no entry is "
+             "never read, and counts.unread holds those rows per exchange"),
+    "per_row": "profile.exchange",
+    "us": LAG_RULES_V1["us"],
+    "markets": _lag_markets(LAG_MARKETS_V2, LAG_ERAS_V2),
+}
+LAG_RULES_BY_VERSION = {r["version"]: r for r in (LAG_RULES_V1, LAG_RULES_V2)}   # a results block's version
 
 
 def us_filed_sql(sym_filter_sql, window_days):
@@ -4943,22 +4974,36 @@ def lag_days_sql(days, eras):
 
 
 class LagRule:
-    """One leg's lag rule (cfg: LAG_RULES_V1): load() dates each FY row of a topic's caches (avail_epoch), and
-    block() is the results file's lag_rule block (screen inputs only: equal in drop, ltp and both)."""
+    """One leg's lag rule (cfg: LAG_RULES_V1 or LAG_RULES_V2): load() dates each FY row of a topic's caches
+    (avail_epoch), and block() is the results file's lag_rule block (screen inputs only: equal in drop, ltp and
+    both)."""
 
-    def __init__(self, cfg=LAG_RULES_V1, exchanges=(), rows=0, us_dated=None):
-        """exchanges, rows and us_dated: a leg's counts as load() sets them, for a block built without a load."""
-        self.cfg = cfg
-        self.exchanges, self.us, self.rows, self.us_dated = tuple(exchanges), self.us_leg(exchanges), rows, us_dated
+    def __init__(self, cfg=LAG_RULES_V1, exchanges=(), rows=0, us_dated=None, unread=None):
+        """exchanges, rows, us_dated and unread: a leg's counts as load() sets them, for a block built without a
+        load. exchanges: the leg's exchanges (lr-1), or the exchanges whose entries dated its rows, sorted (lr-2);
+        unread (lr-2): {exchange, or "none" for a line with none: rows never read}."""
+        self.cfg, self.per_row = cfg, bool(cfg.get("per_row"))
+        self.exchanges, self.rows, self.us_dated = tuple(exchanges), rows, us_dated
+        self.unread = dict(unread or {})
 
     def us_leg(self, exchanges):
         """True for a leg of one or more exchanges, every one of them a US exchange."""
         return bool(exchanges) and all(e in self.cfg["us"]["exchanges"] for e in exchanges)
 
+    def has_us(self, exchanges):
+        """True when any of these exchanges is a US one: its rows may carry a filing date."""
+        return any(e in self.cfg["us"]["exchanges"] for e in exchanges)
+
+    def known(self):
+        """The exchanges the rule has an entry for: its markets and the US exchanges."""
+        return set(self.cfg["markets"]) | set(self.cfg["us"]["exchanges"])
+
     def schedule(self, exchanges):
         """(days, eras): the leg's days after the period end for a row with no filing date, and its markets' eras.
         A leg has one: ValueError for a leg with none, one that mixes markets of different days or eras (US and
-        others among them), or one with no entry."""
+        others among them), or one with no entry. lr-1 only: lr-2 dates each row by its own exchange."""
+        if self.per_row:
+            raise ValueError(f"lag rule {self.cfg['version']} dates each row by its line's exchange: no leg schedule")
         us, markets = self.cfg["us"], self.cfg["markets"]
         if self.us_leg(exchanges):
             return us["no_date_days"], []
@@ -4974,35 +5019,74 @@ class LagRule:
 
     def load(self, client, con, exchanges, tables, sym_filter_sql, verbose=False):
         """avail_epoch on every row of each table in `tables` (symbol, filing_epoch: FY rows by period end): the US
-        filing date where the vendor holds one (one query, US legs only), else filing_epoch plus the leg's days, or
-        the days of the earliest-dated era whose period_end_before date the period end is before."""
-        days, eras = self.schedule(exchanges)
-        self.exchanges = tuple(exchanges)
-        self.us = self.us_leg(exchanges)
+        filing date where the vendor holds one (one query, only where the leg has a US line), else filing_epoch plus
+        its days, or the days of the earliest-dated era whose period_end_before date the period end is before. lr-1
+        takes the leg's days (schedule); lr-2 the days of each row's line's exchange (lag_line), a row whose exchange
+        has no entry left NULL, so never read. A second call dates every row again."""
+        us = self.cfg["us"]
+        if self.per_row:
+            days, us_sql = self._lines(client, con, sym_filter_sql, verbose)
+        else:
+            d, eras = self.schedule(exchanges)
+            self.exchanges, self.us = tuple(exchanges), self.us_leg(exchanges)
+            days, us_sql = lag_days_sql(d, eras), sym_filter_sql if self.us else None
         con.execute("CREATE OR REPLACE TABLE lag_filed(symbol VARCHAR, period_epoch BIGINT, filed_epoch BIGINT)")
-        if self.us:
-            n = query_parquet(client, us_filed_sql(sym_filter_sql, self.cfg["us"]["window_days"]), con,
-                              "_lag_filed_raw", verbose=verbose)
+        if us_sql:
+            n = query_parquet(client, us_filed_sql(us_sql, us["window_days"]), con, "_lag_filed_raw", verbose=verbose)
             if n:
                 con.execute("INSERT INTO lag_filed SELECT symbol, period_epoch, date_diff('second', TIMESTAMP"
                             " '1970-01-01', CAST(filed AS TIMESTAMP)) FROM _lag_filed_raw")
             con.execute("DROP TABLE _lag_filed_raw")
+        if self.per_row:   # a line also listed in the US but dated by another exchange
+            con.execute("DELETE FROM lag_filed WHERE symbol NOT IN (SELECT symbol FROM lag_line"
+                        f" WHERE exchange IN ({_sql_list(us['exchanges'])}))")
         for t in tables:
-            con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-            con.execute(f"UPDATE {t} SET avail_epoch = CAST(filing_epoch AS BIGINT) + {lag_days_sql(days, eras)}"
-                        f" * {LAG_DAY}")
+            row_days = f"(SELECT {days} FROM lag_line l WHERE l.symbol = {t}.symbol)" if self.per_row else days
+            con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS avail_epoch BIGINT")
+            con.execute(f"UPDATE {t} SET avail_epoch = CAST(filing_epoch AS BIGINT) + {row_days} * {LAG_DAY}")
             con.execute(f"UPDATE {t} SET avail_epoch = f.filed_epoch FROM lag_filed f"
                         f" WHERE f.symbol = {t}.symbol AND f.period_epoch = {t}.filing_epoch")
         keys = " UNION ALL ".join(f"SELECT symbol, filing_epoch FROM {t}" for t in tables)
-        self.rows, dated = con.execute(f"SELECT count(*), count(f.filed_epoch) FROM (SELECT DISTINCT symbol,"
-                                       f" filing_epoch FROM ({keys})) k LEFT JOIN lag_filed f"
-                                       " ON f.symbol = k.symbol AND f.period_epoch = k.filing_epoch").fetchone()
-        self.us_dated = dated if self.us else None
+        by_ex = con.execute(f"SELECT {'l.exchange' if self.per_row else 'NULL'}, count(*), count(f.filed_epoch)"
+                            f" FROM (SELECT DISTINCT symbol, filing_epoch FROM ({keys})) k"
+                            + (" LEFT JOIN lag_line l ON l.symbol = k.symbol" if self.per_row else "") +
+                            " LEFT JOIN lag_filed f ON f.symbol = k.symbol AND f.period_epoch = k.filing_epoch"
+                            " GROUP BY ALL").fetchall()
+        self.rows = sum(n for _, n, _ in by_ex)
+        if self.per_row:
+            known = self.known()
+            self.exchanges = tuple(sorted(e for e, _, _ in by_ex if e in known))
+            self.us = self.has_us(self.exchanges)
+            self.unread = {e or "none": n for e, n, _ in by_ex if e not in known}
+        self.us_dated = sum(d for _, _, d in by_ex) if self.us else None
+
+    def _lines(self, client, con, sym_filter_sql, verbose=False):
+        """lr-2: lag_line(symbol, exchange), each line's exchange in profile (the first by name where it has two),
+        and (each row's days as SQL on l.exchange, NULL for an exchange with no entry; the US filing query's line
+        filter, None when no line is on a US exchange)."""
+        us = self.cfg["us"]
+        n = query_parquet(client, f"SELECT symbol, exchange FROM profile WHERE {sym_filter_sql}", con,
+                          "_lag_line_raw", verbose=verbose)
+        con.execute("CREATE OR REPLACE TABLE lag_line(symbol VARCHAR, exchange VARCHAR)")
+        if n:
+            con.execute("INSERT INTO lag_line SELECT symbol, MIN(exchange) FROM _lag_line_raw GROUP BY symbol")
+        con.execute("DROP TABLE _lag_line_raw")
+        whens = "".join(f" WHEN '{e}' THEN {us['no_date_days']}" for e in us["exchanges"])
+        whens += "".join(f" WHEN '{e}' THEN {lag_days_sql(m['days'], m.get('eras', []))}"
+                         for e, m in self.cfg["markets"].items())
+        us_in = _sql_list(us["exchanges"])
+        has_us = con.execute(f"SELECT count(*) FROM lag_line WHERE exchange IN ({us_in})").fetchone()[0]
+        return (f"(CASE l.exchange{whens} END)",
+                f"{sym_filter_sql} AND symbol IN (SELECT symbol FROM profile WHERE exchange IN ({us_in}))"
+                if has_us else None)
 
     def block(self):
         us = self.cfg["us"]
         markets = {e: {"days": us["no_date_days"], "source": us["source"]} if e in us["exchanges"]
                    else copy.deepcopy(self.cfg["markets"][e]) for e in self.exchanges}
+        counts = {"rows": self.rows, "us_filing_dated": self.us_dated}
+        if self.per_row:
+            counts["unread"] = dict(sorted(self.unread.items()))
         return {"version": self.cfg["version"], "rule": self.cfg["rule"],
                 "us": {k: us[k] for k in ("exchanges", "filing_date", "window_days", "no_date_days")},
-                "markets": markets, "counts": {"rows": self.rows, "us_filing_dated": self.us_dated}}
+                "markets": markets, "counts": counts}
