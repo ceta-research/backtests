@@ -105,6 +105,8 @@ MUTANTS = [   # (check, file, anchor, replacement, topics): each topic's run mus
     (9, "chart_utils.py", 'return PERIODS_PER_YEAR.get(entry["frequency"])', "pass", ()),
     (9, "chart_utils.py", "k = (int(total) - 1) % ppy + 1", "k = n - ppy * (len(annual) - 1)", ()),
     (9, "chart_utils.py", "total == int(total) and ", "", ()),
+    (9, "chart_utils.py", "min(s[0], start)", "start", ()),
+    (9, "chart_utils.py", " and 1 <= int(d[5:7]) <= 12", "", ()),
 ]
 FAIL = []
 
@@ -144,7 +146,8 @@ def month_x(date):
 
 def short_end(entry):
     """Where the last annual_returns year of an entry with no partial_year ends, when it is short: the latest exit
-    of its priced period_data rows, else its period count, else None. None when it ends at year + 1 or later."""
+    of its priced period_data rows, else what total_rebalances or its period count leaves after whole years, else
+    None. None when it ends at year + 1 or later."""
     annual = entry.get("annual_returns")
     if entry.get("partial_year") or not year_rows(annual):
         return None
@@ -156,16 +159,19 @@ def short_end(entry):
     if exits:
         end = max(exits)
     else:
-        n, span = entry.get("n_periods"), entry.get("years")
-        if not number(n) or n != int(n):
-            return None
+        n, span, total = entry.get("n_periods"), entry.get("years"), entry.get("total_rebalances")
         if entry.get("frequency") is not None:
             per_year = PER_YEAR.get(entry["frequency"])
         else:
-            per_year = round(n / span) if number(span) and span > 0 and n > 0 else None
+            per_year = round(n / span) if number(n) and number(span) and span > 0 and n > 0 else None
         if per_year not in PER_YEAR.values():
             return None
-        k = n - per_year * (len(annual) - 1)
+        if number(total) and total == int(total) and total > 0:
+            k = (int(total) - 1) % per_year + 1
+        elif number(n) and n == int(n):
+            k = n - per_year * (len(annual) - 1)
+        else:
+            return None
         if not max(1, per_year // 2) <= k < per_year:
             return None
         end = last + k / per_year
@@ -480,7 +486,8 @@ RULE = [   # (case, entry, chart_utils.last_period_end(entry))
     ("no annual_returns", {"n_periods": 4, **Q}, None),
     ("empty annual_returns", {"annual_returns": [], "n_periods": 4, **Q}, None),
     ("dated, out of order, over the count", leg(2024, 2025, n_periods=6, **Q, period_data=[
-        held("2025-07-01", "2025-10-01"), held("2025-01-01", "2025-04-01"), held("2025-04-01", "2025-07-01")]), 2025.75),
+        held("2025-07-01", "2025-10-01"), held("2024-01-01", "2024-04-01"), held("2025-01-01", "2025-04-01"),
+        held("2024-04-01", "2024-07-01"), held("2025-04-01", "2025-07-01")]), 2025.75),
     ("dated, a row with no spy_return counts", leg(2024, 2025, n_periods=5, **Q, period_data=[
         held("2025-01-01", "2025-04-01"), {"rebalance_date": "2025-04-01", "exit_date": "2025-07-01",
                                            "portfolio_return": 0.01}]), 2025.5),
@@ -488,7 +495,8 @@ RULE = [   # (case, entry, chart_utils.last_period_end(entry))
         held("2025-01-01", "2025-04-01"), held("2025-04-01", "2025-07-01", spy_return=None)]), 2025.25),
     ("dated, ends in January", leg(2024, 2025, n_periods=6, **Q, period_data=[held("2025-07-01", "2026-01-01")]), None),
     ("dated rows it can't read fall back to the count", leg(2024, 2025, n_periods=6, **Q, period_data=[
-        None, held(20250101, "2025-10-01"), held("2025-13-01", "2025-10-01"), held("2025-07-01", None)]), 2025.5),
+        None, held(20250101, "2025-10-01"), held("2025-13-01", "2025-10-01"), held("2025-07-01", None),
+        held("2025-07-01", "2025-13-01")]), 2025.5),
     ("no priced row in the last year", leg(2024, 2025, n_periods=6, **Q, period_data=[held("2024-01-01", "2025-01-01")]),
      2025.5),
 ]
@@ -506,7 +514,7 @@ def rule_failures(path=CHART_UTILS):
               ("period_end_years on years that end before the entry's",
                lambda: cu.period_end_years([2023, 2024], short), [2023, 2024, 2025]),
               ("period_end_years with no entry", lambda: cu.period_end_years([2024, 2025]), [2024, 2025, 2026]),
-              ("growth_x on dated rows out of order", lambda: cu.growth_x(dated), [2024, 2025, 2025.75])]
+              ("growth_x on dated rows out of order", lambda: cu.growth_x(dated), [2024, 2024.5, 2025.75])]
     for what, call, want in calls:
         try:
             got = call()
