@@ -18,7 +18,20 @@ leg's block carries the era. Of two eras the earliest-dated one a period end is 
 leg that mixes markets of different days or eras, a US exchange beside another, an exchange with no entry (TSXV among
 them) or no exchange is refused; China's two exchanges share 120 days, every exchange lr-1 lists has the days and
 eras typed here (KLS, ASX and SES 60, JNB 90), and each source read against its rule's text names its rule number.
-Each mutant of data_utils.py must fail a check on a wrong value; the empty-result read alone fails by an error.
+lr-1 dates a leg again on a second load.
+
+Lag rule lr-2 (LAG_RULES_V2) dates each row by its line's exchange in profile. A NYSE+TSX+TSXV leg reads its US rows
+by their filing dates or at 105 days, its TSX row at 90 whatever filing date it holds, and its TSXV row at 120; a
+leg with no US line sends no filing query. A pooled book (no exchange filter) dates an NSE, an LSE, a MEX, a TLV, a
+NASDAQ and a 2009 HKSE row (its era's 120 days) each by its own market, never reads a row on an exchange with no
+entry (SGX) or of a line with no profile row, and counts those per exchange; a line with two profile rows takes the
+first exchange by name, and a US filing of a line dated elsewhere dates nothing. A second load over a first one with
+another entry dates every row again. Canada's era (140 days for a period end before 2004-12-31) holds on TSX and TSXV
+at its boundary. Its block lists the markets that dated a row, by name; lr-2's markets are lr-1's plus TSXV (120), MEX
+(120) and TLV (90), its eras lr-1's plus Canada's, its US rule lr-1's, and it has no leg schedule; lr-1's TSX keeps
+no era.
+Each mutant of data_utils.py must fail a check on a wrong value; the empty-result read and the column added twice
+alone fail by an error.
 
 Usage:
     python scripts/test_lag_rule.py [repo root]
@@ -43,6 +56,7 @@ R = date(2020, 4, 1)                 # the rebalance date
 P = R - timedelta(days=70)           # most rows' period end
 DAY = 86400
 US = ["NYSE", "NASDAQ", "AMEX"]
+NO_LINE = ""   # a row's exchange for a line with no profile row
 ep = du.utc_epoch
 
 
@@ -92,37 +106,71 @@ RULE_NUMBERS = {"LSE": "DTR 4.1.3", "XETRA": "§ 114(1)", "STO": "16 kap. 4 §",
                 "BSE": "33(3)(d)", "KLS": "9.22(1)", "ASX": "4.3B", "JNB": "6.43", "SES": "705(1)"}
 US_RULE_NUMBERS = ("A.(2)(c)", "12b-25(b)(2)(ii)")
 
+# lr-2: each row dated by its line's own exchange, (symbol, period end, exchange)
+V2_ADDED = {"TSXV": 120, "MEX": 120, "TLV": 90}
+V2_RULE_NUMBERS = {"TSXV": "4.2(b)", "MEX": "Art. 33 fr. I(b)", "TLV": "reg. 7(a)"}
+CANADA_ERA = [{"period_end_before": "2004-12-31", "days": 140}]
+WANT_ERAS_V2 = {**WANT_ERAS, "TSX": CANADA_ERA, "TSXV": CANADA_ERA}
+# Canada's era on a TSX+TSXV leg: the last period end before 2004-12-31 and the first on it
+CANADA_ROWS = [("C_IN", date(2004, 12, 30), "TSX"), ("C_OUT", date(2004, 12, 31), "TSX"),
+               ("C_VIN", date(2004, 12, 30), "TSXV"), ("C_VOUT", date(2004, 12, 31), "TSXV")]
+WANT_CANADA = {"C_IN": 140, "C_OUT": 90, "C_VIN": 140, "C_VOUT": 120}
+MIXED = ["NYSE", "TSX", "TSXV"]
+MIXED_ROWS = [("V_NY", P, "NYSE"), ("V_NYND", P, "NYSE"), ("V_TSX", P, "TSX"), ("V_TSXV", P, "TSXV")]
+MIXED_FILED = [("V_NY", P, on(30)), ("V_TSX", P, on(10))]   # a TSX line's filing dates nothing
+WANT_MIXED = {"V_NY": 30, "V_NYND": 105, "V_TSX": 90, "V_TSXV": 120}
+# a pooled book (no exchange filter): P_TWO is listed on LSE and NYSE and dated as LSE, the first by name, its NYSE
+# filing ignored; P_TWO2 on AMEX and TSX is dated as AMEX, by its filing
+POOL_ROWS = [("P_NSE", P, "NSE"), ("P_LSE", P, "LSE"), ("P_MEX", P, "MEX"), ("P_TLV", P, "TLV"),
+             ("P_NQ", P, "NASDAQ"), ("P_HK", date(2009, 12, 31), "HKSE"), ("P_SGX", P, "SGX"), ("P_NONE", P, NO_LINE),
+             ("P_TWO", P, "LSE"), ("P_TWO2", P, "TSX")]
+POOL_PROFILE = [("P_TWO", "NYSE"), ("P_TWO2", "AMEX")]
+POOL_FILED = [("P_NQ", P, on(40)), ("P_TWO", P, on(20)), ("P_TWO2", P, on(25))]
+WANT_POOL = {"P_NSE": 60, "P_LSE": 120, "P_MEX": 120, "P_TLV": 90, "P_NQ": 40, "P_HK": 120, "P_SGX": None,
+             "P_NONE": None, "P_TWO": 120, "P_TWO2": 25}
+POOL_MARKETS = {"AMEX": 105, "HKSE": 90, "LSE": 120, "MEX": 120, "NASDAQ": 105, "NSE": 60, "TLV": 90}
+POOL_COUNTS = {"rows": len(POOL_ROWS), "us_filing_dated": 2, "unread": {"SGX": 1, "none": 1}}
 
-def warehouse(rows, filings, ex):
-    """key_metrics FY rows and a profile for each (symbol, period end) on exchange ex, and the income_statement
-    filings (symbol, period end, filingDate[, period: FY when absent]), its date and filingDate VARCHAR as the
-    warehouse holds them."""
+
+def warehouse(rows, filings, ex, extra_profile=()):
+    """key_metrics FY rows and a profile for each (symbol, period end[, its own exchange, NO_LINE for none]) on
+    exchange ex, extra_profile's (symbol, exchange) rows, and the income_statement filings (symbol, period end,
+    filingDate[, period: FY when absent]), its date and filingDate VARCHAR as the warehouse holds them."""
     src = duckdb.connect()
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, marketCap DOUBLE, dateEpoch UINTEGER, period VARCHAR)")
     src.execute("CREATE TABLE income_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
                 " filingDate VARCHAR)")
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
-    for sym, p in rows:
+    for sym, p, *own in rows:
         src.execute("INSERT INTO key_metrics VALUES (?, 1e10, ?, 'FY')", [sym, ep(p)])
-        src.execute("INSERT INTO profile VALUES (?, ?)", [sym, ex])
+        if (own[0] if own else ex) != NO_LINE:
+            src.execute("INSERT INTO profile VALUES (?, ?)", [sym, own[0] if own else ex])
+    for sym, e in extra_profile:
+        src.execute("INSERT INTO profile VALUES (?, ?)", [sym, e])
     for sym, p, filed, *period in filings:
         src.execute("INSERT INTO income_statement VALUES (?, ?, ?, ?, ?)",
                     [sym, period[0] if period else "FY", p.isoformat(), ep(p), filed])
     return src
 
 
-def dated(m, rows, filings, ex, client=tdc.FakeClient, cfg=None, tables=("metrics_cache", "ratios_cache")):
-    """Module m's LagRule (on cfg, default its LAG_RULES_V1) on a leg, its FY rows cached in `tables` (two by
-    default) as a topic's fetch caches them: ({table: {symbol: days from the period end to the availability day}},
-    the block, the queries sent)."""
-    c = client(warehouse(rows, filings, ex[0]))
+def dated(m, rows, filings, ex, client=tdc.FakeClient, cfg=None, tables=("metrics_cache", "ratios_cache"),
+          first=None, extra_profile=()):
+    """Module m's LagRule (on cfg, default its LAG_RULES_V1) on a leg (ex: its exchanges, None for a pooled book
+    with no filter), its FY rows cached in `tables` (two by default) as a topic's fetch caches them, after a load on
+    the rule `first` when given: ({table: {symbol: days from the period end to the availability day, None for a row
+    never read}}, the block, the queries sent)."""
+    c = client(warehouse(rows, filings, ex[0] if ex else None, extra_profile))
     con = duckdb.connect()
-    flt = f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({', '.join(repr(e) for e in ex)}))"
+    flt = (f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({', '.join(repr(e) for e in ex)}))"
+           if ex else "1=1")
     for t in tables:
         du.query_parquet(c, f"SELECT symbol, marketCap, dateEpoch AS filing_epoch FROM key_metrics WHERE {flt}", con, t)
+    if first:
+        m.LagRule(first).load(c, con, ex, list(tables), flt)
     lag = m.LagRule(cfg) if cfg else m.LagRule()
     lag.load(c, con, ex, list(tables), flt)
-    got = {t: {s: (a - f) // DAY for s, a, f in con.execute(f"SELECT symbol, avail_epoch, filing_epoch FROM {t}").fetchall()}
+    got = {t: {s: None if a is None else (a - f) // DAY
+               for s, a, f in con.execute(f"SELECT symbol, avail_epoch, filing_epoch FROM {t}").fetchall()}
            for t in tables}
     return got, lag.block(), c.sqls
 
@@ -138,6 +186,48 @@ def leg_failures(label, got, block, want, counts, markets, eras=None):
         out.append(f"{label}: markets {block['markets']}, want the days {markets} in leg order")
     if {e: v.get("eras") for e, v in block["markets"].items()} != {e: eras.get(e) for e in markets}:
         out.append(f"{label}: eras {[v.get('eras') for v in block['markets'].values()]}, want {eras}")
+    return out
+
+
+def v2_failures(m):
+    """lr-2's checks on module m."""
+    v2, out = m.LAG_RULES_V2, []
+    got, b, sqls = dated(m, MIXED_ROWS, MIXED_FILED, MIXED, cfg=v2)
+    out += leg_failures("lr-2 NYSE+TSX+TSXV", got, b, WANT_MIXED, {"rows": 4, "us_filing_dated": 1, "unread": {}},
+                        {"NYSE": 105, "TSX": 90, "TSXV": 120}, eras=WANT_ERAS_V2)
+    if b["version"] != "lr-2" or b["us"] != US_BLOCK or list(b) != ["version", "rule", "us", "markets", "counts"]:
+        out.append(f"lr-2 block {list(b)}, version {b['version']}, us {b['us']}")
+    if max(map(len, sqls)) >= MAX_SQL:
+        out.append(f"an lr-2 query of {max(map(len, sqls))} characters")
+    got, b, sqls = dated(m, CANADA_ROWS, [], ["TSX", "TSXV"], cfg=v2)
+    out += leg_failures("lr-2 Canada's era", got, b, WANT_CANADA, {"rows": 4, "us_filing_dated": None, "unread": {}},
+                        {"TSX": 90, "TSXV": 120}, eras=WANT_ERAS_V2)
+    if any("income_statement" in q for q in sqls):
+        out.append("an lr-2 leg with no US line reads filing dates")
+    got, b, _ = dated(m, POOL_ROWS, POOL_FILED, None, cfg=v2, extra_profile=POOL_PROFILE)
+    out += leg_failures("lr-2 pooled", got, b, WANT_POOL, POOL_COUNTS, POOL_MARKETS, eras=WANT_ERAS_V2)
+    first = copy.deepcopy(v2)
+    first["markets"]["SGX"] = {"days": 10, "source": "x"}
+    first["markets"]["NSE"]["days"] = 10
+    got, b, _ = dated(m, POOL_ROWS, POOL_FILED, None, cfg=v2, extra_profile=POOL_PROFILE, first=first)
+    out += leg_failures("lr-2 pooled, loaded over another entry", got, b, WANT_POOL, POOL_COUNTS, POOL_MARKETS,
+                        eras=WANT_ERAS_V2)
+    markets = v2["markets"]
+    want = {**{e: v["days"] for e, v in m.LAG_RULES_V1["markets"].items()}, **V2_ADDED}
+    if {e: v["days"] for e, v in markets.items()} != want:
+        out.append(f"lr-2's days {sorted((e, v['days']) for e, v in markets.items())}, want {sorted(want.items())}")
+    if {e: v["eras"] for e, v in markets.items() if "eras" in v} != WANT_ERAS_V2:
+        out.append(f"lr-2's eras {[(e, v['eras']) for e, v in markets.items() if 'eras' in v]}, want {WANT_ERAS_V2}")
+    if m.LAG_RULES_V1["markets"]["TSX"].get("eras"):
+        out.append("lr-1's TSX entry changed: it has an era")
+    out += [f"lr-2's {e} source {markets[e]['source']!r} names no {n}" for e, n in V2_RULE_NUMBERS.items()
+            if n not in markets[e]["source"]]
+    if v2["us"] != m.LAG_RULES_V1["us"]:
+        out.append("lr-2's US rule differs from lr-1's")
+    try:
+        out.append(f"lr-2 gives a leg schedule: {m.LagRule(v2).days(['NSE'])} days")
+    except ValueError:
+        pass
     return out
 
 
@@ -187,6 +277,10 @@ def unit_failures(m):
         out += [f"{e}'s source {markets[e]['source']!r} names no {n}" for e, n in RULE_NUMBERS.items()
                 if n not in markets[e]["source"]]
         out += [f"the US source names no {n}" for n in US_RULE_NUMBERS if n not in m.LAG_RULES_V1["us"]["source"]]
+        got, b, _ = dated(m, NSE_ROWS, NSE_FILED, ["NSE"], first=m.LAG_RULES_V1)
+        out += leg_failures("NSE, loaded twice", got, b, WANT_NSE, {"rows": len(NSE_ROWS), "us_filing_dated": None},
+                            {"NSE": 60})
+        out += v2_failures(m)
     except Exception as e:   # reported as an error: main() requires most mutants to fail on a value
         out.append(f"error: {type(e).__name__}: {e}")
     return out
@@ -207,7 +301,7 @@ MUTANTS = {   # text replacements on data_utils.py
     "an early filing held to 45 days": ("SET avail_epoch = f.filed_epoch FROM",
                                         "SET avail_epoch = GREATEST(f.filed_epoch, CAST(filing_epoch AS BIGINT)"
                                         " + 45 * 86400) FROM"),
-    "filing dates on every leg": ("        if self.us:\n", "        if True:\n"),
+    "filing dates on every leg": ("sym_filter_sql if self.us else None", "sym_filter_sql"),
     "a quarterly filing dates a FY row": ("WHERE period = 'FY' AND {sym_filter_sql}", "WHERE {sym_filter_sql}"),
     "India at 59 days": ('"NSE": (60, _INDIA)', '"NSE": (59, _INDIA)'),
     "India at 61 days": ('"NSE": (60, _INDIA)', '"NSE": (61, _INDIA)'),
@@ -240,12 +334,34 @@ MUTANTS = {   # text replacements on data_utils.py
     "an unknown exchange passes": ("if None in days or len(set(days))", "if len(set(days))"),
     "two lags in one leg pass": ("len(set(days)) != 1", "len(set(days)) < 1"),
     "every row counted as dated": ("count(f.filed_epoch)", "count(*)"),
-    "a non-US leg's count is 0": ("self.us_dated = dated if self.us else None", "self.us_dated = dated"),
+    "a non-US leg's count is 0": ("in by_ex) if self.us else None", "in by_ex)"),
     "rows counted with repeats": ("FROM (SELECT DISTINCT symbol,", "FROM (SELECT symbol,"),
     "the US source not the rule's": ('"source": us["source"]', '"source": "x"'),
     "the empty result read": ("            if n:\n", "            if True:\n"),
+    "the column added twice": ("ADD COLUMN IF NOT EXISTS avail_epoch", "ADD COLUMN avail_epoch"),
+    "lr-2 reads a row with no profile line": ("WHERE l.symbol = {t}.symbol)\" if self.per_row else days",
+                                              "WHERE l.symbol = {t}.symbol)\" if self.per_row else days\n"
+                                              "            row_days = f\"COALESCE({row_days}, 60)\" if self.per_row"
+                                              " else row_days"),
+    "lr-2 TSXV at 90 days": ('"TSXV": (120, "NI', '"TSXV": (90, "NI'),
+    "lr-2 MEX at 90 days": ('"MEX": (120,', '"MEX": (90,'),
+    "lr-2 TLV at 120 days": ('"TLV": (90,', '"TLV": (120,'),
+    "lr-2's eras not read": ("lag_days_sql(m['days'], m.get('eras', []))", "lag_days_sql(m['days'], [])"),
+    "lr-2 reads a row with no entry at 105 days": ("(CASE l.exchange{whens} END)", "(CASE l.exchange{whens} ELSE 105 END)"),
+    "lr-2 takes a line's last exchange by name": ("SELECT symbol, MIN(exchange) FROM", "SELECT symbol, MAX(exchange) FROM"),
+    "lr-2 reads a US filing of a line it dates elsewhere": ("        if self.per_row:   # a line also", "        if False:   # a line also"),
+    "lr-2 sends the filing query with no US line": ("\n                if has_us else None)", "\n                if True else None)"),
+    "lr-2 dates every row by one market": ("THEN {lag_days_sql(m['days'], m.get('eras', []))}\"", "THEN 120\""),
+    "lr-2 counts no unread rows": ('self.unread = {e or "none": n for e, n, _ in by_ex if e not in known}', "self.unread = {}"),
+    "lr-2 gives a leg schedule": ("        if self.per_row:\n            raise ValueError", "        if False:\n            raise ValueError"),
+    "lr-2's Canadian era dropped": ('"TSX": _CANADA_PRE_2004, "TSXV": _CANADA_PRE_2004', '"TSXV": _CANADA_PRE_2004'),
+    "lr-2's Canadian era a day later": ('"2004-12-31", "days": 140', '"2005-01-01", "days": 140'),
+    "lr-2's Canadian era at 120 days": ('"2004-12-31", "days": 140', '"2004-12-31", "days": 120'),
+    "lr-2's MEX source cites fr. I(a)": ("Art. 33 fr. I(b)", "Art. 33 fr. I(a)"),
+    "lr-2's US rule its own": ('    "us": LAG_RULES_V1["us"],', '    "us": {**LAG_RULES_V1["us"], "window_days": 179},'),
 }
-BY_ERROR = {"the empty result read"}   # an empty result has no columns: reading it raises
+# an empty result has no columns, and a column added twice: either raises
+BY_ERROR = {"the empty result read", "the column added twice"}
 
 
 def main():
@@ -275,7 +391,8 @@ def main():
     print(f"test_lag_rule: PASS ({len(US_ROWS)} US rows, {len(NSE_ROWS)} NSE rows, an empty filing result,"
           f" {sum(len(rows) for _, rows, _ in ERA_LEGS)} era boundary rows on {len(ERA_LEGS)} legs,"
           f" {len(TWO_ERA_ROWS)} rows under two eras, {len(REFUSED)} refused legs, {len(WANT_DAYS)} markets' days,"
-          f" {len(RULE_NUMBERS)} sources' rule numbers; {len(MUTANTS)} mutants caught)")
+          f" {len(RULE_NUMBERS)} sources' rule numbers; lr-2: {len(MIXED_ROWS)} rows on a mixed leg,"
+          f" {len(CANADA_ROWS)} on Canada's era, {len(POOL_ROWS)} in a pooled book; {len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

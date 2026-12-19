@@ -284,6 +284,23 @@ Known limits. The hand list holds what a probe of the November 2026 universe fou
 - **Eras.** Where a market's deadline was longer earlier in the backtest's years, its entry carries eras, each a `period_end_before` date and its days. A row whose period end is before that date waits the era's days, and where a market has several eras the earliest-dated one that applies wins. HKSE, SES and ASX carry one each.
 - **The screen** reads each line's latest row whose availability day (`avail_epoch`) is on or before the rebalance date. A leg is refused when its exchanges carry different day counts or eras (a US exchange beside another among them) or one of them has no entry.
 
+Lag rule `lr-2` (`LAG_RULES_V2`) is lr-1 with each row dated by its own line's exchange, the topics moving to it as their code moves off the 45-day lag:
+
+- **Each row by its line's exchange.** A line's exchange is its exchange in today's profile (the first by name where profile lists it twice), so a leg or a pooled book that mixes markets needs no refusal: a TSX row waits 90 days and a TSXV row 120 in the same leg, and a NYSE row its filing date. A line that moved exchange is dated by where it lists today. The US filing date is read only for lines whose exchange is a US one, in one query sent only when the book has such a line.
+- **No entry, no read.** A row whose line's exchange has no entry, or whose line has no profile row, gets no availability day and is never read. The results' `counts.unread` holds those rows per exchange (`none` for no profile row).
+- **Entries.** lr-1's table above, the same US rule, and three more markets and one era:
+
+| Exchanges | Days after the period end | Eras | Source |
+|---|---|---|---|
+| TSXV | 120 | 140 for a period end before 2004-12-31 | NI 51-102 s. 4.2(b): the audited annual financial statements by the 120th day after the year end for a venture issuer |
+| TSX | 90 | 140 for a period end before 2004-12-31 | as lr-1 |
+| MEX | 120 | | CNBV Disposiciones de carácter general aplicables a las emisoras, Art. 33 fr. I(b): the annual report by 30 April; the audited annual statements follow the shareholders' meeting held within four months of the year end (fr. I(a)) |
+| TLV | 90 | | Securities Regulations (Periodic and Immediate Reports) 5730-1970, reg. 7(a): the periodic report, with the audited annual statements, within three months of the end of the reporting year |
+
+- **Canada before 2004.** NI 51-102 applies to financial years beginning on or after 1 January 2004 (the CSA's adoption notices). Before it, Alberta, British Columbia, Ontario, Québec and Saskatchewan gave 140 days for the annual statements: the BCSC's appendix to BCN 2001-44 states it for Alberta and British Columbia, and the Saskatchewan Financial Services Commission's 2004 continuous-disclosure notice for all five. A 12-month year begun before 1 January 2004 ends before 31 December 2004, hence the era's date. No provincial statute's own text was read.
+- **Mexico.** The fourth-quarter report (Art. 33 fr. II, 40 business days, preliminary) carries the year's cumulative figures earlier, but the rule's text doesn't say so outright, so lr-2 takes the annual report's 30 April, 120 days for a December year end. The rule was read in the CNBV's consolidation amended to 2 July 2026; no text before the 2003 Circular was read.
+- **Israel.** Read in the ISA's English translation of January 2007, which has no legal standing. The regulation's proviso can bring the deadline earlier (14 days before the general meeting, or 3 days after the auditor signs), never later. Amendments of 1996 and 2003 to regulation 7 weren't read, so an earlier deadline isn't known. A company dual-listed in the US may report under US rules instead; its TLV line still waits 90 days.
+
 | Exchanges | Days after the period end | Eras | Source |
 |---|---|---|---|
 | NYSE, NASDAQ, AMEX | the earliest filing date within 180 days, else 105 | | Form 10-K General Instruction A.(2)(c): 90 days after the year end for a filer neither large accelerated nor accelerated, plus the 15 days of Rule 12b-25(b)(2)(ii) |
