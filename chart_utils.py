@@ -157,6 +157,8 @@ def last_period_end(entry):
 
     The latest exit of its dated periods that start that year, else its period count: k periods of a year of ppy
     end at year + k / ppy, for metrics.compute_annual_returns' floor (at least half a year) up to a whole year.
+    k is what total_rebalances leaves after whole years, as each grid starts a year, else n_periods less the
+    earlier rows' periods, which a short first year or a dropped period throws off.
     None for an entry with a partial_year, whose short year is that partial point.
     """
     annual = entry.get("annual_returns") or []
@@ -169,10 +171,15 @@ def last_period_end(entry):
     if ends:
         end = max(ends)
     else:
-        ppy, n = periods_per_year(entry), entry.get("n_periods")
-        if not ppy or not _number(n) or n != int(n):
+        ppy, n, total = periods_per_year(entry), entry.get("n_periods"), entry.get("total_rebalances")
+        if not ppy:
             return None
-        k = n - ppy * (len(annual) - 1)
+        if _number(total) and total == int(total) and total > 0:
+            k = (int(total) - 1) % ppy + 1
+        elif _number(n) and n == int(n):
+            k = n - ppy * (len(annual) - 1)
+        else:
+            return None
         if not max(1, ppy // 2) <= k < ppy:
             return None
         end = year + k / ppy

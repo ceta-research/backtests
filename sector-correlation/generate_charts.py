@@ -66,7 +66,7 @@ def month_end(d):
 
 
 def build_cumulative(monthly_returns):
-    """Return dates, strategy and SPY growth factors, and the regime for each counted month."""
+    """Return dates, strategy and SPY growth factors, and each counted month's start, end and regime."""
     dates = []
     port_cum = [1.0]
     spy_cum = [1.0]
@@ -84,7 +84,7 @@ def build_cumulative(monthly_returns):
         dates.append(month_end(start))
         port_cum.append(port_cum[-1] * (1 + port_ret))
         spy_cum.append(spy_cum[-1] * (1 + spy_ret))
-        regimes.append(r.get("regime", "medium"))
+        regimes.append((start, dates[-1], r.get("regime", "medium")))
 
     return dates, port_cum, spy_cum, regimes
 
@@ -110,9 +110,9 @@ def chart_1_cumulative(data, charts_dir):
             linewidth=2, linestyle="--", label=f"SPY Buy & Hold ({spy_cagr:.2f}% CAGR)", zorder=2)
 
     # Shade regime periods
-    for i, regime in enumerate(regimes):
+    for start, end, regime in regimes:
         color = {"high": HIGH_COLOR, "low": LOW_COLOR, "medium": MEDIUM_COLOR}[regime]
-        ax.axvspan(dates[i], dates[i + 1],
+        ax.axvspan(start, end,
                    alpha=0.3, color=color, linewidth=0, zorder=1)
 
     # Legend patches for regimes

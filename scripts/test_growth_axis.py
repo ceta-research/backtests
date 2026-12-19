@@ -15,7 +15,8 @@ whose step ratios compound a series to 1e-6: returns in percent or in fractions,
               generators FRACTIONAL lists (x from their periods' dates), floor(x[0]) is the first year and each
               later x lies in (year, year + 1]; a quarterly series asks the same. A short last year (an entry with
               no partial_year whose last year holds fewer periods than a year: by its period_data exit dates, else
-              n_periods against its frequency or n_periods / years) ends where its last period does, so the last
+              total_rebalances or n_periods against its frequency or n_periods / years) ends where its last
+              period does, so the last
               x is that end, and every PINNED chart's lines end at its x. On an index axis (x is 0..m) the tick
               at 0 reads the first year, and a year tick at k >= 1 reads year[k-1] + 1 where a full year ends.
   2 LINES     every line of 3 or more points on a growth chart is a growth line or shares its x values with one
@@ -29,12 +30,13 @@ whose step ratios compound a series to 1e-6: returns in percent or in fractions,
               sys.path first, since the runs here preload chart_utils and can't see a missing path
   7 MUTANTS   each check above fails on code that breaks it
   8 MONTHLY   MONTHLY's chart starts at $10,000 on its first month's start and puts each month's value at its end,
-              each regime span running from a month's start to its end
+              each regime span running from a month's start to its end, also across months it can't count
   9 RULE      chart_utils.last_period_end gives RULE's answer on each made-up entry, and the axes built on it hold
 
 Usage:  python scripts/test_growth_axis.py [--topic TOPIC[,TOPIC...]]   (a filtered run skips 7 and the floor)
 """
 import argparse
+import importlib.util
 import json
 import math
 import os
@@ -85,20 +87,24 @@ MUTANTS = [   # (check, file, anchor, replacement, topics): each topic's run mus
     (1, "chart_utils.py", "end = year + k / ppy", "end = year + 1", ("qarp", "magic-formula")),
     (1, "chart_utils.py", "ppy = round(n / years)", "ppy = None", ("qarp",)),
     (1, "chart_utils.py", "end = max(ends)", "end = min(ends)", ("graham-timing", "relative-strength")),
-    (1, "chart_utils.py", "ends = [end for start, end in _priced_periods(entry) if int(start) == year]", "ends = []",
-     ("relative-strength",)),
+    (9, "chart_utils.py", "ends = [end for start, end in _priced_periods(entry) if int(start) == year]", "ends = []",
+     ()),
     (1, "qarp/generate_charts.py", 'period_end_years([ar["year"] for ar in ex["annual_returns"]], ex)',
      'period_end_years([ar["year"] for ar in ex["annual_returns"]])', ("qarp",)),
     (8, "sector-correlation/generate_charts.py", "dates.append(month_end(start))", "dates.append(start)",
      ("sector-correlation",)),
-    (8, "sector-correlation/generate_charts.py", "ax.axvspan(dates[i], dates[i + 1],", "ax.axvspan(dates[max(i - 1, 0)], dates[i],",
+    (8, "sector-correlation/generate_charts.py", "ax.axvspan(start, end,", "ax.axvspan(end, end + (end - start),",
      ("sector-correlation",)),
+    (8, "sector-correlation/generate_charts.py", "regimes.append((start, dates[-1],",
+     "regimes.append((dates[-2], dates[-1],", ()),
     (3, "defensive-quality/generate_charts.py", "ax.axvspan(y, y + 1,", "ax.axvspan(y - 1, y,",
      ("defensive-quality",)),
     (9, "chart_utils.py", 'entry["annual_returns"][-1]["year"] == last_year', "True", ()),
     (9, "chart_utils.py", "max(1, ppy // 2) <= k < ppy", "1 <= k < ppy", ()),
     (9, "chart_utils.py", 'p.get("spy_return", 0) is None', 'p.get("spy_return") is None', ()),
     (9, "chart_utils.py", 'return PERIODS_PER_YEAR.get(entry["frequency"])', "pass", ()),
+    (9, "chart_utils.py", "k = (int(total) - 1) % ppy + 1", "k = n - ppy * (len(annual) - 1)", ()),
+    (9, "chart_utils.py", "total == int(total) and ", "", ()),
 ]
 FAIL = []
 
@@ -348,13 +354,15 @@ def monthly_failures(found):
         rows = [r for r in json.load(fh)["monthly_returns"]
                 if number(r.get("portfolio_return")) and number(r.get("spy_return"))]
     starts = [datetime.strptime(r["date"], "%Y-%m-%d") for r in rows]
-    want_x = [mdates.date2num(d) for d in starts[:1] + [(d + timedelta(days=32)).replace(day=1) for d in starts]]
+    ends = [mdates.date2num((d + timedelta(days=32)).replace(day=1)) for d in starts]
+    starts = [mdates.date2num(d) for d in starts]
+    want_x = starts[:1] + ends
     axes = found[topic][0]["figures"].get(chart, [])
     lines = [ln for ax in axes for ln in ax["lines"]]
     out = [] if len(lines) == 2 else [f"{topic}/{chart}: {len(lines)} lines, not the strategy's and SPY's"]
     shaded = sorted(s for ax in axes for s in ax["spans"])
     if len(shaded) != len(rows) or any(abs(s[0] - a) > 1e-9 or abs(s[1] - b) > 1e-9
-                                       for s, a, b in zip(shaded, want_x, want_x[1:])):
+                                       for s, a, b in zip(shaded, starts, ends)):
         out.append(f"{topic}/{chart}: its {len(shaded)} regime spans don't each run from a month's start to its end")
     for ln, field in zip(lines, ("portfolio_return", "spy_return")):
         want_y = [10000.0]
@@ -366,6 +374,17 @@ def monthly_failures(found):
             out.append(f"{topic}/{chart}: line {ln['label']!r} is not $10,000 at the first month's start, then each "
                        f"month's {field} compounded at that month's end")
     return out
+
+
+def gap_failures(path=os.path.join(ROOT, MONTHLY[0], "generate_charts.py")):
+    """Check 8 on months the results can't count: the generator at `path` shades each counted month alone."""
+    spec = importlib.util.spec_from_file_location("monthly_generator", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    month = lambda m, spy: {"date": f"2020-{m:02d}-01", "portfolio_return": 0.01, "spy_return": spy, "regime": "low"}
+    regimes = mod.build_cumulative([month(1, 0.01), month(2, None), month(4, 0.01)])[3]
+    want = [(datetime(2020, 1, 1), datetime(2020, 2, 1), "low"), (datetime(2020, 4, 1), datetime(2020, 5, 1), "low")]
+    return [] if regimes == want else [f"{MONTHLY[0]}: across a month it can't count, its regime spans are {regimes}"]
 
 
 def line_failures(found):
@@ -447,6 +466,9 @@ RULE = [   # (case, entry, chart_utils.last_period_end(entry))
     ("six months", leg(2000, 2025, n_periods=306, frequency="monthly"), 2025.5),
     ("annual", leg(2000, 2025, n_periods=26, frequency="annual"), None),
     ("one row", leg(2025, 2025, n_periods=2, **Q), 2025.5),
+    ("a short first year, by total_rebalances", leg(2013, 2025, n_periods=50, total_rebalances=95, **Q), 2025.75),
+    ("total_rebalances of whole years", leg(2013, 2025, n_periods=47, total_rebalances=96, **Q), None),
+    ("total_rebalances not whole, by the count", leg(2000, 2025, n_periods=102, total_rebalances=95.5, **Q), 2025.5),
     ("daily_zscore", leg(2000, 2025, n_periods=51, years=25.5, frequency="daily_zscore"), None),
     ("an unknown frequency", leg(2000, 2025, n_periods=51, years=25.5, frequency="weekly"), None),
     ("years as text", leg(2005, 2024, n_periods=39, years="2005-2024"), None),
@@ -496,6 +518,7 @@ def rule_failures(path=CHART_UTILS):
 
 
 CHECKS = {1: axis_failures, 3: span_failures, 8: monthly_failures}
+DIRECT = {8: lambda copy: gap_failures(copy[1][MONTHLY[0]]), 9: lambda copy: rule_failures(copy[0])}
 
 
 def mutant_failures(found):
@@ -506,8 +529,8 @@ def mutant_failures(found):
             if copy is None:
                 out.append(f"anchor for check {n} in {rel} not found once")
                 continue
-            if n == 9 and not rule_failures(copy[0]):
-                out.append(f"check 9 passes with {rel}: {old.strip()!r} -> {new.strip()!r}")
+            if not topics and not DIRECT[n](copy):
+                out.append(f"check {n} passes with {rel}: {old.strip()!r} -> {new.strip()!r}")
             for topic in topics:
                 if not CHECKS[n](analysed(run([topic], *copy))):
                     out.append(f"check {n} passes on {topic} with {rel}: {old.strip()!r} -> {new.strip()!r}")
@@ -544,7 +567,7 @@ def main():
                                (3, "SPANS", span_failures(found)), (4, "RUNS", run_failures(runs) + skip_failures()),
                                (5, "COVERAGE", coverage_failures(found)),
                                (6, "IMPORTS", import_failures({t: source(t) for t in generators()})),
-                               (8, "MONTHLY", monthly_failures(found)), (9, "RULE", rule_failures())):
+                               (8, "MONTHLY", monthly_failures(found) + gap_failures()), (9, "RULE", rule_failures())):
         for what in failures:
             check(False, f"{n} {label} {what}")
     lines = [(t, name) for t, (_, ls) in found.items() for name, *_, ok in ls if ok is not None]
