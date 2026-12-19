@@ -249,7 +249,7 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      'verdicts = ["ahead" if all_results[k]["portfolio"]["cagr"] > all_results[k]["spy"]["cagr"] else "behind" '
      'for k in keys]', ("high-yield",)),
     ((3,), "etf-rebalancing/generate_charts.py",
-     "verdicts = [own_index_verdict(all_results, k, excess=e) for k, e in zip(names, excesses)]",
+     "verdicts = [own_index_verdict(all_results, k) for k in names]",
      'verdicts = ["tie" for k in names]', ("etf-rebalancing",)),
     ((3,), "income-quality/generate_charts.py", "verdict = own_index_verdict(all_data, key, excess=leg_excess(leg))",
      'verdict = {"ahead": "behind", "behind": "ahead"}.get(v := own_index_verdict(all_data, key, '
@@ -270,7 +270,7 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
      "return tie_verdict(excess)", ()),
     ((7,), "rising-yield/generate_charts.py",
-     "verdicts = [own_index_verdict(data, k, excess=leg_excess(v)) for k, v in ranked]",
+     "verdicts = [own_index_verdict(data, k) for k, _ in ranked]",
      'verdicts = [__import__("chart_utils").sp500_verdict(round(usd_cagr(k, v["portfolio"]["cagr"]) '
      '- us_spy("cagr"), 2)) for k, v in ranked]', ("rising-yield",)),
     ((3,), "etf-underowned/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_results, names)",
@@ -333,7 +333,7 @@ def nudge(obj):
     portfolios.high, .sp500 and high_excess_cagr."""
     for leg in legs(obj):
         port, bench = leg.get("portfolio"), leg.get("spy")
-        for mine, excess in (("low_ccc", "low_vs_spy"), ("high", "high_excess_cagr")):
+        for mine in ("low_ccc", "high"):
             if isinstance(leg.get("portfolios"), dict) and {mine, "sp500"} <= set(leg["portfolios"]):
                 port, bench = leg["portfolios"][mine], leg["portfolios"]["sp500"]
         if not (isinstance(port, dict) and isinstance(bench, dict)
@@ -454,7 +454,7 @@ def tallies(text):
     return out
 
 
-def count_failures(runs, st=None):
+def count_failures(runs):
     """Check 1."""
     out = []
     for topic, charts in {**{t: tuple(c) for t, c in COMPARISONS.items()}, **COUNT_ONLY}.items():
@@ -613,7 +613,7 @@ def style_failures(runs, st, registry=None):
     return out
 
 
-def cleared(topic, fig):
+def cleared(fig):
     """The markets the USD_EST chart's "In USD, ... clear(s) it." sentence names, or None without one."""
     m = CLEARS.search(" ".join(fig["footers"]).replace("\n", " "))
     if not m:
@@ -633,7 +633,7 @@ def sp500_failures(runs, st, cu):
         if topic in USD_EST:
             if "rough USD CAGR" not in footer:
                 out.append(f"{topic}/{name}: its footer lost its rough USD wording")
-            names = cleared(topic, fig)
+            names = cleared(fig)
             s = style(st, topic, name)
             ahead = sorted(re.sub(r" \(.*", "", row_label(topic, fig, b) or "") for b in strategy_bars(topic, name, fig)
                            if (b["colour"], b["hatch"]) == s["ahead"][:2])
@@ -776,9 +776,11 @@ def mutant_failures(st, cu):
             if not check(copy is not None, f"10 MUTANTS anchor {old!r} in {rel} not found once"):
                 continue
             runs = {m: run(topics, *copy, m) for m in {CHECKS[n][0] for n in checks} - {None}}
-            mutant_cu = use_chart_utils(copy[0]) if copy[0] != CHART_UTILS else cu
+            swapped = copy[0] != CHART_UTILS
+            mutant_cu = use_chart_utils(copy[0]) if swapped else cu
             failed = {n: CHECKS[n][1](runs.get(CHECKS[n][0]), st, mutant_cu) for n in checks}
-            use_chart_utils(CHART_UTILS)
+            if swapped:
+                use_chart_utils(CHART_UTILS)
         for n in checks:
             if not failed[n]:
                 out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
@@ -804,7 +806,7 @@ def main():
     windowed = run(window_topics, mode="window") if window_topics else {}
     for n, label, failures in ((9, "RUNS", run_failures(runs, topics)),
                                (9, "RUNS nudged", run_failures(nudged, nudged_topics)),
-                               (9, "RUNS window", [f for t in window_topics for f in run_failures(windowed, [t])]),
+                               (9, "RUNS window", run_failures(windowed, window_topics)),
                                (1, "COUNT", count_failures(runs)),
                                (2, "COLOUR", colour_failures(runs, st)), (2, "NUDGED", nudged_failures(nudged, st)),
                                (3, "PINS", pin_failures(runs, st)), (4, "STYLE", style_failures(runs, st)),

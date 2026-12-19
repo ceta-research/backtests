@@ -18,7 +18,8 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_prefix,
                          localize_money_title, is_usd_benchmark_proxy, period_end_years, cagr_keys,
-                         comparison_legend, leg_excess, own_index_handles, own_index_verdict, style_own_index_bars)
+                         comparison_legend, leg_excess, own_index_handles, own_index_verdict, style_own_index_bars,
+                         add_footnotes)
 import os
 import sys
 
@@ -211,13 +212,6 @@ def usd_benchmark_note(all_data, legs):
     return f"{names}: benchmark is the S&P 500 in USD, not a local index."
 
 
-def add_footnotes(fig, *notes):
-    """Footnotes under the figure. Call after tight_layout."""
-    text = "\n".join(n for n in notes if n)
-    if text:
-        fig.text(0.5, -0.01, text, ha="center", va="top", fontsize=9, color="#555555")
-
-
 def plot_cagr_comparison(all_data, output_path):
     """Horizontal bar chart comparing CAGR across all exchanges."""
     legs, cut_note = ranked_legs(all_data)
@@ -230,7 +224,7 @@ def plot_cagr_comparison(all_data, output_path):
     strategy_cagrs = [legs[k]["portfolio"]["cagr"] for k in keys]
     spy_cagrs = [legs[k]["spy"]["cagr"] for k in keys]
     excesses = [leg_excess(legs[k]) for k in keys]
-    verdicts = [own_index_verdict(all_data, k, excess=e) for k, e in zip(keys, excesses)]
+    verdicts = [own_index_verdict(all_data, k) for k in keys]
 
     y = np.arange(len(labels))
     height = 0.35
@@ -256,7 +250,7 @@ def plot_cagr_comparison(all_data, output_path):
     ax.axvline(x=0, color="black", linewidth=0.8)
 
     plt.tight_layout()
-    add_footnotes(fig, usd_benchmark_note(all_data, keys), cut_note)
+    add_footnotes(fig, usd_benchmark_note(all_data, keys), cut_note, fontsize=9)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {output_path}")
@@ -301,7 +295,7 @@ def plot_drawdown_comparison(all_data, output_path):
     ax.grid(True, alpha=0.3, linestyle=":", axis="x")
 
     plt.tight_layout()
-    add_footnotes(fig, usd_benchmark_note(all_data, legs), cut_note)
+    add_footnotes(fig, usd_benchmark_note(all_data, legs), cut_note, fontsize=9)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {output_path}")

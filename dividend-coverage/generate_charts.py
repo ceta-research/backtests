@@ -4,7 +4,7 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
                          money_axis_label, money_formatter, period_end_years, estimated_usd_bars,
-                         has_cagrs)
+                         has_cagrs, benchmark_cagr)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -198,7 +198,7 @@ def chart_comparison_cagr(filename):
         (k, v) for k, v in data.items()
         if v.get("invested_periods", 0) > 0 and not v.get("window_truncated") and has_cagrs(v)
     ]
-    spy_cagr = ((data.get("NYSE_NASDAQ_AMEX") or {}).get("spy") or {}).get("cagr")
+    spy_cagr = benchmark_cagr(data, "NYSE_NASDAQ_AMEX")
     if not exchanges_with_data or spy_cagr is None:
         return
     exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
@@ -209,7 +209,7 @@ def chart_comparison_cagr(filename):
     usds = [usd_cagr(k, c) for k, c in zip(keys, cagrs)]
 
     fig, ax = plt.subplots(figsize=(11, 7))
-    clearance = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
+    usd_footer = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=11)
@@ -220,16 +220,9 @@ def chart_comparison_cagr(filename):
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    for i, (k, c, u) in enumerate(zip(keys, cagrs, usds)):
-        label = f"{c:.1f}%" if k == "NYSE_NASDAQ_AMEX" else f"{c:.1f}%  (USD ~{u:.1f}%)"
-        ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
-                bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
-
     fig.text(0.5, -0.05,
              "Data: Ceta Research | Coverage screen, annual rebalance (July), equal weight, 2000-2025\n"
-             "Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
-             "July 2000 to July 2025.\n"
-             f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}",
+             f"{usd_footer}",
              ha="center", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

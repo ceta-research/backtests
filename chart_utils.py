@@ -237,7 +237,7 @@ def _compound(rows, field, initial):
 
 def benchmark_cagr(data, exchange_key):
     """Benchmark CAGR for an exchange, or None."""
-    return ((data or {}).get(exchange_key) or {}).get("spy", {}).get("cagr")
+    return (((data or {}).get(exchange_key) or {}).get("spy") or {}).get("cagr")
 
 
 # ---------------------------------------------------------------------------
@@ -807,19 +807,26 @@ def comparison_legend(ax, handles):
               ncol=min(3, len(handles)), fontsize=9, frameon=False)
 
 
+def add_footnotes(fig, *notes, fontsize=8):
+    """Footnotes under the figure, empty notes dropped. Call after tight_layout."""
+    text = "\n".join(n for n in notes if n)
+    if text:
+        fig.text(0.5, -0.01, text, ha="center", va="top", fontsize=fontsize, color="#555555")
+
+
 def style_sp500_comparison(ax, bars, data, keys):
     """Style local-currency returns compared with SPY and return their legend patches."""
     verdicts = [sp500_verdict(leg_excess(data[k]), leg_invested(data[k])) for k in keys]
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
-    ax.figure.text(0.5, -0.01, SP500_NOTE, ha="center", va="top", fontsize=8, color="#555555")
+    add_footnotes(ax.figure, SP500_NOTE)
     return own_index_handles(verdicts, style=SP500_STYLE)
 
 
 def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr):
-    """Draw local CAGRs with USD markers and return the footer's USD verdict sentence."""
+    """Draw local CAGRs with USD markers and end labels; return the footer's bar, diamond and line sentences."""
     from matplotlib.lines import Line2D
 
-    verdicts = [sp500_verdict(round(u - spy_cagr, 2)) for u in usds]
+    verdicts = [sp500_verdict(u - spy_cagr) for u in usds]
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85, height=0.6)
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
     fx_rows = [i for i, k in enumerate(keys) if k != "NYSE_NASDAQ_AMEX"]
@@ -828,7 +835,14 @@ def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr):
                       label=f"S&P 500 ({spy_cagr}%, USD)")
     marker = Line2D([], [], color="black", marker="D", linestyle="none", markersize=6, label="Est. USD CAGR")
     comparison_legend(ax, own_index_handles(verdicts, style=SP500_STYLE) + [marker, line])
-    return usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])
+    for i, (k, c, u) in enumerate(zip(keys, cagrs, usds)):
+        label = f"{c:.1f}%" if k == "NYSE_NASDAQ_AMEX" else f"{c:.1f}%  (USD ~{u:.1f}%)"
+        ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
+                bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
+    clearance = usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])
+    return ("Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
+            "July 2000 to July 2025.\n"
+            f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}")
 
 
 def save_own_index_chart(data, keys, names, out_path, title, footer_lines,

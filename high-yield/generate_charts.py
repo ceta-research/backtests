@@ -28,8 +28,8 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # sys.path[0] is THIS directory; the shared helper lives one level up.
 sys.path.insert(0, os.path.dirname(SCRIPT_DIR))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, money,
-                         money_axis_label, money_formatter, comparison_legend, has_cagrs, not_ranked_lines,
-                         own_index_handles, own_index_verdict, style_own_index_bars)
+                         money_axis_label, money_formatter, comparison_legend, cagr_keys, not_ranked_lines,
+                         own_index_handles, own_index_verdict, style_own_index_bars, add_footnotes)
 
 RESULTS_DIR = os.path.join(SCRIPT_DIR, "results")
 CHARTS_DIR = os.path.join(SCRIPT_DIR, "charts")
@@ -117,7 +117,7 @@ def plot_annual(data, exchange_key, label, bench_label="S&P 500"):
 
 
 def plot_cagr_comparison(all_results):
-    keys = [k for k, v in sorted(all_results.items()) if "error" not in v and has_cagrs(v)]
+    keys = sorted(cagr_keys(all_results))
     exchanges = [EXCHANGE_LABELS.get(k, k) for k in keys]
     cagrs = [all_results[k]["portfolio"]["cagr"] for k in keys]
     verdicts = [own_index_verdict(all_results, k) for k in keys]
@@ -141,9 +141,7 @@ def plot_cagr_comparison(all_results):
 
     os.makedirs(CHARTS_DIR, exist_ok=True)
     fig.tight_layout()
-    notes = not_ranked_lines(all_results, keys, verdicts)
-    if notes:
-        fig.text(0.5, -0.01, "\n".join(notes), ha="center", va="top", fontsize=8, color="#555555")
+    add_footnotes(fig, *not_ranked_lines(all_results, keys, verdicts))
     path = os.path.join(CHARTS_DIR, "3_comparison_cagr.png")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)

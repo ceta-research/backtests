@@ -29,7 +29,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter, period_end_years, cagr_keys, comparison_legend, leg_excess,
-                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars)
+                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars, add_footnotes)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -157,7 +157,7 @@ def comparison_cagr_chart(all_results, output_path):
         return
     cagrs = [legs[k]["portfolio"]["cagr"] for k in names]
     excesses = [leg_excess(legs[k]) for k in names]
-    verdicts = [own_index_verdict(all_results, k, excess=e) for k, e in zip(names, excesses)]
+    verdicts = [own_index_verdict(all_results, k) for k in names]
 
     fig, ax = plt.subplots(figsize=(12, 8))
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85)
@@ -176,11 +176,7 @@ def comparison_cagr_chart(all_results, output_path):
     ax.grid(True, alpha=0.3, axis="x")
     ax.invert_yaxis()
     fig.tight_layout()
-    notes = not_ranked_lines(all_results, names, verdicts)
-    if cut_note:
-        notes.append(cut_note)
-    if notes:
-        fig.text(0.5, -0.01, "\n".join(notes), ha="center", va="top", fontsize=8, color="#555555")
+    add_footnotes(fig, *not_ranked_lines(all_results, names, verdicts), cut_note)
     fig.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {output_path}")

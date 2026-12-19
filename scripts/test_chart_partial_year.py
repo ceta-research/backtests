@@ -297,7 +297,8 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
     if sorted(figs) != sorted(base):
         f.append(f"chart set {sorted(figs)} differs from the base's {sorted(base)}")
     for name in sorted(set(figs) & set(base)):
-        if figs[name] != t.get("legacy", lambda _n, fig, _got: fig)(name, base[name], figs[name]):
+        legacy = t.get("legacy", lambda _n, fig, _got: fig)(name, base[name], figs[name])
+        if figs[name] != own_index_legacy(name, legacy, figs[name]):
             f.append(f"legacy {name} differs from the base")
     legs = {k: run_window_leg(v) for k, v in data.items()}
     if t["partial"] == "data":   # the script read its results at import
@@ -441,29 +442,23 @@ def wh52_legacy(name, fig, got):
 
 # Comparison charts that colour by own_index_verdict() and print no win count: their footers, legends and bar
 # hatches are test_own_index_colours.py's to check; everything else here is still the base's.
-OWN_INDEX_CHARTS = ("comparison_cagr.png", "comparison_cagr_excess.png", "1_comparison_cagr.png")
+OWN_INDEX_CHARTS = ("comparison_cagr.png", "comparison_cagr_excess.png", "1_comparison_cagr.png",
+                    "3_comparison_cagr.png")
 
 
-def own_index_legacy(name, fig, got, charts=OWN_INDEX_CHARTS):
+def own_index_legacy(name, fig, got):
     """The base's snapshot of a typed-year chart, with a comparison chart's footers, legends and hatches as drawn,
-    less a text the drawn footers now carry."""
-    if name not in charts:
+    less an axes text the chart no longer draws there because a drawn footer now carries it."""
+    if name not in OWN_INDEX_CHARTS:
         return fig
     fig = copy.deepcopy(fig)
     fig["footers"] = got["footers"]
     for ax, ax_got in zip(fig["axes"], got["axes"]):
-        ax["texts"] = [t for t in ax["texts"] if not any(t[0] in f for f in got["footers"])]
+        drawn = {g[0] for g in ax_got["texts"]}
+        ax["texts"] = [t for t in ax["texts"] if t[0] in drawn or not any(t[0] in f for f in got["footers"])]
         ax["legend"] = ax_got["legend"]
         ax["bars"] = [(*b[:4], g[4]) for b, g in zip(ax["bars"], ax_got["bars"])] + ax["bars"][len(ax_got["bars"]):]
     return fig
-
-
-def wh52_own_legacy(name, fig, got):
-    return own_index_legacy(name, wh52_legacy(name, fig, got), got)
-
-
-def dg_legacy(name, fig, got):
-    return own_index_legacy(name, fig, got, charts=("3_comparison_cagr.png",))
 
 
 WH52_SERIES = ('x, port_curve = growth_series(data, "portfolio", initial=1.0)\n'
@@ -547,23 +542,23 @@ DG_GC_MUTANTS = [
 CHART_TOPICS = {
     "asset-growth": {"legacy_ref": LEGACY_REF, "charts": 20, "slugs": SLUGS, "slug_at": 0, "partial": "data",
                      "title_end": "({})", "leg_footer": True, "end_label": True, "bar_order": ("spy", "portfolio"),
-                     "legacy": own_index_legacy, "mutants": GC_MUTANTS},
+                     "mutants": GC_MUTANTS},
     "fcf-conversion": {"legacy_ref": "2a741b7", "charts": 34, "slugs": FCF_SLUGS, "slug_at": 1, "partial": "results",
                        "title_end": "{})", "leg_footer": False, "end_label": False,
-                       "bar_order": ("portfolio", "spy"), "legacy": own_index_legacy, "mutants": FCF_GC_MUTANTS},
+                       "bar_order": ("portfolio", "spy"), "mutants": FCF_GC_MUTANTS},
     "52-week-high": {"legacy_ref": "203203b", "base_ref": "203203b", "charts": 38, "slugs": WH52_SLUGS, "slug_at": 1,
                      "partial": "results",
                      "title_end": ("{}", "{})"), "leg_footer": False, "end_label": False,
-                     "bar_order": ("portfolio", "spy"), "initial": 1.0, "legacy": wh52_own_legacy,
+                     "bar_order": ("portfolio", "spy"), "initial": 1.0, "legacy": wh52_legacy,
                      "mutants": WH52_GC_MUTANTS},
     "dividend-growth": {"legacy_ref": "ecbac25", "base_ref": "ecbac25", "charts": 25, "slugs": DG_SLUGS, "slug_at": 1,
                         "partial": "results", "title_end": "{})", "leg_footer": False, "end_label": False,
-                        "bar_order": ("portfolio", "spy"), "initial": 1.0, "legacy": dg_legacy,
+                        "bar_order": ("portfolio", "spy"), "initial": 1.0,
                         "mutants": DG_GC_MUTANTS},
     "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
                      "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
                      "compared": ("Australia (ASX)", "Brazil (SAO)"), "ranked": "comparison_legs",
-                     "legacy": own_index_legacy, "mutants": RY_GC_MUTANTS},
+                     "mutants": RY_GC_MUTANTS},
 }
 
 

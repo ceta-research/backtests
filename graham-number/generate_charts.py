@@ -384,8 +384,8 @@ def chart_comparison_excess(filename, legs, note):
     names = [leg_label(k) for k in keys]
     excesses = [leg_excess(data[k]) for k in keys]
     benches = [bench_name(k) for k in keys]
-    verdicts = ["no_index" if bench == "S&P 500, USD" else own_index_verdict(data, k, excess=e)
-                for k, bench, e in zip(keys, benches, excesses)]
+    verdicts = ["no_index" if bench == "S&P 500, USD" else own_index_verdict(data, k)
+                for k, bench in zip(keys, benches)]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.7)))
     bars = ax.barh(range(len(names)), excesses, alpha=0.85, height=0.6)

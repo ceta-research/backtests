@@ -29,7 +29,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter, period_end_years, cagr_keys, comparison_legend,
-                         style_sp500_comparison)
+                         style_sp500_comparison, benchmark_cagr)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -134,7 +134,7 @@ def comparison_cagr_chart(all_results, output_path):
         label = f" {cagr:.1f}% ({signal})"
         ax.text(max(cagr + 0.3, 0.5), i, label, va="center", fontsize=8)
 
-    spy_cagr = all_results[names[0]]["spy"]["cagr"]
+    spy_cagr = benchmark_cagr(all_results, names[0])
     handles.append(ax.axvline(x=spy_cagr, color=SPY_COLOR, linewidth=2, linestyle="--",
                               label=f"SPY ({spy_cagr:.2f}%)"))
     comparison_legend(ax, handles)

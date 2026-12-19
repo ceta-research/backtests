@@ -14,7 +14,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
                          hatch_partial, localize_money_title, money, money_axis_label, money_formatter, partial_note,
-                         estimated_usd_bars, window_end, window_text, windows_text, leg_excess,
+                         estimated_usd_bars, window_end, window_text, windows_text,
                          comparison_legend, own_index_handles, own_index_verdict, style_own_index_bars)
 
 results_dir = Path(__file__).parent / "results"
@@ -318,7 +318,7 @@ def chart_comparison_cagr_window(filename, ranked, note):
     names = [f"{EXCHANGE_LABELS[k].replace('Rising Yield ', '', 1)} vs {benchmark_label(data, k)}" for k in keys]
     cagrs = [v["portfolio"]["cagr"] for _, v in ranked]
     benches = [v["spy"]["cagr"] for _, v in ranked]
-    verdicts = [own_index_verdict(data, k, excess=leg_excess(v)) for k, v in ranked]
+    verdicts = [own_index_verdict(data, k) for k, _ in ranked]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(keys) * 0.55)))
     ys = list(range(len(keys)))
@@ -372,7 +372,7 @@ def chart_comparison_cagr(filename):
     usds = [usd_cagr(k, c) for k, c in zip(keys, cagrs)]
 
     fig, ax = plt.subplots(figsize=(11, 8))
-    clearance = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
+    usd_footer = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels([leg_label(n, v) for n, (k, v) in zip(names, exchanges_with_data)], fontsize=10)
@@ -387,17 +387,7 @@ def chart_comparison_cagr(filename):
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    for i, (k, c, u) in enumerate(zip(keys, cagrs, usds)):
-        label = f"{c:.1f}%" if k == "NYSE_NASDAQ_AMEX" else f"{c:.1f}%  (USD ~{u:.1f}%)"
-        ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
-                bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
-
-    fig.text(0.5, -0.05,
-             f"{footer(keys)}\n"
-             "Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
-             "July 2000 to July 2025.\n"
-             f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}",
-             ha="center", fontsize=8, color="#7f8c8d")
+    fig.text(0.5, -0.05, f"{footer(keys)}\n{usd_footer}", ha="center", fontsize=8, color="#7f8c8d")
     if note:
         fig.text(0.5, -0.06, note, ha="center", va="top", fontsize=8, color="#7f8c8d")
 

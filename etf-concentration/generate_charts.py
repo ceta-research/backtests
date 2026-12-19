@@ -28,7 +28,7 @@ except ImportError:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (localize_money_title, money_axis_label, money_formatter,
-                         benchmark_label, benchmark_cagr, benchmark_legend,
+                         benchmark_cagr, benchmark_legend,
                          benchmark_money, currency_code, money,
                          is_usd_benchmark_proxy, period_end_years, benchmark_tick, comparison_legend,
                          has_cagrs, leg_excess, not_ranked_lines, own_index_handles, own_index_verdict,
@@ -174,6 +174,7 @@ def comparison_cagr_chart(all_results, output_path):
     names = [COMPARISON_UNIVERSES.get(k, k) for k in keys]
     cagrs = [all_results[k]["portfolio"]["cagr"] for k in keys]
     benches = [benchmark_cagr(all_results, k) for k in keys]
+    excesses = [leg_excess(all_results[k]) for k in keys]
     verdicts = [own_index_verdict(all_results, k) for k in keys]
 
     fig, ax = plt.subplots(figsize=(12, 8))
@@ -182,8 +183,7 @@ def comparison_cagr_chart(all_results, output_path):
     ax.scatter(benches, range(len(keys)), marker="|", s=500,
                linewidths=3, color="black", zorder=3)
 
-    for i, (key, cagr, bench) in enumerate(zip(keys, cagrs, benches)):
-        excess = leg_excess(all_results[key])
+    for i, (key, cagr, bench, excess) in enumerate(zip(keys, cagrs, benches, excesses)):
         label = f"{cagr:.2f}% ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
         ax.text(max(cagr, bench, 0) + 0.4, i, label, va="center", fontsize=8)
 
