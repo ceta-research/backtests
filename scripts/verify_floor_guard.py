@@ -813,12 +813,14 @@ def lag_results_problem(res):
     """Why a lag-rule topic's results file can't stand on its lag_rule block, or None: the block is its version's
     (lr-1 or lr-2) for its exchanges (its rule, US settings, and each market's days, source and eras), rows is a whole
     number, and us_filing_dated one of at most rows where a market is a US one and null otherwise. lr-1's exchanges
-    are a leg it gives one count; lr-2's are entries of its, listed by name, and its unread counts are whole numbers
-    by exchange that sum to at most rows."""
+    are a leg it gives one count; lr-2's are entries of its, listed by name, there when some row is readable, and its
+    unread counts are whole numbers by exchange it has no entry for, summing to at most rows, the rest readable and
+    us_filing_dated at most those."""
     b = res.get("lag_rule")
     if not isinstance(b, dict) or not isinstance(b.get("markets"), dict) or not isinstance(b.get("counts"), dict):
         return "no lag_rule block with its markets and counts: the topic's backtest.py writes one (rerun the leg)"
-    cfg = LAG_RULES_BY_VERSION.get(b.get("version"))
+    v = b.get("version")
+    cfg = LAG_RULES_BY_VERSION.get(v) if isinstance(v, str) else None
     if cfg is None:
         return f"lag_rule version {b.get('version')!r}: none of {sorted(LAG_RULES_BY_VERSION)}"
     markets, rows, dated = list(b["markets"]), b["counts"].get("rows"), b["counts"].get("us_filing_dated")
@@ -830,6 +832,11 @@ def lag_results_problem(res):
         if not (isinstance(unread, dict) and all(count(n) for n in unread.values())
                 and count(rows) and sum(unread.values()) <= rows):
             return f"lag_rule counts {b['counts']}: unread is whole numbers by exchange, at most rows in all"
+        readable = rows - sum(unread.values())
+        if set(unread) & rule.known() or bool(markets) != bool(readable) or (count(dated) and dated > readable):
+            return (f"lag_rule counts {b['counts']} for {markets}: unread names only exchanges {cfg['version']} has no "
+                    "entry for, the markets are those of the readable rows (rows less unread), and us_filing_dated "
+                    "is at most those")
     else:
         try:
             rule.days(markets)
@@ -875,6 +882,7 @@ LAG_PENDING = {
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_epoch\s*<=")
+LAG_MARKER = re.compile(r"\bLAG_RULES\b|\bLagRule\b|\bavail_epoch\b|[\"']lag_rule[\"']")   # a file's start on the rule
 
 
 def lag_files():
@@ -886,16 +894,22 @@ def lag_files():
     return out
 
 
+def dates_caches(tree):
+    """True for a source that calls <rule>.load(client, con, ...): it dates its FY caches through LagRule.load."""
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "load"
+               and [getattr(a, "id", None) for a in n.args[:2]] == ["client", "con"] for n in ast.walk(tree))
+
+
 def lag_wiring(src):
     """Why a LAG_TOPICS file doesn't date its FY rows through the lag rule, as a list (empty when it does): it names
     its rule (LAG_RULES = LAG_RULES_V<n>), dates its caches (lag.load(client, con ...)), writes the rule's block into
     its results ("lag_rule"), and keeps no fixed 45-day lag and no read cut on the period end (filing_epoch <=)."""
-    why = []
+    why, tree = [], ast.parse(src)
     if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V\d+\s*$", src, re.M):
         why.append("names no rule (LAG_RULES = LAG_RULES_V<n>)")
-    if not re.search(r"\.load\(\s*client\s*,\s*con\b", src):
+    if not dates_caches(tree):
         why.append("dates no cache (lag.load(client, con, ...))")
-    if not writes_lag_rule(ast.parse(src)):
+    if not writes_lag_rule(tree):
         why.append('writes no "lag_rule" block')
     for pattern, what in ((FIXED_LAG, "a fixed 45-day lag"), (FILING_CUT, "reads FY rows by period end")):
         why += [f"line {src.count(chr(10), 0, m.start()) + 1}: {what} ({m.group(0)})" for m in pattern.finditer(src)]
@@ -905,7 +919,8 @@ def lag_wiring(src):
 def lag_census(files):
     """Gate 16's problems over {name: source}, each a (name, why). A file that reads FY rows is in
     exactly one of LAG_TOPICS and LAG_PENDING; each listed name is such a file; a LAG_TOPICS file is wired
-    (lag_wiring); a LAG_PENDING file that already is belongs in LAG_TOPICS."""
+    (lag_wiring); a LAG_PENDING file that already is belongs in LAG_TOPICS, and one that has started on the rule
+    (LAG_MARKER) is finished first."""
     out = []
     for name in sorted((LAG_TOPICS | LAG_PENDING) - set(files)):
         out.append((name, "listed, but no such file"))
@@ -921,6 +936,8 @@ def lag_census(files):
             out += [(name, w) for w in lag_wiring(src)]
         elif pending and not lag_wiring(src):
             out.append((name, "wired to the lag rule: move it from LAG_PENDING to LAG_TOPICS"))
+        elif pending and LAG_MARKER.search(src):
+            out.append((name, "partly wired to the lag rule: finish it (gate 16's wiring) and move it to LAG_TOPICS"))
     return out
 
 
@@ -968,7 +985,7 @@ def dc_committed_problems(root):
     what its own backtest.py says of the turnover convention and the lag rule, but a file pinned in LAG_PINS (a
     results file from before its topic's code moved to the lag rule) is read as one with no lag rule, and refused
     when its bytes no longer match its pin; a pin naming no file is refused too."""
-    n, found = 0, []
+    n, found, walked = 0, [], set()
     pins = lag_pins(root)
     for t in DATA_CHECKS_TOPICS:
         src = root / t / "backtest.py"
@@ -976,6 +993,7 @@ def dc_committed_problems(root):
         lagged = src.exists() and writes_lag_rule(ast.parse(src.read_text()))
         for p in sorted((root / t / "results").rglob("*.json")):
             rel = p.relative_to(root).as_posix()
+            walked.add(rel)
             if rel in pins and hashlib.sha256(p.read_bytes()).hexdigest() != pins[rel]:
                 found.append((rel, f"changed since its pin in {LAG_PINS}: a rerun carries the lag rule, so unpin it"))
                 continue
@@ -988,7 +1006,7 @@ def dc_committed_problems(root):
             if why:
                 found.append((rel, why))
     found += [(rel, f"pinned in {LAG_PINS}, but no data-checks topic's results file") for rel in sorted(pins)
-              if not (rel.split("/")[0] in DATA_CHECKS_TOPICS and (root / rel).is_file())]
+              if rel not in walked]
     return n, found
 
 
@@ -2194,6 +2212,13 @@ def main():
             ("lr-2's unread count a fraction", lags(v2(["NSE"], 3, None, {"SGX": 0.5})), True),
             ("lr-2's US block with no dated count", lags(v2(["NYSE", "TSX"], 3, None, {})), True),
             ("lr-2's non-US block with a dated count", lags(v2(["TSX"], 3, 0, {})), True),
+            ("lr-2's block with no rows", lags(v2([], 0, None, {})), False),
+            ("lr-2's unread naming an exchange it dates", lags(v2(["NSE"], 3, None, {"NSE": 1})), True),
+            ("lr-2's markets with every row unread", lags(v2(["NSE"], 2, None, {"SGX": 2})), True),
+            ("lr-2's readable rows with no market", lags(v2([], 2, None, {"SGX": 1})), True),
+            ("lr-2's US dated count over its readable rows", lags(v2(["NYSE"], 3, 3, {"SGX": 1})), True),
+            ("a block whose version is a list", lags({**nse, "version": []}), True),
+            ("a block whose version is a dict", lags({**nse, "version": {}}), True),
             ("lr-1's block named lr-2", lags({**nse, "version": "lr-2"}), True),
             ("lr-2's block named lr-1", lags({**mix, "version": "lr-1"}), True),
             ("a file without lag_rule, in a topic that writes none", dc_results_problem(on), False),
@@ -2224,7 +2249,9 @@ def main():
                 ("a pin naming no file", pin({f"{topic}/results/old.json": sha, f"{topic}/results/gone.json": sha}),
                  True),
                 ("a pin outside the data-checks topics", pin({f"{topic}/results/old.json": sha,
-                                                               "qarp/results/old.json": sha}), True)):
+                                                               "qarp/results/old.json": sha}), True),
+                ("a pin on the topic's backtest.py", pin({f"{topic}/results/old.json": sha,
+                                                          f"{topic}/backtest.py": sha}), True)):
             if bool(got) != want:
                 print(f"    SELF-TEST FAIL: gate 15 reads {label} wrong")
                 fails.append(("gate 15 pin probe", label))
@@ -2256,6 +2283,8 @@ def main():
             ("no rule named", ok16.replace("LAG_RULES = LAG_RULES_V1\n", "")),
             ("a rule named off the module's top", ok16.replace("LAG_RULES = LAG_RULES_V1\n", "X = 1  # LAG_RULES = LAG_RULES_V1\n")),
             ("no cache dated", ok16.replace("    lag.load(client, con, ex, [\"metrics_cache\"], s)\n", "")),
+            ("the cache's dating commented out", ok16.replace("    lag.load(", "    # lag.load(")),
+            ("another call's load", ok16.replace("lag.load(client, con,", "lag.load(con, client,")),
             ("no block written", ok16.replace('{"lag_rule": lag.block()}', "lag.block()")),
             ("a timedelta of 45 days", ok16 + "cut = t - timedelta(days=45)\n"),
             ("a 45-day constant", ok16 + "FILING_LAG_DAYS = 45\n"),
@@ -2269,17 +2298,19 @@ def main():
         print("    SELF-TEST FAIL: gate 16 reads a 450-day staleness bound as a 45-day lag")
         fails.append(("gate 16 false positive", "450 days"))
     fy, plain = "q = \"WHERE period = 'FY'\"\ncut = timedelta(days=45)\n", "x = 1\n"
-    some_topic, some_pending = sorted(LAG_TOPICS)[0], sorted(LAG_PENDING)[0]
+    some_topic, some_pending = min(LAG_TOPICS), min(LAG_PENDING, default=None)   # LAG_PENDING ends empty
     census = {**{n: ok16 for n in LAG_TOPICS}, **{n: fy for n in LAG_PENDING}}
     if clean16 := lag_census(census):
         print(f"    SELF-TEST FAIL: gate 16 faults a clean census: {clean16}")
         fails.append(("gate 16 census false positive", "clean"))
     for label, files in (
             ("an unlisted FY reader", {**census, "new-topic": fy}),
-            ("a listed file that is gone", {k: v for k, v in census.items() if k != some_pending}),
-            ("a listed file that reads no FY rows", {**census, some_pending: plain}),
+            ("a listed file that is gone", {k: v for k, v in census.items() if k != some_topic}),
+            ("a listed file that reads no FY rows", {**census, some_topic: plain}),
             ("a LAG_TOPICS file back on 45 days", {**census, some_topic: fy}),
-            ("a pending file already wired", {**census, some_pending: ok16})):
+            *((("a pending file already wired", {**census, some_pending: ok16}),
+               ("a pending file partly wired", {**census, some_pending: fy + "LAG_RULES = LAG_RULES_V2\n"}))
+              if some_pending else ())):
         if not lag_census(files):
             print(f"    SELF-TEST FAIL: gate 16's census misses {label}")
             fails.append(("gate 16 census probe", label))

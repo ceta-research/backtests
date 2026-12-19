@@ -45,6 +45,8 @@ MUTANTS = [
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
     ("dividend-growth", "us", "the cap read cut on the period end", "            WHERE m.avail_epoch <= ?\n",
      "            WHERE m.filing_epoch <= ?\n"),
+    ("dividend-growth", "us", "the cash-flow read cut on the period end", "FROM cashflow_cache WHERE avail_epoch <= ?",
+     "FROM cashflow_cache WHERE filing_epoch <= ?"),
     ("rising-yield", "nse", "the current yield row read a day late", "WHERE avail_epoch <= ? AND filing_epoch >= ?",
      "WHERE avail_epoch <= ? + 86400 AND filing_epoch >= ?"),
     ("rising-yield", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?",
@@ -96,9 +98,16 @@ def rising_yield(table, symbol, period_end):
             "cash_flow_statement": {"commonDividendsPaid": -y * cap}}.get(table, {})
 
 
+def cash_turning(table, symbol, period_end):
+    """Free cash flow that is negative in the year before D's alone: the US leg's book is then the probe line on its
+    year before (the others fail the FCF screen), which a read of the probe's latest year before it is readable
+    changes, by its cap or its FCF."""
+    return {"freeCashFlow": -1e9 if period_end.year == D.year - 1 else 1e9} if table == "cash_flow_statement" else {}
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
 EXTRA = {"dividend-growth": rising_dividends}
-SHAPE = {"rising-yield": rising_yield}
+SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning}
 
 
 def leg(topic, exchange, currency, period_ends, filed):

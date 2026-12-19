@@ -5038,8 +5038,8 @@ class LagRule:
                             " '1970-01-01', CAST(filed AS TIMESTAMP)) FROM _lag_filed_raw")
             con.execute("DROP TABLE _lag_filed_raw")
         if self.per_row:   # a line also listed in the US but dated by another exchange
-            con.execute("DELETE FROM lag_filed WHERE symbol NOT IN (SELECT symbol FROM lag_line"
-                        f" WHERE exchange IN ({_sql_list(us['exchanges'])}))")
+            con.execute("DELETE FROM lag_filed WHERE NOT EXISTS (SELECT 1 FROM lag_line l WHERE l.symbol ="
+                        f" lag_filed.symbol AND l.exchange IN ({_sql_list(us['exchanges'])}))")
         for t in tables:
             row_days = f"(SELECT {days} FROM lag_line l WHERE l.symbol = {t}.symbol)" if self.per_row else days
             con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS avail_epoch BIGINT")
@@ -5057,7 +5057,10 @@ class LagRule:
             known = self.known()
             self.exchanges = tuple(sorted(e for e, _, _ in by_ex if e in known))
             self.us = self.has_us(self.exchanges)
-            self.unread = {e or "none": n for e, n, _ in by_ex if e not in known}
+            self.unread = {}
+            for e, n, _ in by_ex:   # no line (NULL) and an empty exchange both count as "none"
+                if e not in known:
+                    self.unread[e or "none"] = self.unread.get(e or "none", 0) + n
         self.us_dated = sum(d for _, _, d in by_ex) if self.us else None
 
     def _lines(self, client, con, sym_filter_sql, verbose=False):

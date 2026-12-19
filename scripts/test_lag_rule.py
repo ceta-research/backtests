@@ -120,16 +120,17 @@ MIXED_ROWS = [("V_NY", P, "NYSE"), ("V_NYND", P, "NYSE"), ("V_TSX", P, "TSX"), (
 MIXED_FILED = [("V_NY", P, on(30)), ("V_TSX", P, on(10))]   # a TSX line's filing dates nothing
 WANT_MIXED = {"V_NY": 30, "V_NYND": 105, "V_TSX": 90, "V_TSXV": 120}
 # a pooled book (no exchange filter): P_TWO is listed on LSE and NYSE and dated as LSE, the first by name, its NYSE
-# filing ignored; P_TWO2 on AMEX and TSX is dated as AMEX, by its filing
+# filing ignored, also beside a profile row on NYSE with no symbol; P_TWO2 on AMEX and TSX is dated as AMEX, by its
+# filing; P_EMPTY's one line has an empty exchange, counted with P_NONE's missing line as "none"
 POOL_ROWS = [("P_NSE", P, "NSE"), ("P_LSE", P, "LSE"), ("P_MEX", P, "MEX"), ("P_TLV", P, "TLV"),
              ("P_NQ", P, "NASDAQ"), ("P_HK", date(2009, 12, 31), "HKSE"), ("P_SGX", P, "SGX"), ("P_NONE", P, NO_LINE),
-             ("P_TWO", P, "LSE"), ("P_TWO2", P, "TSX")]
-POOL_PROFILE = [("P_TWO", "NYSE"), ("P_TWO2", "AMEX")]
+             ("P_TWO", P, "LSE"), ("P_TWO2", P, "TSX"), ("P_EMPTY", P, NO_LINE)]
+POOL_PROFILE = [("P_TWO", "NYSE"), ("P_TWO2", "AMEX"), ("P_EMPTY", ""), (None, "NYSE")]
 POOL_FILED = [("P_NQ", P, on(40)), ("P_TWO", P, on(20)), ("P_TWO2", P, on(25))]
 WANT_POOL = {"P_NSE": 60, "P_LSE": 120, "P_MEX": 120, "P_TLV": 90, "P_NQ": 40, "P_HK": 120, "P_SGX": None,
-             "P_NONE": None, "P_TWO": 120, "P_TWO2": 25}
+             "P_NONE": None, "P_TWO": 120, "P_TWO2": 25, "P_EMPTY": None}
 POOL_MARKETS = {"AMEX": 105, "HKSE": 90, "LSE": 120, "MEX": 120, "NASDAQ": 105, "NSE": 60, "TLV": 90}
-POOL_COUNTS = {"rows": len(POOL_ROWS), "us_filing_dated": 2, "unread": {"SGX": 1, "none": 1}}
+POOL_COUNTS = {"rows": len(POOL_ROWS), "us_filing_dated": 2, "unread": {"SGX": 1, "none": 2}}
 
 
 def warehouse(rows, filings, ex, extra_profile=()):
@@ -353,7 +354,11 @@ MUTANTS = {   # text replacements on data_utils.py
     "lr-2 reads a US filing of a line it dates elsewhere": ("        if self.per_row:   # a line also", "        if False:   # a line also"),
     "lr-2 sends the filing query with no US line": ("\n                if has_us else None)", "\n                if True else None)"),
     "lr-2 dates every row by one market": ("THEN {lag_days_sql(m['days'], m.get('eras', []))}\"", "THEN 120\""),
-    "lr-2 counts no unread rows": ('self.unread = {e or "none": n for e, n, _ in by_ex if e not in known}', "self.unread = {}"),
+    "lr-2 counts no unread rows": ('self.unread[e or "none"] = self.unread.get(e or "none", 0) + n', "pass"),
+    "lr-2 keeps one group of a line with no exchange": ('self.unread.get(e or "none", 0) + n', "n"),
+    "lr-2 drops US filings by NOT IN, which a NULL symbol voids": (
+        "WHERE NOT EXISTS (SELECT 1 FROM lag_line l WHERE l.symbol =\"\n                        f\" lag_filed.symbol AND l.exchange IN",
+        "WHERE symbol NOT IN (SELECT symbol FROM lag_line\"\n                        f\" WHERE exchange IN"),
     "lr-2 gives a leg schedule": ("        if self.per_row:\n            raise ValueError", "        if False:\n            raise ValueError"),
     "lr-2's Canadian era dropped": ('"TSX": _CANADA_PRE_2004, "TSXV": _CANADA_PRE_2004', '"TSXV": _CANADA_PRE_2004'),
     "lr-2's Canadian era a day later": ('"2004-12-31", "days": 140', '"2005-01-01", "days": 140'),
