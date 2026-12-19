@@ -1834,11 +1834,11 @@ with no listed ordinary share) in the 2010 UK book. ur-3 hand-lists all six.
 
 No pattern in any version removes KTH (Corts Trust, a trust certificate) or US notes listed
 under plain tickers that the suffix rules can't read: TANNL, KKRS, DHCNL, OPINL, WHLRL and ADAMH,
-or NYMTL, a preferred. NSS (NuStar Logistics notes; its profile name ends "SB NT FX/FL 43", and
-`nt` isn't a name term) goes under ur-2 to ur-6 only as a trust or LP line. ur-6 hand-lists
-KKRS, which sr-1 takes in, and sr-1 the rest, each checked against its closes or its last bar. The probe behind ur-2's trust and LP
-rule read US names with trust, LP, partners, LLC or royalty in them, so a note under another
-name isn't covered.
+or NYMTL, a preferred. NSS (NuStar Logistics notes; its profile name ends "SB NT FX/FL 43",
+and `nt` isn't a name term) goes under ur-2 to ur-6 only as a trust or LP line. ur-6
+hand-lists KKRS, which sr-1 takes in, and sr-1 the rest, each checked against its closes.
+The probe behind ur-2's trust and LP rule read US names with trust, LP, partners, LLC or
+royalty in them, so a note under another name isn't covered.
 
 ### The prior-year pair
 
