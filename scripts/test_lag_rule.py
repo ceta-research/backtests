@@ -143,8 +143,9 @@ def warehouse(rows, filings, ex, extra_profile=()):
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     for sym, p, *own in rows:
         src.execute("INSERT INTO key_metrics VALUES (?, 1e10, ?, 'FY')", [sym, ep(p)])
-        if (own[0] if own else ex) != NO_LINE:
-            src.execute("INSERT INTO profile VALUES (?, ?)", [sym, own[0] if own else ex])
+        line = own[0] if own else ex
+        if line != NO_LINE:
+            src.execute("INSERT INTO profile VALUES (?, ?)", [sym, line])
     for sym, e in extra_profile:
         src.execute("INSERT INTO profile VALUES (?, ?)", [sym, e])
     for sym, p, filed, *period in filings:

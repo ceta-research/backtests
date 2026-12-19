@@ -20,7 +20,6 @@ Usage:
 """
 import argparse
 import contextlib
-import inspect
 import io
 import os
 import sys
@@ -53,17 +52,11 @@ MUTANTS = [
 ]
 
 
-def accepted(func, values):
-    """The values func takes, by argument name."""
-    params = inspect.signature(func).parameters
-    return {k: v for k, v in values.items() if k in params}
-
-
 def book(mod, rows, exchanges, seed, verbose=False):
     """The topic's selection on D from a warehouse of rows: its rows as tuples, figures rounded to 9 places."""
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if hasattr(mod, "leg_rules"):
-        rules.update(mod.leg_rules(exchanges, **accepted(mod.leg_rules, {"data_checks": "uncapped"})))
+        rules.update(mod.leg_rules(exchanges, **screens._accepted_kwargs(mod.leg_rules,{"data_checks": "uncapped"})))
     selector = getattr(mod, "select", None) or mod.screen_stocks
     try:
         dates = screens.window_dates(mod, D, D + timedelta(days=60))
@@ -72,10 +65,10 @@ def book(mod, rows, exchanges, seed, verbose=False):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         con = mod.fetch_data_via_api(FakeClient(Warehouse(rows, seed)), exchanges, dates,
-                                     **accepted(mod.fetch_data_via_api, rules))
+                                     **screens._accepted_kwargs(mod.fetch_data_via_api, rules))
         if con is None:
             return []
-        result = selector(con, D, **accepted(selector, {**rules, "offset_days": 1}))
+        result = selector(con, D, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1}))
     if hasattr(mod, "select"):
         result = result[1]
     got = sorted(tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result)
@@ -130,22 +123,22 @@ def scenario(mod, topic, name, exchange, currency, ends, filed, probe_rows, verb
     """Check one scenario: ends are the leg's period ends, filed its filing dates, probe_rows(probe, readable) the
     probe's (period end, filing date). Tries (seed, probe line) pairs in order, a late probe on each, until a
     readable probe has changed the book and MIN_TRIES pairs are done. Returns that pair."""
-    seen, tried = None, 0
+    seen, tried, full = None, 0, leg(topic, exchange, currency, ends, filed)
     for seed, probe in ((s, p) for s in SEEDS for p in LINES):
         if seen is not None and tried >= MIN_TRIES:
             break
         tried += 1
-        end = probe_rows(probe, True)[0].isoformat()
-        base = leg(topic, exchange, currency, ends, filed)
+        readable_rows = probe_rows(probe, True)
+        end = readable_rows[0].isoformat()
+        base = dict(full)
         for t in FY_TABLES:   # the probe's own rows at that period end come from probe_rows
-            base[t] = [r for r in base[t] if (r["symbol"], r["date"]) != (probe, end)]
+            base[t] = [r for r in full[t] if (r["symbol"], r["date"]) != (probe, end)]
         without = book(mod, base, [exchange], seed, verbose)
         late = book(mod, with_probe(topic, base, probe, *probe_rows(probe, False), currency), [exchange], seed, verbose)
         check(late == without, f"{name}: {probe}'s FY rows, readable only the day after D, change the book on D "
                                f"(seed {seed}):\n  without {without}\n  with    {late}")
         if seen is None:
-            readable = book(mod, with_probe(topic, base, probe, *probe_rows(probe, True), currency), [exchange], seed,
-                            verbose)
+            readable = book(mod, with_probe(topic, base, probe, *readable_rows, currency), [exchange], seed, verbose)
             if readable != without:
                 seen = (seed, probe)
     check(seen is not None, f"{name}: no seed or probe line's readable FY rows changed the book, so the scenario "

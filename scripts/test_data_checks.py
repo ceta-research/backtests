@@ -3967,6 +3967,36 @@ def committed_scan_failures(scan=dc_committed_problems):
     return []
 
 
+def pin_scan_failures(scan=dc_committed_problems):
+    """Gate 15's pins (scripts/lag_pins.json) on a temp root: 52-week-high's file with no lag block passes while
+    pinned at its bytes and is refused once a byte changes; a pin naming no file is refused, and so is one outside
+    the data-checks topics."""
+    nolag, gone, other = ("52-week-high/results/returns_NOLAG.json", "52-week-high/results/gone.json",
+                          "qarp/results/returns.json")
+    body = json.dumps(trades_file(lag=False))
+    sha, f = hashlib.sha256(body.encode()).hexdigest(), []
+    for label, pins, text, want in (("a pinned file", {nolag: sha}, body, []),
+                                    ("a pinned file changed by one byte", {nolag: sha}, body + " ", [nolag]),
+                                    ("a pin naming no file", {nolag: sha, gone: sha}, body, [gone]),
+                                    ("a pin outside the data-checks topics", {nolag: sha, other: sha}, body, [other])):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "52-week-high", "results"))
+            os.makedirs(os.path.join(tmp, "scripts"))
+            shutil.copy(os.path.join(ROOT, "52-week-high", "backtest.py"), os.path.join(tmp, "52-week-high"))
+            with open(os.path.join(tmp, nolag), "w") as fh:
+                fh.write(text)
+            with open(os.path.join(tmp, "scripts", "lag_pins.json"), "w") as fh:
+                json.dump(pins, fh)
+            try:
+                found = sorted(p for p, _ in scan(pathlib.Path(tmp))[1])
+            except Exception as e:
+                f.append(f"the walk over {label} raises {type(e).__name__}: {e}")
+                continue
+        if found != want:
+            f.append(f"the walk over {label} refuses {found}, want {want}")
+    return f
+
+
 def results_check_failures(problem=dc_results_problem, scan=dc_committed_problems):
     """Gate 15's results check: only a mode-on block may sit in a committed results file, on dc-3 one with no
     hand-list fault, and none holding BCE-PY.TO in a period that exits on or after 2026-01-01 (from then its
@@ -3982,7 +4012,8 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
     cost_model there is refused, with or without lists, while a no-costs file, a file with no cost_model and one
     with no data_checks block have none to state. In a topic whose backtest.py writes lag_rule, each of lag_probes'
     files is refused or passed as it says. The walk over a root's committed files hands each to this check with its
-    topic's reading (committed_scan_failures)."""
+    topic's reading (committed_scan_failures), and reads a pinned file as one from before the lag rule while its
+    bytes hold (pin_scan_failures)."""
     f = []
     sto = json.load(open(os.path.join(ROOT, "asset-growth", "results", "returns_STO.json")))
     no_return, null_turnover, empty_turnover = trades_file(), trades_file(), trades_file()
@@ -4028,17 +4059,20 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
             why, answered = f"raises {type(e).__name__}", False
         if not answered or bool(why) != bad:
             f.append(f"dc_results_problem on {label}{', in a topic that writes lag_rule' if lagged else ''}: {why}")
-    return f + committed_scan_failures(scan)
+    return f + committed_scan_failures(scan) + pin_scan_failures(scan)
 
 
 def lag_probes():
     """(label, file, lagged, refused) for gate 15's lag-rule check: in a topic whose backtest.py writes lag_rule
-    (lagged), a data-checks file carries lr-1's block for its leg, its markets' eras included, with a whole number of
-    rows and, on a US leg only, a dated count of at most those rows; a file of another topic needs none."""
+    (lagged), a data-checks file carries its version's block for its leg, its markets' eras included, with a whole
+    number of rows and, on a US leg only, a dated count of at most those rows; lr-2's lists its markets by name and
+    its unread rows by exchange, whole numbers summing to at most rows. A file of another topic needs none."""
     us, swap = ["NYSE", "NASDAQ", "AMEX"], lambda block: {**trades_file(lag=False), "lag_rule": block}
     nse, asx = lag_block(["NSE"], 3, None), lag_block(["ASX"], 3, None)
     entry, era = asx["markets"]["ASX"], asx["markets"]["ASX"]["eras"][0]
     asx_with = lambda e: swap({**asx, "markets": {"ASX": e}})
+    v2 = lambda ex, rows, dated, unread: lag_block(ex, rows, dated, "lr-2", unread)
+    mix = v2(["NYSE", "TSX", "TSXV"], 5, 1, {"SGX": 1})
     return (("lr-1's SET block", trades_file(), True, False), ("no block", trades_file(lag=False), True, True),
             ("no block, in a topic that writes none", trades_file(lag=False), False, False),
             ("lr-1's NSE block", swap(nse), True, False), ("lr-1's US block", swap(lag_block(us, 3, 2)), True, False),
@@ -4061,7 +4095,16 @@ def lag_probes():
             ("rows counted as True", swap(lag_block(["SET"], True, None)), True, True),
             ("negative rows", swap(lag_block(["SET"], -1, None)), True, True),
             ("a block that is not a dict", swap("lr-1"), True, True),
-            ("a file with no data_checks block", {}, True, False))
+            ("a file with no data_checks block", {}, True, False),
+            ("lr-2's NYSE, TSX and TSXV block", swap(mix), True, False),
+            ("lr-2's pooled block with nothing unread", swap(v2(["LSE", "NSE"], 3, None, {})), True, False),
+            ("lr-2's markets out of name order", swap({**mix, "markets": dict(reversed(mix["markets"].items()))}),
+             True, True),
+            ("lr-2 with no unread counts", swap({**mix, "counts": {"rows": 5, "us_filing_dated": 1}}), True, True),
+            ("lr-2's unread over its rows", swap(v2(["NSE"], 1, None, {"SGX": 2})), True, True),
+            ("lr-2's unread a fraction", swap(v2(["NSE"], 3, None, {"SGX": 0.5})), True, True),
+            ("lr-2's US block with no dated count", swap(v2(["NYSE", "TSX"], 3, None, {})), True, True),
+            ("lr-1's NSE block named lr-2", swap({**nse, "version": "lr-2"}), True, True))
 
 
 STATED = "stated = src.exists() and writes_turnover(ast.parse(src.read_text()))"
@@ -4085,7 +4128,7 @@ GATE15_RESULTS_MUTANTS = {
         '    if stated and cm is not None and not (isinstance(cm, dict) and "turnover" in cm):\n', "    if False:\n"),
     "a no-costs file asked to state a convention": ("if stated and cm is not None and not (", "if stated and not ("),
     "the committed files never handed to the results check": (
-        "            why = dc_results_problem(res, stated, lagged)\n", "            why = None\n"),
+        "            why = dc_results_problem(res, stated, lagged and rel not in pins)\n", "            why = None\n"),
     "no topic read as writing its convention": (STATED, "stated = False"),
     "every topic read as writing its convention": (STATED, "stated = True"),
     "a turnover key anywhere in the source read as the convention": (
@@ -4093,9 +4136,17 @@ GATE15_RESULTS_MUTANTS = {
     "no topic read as writing lag_rule": (LAGGED, "lagged = False"),
     "every topic read as writing lag_rule": (LAGGED, "lagged = True"),
     "a lag-rule topic's block not checked": ("    if lagged:\n", "    if False:\n"),
-    "a block other than lr-1's for its leg passed": ("    if b != lag_block(markets, rows, dated):\n",
-                                                     "    if False:\n"),
-    "a leg lr-1 gives no count passed": ("        LagRule().days(markets)\n", "        pass\n"),
+    "a block other than its version's for its leg passed": (
+        '    if b != lag_block(markets, rows, dated, cfg["version"], unread):\n', "    if False:\n"),
+    "a leg lr-1 gives no count passed": ("            rule.days(markets)\n", "            pass\n"),
+    "an lr-2 block read as lr-1's": ("    if rule.per_row:\n", "    if False:\n"),
+    "lr-2's markets out of name order passed": ("markets != sorted(markets) or ", ""),
+    "lr-2's unread counts not checked": ("        if not (isinstance(unread, dict) and",
+                                         "        if False and not (isinstance(unread, dict) and"),
+    "lr-2's unread counts over its rows passed": (" and sum(unread.values()) <= rows", ""),
+    "a pinned file read under its topic's lag rule": ("lagged and rel not in pins)", "lagged)"),
+    "a pinned file changed since its pin passed": ("if rel in pins and hashlib", "if False and hashlib"),
+    "a stale pin passed": ('    found += [(rel, f"pinned in {LAG_PINS}', '    found += [] and [(rel, f"pinned in {LAG_PINS}'),
     "a US leg's dated count not checked": ("count(dated) and dated <= rows if us", "True if us"),
     "a US leg with every row dated refused": ("count(dated) and dated <= rows if us", "count(dated) and dated < rows if us"),
     "a dated count off the US passed": ("if us else dated is None", "if us else True"),

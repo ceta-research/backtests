@@ -8,9 +8,10 @@ fetch without a schema per topic, and the same rows and seed give the same wareh
 runs the topic's SQL on it (`execute`). Builds nothing on import.
 """
 import re
-from datetime import datetime, timedelta, timezone
 
 import duckdb
+from data_utils import utc_epoch as ep
+from test_data_checks import weekdays
 
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
         "cik", "companyName", "sector", "industry", "country", "calendarYear", "fiscalYear", "exchangeShortName")
@@ -27,11 +28,6 @@ MONEY = re.compile(r"(?i)cap|revenue|income|assets|liabilit|equity|debt|cash|val
                    r"goodwill|intangible|tax|depreciation|amortization|investment|cost")
 RATE = re.compile(r"(?i)yield|margin|growth|return|roe|roa|roic|roce|percent|payout")
 MULTIPLE = re.compile(r"(?i)ratio|To[A-Z]|PerShare|multiple|days")
-
-
-def ep(d):
-    """A date's UTC-midnight epoch."""
-    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
 
 
 def col_type(name):
@@ -97,8 +93,7 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
             for t, rs in fy_rows(s, pe, filed(s, pe), currency, shape).items():
                 rows.setdefault(t, []).extend(rs)
     rows["stock_eod"] = [{"symbol": s, "date": d.isoformat(), "dateEpoch": ep(d)} for s in symbols
-                         for d in (start + timedelta(days=k) for k in range((end - start).days + 1))
-                         if d.weekday() < 5]
+                         for d in weekdays(start, end)]
     return rows
 
 
@@ -107,25 +102,15 @@ class Warehouse:
     number columns filled from `seed`. stock_eod's prices are a walk per symbol from the seed."""
 
     def __init__(self, rows, seed=0):
-        self.con, self.seed, self.added = duckdb.connect(), seed, []
+        self.con, self.seed = duckdb.connect(), seed
         for table, rs in rows.items():
-            self.insert(table, rs)
+            cols = list(dict.fromkeys(c for r in rs for c in r))
+            self.con.execute(f"CREATE TABLE {table}(" + ", ".join(f'"{c}" {col_type(c)}' for c in cols) + ")")
+            if rs:
+                self.con.execute(f"INSERT INTO {table} VALUES " + ", ".join(
+                    "(" + ", ".join(sql_value(r.get(c)) for c in cols) + ")" for r in rs))
         if "stock_eod" in rows:
             self._walk()
-
-    def insert(self, table, rs):
-        """Add rows to table, creating it or its columns as they need, and fill their number columns."""
-        cols = list(dict.fromkeys(c for r in rs for c in r))
-        if table not in self._tables():
-            self.con.execute(f"CREATE TABLE {table}(" + ", ".join(f'"{c}" {col_type(c)}' for c in cols) + ")")
-        for c in cols:
-            if c not in self._columns(table):
-                self.con.execute(f'ALTER TABLE {table} ADD COLUMN "{c}" {col_type(c)}')
-        if rs:
-            self.con.execute(f"INSERT INTO {table}(" + ", ".join(f'"{c}"' for c in cols) + ") VALUES " + ", ".join(
-                "(" + ", ".join(sql_value(r.get(c)) for c in cols) + ")" for r in rs))
-        for c in self._columns(table) - set(cols):
-            self._fill(table, c)
 
     def _walk(self):
         """stock_eod's close, adjClose, open, high and low: a walk from 10 per symbol, each day's step in
@@ -166,7 +151,6 @@ class Warehouse:
         rows."""
         if m := NO_TABLE.search(err):
             self.con.execute(f"CREATE TABLE {m.group(1)}(symbol VARCHAR)")
-            self.added.append(m.group(1))
             return True
         if m := NO_ALIASED.search(err):
             table, col = self._sources(sql).get(m.group(1), m.group(1)), m.group(2)
@@ -181,7 +165,6 @@ class Warehouse:
             return False
         self.con.execute(f'ALTER TABLE {table} ADD COLUMN "{col}" {col_type(col)}')
         self._fill(table, col)
-        self.added.append(f"{table}.{col}")
         return True
 
     def _tables(self):

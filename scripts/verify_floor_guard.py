@@ -820,22 +820,21 @@ def lag_results_problem(res):
         return f"lag_rule version {b.get('version')!r}: none of {sorted(LAG_RULES_BY_VERSION)}"
     markets, rows, dated = list(b["markets"]), b["counts"].get("rows"), b["counts"].get("us_filing_dated")
     count = lambda x: type(x) is int and x >= 0
-    unread = b["counts"].get("unread")
-    if cfg.get("per_row"):
-        known = set(cfg["markets"]) | set(cfg["us"]["exchanges"])
-        if markets != sorted(markets) or not set(markets) <= known:
+    unread, rule = b["counts"].get("unread"), LagRule(cfg)
+    if rule.per_row:
+        if markets != sorted(markets) or not set(markets) <= rule.known():
             return f"lag_rule markets {markets}: {cfg['version']} lists entries of its own, by name"
         if not (isinstance(unread, dict) and all(count(n) for n in unread.values())
                 and count(rows) and sum(unread.values()) <= rows):
             return f"lag_rule counts {b['counts']}: unread is whole numbers by exchange, at most rows in all"
     else:
         try:
-            LagRule(cfg).days(markets)
+            rule.days(markets)
         except ValueError as e:
             return f"lag_rule markets: {e}"
     if b != lag_block(markets, rows, dated, cfg["version"], unread):
         return f"lag_rule is not {cfg['version']}'s block for {markets}: a stale rule, US setting or market entry"
-    us = any(e in cfg["us"]["exchanges"] for e in markets)
+    us = rule.has_us(markets)
     if not count(rows) or not (count(dated) and dated <= rows if us else dated is None):
         return f"lag_rule counts {b['counts']}: us_filing_dated is at most rows on a US leg and null elsewhere"
     return None
@@ -875,13 +874,12 @@ FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86
 FILING_CUT = re.compile(r"\bfiling_epoch\s*<=")
 
 
-def lag_files(root):
+def lag_files():
     """{name: path} of every file gate 16 reads for FY rows: each */backtest.py by its topic, pairs_universe.py by its
     stem."""
-    out = {p.parent.name: p for p in sorted(root.glob("*/backtest.py"))}
-    shared = root / "pairs_universe.py"
-    if shared.exists():
-        out["pairs_universe"] = shared
+    out = {t: ROOT / t / "backtest.py" for t in topics()}
+    if (ROOT / "pairs_universe.py").exists():
+        out["pairs_universe"] = ROOT / "pairs_universe.py"
     return out
 
 
@@ -896,15 +894,13 @@ def lag_wiring(src):
         why.append("dates no cache (lag.load(client, con, ...))")
     if not writes_lag_rule(ast.parse(src)):
         why.append('writes no "lag_rule" block')
-    why += [f"line {src.count(chr(10), 0, m.start()) + 1}: a fixed 45-day lag ({m.group(0)})"
-            for m in FIXED_LAG.finditer(src)]
-    why += [f"line {src.count(chr(10), 0, m.start()) + 1}: reads FY rows by period end ({m.group(0)})"
-            for m in FILING_CUT.finditer(src)]
+    for pattern, what in ((FIXED_LAG, "a fixed 45-day lag"), (FILING_CUT, "reads FY rows by period end")):
+        why += [f"line {src.count(chr(10), 0, m.start()) + 1}: {what} ({m.group(0)})" for m in pattern.finditer(src)]
     return why
 
 
 def lag_census(files):
-    """(listed, problems) for gate 16 over {name: source}: each problem a (name, why). A file that reads FY rows is in
+    """Gate 16's problems over {name: source}, each a (name, why). A file that reads FY rows is in
     exactly one of LAG_TOPICS and LAG_PENDING; each listed name is such a file; a LAG_TOPICS file is wired
     (lag_wiring); a LAG_PENDING file that already is belongs in LAG_TOPICS."""
     out = []
@@ -922,7 +918,7 @@ def lag_census(files):
             out += [(name, w) for w in lag_wiring(src)]
         elif pending and not lag_wiring(src):
             out.append((name, "wired to the lag rule: move it from LAG_PENDING to LAG_TOPICS"))
-    return len(LAG_TOPICS | LAG_PENDING), out
+    return out
 
 
 def dc_results_problem(res, stated=False, lagged=False):
@@ -2157,6 +2153,10 @@ def main():
     hk = lag_block(["HKSE"], 3, None)
     hk_entry, hk_era = hk["markets"]["HKSE"], hk["markets"]["HKSE"]["eras"][0]
     hk_with = lambda entry: {**hk, "markets": {"HKSE": entry}}
+    # lr-2: a block on each row's own exchange, its markets by name, its unread rows by exchange.
+    v2 = lambda ex, rows, dated, unread: lag_block(ex, rows, dated, "lr-2", unread)
+    mix = v2(["NYSE", "TSX", "TSXV"], 5, 1, {"SGX": 1})
+    tsx_entry = mix["markets"]["TSX"]
     for label, got, want in (
             ("a file without lag_rule, in a topic that writes it", dc_results_problem(on, lagged=True), True),
             ("lr-1's block for NSE", lags(nse), False),
@@ -2178,17 +2178,6 @@ def main():
             ("an NSE block with a dated count", lags(lag_block(["NSE"], 3, 0)), True),
             ("a block counting True rows", lags(lag_block(["NSE"], True, None)), True),
             ("a block that is not a dict", lags("lr-1"), True),
-            ("a file without lag_rule, in a topic that writes none", dc_results_problem(on), False),
-            ("a backtest that writes lag_rule", writes_lag_rule(ast.parse('out.update({"lag_rule": lag.block()})\n')), True),
-            ("lag_rule outside a dict", writes_lag_rule(ast.parse('lag_rule = lag.block()\nkey = "lag_rule"\n')), False)):
-        if bool(got) != want:
-            print(f"    SELF-TEST FAIL: gate 15 reads {label} wrong")
-            fails.append(("gate 15 lag-rule probe", label))
-    # lr-2: a block on each row's own exchange, its markets by name, its unread rows by exchange.
-    v2 = lambda ex, rows, dated, unread: lag_block(ex, rows, dated, "lr-2", unread)
-    mix = v2(["NYSE", "TSX", "TSXV"], 5, 1, {"SGX": 1})
-    tsx_entry = mix["markets"]["TSX"]
-    for label, got, want in (
             ("lr-2's block for NYSE, TSX and TSXV", lags(mix), False),
             ("lr-2's block for a pooled book with nothing unread", lags(v2(["LSE", "NSE"], 3, None, {})), False),
             ("lr-2's markets out of name order", lags({**mix, "markets": dict(reversed(mix["markets"].items()))}), True),
@@ -2203,10 +2192,13 @@ def main():
             ("lr-2's US block with no dated count", lags(v2(["NYSE", "TSX"], 3, None, {})), True),
             ("lr-2's non-US block with a dated count", lags(v2(["TSX"], 3, 0, {})), True),
             ("lr-1's block named lr-2", lags({**nse, "version": "lr-2"}), True),
-            ("lr-2's block named lr-1", lags({**mix, "version": "lr-1"}), True)):
+            ("lr-2's block named lr-1", lags({**mix, "version": "lr-1"}), True),
+            ("a file without lag_rule, in a topic that writes none", dc_results_problem(on), False),
+            ("a backtest that writes lag_rule", writes_lag_rule(ast.parse('out.update({"lag_rule": lag.block()})\n')), True),
+            ("lag_rule outside a dict", writes_lag_rule(ast.parse('lag_rule = lag.block()\nkey = "lag_rule"\n')), False)):
         if bool(got) != want:
             print(f"    SELF-TEST FAIL: gate 15 reads {label} wrong")
-            fails.append(("gate 15 lr-2 probe", label))
+            fails.append(("gate 15 lag-rule probe", label))
     # A pinned file (scripts/lag_pins.json) is read as one from before its topic's lag rule while its bytes hold.
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -2215,8 +2207,12 @@ def main():
         (root / topic / "backtest.py").write_text('out = {"lag_rule": lag.block()}\n')
         old = root / topic / "results" / "old.json"
         old.write_text(json.dumps(on))
-        pin = lambda pins: ((root / LAG_PINS).parent.mkdir(exist_ok=True),
-                            (root / LAG_PINS).write_text(json.dumps(pins)), dc_committed_problems(root)[1])[2]
+        (root / LAG_PINS).parent.mkdir()
+
+        def pin(pins):
+            (root / LAG_PINS).write_text(json.dumps(pins))
+            return dc_committed_problems(root)[1]
+
         sha = hashlib.sha256(old.read_bytes()).hexdigest()
         for label, got, want in (
                 ("an unpinned file without lag_rule, in a topic that writes it", pin({}), True),
@@ -2235,10 +2231,10 @@ def main():
             fails.append(("gate 15 pin probe", "one byte"))
 
     # ---- gate 16: every file that reads FY rows dates them through the lag rule, or is listed as still pending
-    files16 = {n: p.read_text() for n, p in lag_files(ROOT).items()}
-    listed16, bad16 = lag_census(files16)
+    files16 = {n: p.read_text() for n, p in lag_files().items()}
+    bad16, fy16 = lag_census(files16), sum(bool(READS_FY.search(s)) for s in files16.values())
     print(f"16 LAGRULE    {len(LAG_TOPICS)} files on the lag rule, {len(LAG_PENDING)} pending; "
-          f"{sum(bool(READS_FY.search(s)) for s in files16.values())} files read FY rows, {len(bad16)} problems")
+          f"{fy16} files read FY rows, {len(bad16)} problems")
     for b in bad16:
         print("    LAG:", b)
     fails += [("lag rule", b) for b in bad16]
@@ -2272,8 +2268,8 @@ def main():
     fy, plain = "q = \"WHERE period = 'FY'\"\ncut = timedelta(days=45)\n", "x = 1\n"
     some_topic, some_pending = sorted(LAG_TOPICS)[0], sorted(LAG_PENDING)[0]
     census = {**{n: ok16 for n in LAG_TOPICS}, **{n: fy for n in LAG_PENDING}}
-    if lag_census(census)[1]:
-        print(f"    SELF-TEST FAIL: gate 16 faults a clean census: {lag_census(census)[1]}")
+    if clean16 := lag_census(census):
+        print(f"    SELF-TEST FAIL: gate 16 faults a clean census: {clean16}")
         fails.append(("gate 16 census false positive", "clean"))
     for label, files in (
             ("an unlisted FY reader", {**census, "new-topic": fy}),
@@ -2281,14 +2277,14 @@ def main():
             ("a listed file that reads no FY rows", {**census, some_pending: plain}),
             ("a LAG_TOPICS file back on 45 days", {**census, some_topic: fy}),
             ("a pending file already wired", {**census, some_pending: ok16})):
-        if not lag_census(files)[1]:
+        if not lag_census(files):
             print(f"    SELF-TEST FAIL: gate 16's census misses {label}")
             fails.append(("gate 16 census probe", label))
-    if lag_census({**census, "no-fy-topic": plain})[1]:
+    if lag_census({**census, "no-fy-topic": plain}):
         print("    SELF-TEST FAIL: gate 16 faults a topic that reads no FY rows and is in neither set")
         fails.append(("gate 16 census false positive", "no FY"))
     # Coverage, measured on 9cb68c5: 84 files read FY rows (83 topics and pairs_universe.py).
-    if sum(bool(READS_FY.search(s)) for s in files16.values()) < 84:
+    if fy16 < 84:
         print("    SELF-TEST FAIL: gate 16 finds fewer than 84 FY readers; READS_FY has probably stopped matching")
         fails.append(("gate 16 coverage", "FY readers"))
 

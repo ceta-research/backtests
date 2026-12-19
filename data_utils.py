@@ -4908,6 +4908,13 @@ LAG_ERAS_V1 = {   # exchange: its earlier deadlines, each for a row whose period
     "SES": [{"period_end_before": "2003-12-31", "days": 90}],     # three months, a 12-month year begun before 2003
     "ASX": [{"period_end_before": "2004-06-30", "days": 75}],     # the preliminary final report's 75 days
 }
+
+
+def _lag_markets(markets, eras):
+    """A rule's markets block: {exchange: {days, source, eras where it has some}}."""
+    return {e: {"days": d, "source": s, **({"eras": eras[e]} if e in eras else {})} for e, (d, s) in markets.items()}
+
+
 LAG_RULES_V1 = {
     "version": "lr-1",
     "rule": ("a fiscal-year row is read from its availability day: on NYSE, NASDAQ and AMEX the earliest filing date "
@@ -4918,8 +4925,7 @@ LAG_RULES_V1 = {
            "no_date_days": 105,
            "source": ("Form 10-K General Instruction A.(2)(c): 90 days after the year end for a filer neither large "
                       "accelerated nor accelerated, plus the 15 days of Rule 12b-25(b)(2)(ii)")},
-    "markets": {e: {"days": d, "source": s, **({"eras": LAG_ERAS_V1[e]} if e in LAG_ERAS_V1 else {})}
-                for e, (d, s) in LAG_MARKETS_V1.items()},
+    "markets": _lag_markets(LAG_MARKETS_V1, LAG_ERAS_V1),
 }
 LAG_MARKETS_V2 = {
     **LAG_MARKETS_V1,
@@ -4943,8 +4949,7 @@ LAG_RULES_V2 = {
              "never read, and counts.unread holds those rows per exchange"),
     "per_row": "profile.exchange",
     "us": LAG_RULES_V1["us"],
-    "markets": {e: {"days": d, "source": s, **({"eras": LAG_ERAS_V2[e]} if e in LAG_ERAS_V2 else {})}
-                for e, (d, s) in LAG_MARKETS_V2.items()},
+    "markets": _lag_markets(LAG_MARKETS_V2, LAG_ERAS_V2),
 }
 LAG_RULES_BY_VERSION = {r["version"]: r for r in (LAG_RULES_V1, LAG_RULES_V2)}   # a results block's version
 
@@ -4978,12 +4983,20 @@ class LagRule:
         load. exchanges: the leg's exchanges (lr-1), or the exchanges whose entries dated its rows, sorted (lr-2);
         unread (lr-2): {exchange, or "none" for a line with none: rows never read}."""
         self.cfg, self.per_row = cfg, bool(cfg.get("per_row"))
-        self.exchanges, self.us, self.rows, self.us_dated = tuple(exchanges), self.us_leg(exchanges), rows, us_dated
+        self.exchanges, self.rows, self.us_dated = tuple(exchanges), rows, us_dated
         self.unread = dict(unread or {})
 
     def us_leg(self, exchanges):
         """True for a leg of one or more exchanges, every one of them a US exchange."""
         return bool(exchanges) and all(e in self.cfg["us"]["exchanges"] for e in exchanges)
+
+    def has_us(self, exchanges):
+        """True when any of these exchanges is a US one: its rows may carry a filing date."""
+        return any(e in self.cfg["us"]["exchanges"] for e in exchanges)
+
+    def known(self):
+        """The exchanges the rule has an entry for: its markets and the US exchanges."""
+        return set(self.cfg["markets"]) | set(self.cfg["us"]["exchanges"])
 
     def schedule(self, exchanges):
         """(days, eras): the leg's days after the period end for a row with no filing date, and its markets' eras.
@@ -5041,9 +5054,9 @@ class LagRule:
                             " GROUP BY ALL").fetchall()
         self.rows = sum(n for _, n, _ in by_ex)
         if self.per_row:
-            known = set(self.cfg["markets"]) | set(us["exchanges"])
+            known = self.known()
             self.exchanges = tuple(sorted(e for e, _, _ in by_ex if e in known))
-            self.us = any(e in us["exchanges"] for e in self.exchanges)
+            self.us = self.has_us(self.exchanges)
             self.unread = {e or "none": n for e, n, _ in by_ex if e not in known}
         self.us_dated = sum(d for _, _, d in by_ex) if self.us else None
 
