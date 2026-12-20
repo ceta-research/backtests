@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map, get_local_currency
+from data_utils import LagRule, LAG_RULES_V2
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -49,6 +50,7 @@ BLUECHIP_COUNT = 30      # Blue-chip universe size (non-US)
 MIN_STOCKS = 5           # Hold cash if fewer qualify
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
 DEFAULT_FREQUENCY = "annual"
+LAG_RULES = LAG_RULES_V2
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 
 # Blue-chip size units (non-US): marketCap is in key_metrics.reportedCurrency, close in profile.currency.
@@ -98,7 +100,7 @@ def fetch_fx(client, con, rebalance_dates, verbose=False):
     return n
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     For US: also fetches Dow 30 membership.
@@ -106,6 +108,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Campaign listing rule: XETRA/SIX home country, LSE pence lines.
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -193,6 +196,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     """
     count = query_parquet(client, ratios_sql, con, "ratios_cache", verbose=verbose)
     print(f"    -> {count} rows")
+    fy_caches = ["metrics_cache", "ratios_cache"]
+    if not use_dow:
+        fy_caches.append("shares_cache")
+    lag.load(client, con, exchanges, fy_caches, sym_filter_sql, verbose=verbose)
 
     # 4. Prices (at rebalance dates)
     print("  Fetching prices...")
@@ -236,14 +243,15 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     return con
 
 
-def size_lines_sql(target_date, offset_days, cutoff_epoch, earliest_epoch):
+def size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch):
     """The non-US size CTEs, ending in `sized`: one row per line with an FY market cap or share count.
 
     size is the smaller of the cap restated from its reportedCurrency and entry close x shares
     (x0.01 on sub-unit quotes, restated from the line's quote currency), both in leg_ccy at the
     newest USDxxx close on/before the entry bar, at most FX_MAX_STALE_DAYS old; whichever exists
     when the other is missing, NULL with neither. priced: get_prices' bar for the window passes
-    entry_usable(1.0). Binds the key_metrics filing bounds (cutoff, earliest).
+    entry_usable(1.0). Binds the key_metrics bounds in order (rebalance epoch, earliest period end).
+    Each FY row used must be readable on the rebalance date under lr-2.
     """
     shifted = target_date + timedelta(days=offset_days)
     lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=10))
@@ -261,14 +269,14 @@ def size_lines_sql(target_date, offset_days, cutoff_epoch, earliest_epoch):
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                         reportedCurrency DESC NULLS LAST) AS rn
                 FROM metrics_cache
-                WHERE filing_epoch <= ? AND filing_epoch >= ? AND marketCap IS NOT NULL
+                WHERE avail_epoch <= ? AND filing_epoch >= ? AND marketCap IS NOT NULL
             ),
             latest_shares AS (
                 SELECT symbol, weightedAverageShsOut AS shares,
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                         weightedAverageShsOut DESC NULLS LAST) AS rn
                 FROM shares_cache
-                WHERE filing_epoch <= {cutoff_epoch} AND filing_epoch >= {earliest_epoch} AND weightedAverageShsOut > 0
+                WHERE avail_epoch <= {target_epoch} AND filing_epoch >= {earliest_epoch} AND weightedAverageShsOut > 0
             ),
             entry AS (
                 SELECT symbol, trade_epoch, adjClose, close,
@@ -320,7 +328,7 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
     returns instead how many lines with a reported cap at or above the floor the size rule drops:
     (no entry price, no size, priced with a size over the ceiling).
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
 
     # Latest FY filing first, THEN yield > 0: testing first kept a dividend cutter on its last paying filing.
@@ -331,12 +339,12 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
                 SELECT symbol, dividendYield, filing_epoch,
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, dividendYield DESC NULLS LAST) AS rn
                 FROM ratios_cache
-                WHERE filing_epoch <= ? AND filing_epoch >= ?
+                WHERE avail_epoch <= ? AND filing_epoch >= ?
             ),
             latest_metrics AS (
                 SELECT symbol, marketCap,
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
-                FROM metrics_cache WHERE filing_epoch <= ? AND filing_epoch >= ?
+                FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?
             )
             SELECT r.symbol, COALESCE(m.marketCap, 100000000000) as marketCap, r.dividendYield
             FROM latest_ratios r
@@ -350,10 +358,10 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
             FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})
             ORDER BY dividendYield DESC, symbol
             LIMIT ?
-        """, [cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
+        """, [target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
     else:
         # High Yield Blue Chips: top 30 by size, then top 10 by yield
-        lines = size_lines_sql(target_date, offset_days, cutoff_epoch, earliest_epoch)
+        lines = size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch)
         ceiling = mktcap_min * SIZE_CEILING_MULT  # inclusive, tested with the floor before the dedup
         if excluded:
             return con.execute(lines + """
@@ -361,7 +369,7 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
                    COUNT(*) FILTER (WHERE priced AND size > ?)
             FROM sized
             WHERE marketCap >= ?
-            """, [cutoff_epoch, earliest_epoch, ceiling, mktcap_min]).fetchone()
+            """, [target_epoch, earliest_epoch, ceiling, mktcap_min]).fetchone()
         candidates = lines + """
             SELECT symbol, size AS marketCap, priced
             FROM sized
@@ -381,7 +389,7 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
                 SELECT symbol, dividendYield,
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, dividendYield DESC NULLS LAST) AS rn
                 FROM ratios_cache
-                WHERE filing_epoch <= ? AND filing_epoch >= ?
+                WHERE avail_epoch <= ? AND filing_epoch >= ?
             )
             SELECT b.symbol, b.marketCap
             FROM bluechips b
@@ -389,8 +397,8 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
             WHERE r.dividendYield > 0
             ORDER BY r.dividendYield DESC, b.symbol
             LIMIT ?
-        """, [cutoff_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,
-              cutoff_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
+        """, [target_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,
+              target_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
 
     return [(r[0], r[1]) for r in rows]
 
@@ -588,7 +596,8 @@ def main():
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available. Exiting.")
         sys.exit(1)
@@ -698,6 +707,7 @@ def main():
             "frequency": frequency,
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
+            "lag_rule": lag.block(),
             **({"size_excluded": size_excl} if size_excl else {}),
             "avg_stocks_when_invested": round(avg_stocks, 1),
             "period_data": results,

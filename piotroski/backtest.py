@@ -36,7 +36,9 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits, add_exit_method_arg, utc_epoch
+from data_utils import (query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
+                        LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits,
+                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
@@ -45,25 +47,27 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 PB_QUINTILE = 0.20  # Bottom 20% by P/B
 DEFAULT_FREQUENCY = "annual"
+LAG_RULES = LAG_RULES_V2
 MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch all historical financial data and load into DuckDB.
 
     Populates DuckDB tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period)
+        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                      longTermDebt, totalStockholdersEquity, filing_epoch, period)
-        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period)
-        metrics_cache(symbol, marketCap, filing_epoch, period)
-        ratios_cache(symbol, priceToBookRatio, filing_epoch, period)
+                      longTermDebt, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, priceToBookRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns a DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where_direct = f"WHERE exchange IN ({ex_filter})"
@@ -129,6 +133,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 7. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -176,8 +181,9 @@ def screen_and_score(con, target_date, mktcap_min):
 
     Returns dict: {symbol: (score, market_cap)}
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    prev_year_epoch = utc_epoch(target_date - timedelta(days=445))
+    # Current statements became readable in the last 400 days. Compare each to its prior readable period.
+    target_epoch = utc_epoch(target_date)
+    fresh_since_epoch = utc_epoch(target_date - timedelta(days=400))
 
     rows = con.execute("""
         WITH
@@ -185,13 +191,15 @@ def screen_and_score(con, target_date, mktcap_min):
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ? AND filing_epoch > ?
+            FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         inc_prev AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ?
+            FROM income_cache
+            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) ic USING (symbol)
+            WHERE avail_epoch <= ? AND filing_epoch < ic.curr_epoch
         ),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
@@ -200,7 +208,7 @@ def screen_and_score(con, target_date, mktcap_min):
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ? AND filing_epoch > ?
+            FROM balance_cache WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         bal_prev AS (
             SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets, totalCurrentLiabilities,
@@ -209,22 +217,24 @@ def screen_and_score(con, target_date, mktcap_min):
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ?
+            FROM balance_cache
+            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) bc USING (symbol)
+            WHERE avail_epoch <= ? AND filing_epoch < bc.curr_epoch
         ),
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cashflow_cache WHERE filing_epoch <= ? AND filing_epoch > ?
+            FROM cashflow_cache WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         rat AS (
             SELECT symbol, priceToBookRatio, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, priceToBookRatio DESC NULLS LAST) AS rn
-            FROM ratios_cache WHERE filing_epoch <= ?
+            FROM ratios_cache WHERE avail_epoch <= ?
         ),
         pb_universe AS (
             SELECT rat.symbol, rat.priceToBookRatio, met.marketCap,
@@ -272,13 +282,13 @@ def screen_and_score(con, target_date, mktcap_min):
         FROM scored
         ORDER BY symbol
     """, [
-        cutoff_epoch, prev_year_epoch,
-        prev_year_epoch,
-        cutoff_epoch, prev_year_epoch,
-        prev_year_epoch,
-        cutoff_epoch, prev_year_epoch,
-        cutoff_epoch,
-        cutoff_epoch,
+        target_epoch, fresh_since_epoch,
+        target_epoch,
+        target_epoch, fresh_since_epoch,
+        target_epoch,
+        target_epoch, fresh_since_epoch,
+        target_epoch,
+        target_epoch,
         mktcap_min,
         PB_QUINTILE,
     ]).fetchall()
@@ -398,12 +408,12 @@ def compute_track_metrics(periods, track_key, risk_free_rate, periods_per_year):
                             risk_free_rate=risk_free_rate)
 
 
-def build_output(periods, universe_name, risk_free_rate, periods_per_year):
+def build_output(periods, universe_name, risk_free_rate, periods_per_year, lag_rule):
     """Build Piotroski output with all three tracks + strategy-specific analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
     if n == 0:
-        return {"universe": universe_name, "error": "No valid periods"}
+        return {"universe": universe_name, "lag_rule": lag_rule, "error": "No valid periods"}
 
     # Compute metrics for each track using shared metrics module
     spy_returns = [p["spy_return"] for p in valid]
@@ -499,6 +509,7 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year):
         "universe": universe_name,
         "period": f"1985-2025 ({n} years)",
         "rebalancing": "annual (April 1)",
+        "lag_rule": lag_rule,
         "weighting": "equal weight",
         "transaction_costs": "0.1-0.5% per trade (size-tiered)",
         "portfolios": {
@@ -644,7 +655,8 @@ def main():
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = generate_rebalance_dates(1985, 2025, "annual", months=[4])
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available. Exiting.")
         sys.exit(1)
@@ -660,7 +672,7 @@ def main():
     bt_time = time.time() - t1
 
     # Phase 3: Compute and display metrics
-    output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
+    output = build_output(periods, universe_name, risk_free_rate, periods_per_year, lag.block())
     print_summary(output, benchmark_name=benchmark_name)
     if ltp:
         # Headline track is score_8_9; low/all LTP metrics ride along for context.
