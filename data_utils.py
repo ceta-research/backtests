@@ -4607,6 +4607,26 @@ def screen_ordinary_sql(symbol, day=None):
     return sql
 
 
+SCREEN_TRADED_DAYS = 14
+
+
+def traded_bar_sql(e, day):
+    """A WHERE term for a traded bar in stock_eod (alias e) on one of the SCREEN_TRADED_DAYS days ending on day."""
+    since = day - timedelta(days=SCREEN_TRADED_DAYS - 1)
+    return f"{e}.date >= '{since}' AND {e}.date <= '{day}' AND {e}.volume > 0 AND {e}.adjClose > 0"
+
+
+def screen_traded_sql(symbol, day=None):
+    """A live screen's WHERE term for a line with a traded bar in the window ending on day (UTC today by default).
+    symbol must name its outer table (k.symbol). A bare name or _td.symbol would bind inside the subquery."""
+    if "." not in symbol or symbol.startswith("_td."):
+        raise ValueError(f"screen_traded_sql needs a symbol qualified by an outer table, not {symbol!r}")
+    from datetime import datetime, timezone
+    day = day or datetime.now(timezone.utc).date()
+    return (f"EXISTS (SELECT 1 FROM stock_eod _td WHERE _td.symbol = {symbol}"
+            f" AND {traded_bar_sql('_td', day)})")
+
+
 def _sao_issuer_sql(t):
     """An SAO line's company: ISIN characters 3-6, else the ticker's first four."""
     return (f"(CASE WHEN NULLIF(TRIM({t}.isin), '') IS NOT NULL THEN SUBSTR(UPPER(TRIM({t}.isin)), 3, 4)"
