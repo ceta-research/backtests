@@ -5,6 +5,8 @@ Small-Cap Value - Current Stock Screen
 Screens for small-cap stocks with low P/B ratios using TTM data:
 Small-cap bounds (5%-200% of exchange standard threshold),
 P/B 0-1.5, ROE > 5%, D/E < 2.5.
+Stocks must have traded in the last 14 days. Shell companies are excluded.
+Where comparable, P/B must agree with the latest balance sheet within a factor of ten.
 
 Usage:
     python3 small-value/screen.py
@@ -21,7 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, MKTCAP_THRESHOLD_MAP
-from data_utils import screen_ordinary_sql
+from data_utils import screen_ordinary_sql, screen_traded_sql, screen_not_shell_sql, screen_pb_band_sql
 
 # Signal parameters (match backtest.py)
 PB_MIN = 0.0
@@ -71,6 +73,9 @@ def run_screen(client, exchanges, small_cap_min, small_cap_max, verbose=False):
           AND k.marketCap >= {small_cap_min}
           AND k.marketCap <= {small_cap_max}
           AND {screen_ordinary_sql("k.symbol")}
+          AND {screen_traded_sql("k.symbol")}
+          AND {screen_not_shell_sql("k.symbol")}
+          AND {screen_pb_band_sql("k.symbol", "r.priceToBookRatioTTM", "k.marketCap")}
           {exchange_filter}
         QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY r.priceToBookRatioTTM ASC) = 1
         ORDER BY r.priceToBookRatioTTM ASC
@@ -109,7 +114,8 @@ def main():
 
     print(f"Small-Cap Value Screen | Universe: {universe_name}")
     print(f"Filters: MCap {min_label}–{max_label} local, P/B {PB_MIN}–{PB_MAX}, "
-          f"ROE>{ROE_MIN*100:.0f}%, D/E<{DE_MAX}")
+          f"ROE>{ROE_MIN*100:.0f}%, D/E<{DE_MAX}, traded in the last 14 days, no shell companies, "
+          "P/B agrees with the latest balance sheet within a factor of ten where comparable")
     print("=" * 95)
 
     results = run_screen(cr, exchanges, small_cap_min, small_cap_max, verbose=args.verbose)
