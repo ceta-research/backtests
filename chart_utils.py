@@ -669,8 +669,9 @@ def sp500_cagr(data):
 
 
 def sp500_excess(entry, spy):
-    """Excess CAGR over the S&P 500: the recorded excess when the leg ran against it."""
-    if entry["spy"]["cagr"] == spy:
+    """Excess CAGR over the S&P 500: the recorded excess when the leg ran against it, or when its window was cut
+    short, where the full-window S&P 500 measures another span."""
+    if entry.get("window_truncated") or entry["spy"]["cagr"] == spy:
         return leg_excess(entry)
     return round(entry["portfolio"]["cagr"] - spy, 2)
 

@@ -62,8 +62,8 @@ COMPARISON_UNIVERSES = {
     "HKSE": "HKSE (Hong Kong)", "TAI": "TAI (Taiwan)", "JPX": "JPX (Japan)",
     "NYSE_NASDAQ": "NYSE+NASDAQ (US)",
 }
-COMPARISON_NOTE = ("Each exchange in local currency vs its own local index. JNB has no local index data, "
-                   "so its ZAR returns sit against the S&P 500 in USD (ZAR fell 4.8%/yr vs USD, 2005-2025).\n"
+COMPARISON_NOTE = ("Each exchange in local currency vs its own local index. The ZAR fell 4.8%/yr vs the USD, "
+                   "2005-2025.\n"
                    "*Norway: 12 periods (2013-2024). SAO and ASX excluded for data quality.")
 
 

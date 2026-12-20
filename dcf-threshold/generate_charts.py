@@ -239,7 +239,7 @@ def generate_comparison_chart(all_results, output_dir):
               title="Third bar of each market: excess CAGR over SPY", title_fontsize=9)
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
-    out1 =os.path.join(output_dir, "1_comparison_cagr.png")
+    out1 = os.path.join(output_dir, "1_comparison_cagr.png")
     fig.savefig(out1, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {out1}")

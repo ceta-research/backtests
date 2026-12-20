@@ -272,6 +272,10 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
     ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
      "return tie_verdict(excess)", ()),
+    ((6,), "chart_utils.py", 'if entry.get("window_truncated") or entry["spy"]["cagr"] == spy:', "if True:", ()),
+    ((6,), "chart_utils.py", 'entry.get("window_truncated") or entry["spy"]', 'entry["spy"]', ()),
+    ((6,), "chart_utils.py", "leg_invested(data[k]) if data else None) for k, u", "None) for k, u", ()),
+    ((6,), "chart_utils.py", "*(not_ranked_lines(data, keys, verdicts) if data else [])", "*[]", ()),
     ((7,), "rising-yield/generate_charts.py",
      "verdicts = [own_index_verdict(data, k) for k, _ in ranked]",
      'verdicts = [__import__("chart_utils").sp500_verdict(round(usd_cagr(k, v["portfolio"]["cagr"]) '
@@ -716,6 +720,42 @@ def palette_failures(cu):
     return out
 
 
+def sp500_helper_failures(cu):
+    """The S&P 500 comes from the US leg; a leg on a local index is measured against it; a thin leg's estimated
+    USD bar is thin and named."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from metrics import period_accounting
+
+    def leg(cagr, bench, invested=20, **kw):
+        books = [{"portfolio_return": 0.05, "spy_return": 0.03, "stocks_held": 5,
+                  "rebalance_date": "2005-07-01", "exit_date": "2025-07-01"}] * 20
+        return {"portfolio": {"cagr": cagr}, "spy": {"cagr": bench}, "excess_cagr": round(cagr - bench, 2),
+                **period_accounting(books, books, 20 - invested, warn=False), **kw}
+
+    data = {"XETRA": leg(4.1, 3.0), "NYSE_NASDAQ_AMEX": leg(12.0, 10.59), "OSL": leg(0.0, 11.2, window_truncated=True),
+            "TSX": leg(11.0, 10.59), "JNB": leg(15.0, 10.59, invested=9)}
+    out = []
+    spy = cu.sp500_cagr(data)
+    if spy != 10.59:
+        out.append(f"sp500_cagr reads {spy}, not the US leg's 10.59")
+    for key, want in (("XETRA", -6.49), ("TSX", 0.41), ("OSL", -11.2)):
+        got = cu.sp500_excess(data[key], 10.59)
+        if got != want:
+            out.append(f"sp500_excess({key}) is {got}, not {want}")
+    keys = ["TSX", "JNB"]
+    fig, ax = plt.subplots()
+    footer = cu.estimated_usd_bars(ax, keys, ["Canada", "South Africa"], [11.0, 15.0], [11.0, 15.0], 10.59, data)
+    got = [cu.OWN_INDEX_STYLE["thin"][0] == matplotlib.colors.to_hex(b.get_facecolor()) for b in ax.patches[:2]]
+    if got != [False, True]:
+        out.append(f"estimated_usd_bars draws thin as {got} for {keys}, not [False, True]")
+    if "South Africa (9 of 20)" not in footer or "South Africa" in footer.split("\n")[1]:
+        out.append(f"estimated_usd_bars' footer doesn't name South Africa thin and only thin: {footer!r}")
+    plt.close(fig)
+    return out
+
+
 def rule_failures(cu):
     """Check 6, on the chart_utils module `cu`."""
     out = []
@@ -757,7 +797,7 @@ def rule_failures(cu):
             out.append("SP500_STYLE's thin entry is not OWN_INDEX_STYLE's")
     if "cross-currency" not in (getattr(cu, "SP500_NOTE", None) or ""):
         out.append("chart_utils.SP500_NOTE is missing or says nothing of the cross-currency gap")
-    out += palette_failures(cu)
+    out += palette_failures(cu) + sp500_helper_failures(cu)
     for topic in sorted(os.listdir(ROOT)):
         path = os.path.join(ROOT, topic, "generate_charts.py")
         if os.path.isfile(path) and OWN_BAND.search(open(path).read()):
