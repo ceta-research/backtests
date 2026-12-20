@@ -1161,10 +1161,13 @@ def data_utils_failures(src):
     if bad:
         return bad
     du = wh.load(src, DATA_UTILS)
-    try:
-        f = guard_failures(du) + band_edge_failures(du)
-    except (AttributeError, duckdb.Error) as e:
-        return [f"error: data_utils.py: {type(e).__name__}: {e}"]
+    f = []
+    for check in (guard_failures, band_edge_failures):
+        try:
+            f += check(du)
+        except (AttributeError, duckdb.Error) as e:
+            f.append(f"error: data_utils.py: {check.__name__}: {type(e).__name__}: {e}")
+    # the screens run whatever the direct checks found, so a mutant naming their own aliases fails on its rows
     return f + [x for t in BOOK_CHECKED for x in run_failures(t, read(path(t)), du=du)]
 
 
