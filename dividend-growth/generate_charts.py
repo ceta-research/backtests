@@ -23,8 +23,10 @@ Usage:
 import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (money_formatter, currency_prefix, benchmark_legend, is_usd_benchmark_proxy, annual_bars,
-                         growth_series, hatch_partial, leg_window, partial_note, run_window)
+from chart_utils import (money_formatter, currency_prefix, benchmark_legend, annual_bars,
+                         growth_series, hatch_partial, leg_window, partial_note, run_window, has_cagrs,
+                         leg_invested, not_ranked_lines, own_index_handles, own_index_verdict,
+                         style_own_index_bars)
 import os
 import sys
 
@@ -49,7 +51,7 @@ EXCHANGE_LABELS = {
 }
 
 STRATEGY_NAME = "Dividend Growth"
-CASH_COLOR = "#E0E0E0"  # cash years, mostly-cash markets
+CASH_COLOR = "#E0E0E0"  # cash years
 THIN_COLOR = "#B71C1C"  # the "too thin to test" line
 
 
@@ -94,7 +96,11 @@ def cash_years(data):
 
 
 def invested_years(data):
-    """(years invested, years charted)."""
+    """(years invested, years run): the recorded rebalance counts, which not_ranked_lines also reads, else the
+    full years charted."""
+    counts = leg_invested(data)
+    if counts:
+        return counts
     total = len(data.get("annual_returns") or [])
     return total - len(cash_years(data)), total
 
@@ -197,59 +203,42 @@ def plot_annual(data, exchange_key, label, bench_name):
 
 
 def plot_cagr_comparison(legs, left_out, all_results):
-    exchanges = []
-    cagrs = []
-    colors = []
-    notes = []
-    proxies = []
+    rows = []
     left_out = list(left_out)
 
     for key, data, label in legs:
-        cagr = data["portfolio"].get("cagr")
-        if cagr is None or data.get("window_truncated"):
-            # a shorter measured window does not rank against the full-window CAGRs
-            why = "no CAGR" if cagr is None else f"measured {data.get('window_label')} only"
+        missing = not has_cagrs(data)
+        if missing or data.get("window_truncated"):
+            why = "no CAGR" if missing else f"measured {data.get('window_label')} only"
             print(f"  Left {label} out of the comparison: {why}")
             left_out.append(f"{label} ({why})")
             continue
-        excess = (data.get("comparison") or {}).get("excess_cagr", 0) or 0
-        if mostly_cash(data):
-            # drawn apart from the ranking, hatched grey: too thin to test
-            exchanges.append(f"{label} (mostly cash)")
-            colors.append(CASH_COLOR)
-            notes.append("  invested %d of %d years" % invested_years(data))
-        else:
-            exchanges.append(label)
-            colors.append("#4CAF50" if excess > 0 else "#F44336")
-            notes.append("")
-        cagrs.append(cagr)
-        if is_usd_benchmark_proxy(all_results, key):
-            proxies.append(label)
+        invested = invested_years(data)
+        verdict = own_index_verdict(all_results, key, invested=invested)
+        note = ""
+        if verdict == "thin":
+            label += " (mostly cash)"
+            note = "  invested %d of %d years" % invested
+        rows.append((key, label, data["portfolio"]["cagr"], verdict, note))
 
-    if not exchanges:
+    if not rows:
         skip_charts("comparison", "no market to compare", "3_comparison_cagr.png")
         return
 
     # Sort by CAGR descending, mostly-cash markets below the ranked ones
-    sorted_data = sorted(zip(exchanges, cagrs, colors, notes), key=lambda x: (not x[3], x[1]))
-    exchanges, cagrs, colors, notes = zip(*sorted_data)
+    rows.sort(key=lambda row: (row[3] != "thin", row[2]))
+    keys, exchanges, cagrs, verdicts, notes = zip(*rows)
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(exchanges) * 0.4)))
     y_pos = np.arange(len(exchanges))
-    bars = ax.barh(y_pos, cagrs, color=colors, height=0.6)
-    for bar, note in zip(bars, notes):
-        if note:
-            bar.set(hatch="///", edgecolor="gray")
+    bars = ax.barh(y_pos, cagrs, height=0.6, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
     ax.set_yticks(y_pos)
     ax.set_yticklabels(exchanges)
     ax.set_xlabel("CAGR (%)")
     ax.set_title(f"{STRATEGY_NAME}: CAGR by Exchange{run_window(all_results, [k for k, _, _ in legs])}", fontsize=14)
     ax.grid(True, alpha=0.3, axis="x")
-    handles = [Patch(color="#4CAF50", label="Beat its benchmark"),
-               Patch(color="#F44336", label="Trailed its benchmark")]
-    if any(notes):
-        handles.append(Patch(facecolor=CASH_COLOR, edgecolor="gray", hatch="///",
-                             label="Mostly cash: too thin to test"))
+    handles = own_index_handles(verdicts)
     # below the axes: inside, it could sit on a bar's label
     ax.legend(handles=handles, fontsize=9, loc="upper center", bbox_to_anchor=(0.5, -0.11),
               ncol=len(handles), frameon=False)
@@ -257,10 +246,8 @@ def plot_cagr_comparison(legs, left_out, all_results):
     for i, v in enumerate(cagrs):
         ax.text(max(v, 0) + 0.2, i, f"{v:.1f}%{notes[i]}", va="center", fontsize=9)
 
-    footer = "Returns in local currency, each market against its own index"
-    footer += f" ({', '.join(proxies)}: S&P 500 in USD)." if proxies else "."
-    if any(notes):
-        footer += " Mostly cash: invested in fewer than half the years."
+    footer = "\n".join(["Returns in local currency, each market against its own index.",
+                        *not_ranked_lines(all_results, keys, verdicts)])
     if left_out:
         footer += f"\nLeft out: {', '.join(left_out)}."
     fig.text(0.5, -0.04, footer, ha="center", va="top", fontsize=8, color="gray")

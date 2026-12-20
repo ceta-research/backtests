@@ -42,6 +42,13 @@ small-value lists an ADR, which stays. pead with --global also lists PD7, a surp
 Each place a screen applies the rule, taken out, must fail. run_screen_cloud uploads the screen and every repo-root
 module it imports for the three screens whose --cloud runs it.
 
+industry-leader and price-to-book also list only lines traded on the 14 days to today, by data_utils'
+screen_traded_sql, and a line with no such bar is no candidate, so the next line takes its place (UNTRADED). In
+industry-leader's Banks, OLDB, a renamed company's old line with the most revenue, ranks nowhere and counts in no
+average; Coal reaches three lines and Rail 5% growth only with their old lines. price-to-book's cheapest lines
+(OLDPB, FAR at 15 days back, VOL0 and PX0) stay out of its 30, which NEAR at 12 days back joins. Each call taken out
+must fail.
+
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
 Usage:
@@ -650,6 +657,7 @@ def run_failures(topic, src, args=None, answer=None):
     words = set(out.split())
     f += [f"{topic} printed a line that isn't an ordinary share: {s}" for s in sorted(ODD.get(topic, ()))
           if s in words]
+    f += [f"{topic} printed a line with no traded bar: {s}" for s in sorted(UNTRADED.get(topic, ())) if s in words]
     return f + shown(topic, out, tokens)
 
 
@@ -706,10 +714,14 @@ def held(asset, n, weight):
     return [("etf_holder", {"symbol": f"ETF{i}", "asset": asset, "weightPercentage": weight}) for i in range(n)]
 
 
-def grower(sym, industry, prior, now, filed=True, **profile):
+TRADED = [(2, 100.0, 1e6)]     # a traded bar 2 days back: the line passes screen_traded_sql
+STALE = [(60, 100.0, 1e6)]     # a renamed company's old line, its last bar 60 days back
+
+
+def grower(sym, industry, prior, now, filed=True, bars=TRADED, **profile):
     """sym in industry with FY revenue `prior` 400 days back and `now` 30 days back (that row's date blank unless
-    filed)."""
-    return (listed(sym, ttm={}, industry=industry, **profile)
+    filed), and its bars."""
+    return (listed(sym, ttm={}, industry=industry, bars=bars, **profile)
             + [fy("income_statement", sym, 400, revenue=prior),
                fy("income_statement", sym, 30, revenue=now, **({} if filed else {"date": None}))])
 
@@ -748,6 +760,8 @@ def odd(topic, make):
 ODD_STEMS = {"52-week-low": "LOWQ", "etf-concentration": "ETFC", "industry-leader": "GOLD", "price-to-book": "PBVX",
              "small-value": "SVAL", "pead": "PEAD"}
 ODD = {t: {s for s, _ in odd_kinds(stem)} for t, stem in ODD_STEMS.items()}
+# topic: its lines with no traded bar on the 14 days to today, which no line main() prints may name
+UNTRADED = {"industry-leader": {"OLDB", "OLDC", "OLDR"}, "price-to-book": {"OLDPB", "FAR", "VOL0", "PX0"}}
 
 
 # topic: (its lines, the rows its last query returns, the token lines main() prints)
@@ -786,8 +800,24 @@ NAMED = {
         + grower("SA", "Steel", 2e9, 1.8e9) + grower("SB", "Steel", 1e9, 0.9e9) + grower("SC", "Steel", 0.5e9, 0.45e9)
         # Gold's two lines are flat and lead it by revenue: it reaches three lines and 5% growth only with the odd ones
         + grower("GA", "Gold", 3e9, 3e9) + grower("GB", "Gold", 2.8e9, 2.8e9)
-        + odd("industry-leader", lambda s, **p: grower(s, "Gold", 1e9, 1.5e9, **p)),
-        rows_with([{"symbol": "IA", "companyName": "IA Inc", "revenue_b": 3.0, "rev_growth_pct": 20.0,
+        + odd("industry-leader", lambda s, **p: grower(s, "Gold", 1e9, 1.5e9, **p))
+        # Banks: OLDB, the old line beside NEWB, leads by revenue and grows 5%; untraded, it ranks nowhere and
+        # counts in no average
+        + grower("NEWB", "Banks", 3.5e9, 4e9) + grower("OLDB", "Banks", 4e9, 4.2e9, bars=STALE)
+        + grower("B2", "Banks", 2.7e9, 3e9) + grower("B3", "Banks", 1.8e9, 2e9)
+        # Coal reaches three lines only with OLDC, Rail 5% growth only with OLDR
+        + grower("C1", "Coal", 1.8e9, 2e9) + grower("C2", "Coal", 0.9e9, 1e9)
+        + grower("OLDC", "Coal", 1.35e9, 1.5e9, bars=STALE)
+        + grower("R1", "Rail", 1e9, 1.04e9) + grower("R2", "Rail", 0.9e9, 0.936e9) + grower("R3", "Rail", 0.8e9, 0.832e9)
+        + grower("OLDR", "Rail", 0.1e9, 0.13e9, bars=STALE),
+        rows_with([{"symbol": "NEWB", "companyName": "NEWB Inc", "revenue_b": 4.0, "rev_growth_pct": 14.29,
+                    "filing_date": str(day(30)), "rev_rank": 1},
+                   {"symbol": "B2", "companyName": "B2 Inc", "revenue_b": 3.0, "rev_growth_pct": 11.11,
+                    "filing_date": str(day(30)), "rev_rank": 2},
+                   {"symbol": "B3", "companyName": "B3 Inc", "revenue_b": 2.0, "rev_growth_pct": 11.11,
+                    "filing_date": str(day(30)), "rev_rank": 3}],
+                  exchange="NYSE", industry="Banks", industry_growth_pct=12.17, mktcap_b=5.0)
+        + rows_with([{"symbol": "IA", "companyName": "IA Inc", "revenue_b": 3.0, "rev_growth_pct": 20.0,
                     "filing_date": str(day(30)), "rev_rank": 1},
                    {"symbol": "IB", "companyName": None, "revenue_b": 2.0, "rev_growth_pct": 5.26,
                     "filing_date": str(day(30)), "rev_rank": 2},
@@ -795,7 +825,7 @@ NAMED = {
                     "filing_date": None, "rev_rank": 3}],
                   exchange="NYSE", industry="Software", industry_growth_pct=7.53, mktcap_b=5.0),
         [["IA", "IA Inc", "3.0", "20.0", "7.53", "5.0", str(day(30))], ["IB", "2.0", "5.26", "7.53"],
-         ["IC", "IC Inc", "1.5", "-6.25", "7.53", "5.0"]]),
+         ["IC", "IC Inc", "1.5", "-6.25", "7.53", "5.0"], ["NEWB", "NEWB Inc", "4.0", "14.29", "12.17", "5.0"]]),
     "fcf-compounders": (
         fcf_line("FA", [160.0, 150.0, 140.0, 145.0, 130.0, 120.0, 110.0], 0.20)      # 4 of its last 5
         + fcf_line("FB", [160.0, 150.0, 155.0, 145.0, 150.0, 140.0, 130.0], 0.25)   # 3 of 5; a 4th before them
@@ -810,16 +840,29 @@ NAMED = {
         [["FC", "FC Inc", "NYSE", "Technology", "5", "5", "30.0%", "20.0%", "$4.25", "$5.0B"]]),
     "price-to-book": (
         listed("PB1", ttm={"returnOnEquityTTM": 0.12},
-               ratios={"priceToBookRatioTTM": 0.8, "bookValuePerShareTTM": 25.0})
-        + listed("PB2", ttm={"returnOnEquityTTM": 0.10}, ratios={"priceToBookRatioTTM": 1.2})
-        + listed("PB3", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": 1.6})
-        + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5})
+               ratios={"priceToBookRatioTTM": 0.8, "bookValuePerShareTTM": 25.0}, bars=TRADED)
+        + listed("PB2", ttm={"returnOnEquityTTM": 0.10}, ratios={"priceToBookRatioTTM": 1.2}, bars=TRADED)
+        + listed("PB3", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": 1.6}, bars=TRADED)
+        + listed("PB4", ttm={"returnOnEquityTTM": 0.05}, ratios={"priceToBookRatioTTM": 0.5}, bars=TRADED)
         + odd("price-to-book", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.12},
-                                                     ratios={"priceToBookRatioTTM": 0.5}, **p)),
+                                                     ratios={"priceToBookRatioTTM": 0.5}, bars=TRADED, **p))
+        # The cheapest lines haven't traded on the 14 days to today: OLDPB (a renamed company's old line), FAR (last
+        # bar 15 days back), VOL0 (no volume) and PX0 (no price). NEAR's bar 12 days back counts. 31 lines trade and
+        # pass, so the 30 listed are the cheapest of them.
+        + sum((listed(s, ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToBookRatioTTM": pb}, bars=bars)
+               for s, pb, bars in [("OLDPB", 0.001, STALE), ("FAR", 0.9, [(15, 100.0, 1e6)]),
+                                   ("VOL0", 0.3, [(2, 100.0, 0.0)]), ("PX0", 0.4, [(2, 0.0, 1e6)]),
+                                   ("NEAR", 1.0, [(12, 100.0, 1e6)])]
+               + [(f"PBF{i:02d}", 1.25 + 0.005 * i, TRADED) for i in range(28)]), []),
         rows_with([{"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
                     "book_value_per_share": 25.0},
+                   {"symbol": "NEAR", "companyName": "NEAR Inc", "pb_ratio": 1.0, "roe_pct": 12.0,
+                    "book_value_per_share": None},
                    {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
-                    "book_value_per_share": None}], exchange="NYSE", sector="Technology", mktcap_b=5.0),
+                    "book_value_per_share": None}]
+                  + [{"symbol": f"PBF{i:02d}", "companyName": f"PBF{i:02d} Inc", "pb_ratio": Near(1.25 + 0.005 * i, 3),
+                      "roe_pct": 12.0, "book_value_per_share": None} for i in range(27)],
+                  exchange="NYSE", sector="Technology", mktcap_b=5.0),
         [["PB1", "PB1 Inc", "0.8", "12.0", "25.0", "5.0"], ["PB2", "PB2 Inc", "1.2", "10.0", "N/A", "5.0"]]),
     "small-value": (
         listed("SV1", ttm={"returnOnEquityTTM": 0.08, "marketCap": 1.5e9}, ratios={"priceToBookRatioTTM": 0.9})
@@ -922,9 +965,10 @@ PEAD_GLOBAL = (NAMED["pead"][1][:2] + rows_with([{"symbol": "PD7", "event_date":
                                                 epsEstimated=1.0, direction="BEAT") + NAMED["pead"][1][2:],
                NAMED["pead"][2] + [["PD7", str(day(7)), "1.25", "1.00", "+25.0%", "BEAT", "N/A"]])
 RULE = "screen_ordinary_sql("
-# topic: the places it applies the rule, its calls of screen_ordinary_sql
-RULE_SITES = {t: {RULE: 1} for t in ODD_STEMS}
-NO_RULE = {RULE: '(lambda *_a: "TRUE")('}
+TRADED_TERM = "screen_traded_sql("
+# topic: the places it applies a rule, its calls of screen_ordinary_sql and screen_traded_sql
+RULE_SITES = {t: {RULE: 1, **({TRADED_TERM: 1} if t in UNTRADED else {})} for t in ODD_STEMS}
+NO_RULE = {RULE: '(lambda *_a: "TRUE")(', TRADED_TERM: '(lambda *_a: "TRUE")('}
 
 
 def rule_mutants(text, sites, ctx=200):
@@ -1001,7 +1045,7 @@ def main():
         if t in RULE_SITES:
             rules = rule_mutants(src, RULE_SITES[t])
             if rules is None:
-                print(f"test_screens: FAIL ({t} applies the ordinary-share rule at other places than {RULE_SITES[t]})")
+                print(f"test_screens: FAIL ({t} applies its screen rules at other places than {RULE_SITES[t]})")
                 sys.exit(1)
             mutants.update(rules)
         groups.append((f"{t}/screen.py", src, lambda s, t=t: run_failures(t, s), mutants))

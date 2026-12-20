@@ -230,9 +230,11 @@ def chart_comparison_cagr(all_results, output_prefix=""):
     ax.legend(loc="lower right")
     ax.grid(True, alpha=0.3, axis="x")
 
-    fig.text(0.01, 0.01, _comparison_footnote(all_results, exchanges, "CAGRs"),
+    note = _comparison_footnote(all_results, exchanges, "CAGRs")
+    note += "\nBar colours mark the portfolio, not a verdict against the benchmark."
+    fig.text(0.01, 0.01, note,
              fontsize=9, color="#555555", ha="left", va="bottom")
-    plt.tight_layout(rect=[0, 0.05, 1, 1])
+    plt.tight_layout(rect=[0, 0.08, 1, 1])
     path = os.path.join(CHART_DIR, f"{output_prefix}1_comparison_cagr.png")
     fig.savefig(path, dpi=150)
     plt.close(fig)

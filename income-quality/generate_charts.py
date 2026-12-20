@@ -22,7 +22,8 @@ import numpy as np
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, currency_code, is_usd_benchmark_proxy,
-                         localize_money_title, money_axis_label, money_formatter)
+                         localize_money_title, money_axis_label, money_formatter, comparison_legend,
+                         has_cagrs, leg_excess, own_index_handles, own_index_verdict, style_own_index_bars)
 
 CHART_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 RESULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -180,31 +181,29 @@ def plot_annual_returns(data, exchange_name, region_key):
 
 def plot_comparison_cagr(all_data):
     """Plot CAGR comparison across exchanges."""
-    exchanges = []
-    high_cagrs = []
-    spy_cagrs = []
-
-    for name, data in all_data.items():
+    rows = []
+    for key, data in all_data.items():
         if 'error' in data:
             continue
-        exchanges.append(name)
-        high_cagrs.append(data['portfolios']['high']['cagr'])
-        spy_cagrs.append(data['portfolios']['sp500']['cagr'])
-
-    # Sort by high CAGR descending
-    sorted_idx = sorted(range(len(high_cagrs)), key=lambda i: high_cagrs[i], reverse=True)
-    exchanges = [exchanges[i] for i in sorted_idx]
-    high_cagrs = [high_cagrs[i] for i in sorted_idx]
-    spy_cagrs = [spy_cagrs[i] for i in sorted_idx]
+        portfolios = data.get('portfolios') or {}
+        leg = {'portfolio': portfolios.get('high'), 'spy': portfolios.get('sp500'),
+               'excess_cagr': data.get('high_excess_cagr')}
+        if has_cagrs(leg):
+            verdict = own_index_verdict(all_data, key, excess=leg_excess(leg))
+            rows.append((key, leg['portfolio']['cagr'], leg['spy']['cagr'], verdict))
+    if not rows:
+        return
+    rows.sort(key=lambda row: row[1], reverse=True)
+    exchanges, high_cagrs, spy_cagrs, verdicts = zip(*rows)
 
     x = np.arange(len(exchanges))
     width = 0.35
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    ax.barh(x - width/2, high_cagrs, width, color=COLORS['high'],
-            label='High Income Quality', alpha=0.85)
-    ax.barh(x + width/2, spy_cagrs, width, color=COLORS['spy'],
-            label='Local benchmark', alpha=0.85)
+    bars = ax.barh(x - width/2, high_cagrs, width, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    benchmark = ax.barh(x + width/2, spy_cagrs, width, color=COLORS['spy'],
+                        label='Local benchmark', alpha=0.85)
 
     ax.set_title('Income Quality CAGR by Exchange',
                  fontsize=14, fontweight='bold')
@@ -212,11 +211,11 @@ def plot_comparison_cagr(all_data):
     ax.set_yticks(x)
     labels, usd = country_labels(all_data, exchanges)
     ax.set_yticklabels(labels, fontsize=11)
-    ax.legend(loc='upper right', fontsize=11)  # lower right covered the longest bar
+    comparison_legend(ax, own_index_handles(verdicts) + [benchmark])
     ax.axvline(x=0, color='black', linewidth=0.5)
     ax.xaxis.set_major_formatter(PCT)
     if usd:
-        fig.text(0.99, 0.01, USD_NOTE, ha='right', fontsize=9, color=COLORS['spy'])
+        fig.text(0.99, -0.01, USD_NOTE, ha='right', va='top', fontsize=9, color=COLORS['spy'])
 
     plt.tight_layout()
     fname = '1_comparison_cagr.png'
