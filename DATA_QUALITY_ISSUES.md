@@ -6,6 +6,88 @@ Last updated: 2026-11-29
 
 ---
 
+## Known defects in FMP's data
+
+These are faults in the data FMP ships, not in our code. Each has a date it was last measured and a date for its next check.
+
+<!-- BEGIN fmp-known-defects: generated -->
+Generated from our register of known defects in FMP's data. The register is kept outside this repo; edit it, not this section.
+
+### South African adjusted closes switch between two split factors on consecutive days
+
+- Data: `fmp.stock_eod.adjClose`
+- Scope: JNB (Johannesburg) lines, 2004 to 2005; seen across South African stocks, not a few names
+- Status: open
+- Known since: 2026-04-09
+- Last checked: 2026-04-09
+- Next check: 2027-01-31
+- Reported to FMP: Not yet
+- What it does: On Johannesburg (JNB) lines in 2004 and 2005, the adjusted close switches between two split-adjustment factors from one day to the next, so a single day can read as a jump of several times the price that reverses the next day.
+- What to do: Drop one-day spikes that revert (the oscillation filter in data_utils) and cap single-period returns, or start a JNB test after 2005.
+
+### Some NSE dividend rows are several times the share price
+
+- Data: `fmp.dividend_calendar.adjDividend`
+- Scope: NSE (.NS) lines; 53 rows above 25% of the close, holding 25.3% of all NSE dividend value
+- Status: open
+- Known since: 2026-10-10
+- Last checked: 2026-10-10
+- Next check: 2027-01-10
+- Reported to FMP: Not yet
+- What it does: On NSE lines, some adjusted dividend rows are larger than the share price: 53 rows exceed 25% of the close on their date (HINDPETRO on 2021-07-08 reads 1,314.93 against a 189.23 close), and those rows hold about a quarter of all NSE dividend value in the table.
+- What to do: Either drop any dividend row above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index.
+
+### NSE income statements carry the period end as their filing date
+
+- Data: `fmp.income_statement.filingDate`, `fmp.income_statement.acceptedDate`
+- Scope: NSE lines, 41,103 of 41,177 annual rows (99.8%), quarterly rows too; BSE lines not measured
+- Status: open
+- Known since: 2026-10-10
+- Last checked: 2026-10-10
+- Next check: 2027-01-10
+- Reported to FMP: Not yet
+- What it does: For NSE companies the filing date and accepted date on income statements equal the fiscal period end in 99.8% of annual rows, so they say nothing about when the numbers became public.
+- What to do: Lag from the period end instead: Indian listing rules allow 45 days for a quarter and 60 for audited annual results, and 120 days is a safe default.
+
+### Profile beta for NSE lines doesn't match a beta against the NIFTY 50
+
+- Data: `fmp.profile.beta`
+- Scope: NSE (.NS) lines; measured on KOTAKBANK
+- Status: open
+- Known since: 2026-10-08
+- Last checked: 2026-10-08
+- Next check: 2027-01-08
+- Reported to FMP: Not yet
+- What it does: The profile beta of NSE lines doesn't match a beta measured against the NIFTY 50: KOTAKBANK read 0.285 where 141 sessions of daily returns gave 0.96. Which index and window the figure uses is not known.
+- What to do: Compute beta from daily returns against the NIFTY 50, or an ETF that tracks it, over a window you state.
+
+### TTM key metrics ship rows for retired tickers and per-share values on stale share counts
+
+- Data: `fmp.key_metrics_ttm`
+- Scope: US lines; GLTO repeats DMRA and QD repeats HTT; DMRA's per-share values
+- Status: open
+- Known since: 2026-06-12
+- Last checked: 2026-06-17
+- Next check: 2027-01-31
+- Reported to FMP: 2026-06-17, no reply recorded
+- What it does: The bulk TTM key-metrics file carries rows for tickers that stopped trading, repeating their successor's values (GLTO repeats DMRA, QD repeats HTT), and some per-share values rest on a share count far from the one market cap implies (DMRA's imply about 1.3M shares against about 62M).
+- What to do: Keep only lines the profile marks as actively trading, and before ranking on a per-share value, check that the share count it implies (the total over the per-share value) is close to market cap over price.
+
+### LSE profile market caps mix currencies, and a GBp line put its cap in pounds
+
+- Data: `fmp.profile.marketCap`, `fmp.profile.price`, `fmp.profile.currency`
+- Scope: LSE (.L) lines; foreign secondary lines (0*.L), and one GBp line checked
+- Status: open
+- Known since: 2026-09-12
+- Last checked: 2026-09-12
+- Next check: 2027-01-31
+- Reported to FMP: Not yet
+- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs, Swedish kronor and Canadian dollars; and on the one line quoted in pence (GBp) that was checked, the market cap is in pounds while the price is in pence.
+- What to do: Select the currency column with any LSE market cap and convert before comparing, and check the unit before deriving a share count as market cap over price on a GBp line.
+<!-- END fmp-known-defects -->
+
+---
+
 ## ASX (Australian Securities Exchange)
 
 **Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp. dividend-growth's ported code runs Australia as its 14th leg; the check runs on that leg at its rerun.
@@ -142,6 +224,8 @@ Q4 2010: |XLY -43.2% - SPY +11.4%| = 54.6% > 45% threshold → correctly filtere
 
 ### Exchanges confirmed clean
 US_MAJOR (NYSE+NASDAQ+AMEX), BSE, NSE, STO, TSX, SHZ, HKSE, SET, XETRA, SHH, SIX, TAI, KSC, SES, OSL, MIL, KLS, JKT
+
+Clean here means adjClose. Other fields on these exchanges can still be wrong: see Known defects in FMP's data, at the top of this file.
 
 ### JPX and LSE — FY data fixed, adjClose unverified
 FY data now exists for both exchanges (resolved 2026-03-09). adjClose quality check still needed before adding to backtests. See JPX and LSE sections above.
