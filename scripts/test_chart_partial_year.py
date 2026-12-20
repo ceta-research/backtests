@@ -16,16 +16,16 @@ A run on the run window keeps full years in annual_returns and a short final yea
               rising-yield), its
               generate_charts.py draws every chart of its typed-year comparison file (pinned at the topic's
               legacy ref) as the base ref did (same files, titles, footers, lines and bars; 52-week-high's
-              with the port's one named change, wh52_legacy; asset-growth's and fcf-conversion's comparison
-              footers, legends and hatches are test_own_index_colours.py's, own_index_legacy, and rising-yield's
-              USD sentence, usd_clearance_legacy), draws a partial leg with the helpers' series
+              with the port's one named change, wh52_legacy; each topic's comparison footers, legends and
+              hatches are test_own_index_colours.py's, own_index_legacy), draws a partial leg with the helpers' series
               and its own window text, and types no window in its source
   5 MUTANTS   each rule above, broken in a copy of chart_utils.py or a topic's generate_charts.py, fails a check
 
 52-week-high's first results predated its run window, so its legacy file is its typed-year comparison at
 the ref the port branched from, as fcf-conversion's was until its rerun. Its base script is pinned there too
 (base_ref), since wh52_legacy turns that script's charts into the port's. dividend-growth's are pinned the
-same way, at the ref its port branched from, and its typed-year charts come out unchanged.
+same way, at the ref its port branched from, and its typed-year charts come out unchanged but for the
+comparison chart's footers, legend and hatches.
 
 Nothing is written under a topic's folder: savefig (pyplot's and Figure's) is replaced by a recorder, and
 each chart script runs from a copy in a temp dir.
@@ -297,7 +297,8 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
     if sorted(figs) != sorted(base):
         f.append(f"chart set {sorted(figs)} differs from the base's {sorted(base)}")
     for name in sorted(set(figs) & set(base)):
-        if figs[name] != t.get("legacy", lambda _n, fig, _got: fig)(name, base[name], figs[name]):
+        legacy = t.get("legacy", lambda _n, fig, _got: fig)(name, base[name], figs[name])
+        if figs[name] != own_index_legacy(name, legacy, figs[name]):
             f.append(f"legacy {name} differs from the base")
     legs = {k: run_window_leg(v) for k, v in data.items()}
     if t["partial"] == "data":   # the script read its results at import
@@ -350,10 +351,13 @@ def charts_failures(cu, path, base, data, topic="asset-growth"):
                [(round(i + 0.2, 6), round(v["spy"].get("cagr") or 0, 6)) for i, (_, v) in enumerate(legs_by)]
         cagr = figs.get("1_comparison_cagr.png")
         got = [(round(b[1] + b[3] / 2, 6), round(b[2], 6)) for b in cagr["axes"][0]["bars"]] if cagr else None
-        legend = cagr["axes"][0]["legend"] if cagr else None
-        if not ranked or got != want or legend != ["Rising Yield", "Its local benchmark"]:
+        legend = cagr["axes"][0]["legend"] if cagr else []
+        verdicts = {label for _, _, label in cu.OWN_INDEX_STYLE.values()}
+        if not ranked or got != want or legend[-1:] != ["Its local benchmark"] or not legend[:-1] \
+                or not set(legend[:-1]) <= verdicts:
             f.append(f"partial comparison: CAGR bars (centre, value) {got} and legend {legend}, want each ranked"
-                     f" leg's then each benchmark's {want} and the legend Rising Yield, Its local benchmark")
+                     f" leg's then each benchmark's {want} and the legend's own-index verdicts, then Its local"
+                     " benchmark")
     src = open(path).read()
     typed = re.findall(r"\b(?:19|20)\d\d-(?:19|20)\d\d\b", src)
     if typed:
@@ -438,32 +442,22 @@ def wh52_legacy(name, fig, got):
 
 # Comparison charts that colour by own_index_verdict() and print no win count: their footers, legends and bar
 # hatches are test_own_index_colours.py's to check; everything else here is still the base's.
-OWN_INDEX_CHARTS = ("comparison_cagr.png", "comparison_cagr_excess.png", "1_comparison_cagr.png")
+OWN_INDEX_CHARTS = ("comparison_cagr.png", "comparison_cagr_excess.png", "1_comparison_cagr.png",
+                    "3_comparison_cagr.png")
 
 
 def own_index_legacy(name, fig, got):
-    """The base's snapshot of a typed-year chart, with a comparison chart's footers, legends and hatches as drawn."""
+    """The base's snapshot of a typed-year chart, with a comparison chart's footers, legends and hatches as drawn,
+    less an axes text the chart no longer draws there because a drawn footer now carries it."""
     if name not in OWN_INDEX_CHARTS:
         return fig
     fig = copy.deepcopy(fig)
     fig["footers"] = got["footers"]
     for ax, ax_got in zip(fig["axes"], got["axes"]):
+        drawn = {g[0] for g in ax_got["texts"]}
+        ax["texts"] = [t for t in ax["texts"] if t[0] in drawn or not any(t[0] in f for f in got["footers"])]
         ax["legend"] = ax_got["legend"]
         ax["bars"] = [(*b[:4], g[4]) for b, g in zip(ax["bars"], ax_got["bars"])] + ax["bars"][len(ax_got["bars"]):]
-    return fig
-
-
-USD_SENTENCE = re.compile(r"In USD, [^\n]*")
-
-
-def usd_clearance_legacy(name, fig, got):
-    """rising-yield's typed-year chart: the base's, with the comparison chart's USD sentence as drawn (it names the
-    markets that clear the S&P 500, with no count; test_own_index_colours.py checks it)."""
-    if name != "1_comparison_cagr.png":
-        return fig
-    fig = copy.deepcopy(fig)
-    drawn = [m.group(0) for m in map(USD_SENTENCE.search, got["footers"]) if m]
-    fig["footers"] = [USD_SENTENCE.sub(drawn[0], f) if drawn else f for f in fig["footers"]]
     return fig
 
 
@@ -489,8 +483,10 @@ WH52_GC_MUTANTS = [
 
 RY_SLUGS = {"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}
 RY_SPY = 'spy_years, spy_vals = growth_series(data[exchanges[0]], "spy")'
-RY_BARS = ('    ax.barh([y - 0.2 for y in ys], cagrs, 0.4, color="#1a5276", alpha=0.85, label="Rising Yield")\n'
-           '    ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85, label="Its local benchmark")\n')
+RY_BARS = ('    bars = ax.barh([y - 0.2 for y in ys], cagrs, 0.4, alpha=0.85)\n'
+           '    style_own_index_bars(bars, verdicts)\n'
+           '    benchmark = ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85,\n')
+RY_LEGEND = "comparison_legend(ax, own_index_handles(verdicts) + [benchmark])"
 RY_GC_MUTANTS = [
     ("cumulative benchmark without the partial point", RY_SPY,
      RY_SPY.replace("growth_series(data[exchanges[0]],", 'growth_series({**data[exchanges[0]], "partial_year": None},')),
@@ -507,14 +503,14 @@ RY_GC_MUTANTS = [
      "Max Drawdown by Exchange"),
     ("Australia and Brazil off a run-window file's comparison", "if on_window() or k not in NOT_COMPARED]",
      "if k not in NOT_COMPARED]"),
-    ("the benchmark bars from each leg's own CAGR", 'benches = [v["spy"].get("cagr") or 0 for _, v in ranked]',
+    ("the benchmark bars from each leg's own CAGR", 'benches = [v["spy"]["cagr"] for _, v in ranked]',
      'benches = [v["portfolio"]["cagr"] for _, v in ranked]'),
     ("the leg and benchmark bars swapped", RY_BARS, RY_BARS.replace("], cagrs,", "], _c,").replace("], benches,", "], cagrs,")
      .replace("], _c,", "], benches,")),
     ("the leg and benchmark offsets swapped", RY_BARS,
      RY_BARS.replace("y - 0.2", "@").replace("y + 0.2", "y - 0.2").replace("@", "y + 0.2")),
-    ("the legend labels swapped", RY_BARS, RY_BARS.replace('"Rising Yield"', "@")
-     .replace('"Its local benchmark"', '"Rising Yield"').replace("@", '"Its local benchmark"')),
+    ("the benchmark patch first in the legend", RY_LEGEND,
+     "comparison_legend(ax, [benchmark] + own_index_handles(verdicts))"),
 ]
 
 DG_SLUGS = {"us": US, "india": "NSE", "canada": "TSX", "uk": "LSE", "germany": "XETRA", "switzerland": "SIX",
@@ -546,10 +542,10 @@ DG_GC_MUTANTS = [
 CHART_TOPICS = {
     "asset-growth": {"legacy_ref": LEGACY_REF, "charts": 20, "slugs": SLUGS, "slug_at": 0, "partial": "data",
                      "title_end": "({})", "leg_footer": True, "end_label": True, "bar_order": ("spy", "portfolio"),
-                     "legacy": own_index_legacy, "mutants": GC_MUTANTS},
+                     "mutants": GC_MUTANTS},
     "fcf-conversion": {"legacy_ref": "2a741b7", "charts": 34, "slugs": FCF_SLUGS, "slug_at": 1, "partial": "results",
                        "title_end": "{})", "leg_footer": False, "end_label": False,
-                       "bar_order": ("portfolio", "spy"), "legacy": own_index_legacy, "mutants": FCF_GC_MUTANTS},
+                       "bar_order": ("portfolio", "spy"), "mutants": FCF_GC_MUTANTS},
     "52-week-high": {"legacy_ref": "203203b", "base_ref": "203203b", "charts": 38, "slugs": WH52_SLUGS, "slug_at": 1,
                      "partial": "results",
                      "title_end": ("{}", "{})"), "leg_footer": False, "end_label": False,
@@ -557,11 +553,12 @@ CHART_TOPICS = {
                      "mutants": WH52_GC_MUTANTS},
     "dividend-growth": {"legacy_ref": "ecbac25", "base_ref": "ecbac25", "charts": 25, "slugs": DG_SLUGS, "slug_at": 1,
                         "partial": "results", "title_end": "{})", "leg_footer": False, "end_label": False,
-                        "bar_order": ("portfolio", "spy"), "initial": 1.0, "mutants": DG_GC_MUTANTS},
+                        "bar_order": ("portfolio", "spy"), "initial": 1.0,
+                        "mutants": DG_GC_MUTANTS},
     "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
                      "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
                      "compared": ("Australia (ASX)", "Brazil (SAO)"), "ranked": "comparison_legs",
-                     "legacy": usd_clearance_legacy, "mutants": RY_GC_MUTANTS},
+                     "mutants": RY_GC_MUTANTS},
 }
 
 

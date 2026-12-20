@@ -2,9 +2,10 @@
 """Comparison charts colour each market by the tie band and print no win count (chart_utils.own_index_verdict).
 
 A market whose CAGR is within chart_utils.TIE_BAND (0.2 points) of its own index's is a tie, as the posts call
-it. Each comparison chart colours its strategy bars ahead, tie or behind through own_index_verdict() and the
-shared OWN_INDEX_STYLE, and states no count of the markets that beat their index: the counts live in the posts.
-Each generator runs from a copy in a temp dir on its committed results, with savefig recorded
+it. Each comparison chart colours its verdict bars ahead, tie or behind through own_index_verdict() and the
+shared OWN_INDEX_STYLE, or, on a chart in SP500 (each market against the S&P 500 in USD), through
+sp500_verdict() and SP500_STYLE, and states no count of the markets that beat their index: the counts live in
+the posts. Each generator runs from a copy in a temp dir on its committed results, with savefig recorded
 (scripts/chart_record.py), so nothing is written under a topic's folder:
 
   1 COUNT     no text of a chart in COMPARISONS or COUNT_ONLY (footers, titles, axes texts, legend, tick
@@ -15,23 +16,38 @@ Each generator runs from a copy in a temp dir on its committed results, with sav
               every bar outside its PINS' unranked rows has its printed excess's colour: the tie colour under
               TIE_BAND in size, the behind colour at -TIE_BAND or below, the ahead colour or a dividend call's
               at TIE_BAND or above (the dividend tie's grey only in DIVIDEND_TIE_TOPICS); each chart checks at
-              least one bar. Then every leg the results
-              load is nudged to beat its own index by half the band (nudge), and every ranked bar of every
-              chart in COMPARISONS, drawdowns aside, must take the tie colour: a sign test fails here even
-              where no committed leg sits near the band
-  3 PINS      each chart's hatched rows are UNRANKED's, in the no_index or thin style, and each row in
-              ROWS has its verdict's style (deleveraging's Taiwan, +0.01, a tie); a drawdown chart's bars that
-              aren't hatched share one colour
-  4 STYLE     every strategy bar takes a style from OWN_INDEX_STYLE (a drawdown chart's ranked bars one
-              neutral colour); the legend's patches carry OWN_INDEX_STYLE labels in its order, each in its own
+              least one bar. Then every leg the results load is nudged to beat its own index by half the band
+              (nudge, which must change a leg of every topic), and every ranked verdict bar of every chart in
+              COMPARISONS, drawdowns and USD_EST aside, must take the tie colour, and each row in NUDGED_ROWS
+              its verdict's style: a sign test fails here even where no committed leg sits near the band
+  3 PINS      each chart's hatched verdict rows are UNRANKED's, in the no_index or thin style, and each row
+              in ROWS has its verdict's style (deleveraging's Taiwan, +0.01, a tie); a drawdown chart's bars
+              that aren't hatched share one colour
+  4 STYLE     every verdict bar takes a style from its chart's style map (a drawdown chart's ranked bars one
+              neutral colour); the legend's patches carry that map's labels in its order, each in its own
               colour and hatch, one for each style drawn and none for a style not drawn; besides those, a
-              drawdown chart names its neutral ranked bars and a PAIRED chart its benchmark bars, each in
-              their bars' colour, and no other chart has another patch
-  5 RUNS      every generator in scope runs to the end and draws its named charts
+              drawdown chart names its neutral ranked bars in their colour, a chart in OTHER_PATCHES exactly
+              the patches it lists (a paired chart's benchmark, in the colour it had before the tie band), and
+              no other chart has another patch; each chart in ONE_TEXT_COLOUR draws its texts in one colour
+  5 SP500     each SP500 chart's footer carries chart_utils.SP500_NOTE, or for a USD_EST chart its own rough
+              USD wording; the USD_EST chart's "In USD, ... clear(s) it." sentence names the rows drawn ahead,
+              on the committed results and nudged (where the US row is a tie and so not named)
   6 RULE      chart_utils.tie_verdict() splits at TIE_BAND either way on the excess as its 2dp label prints it
-              (0.196 is ahead, 0.194 a tie), own_index_verdict() takes an excess and
-              invested counts in place of the file's, and no generate_charts.py keeps a TIE_BAND or TIE_PP
-  7 MUTANTS   each check above fails on code that breaks it
+              (0.196 is ahead, 0.194 a tie), own_index_verdict() takes an excess and invested counts in place of
+              the file's, sp500_verdict() splits the same way and calls a leg invested under half its periods
+              thin, SP500_STYLE keeps OWN_INDEX_STYLE's colours under S&P 500 labels, both style helpers draw a
+              palette passed as style=, and no generate_charts.py keeps a TIE_BAND or TIE_PP
+  7 WINDOW    rising-yield on a run-window file (window: each leg stamped with an end date) draws its window
+              chart against each leg's own index: checks 3 and 4 on WINDOW_CHARTS (Japan, +0.19, a tie)
+  8 ROE       roe-dupont's comparison draws its four series each in its own colour, as its legend names them,
+              and says in a footer that bar colours mark the portfolio, not a verdict
+  9 RUNS      every generator in scope runs to the end and draws its named charts
+ 10 MUTANTS   each check above fails on code that breaks it: each of MUTANTS runs its topics the way its
+              checks read them (as committed, nudged, on the window file, truncated or with the US leg failed;
+              6 reads chart_utils alone)
+ 11 SHORT     dcf-threshold with only its US leg full-window (truncate), and with its US leg failed as well
+              (fail-us), draws no S&P 500 ranking and still draws each complete leg's strategy and benchmark
+              drawdowns, in order, each non-US benchmark a drawdown of its own (bench_dd)
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -45,77 +61,161 @@ from chart_record import (CHART_UTILS, ROOT, json_hook, mutant_copy, no_layout, 
                           run_topics, use_chart_utils)
 
 CAGR, EXCESS, PLAIN, DRAWDOWN = "cagr", "excess", "plain", "drawdown"   # PLAIN: rows print no excess
+C1, C2, C3 = "1_comparison_cagr.png", "2_comparison_excess.png", "3_comparison_cagr.png"
 COMPARISONS = {   # topic -> {comparison chart: what its bars show}
-    "deleveraging": {"1_comparison_cagr.png": CAGR, "2_comparison_excess.png": EXCESS},
-    "cyclical-timing": {"1_comparison_cagr.png": CAGR},
+    "deleveraging": {C1: CAGR, C2: EXCESS},
+    "cyclical-timing": {C1: CAGR},
     "asset-growth": {"comparison_cagr.png": CAGR, "comparison_cagr_excess.png": CAGR},
-    "industry-leader": {"1_comparison_cagr.png": CAGR},
-    "small-cap": {"1_comparison_cagr.png": CAGR},
+    "industry-leader": {C1: CAGR},
+    "small-cap": {C1: CAGR},
     "working-capital": {"comparison_cagr.png": CAGR},
-    "fcf-conversion": {"1_comparison_cagr.png": CAGR},
+    "fcf-conversion": {C1: CAGR},
     "graham-timing": {"comparison_cagr.png": CAGR},
-    "cash-conversion": {"1_comparison_cagr.png": CAGR, "2_comparison_drawdown.png": DRAWDOWN},
-    "dcf-discount": {"1_comparison_cagr.png": CAGR},
-    "owner-earnings": {"1_comparison_cagr.png": CAGR},
-    "low-debt": {"1_comparison_cagr.png": PLAIN},
-    "value-momentum": {"1_comparison_cagr.png": PLAIN},
-    "net-debt-ebitda": {"1_comparison_cagr.png": PLAIN},
-    "earnings-consistency": {"1_comparison_cagr.png": PLAIN},
-    "equity-growth": {"1_comparison_cagr.png": CAGR},
+    "cash-conversion": {C1: CAGR, "2_comparison_drawdown.png": DRAWDOWN},
+    "dcf-discount": {C1: CAGR},
+    "owner-earnings": {C1: CAGR},
+    "low-debt": {C1: PLAIN},
+    "value-momentum": {C1: PLAIN},
+    "net-debt-ebitda": {C1: PLAIN},
+    "earnings-consistency": {C1: PLAIN},
+    "equity-growth": {C1: CAGR},
     "price-to-book": {"comparison_cagr.png": CAGR},
     "small-value": {"comparison_cagr.png": CAGR},
-    "tangible-book": {"1_comparison_cagr.png": CAGR},
-    "yield-gap": {"1_comparison_cagr.png": CAGR},
-    "earnings-yield": {"1_comparison_cagr.png": CAGR},
+    "tangible-book": {C1: CAGR},
+    "yield-gap": {C1: CAGR},
+    "earnings-yield": {C1: CAGR},
     "magic-formula": {"comparison_cagr.png": CAGR},
-    "sector-momentum": {"1_comparison_cagr.png": CAGR},
-    "price-momentum": {"1_comparison_cagr.png": CAGR},
+    "sector-momentum": {C1: CAGR},
+    "price-momentum": {C1: CAGR},
+    "high-yield": {C3: PLAIN},
+    "etf-rebalancing": {C1: CAGR},
+    "etf-concentration": {C1: CAGR},
+    "dividend-growth": {C3: PLAIN},
+    "graham-number": {C2: EXCESS},
+    "relative-strength": {C1: PLAIN},
+    "52-week-high": {C1: PLAIN},
+    "income-quality": {C1: PLAIN},
+    "etf-underowned": {C1: PLAIN},
+    "etf-crowding": {C1: PLAIN},
+    "quality-momentum": {C1: PLAIN},
+    "dcf-threshold": {C1: EXCESS},
+    "dividend-coverage": {C1: PLAIN},
+    "rising-yield": {C1: PLAIN},
 }
-COUNT_ONLY = {"dividend-coverage": ("1_comparison_cagr.png",), "rising-yield": ("1_comparison_cagr.png",)}
-VERTICAL = {"low-debt", "net-debt-ebitda"}   # bars stand on the x axis; rows are x tick labels
-PAIRED = {"low-debt"}                        # strategy bars drawn first, then as many benchmark bars
+WINDOW_CHARTS = {"rising-yield@window": {C1: PLAIN}}   # rising-yield drawn from a run-window file (check 7)
+COUNT_ONLY = {"roe-dupont": (C1,)}
+SP500 = {(t, C1) for t in ("etf-underowned", "etf-crowding", "quality-momentum", "dcf-threshold",
+                           "dividend-coverage", "rising-yield")}   # against the S&P 500 in USD: SP500_STYLE
+USD_EST = {"dividend-coverage", "rising-yield"}   # rough USD CAGRs against the S&P 500: own footer, no SP500_NOTE
+VERTICAL = {"low-debt", "net-debt-ebitda", "52-week-high", "dcf-threshold"}   # rows are x tick labels
+SERIES = {   # (topic, chart) -> (series drawn one after another, the one that carries the verdict); else (1, 0)
+    ("low-debt", C1): (2, 0), ("relative-strength", C1): (2, 0), ("52-week-high", C1): (2, 0),
+    ("income-quality", C1): (2, 0), ("rising-yield@window", C1): (2, 0), ("dcf-threshold", C1): (3, 2),
+}
+OTHER_PATCHES = {   # (topic, chart) -> the legend's patches besides its style map's: (label, colour)
+    ("low-debt", C1): [("Local Benchmark", "#e8711a")],
+    ("relative-strength", C1): [("Benchmark (local index unless noted)", "#9e9e9e")],
+    ("52-week-high", C1): [("Benchmark (named under each exchange)", "#9e9e9e")],
+    ("income-quality", C1): [("Local benchmark", "#6b7280")],
+    ("rising-yield@window", C1): [("Its local benchmark", "#aab7b8")],
+    ("dcf-threshold", C1): [("DCF Threshold", "#1a6faf"), ("SPY", "#ff7f0e")],
+}
+ONE_TEXT_COLOUR = {("relative-strength", C1)}   # its excess annotations: no sign colour beside the bar's verdict
+ROE = ("roe-dupont", C1, [("Quality ROE", "#2196f3"), ("Margin-Driven", "#4caf50"), ("Leverage-Driven", "#f44336"),
+                          ("Local benchmark", "#9e9e9e")], "Bar colours mark the portfolio, not a verdict")
 DIVIDEND_TIE_TOPICS = {"earnings-yield", "magic-formula"}
-_SA, _NO = "South Africa", "no_index"
+_SA, _NO, _TH = "South Africa", "no_index", "thin"
 UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched row, on the committed results
     ("asset-growth", "comparison_cagr.png"): {"SAU": _NO},
     ("asset-growth", "comparison_cagr_excess.png"): {"SAU": _NO},
-    ("cash-conversion", "1_comparison_cagr.png"): {_SA: _NO},
+    ("cash-conversion", C1): {_SA: _NO},
     ("cash-conversion", "2_comparison_drawdown.png"): {_SA: _NO},
-    ("cyclical-timing", "1_comparison_cagr.png"): {"JNB": _NO, "SAU": _NO},
-    ("dcf-discount", "1_comparison_cagr.png"): {"Saudi": _NO},
-    ("earnings-consistency", "1_comparison_cagr.png"): {"JNB": _NO, "MIL": _NO, "KLS": _NO},
-    ("earnings-yield", "1_comparison_cagr.png"): {_SA: _NO},
-    ("equity-growth", "1_comparison_cagr.png"): {_SA: _NO},
-    ("fcf-conversion", "1_comparison_cagr.png"): {"SAU": _NO, "KSC": "thin", "SAO": "thin", "STO": "thin"},
+    ("cyclical-timing", C1): {"JNB": _NO, "SAU": _NO},
+    ("dcf-discount", C1): {"Saudi": _NO},
+    ("earnings-consistency", C1): {"JNB": _NO, "MIL": _NO, "KLS": _NO},
+    ("earnings-yield", C1): {_SA: _NO},
+    ("equity-growth", C1): {_SA: _NO},
+    ("fcf-conversion", C1): {"SAU": _NO, "KSC": _TH, "SAO": _TH, "STO": _TH},
     ("graham-timing", "comparison_cagr.png"): {"JKT": _NO},
     ("magic-formula", "comparison_cagr.png"): {_SA: _NO, "Indonesia": _NO, "Saudi Arabia": _NO},
-    ("net-debt-ebitda", "1_comparison_cagr.png"): {"MIL": _NO, "SAU": _NO, "TLV": _NO, "AMS": _NO, "BME": _NO},
-    ("owner-earnings", "1_comparison_cagr.png"): {_SA: _NO, "Israel": _NO, "Saudi": _NO},
-    ("price-momentum", "1_comparison_cagr.png"): {_SA: _NO, "Italy": _NO, "Malaysia": _NO},
+    ("net-debt-ebitda", C1): {"MIL": _NO, "SAU": _NO, "TLV": _NO, "AMS": _NO, "BME": _NO},
+    ("owner-earnings", C1): {_SA: _NO, "Israel": _NO, "Saudi": _NO},
+    ("price-momentum", C1): {_SA: _NO, "Italy": _NO, "Malaysia": _NO},
     ("price-to-book", "comparison_cagr.png"): {_SA: _NO, "Malaysia": _NO},
-    ("small-cap", "1_comparison_cagr.png"): {_SA: _NO},
+    ("small-cap", C1): {_SA: _NO},
     ("small-value", "comparison_cagr.png"): {_SA: _NO},
-    ("tangible-book", "1_comparison_cagr.png"): {_SA: _NO},
-    ("value-momentum", "1_comparison_cagr.png"): {"JNB": _NO, "KLS": _NO, "MIL": _NO},
+    ("tangible-book", C1): {_SA: _NO},
+    ("value-momentum", C1): {"JNB": _NO, "KLS": _NO, "MIL": _NO},
     ("working-capital", "comparison_cagr.png"): {"SAU": _NO},
-    ("yield-gap", "1_comparison_cagr.png"): {"Indonesia": _NO, "Malaysia": _NO, "Saudi Arabia": _NO, "Poland": _NO},
+    ("yield-gap", C1): {"Indonesia": _NO, "Malaysia": _NO, "Saudi Arabia": _NO, "Poland": _NO},
+    ("high-yield", C3): {"Australia": _NO, _SA: _NO, "Brazil": _NO, "Saudi": _NO,
+                         "Japan": _TH, "Korea": _TH, "India": _TH},
+    ("etf-rebalancing", C1): {"JNB": _NO},
+    ("etf-concentration", C1): {"JNB": _NO},
+    ("dividend-growth", C3): {"Germany": _TH, "Switzerland": _TH, "Korea": _TH, "Sweden": _TH, "Taiwan": _TH,
+                              "China": _TH},
+    ("relative-strength", C1): {_SA: _NO, "Italy": _NO},
+    ("52-week-high", C1): {"JNB": _NO, "MIL": _NO, "KLS": _NO},
+    ("income-quality", C1): {_SA: _NO},
+    ("etf-underowned", C1): {"JPX": _TH, "KSC": _TH, "STO": _TH, "SES": _TH, "JNB": _TH},
+    ("quality-momentum", C1): {"OSL": _TH},
+    ("dcf-threshold", C1): {"Singapore": _TH, _SA: _TH, "southafrica": _TH},
 }
-ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names, and each band edge in the data
-    ("deleveraging", "1_comparison_cagr.png", "Taiwan", "tie"),          # +0.01
-    ("deleveraging", "2_comparison_excess.png", "Taiwan", "tie"),
-    ("small-cap", "1_comparison_cagr.png", "US (", "tie"),               # -0.03
-    ("small-cap", "1_comparison_cagr.png", "Taiwan", "tie"),             # -0.14
-    ("net-debt-ebitda", "1_comparison_cagr.png", "SET", "tie"),          # +0.14
-    ("net-debt-ebitda", "1_comparison_cagr.png", "ASX", "behind"),       # -0.21
-    ("low-debt", "1_comparison_cagr.png", "India", "tie"),               # -0.19
-    ("low-debt", "1_comparison_cagr.png", "United States", "behind"),    # -0.21
-    ("dcf-discount", "1_comparison_cagr.png", "US (", "tie"),            # +0.12
-    ("cyclical-timing", "1_comparison_cagr.png", "XETRA", "ahead"),      # +0.21
-    ("industry-leader", "1_comparison_cagr.png", "Taiwan", "behind"),    # -0.44
-    ("earnings-consistency", "1_comparison_cagr.png", "JPX", "ahead"),   # +3.38, under the S&P 500's 7.85%
-    ("earnings-consistency", "1_comparison_cagr.png", "NSE", "behind"),  # -2.02, over the S&P 500's 7.85%
-    ("value-momentum", "1_comparison_cagr.png", "KSC", "behind"),
+ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names, each band edge in the data, and
+    # an ahead and a behind row where a chart has both
+    ("deleveraging", C1, "Taiwan", "tie"),                 # +0.01
+    ("deleveraging", C2, "Taiwan", "tie"),
+    ("small-cap", C1, "US (", "tie"),                      # -0.03
+    ("small-cap", C1, "Taiwan", "tie"),                    # -0.14
+    ("net-debt-ebitda", C1, "SET", "tie"),                 # +0.14
+    ("net-debt-ebitda", C1, "ASX", "behind"),              # -0.21
+    ("low-debt", C1, "India", "tie"),                      # -0.19
+    ("low-debt", C1, "United States", "behind"),           # -0.21
+    ("dcf-discount", C1, "US (", "tie"),                   # +0.12
+    ("cyclical-timing", C1, "XETRA", "ahead"),             # +0.21
+    ("industry-leader", C1, "Taiwan", "behind"),           # -0.44
+    ("earnings-consistency", C1, "JPX", "ahead"),          # +3.38, under the S&P 500's 7.85%
+    ("earnings-consistency", C1, "NSE", "behind"),         # -2.02, over the S&P 500's 7.85%
+    ("value-momentum", C1, "KSC", "behind"),
+    ("high-yield", C3, "Hong Kong", "ahead"),              # +6.29
+    ("high-yield", C3, "Thailand", "ahead"),               # +0.26
+    ("etf-rebalancing", C1, "LSE", "ahead"),               # +5.96
+    ("etf-rebalancing", C1, "SIX", "ahead"),               # +0.41
+    ("etf-rebalancing", C1, "SET", "behind"),              # -0.48
+    ("etf-concentration", C1, "TSX", "ahead"),             # +0.28
+    ("etf-concentration", C1, "SHZ+SHH", "behind"),        # -0.59
+    ("dividend-growth", C3, "US", "ahead"),                # +0.21
+    ("dividend-growth", C3, "Japan", "ahead"),             # +0.51
+    ("graham-number", C2, "Germany", "ahead"),             # +2.04
+    ("graham-number", C2, "India", "behind"),              # -1.48
+    ("relative-strength", C1, "Sweden", "ahead"),          # +8.28
+    ("relative-strength", C1, "Japan", "behind"),          # -0.48
+    ("52-week-high", C1, "HKSE", "ahead"),                 # +5.87
+    ("52-week-high", C1, "NYSE", "behind"),                # -2.84
+    ("income-quality", C1, "Korea", "ahead"),              # +1.64
+    ("income-quality", C1, "India", "behind"),             # -1.18
+    ("income-quality", C1, "UK", "ahead"),                 # +6.30, its high-low spread 0.05
+    ("income-quality", C1, "Taiwan", "ahead"),             # +2.63, its high-low spread -0.84
+    ("etf-underowned", C1, "XETRA", "behind"),             # -1.38 against the S&P 500
+    ("etf-crowding", C1, "SAO", "ahead"),                  # +1.02
+    ("etf-crowding", C1, "JNB", "ahead"),                  # +0.36
+    ("etf-crowding", C1, "OSL", "behind"),                 # -1.15, invested 18 of 20
+    ("quality-momentum", C1, "NYSE", "ahead"),             # +0.52
+    ("quality-momentum", C1, "XETRA", "behind"),           # -0.69
+    ("dcf-threshold", C1, "United States", "ahead"),       # +3.60
+    ("dcf-threshold", C1, "Sweden", "ahead"),              # +0.49, invested 13 of 25
+    ("dcf-threshold", C1, "Japan", "behind"),              # -0.88
+    ("dividend-coverage", C1, "Switzerland", "tie"),       # USD -0.19
+    ("dividend-coverage", C1, "US", "ahead"),              # USD +3.71
+    ("dividend-coverage", C1, "Hong Kong", "behind"),      # USD -0.57
+    ("rising-yield", C1, "US", "ahead"),                   # USD +2.21
+    ("rising-yield", C1, "Canada", "behind"),              # USD -0.88
+    ("rising-yield@window", C1, "Japan", "tie"),           # +0.19 against its own index
+    ("rising-yield@window", C1, "US", "ahead"),            # +2.21
+    ("rising-yield@window", C1, "India", "behind"),        # -3.80
 ]
+NUDGED_ROWS = [("dividend-coverage", C1, "US", "tie"), ("rising-yield", C1, "US", "tie")]   # USD +0.1
+CLEARS = re.compile(r"In USD, (.+?) clears? it\.", re.S)
 NUMBER = r"(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
 TALLY = re.compile(rf"\b{NUMBER} of (the |those )?{NUMBER}\b|\b\d+/\d+\b|\ball {NUMBER}\b|\bevery market\b"
                    rf"|\bnone of {NUMBER}\b|\bof the {NUMBER} markets\b|\b{NUMBER} (markets? )?(beat|beats|lead|"
@@ -149,6 +249,70 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      'ax.legend(handles=own_index_handles(verdicts) + [benchmark_tick()], fontsize=9, loc="lower right")',
      'ax.legend(handles=own_index_handles(verdicts)[::-1] + [benchmark_tick()], fontsize=9, loc="lower right")',
      ("deleveraging",)),
+    (("2n",), "high-yield/generate_charts.py", "verdicts = [own_index_verdict(all_results, k) for k in keys]",
+     'verdicts = ["ahead" if all_results[k]["portfolio"]["cagr"] > all_results[k]["spy"]["cagr"] else "behind" '
+     'for k in keys]', ("high-yield",)),
+    ((3,), "etf-rebalancing/generate_charts.py",
+     "verdicts = [own_index_verdict(all_results, k) for k in names]",
+     'verdicts = ["tie" for k in names]', ("etf-rebalancing",)),
+    ((3,), "income-quality/generate_charts.py", "verdict = own_index_verdict(all_data, key, excess=leg_excess(leg))",
+     'verdict = {"ahead": "behind", "behind": "ahead"}.get(v := own_index_verdict(all_data, key, '
+     'excess=leg_excess(leg)), v)', ("income-quality",)),
+    ((3,), "income-quality/generate_charts.py", "'excess_cagr': data.get('high_excess_cagr')",
+     "'excess_cagr': data.get('high_low_spread')", ("income-quality",)),
+    (("2n",), "quality-momentum/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_data, keys)",
+     'handles = style_sp500_comparison(ax, bars, all_data, keys); [b.set_facecolor("#27ae60" if c >= spy_cagr '
+     'else "#c0392b") for b, c in zip(bars, cagrs)]', ("quality-momentum",)),
+    ((4,), "dcf-threshold/generate_charts.py", "bars = ax.bar([i + width for i in x], excess, width, alpha=0.85)",
+     "bars = ax.bar([i + width for i in x], excess, width, alpha=0.85); bars = ax.containers[0]",
+     ("dcf-threshold",)),
+    (("5n",), "chart_utils.py", 'usd_clearance_line(usds, names, [v == "ahead" for v in verdicts])',
+     "usd_clearance_line(usds, names, [u > spy_cagr for u in usds])", ("dividend-coverage",)),
+    ((4,), "low-debt/generate_charts.py",
+     'ax.bar([i + width/2 for i in x], spy_cagrs, width, color=COLORS["spy"], alpha=0.5)',
+     'ax.bar([i + width/2 for i in x], spy_cagrs, width, color="#27ae60", alpha=0.5)', ("low-debt",)),
+    ((4,), "relative-strength/generate_charts.py", 'fontsize=8, color="#333333")',
+     'fontsize=8, color="#27ae60" if exc >= 0 else "#c0392b")', ("relative-strength",)),
+    ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
+    ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
+     "return tie_verdict(excess)", ()),
+    ((6,), "chart_utils.py", "if _on_sp500(data, key, spy):\n        return leg_excess", "if True:\n        return leg_excess",
+     ()),
+    ((6,), "chart_utils.py", "on_spy = recorded or _series_matches_us(data, key)", "on_spy = _series_matches_us(data, key)", ()),
+    ((6,), "chart_utils.py", "on_spy = recorded or _series_matches_us(data, key)", "on_spy = recorded", ()),
+    ((6,), "chart_utils.py", "on_spy = recorded is None and entry", "on_spy = entry", ()),
+    ((6,), "chart_utils.py", 'on_spy = recorded is None and entry["spy"]["cagr"] == spy', "on_spy = False", ()),
+    ((6,), "chart_utils.py", "return leg_excess(data[key])\n    return round",
+     'return round(data[key]["portfolio"]["cagr"] - data[key]["spy"]["cagr"], 2)\n    return round', ()),
+    ((6,), "chart_utils.py", 'if not data[k].get("window_truncated") and not _spy_mismatch(data, k, spy)]',
+     "if not _spy_mismatch(data, k, spy)]", ()),
+    ((6,), "chart_utils.py", ' and not _spy_mismatch(data, k, spy)]', "]", ()),
+    ((6,), "chart_utils.py", "return _on_sp500(data, key, spy) and round", "return _series_matches_us(data, key) and round",
+     ()),
+    ((6, "11f"), "chart_utils.py", "    try:\n        spy = sp500_cagr(data)\n    except ValueError:\n        return []\n",
+     "    spy = sp500_cagr(data)\n", ("dcf-threshold",)),
+    ((6,), "chart_utils.py", '"ranked with these markets."]', '"ranked with these markets, as it was measured over another window."]',
+     ()),
+    ((6,), "chart_utils.py", "*short_window_lines(data, left_out)", "*[]", ()),
+    ((6,), "chart_utils.py", "*spy_mismatch_lines(data, left_out, spy)", "*[]", ()),
+    ((11, "11f"), "dcf-threshold/generate_charts.py", "    keys = cagr_keys(all_results)\n", "", ("dcf-threshold",)),
+    ((11,), "dcf-threshold/generate_charts.py", "len(keys) >= 2:\n        cagr_comparison_chart",
+     "keys:\n        cagr_comparison_chart", ("dcf-threshold",)),
+    ((11,), "dcf-threshold/generate_charts.py", 'spy_dd = [all_results[k]["spy"]', 'spy_dd = [all_results[k]["portfolio"]',
+     ("dcf-threshold",)),
+    ((11,), "dcf-threshold/generate_charts.py", 'spy_dd = [all_results[k]["spy"]["max_drawdown"] for k in keys]',
+     'spy_dd = [all_results[keys[0]]["spy"]["max_drawdown"] for k in keys]', ("dcf-threshold",)),
+    ((6,), "chart_utils.py", "style_own_index_bars(bars, verdicts, style=SP500_STYLE)\n    fx_rows",
+     "[b.set_color(SP500_STYLE[v][0]) for b, v in zip(bars, verdicts)]\n    fx_rows", ()),
+    ((6,), "chart_utils.py", "leg_invested(data[k]) if data else None) for k, u", "None) for k, u", ()),
+    ((6,), "chart_utils.py", "*(not_ranked_lines(data, keys, verdicts) if data else [])", "*[]", ()),
+    ((7,), "rising-yield/generate_charts.py",
+     "verdicts = [own_index_verdict(data, k) for k, _ in ranked]",
+     'verdicts = [__import__("chart_utils").sp500_verdict(round(usd_cagr(k, v["portfolio"]["cagr"]) '
+     '- us_spy("cagr"), 2)) for k, v in ranked]', ("rising-yield",)),
+    ((3,), "etf-underowned/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_results, names)",
+     'handles = style_sp500_comparison(ax, bars, {k: {"portfolio": all_results[k]["portfolio"], '
+     '"spy": all_results[k]["spy"]} for k in names}, names)', ("etf-underowned",)),
 ]
 FAIL = []
 
@@ -163,9 +327,9 @@ def check(cond, what):
 # ---------------------------------------------------------------- child: run generators, record figures
 
 def snapshot(fig):
-    """Per axes: the title; each bar's centre, far end, colour and hatch; each text with its position; the tick
-    labels with their positions; the legend's entries (label, patch colour and hatch, or None for a line);
-    the figure's footers."""
+    """Per axes: the title; each bar's centre, far end, colour and hatch; each text with its position and
+    colour; the tick labels with their positions; the legend's entries (label, patch colour and hatch, or None
+    for a line); the figure's footers."""
     from matplotlib.colors import to_hex
     from matplotlib.patches import Patch, Rectangle
     axes = []
@@ -183,7 +347,7 @@ def snapshot(fig):
                       "w": float(p.get_x() + p.get_width()), "h": float(p.get_y() + p.get_height()),
                       "colour": to_hex(p.get_facecolor()), "hatch": p.get_hatch()}
                      for p in ax.patches if type(p) is Rectangle],
-            "texts": [(t.get_text(), *map(float, t.get_position())) for t in ax.texts],
+            "texts": [(t.get_text(), *map(float, t.get_position()), to_hex(t.get_color())) for t in ax.texts],
             "xticks": [(float(x), t.get_text()) for x, t in zip(ax.get_xticks(), ax.get_xticklabels())],
             "yticks": [(float(y), t.get_text()) for y, t in zip(ax.get_yticks(), ax.get_yticklabels())],
             "legend": entries,
@@ -191,74 +355,144 @@ def snapshot(fig):
     return {"axes": axes, "footers": [t.get_text() for t in fig.texts]}
 
 
+CHANGED = [0]   # legs the hook changed in the current topic's run
+
+
+def legs(obj):
+    """Each leg the loaded file holds: itself, or each of its values."""
+    return [leg for leg in ([obj, *obj.values()] if isinstance(obj, dict) else ()) if isinstance(leg, dict)]
+
+
 def nudge(obj):
-    """Each leg the loaded file holds (itself, or each value) beats its own index by half the tie band: its
-    CAGR its benchmark's plus 0.1, or plus 0.001 where CAGRs are fractions (under 1 in size), and its recorded
-    excess that much. cash-conversion's legs keep theirs under portfolios.low_ccc, .sp500 and low_vs_spy."""
-    if not isinstance(obj, dict):
-        return obj
-    for leg in [obj, *obj.values()]:
-        if not isinstance(leg, dict):
-            continue
+    """Each leg the loaded file holds beats its own index by half the tie band: its CAGR its benchmark's plus
+    0.1, or plus 0.001 where CAGRs are fractions (under 1 in size), and its recorded excess that much.
+    cash-conversion's legs keep theirs under portfolios.low_ccc, .sp500 and low_vs_spy, income-quality's under
+    portfolios.high, .sp500 and high_excess_cagr."""
+    for leg in legs(obj):
         port, bench = leg.get("portfolio"), leg.get("spy")
-        if isinstance(leg.get("portfolios"), dict) and {"low_ccc", "sp500"} <= set(leg["portfolios"]):
-            port, bench = leg["portfolios"]["low_ccc"], leg["portfolios"]["sp500"]
+        for mine in ("low_ccc", "high"):
+            if isinstance(leg.get("portfolios"), dict) and {mine, "sp500"} <= set(leg["portfolios"]):
+                port, bench = leg["portfolios"][mine], leg["portfolios"]["sp500"]
         if not (isinstance(port, dict) and isinstance(bench, dict)
                 and isinstance(port.get("cagr"), (int, float)) and isinstance(bench.get("cagr"), (int, float))):
             continue
         step = 0.1 if abs(bench["cagr"]) >= 1 else 0.001
         port["cagr"] = bench["cagr"] + step
+        CHANGED[0] += 1
         for holder in (leg, leg.get("comparison")):
             if isinstance(holder, dict) and "excess_cagr" in holder:
                 holder["excess_cagr"] = step
-        if "low_vs_spy" in leg:
-            leg["low_vs_spy"] = step
+        for key in ("low_vs_spy", "high_excess_cagr"):
+            if key in leg:
+                leg[key] = step
     return obj
 
 
-def child(out, chart_utils, nudged, topics):
+def window(obj):
+    """Each leg the loaded file holds is a run-window leg: it gets an end date (chart_utils.window_end)."""
+    for leg in legs(obj):
+        if isinstance(leg.get("portfolio"), dict) and not leg.get("end_date"):
+            leg["end_date"] = "2025-07-01"
+            CHANGED[0] += 1
+    return obj
+
+
+US = "NYSE_NASDAQ_AMEX"
+
+
+def bench_dd(leg):
+    """The benchmark drawdown the short hooks give a non-US leg, its own as its strategy's is: half that, less 1."""
+    return round(leg["portfolio"]["max_drawdown"] / 2 - 1, 2)
+
+
+def shorten(obj, fail_us):
+    """Every leg the loaded file holds but the US one is measured over a shorter window, against a benchmark
+    drawdown of its own (bench_dd); with `fail_us` the US leg failed too (an error row, as a backtest writes one)."""
+    for leg in legs(obj):
+        if not isinstance(leg.get("portfolio"), dict):
+            continue
+        if leg.get("universe") != US:
+            leg["window_truncated"] = True
+            if isinstance(leg.get("spy"), dict) and isinstance(leg["portfolio"].get("max_drawdown"), (int, float)):
+                leg["spy"]["max_drawdown"] = bench_dd(leg)
+        elif fail_us:
+            leg.clear()
+            leg["error"] = "no data"
+        else:
+            continue
+        CHANGED[0] += 1
+    return obj
+
+
+HOOKS = {"nudge": nudge, "window": window, "truncate": lambda obj: shorten(obj, False),
+         "fail-us": lambda obj: shorten(obj, True)}
+
+
+def child(out, chart_utils, mode, topics):
     import json
     use_chart_utils(chart_utils)
-    if nudged:
-        json_hook(nudge)
+    if mode in HOOKS:
+        json_hook(HOOKS[mode])
     no_layout()
+    runs = {}
+    for topic in topics:   # one at a time, so each counts the legs its hook changed
+        CHANGED[0] = 0
+        for name, r in run_topics([topic], snapshot).items():
+            runs[name] = {**r, "changed": CHANGED[0]}
     with open(out, "w") as fh:
-        json.dump(run_topics(topics, snapshot), fh)
+        json.dump(runs, fh)
 
 
 # ---------------------------------------------------------------- parent: checks
 
-def run(topics, chart_utils=CHART_UTILS, sources=None, nudged=False):
-    """Recorded figures per topic, on the committed results or nudged ones; `sources` maps a topic to a
-    generate_charts.py to run in place of its own."""
-    return run_child(os.path.abspath(__file__), [chart_utils, "1" if nudged else "0"], topics, sources)
+def run(topics, chart_utils=CHART_UTILS, sources=None, mode=""):
+    """Recorded figures per topic, on the committed results or on ones a HOOKS mode rewrote; `sources` maps a
+    topic to a generate_charts.py to run in place of its own."""
+    return run_child(os.path.abspath(__file__), [chart_utils, mode or "-"], topics, sources)
 
 
 def figure(runs, topic, name):
     return runs.get(topic, {}).get("figures", {}).get(name)
 
 
-def comparisons(runs, kinds=(CAGR, EXCESS, PLAIN, DRAWDOWN)):
-    """(topic, chart, kind, figure) for each drawn chart in COMPARISONS whose bars show one of `kinds`."""
-    for topic, charts in COMPARISONS.items():
+def comparisons(runs, kinds=(CAGR, EXCESS, PLAIN, DRAWDOWN), registry=None):
+    """(topic, chart, kind, figure) for each drawn chart in the registry (COMPARISONS) whose bars show one of
+    `kinds`."""
+    for topic, charts in (registry or COMPARISONS).items():
         for name, kind in charts.items():
             fig = figure(runs, topic, name)
             if fig is not None and kind in kinds:
                 yield topic, name, kind, fig
 
 
-def strategy_bars(topic, fig):
+def style(st, topic, name):
+    """The chart's style map: SP500_STYLE on an SP500 chart, else OWN_INDEX_STYLE."""
+    return st["sp500" if (topic, name) in SP500 else "own"]
+
+
+def series(topic, name, fig):
+    """(verdict bars, other bars): the series SERIES names, drawn one after another."""
     bars = fig["axes"][0]["bars"]
-    return bars[:len(bars) // 2] if topic in PAIRED else bars
+    groups, at = SERIES.get((topic, name), (1, 0))
+    n = len(bars) // groups
+    return bars[at * n:(at + 1) * n], bars[:at * n] + bars[(at + 1) * n:]
+
+
+def strategy_bars(topic, name, fig):
+    return series(topic, name, fig)[0]
+
+
+def vertical(topic):
+    return topic.partition("@")[0] in VERTICAL
 
 
 def row(topic, bar):
-    return bar["x"] if topic in VERTICAL else bar["y"]
+    return bar["x"] if vertical(topic) else bar["y"]
 
 
 def row_label(topic, fig, bar):
     """The tick label nearest the bar's row, within half a row."""
-    ticks = fig["axes"][0]["xticks" if topic in VERTICAL else "yticks"]
+    ticks = fig["axes"][0]["xticks" if vertical(topic) else "yticks"]
     near = [(abs(pos - row(topic, bar)), label) for pos, label in ticks if abs(pos - row(topic, bar)) < 0.5]
     return min(near)[1] if near else None
 
@@ -298,10 +532,10 @@ def count_failures(runs):
 
 def bar_excess(topic, fig, bar, kind):
     if kind == EXCESS:
-        return bar["w"]
-    for text, x, y in fig["axes"][0]["texts"]:
+        return bar["h" if vertical(topic) else "w"]
+    for text, x, y, _ in fig["axes"][0]["texts"]:
         m = ROW_EXCESS.search(text)
-        if m and abs((x if topic in VERTICAL else y) - row(topic, bar)) < 1e-6:
+        if m and abs((x if vertical(topic) else y) - row(topic, bar)) < 1e-6:
             return float(m.group(1))
     return None
 
@@ -313,7 +547,7 @@ def band_colours(topic, excess, s):
     if excess < 0:
         return {s["behind"][0]}
     ahead = ("ahead", "not_called", "dividend") + (("div_tie",) if topic in DIVIDEND_TIE_TOPICS else ())
-    return {s[v][0] for v in ahead}
+    return {s[v][0] for v in ahead if v in s}
 
 
 def unranked(topic, name, label):
@@ -323,12 +557,12 @@ def unranked(topic, name, label):
     return None
 
 
-def colour_failures(runs, s):
+def colour_failures(runs, st):
     """Check 2."""
     out = []
     for topic, name, kind, fig in comparisons(runs, (CAGR, EXCESS)):
-        checked = 0
-        for bar in strategy_bars(topic, fig):
+        s, checked = style(st, topic, name), 0
+        for bar in strategy_bars(topic, name, fig):
             if unranked(topic, name, row_label(topic, fig, bar)):
                 continue
             excess = bar_excess(topic, fig, bar, kind)
@@ -345,31 +579,52 @@ def colour_failures(runs, s):
     return out
 
 
-def nudged_failures(runs, s):
-    """Check 2 on nudged results: every ranked strategy bar of a chart in COMPARISONS, drawdowns aside, is the
-    tie colour."""
+def row_failures(runs, st, rows):
+    """Each (topic, chart, prefix, verdict) in `rows` whose chart was drawn: one bar on that row, in the
+    verdict's style."""
     out = []
-    for topic, name, _, fig in comparisons(runs, (CAGR, EXCESS, PLAIN)):
-        ranked = [b for b in strategy_bars(topic, fig) if not unranked(topic, name, row_label(topic, fig, b))]
-        if not ranked:
-            out.append(f"{topic}/{name} nudged: no ranked bar")
-        for bar in ranked:
-            if bar["colour"] != s["tie"][0]:
-                out.append(f"{topic}/{name} nudged: row {row_label(topic, fig, bar)!r} is {bar['colour']}, "
-                           "not the tie colour")
+    for topic, name, prefix, verdict in rows:
+        fig = figure(runs, topic, name)
+        if fig is None:
+            continue
+        s = style(st, topic, name)
+        hits = [b for b in strategy_bars(topic, name, fig) if (row_label(topic, fig, b) or "").startswith(prefix)]
+        if len(hits) != 1:
+            out.append(f"{topic}/{name}: {len(hits)} bars on a row named {prefix!r}, not one")
+        elif verdict not in s or (hits[0]["colour"], hits[0]["hatch"]) != s[verdict][:2]:
+            out.append(f"{topic}/{name}: {prefix!r} draws {hits[0]['colour']} hatch {hits[0]['hatch']!r}, "
+                       f"not the {verdict} style")
     return out
 
 
-def pin_failures(runs, s):
+def nudged_failures(runs, st):
+    """Check 2 on nudged results: the hook changed a leg of every topic it ran; every ranked verdict bar of a
+    chart in COMPARISONS, drawdowns and USD_EST aside, is the tie colour; NUDGED_ROWS hold."""
+    out = [f"{t} nudged: no leg changed" for t, r in runs.items() if not r.get("changed")]
+    for topic, name, _, fig in comparisons(runs, (CAGR, EXCESS, PLAIN)):
+        if topic in USD_EST:
+            continue
+        tie = style(st, topic, name)["tie"][0]
+        ranked = [b for b in strategy_bars(topic, name, fig) if not unranked(topic, name, row_label(topic, fig, b))]
+        if not ranked:
+            out.append(f"{topic}/{name} nudged: no ranked bar")
+        for bar in ranked:
+            if bar["colour"] != tie:
+                out.append(f"{topic}/{name} nudged: row {row_label(topic, fig, bar)!r} is {bar['colour']}, "
+                           "not the tie colour")
+    return out + [f"nudged {f}" for f in row_failures(runs, st, NUDGED_ROWS)]
+
+
+def pin_failures(runs, st, registry=None):
     """Check 3."""
     out = []
-    for topic, name, kind, fig in comparisons(runs):
-        bars = strategy_bars(topic, fig)
+    for topic, name, kind, fig in comparisons(runs, registry=registry):
+        s, bars = style(st, topic, name), strategy_bars(topic, name, fig)
         for bar in bars:
             label = row_label(topic, fig, bar)
             want = unranked(topic, name, label)
             got = (bar["colour"], bar["hatch"])
-            if want and got != s[want][:2]:
+            if want and (want not in s or got != s[want][:2]):
                 out.append(f"{topic}/{name}: row {label!r} draws {got}, not the {want} style")
             elif not want and bar["hatch"]:
                 out.append(f"{topic}/{name}: row {label!r} is hatched but not pinned unranked")
@@ -382,42 +637,37 @@ def pin_failures(runs, s):
             plain = {b["colour"] for b in bars if not b["hatch"]}
             if len(plain) != 1:
                 out.append(f"{topic}/{name}: its ranked drawdown bars take {sorted(plain)}, not one colour")
-    for topic, name, prefix, verdict in ROWS:
-        fig = figure(runs, topic, name)
-        if fig is None:
-            continue
-        hits = [b for b in strategy_bars(topic, fig) if (row_label(topic, fig, b) or "").startswith(prefix)]
-        if len(hits) != 1:
-            out.append(f"{topic}/{name}: {len(hits)} bars on a row named {prefix!r}, not one")
-        elif (hits[0]["colour"], hits[0]["hatch"]) != s[verdict][:2]:
-            out.append(f"{topic}/{name}: {prefix!r} draws {hits[0]['colour']} hatch {hits[0]['hatch']!r}, "
-                       f"not the {verdict} style")
-    return out
+    return out + row_failures(runs, st, ROWS)
 
 
-def style_failures(runs, s):
+def style_failures(runs, st, registry=None):
     """Check 4."""
     out = []
-    by_label = {label: (c, h) for c, h, label in s.values()}
-    order = [label for _, _, label in s.values()]
-    for topic, name, kind, fig in comparisons(runs):
-        drawn = {(b["colour"], b["hatch"]) for b in strategy_bars(topic, fig)
-                 if not (kind == DRAWDOWN and not b["hatch"])}
+    for topic, name, kind, fig in comparisons(runs, registry=registry):
+        s = style(st, topic, name)
+        by_label = {label: (c, h) for c, h, label in s.values()}
+        order = [label for _, _, label in s.values()]
+        mine, rest = series(topic, name, fig)
+        drawn = {(b["colour"], b["hatch"]) for b in mine if not (kind == DRAWDOWN and not b["hatch"])}
         for c, h in sorted(drawn - set(by_label.values()), key=str):
-            out.append(f"{topic}/{name}: a bar in {c} hatch {h!r} is no OWN_INDEX_STYLE style")
+            out.append(f"{topic}/{name}: a bar in {c} hatch {h!r} is no style of its chart's map")
         patches = [e for e in fig["axes"][0]["legend"] if e[1] is not None]
         ours = [e for e in patches if e[0] in by_label]
-        extra = [e for e in patches if e not in ours]
-        bars = fig["axes"][0]["bars"]
-        # a drawdown chart names its neutral ranked bars, a PAIRED chart its benchmark bars, each in their colour
-        others = ({b["colour"] for b in bars if not b["hatch"]} if kind == DRAWDOWN else
-                  {b["colour"] for b in bars[len(bars) // 2:]} if topic in PAIRED else set())
-        if [e[1] for e in extra] != sorted(others):
-            out.append(f"{topic}/{name}: legend patches {[e[0] for e in extra]} besides OWN_INDEX_STYLE's, "
-                       f"not one for the bars in {sorted(others)}")
+        extra = [tuple(e[:2]) for e in patches if e not in ours]
+        if kind == DRAWDOWN:   # names its neutral ranked bars in their colour
+            want = [(label, c) for label, c in extra if c in {b["colour"] for b in mine if not b["hatch"]}]
+            if len(extra) != 1 or len(want) != 1:
+                out.append(f"{topic}/{name}: legend patches {extra} besides the style map's, not one for its "
+                           "neutral bars")
+        elif extra != OTHER_PATCHES.get((topic, name), []):
+            out.append(f"{topic}/{name}: legend patches {extra} besides the style map's, not "
+                       f"{OTHER_PATCHES.get((topic, name), [])}")
+        elif {b["colour"] for b in rest} != {c for _, c in extra}:
+            out.append(f"{topic}/{name}: its other series take {sorted({b['colour'] for b in rest})}, not their "
+                       f"legend patches' {sorted({c for _, c in extra})}")
         labels = [e[0] for e in ours]
         if labels != sorted(labels, key=order.index):
-            out.append(f"{topic}/{name}: legend labels {labels} out of OWN_INDEX_STYLE order")
+            out.append(f"{topic}/{name}: legend labels {labels} out of the style map's order")
         for label, c, h in ours:
             if (c, h) != by_label[label]:
                 out.append(f"{topic}/{name}: legend {label!r} drawn in {c} hatch {h!r}")
@@ -425,11 +675,74 @@ def style_failures(runs, s):
         if shown - drawn or drawn - shown:
             out.append(f"{topic}/{name}: legend styles {sorted(shown, key=str)} differ from the bars' "
                        f"{sorted(drawn, key=str)}")
+        if (topic, name) in ONE_TEXT_COLOUR and len({t[3] for t in fig["axes"][0]["texts"]}) > 1:
+            out.append(f"{topic}/{name}: its texts take {sorted({t[3] for t in fig['axes'][0]['texts']})}, "
+                       "not one colour")
+    return out
+
+
+def cleared(fig):
+    """The markets the USD_EST chart's "In USD, ... clear(s) it." sentence names, or None without one."""
+    m = CLEARS.search(" ".join(fig["footers"]).replace("\n", " "))
+    if not m:
+        return None
+    return [] if m.group(1) == "none" else re.split(r", | and ", m.group(1))
+
+
+def sp500_failures(runs, st, cu):
+    """Check 5."""
+    out = []
+    note = getattr(cu, "SP500_NOTE", None)
+    for topic, name in sorted(SP500):
+        fig = figure(runs, topic, name)
+        if fig is None:
+            continue
+        footer = " ".join(fig["footers"]).replace("\n", " ")
+        if topic in USD_EST:
+            if "rough USD CAGR" not in footer:
+                out.append(f"{topic}/{name}: its footer lost its rough USD wording")
+            names = cleared(fig)
+            s = style(st, topic, name)
+            ahead = sorted(re.sub(r" \(.*", "", row_label(topic, fig, b) or "") for b in strategy_bars(topic, name, fig)
+                           if (b["colour"], b["hatch"]) == s["ahead"][:2])
+            if names is None or sorted(names) != ahead:
+                out.append(f"{topic}/{name}: its USD sentence names {names}, not the rows drawn ahead {ahead}")
+        elif not note or note.replace("\n", " ") not in footer:
+            out.append(f"{topic}/{name}: no footer carries SP500_NOTE")
+    return out
+
+
+def window_failures(runs, st):
+    """Check 7, on rising-yield run with window: its window chart's pins and styles, under WINDOW_CHARTS."""
+    runs = {f"{t}@window": r for t, r in runs.items()}
+    out = [f"{t}: no leg stamped" for t, r in runs.items() if not r.get("changed")]
+    out += [f"{t}: drew no {n}" for t, charts in WINDOW_CHARTS.items() for n in charts if not figure(runs, t, n)]
+    return out + pin_failures(runs, st, WINDOW_CHARTS) + style_failures(runs, st, WINDOW_CHARTS)
+
+
+def roe_failures(runs):
+    """Check 8."""
+    topic, name, legend, note = ROE
+    fig = figure(runs, topic, name)
+    if fig is None:
+        return []
+    out = []
+    ax = fig["axes"][0]
+    got = [tuple(e[:2]) for e in ax["legend"] if e[1] is not None]
+    if got != legend:
+        out.append(f"{topic}/{name}: legend {got}, not {legend}")
+    n = len(ax["bars"]) // len(legend)
+    for i, (label, colour) in enumerate(legend):
+        colours = {b["colour"] for b in ax["bars"][i * n:(i + 1) * n]}
+        if colours != {colour}:
+            out.append(f"{topic}/{name}: the {label!r} bars take {sorted(colours)}, not {colour}")
+    if not any(note in f.replace("\n", " ") for f in fig["footers"]):
+        out.append(f"{topic}/{name}: no footer says {note!r}")
     return out
 
 
 def run_failures(runs, topics):
-    """Check 5."""
+    """Check 9."""
     out = []
     for topic in topics:
         r = runs.get(topic)
@@ -439,6 +752,103 @@ def run_failures(runs, topics):
         for name in [*COMPARISONS.get(topic, ()), *COUNT_ONLY.get(topic, ())]:
             if name not in r["figures"]:
                 out.append(f"{topic}: drew no {name}")
+    return out
+
+
+def palette_failures(cu):
+    """Both style helpers draw a palette passed as style=."""
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.colors import to_hex
+    from matplotlib.patches import Rectangle
+    test = {"ahead": ("#010101", None, "A"), "tie": ("#020202", None, "T"), "behind": ("#030303", "xx", "B")}
+    out = []
+    try:
+        handles = cu.own_index_handles(["behind", "ahead"], style=test)
+        got = [(h.get_label(), to_hex(h.get_facecolor()), h.get_hatch()) for h in handles]
+        if got != [("A", "#010101", None), ("B", "#030303", "xx")]:
+            out.append(f"own_index_handles(style=) draws {got}")
+        bars = [Rectangle((0, 0), 1, 1), Rectangle((0, 1), 1, 1)]
+        cu.style_own_index_bars(bars, ["tie", "behind"], style=test)
+        got = [(to_hex(b.get_facecolor()), b.get_hatch()) for b in bars]
+        if got != [("#020202", None), ("#030303", "xx")]:
+            out.append(f"style_own_index_bars(style=) draws {got}")
+    except TypeError as e:
+        out.append(f"a style helper takes no style=: {e}")
+    return out
+
+
+def sp500_helper_failures(cu):
+    """The S&P 500 comes from the US leg; a leg on it, by name, else series, else equal CAGR, keeps its recorded excess;
+    a leg on a local index is measured against it; a truncated leg, or one on another S&P 500 CAGR, is left
+    out and named; a thin USD bar is thin and named."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
+    from metrics import period_accounting
+
+    def leg(cagr, bench, series=None, invested=20, **kw):
+        books = [{"portfolio_return": 0.05, "spy_return": 0.03, "stocks_held": 5,
+                  "rebalance_date": "2005-07-01", "exit_date": "2025-07-01"}] * 20
+        return {"portfolio": {"cagr": cagr}, "spy": {"cagr": bench}, "excess_cagr": round(cagr - bench, 2),
+                "annual_returns": [{"year": y, "spy": v} for y, v in (series or {}).items()],
+                **period_accounting(books, books, 20 - invested, warn=False), **kw}
+
+    us = {y: 10.0 + y % 3 for y in range(2005, 2025)}
+    data = {"XETRA": leg(4.1, 3.0, {y: 3.0 for y in us}),                                   # local index series
+            "NYSE_NASDAQ_AMEX": leg(12.0, 10.59, us),
+            "SIX": leg(10.79, 10.59, excess_cagr=0.19, benchmark_symbol="SPY"),             # SPY by name only
+            "TSX": leg(10.19, 10.0, us, excess_cagr=0.19),                                   # SPY series, other CAGR
+            "SES": leg(8.0, 9.0, excess_cagr=-1.0, benchmark_symbol="SPY"),                   # SPY name, other CAGR
+            "STO": leg(6.0, 10.59, {y: 3.0 for y in us}, excess_cagr=-4.0),                 # local series, equal CAGR
+            "LSE": leg(10.79, 10.59, excess_cagr=0.19),                                      # nothing but equal CAGR
+            "MIL": leg(6.0, 10.59, excess_cagr=-4.0, benchmark_symbol="FTSEMIB.MI"),        # local name, equal CAGR
+            "HKSE": leg(6.0, 4.0),                                                            # nothing recorded
+            "OSL": leg(0.0, 11.2, window_truncated=True, measured_start="2013-07-01", measured_end="2025-07-01"),
+            "JNB": leg(15.0, 10.59, us, invested=9)}
+    out = []
+    spy = cu.sp500_cagr(data)
+    if spy != 10.59:
+        out.append(f"sp500_cagr reads {spy}, not the US leg's 10.59")
+    for key, want in (("XETRA", -6.49), ("SIX", 0.19), ("STO", -4.59), ("LSE", 0.19), ("MIL", -4.59),
+                      ("HKSE", -4.59)):
+        got = cu.sp500_excess(data, key, 10.59)
+        if got != want:
+            out.append(f"sp500_excess({key}) is {got}, not {want}")
+    ranked = cu.sp500_keys(data)
+    if sorted(ranked) != sorted(set(data) - {"OSL", "TSX", "SES"}):
+        out.append(f"sp500_keys ranks {ranked}, not every full-window leg on the US leg's S&P 500 CAGR")
+    try:
+        no_us = cu.sp500_keys({k: v for k, v in data.items() if k != US})
+    except ValueError as e:
+        no_us = e
+    if no_us != []:
+        out.append(f"sp500_keys without a US leg is {no_us!r}, not an empty ranking")
+    one = {k: v for k, v in data.items() if k != "SES"}
+    for legs_in, want in ((data, "Not shown: Canada and Singapore, whose recorded S&P 500 CAGRs differ from the "
+                                 "10.59% shown, so they aren't ranked with these markets."),
+                          (one, "Not shown: Canada, whose recorded S&P 500 CAGR differs from the 10.59% shown, so it "
+                                "isn't ranked with these markets.")):
+        shown = cu.sp500_keys(legs_in)
+        fig, ax = plt.subplots()
+        cu.style_sp500_comparison(ax, ax.barh(range(len(shown)), [1.0] * len(shown)), legs_in, shown)
+        lines = [line for t in fig.texts for line in t.get_text().split("\n")]
+        plt.close(fig)
+        if want not in lines:
+            out.append(f"style_sp500_comparison's footer has no line {want!r}: {lines!r}")
+        if not any(line.startswith("Not shown: Norway (measured 2013-2025 only)") for line in lines):
+            out.append(f"style_sp500_comparison's footer doesn't name Norway's window: {lines!r}")
+    keys = ["TSX", "JNB"]
+    fig, ax = plt.subplots()
+    footer = cu.estimated_usd_bars(ax, keys, ["Canada", "South Africa"], [11.0, 15.0], [11.0, 15.0], 10.59, data)
+    got = [(to_hex(b.get_facecolor()), b.get_hatch()) for b in ax.patches[:2]]
+    want = [(to_hex(cu.SP500_STYLE[v][0]), cu.SP500_STYLE[v][1]) for v in ("ahead", "thin")]
+    if got != want:
+        out.append(f"estimated_usd_bars draws {got} for {keys}, not {want}")
+    if "South Africa (9 of 20)" not in footer or "South Africa" in footer.split("\n")[1]:
+        out.append(f"estimated_usd_bars' footer doesn't name South Africa thin and only thin: {footer!r}")
+    plt.close(fig)
     return out
 
 
@@ -459,6 +869,31 @@ def rule_failures(cu):
         got = cu.own_index_verdict(leg, us, **kw)
         if got != want:
             out.append(f"own_index_verdict({kw}) is {got!r}, not {want!r}")
+    sp = getattr(cu, "sp500_verdict", None)
+    if sp is None:
+        out.append("chart_utils has no sp500_verdict")
+    else:
+        for args, want in (((0.19,), "tie"), ((-0.19,), "tie"), ((0.2,), "ahead"), ((-0.2,), "behind"),
+                           ((0.196,), "ahead"), ((0.05, (9, 20)), "thin"), ((0.05, (10, 20)), "tie"),
+                           ((-3.0, None), "behind")):
+            if sp(*args) != want:
+                out.append(f"sp500_verdict{args} is {sp(*args)!r}, not {want!r}")
+    own, sps = cu.OWN_INDEX_STYLE, getattr(cu, "SP500_STYLE", None)
+    if sps is None:
+        out.append("chart_utils has no SP500_STYLE")
+    else:
+        if list(sps) != ["ahead", "tie", "behind", "thin"]:
+            out.append(f"SP500_STYLE holds {list(sps)}, not ahead, tie, behind, thin")
+        for v, (c, h, label) in sps.items():
+            if (c, h) != own.get(v, (None, None))[:2]:
+                out.append(f"SP500_STYLE[{v!r}] is {c} hatch {h!r}, not OWN_INDEX_STYLE's")
+            if v != "thin" and "S&P 500" not in label:
+                out.append(f"SP500_STYLE[{v!r}] label {label!r} names no S&P 500")
+        if sps["thin"] != own["thin"]:
+            out.append("SP500_STYLE's thin entry is not OWN_INDEX_STYLE's")
+    if "cross-currency" not in (getattr(cu, "SP500_NOTE", None) or ""):
+        out.append("chart_utils.SP500_NOTE is missing or says nothing of the cross-currency gap")
+    out += palette_failures(cu) + sp500_helper_failures(cu)
     for topic in sorted(os.listdir(ROOT)):
         path = os.path.join(ROOT, topic, "generate_charts.py")
         if os.path.isfile(path) and OWN_BAND.search(open(path).read()):
@@ -466,21 +901,57 @@ def rule_failures(cu):
     return out
 
 
-CHECKS = {1: lambda runs, s: count_failures(runs), 2: colour_failures, "2n": nudged_failures, 3: pin_failures,
-          4: style_failures}
+def short_failures(runs, fail_us):
+    """Check 11 (truncate) and 11f (fail-us): dcf-threshold with only its US leg full-window, or with it failed too,
+    draws no S&P 500 ranking but still draws each complete leg's strategy then benchmark drawdowns, in order."""
+    import glob
+    import json
+    results = os.path.join(ROOT, "dcf-threshold", "results")
+    data = json.load(open(os.path.join(results, "exchange_comparison.json")))
+    for path in glob.glob(os.path.join(results, "returns_*.json")):   # the generator's load_results
+        data[os.path.basename(path)[len("returns_"):-len(".json")]] = json.load(open(path))
+    keys = [k for k in use_chart_utils(CHART_UTILS).cagr_keys(data) if not (fail_us and data[k].get("universe") == US)]
+    want = [round(data[k]["portfolio"]["max_drawdown"], 2) for k in keys]
+    want += [round(data[k]["spy"]["max_drawdown"], 2) if data[k].get("universe") == US else bench_dd(data[k])
+             for k in keys]
+    case = "its US leg failed and the rest truncated" if fail_us else "only its US leg full-window"
+    out = []
+    if figure(runs, "dcf-threshold", C1) is not None:
+        out.append(f"dcf-threshold draws its S&P 500 ranking with {case}")
+    fig = figure(runs, "dcf-threshold", "2_comparison_drawdown.png")
+    got = [round(b["h"], 2) for b in fig["axes"][0]["bars"]] if fig else []
+    if got != want:
+        out.append(f"dcf-threshold's drawdown chart draws {got}, not each complete leg's strategy then benchmark "
+                   f"drawdowns {want}, with {case}")
+    return out
 
 
-def mutant_failures(s):
-    """Check 7: each mutant makes each check it names fail ("2n": check 2 on nudged results), on a copy of the
+CHECKS = {   # check -> (results mode, failures(runs, st, cu)); 6 reads only the mutant's chart_utils
+    1: ("", lambda r, st, cu: count_failures(r)), 2: ("", lambda r, st, cu: colour_failures(r, st)),
+    "2n": ("nudge", lambda r, st, cu: nudged_failures(r, st)), 3: ("", lambda r, st, cu: pin_failures(r, st)),
+    4: ("", lambda r, st, cu: style_failures(r, st)), 5: ("", sp500_failures), "5n": ("nudge", sp500_failures),
+    6: (None, lambda r, st, cu: rule_failures(cu)), 7: ("window", lambda r, st, cu: window_failures(r, st)),
+    11: ("truncate", lambda r, st, cu: short_failures(r, False)),
+    "11f": ("fail-us", lambda r, st, cu: short_failures(r, True)),
+}
+
+
+def mutant_failures(st, cu):
+    """Check 10: each mutant makes each check it names fail ("2n", "5n": on nudged results), on a copy of the
     file it breaks."""
     out = []
     for checks, rel, old, new, topics in MUTANTS:
         with mutant_copy(rel, old, new) as copy:
-            if not check(copy is not None, f"7 MUTANTS anchor {old!r} in {rel} not found once"):
+            if not check(copy is not None, f"10 MUTANTS anchor {old!r} in {rel} not found once"):
                 continue
-            runs = {nudged: run(topics, *copy, nudged) for nudged in {n == "2n" for n in checks}}
+            runs = {m: run(topics, *copy, m) for m in {CHECKS[n][0] for n in checks} - {None}}
+            swapped = copy[0] != CHART_UTILS
+            mutant_cu = use_chart_utils(copy[0]) if swapped else cu
+            failed = {n: CHECKS[n][1](runs.get(CHECKS[n][0]), st, mutant_cu) for n in checks}
+            if swapped:
+                use_chart_utils(CHART_UTILS)
         for n in checks:
-            if not CHECKS[n](runs[n == "2n"], s):
+            if not failed[n]:
                 out.append(f"check {n} passes on {rel} with {old.strip()!r} -> {new.strip()!r}")
     return out
 
@@ -497,19 +968,32 @@ def main():
         topics = [t for t in topics if t in only.split(",")]
     print(f"{len(topics)} generators")
     cu = use_chart_utils(CHART_UTILS)
-    s = cu.OWN_INDEX_STYLE   # the repo's, never a mutant's
+    st = {"own": cu.OWN_INDEX_STYLE, "sp500": getattr(cu, "SP500_STYLE", cu.OWN_INDEX_STYLE)}   # the repo's
     nudged_topics = [t for t in topics if t in COMPARISONS]
-    runs, nudged = run(topics), run(nudged_topics, nudged=True)
-    for n, label, failures in ((5, "RUNS", run_failures(runs, topics)),
-                               (5, "RUNS nudged", run_failures(nudged, nudged_topics)), (1, "COUNT", count_failures(runs)),
-                               (2, "COLOUR", colour_failures(runs, s)), (2, "NUDGED", nudged_failures(nudged, s)),
-                               (3, "PINS", pin_failures(runs, s)),
-                               (4, "STYLE", style_failures(runs, s)), (6, "RULE", rule_failures(cu))):
+    window_topics = [t for t in topics if f"{t}@window" in WINDOW_CHARTS]
+    runs, nudged = run(topics), run(nudged_topics, mode="nudge")
+    windowed = run(window_topics, mode="window") if window_topics else {}
+    short = "dcf-threshold" in topics
+    truncated = run(["dcf-threshold"], mode="truncate") if short else {}
+    failed_us = run(["dcf-threshold"], mode="fail-us") if short else {}
+    for n, label, failures in ((9, "RUNS", run_failures(runs, topics)),
+                               (9, "RUNS nudged", run_failures(nudged, nudged_topics)),
+                               (9, "RUNS window", run_failures(windowed, window_topics)),
+                               (1, "COUNT", count_failures(runs)),
+                               (2, "COLOUR", colour_failures(runs, st)), (2, "NUDGED", nudged_failures(nudged, st)),
+                               (3, "PINS", pin_failures(runs, st)), (4, "STYLE", style_failures(runs, st)),
+                               (5, "SP500", sp500_failures(runs, st, cu)),
+                               (5, "SP500 nudged", sp500_failures(nudged, st, cu)),
+                               (6, "RULE", rule_failures(cu)),
+                               (7, "WINDOW", window_failures(windowed, st) if window_topics else []),
+                               (8, "ROE", roe_failures(runs)),
+                               (11, "SHORT", short_failures(truncated, False) if short else []),
+                               (11, "SHORT failed US", short_failures(failed_us, True) if short else [])):
         for what in failures:
             check(False, f"{n} {label} {what}")
     if not only:
-        for what in mutant_failures(s):
-            check(False, f"7 MUTANTS {what}")
+        for what in mutant_failures(st, cu):
+            check(False, f"10 MUTANTS {what}")
     if FAIL:
         print(f"FAIL: {len(FAIL)} checks failed")
         sys.exit(1)
@@ -518,6 +1002,6 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--child":
-        child(sys.argv[2], sys.argv[3], sys.argv[4] == "1", sys.argv[5:])
+        child(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
     else:
         main()

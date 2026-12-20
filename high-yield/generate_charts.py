@@ -28,7 +28,8 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # sys.path[0] is THIS directory; the shared helper lives one level up.
 sys.path.insert(0, os.path.dirname(SCRIPT_DIR))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, money,
-                         money_axis_label, money_formatter)
+                         money_axis_label, money_formatter, comparison_legend, cagr_keys, not_ranked_lines,
+                         own_index_handles, own_index_verdict, style_own_index_bars, add_footnotes)
 
 RESULTS_DIR = os.path.join(SCRIPT_DIR, "results")
 CHARTS_DIR = os.path.join(SCRIPT_DIR, "charts")
@@ -116,28 +117,19 @@ def plot_annual(data, exchange_key, label, bench_label="S&P 500"):
 
 
 def plot_cagr_comparison(all_results):
-    exchanges = []
-    cagrs = []
-    colors = []
-
-    for key, data in sorted(all_results.items()):
-        if "error" in data or not data.get("portfolio"):
-            continue
-        cagr = data["portfolio"].get("cagr")
-        if cagr is None:
-            continue
-        label = EXCHANGE_LABELS.get(key, key)
-        exchanges.append(label)
-        cagrs.append(cagr)
-        excess = (data.get("comparison") or {}).get("excess_cagr", 0) or 0
-        colors.append("#4CAF50" if excess > 0 else "#F44336")
+    keys = sorted(cagr_keys(all_results))
+    exchanges = [EXCHANGE_LABELS.get(k, k) for k in keys]
+    cagrs = [all_results[k]["portfolio"]["cagr"] for k in keys]
+    verdicts = [own_index_verdict(all_results, k) for k in keys]
 
     if not exchanges:
         return
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(exchanges) * 0.4)))
     y_pos = np.arange(len(exchanges))
-    ax.barh(y_pos, cagrs, color=colors, height=0.6)
+    bars = ax.barh(y_pos, cagrs, height=0.6, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    comparison_legend(ax, own_index_handles(verdicts))
     ax.set_yticks(y_pos)
     ax.set_yticklabels(exchanges)
     ax.set_xlabel("CAGR (%)")
@@ -148,6 +140,8 @@ def plot_cagr_comparison(all_results):
         ax.text(v + 0.2, i, f"{v:.1f}%", va="center", fontsize=9)
 
     os.makedirs(CHARTS_DIR, exist_ok=True)
+    fig.tight_layout()
+    add_footnotes(fig, *not_ranked_lines(all_results, keys, verdicts))
     path = os.path.join(CHARTS_DIR, "3_comparison_cagr.png")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)

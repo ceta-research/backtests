@@ -7,8 +7,6 @@ comparison charts, and the CAGR chart's rough USD estimates, whose currency move
 """
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import json
 import textwrap
 from pathlib import Path
@@ -16,7 +14,8 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
                          hatch_partial, localize_money_title, money, money_axis_label, money_formatter, partial_note,
-                         usd_clearance_line, window_end, window_text, windows_text)
+                         estimated_usd_bars, window_end, window_text, windows_text,
+                         comparison_legend, own_index_handles, own_index_verdict, style_own_index_bars)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -280,7 +279,8 @@ def comparison_legs(metric):
         v = data.get(k) or {}
         name = EXCHANGE_LABELS[k].replace("Rising Yield ", "", 1)
         invested, total = periods(k)
-        if not drawable(k) or v["portfolio"].get(metric) is None or v.get("window_truncated", False):
+        if (not drawable(k) or v["portfolio"].get(metric) is None or v.get("window_truncated")
+                or (metric == "cagr" and v["spy"].get("cagr") is None)):
             other.append(name)
         elif invested <= 0 or too_thin(k):
             thin.append(f"{name} {total - invested} of {total}")
@@ -317,12 +317,15 @@ def chart_comparison_cagr_window(filename, ranked, note):
     keys = [k for k, _ in ranked]
     names = [f"{EXCHANGE_LABELS[k].replace('Rising Yield ', '', 1)} vs {benchmark_label(data, k)}" for k in keys]
     cagrs = [v["portfolio"]["cagr"] for _, v in ranked]
-    benches = [v["spy"].get("cagr") or 0 for _, v in ranked]
+    benches = [v["spy"]["cagr"] for _, v in ranked]
+    verdicts = [own_index_verdict(data, k) for k, _ in ranked]
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(keys) * 0.55)))
     ys = list(range(len(keys)))
-    ax.barh([y - 0.2 for y in ys], cagrs, 0.4, color="#1a5276", alpha=0.85, label="Rising Yield")
-    ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85, label="Its local benchmark")
+    bars = ax.barh([y - 0.2 for y in ys], cagrs, 0.4, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    benchmark = ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85,
+                        label="Its local benchmark")
     ax.set_yticks(ys)
     ax.set_yticklabels([leg_label(n, v) for n, (_, v) in zip(names, ranked)], fontsize=10)
     ax.invert_yaxis()
@@ -330,7 +333,7 @@ def chart_comparison_cagr_window(filename, ranked, note):
     ax.set_xlabel("CAGR (%, local currency)", fontsize=12, fontweight="bold")
     ax.set_title(f"Rising Dividend Yield: CAGR by Exchange vs Local Benchmark ({windows_text(data, keys)})",
                  fontsize=14, fontweight="bold", pad=15)
-    ax.legend(fontsize=9, loc="lower right")
+    comparison_legend(ax, own_index_handles(verdicts) + [benchmark])
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
     for y, c in zip(ys, cagrs):
@@ -367,14 +370,9 @@ def chart_comparison_cagr(filename):
     names = [EXCHANGE_LABELS.get(k, k).replace("Rising Yield ", "", 1) for k in keys]
     cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
     usds = [usd_cagr(k, c) for k, c in zip(keys, cagrs)]
-    beats = [u > spy_cagr for u in usds]
-    colors = ["#27ae60" if b else "#95a5a6" for b in beats]
 
     fig, ax = plt.subplots(figsize=(11, 8))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
-    fx_rows = [i for i, k in enumerate(keys) if k != "NYSE_NASDAQ_AMEX"]
-    ax.scatter([usds[i] for i in fx_rows], fx_rows, marker="D", s=40, color="black", zorder=3)
-    ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--")
+    usd_footer = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr)
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels([leg_label(n, v) for n, (k, v) in zip(names, exchanges_with_data)], fontsize=10)
@@ -386,26 +384,10 @@ def chart_comparison_cagr(filename):
     ax.set_xlim(left - 1 if left < 0 else 0, max(cagrs + usds + [spy_cagr]) + 6)
     ax.set_title(f"Rising Dividend Yield: CAGR by Exchange ({windows_text(data, keys)})", fontsize=14,
                  fontweight="bold", pad=15)
-    ax.legend(handles=[
-        Patch(color="#27ae60", alpha=0.85, label="Clears S&P 500 in USD (est.)"),
-        Patch(color="#95a5a6", alpha=0.85, label="Trails S&P 500 in USD (est.)"),
-        Line2D([], [], color="black", marker="D", linestyle="none", markersize=6, label="Est. USD CAGR"),
-        Line2D([], [], color="#e74c3c", linewidth=1.5, linestyle="--", label=f"S&P 500 ({spy_cagr}%, USD)"),
-    ], fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    for i, (k, c, u) in enumerate(zip(keys, cagrs, usds)):
-        label = f"{c:.1f}%" if k == "NYSE_NASDAQ_AMEX" else f"{c:.1f}%  (USD ~{u:.1f}%)"
-        ax.text(max(c, u, 0) + 0.45, i, label, va="center", fontsize=9.5, fontweight="bold",
-                bbox=dict(facecolor="white", edgecolor="none", pad=1, alpha=0.85))
-
-    fig.text(0.5, -0.05,
-             f"{footer(keys)}\n"
-             "Bars: CAGR in local currency. Diamonds: rough USD CAGR at each currency's move vs the dollar, "
-             "July 2000 to July 2025.\n"
-             f"Dashed line: S&P 500 total return (SPY) in USD. {usd_clearance_line(usds, names, beats)}",
-             ha="center", fontsize=8, color="#7f8c8d")
+    fig.text(0.5, -0.05, f"{footer(keys)}\n{usd_footer}", ha="center", fontsize=8, color="#7f8c8d")
     if note:
         fig.text(0.5, -0.06, note, ha="center", va="top", fontsize=8, color="#7f8c8d")
 
