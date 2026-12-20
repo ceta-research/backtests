@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
-from data_utils import screen_ordinary_sql
+from data_utils import screen_ordinary_sql, screen_traded_sql
 
 # Signal parameters (match backtest.py)
 PB_MIN = 0.0
@@ -55,6 +55,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
           AND k.returnOnEquityTTM > {ROE_MIN}
           AND k.marketCap > {mktcap_min}
           AND {screen_ordinary_sql("k.symbol")}
+          AND {screen_traded_sql("k.symbol")}
           {exchange_filter}
         QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY r.priceToBookRatioTTM ASC) = 1
         ORDER BY r.priceToBookRatioTTM ASC

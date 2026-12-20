@@ -32,7 +32,7 @@ ENTRY_WINDOW_DAYS = 11   # each grid date's price window [d, d + 11]: the entry 
 # A pick must have traded (volume and adjusted close above zero) on one of the TRADED_DAYS calendar days ending on the
 # screen day, about 10 trading days: the screen's stand-in for the entry bar a backtest reads after the day. Never
 # under 52-week-high's own 11 days ([R - 10d, R]), so that screen loses nothing to it.
-TRADED_DAYS = 14
+TRADED_DAYS = data_utils.SCREEN_TRADED_DAYS
 TRADED_RULE = (f"Each pick traded on one of the {TRADED_DAYS} days to the screen day, a stand-in for the backtest's "
                "entry bar; a pick that didn't is dropped, not replaced.")
 ORDINARY_RULE = "The screen drops picks that fail the sr-1 ordinary-share rule on the screen day without replacing them."
@@ -87,18 +87,18 @@ def traded(client, exchanges, day, verbose=False):
     a whole leg."""
     if exchanges is not None and not exchanges:
         return set()
-    since = day - timedelta(days=TRADED_DAYS - 1)
+    bar = data_utils.traded_bar_sql("e", day)
     if exchanges:
         sql = f"""
             SELECT DISTINCT e.symbol FROM stock_eod e
             JOIN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({data_utils._sql_list(exchanges)})) p
               ON p.symbol = e.symbol
-            WHERE e.date >= '{since}' AND e.date <= '{day}' AND e.volume > 0 AND e.adjClose > 0
+            WHERE {bar}
         """
     else:
         sql = f"""
-            SELECT DISTINCT symbol FROM stock_eod
-            WHERE symbol IS NOT NULL AND date >= '{since}' AND date <= '{day}' AND volume > 0 AND adjClose > 0
+            SELECT DISTINCT e.symbol FROM stock_eod e
+            WHERE e.symbol IS NOT NULL AND {bar}
         """
     con = duckdb.connect()
     try:
