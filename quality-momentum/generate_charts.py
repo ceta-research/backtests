@@ -17,7 +17,7 @@ import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_code,
-                         currency_prefix, localize_money_title, period_end_years, cagr_keys,
+                         currency_prefix, localize_money_title, period_end_years, sp500_keys,
                          comparison_legend, style_sp500_comparison, sp500_cagr)
 import os
 import sys
@@ -147,7 +147,7 @@ def plot_annual_returns(data, label, output_path):
 
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
-    keys = cagr_keys(all_data)
+    keys = sp500_keys(all_data)
     if not keys:
         return
     exchanges = [k.replace("_", "+") for k in keys]

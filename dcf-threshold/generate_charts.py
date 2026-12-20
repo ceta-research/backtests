@@ -16,7 +16,7 @@ import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (currency_code, localize_money_title, money, money_axis_label,
-                         money_formatter, period_end_years, cagr_keys, sp500_cagr, sp500_excess,
+                         money_formatter, period_end_years, sp500_keys, sp500_cagr, sp500_excess,
                          style_sp500_comparison)
 import json
 import os
@@ -205,7 +205,7 @@ def generate_comparison_chart(all_results, output_dir):
     except ImportError:
         return
 
-    keys = cagr_keys(all_results)
+    keys = sp500_keys(all_results)
     if len(keys) < 2:
         return
 

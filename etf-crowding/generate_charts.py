@@ -28,7 +28,7 @@ except ImportError:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
-                         money_formatter, period_end_years, cagr_keys, comparison_legend,
+                         money_formatter, period_end_years, sp500_keys, comparison_legend,
                          style_sp500_comparison, sp500_cagr)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
@@ -120,7 +120,7 @@ def annual_returns_chart(results, exchange_name, output_path):
 
 def comparison_cagr_chart(all_results, output_path):
     """CAGR comparison across all exchanges."""
-    names = cagr_keys(all_results)
+    names = sp500_keys(all_results)
     if not names:
         return
     cagrs = [all_results[k]["portfolio"]["cagr"] for k in names]

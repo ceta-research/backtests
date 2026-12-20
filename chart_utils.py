@@ -668,27 +668,21 @@ def sp500_cagr(data):
     raise ValueError("no US leg to read the S&P 500 from")
 
 
-def _us_cagr_over(data, years):
-    """The US leg's benchmark CAGR compounded over `years`, or None if its annual returns don't cover them."""
-    for key in _US_RESULT_KEYS:
-        us = _benchmark_series((data or {}).get(key))
-        if years and all(y in us for y in years):
-            growth = 1.0
-            for y in years:
-                growth *= 1 + us[y] / 100
-            return round((growth ** (1 / len(years)) - 1) * 100, 2)
-    return None
+def sp500_keys(data):
+    """cagr_keys less the legs measured over a shorter window, which a full-window ranking leaves out."""
+    return [k for k in cagr_keys(data) if not data[k].get("window_truncated")]
 
 
 def sp500_excess(data, key, spy):
-    """Excess CAGR over the S&P 500 (`spy`): the recorded excess when the leg ran against it; for a leg on a local
-    index whose window was cut short, the S&P 500 over the leg's own years where the US leg covers them."""
+    """Excess CAGR over the S&P 500 (`spy`): the recorded excess when the leg ran against it, told by its recorded
+    benchmark, then its benchmark series, then an equal CAGR when it records neither."""
     entry = data[key]
-    on_spy = _series_matches_us(data, key)
-    if on_spy or (on_spy is None and entry["spy"]["cagr"] == spy):
+    recorded = _recorded_benchmark_is_spy(entry)
+    on_spy = recorded or _series_matches_us(data, key)
+    if on_spy is None:
+        on_spy = recorded is None and entry["spy"]["cagr"] == spy
+    if on_spy:
         return leg_excess(entry)
-    if entry.get("window_truncated"):
-        spy = _us_cagr_over(data, sorted(_benchmark_series(entry))) or spy
     return round(entry["portfolio"]["cagr"] - spy, 2)
 
 
@@ -852,7 +846,8 @@ def style_sp500_comparison(ax, bars, data, keys):
     spy = sp500_cagr(data)
     verdicts = [sp500_verdict(sp500_excess(data, k, spy), leg_invested(data[k])) for k in keys]
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
-    add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts))
+    add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts),
+                  *short_window_lines(data, [k for k in cagr_keys(data) if k not in keys]))
     return own_index_handles(verdicts, style=SP500_STYLE)
 
 
