@@ -4629,6 +4629,7 @@ def screen_traded_sql(symbol, day=None):
 
 SCREEN_SHELL_INDUSTRY = "Shell Companies"
 SCREEN_PB_BAND = 10.0
+SCREEN_PB_SLACK = 1e-9              # keeps a ratio on an edge in decimals that floating point puts a hair outside
 
 
 def _outer_column(helper, name, own):
@@ -4662,8 +4663,8 @@ def screen_pb_band_sql(symbol, pb, mktcap):
             f" AND _pb.rn = 1 AND _pb.equity > 0 AND {mktcap} > 0"
             f" AND isfinite(_pb.equity) AND isfinite({mktcap}) AND isfinite({pb}) AND TRIM(_pb.currency) <> ''"
             f" AND EXISTS (SELECT 1 FROM profile _pc WHERE _pc.symbol = {symbol} AND _pc.currency = _pb.currency)"
-            f" AND ({pb} * _pb.equity < {mktcap} / {SCREEN_PB_BAND}"
-            f" OR {pb} * _pb.equity > {mktcap} * {SCREEN_PB_BAND}))")
+            f" AND ({pb} * _pb.equity * (1 + {SCREEN_PB_SLACK}) < {mktcap} / {SCREEN_PB_BAND}"
+            f" OR {pb} * _pb.equity > {mktcap} * {SCREEN_PB_BAND} * (1 + {SCREEN_PB_SLACK})))")
 
 
 def _sao_issuer_sql(t):

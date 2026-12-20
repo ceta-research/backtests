@@ -55,8 +55,8 @@ tenth or over ten times its market cap, where that equity is over 0, the cap is 
 has the sheet's currency (BAND_OUT). The latest sheet is picked before it is tested, and an FY row wins a same-day
 tie with a quarter; a line with no such sheet, a ratio of 0.1 or 10 on the dot, a sheet in another currency, a
 latest sheet with no equity, NaN equity, no currency, a blank currency, equity of 0 or under, or a profile row with
-no currency stays (BAND_IN, BAND_KEPT). Sixteen kept lines push price-to-book's fillers PBF11 to PBF27 out of its
-30. Both screens also run with --global and list the same rows. Each call taken out must fail, and so must each
+no currency stays (BAND_IN, BAND_KEPT), and so does a ratio on 0.1 or 10 in decimals that floating point puts a hair
+outside. Eighteen kept lines push price-to-book's fillers PBF09 to PBF27 out of its 30. Both screens also run with --global and list the same rows. Each call taken out must fail, and so must each
 data_utils mutant (BAND_MUTANTS), run through both screens, the helpers' guards on bad column names (BAD_COLUMNS)
 and the band's lines it can't test (BAND_EDGES).
 
@@ -745,10 +745,10 @@ def book(pb, ratio):
     return ratio * BAND_CAP / pb
 
 
-def band_line(sym, pb, sheets=(), bars=TRADED, profiles=(), **profile):
-    """sym, traded and passing both book screens' TTM tests at P/B pb (cap BAND_CAP, ROE 10%, industry Software,
+def band_line(sym, pb, sheets=(), bars=TRADED, profiles=(), cap=BAND_CAP, **profile):
+    """sym, traded and passing both book screens' TTM tests at P/B pb (cap `cap`, ROE 10%, industry Software,
     currency USD), with balance sheets `sheets` and further profile rows `profiles` (the columns that differ)."""
-    rows = listed(sym, ttm={"returnOnEquityTTM": 0.10, "marketCap": BAND_CAP}, ratios={"priceToBookRatioTTM": pb},
+    rows = listed(sym, ttm={"returnOnEquityTTM": 0.10, "marketCap": cap}, ratios={"priceToBookRatioTTM": pb},
                   bars=bars, **{"industry": "Software", "currency": "USD", **profile})
     return rows + [("profile", {**rows[0][1], **p}) for p in profiles] + list(sheets)
 
@@ -768,8 +768,8 @@ BAND_OUT = (
     # the FY row wins a same-day tie with a quarter, whichever was filed first
     + band_line("TIEFY", 0.0095, [sheet("TIEFY", NEW, book(0.0095, 0.001)),
                                   sheet("TIEFY", NEW, book(0.0095, 1), period="Q4")]))
-# Lines both keep, (symbol, P/B), and their rows
-BAND_KEPT = [("AT01", 0.5), ("IN95", 0.61), ("IN105", 0.62), ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67),
+# Lines both keep, (symbol, P/B[, cap]), and their rows
+BAND_KEPT = [("FPHI", 0.544, 1.36e9), ("FPLO", 0.565, 1.13e9), ("AT01", 0.5),("IN95", 0.61), ("IN105", 0.62), ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67),
              ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70), ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
              ("LFX", 0.74), ("TIEQ", 0.75), ("LNAN", 0.76), ("LBLANK", 0.77)]
 BAND_IN = (
@@ -777,6 +777,10 @@ BAND_IN = (
     + band_line("IN95", 0.61, [sheet("IN95", NEW, book(0.61, 9.5))])
     + band_line("IN105", 0.62, [sheet("IN105", NEW, book(0.62, 0.105))])
     + band_line("AT10", 0.625, [sheet("AT10", NEW, 2.4e10)])        # 0.625 x 2.4e10 = cap x 10, on the dot
+    # on the dot in decimals, where floating point lands a hair outside: 0.565 x 2e8 under 1.13e9 / 10, and
+    # 0.544 x 2.5e10 over 1.36e9 x 10
+    + band_line("FPLO", 0.565, [sheet("FPLO", NEW, 2e8)], cap=1.13e9)
+    + band_line("FPHI", 0.544, [sheet("FPHI", NEW, 2.5e10)], cap=1.36e9)
     + band_line("FXBV", 0.64, [sheet("FXBV", NEW, book(0.64, 0.001), currency="CNY")])
     + band_line("NEWOK", 0.67, [sheet("NEWOK", NEW, book(0.67, 1)), sheet("NEWOK", OLD, book(0.67, 0.001))])
     + band_line("NULLCCY", 0.68, [sheet("NULLCCY", NEW, book(0.68, 0.001))], currency=None)
@@ -841,9 +845,10 @@ BOOK_CHECKED = ("price-to-book", "small-value")
 
 
 def book_rows(rows, roe, **same):
-    """rows [(P/B, row)] and BAND_KEPT's rows (ROE roe, cap BAND_CAP), cheapest first, the screens' 30."""
-    kept = [(pb, {"symbol": s, "companyName": f"{s} Inc", "pb_ratio": pb, "roe_pct": roe, **same})
-            for s, pb in BAND_KEPT]
+    """rows [(P/B, row)] and BAND_KEPT's rows (ROE roe, their cap), cheapest first, the screens' 30."""
+    kept = [(pb, {"symbol": s, "companyName": f"{s} Inc", "pb_ratio": pb, "roe_pct": roe, **same,
+                  **({"mktcap_b": cap[0] / 1e9} if cap else {})})
+            for s, pb, *cap in BAND_KEPT]
     return [r for _, r in sorted(rows + kept, key=lambda x: x[0])][:30]
 
 
@@ -938,7 +943,7 @@ NAMED = {
                                    ("NEAR", 1.0, [(12, 100.0, 1e6)])]
                + [(f"PBF{i:02d}", 1.25 + 0.005 * i, TRADED) for i in range(28)]), [])
         + BAND_OUT + BAND_IN,
-        # BAND_KEPT's 16 lines push PBF11 to PBF27 out of the 30
+        # BAND_KEPT's 18 lines push PBF09 to PBF27 out of the 30
         rows_with(book_rows(
                       [(0.8, {"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
                               "book_value_per_share": 25.0, "mktcap_b": 5.0}),
@@ -1096,8 +1101,9 @@ BAND_MUTANTS = {
     "every other industry read as a shell": ("AND _sh.industry = '", "AND _sh.industry <> '", ANSWER),
     "the band widened to 20": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 20.0", ANSWER),
     "the band narrowed to 5": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 5.0", ANSWER),
-    "a tenth on the dot dropped": ("{pb} * _pb.equity < {mktcap}", "{pb} * _pb.equity <= {mktcap}", ANSWER),
-    "ten times on the dot dropped": ("{pb} * _pb.equity > {mktcap}", "{pb} * _pb.equity >= {mktcap}", ANSWER),
+    "no slack on the tenth": ("_pb.equity * (1 + {SCREEN_PB_SLACK}) <", "_pb.equity <", ANSWER),
+    "no slack on ten times": (" * (1 + {SCREEN_PB_SLACK})))", "))", ANSWER),
+    "the slack widened": ("SCREEN_PB_SLACK = 1e-9", "SCREEN_PB_SLACK = 0.2", ANSWER),
     "the oldest sheet read": ("ORDER BY dateEpoch DESC NULLS LAST", "ORDER BY dateEpoch ASC NULLS LAST", ANSWER),
     "a quarter ahead of the FY on one day": ("CASE WHEN period = 'FY' THEN 0 ELSE 1 END",
                                              "CASE WHEN period = 'FY' THEN 1 ELSE 0 END", ANSWER),
