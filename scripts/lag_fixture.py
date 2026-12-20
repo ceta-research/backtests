@@ -85,7 +85,7 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
     a walk from 10."""
     rows = {"profile": [{"symbol": s, "exchange": exchange, "exchangeShortName": exchange, "currency": currency,
                          "isActivelyTrading": True, "isFund": False, "isEtf": False, "isAdr": False,
-                         "isin": f"XX{i:010d}", "companyName": f"Company {s}", "country": "US",
+                         "isin": "XX" + s.rjust(10, "0"), "companyName": f"Company {s}", "country": "US",
                          "sector": ("Industrials", "Technology", "Utilities")[i % 3], "industry": "Machinery"}
                         for i, s in enumerate(symbols)]}
     for s in symbols:
