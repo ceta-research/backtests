@@ -66,6 +66,8 @@ MUTANTS = [
      "FROM metrics_cache WHERE filing_epoch <= ?"),
     ("low-pe", "nse", "every read a day late", DAY, DAY + " + 86400"),
     ("piotroski", "us", "every read a day after the filing date", DAY, DAY + " + 86400"),
+    ("piotroski", "us", "the P/B read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
     ("piotroski", "hkse_2009", "every read a day late", DAY, DAY + " + 86400"),
     ("piotroski", "hkse_2009", "the current year anchored on the rebalance date",
      "FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?",
@@ -140,9 +142,11 @@ def dow_and_fx(lines, day):
 
 
 def cheap_by_line(table, symbol, period_end):
-    """A P/B fixed by the line, lowest on L0, and a cap over every market's floor that moves with the period end:
-    piotroski's value fifth of a two-market leg then holds a line of each, and a probe's new year moves its cap."""
-    return {"financial_ratios": {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:])},
+    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and a cap over every market's
+    floor that moves with the period end: piotroski's value fifth is then the lines with the newest readable year,
+    so a probe's year read early moves its line into it, and a probe's new year moves its cap."""
+    age = (date(D.year + 1, 1, 1) - period_end).days / 365
+    return {"financial_ratios": {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age},
             "key_metrics": {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)}}.get(table, {})
 
 
