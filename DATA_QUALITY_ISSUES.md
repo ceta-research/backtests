@@ -35,7 +35,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-01-10
 - Reported to FMP: Not yet
 - What it does: On NSE lines, some adjusted dividend rows are larger than the share price: 53 rows exceed 25% of the close on their date (HINDPETRO on 2021-07-08 reads 1,314.93 against a 189.23 close), and those rows hold about a quarter of all NSE dividend value in the table.
-- What to do: Drop a dividend row above about 20% of the close on its date, or leave dividends out, and then compare against a benchmark on the same basis (a price index, not a total-return one).
+- What to do: Either drop any dividend row above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index.
 
 ### NSE income statements carry the period end as their filing date
 
