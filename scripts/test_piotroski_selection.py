@@ -80,10 +80,21 @@ GUARD = ("    if \"error\" in output:\n        print(f\"\\n{universe_name}: {out
          "        print_summary(output, benchmark_name=benchmark_name)\n")
 
 
+COUNTS = {"exchanges": ("NYSE",), "rows": 7, "us_dated": 5, "unread": {"OTC": 3}}
+ERROR_BLOCK = '"lag_rule": lag_rule, "error": "No valid periods"'
+
+
+def fetch(cr, exchanges, dates, verbose=False, lag=None):
+    """A fetch that sets the leg's lag counts as load() would, to COUNTS."""
+    for k, v in COUNTS.items():
+        setattr(lag, k, v)
+    return duckdb.connect()
+
+
 def empty_run(mod, out):
     """main's file and error, if any, for a US run whose backtest gives no period, through fakes of its client."""
     mod.CetaResearch = lambda **kw: None
-    mod.fetch_data_via_api = lambda *a, **kw: duckdb.connect()
+    mod.fetch_data_via_api = fetch
     mod.run_backtest = lambda *a, **kw: []
     argv, sys.argv = sys.argv, ["backtest.py", "--preset", "us", "--exit-method", "drop", "--output", out]
     try:
@@ -99,11 +110,19 @@ def empty_run(mod, out):
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        got, err = empty_run(load_topic("piotroski"), os.path.join(tmp, "out.json"))
-        check(err is None and got and "error" in got and "lag_rule" in got,
-              f"a run with no valid period writes its error and lag_rule, got {got} ({err})")
+        mod = load_topic("piotroski")
+        block = json.loads(json.dumps(mod.LagRule(mod.LAG_RULES, **COUNTS).block()))
+        got, err = empty_run(mod, os.path.join(tmp, "out.json"))
+        check(err is None and got and "error" in got and got.get("lag_rule") == block,
+              f"a run with no valid period writes its error and its leg's lag_rule {block}, got {got} ({err})")
         with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
             src = fh.read()
+        check(src.count(ERROR_BLOCK) == 1, "the error result is not once in piotroski/backtest.py")
+        for i, new in enumerate(('"lag_rule": None, "error": "No valid periods"',
+                                 '"lag_rule": LagRule(LAG_RULES).block(), "error": "No valid periods"')):
+            got, _ = empty_run(topic_from_text(src.replace(ERROR_BLOCK, new), tmp, f"piotroski_block_{i}"),
+                               os.path.join(tmp, f"block{i}.json"))
+            check(got is None or got.get("lag_rule") != block, f"mutant missed: the error file's lag_rule as {new}")
         check(src.count(GUARD) == 1, "the error guard is not once in piotroski/backtest.py")
         _, err = empty_run(topic_from_text(src.replace(GUARD, "    print_summary(output, benchmark_name=benchmark_name)\n"),
                                            tmp, "piotroski_noguard"), os.path.join(tmp, "out2.json"))
@@ -117,7 +136,7 @@ def main():
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in piotroski/backtest.py")
             got = scored(topic_from_text(src.replace(anchor, new), tmp, f"piotroski_years_{i}"))
             check(got != ["FULL"], f"mutant missed: {label}")
-    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 1} mutants caught)")
+    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 3} mutants caught)")
 
 
 if __name__ == "__main__":
