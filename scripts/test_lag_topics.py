@@ -67,6 +67,9 @@ MUTANTS = [
     ("low-pe", "nse", "every read a day late", DAY, DAY + " + 86400"),
     ("piotroski", "us", "every read a day after the filing date", DAY, DAY + " + 86400"),
     ("piotroski", "hkse_2009", "every read a day late", DAY, DAY + " + 86400"),
+    ("piotroski", "hkse_2009", "the current year anchored on the rebalance date",
+     "FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM income_cache WHERE avail_epoch <= ? AND filing_epoch > ? - 45 * 86400"),
     ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
      DOW_YIELD.replace("avail_epoch", "filing_epoch")),
     ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
@@ -140,6 +143,8 @@ def dow_and_fx(lines, day):
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
 SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
+# Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
+NOT_EMPTY = {"piotroski"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)})}
 
@@ -205,6 +210,7 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
         for t in FY_TABLES:   # the probe's own rows at that period end come from probe_rows
             base[t] = [r for r in full[t] if (r["symbol"], r["date"]) != (probe, end)]
         without = book(mod, topic, base, exchanges, seed, day, verbose)
+        check(without or topic not in NOT_EMPTY, f"{name}: the leg's own rows give an empty book (seed {seed})")
         late = book(mod, topic, with_probe(topic, base, probe, *probe_rows(markets, day, probe, False), currency),
                     exchanges, seed, day, verbose)
         check(late == without, f"{name}: {probe}'s FY rows, readable only the day after {day}, change the book on "
