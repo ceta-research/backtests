@@ -23,7 +23,8 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (annual_bars, benchmark_label, benchmark_legend, currency_prefix, growth_series,
                          hatch_partial, leg_window, localize_money_title, money, money_axis_label,
-                         money_formatter, partial_note, run_window, RESULT_KEY_TO_EXCHANGE)
+                         money_formatter, partial_note, run_window, cagr_keys, own_index_handles,
+                         own_index_verdict, style_own_index_bars)
 import os
 import sys
 
@@ -170,22 +171,16 @@ def plot_annual(data, label, benchmark_name, output_path):
 
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
-    exchanges = []
-    port_cagrs = []
-    spy_cagrs = []
-    has_proxy = False
     legs, cut_note = ranked_legs(all_data)
-
-    for uni, data in sorted(legs.items(),
-                             key=lambda x: (x[1].get("portfolio") or {}).get("cagr") or -999,
-                             reverse=True):
-        # Name each bar's own benchmark; non-US markets on S&P 500 had no local index.
-        bench = benchmark_label(all_data, uni)
-        proxy = bench == "S&P 500" and RESULT_KEY_TO_EXCHANGE.get(uni) != "NYSE"
-        has_proxy = has_proxy or proxy
-        exchanges.append(f"{uni.replace('_', '/')} vs {bench}{'*' if proxy else ''}")
-        port_cagrs.append(data["portfolio"].get("cagr") or 0)
-        spy_cagrs.append(data["spy"].get("cagr") or 0)
+    keys = cagr_keys(legs)
+    verdicts = [own_index_verdict(all_data, k) for k in keys]
+    exchanges = []
+    for key, verdict in zip(keys, verdicts):
+        proxy = verdict == "no_index"
+        bench = "S&P 500" if proxy else benchmark_label(all_data, key)
+        exchanges.append(f"{key.replace('_', '/')} vs {bench}{'*' if proxy else ''}")
+    port_cagrs = [legs[k]["portfolio"]["cagr"] for k in keys]
+    spy_cagrs = [legs[k]["spy"]["cagr"] for k in keys]
 
     if not exchanges:
         return
@@ -194,10 +189,10 @@ def plot_comparison_cagr(all_data, output_path):
     width = 0.4
 
     fig, ax = plt.subplots(figsize=(max(12, len(exchanges) * 0.8), 7))
-    bars = ax.bar(x - width / 2, port_cagrs, width, label="52W-High Proximity",
-                  color=STRATEGY_COLOR, alpha=0.85)
-    ax.bar(x + width / 2, spy_cagrs, width, label="Benchmark (named under each exchange)",
-           color=BENCHMARK_COLOR, alpha=0.7)
+    bars = ax.bar(x - width / 2, port_cagrs, width, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    benchmark = ax.bar(x + width / 2, spy_cagrs, width, label="Benchmark (named under each exchange)",
+                       color=BENCHMARK_COLOR, alpha=0.7)
 
     ax.axhline(0, color="black", linewidth=0.8)
     ax.set_title(f"52-Week High Proximity: CAGR by Exchange vs Local Benchmark{run_window(all_data, list(legs))}",
@@ -207,13 +202,11 @@ def plot_comparison_cagr(all_data, output_path):
     ax.set_xticks(x)
     ax.set_xticklabels(exchanges, rotation=45, ha="right", rotation_mode="anchor", fontsize=9)
     ax.yaxis.set_major_formatter(mtick.FuncFormatter(lambda v, _: f"{v:.0f}%"))
-    ax.legend(fontsize=11, loc="upper right")
-    if has_proxy:
-        ax.text(0.99, 0.84,
-                "* No local index in the data, so measured against the S&P 500 (SPY, USD).\n"
-                "A local-currency CAGR vs a USD index is a cross-currency gap, not alpha.",
-                transform=ax.transAxes, fontsize=9, color="#555555",
-                horizontalalignment="right", verticalalignment="top")
+    ax.legend(handles=own_index_handles(verdicts) + [benchmark], fontsize=9, loc="upper right")
+    if "no_index" in verdicts:
+        proxy_note = ("* No local index in the data, so measured against the S&P 500 (SPY, USD).\n"
+                      "A local-currency CAGR vs a USD index is a cross-currency gap, not alpha.")
+        cut_note = "\n".join(filter(None, [proxy_note, cut_note]))
     ax.grid(True, alpha=0.3, linestyle=":", axis="y")
 
     plt.tight_layout()

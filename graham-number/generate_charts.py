@@ -8,14 +8,14 @@ benchmark window or is missing gets no per-market chart, and any earlier PNG of 
 """
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-from matplotlib.patches import Patch
 import json
 import textwrap
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
-                         localize_money_title, money, money_axis_label, money_formatter)
+                         localize_money_title, money, money_axis_label, money_formatter, leg_excess,
+                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -44,7 +44,7 @@ COLORS = {
     "CASH":        "#d5d8dc",
     "THIN":        "#c0392b",
 }
-C_BEAT, C_TRAIL, C_PROXY = "#27ae60", "#c0392b", "#9E9E9E"  # vs own benchmark; grey = S&P 500 (USD) proxy
+
 
 EXCHANGE_LABELS = {
     "US_MAJOR":    "Graham Number US (NYSE+NASDAQ+AMEX)",
@@ -298,12 +298,6 @@ def bench_name(key):
     return "S&P 500, USD" if name == "S&P 500" and key != "US_MAJOR" else name
 
 
-def excess_cagr(val):
-    """Excess CAGR over the market's own benchmark."""
-    excess = (val.get("comparison") or {}).get("excess_cagr")
-    return excess if excess is not None else val["portfolio"]["cagr"] - val["spy"]["cagr"]
-
-
 def comparison_legs():
     """(key, results) of the markets fit to rank, plus a footer note naming the ones left out."""
     ranked, thin, other = [], [], []
@@ -386,16 +380,16 @@ def chart_comparison_excess(filename, legs, note):
     if not legs:
         skip_chart(filename, "no market fit to rank")
         return
-    exchanges_with_data = sorted(legs, key=lambda x: excess_cagr(x[1]), reverse=True)
-
-    names = [leg_label(k) for k, _ in exchanges_with_data]
-    excesses = [excess_cagr(v) for _, v in exchanges_with_data]
-    benches = [bench_name(k) for k, _ in exchanges_with_data]
-    proxy = [b == "S&P 500, USD" for b in benches]
-    colors = [C_PROXY if p else C_BEAT if e >= 0 else C_TRAIL for p, e in zip(proxy, excesses)]
+    keys = sorted((k for k, _ in legs), key=lambda k: leg_excess(data[k]), reverse=True)
+    names = [leg_label(k) for k in keys]
+    excesses = [leg_excess(data[k]) for k in keys]
+    benches = [bench_name(k) for k in keys]
+    verdicts = ["no_index" if bench == "S&P 500, USD" else own_index_verdict(data, k)
+                for k, bench in zip(keys, benches)]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.7)))
-    ax.barh(range(len(names)), excesses, color=colors, alpha=0.85, height=0.6)
+    bars = ax.barh(range(len(names)), excesses, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
 
     ax.axvline(x=0, color="black", linewidth=1.2)
     ax.set_yticks(range(len(names)))
@@ -406,20 +400,18 @@ def chart_comparison_excess(filename, legs, note):
     ax.set_xlim(right=max(excesses + [0]) + 0.45 * span + 1)  # room for the labels right of the bars
     ax.set_title("Graham Number: Excess CAGR vs Own Benchmark by Exchange (2000-2025)",
                  fontsize=14, fontweight="bold", pad=15)
-    handles = [Patch(color=C_BEAT, alpha=0.85, label="Beat its own benchmark"),
-               Patch(color=C_TRAIL, alpha=0.85, label="Trailed its own benchmark")]
-    if any(proxy):
-        handles.append(Patch(color=C_PROXY, alpha=0.85, label="No local index (vs S&P 500, USD)"))
-    ax.legend(handles=handles, fontsize=9, loc="lower right")
+    ax.legend(handles=own_index_handles(verdicts), fontsize=9, loc="lower right")
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
     for i, (e, bench) in enumerate(zip(excesses, benches)):
-        ax.text(max(e, 0) + 0.3, i, f"{e:+.1f}% vs {bench}", va="center", fontsize=9, fontweight="bold")
+        ax.text(max(e, 0) + 0.3, i, f"{e:+.2f}% vs {bench}", va="center", fontsize=9, fontweight="bold")
 
     fig.text(0.5, -0.02, FOOTER, ha="center", fontsize=8, color="#7f8c8d")
-    if note:
-        fig.text(0.5, -0.035, note, ha="center", va="top", fontsize=8, color="#7f8c8d")
+    notes = [note] if note else []
+    notes.extend(not_ranked_lines(data, keys, verdicts))
+    if notes:
+        fig.text(0.5, -0.035, "\n".join(notes), ha="center", va="top", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()
     out = charts_dir / filename
