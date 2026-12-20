@@ -42,12 +42,23 @@ small-value lists an ADR, which stays. pead with --global also lists PD7, a surp
 Each place a screen applies the rule, taken out, must fail. run_screen_cloud uploads the screen and every repo-root
 module it imports for the three screens whose --cloud runs it.
 
-industry-leader and price-to-book also list only lines traded on the 14 days to today, by data_utils'
+industry-leader, price-to-book and small-value also list only lines traded on the 14 days to today, by data_utils'
 screen_traded_sql, and a line with no such bar is no candidate, so the next line takes its place (UNTRADED). In
 industry-leader's Banks, OLDB, a renamed company's old line with the most revenue, ranks nowhere and counts in no
 average; Coal reaches three lines and Rail 5% growth only with their old lines. price-to-book's cheapest lines
-(OLDPB, FAR at 15 days back, VOL0 and PX0) stay out of its 30, which NEAR at 12 days back joins. Each call taken out
-must fail.
+(OLDPB, FAR at 15 days back, VOL0 and PX0) stay out of its 30, which NEAR at 12 days back joins; small-value's
+cheapest, SVOLD, stays out. Each call taken out must fail.
+
+price-to-book and small-value (BOOK_CHECKED) also drop a line any profile row of which, on any exchange, is in the
+Shell Companies industry (SHL1, SHL2), and a line whose P/B times the equity on its latest balance sheet is under a
+tenth or over ten times its market cap, where that equity is over 0, the cap is over 0 and a profile row of the line
+has the sheet's currency (BAND_OUT). The latest sheet is picked before it is tested, and an FY row wins a same-day
+tie with a quarter; a line with no such sheet, a ratio of 0.1 or 10 on the dot, a sheet in another currency, a
+latest sheet with no equity, no currency, equity of 0 or under, or a profile row with no currency stays (BAND_IN,
+BAND_KEPT). Fourteen kept lines push price-to-book's fillers PBF13 to PBF27 out of its 30. Both screens also run
+with --global and list the same rows. Each call taken out must fail, and so must each data_utils mutant
+(BAND_MUTANTS), run through both screens, the helpers' guards on bad column names (BAD_COLUMNS) and the band's
+lines it can't test (BAND_EDGES).
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -148,7 +159,8 @@ SCHEMA = {
                          "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR"},
     "balance_sheet": {"symbol": "VARCHAR", "totalAssets": "DOUBLE", "totalCurrentAssets": "DOUBLE",
                       "totalCurrentLiabilities": "DOUBLE", "longTermDebt": "DOUBLE",
-                      "totalStockholdersEquity": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+                      "totalStockholdersEquity": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR",
+                      "reportedCurrency": "VARCHAR"},
     "cash_flow_statement": {"symbol": "VARCHAR", "operatingCashFlow": "DOUBLE", "freeCashFlow": "DOUBLE",
                             "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR"},
     "key_metrics_ttm": {"symbol": "VARCHAR", "returnOnEquityTTM": "DOUBLE", "marketCap": "DOUBLE",
@@ -162,7 +174,7 @@ SCHEMA = {
                              "bookValuePerShareTTM": "DOUBLE", "freeCashFlowPerShareTTM": "DOUBLE"},
     "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
                 "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN", "isFund": "BOOLEAN",
-                "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR"},
+                "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR", "currency": "VARCHAR"},
     "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "dateEpoch": "INTEGER",
                     "period": "VARCHAR"},
     "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "adjClose": "DOUBLE",
@@ -629,15 +641,17 @@ def topic_backtest(topic):
     return wh.load(read(path(topic, "backtest.py")), path(topic, "backtest.py"))
 
 
-def load_screen(topic, src):
-    """topic's screen.py from src, its backtest.py bound as `backtest`."""
-    with wh.bound("backtest", topic_backtest(topic)):
+def load_screen(topic, src, du=None):
+    """topic's screen.py from src, its backtest.py bound as `backtest` and du, when given, as `data_utils`."""
+    with wh.bound("backtest", topic_backtest(topic)), \
+            (wh.bound("data_utils", du) if du else contextlib.nullcontext()):
         return wh.load(src, path(topic))
 
 
-def run_failures(topic, src, args=None, answer=None):
+def run_failures(topic, src, args=None, answer=None, du=None):
     """topic's screen.py against RUNS[topic] (the module docstring says what that checks), run with args (else
-    ARGS[topic] or --preset us); answer replaces RUNS[topic]'s rows and token lines."""
+    ARGS[topic] or --preset us) and du as its data_utils when given; answer replaces RUNS[topic]'s rows and token
+    lines."""
     p = path(topic)
     bad = compiles(src, p)
     if bad:
@@ -645,7 +659,7 @@ def run_failures(topic, src, args=None, answer=None):
     want, tokens = answer or RUNS[topic][1:]
     client = tdc.FakeClient(run_warehouse(topic))
     try:
-        out = wh.screen_main(load_screen(topic, src), client, args or ARGS.get(topic, ["--preset", "us"]))
+        out = wh.screen_main(load_screen(topic, src, du), client, args or ARGS.get(topic, ["--preset", "us"]))
     except duckdb.Error as e:
         return sql_failed(topic, e)
     except (Exception, SystemExit) as e:          # FakeClient exits on a ';' in the SQL
@@ -716,6 +730,63 @@ def held(asset, n, weight):
 
 TRADED = [(2, 100.0, 1e6)]     # a traded bar 2 days back: the line passes screen_traded_sql
 STALE = [(60, 100.0, 1e6)]     # a renamed company's old line, its last bar 60 days back
+BAND_CAP = 1.5e9                # inside small-value's US bounds (50M to 2B) and over price-to-book's 1B floor
+NEW, OLD = 30, 400              # days back of a line's latest balance sheet and an older one
+
+
+def sheet(sym, back, equity, currency="USD", period="FY"):
+    """sym's balance_sheet row filed `back` days ago."""
+    return "balance_sheet", {"symbol": sym, "dateEpoch": utc_epoch(day(back)), "period": period,
+                             "totalStockholdersEquity": equity, "reportedCurrency": currency}
+
+
+def book(pb, ratio):
+    """The equity at which a P/B of pb is `ratio` times BAND_CAP over that equity."""
+    return ratio * BAND_CAP / pb
+
+
+def band_line(sym, pb, sheets=(), bars=TRADED, profiles=(), **profile):
+    """sym, traded and passing both book screens' TTM tests at P/B pb (cap BAND_CAP, ROE 10%, industry Software,
+    currency USD), with balance sheets `sheets` and further profile rows `profiles` (the columns that differ)."""
+    rows = listed(sym, ttm={"returnOnEquityTTM": 0.10, "marketCap": BAND_CAP}, ratios={"priceToBookRatioTTM": pb},
+                  bars=bars, **{"industry": "Software", "currency": "USD", **profile})
+    return rows + [("profile", {**rows[0][1], **p}) for p in profiles] + list(sheets)
+
+
+# Lines both book screens drop. A sheet's ratio is P/B x equity / cap: in [0.1, 10] it agrees with the vendor P/B.
+BAND_OUT = (
+    band_line("BADBV", 0.002, [sheet("BADBV", NEW, book(0.002, 0.004))])
+    + band_line("OUT11", 0.003, [sheet("OUT11", NEW, book(0.003, 11))])
+    + band_line("OUT09", 0.004, [sheet("OUT09", NEW, book(0.004, 0.09))])
+    # the latest sheet disagrees, an older one agrees
+    + band_line("OLDOK", 0.005, [sheet("OLDOK", NEW, book(0.005, 0.001)), sheet("OLDOK", OLD, book(0.005, 1))])
+    + band_line("SHL1", 0.007, [sheet("SHL1", NEW, book(0.007, 1))], industry="Shell Companies")
+    # a shell by its second profile row alone, on another exchange
+    + band_line("SHL2", 0.008, profiles=[{"exchange": "LSE", "industry": "Shell Companies"}])
+    # one profile row in the sheet's currency is enough to test it
+    + band_line("DUPCCY", 0.009, [sheet("DUPCCY", NEW, book(0.009, 0.001))], profiles=[{"currency": "CNY"}])
+    # the FY row wins a same-day tie with a quarter, whichever was filed first
+    + band_line("TIEFY", 0.0095, [sheet("TIEFY", NEW, book(0.0095, 0.001)),
+                                  sheet("TIEFY", NEW, book(0.0095, 1), period="Q4")]))
+# Lines both keep, (symbol, P/B), and their rows
+BAND_KEPT = [("AT01", 0.5), ("IN95", 0.61), ("IN105", 0.62), ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67),
+             ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70), ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
+             ("LFX", 0.74), ("TIEQ", 0.75)]
+BAND_IN = (
+    band_line("AT01", 0.5, [sheet("AT01", NEW, 3e8)])               # 0.5 x 3e8 = cap / 10, on the dot
+    + band_line("IN95", 0.61, [sheet("IN95", NEW, book(0.61, 9.5))])
+    + band_line("IN105", 0.62, [sheet("IN105", NEW, book(0.62, 0.105))])
+    + band_line("AT10", 0.625, [sheet("AT10", NEW, 2.4e10)])        # 0.625 x 2.4e10 = cap x 10, on the dot
+    + band_line("FXBV", 0.64, [sheet("FXBV", NEW, book(0.64, 0.001), currency="CNY")])
+    + band_line("NEWOK", 0.67, [sheet("NEWOK", NEW, book(0.67, 1)), sheet("NEWOK", OLD, book(0.67, 0.001))])
+    + band_line("NULLCCY", 0.68, [sheet("NULLCCY", NEW, book(0.68, 0.001))], currency=None)
+    + band_line("DUPOK", 0.69, [sheet("DUPOK", NEW, book(0.69, 1))], profiles=[{}])
+    # the latest sheet can't be tested, and the older one that disagrees isn't read in its place
+    + sum((band_line(s, pb, [sheet(s, NEW, eq, currency=ccy), sheet(s, OLD, book(pb, 0.001))])
+           for s, pb, eq, ccy in [("LNULL", 0.70, None, "USD"), ("LNOCCY", 0.71, book(0.71, 1), None),
+                                  ("LNEG", 0.72, -1e9, "USD"), ("LZERO", 0.73, 0.0, "USD"),
+                                  ("LFX", 0.74, book(0.74, 1), "CNY")]), [])
+    + band_line("TIEQ", 0.75, [sheet("TIEQ", NEW, book(0.75, 0.001), period="Q4"), sheet("TIEQ", NEW, book(0.75, 1))]))
 
 
 def grower(sym, industry, prior, now, filed=True, bars=TRADED, **profile):
@@ -761,7 +832,17 @@ ODD_STEMS = {"52-week-low": "LOWQ", "etf-concentration": "ETFC", "industry-leade
              "small-value": "SVAL", "pead": "PEAD"}
 ODD = {t: {s for s, _ in odd_kinds(stem)} for t, stem in ODD_STEMS.items()}
 # topic: its lines with no traded bar on the 14 days to today, which no line main() prints may name
-UNTRADED = {"industry-leader": {"OLDB", "OLDC", "OLDR"}, "price-to-book": {"OLDPB", "FAR", "VOL0", "PX0"}}
+UNTRADED = {"industry-leader": {"OLDB", "OLDC", "OLDR"}, "price-to-book": {"OLDPB", "FAR", "VOL0", "PX0"},
+            "small-value": {"SVOLD"}}
+# The screens that also drop shells and lines whose P/B their balance sheet can't support (BAND_OUT, BAND_IN)
+BOOK_CHECKED = ("price-to-book", "small-value")
+
+
+def book_rows(rows, roe, **same):
+    """rows [(P/B, row)] and BAND_KEPT's rows (ROE roe, cap BAND_CAP), cheapest first, the screens' 30."""
+    kept = [(pb, {"symbol": s, "companyName": f"{s} Inc", "pb_ratio": pb, "roe_pct": roe, **same})
+            for s, pb in BAND_KEPT]
+    return [r for _, r in sorted(rows + kept, key=lambda x: x[0])][:30]
 
 
 # topic: (its lines, the rows its last query returns, the token lines main() prints)
@@ -853,36 +934,46 @@ NAMED = {
                for s, pb, bars in [("OLDPB", 0.001, STALE), ("FAR", 0.9, [(15, 100.0, 1e6)]),
                                    ("VOL0", 0.3, [(2, 100.0, 0.0)]), ("PX0", 0.4, [(2, 0.0, 1e6)]),
                                    ("NEAR", 1.0, [(12, 100.0, 1e6)])]
-               + [(f"PBF{i:02d}", 1.25 + 0.005 * i, TRADED) for i in range(28)]), []),
-        rows_with([{"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
-                    "book_value_per_share": 25.0},
-                   {"symbol": "NEAR", "companyName": "NEAR Inc", "pb_ratio": 1.0, "roe_pct": 12.0,
-                    "book_value_per_share": None},
-                   {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
-                    "book_value_per_share": None}]
-                  + [{"symbol": f"PBF{i:02d}", "companyName": f"PBF{i:02d} Inc", "pb_ratio": Near(1.25 + 0.005 * i, 3),
-                      "roe_pct": 12.0, "book_value_per_share": None} for i in range(27)],
-                  exchange="NYSE", sector="Technology", mktcap_b=5.0),
+               + [(f"PBF{i:02d}", 1.25 + 0.005 * i, TRADED) for i in range(28)]), [])
+        + BAND_OUT + BAND_IN,
+        # BAND_KEPT's 14 lines push PBF13 to PBF27 out of the 30
+        rows_with(book_rows(
+                      [(0.8, {"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
+                              "book_value_per_share": 25.0, "mktcap_b": 5.0}),
+                       (1.0, {"symbol": "NEAR", "companyName": "NEAR Inc", "pb_ratio": 1.0, "roe_pct": 12.0,
+                              "book_value_per_share": None, "mktcap_b": 5.0}),
+                       (1.2, {"symbol": "PB2", "companyName": "PB2 Inc", "pb_ratio": 1.2, "roe_pct": 10.0,
+                              "book_value_per_share": None, "mktcap_b": 5.0})]
+                      + [(1.25 + 0.005 * i, {"symbol": f"PBF{i:02d}", "companyName": f"PBF{i:02d} Inc",
+                                             "pb_ratio": Near(1.25 + 0.005 * i, 3), "roe_pct": 12.0,
+                                             "book_value_per_share": None, "mktcap_b": 5.0}) for i in range(28)],
+                      10.0, book_value_per_share=None, mktcap_b=1.5),
+                  exchange="NYSE", sector="Technology"),
         [["PB1", "PB1 Inc", "0.8", "12.0", "25.0", "5.0"], ["PB2", "PB2 Inc", "1.2", "10.0", "N/A", "5.0"]]),
     "small-value": (
-        listed("SV1", ttm={"returnOnEquityTTM": 0.08, "marketCap": 1.5e9}, ratios={"priceToBookRatioTTM": 0.9})
+        listed("SV1", ttm={"returnOnEquityTTM": 0.08, "marketCap": 1.5e9}, ratios={"priceToBookRatioTTM": 0.9},
+               bars=TRADED)
         + listed("SV2", ttm={"returnOnEquityTTM": 0.10, "marketCap": 0.8e9},
-                 ratios={"priceToBookRatioTTM": 1.1, "debtToEquityRatioTTM": 1.0})
+                 ratios={"priceToBookRatioTTM": 1.1, "debtToEquityRatioTTM": 1.0}, bars=TRADED)
         + listed("SV3", ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
-                 ratios={"priceToBookRatioTTM": 0.7, "debtToEquityRatioTTM": 2.6})
+                 ratios={"priceToBookRatioTTM": 0.7, "debtToEquityRatioTTM": 2.6}, bars=TRADED)
         + listed("SV4", ttm={"returnOnEquityTTM": 0.10, "marketCap": 3e9},
-                 ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5})
+                 ratios={"priceToBookRatioTTM": 0.6, "debtToEquityRatioTTM": 0.5}, bars=TRADED)
         + odd("small-value", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9},
-                                                   ratios={"priceToBookRatioTTM": 0.5}, **p))
+                                                   ratios={"priceToBookRatioTTM": 0.5}, bars=TRADED, **p))
         # an ADR of an ordinary share stays listed
         + listed("ADRS", ttm={"returnOnEquityTTM": 0.10, "marketCap": 1e9}, ratios={"priceToBookRatioTTM": 0.55},
-                 isAdr=True),
-        rows_with([{"symbol": "ADRS", "companyName": "ADRS Inc", "pb_ratio": 0.55, "roe_pct": 10.0, "de_ratio": 0.0,
-                    "mktcap_b": 1.0},
-                   {"symbol": "SV1", "companyName": "SV1 Inc", "pb_ratio": 0.9, "roe_pct": 8.0, "de_ratio": 0.0,
-                    "mktcap_b": 1.5},
-                   {"symbol": "SV2", "companyName": "SV2 Inc", "pb_ratio": 1.1, "roe_pct": 10.0, "de_ratio": 1.0,
-                    "mktcap_b": 0.8}], exchange="NYSE", sector="Technology"),
+                 bars=TRADED, isAdr=True)
+        # the cheapest line, a renamed company's old one, hasn't traded on the 14 days to today
+        + band_line("SVOLD", 0.001, bars=STALE)
+        + BAND_OUT + BAND_IN,
+        rows_with(book_rows([(0.55, {"symbol": "ADRS", "companyName": "ADRS Inc", "pb_ratio": 0.55, "roe_pct": 10.0,
+                                     "de_ratio": 0.0, "mktcap_b": 1.0}),
+                             (0.9, {"symbol": "SV1", "companyName": "SV1 Inc", "pb_ratio": 0.9, "roe_pct": 8.0,
+                                    "de_ratio": 0.0, "mktcap_b": 1.5}),
+                             (1.1, {"symbol": "SV2", "companyName": "SV2 Inc", "pb_ratio": 1.1, "roe_pct": 10.0,
+                                    "de_ratio": 1.0, "mktcap_b": 0.8})], 10.0, de_ratio=0.0, mktcap_b=1.5),
+                  exchange="NYSE", sector="Technology"),
         [["SV1", "SV1 Inc", "0.9", "8.0", "0.0", "1.5"]]),
     "pead": (
         listed("PD1", ttm={}) + [surprise("PD1", 5, 1.2), surprise("PD1", 20, 1.1)]   # the newer beat kept
@@ -928,9 +1019,9 @@ MOVED = {
     "52-week-low": [("r.priceToEarningsRatioTTM", "k.priceToEarningsTTM", 1)],
     "etf-concentration": [("k.marketCap", "k.marketCapTTM", 2)],
     "fcf-compounders": [("r.freeCashFlowPerShareTTM", "k.freeCashFlowPerShareTTM", 1)],
-    "price-to-book": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 5),
+    "price-to-book": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 6),
                       ("r.bookValuePerShareTTM", "k.bookValuePerShareTTM", 1)],
-    "small-value": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 5),
+    "small-value": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 6),
                     ("r.debtToEquityRatioTTM", "k.debtToEquityTTM", 2)],
     "pead": [("ORDER BY su.event_date DESC", "ORDER BY k.date DESC", 1)],
     "pre-earnings": [("ORDER BY u.earnings_date,", "ORDER BY k.date DESC,", 1)],
@@ -966,9 +1057,13 @@ PEAD_GLOBAL = (NAMED["pead"][1][:2] + rows_with([{"symbol": "PD7", "event_date":
                NAMED["pead"][2] + [["PD7", str(day(7)), "1.25", "1.00", "+25.0%", "BEAT", "N/A"]])
 RULE = "screen_ordinary_sql("
 TRADED_TERM = "screen_traded_sql("
-# topic: the places it applies a rule, its calls of screen_ordinary_sql and screen_traded_sql
-RULE_SITES = {t: {RULE: 1, **({TRADED_TERM: 1} if t in UNTRADED else {})} for t in ODD_STEMS}
-NO_RULE = {RULE: '(lambda *_a: "TRUE")(', TRADED_TERM: '(lambda *_a: "TRUE")('}
+SHELL_TERM = "screen_not_shell_sql("
+BAND_TERM = "screen_pb_band_sql("
+# topic: the places it applies a rule, its calls of screen_ordinary_sql, screen_traded_sql, screen_not_shell_sql
+# and screen_pb_band_sql
+RULE_SITES = {t: {RULE: 1, **({TRADED_TERM: 1} if t in UNTRADED else {}),
+                  **({SHELL_TERM: 1, BAND_TERM: 1} if t in BOOK_CHECKED else {})} for t in ODD_STEMS}
+NO_RULE = {term: '(lambda *_a: "TRUE")(' for term in (RULE, TRADED_TERM, SHELL_TERM, BAND_TERM)}
 
 
 def rule_mutants(text, sites, ctx=200):
@@ -981,8 +1076,96 @@ def rule_mutants(text, sites, ctx=200):
             return None
         for i, m in enumerate(found):
             anchor = text[max(0, m.start() - ctx):m.end()]
-            out[f"the rule taken out at {token} #{i + 1}"] = (anchor, anchor[:-len(token)] + NO_RULE[token])
+            out[f"the rule taken out at {token} #{i + 1}"] = (anchor, anchor[:-len(token)] + NO_RULE[token], ANSWER)
     return out
+
+
+DATA_UTILS = os.path.join(ROOT, "data_utils.py")
+# data_utils' shell and band rules, each undone or loosened: both book screens return other rows
+SHELL_SQL = ("""(f"NOT EXISTS (SELECT 1 FROM profile _sh WHERE _sh.symbol = {symbol}"\n"""
+             """            f" AND _sh.industry = '{SCREEN_SHELL_INDUSTRY}')")""")
+PC_SQL = "EXISTS (SELECT 1 FROM profile _pc WHERE _pc.symbol = {symbol} AND _pc.currency = _pb.currency)"
+BAND_MUTANTS = {
+    "the shell industry misnamed": ('SCREEN_SHELL_INDUSTRY = "Shell Companies"',
+                                    'SCREEN_SHELL_INDUSTRY = "Shell Company"', ANSWER),
+    "only the joined profile row read for a shell": (SHELL_SQL, """f"COALESCE(p.industry, '') <> 'Shell Companies'\"""",
+                                                     ANSWER),
+    "a null industry read as a shell": (SHELL_SQL, """f"p.industry <> 'Shell Companies'\"""", ANSWER),
+    "every other industry read as a shell": ("AND _sh.industry = '", "AND _sh.industry <> '", ANSWER),
+    "the band widened to 20": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 20.0", ANSWER),
+    "the band narrowed to 5": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 5.0", ANSWER),
+    "a tenth on the dot dropped": ("{pb} * _pb.equity < {mktcap}", "{pb} * _pb.equity <= {mktcap}", ANSWER),
+    "ten times on the dot dropped": ("{pb} * _pb.equity > {mktcap}", "{pb} * _pb.equity >= {mktcap}", ANSWER),
+    "the oldest sheet read": ("ORDER BY dateEpoch DESC NULLS LAST", "ORDER BY dateEpoch ASC NULLS LAST", ANSWER),
+    "a quarter ahead of the FY on one day": ("CASE WHEN period = 'FY' THEN 0 ELSE 1 END",
+                                             "CASE WHEN period = 'FY' THEN 1 ELSE 0 END", ANSWER),
+    "untestable sheets skipped before the latest is picked": (
+        ' AS rn FROM balance_sheet"', ' AS rn FROM balance_sheet'
+        ' WHERE totalStockholdersEquity > 0 AND reportedCurrency IS NOT NULL"', ANSWER),
+    "sheets in other currencies skipped before the latest is picked": (
+        ' AS rn FROM balance_sheet"', " AS rn FROM balance_sheet WHERE reportedCurrency = 'USD'\"", ANSWER),
+    "negative equity tested": (" AND _pb.equity > 0", "", ANSWER),
+    "a nonpositive cap tested": (" AND {mktcap} > 0", "", ANSWER),
+    "a sheet in any currency tested": (" AND " + PC_SQL, "", ANSWER),
+    "a profile with no currency matching": ("AND _pc.currency = _pb.currency",
+                                            "AND COALESCE(_pc.currency, _pb.currency) = _pb.currency", ANSWER),
+    "the currency read from the joined profile row": (PC_SQL, "p.currency = _pb.currency", ANSWER),
+    "a line with no sheet dropped": ('return (f"NOT EXISTS (SELECT 1 FROM ({latest})',
+                                     'return (f"EXISTS (SELECT 1 FROM balance_sheet WHERE symbol = {symbol})'
+                                     ' AND NOT EXISTS (SELECT 1 FROM ({latest})', ANSWER),
+}
+# Each must raise: a bare or malformed name, or one with the helper's own alias in any case
+BAD_COLUMNS = {"screen_not_shell_sql": ("_sh", "_SH"), "screen_pb_band_sql": ("_pb", "_PC")}
+# (symbol, P/B, cap) the band can't test, each kept, and CTRL, which it drops
+BAND_EDGES = [("CAP0", 0.001, 0.0), ("CAPNEG", 0.001, -1.0), ("CAPNULL", 0.001, None), ("PBNULL", None, BAND_CAP),
+              ("CTRL", 0.001, BAND_CAP)]
+
+
+def guard_failures(du):
+    """[] when each book-rule helper of du raises ValueError on every bad column name, and takes good ones."""
+    f = []
+    for helper, own in BAD_COLUMNS.items():
+        good = ["k.symbol", "r.pb", "k.marketCap"][:1 if helper == "screen_not_shell_sql" else 3]
+        bad = ["symbol", "k.", ".symbol", "k.symbol)", "k.symbol OR TRUE"] + [f"{a}.symbol" for a in own]
+        for i in range(len(good)):
+            for name in bad:
+                args = good[:i] + [name] + good[i + 1:]
+                try:
+                    getattr(du, helper)(*args)
+                except ValueError:
+                    continue
+                f.append(f"{helper}{tuple(args)} took a bad column name")
+        try:
+            getattr(du, helper)(*good)
+        except ValueError as e:
+            f.append(f"{helper}{tuple(good)} refused good names: {e}")
+    return f
+
+
+def band_edge_failures(du):
+    """[] when du's band keeps each BAND_EDGES line it can't test and drops CTRL, its USD sheet at 0.001."""
+    con = typed_warehouse([row for s, pb, cap in BAND_EDGES for row in [
+        ("profile", {"symbol": s, "currency": "USD"}), sheet(s, NEW, book(0.001, 0.001)),
+        ("key_metrics_ttm", {"symbol": s, "marketCap": cap}), ("financial_ratios_ttm", {"symbol": s,
+                                                                                         "priceToBookRatioTTM": pb})]])
+    got = [s for (s,) in con.execute(
+        "SELECT k.symbol FROM key_metrics_ttm k JOIN financial_ratios_ttm r ON k.symbol = r.symbol WHERE "
+        + du.screen_pb_band_sql("k.symbol", "r.priceToBookRatioTTM", "k.marketCap") + " ORDER BY k.symbol").fetchall()]
+    want = sorted(s for s, _, _ in BAND_EDGES if s != "CTRL")
+    return [] if got == want else [f"the band's edge lines: {ANSWER} {got}, want {want}"]
+
+
+def data_utils_failures(src):
+    """data_utils.py from src: its book-rule helpers' guards and edge lines, and both book screens' runs with it."""
+    bad = compiles(src, DATA_UTILS)
+    if bad:
+        return bad
+    du = wh.load(src, DATA_UTILS)
+    try:
+        f = guard_failures(du) + band_edge_failures(du)
+    except (AttributeError, duckdb.Error) as e:
+        return [f"error: data_utils.py: {type(e).__name__}: {e}"]
+    return f + [x for t in BOOK_CHECKED for x in run_failures(t, read(path(t)), du=du)]
 
 
 CLOUD_RUNNER = os.path.join(ROOT, "cloud_runner.py")
@@ -1049,7 +1232,10 @@ def main():
                 sys.exit(1)
             mutants.update(rules)
         groups.append((f"{t}/screen.py", src, lambda s, t=t: run_failures(t, s), mutants))
-    groups += [("pead/screen.py --global", read(path("pead")),
+    groups += [(f"{t}/screen.py --global", read(path(t)), lambda s, t=t: run_failures(t, s, ["--global"]), {})
+               for t in BOOK_CHECKED]
+    groups += [("data_utils.py", read(DATA_UTILS), data_utils_failures, BAND_MUTANTS),
+               ("pead/screen.py --global", read(path("pead")),
                 lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL), {}),
                ("cloud_runner.py", read(CLOUD_RUNNER), upload_failures, UPLOAD_MUTANTS)]
     survived, errored = [], []
