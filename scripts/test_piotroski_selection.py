@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""piotroski's screen_and_score compares the same two fiscal years across its statements.
+"""piotroski's screen_and_score compares the same two fiscal years across its statements, and a run with no valid
+period writes its error file.
 
 On a 90-day market in April 2020 the current-year window holds both FY2019 (readable 30 March 2020) and FY2018
 (readable 31 March 2019). The income rows set the two years: a line missing its FY2019 balance sheet, its FY2019
 cash flow or its FY2018 balance sheet is not scored, rather than scored against another year. Mutants that let a
 statement pick its own year must fail.
 """
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
@@ -72,7 +76,38 @@ MUTANTS = {
 }
 
 
+GUARD = ("    if \"error\" in output:\n        print(f\"\\n{universe_name}: {output['error']}\")\n    else:\n"
+         "        print_summary(output, benchmark_name=benchmark_name)\n")
+
+
+def empty_run(mod, out):
+    """main's file and error, if any, for a US run whose backtest gives no period, through fakes of its client."""
+    mod.CetaResearch = lambda **kw: None
+    mod.fetch_data_via_api = lambda *a, **kw: duckdb.connect()
+    mod.run_backtest = lambda *a, **kw: []
+    argv, sys.argv = sys.argv, ["backtest.py", "--preset", "us", "--exit-method", "drop", "--output", out]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            mod.main()
+    except Exception as e:   # noqa: BLE001 (the mutant's KeyError)
+        return None, e
+    finally:
+        sys.argv = argv
+    with open(out) as fh:
+        return json.load(fh), None
+
+
 def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        got, err = empty_run(load_topic("piotroski"), os.path.join(tmp, "out.json"))
+        check(err is None and got and "error" in got and "lag_rule" in got,
+              f"a run with no valid period writes its error and lag_rule, got {got} ({err})")
+        with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
+            src = fh.read()
+        check(src.count(GUARD) == 1, "the error guard is not once in piotroski/backtest.py")
+        _, err = empty_run(topic_from_text(src.replace(GUARD, "    print_summary(output, benchmark_name=benchmark_name)\n"),
+                                           tmp, "piotroski_noguard"), os.path.join(tmp, "out2.json"))
+        check(err is not None, "mutant missed: the error result printed as a summary")
     got = scored(load_topic("piotroski"))
     check(got == ["FULL"], f"only the line with every statement for FY2019 and FY2018 is scored, got {got}")
     with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
@@ -82,7 +117,7 @@ def main():
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in piotroski/backtest.py")
             got = scored(topic_from_text(src.replace(anchor, new), tmp, f"piotroski_years_{i}"))
             check(got != ["FULL"], f"mutant missed: {label}")
-    print(f"test_piotroski_selection: PASS ({len(MUTANTS)} mutants caught)")
+    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 1} mutants caught)")
 
 
 if __name__ == "__main__":
