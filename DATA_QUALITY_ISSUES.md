@@ -35,18 +35,18 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-01-10
 - Reported to FMP: Not yet
 - What it does: On NSE lines, some adjusted dividend rows are larger than the share price: 53 rows exceed 25% of the close on their date (HINDPETRO on 2021-07-08 reads 1,314.93 against a 189.23 close), and those rows hold about a quarter of all NSE dividend value in the table.
-- What to do: Drop a dividend row above about 20% of the close on its date, or measure a price-only return and say that the benchmark then wins by its yield.
+- What to do: Drop a dividend row above about 20% of the close on its date, or leave dividends out, and then compare against a benchmark on the same basis (a price index, not a total-return one).
 
-### Indian statements carry the period end as their filing date
+### NSE income statements carry the period end as their filing date
 
 - Data: `fmp.income_statement.filingDate`, `fmp.income_statement.acceptedDate`
-- Scope: NSE and BSE lines; 41,103 of 41,177 NSE annual rows (99.8%), quarterly rows too
+- Scope: NSE lines, 41,103 of 41,177 annual rows (99.8%), quarterly rows too; BSE lines not measured
 - Status: open
 - Known since: 2026-10-10
 - Last checked: 2026-10-10
 - Next check: 2027-01-10
 - Reported to FMP: Not yet
-- What it does: For Indian companies the filing date and accepted date on income statements equal the fiscal period end in 99.8% of annual rows, so they say nothing about when the numbers became public.
+- What it does: For NSE companies the filing date and accepted date on income statements equal the fiscal period end in 99.8% of annual rows, so they say nothing about when the numbers became public.
 - What to do: Lag from the period end instead: Indian listing rules allow 45 days for a quarter and 60 for audited annual results, and 120 days is a safe default.
 
 ### Profile beta for NSE lines doesn't match a beta against the NIFTY 50
@@ -71,19 +71,19 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-01-31
 - Reported to FMP: 2026-06-17, no reply recorded
 - What it does: The bulk TTM key-metrics file carries rows for tickers that stopped trading, repeating their successor's values (GLTO repeats DMRA, QD repeats HTT), and some per-share values rest on a share count far from the one market cap implies (DMRA's imply about 1.3M shares against about 62M).
-- What to do: Keep only lines the profile marks as actively trading, and check a per-share value against market cap over price before ranking on it.
+- What to do: Keep only lines the profile marks as actively trading, and before ranking on a per-share value, check that the share count it implies (the total over the per-share value) is close to market cap over price.
 
-### LSE profile market caps mix currencies, and GBp lines put the cap in pounds
+### LSE profile market caps mix currencies, and a GBp line put its cap in pounds
 
 - Data: `fmp.profile.marketCap`, `fmp.profile.price`, `fmp.profile.currency`
-- Scope: LSE (.L) lines; foreign secondary lines (0*.L) and every line quoted in GBp
+- Scope: LSE (.L) lines; foreign secondary lines (0*.L), and one GBp line checked
 - Status: open
 - Known since: 2026-09-12
 - Last checked: 2026-09-12
 - Next check: 2027-01-31
 - Reported to FMP: Not yet
-- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs, Swedish kronor and Canadian dollars; and for lines quoted in pence (GBp) the market cap is in pounds while the price is in pence.
-- What to do: Select the currency column with any LSE market cap and convert before comparing, and never derive a share count as market cap over price on a GBp line.
+- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs, Swedish kronor and Canadian dollars; and on the one line quoted in pence (GBp) that was checked, the market cap is in pounds while the price is in pence.
+- What to do: Select the currency column with any LSE market cap and convert before comparing, and check the unit before deriving a share count as market cap over price on a GBp line.
 <!-- END fmp-known-defects -->
 
 ---
@@ -225,7 +225,7 @@ Q4 2010: |XLY -43.2% - SPY +11.4%| = 54.6% > 45% threshold → correctly filtere
 ### Exchanges confirmed clean
 US_MAJOR (NYSE+NASDAQ+AMEX), BSE, NSE, STO, TSX, SHZ, HKSE, SET, XETRA, SHH, SIX, TAI, KSC, SES, OSL, MIL, KLS, JKT
 
-Clean here means adjClose. NSE still has defects in dividends, filing dates and beta, and BSE in filing dates: see Known defects in FMP's data, at the top of this file.
+Clean here means adjClose. Other fields on these exchanges can still be wrong: see Known defects in FMP's data, at the top of this file.
 
 ### JPX and LSE — FY data fixed, adjClose unverified
 FY data now exists for both exchanges (resolved 2026-03-09). adjClose quality check still needed before adding to backtests. See JPX and LSE sections above.
