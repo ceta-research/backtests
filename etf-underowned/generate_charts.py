@@ -129,7 +129,7 @@ def comparison_cagr_chart(all_results, output_path):
 
     spy = sp500_cagr(all_results)
     for i, (name, cagr) in enumerate(zip(names, cagrs)):
-        excess = sp500_excess(all_results[name], spy)
+        excess = sp500_excess(all_results, name, spy)
         label = f" {cagr:.1f}% (ex: {excess:+.2f}%)"
         ax.text(max(cagr + 0.3, 0.5), i, label, va="center", fontsize=8)
 

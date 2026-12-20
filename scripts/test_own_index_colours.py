@@ -272,8 +272,14 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
     ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
      "return tie_verdict(excess)", ()),
-    ((6,), "chart_utils.py", 'if entry.get("window_truncated") or entry["spy"]["cagr"] == spy:', "if True:", ()),
-    ((6,), "chart_utils.py", 'entry.get("window_truncated") or entry["spy"]', 'entry["spy"]', ()),
+    ((6,), "chart_utils.py", 'if on_spy or (on_spy is None and entry["spy"]["cagr"] == spy):', "if True:", ()),
+    ((6,), "chart_utils.py", 'if on_spy or (on_spy is None and entry["spy"]["cagr"] == spy):',
+     'if entry["spy"]["cagr"] == spy:', ()),
+    ((6,), "chart_utils.py", "return leg_excess(entry)\n    if entry.get",
+     'return round(entry["portfolio"]["cagr"] - entry["spy"]["cagr"], 2)\n    if entry.get', ()),
+    ((6,), "chart_utils.py", "spy = _us_cagr_over(data, sorted(_benchmark_series(entry))) or spy", "spy = spy", ()),
+    ((6,), "chart_utils.py", "style_own_index_bars(bars, verdicts, style=SP500_STYLE)\n    fx_rows",
+     "[b.set_color(SP500_STYLE[v][0]) for b, v in zip(bars, verdicts)]\n    fx_rows", ()),
     ((6,), "chart_utils.py", "leg_invested(data[k]) if data else None) for k, u", "None) for k, u", ()),
     ((6,), "chart_utils.py", "*(not_ranked_lines(data, keys, verdicts) if data else [])", "*[]", ()),
     ((7,), "rising-yield/generate_charts.py",
@@ -721,35 +727,47 @@ def palette_failures(cu):
 
 
 def sp500_helper_failures(cu):
-    """The S&P 500 comes from the US leg; a leg on a local index is measured against it; a thin leg's estimated
-    USD bar is thin and named."""
+    """The S&P 500 comes from the US leg; a leg on it keeps its recorded excess; a leg on a local index is measured
+    against it, over its own years when its window was cut short; a thin leg's estimated USD bar is thin and named."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
     from metrics import period_accounting
 
-    def leg(cagr, bench, invested=20, **kw):
+    def leg(cagr, bench, series=None, invested=20, **kw):
         books = [{"portfolio_return": 0.05, "spy_return": 0.03, "stocks_held": 5,
                   "rebalance_date": "2005-07-01", "exit_date": "2025-07-01"}] * 20
         return {"portfolio": {"cagr": cagr}, "spy": {"cagr": bench}, "excess_cagr": round(cagr - bench, 2),
+                "annual_returns": [{"year": y, "spy": v} for y, v in (series or {}).items()],
                 **period_accounting(books, books, 20 - invested, warn=False), **kw}
 
-    data = {"XETRA": leg(4.1, 3.0), "NYSE_NASDAQ_AMEX": leg(12.0, 10.59), "OSL": leg(0.0, 11.2, window_truncated=True),
-            "TSX": leg(11.0, 10.59), "JNB": leg(15.0, 10.59, invested=9)}
+    us = {y: 10.0 if y < 2013 else 20.0 for y in range(2005, 2025)}
+    late = range(2013, 2025)
+    data = {"NYSE_NASDAQ_AMEX": leg(12.0, 10.59, us),
+            "XETRA": leg(4.1, 3.0, {y: 3.0 for y in us}),                                   # local index
+            "TSX": leg(10.79, 10.59, us, excess_cagr=0.19),                                  # on SPY, recorded wins
+            "SES": leg(0.5, 20.0, {y: 20.0 for y in late}, window_truncated=True, excess_cagr=-19.4),
+            "OSL": leg(0.0, 11.2, {y: 5.0 for y in late}, window_truncated=True),             # local, 2013-2024
+            "SIX": leg(9.0, 10.59, excess_cagr=-1.58),                                       # no series, on SPY
+            "LSE": leg(6.0, 4.0),                                                             # no series, local
+            "JNB": leg(15.0, 10.59, us, invested=9)}
     out = []
     spy = cu.sp500_cagr(data)
     if spy != 10.59:
         out.append(f"sp500_cagr reads {spy}, not the US leg's 10.59")
-    for key, want in (("XETRA", -6.49), ("TSX", 0.41), ("OSL", -11.2)):
-        got = cu.sp500_excess(data[key], 10.59)
+    for key, want in (("XETRA", -6.49), ("TSX", 0.19), ("SES", -19.4), ("OSL", -20.0), ("SIX", -1.58),
+                      ("LSE", -4.59)):
+        got = cu.sp500_excess(data, key, 10.59)
         if got != want:
             out.append(f"sp500_excess({key}) is {got}, not {want}")
     keys = ["TSX", "JNB"]
     fig, ax = plt.subplots()
     footer = cu.estimated_usd_bars(ax, keys, ["Canada", "South Africa"], [11.0, 15.0], [11.0, 15.0], 10.59, data)
-    got = [cu.OWN_INDEX_STYLE["thin"][0] == matplotlib.colors.to_hex(b.get_facecolor()) for b in ax.patches[:2]]
-    if got != [False, True]:
-        out.append(f"estimated_usd_bars draws thin as {got} for {keys}, not [False, True]")
+    got = [(to_hex(b.get_facecolor()), b.get_hatch()) for b in ax.patches[:2]]
+    want = [(to_hex(cu.SP500_STYLE[v][0]), cu.SP500_STYLE[v][1]) for v in ("ahead", "thin")]
+    if got != want:
+        out.append(f"estimated_usd_bars draws {got} for {keys}, not {want}")
     if "South Africa (9 of 20)" not in footer or "South Africa" in footer.split("\n")[1]:
         out.append(f"estimated_usd_bars' footer doesn't name South Africa thin and only thin: {footer!r}")
     plt.close(fig)

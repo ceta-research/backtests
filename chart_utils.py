@@ -668,11 +668,27 @@ def sp500_cagr(data):
     raise ValueError("no US leg to read the S&P 500 from")
 
 
-def sp500_excess(entry, spy):
-    """Excess CAGR over the S&P 500: the recorded excess when the leg ran against it, or when its window was cut
-    short, where the full-window S&P 500 measures another span."""
-    if entry.get("window_truncated") or entry["spy"]["cagr"] == spy:
+def _us_cagr_over(data, years):
+    """The US leg's benchmark CAGR compounded over `years`, or None if its annual returns don't cover them."""
+    for key in _US_RESULT_KEYS:
+        us = _benchmark_series((data or {}).get(key))
+        if years and all(y in us for y in years):
+            growth = 1.0
+            for y in years:
+                growth *= 1 + us[y] / 100
+            return round((growth ** (1 / len(years)) - 1) * 100, 2)
+    return None
+
+
+def sp500_excess(data, key, spy):
+    """Excess CAGR over the S&P 500 (`spy`): the recorded excess when the leg ran against it; for a leg on a local
+    index whose window was cut short, the S&P 500 over the leg's own years where the US leg covers them."""
+    entry = data[key]
+    on_spy = _series_matches_us(data, key)
+    if on_spy or (on_spy is None and entry["spy"]["cagr"] == spy):
         return leg_excess(entry)
+    if entry.get("window_truncated"):
+        spy = _us_cagr_over(data, sorted(_benchmark_series(entry))) or spy
     return round(entry["portfolio"]["cagr"] - spy, 2)
 
 
@@ -834,7 +850,7 @@ def add_footnotes(fig, *notes, fontsize=8):
 def style_sp500_comparison(ax, bars, data, keys):
     """Style local-currency returns compared with SPY and return their legend patches."""
     spy = sp500_cagr(data)
-    verdicts = [sp500_verdict(sp500_excess(data[k], spy), leg_invested(data[k])) for k in keys]
+    verdicts = [sp500_verdict(sp500_excess(data, k, spy), leg_invested(data[k])) for k in keys]
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
     add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts))
     return own_index_handles(verdicts, style=SP500_STYLE)

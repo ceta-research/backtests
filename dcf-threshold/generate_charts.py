@@ -214,7 +214,7 @@ def generate_comparison_chart(all_results, output_dir):
     colors = [EXCHANGE_COLORS.get(k, STRATEGY_COLOR) for k, _ in sorted_ex]
     port_cagr = [v["portfolio"]["cagr"] for _, v in sorted_ex]
     spy = sp500_cagr(all_results)
-    excess = [sp500_excess(v, spy) for _, v in sorted_ex]
+    excess = [sp500_excess(all_results, k, spy) for k, _ in sorted_ex]
 
     # --- CAGR comparison ---
     x = range(len(labels))
