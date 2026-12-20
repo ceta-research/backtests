@@ -668,22 +668,33 @@ def sp500_cagr(data):
     raise ValueError("no US leg to read the S&P 500 from")
 
 
-def sp500_keys(data):
-    """cagr_keys less the legs measured over a shorter window, which a full-window ranking leaves out."""
-    return [k for k in cagr_keys(data) if not data[k].get("window_truncated")]
-
-
-def sp500_excess(data, key, spy):
-    """Excess CAGR over the S&P 500 (`spy`): the recorded excess when the leg ran against it, told by its recorded
-    benchmark, then its benchmark series, then an equal CAGR when it records neither."""
+def _on_sp500(data, key, spy):
+    """Whether the leg ran against the S&P 500: told by its recorded benchmark, then its benchmark series, then an
+    equal CAGR when it records neither."""
     entry = data[key]
     recorded = _recorded_benchmark_is_spy(entry)
     on_spy = recorded or _series_matches_us(data, key)
     if on_spy is None:
         on_spy = recorded is None and entry["spy"]["cagr"] == spy
-    if on_spy:
-        return leg_excess(entry)
-    return round(entry["portfolio"]["cagr"] - spy, 2)
+    return on_spy
+
+
+def _other_window(data, key, spy):
+    """A leg on the S&P 500 whose S&P 500 CAGR isn't the US leg's, so it was measured over another window."""
+    return _on_sp500(data, key, spy) and round(data[key]["spy"]["cagr"], 2) != round(spy, 2)
+
+
+def sp500_keys(data):
+    """cagr_keys less the legs measured over another window, which a full-window ranking leaves out."""
+    spy = sp500_cagr(data)
+    return [k for k in cagr_keys(data) if not data[k].get("window_truncated") and not _other_window(data, k, spy)]
+
+
+def sp500_excess(data, key, spy):
+    """Excess CAGR over the S&P 500 (`spy`): the recorded excess when the leg ran against it, else measured here."""
+    if _on_sp500(data, key, spy):
+        return leg_excess(data[key])
+    return round(data[key]["portfolio"]["cagr"] - spy, 2)
 
 
 def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=(),
@@ -797,6 +808,16 @@ def short_window_lines(data, keys):
             "window, so it isn't ranked with full-window markets."]
 
 
+def other_window_lines(data, keys, spy):
+    """Footnote naming legs on the S&P 500 whose S&P 500 CAGR isn't the one shown, which aren't drawn."""
+    names = [market_name(k, short=True) for k in keys
+             if not data[k].get("window_truncated") and _other_window(data, k, spy)]
+    if not names:
+        return []
+    return [f"Not shown: {_join_names(names)}, whose S&P 500 CAGR differs from the {spy:.2f}% shown, so it was "
+            "measured over another window and isn't ranked with these markets."]
+
+
 def benchmark_tick(label="Benchmark CAGR"):
     """Legend handle for the benchmark marker on a comparison chart."""
     from matplotlib.lines import Line2D
@@ -846,8 +867,9 @@ def style_sp500_comparison(ax, bars, data, keys):
     spy = sp500_cagr(data)
     verdicts = [sp500_verdict(sp500_excess(data, k, spy), leg_invested(data[k])) for k in keys]
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
+    left_out = [k for k in cagr_keys(data) if k not in keys]
     add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts),
-                  *short_window_lines(data, [k for k in cagr_keys(data) if k not in keys]))
+                  *short_window_lines(data, left_out), *other_window_lines(data, left_out, spy))
     return own_index_handles(verdicts, style=SP500_STYLE)
 
 

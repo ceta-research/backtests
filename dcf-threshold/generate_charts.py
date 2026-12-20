@@ -16,7 +16,7 @@ import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (currency_code, localize_money_title, money, money_axis_label,
-                         money_formatter, period_end_years, sp500_keys, sp500_cagr, sp500_excess,
+                         money_formatter, period_end_years, cagr_keys, sp500_keys, sp500_cagr, sp500_excess,
                          style_sp500_comparison)
 import json
 import os
@@ -205,18 +205,24 @@ def generate_comparison_chart(all_results, output_dir):
     except ImportError:
         return
 
-    keys = sp500_keys(all_results)
-    if len(keys) < 2:
-        return
+    keys = sp500_keys(all_results)   # the S&P 500 ranking leaves out legs measured over another window
+    if len(keys) >= 2:
+        cagr_comparison_chart(plt, all_results, keys, output_dir)
+    keys = cagr_keys(all_results)
+    if len(keys) >= 2:
+        drawdown_comparison_chart(plt, all_results, keys, output_dir)
 
-    sorted_ex = [(k, all_results[k]) for k in keys]
-    labels = [EXCHANGE_LABELS.get(k, k) for k, _ in sorted_ex]
-    colors = [EXCHANGE_COLORS.get(k, STRATEGY_COLOR) for k, _ in sorted_ex]
-    port_cagr = [v["portfolio"]["cagr"] for _, v in sorted_ex]
+
+def labels_and_colours(keys):
+    return [EXCHANGE_LABELS.get(k, k) for k in keys], [EXCHANGE_COLORS.get(k, STRATEGY_COLOR) for k in keys]
+
+
+def cagr_comparison_chart(plt, all_results, keys, output_dir):
+    labels, _ = labels_and_colours(keys)
+    port_cagr = [all_results[k]["portfolio"]["cagr"] for k in keys]
     spy = sp500_cagr(all_results)
-    excess = [sp500_excess(all_results, k, spy) for k, _ in sorted_ex]
+    excess = [sp500_excess(all_results, k, spy) for k in keys]
 
-    # --- CAGR comparison ---
     x = range(len(labels))
     width = 0.28
     fig, ax = plt.subplots(figsize=(14, 6))
@@ -244,9 +250,13 @@ def generate_comparison_chart(all_results, output_dir):
     plt.close(fig)
     print(f"  Saved: {out1}")
 
-    # --- Max drawdown comparison ---
-    port_dd = [v["portfolio"]["max_drawdown"] for _, v in sorted_ex]
-    spy_dd = [v["spy"]["max_drawdown"] for _, v in sorted_ex]
+
+def drawdown_comparison_chart(plt, all_results, keys, output_dir):
+    labels, colors = labels_and_colours(keys)
+    x = range(len(labels))
+    width = 0.28
+    port_dd = [all_results[k]["portfolio"]["max_drawdown"] for k in keys]
+    spy_dd = [all_results[k]["spy"]["max_drawdown"] for k in keys]
 
     fig2, ax2 = plt.subplots(figsize=(14, 5))
     ax2.bar([i - width/2 for i in x], port_dd, width, label=STRATEGY_NAME,

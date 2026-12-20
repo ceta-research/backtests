@@ -43,7 +43,10 @@ the posts. Each generator runs from a copy in a temp dir on its committed result
               and says in a footer that bar colours mark the portfolio, not a verdict
   9 RUNS      every generator in scope runs to the end and draws its named charts
  10 MUTANTS   each check above fails on code that breaks it: each of MUTANTS runs its topics the way its
-              checks read them (as committed, nudged, or on the window file; 6 reads chart_utils alone)
+              checks read them (as committed, nudged, on the window file or truncated; 6 reads chart_utils
+              alone)
+ 11 SHORT     dcf-threshold with every leg but the US one truncated (truncate) draws no S&P 500 ranking and
+              still draws each complete leg's drawdown bars
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -272,13 +275,20 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
     ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
      "return tie_verdict(excess)", ()),
-    ((6,), "chart_utils.py", "    if on_spy:\n", "    if True:\n", ()),
+    ((6,), "chart_utils.py", "if _on_sp500(data, key, spy):\n        return leg_excess", "if True:\n        return leg_excess",
+     ()),
     ((6,), "chart_utils.py", "on_spy = recorded or _series_matches_us(data, key)", "on_spy = _series_matches_us(data, key)", ()),
+    ((6,), "chart_utils.py", "on_spy = recorded or _series_matches_us(data, key)", "on_spy = recorded", ()),
     ((6,), "chart_utils.py", "on_spy = recorded is None and entry", "on_spy = entry", ()),
-    ((6,), "chart_utils.py", "return leg_excess(entry)\n    return round",
-     'return round(entry["portfolio"]["cagr"] - entry["spy"]["cagr"], 2)\n    return round', ()),
-    ((6,), "chart_utils.py", 'cagr_keys(data) if not data[k].get("window_truncated")]', "cagr_keys(data)]", ()),
-    ((6,), "chart_utils.py", "*short_window_lines(data, [k for k in cagr_keys(data) if k not in keys])", "*[]", ()),
+    ((6,), "chart_utils.py", 'on_spy = recorded is None and entry["spy"]["cagr"] == spy', "on_spy = False", ()),
+    ((6,), "chart_utils.py", "return leg_excess(data[key])\n    return round",
+     'return round(data[key]["portfolio"]["cagr"] - data[key]["spy"]["cagr"], 2)\n    return round', ()),
+    ((6,), "chart_utils.py", 'if not data[k].get("window_truncated") and not _other_window(data, k, spy)]',
+     "if not _other_window(data, k, spy)]", ()),
+    ((6,), "chart_utils.py", ' and not _other_window(data, k, spy)]', "]", ()),
+    ((6,), "chart_utils.py", "*short_window_lines(data, left_out)", "*[]", ()),
+    ((6,), "chart_utils.py", "*other_window_lines(data, left_out, spy)", "*[]", ()),
+    ((11,), "dcf-threshold/generate_charts.py", "    keys = cagr_keys(all_results)\n", "", ("dcf-threshold",)),
     ((6,), "chart_utils.py", "style_own_index_bars(bars, verdicts, style=SP500_STYLE)\n    fx_rows",
      "[b.set_color(SP500_STYLE[v][0]) for b, v in zip(bars, verdicts)]\n    fx_rows", ()),
     ((6,), "chart_utils.py", "leg_invested(data[k]) if data else None) for k, u", "None) for k, u", ()),
@@ -374,7 +384,16 @@ def window(obj):
     return obj
 
 
-HOOKS = {"nudge": nudge, "window": window}
+def truncate(obj):
+    """Every leg the loaded file holds but the US one is measured over a shorter window."""
+    for leg in legs(obj):
+        if isinstance(leg.get("portfolio"), dict) and leg.get("universe") != "NYSE_NASDAQ_AMEX":
+            leg["window_truncated"] = True
+            CHANGED[0] += 1
+    return obj
+
+
+HOOKS = {"nudge": nudge, "window": window, "truncate": truncate}
 
 
 def child(out, chart_utils, mode, topics):
@@ -728,8 +747,9 @@ def palette_failures(cu):
 
 
 def sp500_helper_failures(cu):
-    """The S&P 500 comes from the US leg; a leg on it, by name, series or equal CAGR, keeps its recorded excess; a leg
-    on a local index is measured against it; a truncated leg is left out and named; a thin USD bar is thin and named."""
+    """The S&P 500 comes from the US leg; a leg on it, by name, else series, else equal CAGR, keeps its recorded excess;
+    a leg on a local index is measured against it; a truncated leg, or one on the S&P 500 over another window, is left
+    out and named; a thin USD bar is thin and named."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -744,30 +764,35 @@ def sp500_helper_failures(cu):
                 **period_accounting(books, books, 20 - invested, warn=False), **kw}
 
     us = {y: 10.0 + y % 3 for y in range(2005, 2025)}
-    data = {"NYSE_NASDAQ_AMEX": leg(12.0, 10.59, us),
-            "XETRA": leg(4.1, 3.0, {y: 3.0 for y in us}),                                   # local index series
-            "TSX": leg(10.79, 10.59, us, excess_cagr=0.19),                                  # SPY series, recorded wins
-            "SIX": leg(10.19, 10.0, excess_cagr=0.19, benchmark_symbol="SPY"),              # SPY by name only
+    data = {"XETRA": leg(4.1, 3.0, {y: 3.0 for y in us}),                                   # local index series
+            "NYSE_NASDAQ_AMEX": leg(12.0, 10.59, us),
+            "SIX": leg(10.79, 10.59, excess_cagr=0.19, benchmark_symbol="SPY"),             # SPY by name only
+            "TSX": leg(10.19, 10.0, us, excess_cagr=0.19),                                   # SPY series, other window
+            "STO": leg(6.0, 10.59, {y: 3.0 for y in us}, excess_cagr=-4.0),                 # local series, equal CAGR
+            "LSE": leg(10.79, 10.59, excess_cagr=0.19),                                      # nothing but equal CAGR
             "MIL": leg(6.0, 10.59, excess_cagr=-4.0, benchmark_symbol="FTSEMIB.MI"),        # local name, equal CAGR
-            "LSE": leg(6.0, 4.0),                                                             # nothing recorded
+            "HKSE": leg(6.0, 4.0),                                                            # nothing recorded
             "OSL": leg(0.0, 11.2, window_truncated=True, measured_start="2013-07-01", measured_end="2025-07-01"),
             "JNB": leg(15.0, 10.59, us, invested=9)}
     out = []
     spy = cu.sp500_cagr(data)
     if spy != 10.59:
         out.append(f"sp500_cagr reads {spy}, not the US leg's 10.59")
-    for key, want in (("XETRA", -6.49), ("TSX", 0.19), ("SIX", 0.19), ("MIL", -4.59), ("LSE", -4.59)):
+    for key, want in (("XETRA", -6.49), ("SIX", 0.19), ("STO", -4.59), ("LSE", 0.19), ("MIL", -4.59),
+                      ("HKSE", -4.59)):
         got = cu.sp500_excess(data, key, 10.59)
         if got != want:
             out.append(f"sp500_excess({key}) is {got}, not {want}")
     ranked = cu.sp500_keys(data)
-    if "OSL" in ranked or len(ranked) != len(data) - 1:
-        out.append(f"sp500_keys ranks {ranked}, not every full-window leg and no truncated one")
+    if sorted(ranked) != sorted(set(data) - {"OSL", "TSX"}):
+        out.append(f"sp500_keys ranks {ranked}, not every full-window leg and neither Norway nor Canada")
     fig, ax = plt.subplots()
     cu.style_sp500_comparison(ax, ax.barh(range(len(ranked)), [1.0] * len(ranked)), data, ranked)
     text = " ".join(t.get_text() for t in fig.texts)
-    if "Not shown: Norway (measured 2013-2025 only)" not in text:
-        out.append(f"style_sp500_comparison's footer doesn't name the unranked truncated leg: {text!r}")
+    for want in ("Not shown: Norway (measured 2013-2025 only)",
+                 "Not shown: Canada, whose S&P 500 CAGR differs from the 10.59% shown"):
+        if want not in text:
+            out.append(f"style_sp500_comparison's footer doesn't say {want!r}: {text!r}")
     plt.close(fig)
     keys = ["TSX", "JNB"]
     fig, ax = plt.subplots()
@@ -831,11 +856,32 @@ def rule_failures(cu):
     return out
 
 
+def short_failures(runs):
+    """Check 11: dcf-threshold with only its US leg full-window draws no S&P 500 ranking but still draws every
+    complete leg's drawdown."""
+    import glob
+    import json
+    results = os.path.join(ROOT, "dcf-threshold", "results")
+    data = json.load(open(os.path.join(results, "exchange_comparison.json")))
+    for path in glob.glob(os.path.join(results, "returns_*.json")):   # the generator's load_results
+        data[os.path.basename(path)[len("returns_"):-len(".json")]] = json.load(open(path))
+    want = 2 * len(use_chart_utils(CHART_UTILS).cagr_keys(data))
+    out = []
+    if figure(runs, "dcf-threshold", C1) is not None:
+        out.append("dcf-threshold draws its S&P 500 ranking with one full-window leg")
+    fig = figure(runs, "dcf-threshold", "2_comparison_drawdown.png")
+    got = len(fig["axes"][0]["bars"]) if fig else 0
+    if got != want:
+        out.append(f"dcf-threshold's drawdown chart draws {got} bars, not {want}, with its non-US legs truncated")
+    return out
+
+
 CHECKS = {   # check -> (results mode, failures(runs, st, cu)); 6 reads only the mutant's chart_utils
     1: ("", lambda r, st, cu: count_failures(r)), 2: ("", lambda r, st, cu: colour_failures(r, st)),
     "2n": ("nudge", lambda r, st, cu: nudged_failures(r, st)), 3: ("", lambda r, st, cu: pin_failures(r, st)),
     4: ("", lambda r, st, cu: style_failures(r, st)), 5: ("", sp500_failures), "5n": ("nudge", sp500_failures),
     6: (None, lambda r, st, cu: rule_failures(cu)), 7: ("window", lambda r, st, cu: window_failures(r, st)),
+    11: ("truncate", lambda r, st, cu: short_failures(r)),
 }
 
 
@@ -876,6 +922,8 @@ def main():
     window_topics = [t for t in topics if f"{t}@window" in WINDOW_CHARTS]
     runs, nudged = run(topics), run(nudged_topics, mode="nudge")
     windowed = run(window_topics, mode="window") if window_topics else {}
+    short = "dcf-threshold" in topics
+    truncated = run(["dcf-threshold"], mode="truncate") if short else {}
     for n, label, failures in ((9, "RUNS", run_failures(runs, topics)),
                                (9, "RUNS nudged", run_failures(nudged, nudged_topics)),
                                (9, "RUNS window", run_failures(windowed, window_topics)),
@@ -886,7 +934,8 @@ def main():
                                (5, "SP500 nudged", sp500_failures(nudged, st, cu)),
                                (6, "RULE", rule_failures(cu)),
                                (7, "WINDOW", window_failures(windowed, st) if window_topics else []),
-                               (8, "ROE", roe_failures(runs))):
+                               (8, "ROE", roe_failures(runs)),
+                               (11, "SHORT", short_failures(truncated) if short else [])):
         for what in failures:
             check(False, f"{n} {label} {what}")
     if not only:
