@@ -4619,7 +4619,7 @@ def traded_bar_sql(e, day):
 def screen_traded_sql(symbol, day=None):
     """A live screen's WHERE term for a line with a traded bar in the window ending on day (UTC today by default).
     symbol must name its outer table (k.symbol). A bare name or _td.symbol would bind inside the subquery."""
-    if "." not in symbol or symbol.startswith("_td."):
+    if "." not in symbol or symbol.lower().startswith("_td."):
         raise ValueError(f"screen_traded_sql needs a symbol qualified by an outer table, not {symbol!r}")
     from datetime import datetime, timezone
     day = day or datetime.now(timezone.utc).date()

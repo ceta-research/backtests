@@ -2404,7 +2404,7 @@ def screen_traded_failures(m=du):
                                      " ORDER BY c.rowid").fetchall()]
     if got != ["RECENT"]:
         f.append(f"screen_traded_sql with no day keeps {got}, want ['RECENT']")
-    for bad in ("symbol", "_td.symbol"):      # a bare name, or the subquery's own alias, binds inside the subquery
+    for bad in ("symbol", "_td.symbol", "_TD.symbol"):   # a bare name, or the subquery's own alias in any case, binds inside it
         try:
             m.screen_traded_sql(bad)
             f.append(f"screen_traded_sql took {bad!r}")
@@ -2431,6 +2431,8 @@ def screen_traded_mutants():
         "the symbol not linked": lambda sym, day=None: real(sym, day).replace(f"_td.symbol = {sym}", "TRUE"),
         "a bare symbol taken": lambda sym, day=None: real(sym if "." in sym else f"c.{sym}", day),
         "an _td. symbol taken": lambda sym, day=None: real(sym.replace("_td.", "c."), day),
+        "an _TD. symbol taken": lambda sym, day=None: real(sym.replace("_TD.", "c."), day).replace("c.", "_TD.", 1)
+        if sym.startswith("_TD.") else real(sym, day),
         "an old day by default": lambda sym, day=None: real(sym, day or TRADED_DAY),
     }
 
