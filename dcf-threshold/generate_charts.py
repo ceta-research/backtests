@@ -205,7 +205,7 @@ def generate_comparison_chart(all_results, output_dir):
     except ImportError:
         return
 
-    keys = sp500_keys(all_results)   # the S&P 500 ranking leaves out legs measured over another window
+    keys = sp500_keys(all_results)   # the S&P 500 ranking leaves out truncated legs and ones on another S&P 500 CAGR
     if len(keys) >= 2:
         cagr_comparison_chart(plt, all_results, keys, output_dir)
     keys = cagr_keys(all_results)

@@ -45,8 +45,8 @@ the posts. Each generator runs from a copy in a temp dir on its committed result
  10 MUTANTS   each check above fails on code that breaks it: each of MUTANTS runs its topics the way its
               checks read them (as committed, nudged, on the window file or truncated; 6 reads chart_utils
               alone)
- 11 SHORT     dcf-threshold with every leg but the US one truncated (truncate) draws no S&P 500 ranking and
-              still draws each complete leg's drawdown bars
+ 11 SHORT     dcf-threshold with its US leg failed and the rest truncated (truncate) draws no S&P 500 ranking
+              and still draws each complete leg's strategy and benchmark drawdowns, in order
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -283,12 +283,18 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((6,), "chart_utils.py", 'on_spy = recorded is None and entry["spy"]["cagr"] == spy', "on_spy = False", ()),
     ((6,), "chart_utils.py", "return leg_excess(data[key])\n    return round",
      'return round(data[key]["portfolio"]["cagr"] - data[key]["spy"]["cagr"], 2)\n    return round', ()),
-    ((6,), "chart_utils.py", 'if not data[k].get("window_truncated") and not _other_window(data, k, spy)]',
-     "if not _other_window(data, k, spy)]", ()),
-    ((6,), "chart_utils.py", ' and not _other_window(data, k, spy)]', "]", ()),
+    ((6,), "chart_utils.py", 'if not data[k].get("window_truncated") and not _spy_mismatch(data, k, spy)]',
+     "if not _spy_mismatch(data, k, spy)]", ()),
+    ((6,), "chart_utils.py", ' and not _spy_mismatch(data, k, spy)]', "]", ()),
+    ((6,), "chart_utils.py", "return _on_sp500(data, key, spy) and round", "return _series_matches_us(data, key) and round",
+     ()),
+    ((6,), "chart_utils.py", "    try:\n        spy = sp500_cagr(data)\n    except ValueError:\n        return []\n",
+     "    spy = sp500_cagr(data)\n", ()),
     ((6,), "chart_utils.py", "*short_window_lines(data, left_out)", "*[]", ()),
-    ((6,), "chart_utils.py", "*other_window_lines(data, left_out, spy)", "*[]", ()),
+    ((6,), "chart_utils.py", "*spy_mismatch_lines(data, left_out, spy)", "*[]", ()),
     ((11,), "dcf-threshold/generate_charts.py", "    keys = cagr_keys(all_results)\n", "", ("dcf-threshold",)),
+    ((11,), "dcf-threshold/generate_charts.py", 'spy_dd = [all_results[k]["spy"]', 'spy_dd = [all_results[k]["portfolio"]',
+     ("dcf-threshold",)),
     ((6,), "chart_utils.py", "style_own_index_bars(bars, verdicts, style=SP500_STYLE)\n    fx_rows",
      "[b.set_color(SP500_STYLE[v][0]) for b, v in zip(bars, verdicts)]\n    fx_rows", ()),
     ((6,), "chart_utils.py", "leg_invested(data[k]) if data else None) for k, u", "None) for k, u", ()),
@@ -385,11 +391,17 @@ def window(obj):
 
 
 def truncate(obj):
-    """Every leg the loaded file holds but the US one is measured over a shorter window."""
+    """The loaded file's US leg failed (an error row, as a backtest writes one) and every other leg is measured over
+    a shorter window."""
     for leg in legs(obj):
-        if isinstance(leg.get("portfolio"), dict) and leg.get("universe") != "NYSE_NASDAQ_AMEX":
+        if not isinstance(leg.get("portfolio"), dict):
+            continue
+        if leg.get("universe") == "NYSE_NASDAQ_AMEX":
+            leg.clear()
+            leg["error"] = "no data"
+        else:
             leg["window_truncated"] = True
-            CHANGED[0] += 1
+        CHANGED[0] += 1
     return obj
 
 
@@ -748,7 +760,7 @@ def palette_failures(cu):
 
 def sp500_helper_failures(cu):
     """The S&P 500 comes from the US leg; a leg on it, by name, else series, else equal CAGR, keeps its recorded excess;
-    a leg on a local index is measured against it; a truncated leg, or one on the S&P 500 over another window, is left
+    a leg on a local index is measured against it; a truncated leg, or one on another S&P 500 CAGR, is left
     out and named; a thin USD bar is thin and named."""
     import matplotlib
     matplotlib.use("Agg")
@@ -767,7 +779,8 @@ def sp500_helper_failures(cu):
     data = {"XETRA": leg(4.1, 3.0, {y: 3.0 for y in us}),                                   # local index series
             "NYSE_NASDAQ_AMEX": leg(12.0, 10.59, us),
             "SIX": leg(10.79, 10.59, excess_cagr=0.19, benchmark_symbol="SPY"),             # SPY by name only
-            "TSX": leg(10.19, 10.0, us, excess_cagr=0.19),                                   # SPY series, other window
+            "TSX": leg(10.19, 10.0, us, excess_cagr=0.19),                                   # SPY series, other CAGR
+            "SES": leg(8.0, 9.0, excess_cagr=-1.0, benchmark_symbol="SPY"),                   # SPY name, other CAGR
             "STO": leg(6.0, 10.59, {y: 3.0 for y in us}, excess_cagr=-4.0),                 # local series, equal CAGR
             "LSE": leg(10.79, 10.59, excess_cagr=0.19),                                      # nothing but equal CAGR
             "MIL": leg(6.0, 10.59, excess_cagr=-4.0, benchmark_symbol="FTSEMIB.MI"),        # local name, equal CAGR
@@ -784,13 +797,20 @@ def sp500_helper_failures(cu):
         if got != want:
             out.append(f"sp500_excess({key}) is {got}, not {want}")
     ranked = cu.sp500_keys(data)
-    if sorted(ranked) != sorted(set(data) - {"OSL", "TSX"}):
-        out.append(f"sp500_keys ranks {ranked}, not every full-window leg and neither Norway nor Canada")
+    if sorted(ranked) != sorted(set(data) - {"OSL", "TSX", "SES"}):
+        out.append(f"sp500_keys ranks {ranked}, not every full-window leg on the US leg's S&P 500 CAGR")
+    try:
+        no_us = cu.sp500_keys({k: v for k, v in data.items() if k != "NYSE_NASDAQ_AMEX"})
+    except ValueError as e:
+        no_us = e
+    if no_us != []:
+        out.append(f"sp500_keys without a US leg is {no_us!r}, not an empty ranking")
     fig, ax = plt.subplots()
     cu.style_sp500_comparison(ax, ax.barh(range(len(ranked)), [1.0] * len(ranked)), data, ranked)
     text = " ".join(t.get_text() for t in fig.texts)
     for want in ("Not shown: Norway (measured 2013-2025 only)",
-                 "Not shown: Canada, whose S&P 500 CAGR differs from the 10.59% shown"):
+                 "Not shown: Canada and Singapore, whose recorded S&P 500 CAGRs differ from the 10.59% shown, so "
+                 "they aren't ranked"):
         if want not in text:
             out.append(f"style_sp500_comparison's footer doesn't say {want!r}: {text!r}")
     plt.close(fig)
@@ -857,22 +877,24 @@ def rule_failures(cu):
 
 
 def short_failures(runs):
-    """Check 11: dcf-threshold with only its US leg full-window draws no S&P 500 ranking but still draws every
-    complete leg's drawdown."""
+    """Check 11: dcf-threshold with its US leg failed and every other leg truncated draws no S&P 500 ranking but
+    still draws each complete leg's strategy and benchmark drawdowns, in order."""
     import glob
     import json
     results = os.path.join(ROOT, "dcf-threshold", "results")
     data = json.load(open(os.path.join(results, "exchange_comparison.json")))
     for path in glob.glob(os.path.join(results, "returns_*.json")):   # the generator's load_results
         data[os.path.basename(path)[len("returns_"):-len(".json")]] = json.load(open(path))
-    want = 2 * len(use_chart_utils(CHART_UTILS).cagr_keys(data))
+    keys = [k for k in use_chart_utils(CHART_UTILS).cagr_keys(data) if data[k].get("universe") != "NYSE_NASDAQ_AMEX"]
+    want = [round(data[k][side]["max_drawdown"], 2) for side in ("portfolio", "spy") for k in keys]
     out = []
     if figure(runs, "dcf-threshold", C1) is not None:
-        out.append("dcf-threshold draws its S&P 500 ranking with one full-window leg")
+        out.append("dcf-threshold draws its S&P 500 ranking with no US leg")
     fig = figure(runs, "dcf-threshold", "2_comparison_drawdown.png")
-    got = len(fig["axes"][0]["bars"]) if fig else 0
+    got = [round(b["h"], 2) for b in fig["axes"][0]["bars"]] if fig else []
     if got != want:
-        out.append(f"dcf-threshold's drawdown chart draws {got} bars, not {want}, with its non-US legs truncated")
+        out.append(f"dcf-threshold's drawdown chart draws {got}, not each complete leg's strategy then benchmark "
+                   f"drawdowns {want}, with its US leg failed and the rest truncated")
     return out
 
 

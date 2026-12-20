@@ -679,15 +679,19 @@ def _on_sp500(data, key, spy):
     return on_spy
 
 
-def _other_window(data, key, spy):
-    """A leg on the S&P 500 whose S&P 500 CAGR isn't the US leg's, so it was measured over another window."""
+def _spy_mismatch(data, key, spy):
+    """A leg on the S&P 500 whose recorded S&P 500 CAGR isn't the US leg's, so its excess isn't against `spy`."""
     return _on_sp500(data, key, spy) and round(data[key]["spy"]["cagr"], 2) != round(spy, 2)
 
 
 def sp500_keys(data):
-    """cagr_keys less the legs measured over another window, which a full-window ranking leaves out."""
-    spy = sp500_cagr(data)
-    return [k for k in cagr_keys(data) if not data[k].get("window_truncated") and not _other_window(data, k, spy)]
+    """cagr_keys less the legs a ranking against the US leg's S&P 500 leaves out: truncated ones and those on a
+    different S&P 500 CAGR. None without a US leg to read the S&P 500 from."""
+    try:
+        spy = sp500_cagr(data)
+    except ValueError:
+        return []
+    return [k for k in cagr_keys(data) if not data[k].get("window_truncated") and not _spy_mismatch(data, k, spy)]
 
 
 def sp500_excess(data, key, spy):
@@ -808,14 +812,15 @@ def short_window_lines(data, keys):
             "window, so it isn't ranked with full-window markets."]
 
 
-def other_window_lines(data, keys, spy):
-    """Footnote naming legs on the S&P 500 whose S&P 500 CAGR isn't the one shown, which aren't drawn."""
+def spy_mismatch_lines(data, keys, spy):
+    """Footnote naming legs on the S&P 500 whose recorded S&P 500 CAGR isn't the one shown, which aren't drawn."""
     names = [market_name(k, short=True) for k in keys
-             if not data[k].get("window_truncated") and _other_window(data, k, spy)]
+             if not data[k].get("window_truncated") and _spy_mismatch(data, k, spy)]
     if not names:
         return []
-    return [f"Not shown: {_join_names(names)}, whose S&P 500 CAGR differs from the {spy:.2f}% shown, so it was "
-            "measured over another window and isn't ranked with these markets."]
+    cagr, them = ("CAGRs differ", "they aren't") if len(names) > 1 else ("CAGR differs", "it isn't")
+    return [f"Not shown: {_join_names(names)}, whose recorded S&P 500 {cagr} from the {spy:.2f}% shown, so {them} "
+            "ranked with these markets."]
 
 
 def benchmark_tick(label="Benchmark CAGR"):
@@ -869,7 +874,7 @@ def style_sp500_comparison(ax, bars, data, keys):
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
     left_out = [k for k in cagr_keys(data) if k not in keys]
     add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts),
-                  *short_window_lines(data, left_out), *other_window_lines(data, left_out, spy))
+                  *short_window_lines(data, left_out), *spy_mismatch_lines(data, left_out, spy))
     return own_index_handles(verdicts, style=SP500_STYLE)
 
 
