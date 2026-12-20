@@ -1823,7 +1823,8 @@ fell on the day it converted from an LP.
 ### Notes and certificates no rule sees
 
 **Status:** open for the lines below under ur-1, ur-2 and ur-3; six lines fcf-conversion's books
-held are on ur-3's hand list.
+held are on ur-3's hand list. sr-1 removes them all: KKRS through ur-6's hand list, which it
+takes in, and KTH, NSS, NYMTL and the other US notes below through its own.
 
 fcf-conversion's October books held four notes and two preferreds that no pattern reads: ANZ's
 capital notes AN3PH.AX, AN3PI.AX and AN3PJ.AX and CommBank's PERLS CBAPK.AX in the 2023 Australia
@@ -1831,12 +1832,13 @@ book, priced near their 100 face value beside ANZ.AX and CBA.AX, FITBP (Fifth Th
 depositary shares, beside FITB) in the 2023 US book, and SANB.L (Santander UK's preference line,
 with no listed ordinary share) in the 2010 UK book. ur-3 hand-lists all six.
 
-No pattern in any version removes KTH (Corts Trust, a trust certificate), NSS (NuStar Logistics
-notes; its profile name ends "SB NT", and `nt` isn't a name term) or US notes listed under plain
-tickers that the suffix rules can't read: TANNL, KKRS, DHCNL, OPINL, NYMTL, WHLRL and ADAMH. A
-hand-list entry each, checked against its closes, would take them out. The probe behind ur-2's
-trust and LP rule read US names with trust, LP, partners, LLC or royalty in them, so a note under
-another name isn't covered.
+No pattern in any version removes KTH (Corts Trust, a trust certificate) or US notes listed
+under plain tickers that the suffix rules can't read: TANNL, KKRS, DHCNL, OPINL, WHLRL and ADAMH,
+or NYMTL, a preferred. NSS (NuStar Logistics notes; its profile name ends "SB NT FX/FL 43",
+and `nt` isn't a name term) goes under ur-2 to ur-6 only as a trust or LP line. ur-6
+hand-lists KKRS, which sr-1 takes in, and sr-1 the rest, each checked against its closes.
+The probe behind ur-2's trust and LP rule read US names with trust, LP, partners, LLC or
+royalty in them, so a note under another name isn't covered.
 
 ### The prior-year pair
 

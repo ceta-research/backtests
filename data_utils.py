@@ -4507,8 +4507,10 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
-# Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines, closes from
-# 2026-10-15 to 2026-12-11:
+# Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines: seven the
+# live lists held (closes from 2026-10-15 to 2026-12-11), then fifteen METHODOLOGY.md and DATA_QUALITY_ISSUES.md
+# document (closes from 2026-10-12 to 2026-12-18, or over the 60 days to the line's last bar), then WHLRD, found
+# beside WHLRL (closes from 2026-10-12 to 2026-12-18):
 SCREEN_FINDS_SR1 = (
     ("AGNCL", "preferred", "AGNC Investment's preferred under the issuer's plain name, its own ISIN on AGNC's CIK, "
                            "listed 2022-09-09: closes 22.79 to 25.07 against AGNC's 7.63 to 8.95"),
@@ -4526,6 +4528,51 @@ SCREEN_FINDS_SR1 = (
                      "on 4,613,855"),
     ("SWH", "second line", "a line on SWK's CIK and financials with no ISIN, flagged isAdr, at its own market cap: "
                            "no bar in the window, while SWK closes 91.19 to 118.33"),
+    ("ADAMH", "notes", "Adamas Trust's 9.875% senior notes due 2030 under the issuer's plain name, its own ISIN on "
+                       "ADAM's CIK (NYMTH's ISIN, under New York Mortgage Trust's old name): closes 23.30 to 24.97 on "
+                       "a median 23,800 shares a day against ADAM's 4.64 to 7.86 on 1,467,559"),
+    ("CIMO", "notes", "Chimera Investment's 9.250% senior notes due 2029 under the issuer's plain name, its own ISIN "
+                      "on CIM's CIK, listed 2024-08-22: closes 23.73 to 25.15 on a median 12,000 shares a day against "
+                      "CIM's 6.33 to 8.76 on 1,655,095"),
+    ("CIMP", "notes", "Chimera Investment's 8.875% senior notes due 2030 under the issuer's plain name, its own ISIN "
+                      "on CIM's CIK, listed 2025-09-18: closes 22.63 to 24.96 on a median 15,906 shares a day"),
+    ("FCRZ", "notes", "First Eagle Alternative Capital BDC's 6.75% notes due 2022, redeemed in June 2021, on FCRD's "
+                      "CIK with no ISIN: last bar 2021-06-18, closes 25.22 to 25.59 on a median 2,280 shares a day "
+                      "against FCRD's 4.23 to 4.77 on 45,116"),
+    ("FITBI", "preferred", "Fifth Third Bancorp's Series I preferred under the issuer's plain name, on FITB's CIK, the "
+                           "ISIN FITB-PI trades on: last bar 2026-07-10, closes 25.33 to 25.73 on a median 23,306 "
+                           "shares a day against FITB's 47.17 to 57.92 on 6,622,361"),
+    ("GAINL", "notes", "Gladstone Investment's notes listed in 2023 (its Series E term preferred held the ticker "
+                       "before), its own ISIN on GAIN's CIK: last bar 2025-12-15, closes 25.10 to 26.34 on a median "
+                       "4,550 shares a day against GAIN's 13.55 to 14.10 on 119,927"),
+    ("NEWTL", "notes", "Newtek Business Services' notes, its own ISIN on NEWT's CIK: last bar 2024-08-01, closes 24.93 "
+                       "to 25.27 on a median 3,662 shares a day against NEWT's 12.12 to 14.92 on 156,831"),
+    ("NYMTL", "preferred", "New York Mortgage Trust's Series F preferred under the issuer's plain name, on ADAM's CIK, "
+                           "the ISIN ADAML trades on: last bar 2025-09-30, closes 21.82 to 22.85 (ADAML's too) on a "
+                           "median 4,651 shares a day against NYMT's 6.57 to 7.41 on 602,200"),
+    ("PMTV", "notes", "PennyMac Mortgage Investment Trust's 9.00% senior notes due 2030 under the issuer's name, its "
+                      "own ISIN on PMT's CIK: closes 23.58 to 24.67 on a median 24,600 shares a day from 2026-11-03 "
+                      "against PMT's 6.75 to 8.28 on 2,707,500"),
+    ("KTH", "certificate", "CORTS trust certificates on PECO Energy Capital Trust III, on a CIK no other line shares: "
+                           "closes 27.65 to 29.00 on a median 617 shares a day"),
+    ("NSS", "notes", "NuStar Logistics' subordinated notes due 2043 (the profile name ends 'SB NT FX/FL 43'), its own "
+                     "ISIN on NS's CIK: last bar 2024-05-31, closes 25.17 to 25.44 on a median 28,500 shares a day "
+                     "against NS's 20.36 to 23.39 on 704,125 to its last bar on 2024-05-02"),
+    ("TANNL", "notes", "TravelCenters of America's senior notes (the profile name ends 'SR NT'), on TA's CIK with no "
+                       "ISIN: last bar 2023-05-26, closes 24.86 to 25.57 on a median 6,876 shares a day against TA's "
+                       "86.00 to 88.36 on 292,635 to its last bar on 2023-05-15"),
+    ("DHCNL", "notes", "Diversified Healthcare Trust's notes under the issuer's plain name, its own ISIN on DHC's CIK, "
+                       "listed 2020-01-02: closes 17.16 to 20.21 on a median 16,892 shares a day against DHC's 7.02 to "
+                       "8.06 on 1,448,540"),
+    ("OPINL", "notes", "Office Properties Income Trust's notes under the issuer's plain name, its own ISIN on OPI's "
+                       "CIK: last bar 2025-11-03, closes 1.86 to 7.35 on a median 25,700 shares a day against OPI's "
+                       "0.037 to 0.88 on 3,201,440"),
+    ("WHLRL", "notes", "Wheeler Real Estate Investment Trust's notes under the issuer's plain name, its own ISIN on "
+                       "WHLR's CIK: last bar 2026-08-19, closes 78.17 to 80.07 on 8 days, a median 50 shares a day, "
+                       "against WHLR's 0.2328 to 3.80 on 786,470"),
+    ("WHLRD", "preferred", "Wheeler Real Estate Investment Trust's Series D preferred under the issuer's plain name, "
+                           "its own ISIN on WHLR's CIK, listed 2017-07-21: closes 32.00 to 36.23 on a median 4 shares "
+                           "a day against WHLR's 0.2359 to 1.54 on 855,266"),
 )
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
