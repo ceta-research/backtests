@@ -56,9 +56,10 @@ has the sheet's currency (BAND_OUT). The latest sheet is picked before it is tes
 tie with a quarter; a line with no such sheet, a ratio of 0.1 or 10 on the dot, a sheet in another currency, a
 latest sheet with no equity, NaN equity, no currency, a blank currency, equity of 0 or under, or a profile row with
 no currency stays (BAND_IN, BAND_KEPT), and so does a ratio on 0.1 or 10 in decimals that floating point puts a hair
-outside. Eighteen kept lines push price-to-book's fillers PBF09 to PBF27 out of its 30. Both screens also run with --global and list the same rows. Each call taken out must fail, and so must each
-data_utils mutant (BAND_MUTANTS), run through both screens, the helpers' guards on bad column names (BAD_COLUMNS)
-and the band's lines it can't test (BAND_EDGES).
+outside. Eighteen kept lines push price-to-book's fillers PBF09 to PBF27 out of its 30. Both screens also run with
+--global and list the same rows. Each call taken out must fail, and so must each data_utils mutant (BAND_MUTANTS),
+run through both screens, the helpers' guards on bad column names (BAD_COLUMNS) and the band's lines it can't test
+(BAND_EDGES).
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -769,8 +770,8 @@ BAND_OUT = (
     + band_line("TIEFY", 0.0095, [sheet("TIEFY", NEW, book(0.0095, 0.001)),
                                   sheet("TIEFY", NEW, book(0.0095, 1), period="Q4")]))
 # Lines both keep, (symbol, P/B[, cap]), and their rows
-BAND_KEPT = [("FPHI", 0.544, 1.36e9), ("FPLO", 0.565, 1.13e9), ("AT01", 0.5),("IN95", 0.61), ("IN105", 0.62), ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67),
-             ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70), ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
+BAND_KEPT = [("FPHI", 0.544, 1.36e9), ("FPLO", 0.565, 1.13e9), ("AT01", 0.5), ("IN95", 0.61), ("IN105", 0.62),
+             ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67), ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70), ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
              ("LFX", 0.74), ("TIEQ", 0.75), ("LNAN", 0.76), ("LBLANK", 0.77)]
 BAND_IN = (
     band_line("AT01", 0.5, [sheet("AT01", NEW, 3e8)])               # 0.5 x 3e8 = cap / 10, on the dot
