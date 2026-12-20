@@ -61,6 +61,11 @@ preferred, a SPAC unit, a SPAC right and a fund, shaped like the live screens' l
 as ur-6 does except the lines in SR1_KEPT, which it keeps; screen_ordinary_sql pastes it as a filter. ur-6 keeps its
 index reasons. Its config, texts and the flag have must-fail mutants.
 
+screen_traded_sql is the traded test a standalone live screen pastes beside sr-1: a line stays only with a stock_eod
+bar of volume and adjClose above zero on the SCREEN_TRADED_DAYS days to the day, both ends in. TRADED_CASES hold
+each edge on a fixed day, and its mutants (the window, either bound, either test, the symbol link, the guard and the
+default day) must fail.
+
 Usage: python scripts/test_universe_rules.py
 """
 import copy
@@ -70,7 +75,7 @@ import os
 import re
 import sys
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import duckdb
@@ -2352,6 +2357,84 @@ def screen_filter_mutants():
     }
 
 
+TRADED_DAY = date(2026, 3, 16)
+# symbol: (its stock_eod bars as (days before TRADED_DAY, adjClose, volume), kept)
+TRADED_CASES = {
+    "ONDAY": ([(0, 10.0, 100.0)], True),
+    "EDGE": ([(13, 10.0, 100.0)], True),
+    "MIXED": ([(20, 10.0, 100.0), (3, 10.0, 0.0), (5, 10.0, 50.0)], True),
+    "PAST": ([(14, 10.0, 100.0)], False),
+    "AFTER": ([(-1, 10.0, 100.0)], False),
+    "ZERO": ([(2, 10.0, 0.0)], False),
+    "NOPX": ([(2, 0.0, 100.0)], False),
+    "NULLV": ([(2, 10.0, None)], False),
+    "NULLP": ([(2, None, 100.0)], False),
+    "NONE": ([], False),
+}
+TRADED_NOW = {"RECENT": 2, "STALE": 30}     # days before UTC today of each line's one traded bar
+
+
+def traded_con(today):
+    """cand (TRADED_CASES' symbols and TRADED_NOW's) and a stock_eod with a text date, as the warehouse holds it."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE, volume DOUBLE)")
+    rows = [(s, str(TRADED_DAY - timedelta(days=back)), px, vol)
+            for s, (bars, _) in TRADED_CASES.items() for back, px, vol in bars]
+    rows += [(s, str(today - timedelta(days=back)), 10.0, 100.0) for s, back in TRADED_NOW.items()]
+    con.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?)", rows)
+    con.execute("CREATE TABLE cand(symbol VARCHAR)")
+    con.executemany("INSERT INTO cand VALUES (?)", [(s,) for s in [*TRADED_CASES, *TRADED_NOW]])
+    return con
+
+
+def screen_traded_failures(m=du):
+    """screen_traded_sql(symbol, day) as a screen pastes it: a line stays with a bar of volume and adjClose above zero
+    on the 14 days to day, day and the 13th day before it in; UTC today with no day; a bare or _td. symbol refused."""
+    con, f = traded_con(datetime.now(timezone.utc).date()), []
+    if m.SCREEN_TRADED_DAYS != 14:
+        f.append(f"SCREEN_TRADED_DAYS is {m.SCREEN_TRADED_DAYS}, want 14")
+    sql = m.screen_traded_sql("c.symbol", TRADED_DAY)
+    if ";" in sql:
+        f.append("screen_traded_sql carries a ';'")
+    got = [r[0] for r in con.execute(f"SELECT c.symbol FROM cand c WHERE {sql} ORDER BY c.rowid").fetchall()]
+    want = [s for s, (_, kept) in TRADED_CASES.items() if kept]
+    if got != want:
+        f.append(f"screen_traded_sql on {TRADED_DAY} keeps {got}, want {want}")
+    got = [r[0] for r in con.execute(f"SELECT c.symbol FROM cand c WHERE {m.screen_traded_sql('c.symbol')}"
+                                     " ORDER BY c.rowid").fetchall()]
+    if got != ["RECENT"]:
+        f.append(f"screen_traded_sql with no day keeps {got}, want ['RECENT']")
+    for bad in ("symbol", "_td.symbol"):      # a bare name, or the subquery's own alias, binds inside the subquery
+        try:
+            m.screen_traded_sql(bad)
+            f.append(f"screen_traded_sql took {bad!r}")
+        except ValueError:
+            pass
+    return f
+
+
+def screen_traded_mutants():
+    """name: a screen_traded_sql that must fail screen_traded_failures, each made from the real one's text."""
+    real = du.screen_traded_sql
+
+    def edit(fn):
+        def sql(sym, day=None):
+            return fn(real(sym, day), day or datetime.now(timezone.utc).date())
+        return sql
+    since = lambda d: f"'{d - timedelta(days=13)}'"
+    return {
+        "a 15-day window": edit(lambda s, d: s.replace(since(d), f"'{d - timedelta(days=14)}'")),
+        "the lower bound exclusive": edit(lambda s, d: s.replace(f">= {since(d)}", f"> {since(d)}")),
+        "no upper bound": edit(lambda s, d: s.replace(f"_td.date <= '{d}'", "TRUE")),
+        "volume not tested": edit(lambda s, d: s.replace("_td.volume > 0", "TRUE")),
+        "adjClose not tested": edit(lambda s, d: s.replace("_td.adjClose > 0", "TRUE")),
+        "the symbol not linked": lambda sym, day=None: real(sym, day).replace(f"_td.symbol = {sym}", "TRUE"),
+        "a bare symbol taken": lambda sym, day=None: real(sym if "." in sym else f"c.{sym}", day),
+        "an _td. symbol taken": lambda sym, day=None: real(sym.replace("_td.", "c."), day),
+        "an old day by default": lambda sym, day=None: real(sym, day or TRADED_DAY),
+    }
+
+
 def sr1_mutants():
     """name: (data_utils with sr-1 or the index flag changed, the checks each of which must fail)."""
     cfg, real = du.SCREEN_RULES_V1, du.non_ordinary_sql
@@ -2384,6 +2467,9 @@ def sr1_mutants():
                                              (sr1_shape_failures,)),
         **{f"screen_ordinary_sql: {k}": (du_with(screen_ordinary_sql=fn), (screen_filter_failures,))
            for k, fn in screen_filter_mutants().items()},
+        **{f"screen_traded_sql: {k}": (du_with(screen_traded_sql=fn), (screen_traded_failures,))
+           for k, fn in screen_traded_mutants().items()},
+        "a 15-day traded window": (du_with(SCREEN_TRADED_DAYS=15), (screen_traded_failures,)),
     }
 
 
@@ -2492,6 +2578,8 @@ def main():
     expect("sr-1 config, hand list, texts and order", sr1_shape_failures())
     expect("screen_ordinary_sql: any flagged profile row out, sr-1's line ends by day, ADRs and lines with no profile"
            " row kept", screen_filter_failures())
+    expect("screen_traded_sql: a bar of volume and adjClose above zero on the 14 days to the day, UTC today by"
+           " default, a bare or _td. symbol refused", screen_traded_failures())
     for label, (m, checks) in sr1_mutants().items():
         for fn in checks:
             expect_fail(f"sr-1 {fn.__name__}, {label}", fn(m))
