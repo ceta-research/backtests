@@ -53,7 +53,7 @@ price-to-book and small-value (BOOK_CHECKED) also drop a line any profile row of
 Shell Companies industry (SHL1, SHL2), and a line whose P/B times the equity on its latest balance sheet is under a
 tenth or over ten times its market cap, where that equity is over 0, the cap is over 0 and a profile row of the line
 has the sheet's currency (BAND_OUT). The latest sheet is picked before it is tested, and an FY row wins a same-day
-tie with a quarter; a line with no such sheet, a ratio of 0.1 or 10 on the dot, a sheet in another currency, a
+tie with a quarter, then the earlier period, the larger equity and the first currency; a line with no such sheet, a ratio of 0.1 or 10 on the dot, a sheet in another currency, a
 latest sheet with no equity, NaN equity, no currency, a blank currency, equity of 0 or under, or a profile row with
 no currency stays (BAND_IN, BAND_KEPT), and so does a ratio on 0.1 or 10 in decimals that floating point puts a hair
 outside. Eighteen kept lines push price-to-book's fillers PBF09 to PBF27 out of its 30. Both screens also run with
@@ -768,10 +768,21 @@ BAND_OUT = (
     + band_line("DUPCCY", 0.009, [sheet("DUPCCY", NEW, book(0.009, 0.001))], profiles=[{"currency": "CNY"}])
     # the FY row wins a same-day tie with a quarter, whichever was filed first
     + band_line("TIEFY", 0.0095, [sheet("TIEFY", NEW, book(0.0095, 0.001)),
-                                  sheet("TIEFY", NEW, book(0.0095, 1), period="Q4")]))
+                                  sheet("TIEFY", NEW, book(0.0095, 1), period="Q4")])
+    # Further same-day ties, each pair in both orders: the earlier period (Q1 over Q2), the larger equity, and the
+    # first currency (AUD, a profile currency, over XXX, which none has) decide which sheet is read
+    + sum((band_line(s, pb, [sheet(s, NEW, *a), sheet(s, NEW, *b)][::d], profiles=[{"currency": "AUD"}])
+           for s, pb, a, b, d in [
+               ("TIEP1", 0.0096, (book(0.0096, 0.001), "USD", "Q1"), (book(0.0096, 1), "USD", "Q2"), 1),
+               ("TIEP2", 0.0097, (book(0.0097, 0.001), "USD", "Q1"), (book(0.0097, 1), "USD", "Q2"), -1),
+               ("TIEE1", 0.0098, (book(0.0098, 11),), (book(0.0098, 1),), 1),
+               ("TIEE2", 0.0099, (book(0.0099, 11),), (book(0.0099, 1),), -1),
+               ("TIEC1", 0.00991, (book(0.00991, 0.001), "AUD"), (book(0.00991, 0.001), "XXX"), 1),
+               ("TIEC2", 0.00992, (book(0.00992, 0.001), "AUD"), (book(0.00992, 0.001), "XXX"), -1)]), []))
 # Lines both keep, (symbol, P/B[, cap]), and their rows
 BAND_KEPT = [("FPHI", 0.544, 1.36e9), ("FPLO", 0.565, 1.13e9), ("AT01", 0.5), ("IN95", 0.61), ("IN105", 0.62),
-             ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67), ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70), ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
+             ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67), ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70),
+             ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
              ("LFX", 0.74), ("TIEQ", 0.75), ("LNAN", 0.76), ("LBLANK", 0.77)]
 BAND_IN = (
     band_line("AT01", 0.5, [sheet("AT01", NEW, 3e8)])               # 0.5 x 3e8 = cap / 10, on the dot
@@ -1102,6 +1113,10 @@ BAND_MUTANTS = {
     "every other industry read as a shell": ("AND _sh.industry = '", "AND _sh.industry <> '", ANSWER),
     "the band widened to 20": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 20.0", ANSWER),
     "the band narrowed to 5": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 5.0", ANSWER),
+    "no period tie-break": (" period, totalStockholdersEquity", " totalStockholdersEquity", ANSWER),
+    "no equity tie-break": (" totalStockholdersEquity DESC NULLS LAST,", "", ANSWER),
+    "no currency tie-break": (" DESC NULLS LAST,\"\n              \" reportedCurrency)",
+                              " DESC NULLS LAST)\"\n              \"", ANSWER),
     "no slack on the tenth": ("_pb.equity * (1 + {SCREEN_PB_SLACK}) <", "_pb.equity <", ANSWER),
     "no slack on ten times": (" * (1 + {SCREEN_PB_SLACK})))", "))", ANSWER),
     "the slack widened": ("SCREEN_PB_SLACK = 1e-9", "SCREEN_PB_SLACK = 0.2", ANSWER),
