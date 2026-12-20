@@ -48,6 +48,8 @@ D = date(2020, 4, 15)
 LINES = [f"L{i}" for i in range(8)]
 SEEDS = range(4)
 MIN_TRIES = 4
+DAY = "target_epoch = utc_epoch(target_date)"
+DOW_YIELD = "WHERE avail_epoch <= ? AND filing_epoch >= ?\n            ),\n            latest_metrics"
 # Mutants of a topic on the rule, each of which must fail a scenario: (topic, scenario, label, anchor, replacement).
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
@@ -60,6 +62,14 @@ MUTANTS = [
      "WHERE avail_epoch <= ? + 86400 AND filing_epoch >= ?"),
     ("rising-yield", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?",
      "WHERE m.filing_epoch <= ? AND m.filing_epoch >= ?"),
+    ("low-pe", "us", "the cap read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("low-pe", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("piotroski", "us", "every read a day after the filing date", DAY, DAY + " + 86400"),
+    ("piotroski", "hkse_2009", "every read a day late", DAY, DAY + " + 86400"),
+    ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
+     DOW_YIELD.replace("avail_epoch", "filing_epoch")),
+    ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -231,10 +241,12 @@ def scenarios_of(mod):
     return [n for n, (_, _, _, lr2) in SCENARIOS.items() if per_row or not lr2]
 
 
-def mutants():
-    """Each mutant must fail its scenario."""
+def mutants(topics):
+    """Each mutant of the topics must fail its scenario."""
     with tempfile.TemporaryDirectory() as tmp:
         for i, (topic, name, label, anchor, new) in enumerate(MUTANTS):
+            if topic not in topics:
+                continue
             with open(os.path.join(ROOT, topic, "backtest.py")) as fh:
                 src = fh.read()
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
@@ -260,7 +272,7 @@ def main():
             seen = run(mod, topic, name, args.verbose)
             print(f"  {topic} {name}: a late probe left the book alone; seed {seen[0]}, {seen[1]} saw a readable one")
     if not args.no_mutants:
-        mutants()
+        mutants(topics)
     print("PASS")
 
 
