@@ -4507,8 +4507,10 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
-# Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines, closes from
-# 2026-10-15 to 2026-12-11:
+# Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines: seven the
+# live lists held (closes from 2026-10-15 to 2026-12-11), then fifteen METHODOLOGY.md and DATA_QUALITY_ISSUES.md
+# document (closes from 2026-10-12 to 2026-12-18, or over the 60 days to the line's last bar), then WHLRD, found
+# beside WHLRL (closes from 2026-10-12 to 2026-12-18):
 SCREEN_FINDS_SR1 = (
     ("AGNCL", "preferred", "AGNC Investment's preferred under the issuer's plain name, its own ISIN on AGNC's CIK, "
                            "listed 2022-09-09: closes 22.79 to 25.07 against AGNC's 7.63 to 8.95"),
@@ -4526,6 +4528,51 @@ SCREEN_FINDS_SR1 = (
                      "on 4,613,855"),
     ("SWH", "second line", "a line on SWK's CIK and financials with no ISIN, flagged isAdr, at its own market cap: "
                            "no bar in the window, while SWK closes 91.19 to 118.33"),
+    ("ADAMH", "notes", "Adamas Trust's 9.875% senior notes due 2030 under the issuer's plain name, its own ISIN on "
+                       "ADAM's CIK (NYMTH's ISIN, under New York Mortgage Trust's old name): closes 23.30 to 24.97 on "
+                       "a median 23,800 shares a day against ADAM's 4.64 to 7.86 on 1,467,559"),
+    ("CIMO", "notes", "Chimera Investment's 9.250% senior notes due 2029 under the issuer's plain name, its own ISIN "
+                      "on CIM's CIK, listed 2024-08-22: closes 23.73 to 25.15 on a median 12,000 shares a day against "
+                      "CIM's 6.33 to 8.76 on 1,655,095"),
+    ("CIMP", "notes", "Chimera Investment's 8.875% senior notes due 2030 under the issuer's plain name, its own ISIN "
+                      "on CIM's CIK, listed 2025-09-18: closes 22.63 to 24.96 on a median 15,906 shares a day"),
+    ("FCRZ", "notes", "First Eagle Alternative Capital BDC's 6.75% notes due 2022, redeemed in June 2021, on FCRD's "
+                      "CIK with no ISIN: last bar 2021-06-18, closes 25.22 to 25.59 on a median 2,280 shares a day "
+                      "against FCRD's 4.23 to 4.77 on 45,116"),
+    ("FITBI", "preferred", "Fifth Third Bancorp's Series I preferred under the issuer's plain name, on FITB's CIK, the "
+                           "ISIN FITB-PI trades on: last bar 2026-07-10, closes 25.33 to 25.73 on a median 23,306 "
+                           "shares a day against FITB's 47.17 to 57.92 on 6,622,361"),
+    ("GAINL", "notes", "Gladstone Investment's notes listed in 2023 (its Series E term preferred held the ticker "
+                       "before), its own ISIN on GAIN's CIK: last bar 2025-12-15, closes 25.10 to 26.34 on a median "
+                       "4,550 shares a day against GAIN's 13.55 to 14.10 on 119,927"),
+    ("NEWTL", "notes", "Newtek Business Services' notes, its own ISIN on NEWT's CIK: last bar 2024-08-01, closes 24.93 "
+                       "to 25.27 on a median 3,662 shares a day against NEWT's 12.12 to 14.92 on 156,831"),
+    ("NYMTL", "preferred", "New York Mortgage Trust's Series F preferred under the issuer's plain name, on ADAM's CIK, "
+                           "the ISIN ADAML trades on: last bar 2025-09-30, closes 21.82 to 22.85 (ADAML's too) on a "
+                           "median 4,651 shares a day against NYMT's 6.57 to 7.41 on 602,200"),
+    ("PMTV", "notes", "PennyMac Mortgage Investment Trust's 9.00% senior notes due 2030 under the issuer's name, its "
+                      "own ISIN on PMT's CIK: closes 23.58 to 24.67 on a median 24,600 shares a day from 2026-11-03 "
+                      "against PMT's 6.75 to 8.28 on 2,707,500"),
+    ("KTH", "certificate", "CORTS trust certificates on PECO Energy Capital Trust III, on a CIK no other line shares: "
+                           "closes 27.65 to 29.00 on a median 617 shares a day"),
+    ("NSS", "notes", "NuStar Logistics' subordinated notes due 2043 (the profile name ends 'SB NT FX/FL 43'), its own "
+                     "ISIN on NS's CIK: last bar 2024-05-31, closes 25.17 to 25.44 on a median 28,500 shares a day "
+                     "against NS's 20.36 to 23.39 on 704,125 to its last bar on 2024-05-02"),
+    ("TANNL", "notes", "TravelCenters of America's senior notes (the profile name ends 'SR NT'), on TA's CIK with no "
+                       "ISIN: last bar 2023-05-26, closes 24.86 to 25.57 on a median 6,876 shares a day against TA's "
+                       "86.00 to 88.36 on 292,635 to its last bar on 2023-05-15"),
+    ("DHCNL", "notes", "Diversified Healthcare Trust's notes under the issuer's plain name, its own ISIN on DHC's CIK, "
+                       "listed 2020-01-02: closes 17.16 to 20.21 on a median 16,892 shares a day against DHC's 7.02 to "
+                       "8.06 on 1,448,540"),
+    ("OPINL", "notes", "Office Properties Income Trust's notes under the issuer's plain name, its own ISIN on OPI's "
+                       "CIK: last bar 2025-11-03, closes 1.86 to 7.35 on a median 25,700 shares a day against OPI's "
+                       "0.037 to 0.88 on 3,201,440"),
+    ("WHLRL", "notes", "Wheeler Real Estate Investment Trust's notes under the issuer's plain name, its own ISIN on "
+                       "WHLR's CIK: last bar 2026-08-19, closes 78.17 to 80.07 on 8 days, a median 50 shares a day, "
+                       "against WHLR's 0.2328 to 3.80 on 786,470"),
+    ("WHLRD", "preferred", "Wheeler Real Estate Investment Trust's Series D preferred under the issuer's plain name, "
+                           "its own ISIN on WHLR's CIK, listed 2017-07-21: closes 32.00 to 36.23 on a median 4 shares "
+                           "a day against WHLR's 0.2359 to 1.54 on 855,266"),
 )
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
@@ -4854,8 +4901,8 @@ class ListingGuard:
 
 
 # ---------------------------------------------------------------------------
-# Lag rule lr-1 (METHODOLOGY.md, Filing Lag): the day a fiscal-year row becomes readable. Opt-in per topic like the
-# universe rules: 52-week-high runs it, and every other topic keeps the 45-day lag until its own rerun.
+# Lag rules (METHODOLOGY.md, Filing Lag): the day a fiscal-year row becomes readable. Each version is frozen once a
+# topic's committed results store it: lr-1 dates a leg's rows with one count, lr-2 each row by its line's exchange.
 
 LAG_DAY = 86400
 _FOUR_MONTHS = "the annual financial report within four months of the year end"   # no national rule read
@@ -4908,6 +4955,13 @@ LAG_ERAS_V1 = {   # exchange: its earlier deadlines, each for a row whose period
     "SES": [{"period_end_before": "2003-12-31", "days": 90}],     # three months, a 12-month year begun before 2003
     "ASX": [{"period_end_before": "2004-06-30", "days": 75}],     # the preliminary final report's 75 days
 }
+
+
+def _lag_markets(markets, eras):
+    """A rule's markets block: {exchange: {days, source, eras where it has some}}."""
+    return {e: {"days": d, "source": s, **({"eras": eras[e]} if e in eras else {})} for e, (d, s) in markets.items()}
+
+
 LAG_RULES_V1 = {
     "version": "lr-1",
     "rule": ("a fiscal-year row is read from its availability day: on NYSE, NASDAQ and AMEX the earliest filing date "
@@ -4918,9 +4972,33 @@ LAG_RULES_V1 = {
            "no_date_days": 105,
            "source": ("Form 10-K General Instruction A.(2)(c): 90 days after the year end for a filer neither large "
                       "accelerated nor accelerated, plus the 15 days of Rule 12b-25(b)(2)(ii)")},
-    "markets": {e: {"days": d, "source": s, **({"eras": LAG_ERAS_V1[e]} if e in LAG_ERAS_V1 else {})}
-                for e, (d, s) in LAG_MARKETS_V1.items()},
+    "markets": _lag_markets(LAG_MARKETS_V1, LAG_ERAS_V1),
 }
+LAG_MARKETS_V2 = {
+    **LAG_MARKETS_V1,
+    "TSXV": (120, "NI 51-102 s. 4.2(b): the audited annual financial statements by the 120th day after the year end "
+                  "for a venture issuer"),
+    "MEX": (120, "CNBV Disposiciones de carácter general aplicables a las emisoras, Art. 33 fr. I(b): the annual "
+                 "report by 30 April; the audited annual statements follow the shareholders' meeting held within four "
+                 "months of the year end (fr. I(a))"),
+    "TLV": (90, "Securities Regulations (Periodic and Immediate Reports) 5730-1970, reg. 7(a): the periodic report, "
+                "with the audited annual statements, within three months of the end of the reporting year"),
+}
+_CANADA_PRE_2004 = [{"period_end_before": "2004-12-31", "days": 140}]   # NI 51-102 applies from years begun 2004
+LAG_ERAS_V2 = {**LAG_ERAS_V1, "TSX": _CANADA_PRE_2004, "TSXV": _CANADA_PRE_2004}
+LAG_RULES_V2 = {
+    "version": "lr-2",
+    "rule": ("a fiscal-year row is read from its availability day, set by its line's exchange in profile: on NYSE, "
+             "NASDAQ and AMEX the earliest filing date the vendor holds for it, after its period end and within "
+             "window_days of it, else no_date_days after the period end; on any other exchange with an entry its "
+             "market's days after the period end, the deadline its source names, or for a period end before an era's "
+             "period_end_before date the days of the earliest such era; a row whose line's exchange has no entry is "
+             "never read, and counts.unread holds those rows per exchange"),
+    "per_row": "profile.exchange",
+    "us": LAG_RULES_V1["us"],
+    "markets": _lag_markets(LAG_MARKETS_V2, LAG_ERAS_V2),
+}
+LAG_RULES_BY_VERSION = {r["version"]: r for r in (LAG_RULES_V1, LAG_RULES_V2)}   # a results block's version
 
 
 def us_filed_sql(sym_filter_sql, window_days):
@@ -4943,22 +5021,36 @@ def lag_days_sql(days, eras):
 
 
 class LagRule:
-    """One leg's lag rule (cfg: LAG_RULES_V1): load() dates each FY row of a topic's caches (avail_epoch), and
-    block() is the results file's lag_rule block (screen inputs only: equal in drop, ltp and both)."""
+    """One leg's lag rule (cfg: LAG_RULES_V1 or LAG_RULES_V2): load() dates each FY row of a topic's caches
+    (avail_epoch), and block() is the results file's lag_rule block (screen inputs only: equal in drop, ltp and
+    both)."""
 
-    def __init__(self, cfg=LAG_RULES_V1, exchanges=(), rows=0, us_dated=None):
-        """exchanges, rows and us_dated: a leg's counts as load() sets them, for a block built without a load."""
-        self.cfg = cfg
-        self.exchanges, self.us, self.rows, self.us_dated = tuple(exchanges), self.us_leg(exchanges), rows, us_dated
+    def __init__(self, cfg=LAG_RULES_V1, exchanges=(), rows=0, us_dated=None, unread=None):
+        """exchanges, rows, us_dated and unread: a leg's counts as load() sets them, for a block built without a
+        load. exchanges: the leg's exchanges (lr-1), or the exchanges whose entries dated its rows, sorted (lr-2);
+        unread (lr-2): {exchange, or "none" for a line with none: rows never read}."""
+        self.cfg, self.per_row = cfg, bool(cfg.get("per_row"))
+        self.exchanges, self.rows, self.us_dated = tuple(exchanges), rows, us_dated
+        self.unread = dict(unread or {})
 
     def us_leg(self, exchanges):
         """True for a leg of one or more exchanges, every one of them a US exchange."""
         return bool(exchanges) and all(e in self.cfg["us"]["exchanges"] for e in exchanges)
 
+    def has_us(self, exchanges):
+        """True when any of these exchanges is a US one: its rows may carry a filing date."""
+        return any(e in self.cfg["us"]["exchanges"] for e in exchanges)
+
+    def known(self):
+        """The exchanges the rule has an entry for: its markets and the US exchanges."""
+        return set(self.cfg["markets"]) | set(self.cfg["us"]["exchanges"])
+
     def schedule(self, exchanges):
         """(days, eras): the leg's days after the period end for a row with no filing date, and its markets' eras.
         A leg has one: ValueError for a leg with none, one that mixes markets of different days or eras (US and
-        others among them), or one with no entry."""
+        others among them), or one with no entry. lr-1 only: lr-2 dates each row by its own exchange."""
+        if self.per_row:
+            raise ValueError(f"lag rule {self.cfg['version']} dates each row by its line's exchange: no leg schedule")
         us, markets = self.cfg["us"], self.cfg["markets"]
         if self.us_leg(exchanges):
             return us["no_date_days"], []
@@ -4974,35 +5066,77 @@ class LagRule:
 
     def load(self, client, con, exchanges, tables, sym_filter_sql, verbose=False):
         """avail_epoch on every row of each table in `tables` (symbol, filing_epoch: FY rows by period end): the US
-        filing date where the vendor holds one (one query, US legs only), else filing_epoch plus the leg's days, or
-        the days of the earliest-dated era whose period_end_before date the period end is before."""
-        days, eras = self.schedule(exchanges)
-        self.exchanges = tuple(exchanges)
-        self.us = self.us_leg(exchanges)
+        filing date where the vendor holds one (one query, only where the leg has a US line), else filing_epoch plus
+        its days, or the days of the earliest-dated era whose period_end_before date the period end is before. lr-1
+        takes the leg's days (schedule); lr-2 the days of each row's line's exchange (lag_line), a row whose exchange
+        has no entry left NULL, so never read. A second call dates every row again."""
+        us = self.cfg["us"]
+        if self.per_row:
+            days, us_sql = self._lines(client, con, sym_filter_sql, verbose)
+        else:
+            d, eras = self.schedule(exchanges)
+            self.exchanges, self.us = tuple(exchanges), self.us_leg(exchanges)
+            days, us_sql = lag_days_sql(d, eras), sym_filter_sql if self.us else None
         con.execute("CREATE OR REPLACE TABLE lag_filed(symbol VARCHAR, period_epoch BIGINT, filed_epoch BIGINT)")
-        if self.us:
-            n = query_parquet(client, us_filed_sql(sym_filter_sql, self.cfg["us"]["window_days"]), con,
-                              "_lag_filed_raw", verbose=verbose)
+        if us_sql:
+            n = query_parquet(client, us_filed_sql(us_sql, us["window_days"]), con, "_lag_filed_raw", verbose=verbose)
             if n:
                 con.execute("INSERT INTO lag_filed SELECT symbol, period_epoch, date_diff('second', TIMESTAMP"
                             " '1970-01-01', CAST(filed AS TIMESTAMP)) FROM _lag_filed_raw")
             con.execute("DROP TABLE _lag_filed_raw")
+        if self.per_row:   # a line also listed in the US but dated by another exchange
+            con.execute("DELETE FROM lag_filed WHERE NOT EXISTS (SELECT 1 FROM lag_line l WHERE l.symbol ="
+                        f" lag_filed.symbol AND l.exchange IN ({_sql_list(us['exchanges'])}))")
         for t in tables:
-            con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-            con.execute(f"UPDATE {t} SET avail_epoch = CAST(filing_epoch AS BIGINT) + {lag_days_sql(days, eras)}"
-                        f" * {LAG_DAY}")
+            row_days = f"(SELECT {days} FROM lag_line l WHERE l.symbol = {t}.symbol)" if self.per_row else days
+            con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS avail_epoch BIGINT")
+            con.execute(f"UPDATE {t} SET avail_epoch = CAST(filing_epoch AS BIGINT) + {row_days} * {LAG_DAY}")
             con.execute(f"UPDATE {t} SET avail_epoch = f.filed_epoch FROM lag_filed f"
                         f" WHERE f.symbol = {t}.symbol AND f.period_epoch = {t}.filing_epoch")
         keys = " UNION ALL ".join(f"SELECT symbol, filing_epoch FROM {t}" for t in tables)
-        self.rows, dated = con.execute(f"SELECT count(*), count(f.filed_epoch) FROM (SELECT DISTINCT symbol,"
-                                       f" filing_epoch FROM ({keys})) k LEFT JOIN lag_filed f"
-                                       " ON f.symbol = k.symbol AND f.period_epoch = k.filing_epoch").fetchone()
-        self.us_dated = dated if self.us else None
+        by_ex = con.execute(f"SELECT {'l.exchange' if self.per_row else 'NULL'}, count(*), count(f.filed_epoch)"
+                            f" FROM (SELECT DISTINCT symbol, filing_epoch FROM ({keys})) k"
+                            + (" LEFT JOIN lag_line l ON l.symbol = k.symbol" if self.per_row else "") +
+                            " LEFT JOIN lag_filed f ON f.symbol = k.symbol AND f.period_epoch = k.filing_epoch"
+                            " GROUP BY ALL").fetchall()
+        self.rows = sum(n for _, n, _ in by_ex)
+        if self.per_row:
+            known = self.known()
+            self.exchanges = tuple(sorted(e for e, _, _ in by_ex if e in known))
+            self.us = self.has_us(self.exchanges)
+            self.unread = {}
+            for e, n, _ in by_ex:   # no line (NULL) and an empty exchange both count as "none"
+                if e not in known:
+                    self.unread[e or "none"] = self.unread.get(e or "none", 0) + n
+        self.us_dated = sum(d for _, _, d in by_ex) if self.us else None
+
+    def _lines(self, client, con, sym_filter_sql, verbose=False):
+        """lr-2: lag_line(symbol, exchange), each line's exchange in profile (the first by name where it has two),
+        and (each row's days as SQL on l.exchange, NULL for an exchange with no entry; the US filing query's line
+        filter, None when no line is on a US exchange)."""
+        us = self.cfg["us"]
+        n = query_parquet(client, f"SELECT symbol, exchange FROM profile WHERE {sym_filter_sql}", con,
+                          "_lag_line_raw", verbose=verbose)
+        con.execute("CREATE OR REPLACE TABLE lag_line(symbol VARCHAR, exchange VARCHAR)")
+        if n:
+            con.execute("INSERT INTO lag_line SELECT symbol, MIN(exchange) FROM _lag_line_raw GROUP BY symbol")
+        con.execute("DROP TABLE _lag_line_raw")
+        whens = "".join(f" WHEN '{e}' THEN {us['no_date_days']}" for e in us["exchanges"])
+        whens += "".join(f" WHEN '{e}' THEN {lag_days_sql(m['days'], m.get('eras', []))}"
+                         for e, m in self.cfg["markets"].items())
+        us_in = _sql_list(us["exchanges"])
+        has_us = con.execute(f"SELECT count(*) FROM lag_line WHERE exchange IN ({us_in})").fetchone()[0]
+        return (f"(CASE l.exchange{whens} END)",
+                f"{sym_filter_sql} AND symbol IN (SELECT symbol FROM profile WHERE exchange IN ({us_in}))"
+                if has_us else None)
 
     def block(self):
         us = self.cfg["us"]
         markets = {e: {"days": us["no_date_days"], "source": us["source"]} if e in us["exchanges"]
                    else copy.deepcopy(self.cfg["markets"][e]) for e in self.exchanges}
+        counts = {"rows": self.rows, "us_filing_dated": self.us_dated}
+        if self.per_row:
+            counts["unread"] = dict(sorted(self.unread.items()))
         return {"version": self.cfg["version"], "rule": self.cfg["rule"],
                 "us": {k: us[k] for k in ("exchanges", "filing_date", "window_days", "no_date_days")},
-                "markets": markets, "counts": {"rows": self.rows, "us_filing_dated": self.us_dated}}
+                "markets": markets, "counts": counts}
