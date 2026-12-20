@@ -66,7 +66,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Data: `fmp.key_metrics_ttm`
 - Scope: US lines; GLTO repeats DMRA and QD repeats HTT; DMRA's per-share values
 - Status: open
-- Known since: 2026-06-17
+- Known since: 2026-06-12
 - Last checked: 2026-06-17
 - Next check: 2027-01-31
 - Reported to FMP: 2026-06-17, no reply recorded
