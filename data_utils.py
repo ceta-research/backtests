@@ -4660,6 +4660,7 @@ def screen_pb_band_sql(symbol, pb, mktcap):
               " reportedCurrency) AS rn FROM balance_sheet")
     return (f"NOT EXISTS (SELECT 1 FROM ({latest}) _pb WHERE _pb.symbol = {symbol}"
             f" AND _pb.rn = 1 AND _pb.equity > 0 AND {mktcap} > 0"
+            f" AND isfinite(_pb.equity) AND isfinite({mktcap}) AND isfinite({pb}) AND TRIM(_pb.currency) <> ''"
             f" AND EXISTS (SELECT 1 FROM profile _pc WHERE _pc.symbol = {symbol} AND _pc.currency = _pb.currency)"
             f" AND ({pb} * _pb.equity < {mktcap} / {SCREEN_PB_BAND}"
             f" OR {pb} * _pb.equity > {mktcap} * {SCREEN_PB_BAND}))")

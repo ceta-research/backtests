@@ -54,11 +54,11 @@ Shell Companies industry (SHL1, SHL2), and a line whose P/B times the equity on 
 tenth or over ten times its market cap, where that equity is over 0, the cap is over 0 and a profile row of the line
 has the sheet's currency (BAND_OUT). The latest sheet is picked before it is tested, and an FY row wins a same-day
 tie with a quarter; a line with no such sheet, a ratio of 0.1 or 10 on the dot, a sheet in another currency, a
-latest sheet with no equity, no currency, equity of 0 or under, or a profile row with no currency stays (BAND_IN,
-BAND_KEPT). Fourteen kept lines push price-to-book's fillers PBF13 to PBF27 out of its 30. Both screens also run
-with --global and list the same rows. Each call taken out must fail, and so must each data_utils mutant
-(BAND_MUTANTS), run through both screens, the helpers' guards on bad column names (BAD_COLUMNS) and the band's
-lines it can't test (BAND_EDGES).
+latest sheet with no equity, NaN equity, no currency, a blank currency, equity of 0 or under, or a profile row with
+no currency stays (BAND_IN, BAND_KEPT). Sixteen kept lines push price-to-book's fillers PBF11 to PBF27 out of its
+30. Both screens also run with --global and list the same rows. Each call taken out must fail, and so must each
+data_utils mutant (BAND_MUTANTS), run through both screens, the helpers' guards on bad column names (BAD_COLUMNS)
+and the band's lines it can't test (BAND_EDGES).
 
 Each mutant of a screen, or of high-yield-quality's backtest.py, must fail a check by a wrong answer.
 
@@ -771,7 +771,7 @@ BAND_OUT = (
 # Lines both keep, (symbol, P/B), and their rows
 BAND_KEPT = [("AT01", 0.5), ("IN95", 0.61), ("IN105", 0.62), ("AT10", 0.625), ("FXBV", 0.64), ("NEWOK", 0.67),
              ("NULLCCY", 0.68), ("DUPOK", 0.69), ("LNULL", 0.70), ("LNOCCY", 0.71), ("LNEG", 0.72), ("LZERO", 0.73),
-             ("LFX", 0.74), ("TIEQ", 0.75)]
+             ("LFX", 0.74), ("TIEQ", 0.75), ("LNAN", 0.76), ("LBLANK", 0.77)]
 BAND_IN = (
     band_line("AT01", 0.5, [sheet("AT01", NEW, 3e8)])               # 0.5 x 3e8 = cap / 10, on the dot
     + band_line("IN95", 0.61, [sheet("IN95", NEW, book(0.61, 9.5))])
@@ -785,8 +785,10 @@ BAND_IN = (
     + sum((band_line(s, pb, [sheet(s, NEW, eq, currency=ccy), sheet(s, OLD, book(pb, 0.001))])
            for s, pb, eq, ccy in [("LNULL", 0.70, None, "USD"), ("LNOCCY", 0.71, book(0.71, 1), None),
                                   ("LNEG", 0.72, -1e9, "USD"), ("LZERO", 0.73, 0.0, "USD"),
-                                  ("LFX", 0.74, book(0.74, 1), "CNY")]), [])
-    + band_line("TIEQ", 0.75, [sheet("TIEQ", NEW, book(0.75, 0.001), period="Q4"), sheet("TIEQ", NEW, book(0.75, 1))]))
+                                  ("LFX", 0.74, book(0.74, 1), "CNY"), ("LNAN", 0.76, float("nan"), "USD")]), [])
+    + band_line("TIEQ", 0.75, [sheet("TIEQ", NEW, book(0.75, 0.001), period="Q4"), sheet("TIEQ", NEW, book(0.75, 1))])
+    # a blank currency on both sides is no known currency
+    + band_line("LBLANK", 0.77, [sheet("LBLANK", NEW, book(0.77, 0.001), currency=" ")], currency=" "))
 
 
 def grower(sym, industry, prior, now, filed=True, bars=TRADED, **profile):
@@ -936,7 +938,7 @@ NAMED = {
                                    ("NEAR", 1.0, [(12, 100.0, 1e6)])]
                + [(f"PBF{i:02d}", 1.25 + 0.005 * i, TRADED) for i in range(28)]), [])
         + BAND_OUT + BAND_IN,
-        # BAND_KEPT's 14 lines push PBF13 to PBF27 out of the 30
+        # BAND_KEPT's 16 lines push PBF11 to PBF27 out of the 30
         rows_with(book_rows(
                       [(0.8, {"symbol": "PB1", "companyName": "PB1 Inc", "pb_ratio": 0.8, "roe_pct": 12.0,
                               "book_value_per_share": 25.0, "mktcap_b": 5.0}),
@@ -1106,6 +1108,10 @@ BAND_MUTANTS = {
         ' AS rn FROM balance_sheet"', " AS rn FROM balance_sheet WHERE reportedCurrency = 'USD'\"", ANSWER),
     "negative equity tested": (" AND _pb.equity > 0", "", ANSWER),
     "a nonpositive cap tested": (" AND {mktcap} > 0", "", ANSWER),
+    "NaN equity tested": (" AND isfinite(_pb.equity)", "", ANSWER),
+    "a NaN cap tested": (" AND isfinite({mktcap})", "", ANSWER),
+    "a NaN P/B tested": (" AND isfinite({pb})", "", ANSWER),
+    "a blank currency tested": (" AND TRIM(_pb.currency) <> ''", "", ANSWER),
     "a sheet in any currency tested": (" AND " + PC_SQL, "", ANSWER),
     "a profile with no currency matching": ("AND _pc.currency = _pb.currency",
                                             "AND COALESCE(_pc.currency, _pb.currency) = _pb.currency", ANSWER),
@@ -1118,7 +1124,7 @@ BAND_MUTANTS = {
 BAD_COLUMNS = {"screen_not_shell_sql": ("_sh", "_SH"), "screen_pb_band_sql": ("_pb", "_PC")}
 # (symbol, P/B, cap) the band can't test, each kept, and CTRL, which it drops
 BAND_EDGES = [("CAP0", 0.001, 0.0), ("CAPNEG", 0.001, -1.0), ("CAPNULL", 0.001, None), ("PBNULL", None, BAND_CAP),
-              ("CTRL", 0.001, BAND_CAP)]
+              ("CAPNAN", 0.001, float("nan")), ("PBNAN", float("nan"), BAND_CAP), ("CTRL", 0.001, BAND_CAP)]
 
 
 def guard_failures(du):
