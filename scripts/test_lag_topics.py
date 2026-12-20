@@ -139,9 +139,16 @@ def dow_and_fx(lines, day):
                                    for c, px in (("INR", 80.0), ("CAD", 1.3), ("HKD", 7.8)) for d in days]}
 
 
+def cheap_by_line(table, symbol, period_end):
+    """A P/B fixed by the line, lowest on L0, and a cap over every market's floor that moves with the period end:
+    piotroski's value fifth of a two-market leg then holds a line of each, and a probe's new year moves its cap."""
+    return {"financial_ratios": {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:])},
+            "key_metrics": {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)}}.get(table, {})
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
-SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning}
+SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
@@ -196,11 +203,11 @@ def with_probe(topic, rows, probe, period_end, filed, currency):
 
 def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
     """Check one scenario: a leg of markets ((exchange, currency, days) each) run as exchanges (None: pooled) on day.
-    Tries (seed, probe line) pairs in order, a late probe on each, until a readable probe has changed the book and
-    MIN_TRIES pairs are done. Returns that pair."""
-    seen, tried, full = None, 0, leg(topic, markets, day)
+    Tries (seed, probe line) pairs in order, a late probe on each, until a readable probe on each of the leg's
+    exchanges has changed the book and MIN_TRIES pairs are done. Returns {exchange: that pair}."""
+    seen, tried, full = {}, 0, leg(topic, markets, day)
     for seed, probe in ((s, p) for s in SEEDS for p in LINES):
-        if seen is not None and tried >= MIN_TRIES:
+        if len(seen) == len(markets) and tried >= MIN_TRIES:
             break
         tried += 1
         currency = market(markets, probe)[1]
@@ -215,13 +222,15 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
                     exchanges, seed, day, verbose)
         check(late == without, f"{name}: {probe}'s FY rows, readable only the day after {day}, change the book on "
                                f"{day} (seed {seed}):\n  without {without}\n  with    {late}")
-        if seen is None:
+        exchange = market(markets, probe)[0]
+        if exchange not in seen:
             readable = book(mod, topic, with_probe(topic, base, probe, *readable_rows, currency), exchanges, seed, day,
                             verbose)
             if readable != without:
-                seen = (seed, probe)
-    check(seen is not None, f"{name}: no seed or probe line's readable FY rows changed the book, so the scenario "
-                            "can't see a late read: give the topic rows it selects from")
+                seen[exchange] = (seed, probe)
+    missing = [m[0] for m in markets if m[0] not in seen]
+    check(not missing, f"{name}: no seed or probe line's readable FY rows on {', '.join(missing)} changed the book, "
+                       "so the scenario can't see a late read there: give the topic rows it selects from")
     return seen
 
 
@@ -276,7 +285,8 @@ def main():
         mod = load_topic(topic)
         for name in scenarios_of(mod):
             seen = run(mod, topic, name, args.verbose)
-            print(f"  {topic} {name}: a late probe left the book alone; seed {seen[0]}, {seen[1]} saw a readable one")
+            saw = "; ".join(f"seed {s}, {p} on {ex}" for ex, (s, p) in seen.items())
+            print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
     if not args.no_mutants:
         mutants(topics)
     print("PASS")

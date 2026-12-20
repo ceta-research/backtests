@@ -181,7 +181,8 @@ def screen_and_score(con, target_date, mktcap_min):
 
     Returns dict: {symbol: (score, market_cap)}
     """
-    # Current statements became readable in the last 400 days. Compare each to its prior readable period.
+    # The current year is the latest income row readable in the last 400 days, the year before the latest readable
+    # one ending earlier. Balance and cash-flow rows are read for those same two years (period ends within 180 days).
     target_epoch = utc_epoch(target_date)
     fresh_since_epoch = utc_epoch(target_date - timedelta(days=400))
 
@@ -201,30 +202,36 @@ def screen_and_score(con, target_date, mktcap_min):
             JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) ic USING (symbol)
             WHERE avail_epoch <= ? AND filing_epoch < ic.curr_epoch
         ),
+        years AS (
+            SELECT c.symbol, c.filing_epoch AS curr_epoch, p.filing_epoch AS prev_epoch
+            FROM inc_curr c JOIN inc_prev p ON p.symbol = c.symbol AND p.rn = 1
+            WHERE c.rn = 1
+        ),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
                 longTermDebt, totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch),
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE avail_epoch <= ? AND avail_epoch > ?
+            FROM balance_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= ? AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
         ),
         bal_prev AS (
             SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets, totalCurrentLiabilities,
                 totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.prev_epoch),
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache
-            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) bc USING (symbol)
-            WHERE avail_epoch <= ? AND filing_epoch < bc.curr_epoch
+            FROM balance_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= ? AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
         ),
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cashflow_cache WHERE avail_epoch <= ? AND avail_epoch > ?
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch), operatingCashFlow DESC NULLS LAST) AS rn
+            FROM cashflow_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= ? AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
@@ -284,9 +291,9 @@ def screen_and_score(con, target_date, mktcap_min):
     """, [
         target_epoch, fresh_since_epoch,
         target_epoch,
-        target_epoch, fresh_since_epoch,
         target_epoch,
-        target_epoch, fresh_since_epoch,
+        target_epoch,
+        target_epoch,
         target_epoch,
         target_epoch,
         mktcap_min,
@@ -673,8 +680,11 @@ def main():
 
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year, lag.block())
-    print_summary(output, benchmark_name=benchmark_name)
-    if ltp:
+    if "error" in output:
+        print(f"\n{universe_name}: {output['error']}")
+    else:
+        print_summary(output, benchmark_name=benchmark_name)
+    if ltp and "error" not in output:
         # Headline track is score_8_9; low/all LTP metrics ride along for context.
         valid = [p for p in periods if p["spy_return"] is not None]
         block = ltp.results_block(args.exit_method, valid, periods_per_year, risk_free_rate, key="high_return")
