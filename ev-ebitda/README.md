@@ -11,7 +11,9 @@ EV/EBITDA captures what P/E misses: debt. Enterprise Value = Market Cap + Net De
 
 ## Data Source
 
-Ceta Research (FMP financial data warehouse). Annual FY financials from `key_metrics` table. Point-in-time with 45-day filing lag (no look-ahead bias).
+Ceta Research (FMP financial data warehouse). Annual FY financials from `key_metrics` table. Point-in-time (no look-ahead bias).
+
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 
 ## Usage
 
@@ -81,7 +83,7 @@ See `backtests/DATA_QUALITY_ISSUES.md` for full documentation.
 - **ROE filter (> 10%)**: Avoids value traps — companies with positive EBITDA but no real earnings power.
 - **Market cap filter**: Exchange-specific thresholds (see `cli_utils.MKTCAP_THRESHOLD_MAP`). Targets $200-500M USD-equivalent to ensure liquid mid-to-large cap stocks.
 - **Excluded financials**: Not a hard filter in this backtest. Banks/insurers typically have negative EV/EBITDA (not applicable) and are naturally filtered out by the EV/EBITDA > 0 condition.
-- **Look-ahead bias prevention**: 45-day lag applied. Data from annual filing dated before (rebalance_date - 45 days).
+- **Look-ahead bias prevention**: see Filing lag under Data Source.
 
 ## References
 

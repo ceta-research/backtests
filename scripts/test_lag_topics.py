@@ -168,18 +168,47 @@ def dow_and_fx(lines, day):
                                    for c, px in (("INR", 80.0), ("CAD", 1.3), ("HKD", 7.8)) for d in days]}
 
 
+def big_cap(table, symbol, period_end):
+    """A cap over every market's floor that moves with the period end, so a probe's new year moves its line's cap."""
+    return {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)} if table == "key_metrics" else {}
+
+
 def cheap_by_line(table, symbol, period_end):
-    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and a cap over every market's
-    floor that moves with the period end: piotroski's value fifth is then the lines with the newest readable year,
-    so a probe's year read early moves its line into it, and a probe's new year moves its cap."""
+    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and big_cap's cap:
+    piotroski's value fifth is then the lines with the newest readable year, so a probe's year read early moves its
+    line into it."""
     age = (date(D.year + 1, 1, 1) - period_end).days / 365
-    return {"financial_ratios": {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age},
-            "key_metrics": {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)}}.get(table, {})
+    pb = {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age} if table == "financial_ratios" else {}
+    return {**pb, **big_cap(table, symbol, period_end)}
+
+
+def alternating(flip_table, on, off, steady):
+    """A shape: big_cap's cap, steady's {table: columns} that pass the topic's screen, and flip_table's columns `on`
+    (passing) in alternate years, offset by the line, else `off`: a line's newest year read early or late then
+    moves it in or out of the book, and on half the lines its year before is in it, so another table's row read
+    early moves its cap there."""
+    def shape(table, symbol, period_end):
+        cols = {**big_cap(table, symbol, period_end), **steady.get(table, {})}
+        if table == flip_table:
+            cols.update(on if (period_end.year + int(symbol[1:])) % 2 else off)
+        return cols
+    return shape
 
 
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
-SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line}
+SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
+         "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
+                                       {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
+                                        "financial_ratios": {"interestCoverageRatio": 10.0}}),
+         "peg-ratio": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
+                                  {"key_metrics": {"returnOnEquity": 0.2},
+                                   "financial_ratios": {"priceToEarningsGrowthRatio": 0.5,
+                                                        "priceToEarningsRatio": 15.0}}),
+         "rd-efficiency": alternating("income_statement", {"researchAndDevelopmentExpenses": 1e9},
+                                      {"researchAndDevelopmentExpenses": 5e9},
+                                      {"key_metrics": {"returnOnEquity": 0.2},
+                                       "income_statement": {"revenue": 1e10, "grossProfit": 6e9}})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
