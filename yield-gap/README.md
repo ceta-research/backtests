@@ -59,10 +59,12 @@ python3 yield-gap/backtest.py --cloud --preset us
 ## Data Source
 
 Financial data: FMP (via Ceta Research warehouse)
-- `earningsYield`: from `key_metrics` (FY, point-in-time with 45-day lag)
+- `earningsYield`: from `key_metrics` (FY)
 - `returnOnEquity`: from `key_metrics` (FY)
 - `debtToEquityRatio`: from `financial_ratios` (FY)
 - Prices: from `stock_eod` (adjusted close)
+
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 
 ## Files
 

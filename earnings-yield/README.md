@@ -34,7 +34,7 @@ Greenblatt, J. (2005). *The Little Book That Beats the Market*. Wiley. (Earnings
 - Source: Ceta Research (FMP financial data warehouse)
 - Period: 2000–2025
 - Universe: Exchange-specific (see results)
-- Rebalancing lag: 45 days after fiscal year end (point-in-time, no look-ahead bias)
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 
 ## Results
 

@@ -60,7 +60,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         domicile_sql_condition,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -76,6 +76,7 @@ DE_MAX = 2.0                 # Debt-to-equity < 2.0 (avoid dangerous leverage)
 MAX_STOCKS = 30              # Top 30 by earnings yield, equal weight
 MIN_STOCKS = 10              # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
+LAG_RULES = LAG_RULES_V2
 DEFAULT_REBALANCE_MONTHS = [1]  # January
 MAX_SINGLE_RETURN = 2.0      # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0        # Skip stocks with entry price < $1 (price data artifact)
@@ -95,17 +96,18 @@ def get_effective_ey_threshold(risk_free_rate):
     return max(EARNINGS_YIELD_MIN, risk_free_rate + SPREAD_ABOVE_RFR)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        metrics_cache(symbol, earningsYield, returnOnEquity, marketCap, filing_epoch, period)
-        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period)
+        metrics_cache(symbol, earningsYield, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Opt-in domicile filter: restrict to companies HEADQUARTERED in the
     # exchange's country, not merely listed on it. Off by default.
     dom_cond = domicile_sql_condition(exchanges) if domicile else ""
@@ -167,6 +169,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -212,7 +215,7 @@ def screen_stocks(con, target_date, mktcap_min, ey_threshold):
     Returns list of (symbol, market_cap) tuples sorted by earnings yield DESC.
 
     Logic:
-    - Most recent FY filing <= cutoff date (45-day lag for point-in-time)
+    - Most recent FY row available on the target date under lag rule lr-2
     - Earnings yield > ey_threshold (exchange-specific, based on rfr + spread)
     - Earnings yield < 50% (data quality cap)
     - ROE > 8% (profitability quality)
@@ -220,7 +223,7 @@ def screen_stocks(con, target_date, mktcap_min, ey_threshold):
     - Market cap > exchange-specific threshold
     - Rank: highest earnings yield first (widest gap)
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH km AS (
@@ -228,13 +231,13 @@ def screen_stocks(con, target_date, mktcap_min, ey_threshold):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                     earningsYield DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         fr AS (
             SELECT symbol, debtToEquityRatio, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         )
         SELECT km.symbol, km.marketCap, km.earningsYield
         FROM km
@@ -248,7 +251,7 @@ def screen_stocks(con, target_date, mktcap_min, ey_threshold):
           AND km.marketCap > ?
         ORDER BY km.earningsYield DESC, km.symbol
         LIMIT ?
-    """, [cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch,
           ey_threshold, EARNINGS_YIELD_MAX,
           ROE_MIN, DE_MAX,
           mktcap_min,
@@ -481,8 +484,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             domicile=domicile)
+                             domicile=domicile, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -543,6 +547,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                           frequency, periods_per_year, cash_periods, avg_stocks, ey_threshold,
                           benchmark_symbol=benchmark_symbol, benchmark_name=benchmark_name,
                           domicile=domicile)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

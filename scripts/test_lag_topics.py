@@ -39,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 import screens   # noqa: E402
-from cli_utils import get_mktcap_threshold   # noqa: E402
+from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
 from test_data_checks import FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
@@ -76,6 +76,32 @@ MUTANTS = [
     ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
      DOW_YIELD.replace("avail_epoch", "filing_epoch")),
     ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("ev-ebitda", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("ev-ebitda", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("net-debt-ebitda", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("net-debt-ebitda", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("earnings-yield", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("earnings-yield", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("earnings-yield", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("peg-ratio", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("peg-ratio", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("peg-ratio", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("rd-efficiency", "us", "the income read cut on the period end", "FROM income_cache\n            WHERE avail_epoch <= ?",
+     "FROM income_cache\n            WHERE filing_epoch <= ?"),
+    ("rd-efficiency", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("rd-efficiency", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("yield-gap", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("yield-gap", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
+     "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
+    ("yield-gap", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -142,23 +168,54 @@ def dow_and_fx(lines, day):
                                    for c, px in (("INR", 80.0), ("CAD", 1.3), ("HKD", 7.8)) for d in days]}
 
 
+def big_cap(table, symbol, period_end):
+    """A cap over every market's floor that moves with the period end, so a probe's new year moves its line's cap."""
+    return {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)} if table == "key_metrics" else {}
+
+
 def cheap_by_line(table, symbol, period_end):
-    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and a cap over every market's
-    floor that moves with the period end: piotroski's value fifth is then the lines with the newest readable year,
-    so a probe's year read early moves its line into it, and a probe's new year moves its cap."""
+    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and big_cap's cap:
+    piotroski's value fifth is then the lines with the newest readable year, so a probe's year read early moves its
+    line into it."""
     age = (date(D.year + 1, 1, 1) - period_end).days / 365
-    return {"financial_ratios": {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age},
-            "key_metrics": {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)}}.get(table, {})
+    pb = {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age} if table == "financial_ratios" else {}
+    return {**pb, **big_cap(table, symbol, period_end)}
+
+
+def alternating(flip_table, on, off, steady):
+    """A shape: big_cap's cap, steady's {table: columns} that pass the topic's screen, and flip_table's columns `on`
+    (passing) in alternate years, offset by the line, else `off`: a line's newest year read early or late then
+    moves it in or out of the book, and on half the lines its year before is in it, so another table's row read
+    early moves its cap there."""
+    def shape(table, symbol, period_end):
+        cols = {**big_cap(table, symbol, period_end), **steady.get(table, {})}
+        if table == flip_table:
+            cols.update(on if (period_end.year + int(symbol[1:])) % 2 else off)
+        return cols
+    return shape
 
 
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
-SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line}
+SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
+         "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
+                                       {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
+                                        "financial_ratios": {"interestCoverageRatio": 10.0}}),
+         "peg-ratio": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
+                                  {"key_metrics": {"returnOnEquity": 0.2},
+                                   "financial_ratios": {"priceToEarningsGrowthRatio": 0.5,
+                                                        "priceToEarningsRatio": 15.0}}),
+         "rd-efficiency": alternating("income_statement", {"researchAndDevelopmentExpenses": 1e9},
+                                      {"researchAndDevelopmentExpenses": 5e9},
+                                      {"key_metrics": {"returnOnEquity": 0.2},
+                                       "income_statement": {"revenue": 1e10, "grossProfit": 6e9}})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
-          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)})}
+          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
+          "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
+              "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))})}
 
 
 def market(markets, symbol):

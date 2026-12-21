@@ -47,7 +47,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, domicile_sql_condition, utc_epoch)
+                        remove_price_oscillations, domicile_sql_condition, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -62,23 +62,25 @@ ROE_MIN = 0.10           # Return on equity >= 10%
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]   # July (FY data fully available by then, 45-day lag)
+LAG_RULES = LAG_RULES_V2
+DEFAULT_REBALANCE_MONTHS = [7]   # July
 MAX_SINGLE_RETURN = 2.0          # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0            # Skip stocks below $1 (price artifact guard)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
         income_cache(symbol, revenue, grossProfit, researchAndDevelopmentExpenses,
-                     filing_epoch, period)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
+                     filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, volume)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Collect benchmark symbols (SPY + local index if applicable)
     _bench_symbols = {"'SPY'"}
     if exchanges:
@@ -163,6 +165,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -197,11 +200,11 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for high R&D efficiency stocks.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Returns list of (symbol, market_cap) tuples sorted by R&D efficiency DESC
     (highest GrossProfit/R&D first).
     """
-    # 45-day lag for point-in-time (July rebalance = filings through ~May 17)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH inc AS (
@@ -211,14 +214,14 @@ def screen_stocks(con, target_date, mktcap_min):
                        revenue DESC NULLS LAST, grossProfit DESC NULLS LAST,
                        researchAndDevelopmentExpenses DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         km AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                        marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         )
         SELECT inc.symbol, km.marketCap,
                inc.grossProfit / inc.researchAndDevelopmentExpenses AS rd_efficiency
@@ -242,7 +245,7 @@ def screen_stocks(con, target_date, mktcap_min):
         ) = 1
         ORDER BY rd_efficiency DESC, inc.symbol
         LIMIT ?
-    """, [cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch,
           RD_RATIO_MIN, RD_RATIO_MAX, GROSS_MARGIN_MIN, ROE_MIN,
           mktcap_min, MAX_STOCKS]).fetchall()
 
@@ -490,8 +493,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             domicile=domicile)
+                             domicile=domicile, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -553,6 +557,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                           frequency, periods_per_year, cash_periods, avg_stocks,
                           benchmark=benchmark_symbol, benchmark_name=benchmark_name,
                           domicile=domicile)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

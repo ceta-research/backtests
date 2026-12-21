@@ -204,6 +204,11 @@ SCOPE_ALLOW = {
     # The lag rule's topics say which rule their code and their committed results read.
     "low-pe/README.md",
     "piotroski/README.md",
+    "ev-ebitda/README.md",
+    "net-debt-ebitda/README.md",
+    "earnings-yield/README.md",
+    "peg-ratio/README.md",
+    "yield-gap/README.md",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
     "dogs-of-dow/README.md",
     "low-debt/README.md",
@@ -868,22 +873,23 @@ def lag_pins(root):
 # sets: LAG_TOPICS dates its FY rows through a data_utils.LagRule, LAG_PENDING still cuts them at a fixed lag from
 # the period end. A topic moves from one to the other in the PR that moves its code; LAG_PENDING ends empty.
 LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piotroski", "dogs-of-dow",
-              "pairs_universe"}
+              "pairs_universe", "ev-ebitda", "net-debt-ebitda", "earnings-yield", "peg-ratio", "rd-efficiency",
+              "yield-gap"}
 LAG_PENDING = {
     '52-week-low', 'altman-z', 'analyst-revision', 'asset-growth', 'asset-light', 'beat-streaks',
     'capex-efficiency', 'cash-conversion', 'cyclical-timing', 'dcf-discount', 'dcf-threshold',
     'defensive-quality', 'deleveraging', 'dividend-coverage', 'dividend-sustainability',
-    'earnings-consistency', 'earnings-surprise', 'earnings-yield', 'equity-growth', 'etf-concentration',
-    'etf-crowding', 'etf-rebalancing', 'etf-underowned', 'ev-ebitda', 'ev-ebitda-relative', 'fcf-compounders',
+    'earnings-consistency', 'earnings-surprise', 'equity-growth', 'etf-concentration',
+    'etf-crowding', 'etf-rebalancing', 'etf-underowned', 'ev-ebitda-relative', 'fcf-compounders',
     'fcf-conversion', 'fcf-growth', 'fcf-yield', 'garp', 'graham-net-net', 'graham-number', 'graham-timing',
     'high-yield', 'high-yield-quality', 'income-quality', 'industry-leader', 'interest-coverage', 'low-debt',
     'low-vol-quality', 'ma-arbitrage', 'magic-formula', 'margin-expansion', 'market-share',
-    'net-debt-ebitda', 'ocf-growth', 'oversold-quality', 'owner-earnings', 'pe-compression',
-    'pe-mean-revert', 'pead', 'peg-ratio', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
-    'price-to-book', 'price-to-sales', 'qarp', 'quality-momentum', 'rd-efficiency', 'relative-strength',
+    'ocf-growth', 'oversold-quality', 'owner-earnings', 'pe-compression',
+    'pe-mean-revert', 'pead', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
+    'price-to-book', 'price-to-sales', 'qarp', 'quality-momentum', 'relative-strength',
     'revenue-accel', 'revenue-surprise', 'roe-dupont', 'sector-pe-compression', 'small-cap', 'small-value',
     'sp500-survivorship', 'stock-split', 'sustained-roic', 'tangible-book', 'trending-value', 'upgrade-cluster',
-    'value-momentum', 'volume-confirmed-momentum', 'working-capital', 'yield-gap'}
+    'value-momentum', 'volume-confirmed-momentum', 'working-capital'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter
