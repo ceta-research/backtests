@@ -553,8 +553,9 @@ def main():
         # save_results writes this dict as the metrics JSON, the only JSON single mode has.
         metrics.update({"exit_method": args.exit_method, "ltp": ltp_block})
 
-    # Save if requested
     metrics.update({"lag_rule": lag.block()})
+
+    # Save if requested
     if args.output:
         output_dir = os.path.dirname(args.output) or "."
         save_results(metrics, period_results, output_dir, exchange_label, strategy_name="capex-efficiency")

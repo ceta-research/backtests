@@ -28,7 +28,8 @@ python3 income-quality/generate_charts.py
 
 ## Methodology
 
-- **Rebalancing**: Annual (April 1), 45-day filing lag for point-in-time data
+- **Rebalancing**: Annual (April 1)
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 - **Universe**: Full exchange (not index-constrained), market cap thresholds per exchange
 - **Costs**: Size-tiered (0.1% large-cap, 0.3% mid, 0.5% small)
 - **Benchmark**: each market's local index (S&P 500 for the US; South Africa has no local index in the data, so the S&P 500 in USD)

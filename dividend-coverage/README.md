@@ -53,4 +53,6 @@ Benartzi, S., Michaely, R. & Thaler, R. (1997). "Do Changes in Dividends Signal 
 
 ## Data
 
-Ceta Research (FMP financial data warehouse). Point-in-time annual financial statements with 45-day lag.
+Ceta Research (FMP financial data warehouse). Annual financial statements.
+
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
