@@ -7,6 +7,8 @@ The size look-ahead of a fixed "largest today" list is gone. Survivorship is red
 stock_eod holds almost no name that stopped trading before 2015 (US) or 2020 (elsewhere).
 The operating-company test is not point-in-time: a line needs an FY filing of any date, so a line
 whose first filing is dated years after a formation year is still a candidate in it.
+Trading costs use the latest FY market cap readable on 1 January under the line's exchange lag
+rule (lr-2), with a period end at most 540 days old.
 
 Usage:
     from pairs_universe import fetch_universe, build_candidates, fetch_prices
@@ -22,21 +24,21 @@ import re
 import time
 from datetime import date, timedelta
 
-from data_utils import (LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LtpExits,
+from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LagRule, LtpExits,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map, query_parquet,
                         remove_price_oscillations, utc_date, utc_epoch)
 
+LAG_RULES = LAG_RULES_V2
 LISTED_GRACE_DAYS = 10        # a line's last formation-year bar is at most this far before year end
 FX_MAX_STALE_DAYS = 7         # newest USDxxx close on/before formation year end, at most this old
 ENTRY_WINDOW_DAYS = 10        # entry bar: first bar in [T + offset, T + offset + this], as get_prices
-COST_CAP_LAG_DAYS = 45        # a filing counts this long after its period end
-COST_CAP_MAX_AGE_DAYS = 540   # and no longer than this
+COST_CAP_MAX_AGE_DAYS = 540   # maximum age of the FY period end on 1 January of the trading year
 YEAR_END_DAYS = 10            # a position closed more than this before year end is a "last_bar" close
 PRICES_FROM = "2004-01-01"    # first bar of prices_cache: the formation year of 2005
 MAX_IN_CHARS = 30000          # literal IN-list budget of one query (the API rejects SQL over 50,000)
 # profile.currency of a sub-unit quote: (major currency, majors per quoted unit)
 SUB_UNITS = {"GBp": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
-# The `universe` block of a results JSON; the topic adds top_n_per_sector and min_formation_bars.
+# results_blocks adds the run's top_n_per_sector and min_formation_bars to the universe_rule block.
 UNIVERSE_NOTES = {
     "rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "
             "funds out, listed through the year and traded; one line per security and per company; "
@@ -44,10 +46,18 @@ UNIVERSE_NOTES = {
     "filing": "operating-company test: at least one FY key_metrics row with a market cap, dated at any "
               "time, so a filing first made after the formation year admits a line to that year",
     "size": "formation-year median of daily close x volume, in USD at the year-end rate",
-    "cost_cap": f"latest FY market cap dated {COST_CAP_LAG_DAYS} to {COST_CAP_MAX_AGE_DAYS} days before "
-                "the trading year, in USD at the same rate; none: the smallest-cap cost tier",
+    "cost_cap": f"latest FY market cap readable on the trading year's first day under the lag rule (lag_rule), "
+                f"its period end at most {COST_CAP_MAX_AGE_DAYS} days before it, in USD at the same rate; "
+                "none: the smallest-cap cost tier",
     "sector": "profile sector as fetched, not point-in-time",
 }
+
+
+def results_blocks(lag, top_n, min_bars):
+    """The results' universe_rule and lag_rule blocks: the universe notes with the run's cut and formation bars,
+    and the leg's lag block (the LagRule its fetch loaded)."""
+    return {"universe_rule": {**UNIVERSE_NOTES, "top_n_per_sector": top_n, "min_formation_bars": min_bars},
+            "lag_rule": lag.block()}
 
 
 def _norm_name(name):
@@ -154,19 +164,23 @@ def _fx_window(fy):
     return utc_epoch(end - timedelta(days=FX_MAX_STALE_DAYS)), utc_epoch(end)
 
 
-def fetch_universe(cr, con, exchanges, years, verbose=False):
+def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
     """Fetch a leg's static universe and its per-year inputs into con. Returns {table: rows}, None if empty.
+
+    lag is the leg's LagRule (default lr-2). It sets each FY row's first readable day (avail_epoch)
+    and records counts for results_blocks. filing_epoch remains the FY period end.
 
     years are the trading years; the formation year of trading year Y is Y - 1. Tables:
         universe(symbol, sector, company, currency)   one row per line, company = company_keys()
         isin_map                                      load_isin_map()'s
-        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch)   every FY filing with a cap
+        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch, avail_epoch)   every FY filing with a cap
         bar_stats(symbol, yr, n_days, last_epoch, med_tv)   per calendar year of bars
         fx_year(yr, ccy, per_usd)                     units of ccy per USD at the end of formation year yr
         entry_px(symbol, trade_epoch, adjClose)       January bars of lines that share a company
     The universe has no isActivelyTrading test: a name that has since stopped trading stays in the
     years it was listed.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if not exchanges:
         raise ValueError("the pairs universe needs an exchange list")
     years = sorted(int(y) for y in years)
@@ -185,7 +199,7 @@ def fetch_universe(cr, con, exchanges, years, verbose=False):
 
     print("  Fetching the universe (profile)...")
     line_cols = "symbol, sector, isin, cik, companyName, currency"
-    _fetch(cr, f"""
+    _fetch(client, f"""
         WITH dedup AS (
             SELECT p.symbol, p.sector, p.isin, p.cik, p.companyName, p.currency, p.isEtf, p.isFund,
                    ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
@@ -219,10 +233,10 @@ def fetch_universe(cr, con, exchanges, years, verbose=False):
           f" {len({r['sector'] for r in rows})} sectors")
 
     con.execute("DROP TABLE IF EXISTS isin_map")
-    counts["isin_map"] = load_isin_map(cr, con, exchanges, sym_filter, verbose=verbose)
+    counts["isin_map"] = load_isin_map(client, con, exchanges, sym_filter, verbose=verbose)
 
     print("  Fetching FY market caps...")
-    counts["metrics_cache"] = _fetch(cr, f"""
+    counts["metrics_cache"] = _fetch(client, f"""
         SELECT symbol, marketCap, reportedCurrency, CAST(dateEpoch AS BIGINT) AS filing_epoch
         FROM key_metrics
         WHERE period = 'FY' AND marketCap > 0 AND dateEpoch IS NOT NULL
@@ -231,9 +245,10 @@ def fetch_universe(cr, con, exchanges, years, verbose=False):
         verbose=verbose, memory_mb=4096, threads=2)
     if con.execute("SELECT COUNT(*) FROM metrics_cache WHERE filing_epoch IS NULL").fetchone()[0]:
         raise AssertionError("metrics_cache holds a filing without an epoch: the latest-filing pick needs one")
+    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter, verbose=verbose)
 
     print("  Fetching formation-year bar statistics...")
-    counts["bar_stats"] = _fetch(cr, f"""
+    counts["bar_stats"] = _fetch(client, f"""
         SELECT symbol, CAST(YEAR(CAST(date AS DATE)) AS INTEGER) AS yr,
                COUNT(DISTINCT dateEpoch) AS n_days, CAST(MAX(dateEpoch) AS BIGINT) AS last_epoch,
                MEDIAN(COALESCE(close * volume, 0)) AS med_tv
@@ -252,7 +267,7 @@ def fetch_universe(cr, con, exchanges, years, verbose=False):
     if ccys:
         print(f"  Fetching year-end FX for {len(ccys)} currencies...")
         wins = " OR ".join("(dateEpoch >= {} AND dateEpoch <= {})".format(*_fx_window(fy)) for fy in fys)
-        _fetch(cr, f"""
+        _fetch(client, f"""
             SELECT SUBSTR(symbol, 4, 3) AS ccy, CAST(dateEpoch AS BIGINT) AS fx_epoch, close AS per_usd
             FROM forex_prices_daily
             WHERE symbol IN ({", ".join(f"'USD{c}'" for c in ccys)}) AND close > 0 AND ({wins})
@@ -284,7 +299,7 @@ def fetch_universe(cr, con, exchanges, years, verbose=False):
     wins = " OR ".join("(date >= '{}' AND date <= '{}')".format(
         date(y, 1, 1), date(y, 1, 1) + timedelta(days=ENTRY_WINDOW_DAYS + 1)) for y in years)
     print(f"  Fetching entry bars of {len(shared)} lines that share a company...")
-    counts["entry_px"] = _fetch_in(cr, con, "entry_px", "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE",
+    counts["entry_px"] = _fetch_in(client, con, "entry_px", "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE",
                                    lambda in_list: f"""
         SELECT symbol, CAST(dateEpoch AS BIGINT) AS trade_epoch, adjClose
         FROM stock_eod
@@ -321,7 +336,7 @@ def _stages(year, offset_days, min_leg_price, top_n, min_days):
     fy, t = year - 1, date(year, 1, 1)
     last_ok = utc_epoch(date(fy, 12, 31) - timedelta(days=LISTED_GRACE_DAYS))
     cap_lo = utc_epoch(t - timedelta(days=COST_CAP_MAX_AGE_DAYS))
-    cap_hi = utc_epoch(t - timedelta(days=COST_CAP_LAG_DAYS))
+    read_by = utc_epoch(t)
     s = {}
     # a, b: listed through the formation year and traded. c: size in USD, NULL without a rate.
     s["listed"] = f"""
@@ -347,7 +362,8 @@ def _stages(year, offset_days, min_leg_price, top_n, min_days):
             FROM ({s["isin"]}) d
             LEFT JOIN ({_entry_bar_sql(year, offset_days)}) px ON px.symbol = d.symbol
         ) _e WHERE _co_rn = 1"""
-    # Cost cap: the latest FY filing in the lag window, in USD at the formation year-end rate.
+    # Cost cap: latest FY cap readable by 1 January, in USD at the formation year-end rate.
+    # The age limit and ordering use the period end, even when filings arrive out of order.
     cap = f"""
             SELECT symbol, marketCap / per_usd AS cap_usd FROM (
                 SELECT m.symbol, m.marketCap, f.per_usd, ROW_NUMBER() OVER (
@@ -356,8 +372,8 @@ def _stages(year, offset_days, min_leg_price, top_n, min_days):
                              m.reportedCurrency DESC NULLS LAST) AS rn
                 FROM metrics_cache m
                 LEFT JOIN fx_year f ON f.yr = {fy} AND f.ccy = m.reportedCurrency
-                WHERE m.filing_epoch >= {cap_lo}
-                  AND m.filing_epoch <= {cap_hi}
+                WHERE m.avail_epoch <= {read_by}
+                  AND m.filing_epoch >= {cap_lo}
             ) _m WHERE rn = 1"""
     # f: the cut runs after d and e, so a collapsed line frees its slot.
     s["final"] = f"""
