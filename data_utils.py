@@ -4627,6 +4627,46 @@ def screen_traded_sql(symbol, day=None):
             f" AND {traded_bar_sql('_td', day)})")
 
 
+SCREEN_SHELL_INDUSTRY = "Shell Companies"
+SCREEN_PB_BAND = 10.0
+SCREEN_PB_SLACK = 1e-9              # keeps a ratio on an edge in decimals that floating point puts a hair outside
+
+
+def _outer_column(helper, name, own):
+    """Keep only column names qualified by an outer table alias."""
+    if isinstance(name, str):
+        alias, _, column = name.partition(".")
+        if alias.isidentifier() and column.isidentifier() and alias.lower() not in own:
+            return name
+    raise ValueError(f"{helper} needs a column qualified by an outer table, not {name!r}")
+
+
+def screen_not_shell_sql(symbol):
+    """Keep symbols that no profile row identifies as a shell company."""
+    symbol = _outer_column("screen_not_shell_sql", symbol, ("_sh",))
+    return (f"NOT EXISTS (SELECT 1 FROM profile _sh WHERE _sh.symbol = {symbol}"
+            f" AND _sh.industry = '{SCREEN_SHELL_INDUSTRY}')")
+
+
+def screen_pb_band_sql(symbol, pb, mktcap):
+    """Keep stocks whose P/B agrees within a factor of ten with the latest balance sheet.
+    Keep them too when the figures cannot be compared."""
+    own = ("_pb", "_pc")
+    symbol = _outer_column("screen_pb_band_sql", symbol, own)
+    pb = _outer_column("screen_pb_band_sql", pb, own)
+    mktcap = _outer_column("screen_pb_band_sql", mktcap, own)
+    latest = ("SELECT symbol, totalStockholdersEquity AS equity, reportedCurrency AS currency,"
+              " ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC NULLS LAST,"
+              " CASE WHEN period = 'FY' THEN 0 ELSE 1 END, period, totalStockholdersEquity DESC NULLS LAST,"
+              " reportedCurrency) AS rn FROM balance_sheet")
+    return (f"NOT EXISTS (SELECT 1 FROM ({latest}) _pb WHERE _pb.symbol = {symbol}"
+            f" AND _pb.rn = 1 AND _pb.equity > 0 AND {mktcap} > 0"
+            f" AND isfinite(_pb.equity) AND isfinite({mktcap}) AND isfinite({pb}) AND TRIM(_pb.currency) <> ''"
+            f" AND EXISTS (SELECT 1 FROM profile _pc WHERE _pc.symbol = {symbol} AND _pc.currency = _pb.currency)"
+            f" AND ({pb} * _pb.equity * (1 + {SCREEN_PB_SLACK}) < {mktcap} / {SCREEN_PB_BAND}"
+            f" OR {pb} * _pb.equity > {mktcap} * {SCREEN_PB_BAND} * (1 + {SCREEN_PB_SLACK})))")
+
+
 def _sao_issuer_sql(t):
     """An SAO line's company: ISIN characters 3-6, else the ticker's first four."""
     return (f"(CASE WHEN NULLIF(TRIM({t}.isin), '') IS NOT NULL THEN SUBSTR(UPPER(TRIM({t}.isin)), 3, 4)"
