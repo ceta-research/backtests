@@ -57,6 +57,7 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 
 import cr_client  # noqa: E402
+from lag_fixture import fixture_lag, leg_block  # noqa: E402
 import pairs_universe  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
 from pairs_math import cov, mean, pearson, span, zscore  # noqa: E402,F401  (F401: other tests read them as Z.*)
@@ -926,7 +927,7 @@ def entry_checks(mod):
             dict(year=2002, portfolio_return=0.0, spy_return=0.01, pairs_formed=3, pairs_entered=2, pairs_with_trades=0,
                  total_trades=0, same_company_pairs=0, pairs=[])]
     m = compute_metrics([r["portfolio_return"] for r in rows], [r["spy_return"] for r in rows], 1, risk_free_rate=0.02)
-    out = mod.build_output(m, [], rows, rows, {}, "X")
+    out = mod.build_output(m, [], rows, rows, {}, "X", mod.LagRule(mod.LAG_RULES))
     got = [out.get(k) for k in ("cash_periods", "invested_periods", "avg_pairs_with_trades")]
     if got != [1, 1, 2.0]:
         yield f"results of one invested year and one of three formed, two entered pairs: {got}"
@@ -983,7 +984,7 @@ CHART_KEYS = ("universe", "annual_returns", "portfolio", "spy", "trade_stats", "
 
 def main_checks(mod):
     """run_single on the XETRA leg: fetch, two years, the results JSON."""
-    _, counts = cached("main", lambda: leg(MAIN, BENCH))
+    leg_con, counts = cached("main", lambda: leg(MAIN, BENCH))
     trades, years = main_wanted()
     seen, real = {}, mod.run_backtest
 
@@ -1058,7 +1059,8 @@ def main_checks(mod):
     rule = {**pairs_universe.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
     block = {"exit_method": "ltp", "source": "last common bar of the pair", "delist_grace_days": 7,
              "early_closes": 1, "fills": [CLOSE_2020]}
-    for key, value in (("universe_rule", rule), ("listing_filter", "country DE"), ("isin_dedup", True),
+    for key, value in (("universe_rule", rule), ("lag_rule", leg_block(leg_con, MAIN)),
+                       ("listing_filter", "country DE"), ("isin_dedup", True),
                        ("company_dedup", True), ("exit_method", "ltp"), ("ltp", block), ("years", "2019-2020"),
                        ("total_rebalances", 2), ("n_periods", 2), ("n_years", 2), ("cash_periods", 0),
                        ("invested_periods", 2), ("avg_pairs_with_trades", 4.0), ("total_trades", n_trades),
@@ -1195,7 +1197,7 @@ FORM_WINDOW = "WHERE trade_date >= '{fs}' AND trade_date <= '{fe}'"   # twice in
 DAY_EARLY = (">= '{fs}'", ">= '{(formation_start - timedelta(days=1)).isoformat()}'")
 DAY_LATE = ("<= '{fe}'", "<= '{(formation_end + timedelta(days=1)).isoformat()}'")
 WARM_UP = "warmup_start = trading_start - timedelta(days=Z_LOOKBACK * 2)"
-FETCH = "benchmark_symbol=benchmark_symbol, offset_days=offset_days)\n    if fetched is None:"
+FETCH = "benchmark_symbol=benchmark_symbol, offset_days=offset_days, lag=lag)\n    if fetched is None:"
 RUN = "offset_days=offset_days,\n                                        benchmark_symbol=benchmark_symbol, ltp=ltp)"
 CASH = "invested = n_entered >= MIN_PAIRS_ACTIVE"
 BOOK = "if invested:\n            port_return = sum(year_trade_returns) / n_formed"
@@ -1205,8 +1207,7 @@ BENCH_END = "AND trade_date <= '{trading_end.isoformat()}'\n            ORDER BY
 CASH_OUT = 'cash_periods  = sum(1 for r in executed if r["pairs_entered"] < MIN_PAIRS_ACTIVE)'
 INVESTED_OUT = 'invested_yrs  = [r for r in executed if r["pairs_entered"] >= MIN_PAIRS_ACTIVE]'
 COUNTS = '**(per_year or {}).get(r["year"], {}),'
-RULE = ('        "universe_rule":       {**UNIVERSE_NOTES, "top_n_per_sector": TOP_N_PER_SECTOR,\n'
-        '                                "min_formation_bars": MIN_CORR_DAYS},\n')
+RULE = '        **results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS),\n'
 BUILD = "build_candidates(con, years, offset_days, MIN_LEG_PRICE,"
 REFUSE = 'if exit_method != "ltp":   # a pair has no drop book'
 REFUSE_CLI = 'if args.exit_method != "ltp":   # no drop book exists'
@@ -1341,8 +1342,8 @@ MUTANTS = {
     "universe counts not passed": ("per_year=per_year, ", ""),
     "universe rule not recorded": (RULE, ""),
     "universe rule in place of the leg's name": ('"universe":             universe_name,',
-                                                 '"universe":             dict(UNIVERSE_NOTES),'),
-    "top N recorded from another constant": ('"top_n_per_sector": TOP_N_PER_SECTOR,', '"top_n_per_sector": MAX_PAIRS,'),
+                                                 '"universe":             results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS)["universe_rule"],'),
+    "top N recorded from another constant": ("results_blocks(lag, TOP_N_PER_SECTOR,", "results_blocks(lag, MAX_PAIRS,"),
     "listing rule not recorded": ('"listing_filter":      listing_filter,', '"listing_filter":      None,'),
     "listing rule not passed": ("listing_filter=campaign_listing_label(exchanges),", "listing_filter=None,"),
     "ISIN dedup not recorded": ('"isin_dedup":          True,', '"isin_dedup":          False,'),
@@ -1428,7 +1429,9 @@ ZSCORE_ONLY = {
     "z-score warm-up of 40 calendar days": (WARM_UP, WARM_UP.replace("Z_LOOKBACK * 2", "Z_LOOKBACK")),
     "z-score warm-up of 39 calendar days": (WARM_UP, WARM_UP.replace("Z_LOOKBACK * 2", "Z_LOOKBACK - 1")),
     # run_single and the fetch
-    "entry offset not passed to the fetch": (FETCH, FETCH.replace(", offset_days=offset_days)", ")")),
+    "entry offset not passed to the fetch": (FETCH, FETCH.replace(", offset_days=offset_days,", ",")),
+    "the leg's lag not passed to the fetch": (FETCH, FETCH.replace(", lag=lag)", ")")),
+    "the fetch's lag not passed to the universe": ("verbose=verbose, lag=lag) is None", "verbose=verbose) is None"),
     "entry offset not passed to the year loop": (RUN, RUN.split("\n", 1)[1].lstrip()),
     "run_single defaults to an exit method": ("offset_days=1, *, exit_method):", 'offset_days=1, *, exit_method="ltp"):'),
     "one exchange of a two-exchange leg": ("fetch_universe(cr, con, exchanges, years,", "fetch_universe(cr, con, exchanges[:1], years,"),
@@ -1438,6 +1441,7 @@ ZSCORE_ONLY = {
 
 
 def main():
+    pairs_universe.LAG_RULES = fixture_lag(row[1] for row in PROFILE)   # the topic loads read it
     base = fixture_problems() + guard_problems()
     if OVERCLAIM in SRC.lower():
         base.append("the topic's source claims survivorship is removed: it is only reduced")

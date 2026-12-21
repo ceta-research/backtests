@@ -867,7 +867,8 @@ def lag_pins(root):
 # Lag rule (gate 16). Every file that reads FY rows (each */backtest.py, and pairs_universe.py) sits in one of two
 # sets: LAG_TOPICS dates its FY rows through a data_utils.LagRule, LAG_PENDING still cuts them at a fixed lag from
 # the period end. A topic moves from one to the other in the PR that moves its code; LAG_PENDING ends empty.
-LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piotroski", "dogs-of-dow"}
+LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piotroski", "dogs-of-dow",
+              "pairs_universe"}
 LAG_PENDING = {
     '52-week-low', 'altman-z', 'analyst-revision', 'asset-growth', 'asset-light', 'beat-streaks',
     'capex-efficiency', 'cash-conversion', 'cyclical-timing', 'dcf-discount', 'dcf-threshold',
@@ -877,7 +878,7 @@ LAG_PENDING = {
     'fcf-conversion', 'fcf-growth', 'fcf-yield', 'garp', 'graham-net-net', 'graham-number', 'graham-timing',
     'high-yield', 'high-yield-quality', 'income-quality', 'industry-leader', 'interest-coverage', 'low-debt',
     'low-vol-quality', 'ma-arbitrage', 'magic-formula', 'margin-expansion', 'market-share',
-    'net-debt-ebitda', 'ocf-growth', 'oversold-quality', 'owner-earnings', 'pairs_universe', 'pe-compression',
+    'net-debt-ebitda', 'ocf-growth', 'oversold-quality', 'owner-earnings', 'pe-compression',
     'pe-mean-revert', 'pead', 'peg-ratio', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
     'price-to-book', 'price-to-sales', 'qarp', 'quality-momentum', 'rd-efficiency', 'relative-strength',
     'revenue-accel', 'revenue-surprise', 'roe-dupont', 'sector-pe-compression', 'small-cap', 'small-value',

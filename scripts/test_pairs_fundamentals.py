@@ -67,6 +67,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import cr_client  # noqa: E402
 import gate_ltp  # noqa: E402
 import pairs_universe  # noqa: E402
+from lag_fixture import fixture_lag, leg_block  # noqa: E402
 from cli_utils import get_risk_free_rate  # noqa: E402
 from data_utils import DEFAULT_EXIT_METHOD, EXIT_METHODS, get_local_benchmark  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
@@ -814,7 +815,7 @@ def cash_checks(mod):
         valid = runs["drop"]
         metrics = compute_metrics([r["portfolio_return"] for r in valid], [r["spy_return"] for r in valid], 1,
                                   risk_free_rate=0.02)
-        out = mod.build_output(metrics, [], valid, valid, exchange)
+        out = mod.build_output(metrics, [], valid, valid, exchange, mod.LagRule(mod.LAG_RULES))
         got = (out.get("cash_periods"), out.get("invested_periods"), out.get("avg_pairs_when_invested"))
         if got != CASH_RESULTS[exchange]:
             yield f"{exchange} results: cash, invested, average pairs {got}"
@@ -926,7 +927,8 @@ def main_checks(mod):
             yield f"{mode}: a key the charts and posts read is gone, or universe is not the leg's name: {sorted(out)}"
         rule = {**pairs_universe.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
         active = [r["pairs_active"] for r in records]
-        for key, value in (("universe_rule", rule), ("listing_filter", "country DE"), ("isin_dedup", True),
+        for key, value in (("universe_rule", rule), ("lag_rule", leg_block(con, MAIN)),
+                           ("listing_filter", "country DE"), ("isin_dedup", True),
                            ("company_dedup", True), ("years", "2019-2020"), ("total_rebalances", 2), ("n_periods", 2),
                            ("n_years", 2), ("cash_periods", 0), ("invested_periods", 2),
                            ("legs_capped", 5 if mode == "ltp" else 3),   # the published book's: two more at last common bars
@@ -1144,8 +1146,7 @@ CASH_OUT = 'cash_periods = sum(1 for r in executed if r["pairs_entered"] < MIN_P
 INVESTED_OUT = 'invested = [r["pairs_active"] for r in executed if r["pairs_entered"] >= MIN_PAIRS_ACTIVE]'
 COUNTS = '**(per_year or {}).get(r["year"], {}),'
 LTP_ROWS = '**{k: v for k, v in r.items() if "ltp" in k},'
-RULE = ('        "universe_rule": {**UNIVERSE_NOTES, "top_n_per_sector": TOP_N_PER_SECTOR,\n'
-        '                          "min_formation_bars": MIN_CORR_DAYS},\n')
+RULE = '        **results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS),\n'
 BUILD = "build_candidates(con, years, offset_days, MIN_LEG_PRICE,"
 HELPER = 'PairLtp(con, load_delist_bounds(cr), verbose=verbose) if exit_method != "drop" else None'
 YEAR_LOOP = "results = run_backtest(con, use_costs=use_costs, verbose=verbose,\n                           offset_days=offset_days,"
@@ -1350,9 +1351,9 @@ MUTANTS = {
     "universe counts not recorded": (COUNTS, "**{},"),
     "universe counts not passed": ("                       per_year=per_year,\n", ""),
     "universe rule not recorded": (RULE, ""),
-    "universe rule in place of the leg's name": ('"universe": universe_name,', '"universe": dict(UNIVERSE_NOTES),'),
-    "top N recorded from another constant": ('"top_n_per_sector": TOP_N_PER_SECTOR,', '"top_n_per_sector": MAX_PAIRS,'),
-    "formation bars recorded from another constant": ('"min_formation_bars": MIN_CORR_DAYS}', '"min_formation_bars": MAX_PAIRS}'),
+    "universe rule in place of the leg's name": ('"universe": universe_name,', '"universe": results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS)["universe_rule"],'),
+    "top N recorded from another constant": ("results_blocks(lag, TOP_N_PER_SECTOR,", "results_blocks(lag, MAX_PAIRS,"),
+    "formation bars recorded from another constant": ("TOP_N_PER_SECTOR, MIN_CORR_DAYS),", "TOP_N_PER_SECTOR, MAX_PAIRS),"),
     "listing rule not recorded": ('"listing_filter": listing_filter,', '"listing_filter": None,'),
     "listing rule not passed": ("listing_filter=campaign_listing_label(exchanges),", "listing_filter=None,"),
     "ISIN dedup not recorded": ('"isin_dedup": True,', '"isin_dedup": False,'),
@@ -1393,7 +1394,9 @@ MUTANTS = {
     "LTP block over years without a benchmark return": (BLOCK, BLOCK.replace("valid,", "results,")),
     "offset not passed to the year loop": (YEAR_LOOP, YEAR_LOOP.replace("\n                           offset_days=offset_days,", "")),
     "cost switch not passed to the year loop": (YEAR_LOOP, YEAR_LOOP.replace("use_costs=use_costs", "use_costs=True")),
-    "offset not passed to the fetch": ("verbose=verbose, offset_days=offset_days)", "verbose=verbose)"),
+    "offset not passed to the fetch": ("verbose=verbose, offset_days=offset_days, lag=lag)", "verbose=verbose, lag=lag)"),
+    "the leg's lag not passed to the fetch": ("offset_days=offset_days, lag=lag)", "offset_days=offset_days)"),
+    "the fetch's lag not passed to the universe": ("verbose=verbose, lag=lag) is None", "verbose=verbose) is None"),
     # the fetch: what the topic asks of the universe
     "entry offset not passed to the universe": (BUILD, BUILD.replace("offset_days", "1")),
     "entry floor not passed to the universe": (BUILD, BUILD.replace("MIN_LEG_PRICE", "0.0")),
@@ -1425,6 +1428,7 @@ MUTANTS = {
 
 
 def main():
+    pairs_universe.LAG_RULES = fixture_lag(row[1] for row in PROFILE)   # the topic loads read it
     base = fixture_problems()
     if OVERCLAIM in SRC.lower():
         base.append("the topic's source claims survivorship is removed: it is only reduced")

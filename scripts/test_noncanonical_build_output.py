@@ -109,7 +109,7 @@ def t_pairs_fundamentals():
     valid = [r for r in results if r["spy_return"] is not None]
     port = [r["portfolio_return"] for r in valid]
     spy = [r["spy_return"] for r in valid]
-    out, log = quiet(m.build_output, stub_metrics(port, spy), [], valid, results, "OSL")
+    out, log = quiet(m.build_output, stub_metrics(port, spy), [], valid, results, "OSL", m.LagRule(m.LAG_RULES))
     # executed == results (20); cash = pairs_entered < MIN_PAIRS_ACTIVE
     cash = sum(1 for r in results if r["pairs_entered"] < m.MIN_PAIRS_ACTIVE)
     assert_counts(out, 20, 16, cash, 20 - cash, "pairs-fundamentals")
@@ -134,7 +134,7 @@ def t_pairs_zscore():
     port = [r["portfolio_return"] for r in valid]
     spy = [r["spy_return"] for r in valid]
     out, log = quiet(m.build_output, stub_metrics(port, spy), [], valid, results,
-                     {"total_trades": 192}, "OSL")
+                     {"total_trades": 192}, "OSL", m.LagRule(m.LAG_RULES))
     cash = sum(1 for r in results if r["pairs_entered"] < m.MIN_PAIRS_ACTIVE)
     assert_counts(out, 20, 16, cash, 20 - cash, "pairs-zscore")
     assert "WARNING" in log, "no truncation warning"
@@ -155,7 +155,7 @@ def t_pairs_multi_pair():
     port = [y["portfolio_return"] for y in valid]
     spy = [y["spy_return"] for y in valid]
     out, log = quiet(m.build_output, stub_metrics(port, spy), per_year, primary,
-                     [], {"total_trades": 100}, "OSL")
+                     [], {"total_trades": 100}, "OSL", m.LagRule(m.LAG_RULES))
     assert_counts(out, 20, 16, 4, 16, "pairs-multi-pair")
     # each published year carries its formation record
     assert all(r.get("pairs_entered") == r["n_active"] and r.get("pairs") == []

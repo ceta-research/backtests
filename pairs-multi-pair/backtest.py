@@ -68,8 +68,8 @@ from metrics import (compute_metrics, compute_annual_returns, format_metrics,
 from costs import tiered_cost
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate)
-from pairs_universe import (ENTRY_WINDOW_DAYS, UNIVERSE_NOTES, PairLtp, build_candidates,
-                            check_pairs, fetch_prices, fetch_universe, load_delist_bounds)
+from pairs_universe import (ENTRY_WINDOW_DAYS, LAG_RULES, LagRule, PairLtp, build_candidates,
+                            check_pairs, fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
 
 # ── Strategy Parameters ────────────────────────────────────────────────────────
 TOP_N_PER_SECTOR  = 30       # Candidate stocks per sector (ranked by formation-year traded value)
@@ -96,7 +96,7 @@ PORTFOLIO_SIZES   = [5, 10, 15, 20]
 _MAX_CANDIDATES   = 20 * 10   # Only look at top 200 correlation candidates
 
 
-def fetch_data_via_api(cr, exchanges, verbose=False, benchmark_symbol="SPY", offset_days=1):
+def fetch_data_via_api(cr, exchanges, verbose=False, benchmark_symbol="SPY", offset_days=1, lag=None):
     """Build the per-year candidate universe (pairs_universe) and fetch daily prices into DuckDB.
 
     The connection holds pairs_universe's tables, among them:
@@ -109,7 +109,7 @@ def fetch_data_via_api(cr, exchanges, verbose=False, benchmark_symbol="SPY", off
     con.execute("SET memory_limit='4GB'")
 
     years = range(START_YEAR, END_YEAR + 1)
-    if fetch_universe(cr, con, exchanges, years, verbose=verbose) is None:
+    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag) is None:
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE,
                                 TOP_N_PER_SECTOR, MIN_CORR_DAYS)
@@ -864,7 +864,7 @@ def build_diversification_analysis(per_year_data, risk_free_rate=0.02):
 
 
 def build_output(m, per_year_data, primary_yearly, diversification_analysis,
-                 trade_stats, universe_name, benchmark_name="S&P 500",
+                 trade_stats, universe_name, lag, benchmark_name="S&P 500",
                  benchmark_symbol="SPY", per_year=None, listing_filter=None, ltp_block=None):
     """Build JSON output in standard exchange_comparison format.
 
@@ -961,8 +961,7 @@ def build_output(m, per_year_data, primary_yearly, diversification_analysis,
         "annual_returns":         annual_rows,
         "diversification_analysis": diversification_analysis,
         # Size look-ahead removed; survivorship reduced, not removed (see pairs_universe.py).
-        "universe_rule":          {**UNIVERSE_NOTES, "top_n_per_sector": TOP_N_PER_SECTOR,
-                                   "min_formation_bars": MIN_CORR_DAYS},
+        **results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS),
         "listing_filter":         listing_filter,
         "isin_dedup":             True,
         "company_dedup":          True,
@@ -998,8 +997,9 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate,
 
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     fetched = fetch_data_via_api(cr, exchanges, verbose=verbose,
-                                 benchmark_symbol=benchmark_symbol, offset_days=offset_days)
+                                 benchmark_symbol=benchmark_symbol, offset_days=offset_days, lag=lag)
     if fetched is None:
         print("No data available. Skipping.")
         return None
@@ -1095,7 +1095,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate,
     print(f"\n  Total time: {time.time()-t0:.0f}s")
 
     out = build_output(m, per_year_data, primary_yearly, diversification_analysis,
-                       trade_stats, universe_name,
+                       trade_stats, universe_name, lag=lag,
                        benchmark_name=benchmark_name,
                        benchmark_symbol=benchmark_symbol,
                        per_year=per_year, listing_filter=campaign_listing_label(exchanges),
