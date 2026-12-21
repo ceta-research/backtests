@@ -25,7 +25,7 @@ from cli_utils import get_risk_free_rate, get_mktcap_threshold, REGIONAL_RISK_FR
 from backtest import (
     fetch_data_via_api, run_backtest,
     COVERAGE_MIN, DE_MIN, DE_MAX, ROE_MIN, MAX_STOCKS, MIN_STOCKS,
-    DEFAULT_FREQUENCY,
+    DEFAULT_FREQUENCY, LagRule, LAG_RULES,
 )
 
 # Exchanges to test (sorted by expected qualifying stock count)
@@ -101,7 +101,8 @@ def main():
         try:
             t0 = time.time()
             rebalance_dates = generate_rebalance_dates(2000, 2025, args.frequency)
-            con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+            lag = LagRule(LAG_RULES)
+            con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
 
             if con is None:
                 print(f"  SKIPPED: No data for {name}")
@@ -177,6 +178,7 @@ def main():
                 "frequency": args.frequency,
                 "avg_stocks_when_invested": round(avg_stocks, 1),
                 **({"exit_method": args.exit_method, "ltp": ltp_block} if ltp_block else {}),
+                "lag_rule": lag.block(),
                 "portfolio": format_series(p),
                 "spy": format_series(b),
                 "comparison": {

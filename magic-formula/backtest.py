@@ -37,7 +37,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
+from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -48,20 +48,22 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "quarterly"
+LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ["Financial Services", "Utilities"]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, exclude_sectors=True, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, exclude_sectors=True, verbose=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR, sector VARCHAR)
         metrics_cache(symbol, earningsYield, returnOnCapitalEmployed,
-                      marketCap, filing_epoch, period)
+                      marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE exchange IN ({ex_filter})"
@@ -127,6 +129,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, exclude_sectors=True,
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose)
     print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -171,7 +174,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
     Returns list of (symbol, market_cap) tuples, ordered by combined rank.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH m AS (
@@ -179,7 +182,7 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                     earningsYield DESC NULLS LAST, returnOnCapitalEmployed DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         qualified AS (
             SELECT symbol, earningsYield, returnOnCapitalEmployed, marketCap
@@ -199,7 +202,7 @@ def screen_stocks(con, target_date, mktcap_min):
         FROM ranked
         ORDER BY combined_rank ASC, symbol
         LIMIT ?
-    """, [cutoff_epoch, mktcap_min, MAX_STOCKS]).fetchall()
+    """, [target_epoch, mktcap_min, MAX_STOCKS]).fetchall()
 
     return [(r[0], r[1]) for r in rows]
 
@@ -386,8 +389,9 @@ def main():
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates,
-                              exclude_sectors=exclude_sectors, verbose=args.verbose)
+                              exclude_sectors=exclude_sectors, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available. Exiting.")
         sys.exit(1)
@@ -506,6 +510,7 @@ def main():
                 for ar in annual
             ],
         }
+        output.update({"lag_rule": lag.block()})
         with open(args.output, "w") as f:
             json.dump(output, f, indent=2)
         print(f"\n  Results saved to {args.output}")
