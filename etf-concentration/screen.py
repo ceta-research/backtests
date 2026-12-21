@@ -19,7 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
-from data_utils import screen_ordinary_sql
+from data_utils import screen_ordinary_sql, screen_traded_sql
 
 ROE_MIN = 0.10
 PE_MIN = 0.0
@@ -72,6 +72,7 @@ def main():
           AND f.priceToEarningsRatioTTM < {PE_MAX}
           AND k.marketCap > {mktcap_threshold}
           AND {screen_ordinary_sql("k.symbol")}
+          AND {screen_traded_sql("k.symbol")}
     )
     SELECT
         q.symbol,

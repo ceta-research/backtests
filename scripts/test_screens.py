@@ -42,12 +42,15 @@ small-value lists an ADR, which stays. pead with --global also lists PD7, a surp
 Each place a screen applies the rule, taken out, must fail. run_screen_cloud uploads the screen and every repo-root
 module it imports for the three screens whose --cloud runs it.
 
-industry-leader, price-to-book and small-value also list only lines traded on the 14 days to today, by data_utils'
-screen_traded_sql, and a line with no such bar is no candidate, so the next line takes its place (UNTRADED). In
-industry-leader's Banks, OLDB, a renamed company's old line with the most revenue, ranks nowhere and counts in no
-average; Coal reaches three lines and Rail 5% growth only with their old lines. price-to-book's cheapest lines
-(OLDPB, FAR at 15 days back, VOL0 and PX0) stay out of its 30, which NEAR at 12 days back joins; small-value's
-cheapest, SVOLD, stays out. Each call taken out must fail.
+industry-leader, price-to-book, small-value, 52-week-low, pead and etf-concentration also list only lines traded on
+the 14 days to today, by data_utils' screen_traded_sql, and a line with no such bar is no candidate, so the next line
+takes its place (UNTRADED). In industry-leader's Banks, OLDB, a renamed company's old line with the most revenue,
+ranks nowhere and counts in no average; Coal reaches three lines and Rail 5% growth only with their old lines.
+price-to-book's cheapest lines (OLDPB, FAR at 15 days back, VOL0 and PX0) stay out of its 30, which NEAR at 12 days
+back joins; small-value's cheapest, SVOLD, stays out. 52-week-low's line nearest its low, LOWOLD, last traded 14 days
+back, the first day outside the window; etf-concentration's least held, ETOLD, and pead's largest beat, PDOLD, 60
+days back. Each stays out, PDOLD with --global too, where PD7 lists by its bar alone. Each call taken out must fail,
+pead's under --global as well.
 
 price-to-book and small-value (BOOK_CHECKED) also drop a line any profile row of which, on any exchange, is in the
 Shell Companies industry (SHL1, SHL2), and a line whose P/B times the equity on its latest balance sheet is under a
@@ -499,8 +502,13 @@ def listed(sym, sector="Technology", ttm=None, ratios=None, bars=(), fy_cap=Fals
     if fy_cap:
         rows.append(("key_metrics", {"symbol": sym, "marketCap": 5e9, "dateEpoch": utc_epoch(day(200)),
                                      "period": "FY"}))
-    return rows + [("stock_eod", {"symbol": sym, "date": str(day(back)), "dateEpoch": utc_epoch(day(back)),
-                                  "adjClose": px, "volume": vol}) for back, px, vol in bars]
+    return rows + eod(sym, bars)
+
+
+def eod(sym, bars):
+    """sym's stock_eod bars [(days back, adjClose, volume)]."""
+    return [("stock_eod", {"symbol": sym, "date": str(day(back)), "dateEpoch": utc_epoch(day(back)),
+                           "adjClose": px, "volume": vol}) for back, px, vol in bars]
 
 
 def closes(points):
@@ -718,10 +726,10 @@ F9 = [("income_statement", 380, {"netIncome": 80.0, "revenue": 900.0, "grossProf
       ("cash_flow_statement", 15, {"operatingCashFlow": 150.0})]
 
 
-def low_line(sym, now, ttm, ratios=None, **profile):
-    """sym, a Piotroski 9 whose 52-week low is 50 (300 days back), closing at `now` 2 days back."""
+def low_line(sym, now, ttm, ratios=None, last_back=2, **profile):
+    """sym, a Piotroski 9 whose 52-week low is 50 (300 days back), closing at `now` last_back days back."""
     return ([fy(t, sym, back, **cols) for t, back, cols in F9]
-            + listed(sym, ttm=ttm, ratios=ratios, bars=closes({300: 50.0, 100: 70.0, 2: now}), **profile))
+            + listed(sym, ttm=ttm, ratios=ratios, bars=closes({300: 50.0, 100: 70.0, last_back: now}), **profile))
 
 
 def held(asset, n, weight):
@@ -851,7 +859,8 @@ ODD_STEMS = {"52-week-low": "LOWQ", "etf-concentration": "ETFC", "industry-leade
 ODD = {t: {s for s, _ in odd_kinds(stem)} for t, stem in ODD_STEMS.items()}
 # topic: its lines with no traded bar on the 14 days to today, which no line main() prints may name
 UNTRADED = {"industry-leader": {"OLDB", "OLDC", "OLDR"}, "price-to-book": {"OLDPB", "FAR", "VOL0", "PX0"},
-            "small-value": {"SVOLD"}}
+            "small-value": {"SVOLD"}, "etf-concentration": {"ETOLD"}, "pead": {"PDOLD"},
+            "52-week-low": {"LOWOLD"}}
 # The screens that also drop shells and lines whose P/B their balance sheet can't support (BAND_OUT, BAND_IN)
 BOOK_CHECKED = ("price-to-book", "small-value")
 
@@ -870,6 +879,8 @@ NAMED = {
         low_line("LOW1", 55.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 12.5})
         + low_line("LOW2", 54.0, {})                              # no ratios row, no ROE: listed all the same
         + low_line("LOW3", 60.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 10.0})    # 20% off
+        # 2% off, but its last bar is 14 days back, the first day outside the traded window
+        + low_line("LOWOLD", 51.0, {"returnOnEquityTTM": 0.15}, {"priceToEarningsRatioTTM": 11.0}, last_back=14)
         + odd("52-week-low", lambda s, **p: low_line(s, 52.0, {"returnOnEquityTTM": 0.15},
                                                      {"priceToEarningsRatioTTM": 11.0}, **p)),     # 4% off
         [{"symbol": s, "companyName": f"{s} Inc", "exchange": "NYSE", "sector": "Technology", "industry": None,
@@ -879,20 +890,27 @@ NAMED = {
         [["LOW2", "LOW2 Inc", "NYSE", "9", "54.0", "50.0", "8.0", "5.0", "N/A"],
          ["LOW1", "LOW1 Inc", "NYSE", "9", "55.0", "50.0", "10.0", "5.0", "15.0"]]),
     "etf-concentration": (
-        listed("EF", ttm={"returnOnEquityTTM": 0.15}, ratios={"priceToEarningsRatioTTM": 20.0}) + held("EF", 5, 1.0)
-        + listed("ET", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("ET", 10, 0.6)
-        + listed("E4", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}) + held("E4", 4, 0.1)
-        + listed("EPE", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 45.0})
+        listed("EF", ttm={"returnOnEquityTTM": 0.15}, ratios={"priceToEarningsRatioTTM": 20.0}, bars=TRADED)
+        + held("EF", 5, 1.0)
+        + listed("ET", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}, bars=TRADED)
+        + held("ET", 10, 0.6)
+        + listed("E4", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 15.0}, bars=TRADED)
+        + held("E4", 4, 0.1)
+        + listed("EPE", ttm={"returnOnEquityTTM": 0.12}, ratios={"priceToEarningsRatioTTM": 45.0}, bars=TRADED)
         + held("EPE", 5, 0.05)
+        # the least held, but its last bar is 60 days back
+        + listed("ETOLD", ttm={"returnOnEquityTTM": 0.15}, ratios={"priceToEarningsRatioTTM": 20.0}, bars=STALE)
+        + held("ETOLD", 6, 0.2)
         + odd("etf-concentration", lambda s, **p: listed(s, ttm={"returnOnEquityTTM": 0.15},
-                                                         ratios={"priceToEarningsRatioTTM": 20.0}, **p)
+                                                         ratios={"priceToEarningsRatioTTM": 20.0}, bars=TRADED, **p)
               + held(s, 6, 0.3)),
         rows_with([{"symbol": "ET", "companyName": "ET Inc", "roe_pct": 12.0, "pe": 15.0, "etf_count": 10,
                     "avg_wt_pct": 0.6, "total_wt_pct": 6.0, "max_wt_pct": 0.6},
                    {"symbol": "EF", "companyName": "EF Inc", "roe_pct": 15.0, "pe": 20.0, "etf_count": 5,
                     "avg_wt_pct": 1.0, "total_wt_pct": 5.0, "max_wt_pct": 1.0}],
                   sector="Technology", exchange="NYSE", mcap_b=5.0),
-        [["ET", "ET Inc", "Technology", "12.0", "15.0", "5.00", "10", "0.6000", "6.00", "0.6000"]]),
+        [["ET", "ET Inc", "Technology", "12.0", "15.0", "5.00", "10", "0.6000", "6.00", "0.6000"],
+         ["EF", "EF Inc", "Technology", "15.0", "20.0", "5.00", "5", "1.0000", "5.00", "1.0000"]]),
     "industry-leader": (
         grower("IA", "Software", 2.5e9, 3e9) + grower("IB", "Software", 1.9e9, 2e9, companyName=None)
         + grower("IC", "Software", 1.6e9, 1.5e9, filed=False)    # a shrinking leader
@@ -995,20 +1013,22 @@ NAMED = {
                   exchange="NYSE", sector="Technology"),
         [["SV1", "SV1 Inc", "0.9", "8.0", "0.0", "1.5"]]),
     "pead": (
-        listed("PD1", ttm={}) + [surprise("PD1", 5, 1.2), surprise("PD1", 20, 1.1)]   # the newer beat kept
-        + listed("PD2") + [surprise("PD2", 10, 1.5)]                                  # no TTM row
-        + listed("PD3", ttm={}) + [surprise("PD3", 8, 0.8)]                           # a miss
-        + listed("PD4", ttm={"marketCap": 0.3e9}) + [surprise("PD4", 6, 1.3)]         # under $500M
-        + listed("PD5", ttm={}) + [surprise("PD5", 40, 1.4)]                          # before the window
-        + listed("PD6", ttm={}) + [surprise("PD6", 3, 1.3), surprise("PD6", 3, 1.06)]  # one day: the larger kept
-        + [surprise("PD7", 7, 1.25)]                                  # no profile row: listed with --global only
-        + odd("pead", lambda s, **p: listed(s, ttm={}, **p) + [surprise(s, 4, 1.8)]),
+        listed("PD1", ttm={}, bars=TRADED) + [surprise("PD1", 5, 1.2), surprise("PD1", 20, 1.1)]  # the newer beat
+        + listed("PD2", bars=TRADED) + [surprise("PD2", 10, 1.5)]                     # no TTM row
+        + listed("PD3", ttm={}, bars=TRADED) + [surprise("PD3", 8, 0.8)]              # a miss
+        + listed("PD4", ttm={"marketCap": 0.3e9}, bars=TRADED) + [surprise("PD4", 6, 1.3)]   # under $500M
+        + listed("PD5", ttm={}, bars=TRADED) + [surprise("PD5", 40, 1.4)]             # before the window
+        + listed("PD6", ttm={}, bars=TRADED) + [surprise("PD6", 3, 1.3), surprise("PD6", 3, 1.06)]  # the larger
+        + eod("PD7", TRADED) + [surprise("PD7", 7, 1.25)]             # no profile row: listed with --global only
+        + listed("PDOLD", ttm={}, bars=STALE) + [surprise("PDOLD", 4, 1.9)]           # its last bar 60 days back
+        + odd("pead", lambda s, **p: listed(s, ttm={}, bars=TRADED, **p) + [surprise(s, 4, 1.8)]),
         rows_with([{"symbol": "PD2", "event_date": day(10), "epsActual": 1.5, "surprise_pct": 50.0,
                     "mktcap_bn": None},
                    {"symbol": "PD6", "event_date": day(3), "epsActual": 1.3, "surprise_pct": 30.0, "mktcap_bn": 5.0},
                    {"symbol": "PD1", "event_date": day(5), "epsActual": 1.2, "surprise_pct": 20.0, "mktcap_bn": 5.0}],
                   epsEstimated=1.0, direction="BEAT"),
         [["PD2", str(day(10)), "1.50", "1.00", "+50.0%", "BEAT", "N/A"],
+         ["PD6", str(day(3)), "1.30", "1.00", "+30.0%", "BEAT", "5.0"],
          ["PD1", str(day(5)), "1.20", "1.00", "+20.0%", "BEAT", "5.0"]]),
     "pre-earnings": (
         listed("PR1", ttm={}) + reports("PR1", 9)
@@ -1267,7 +1287,8 @@ def main():
                for t in BOOK_CHECKED]
     groups += [("data_utils.py", read(DATA_UTILS), data_utils_failures, BAND_MUTANTS),
                ("pead/screen.py --global", read(path("pead")),
-                lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL), {}),
+                lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL),
+                rule_mutants(read(path("pead")), {TRADED_TERM: 1})),
                ("cloud_runner.py", read(CLOUD_RUNNER), upload_failures, UPLOAD_MUTANTS)]
     survived, errored = [], []
     for what, text, check, mutants in groups:
