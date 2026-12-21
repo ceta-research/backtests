@@ -1245,7 +1245,7 @@ Not fixed yet, found in the third wave:
   year (0 of 296 formed pairs in pairs-fundamentals, 0 of 115 lines in pairs-multi-pair).
 - The pairs universe has no size floor beyond the top 30 of a sector: the smallest admitted
   median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
-  Canada in 2020. A candidate with no fiscal-year market cap whose year ended 45 to 540 days
+  Canada in 2020. In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
   before the trading year pays the 0.5% cost tier, which covers most early candidates in Korea (234 of 243 in 2005), Taiwan (219 of 225),
   Japan (174 of 311) and India (177 of 259).
 - A last-traded-price fill can be a suspension's last price, not a delisting. China Vanke

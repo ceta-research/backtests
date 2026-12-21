@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline check that each topic on the lag rule reads no fiscal-year row before its availability day (no network).
 
-For each topic in gate 16's LAG_TOPICS (or those named with --topic), the topic's own fetch and selection
+For each topic folder in gate 16's LAG_TOPICS (or those named with --topic), the topic's own fetch and selection
 (SELECT names it where it isn't `select` or `screen_stocks`) run on lag_fixture's made-up warehouse, a leg of eight
 lines with four years of FY rows each and daily bars, on a rebalance day (D unless the scenario names another),
 plus the rows (EXTRA) and FY columns (SHAPE) a topic's book needs that lag_fixture's seeded numbers can't give it.
@@ -20,6 +20,7 @@ held to lr-2):
   TSX+TSXV: one leg of TSX lines (90 days) and TSXV lines (120).
   pooled: the --global book (exchanges None) over NYSE and NSE lines.
   HKSE 2009: HKSE on 15 Apr 2010, a period end before 2010-12-31, so lr-2's HKSE era of 120 days (not 90).
+LAG_TOPICS' pairs_universe.py is no topic folder: test_pairs_universe.py checks its reads, on the day and a day late.
 A pending topic (gate 16's LAG_PENDING) can be named with --topic to see it fail. Each of MUTANTS (a topic's read
 moved off its availability day) must fail its scenario; --no-mutants skips them. --verbose prints each book.
 
@@ -284,7 +285,7 @@ def main():
     ap.add_argument("--no-mutants", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
-    topics = args.topic.split(",") if args.topic else sorted(LAG_TOPICS)
+    topics = args.topic.split(",") if args.topic else sorted(t for t in LAG_TOPICS if os.path.isdir(os.path.join(ROOT, t)))
     for topic in topics:
         mod = load_topic(topic)
         for name in scenarios_of(mod):

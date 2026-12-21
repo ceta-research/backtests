@@ -10,8 +10,10 @@ FY-filing test reads any date (a line first filing after both years is in both),
 and each wired topic's docstring say so; the campaign listing rule; size is the median daily close x
 volume (close, not adjClose) in USD at a rate dated on or before year end and at most 7 days old; one line per ISIN, then per company (ISIN,
 cik, name, ticker root), both before the top-30 cut and both on the entry window of offset_days 0
-and 1; the cost cap is the latest FY filing 45 to 540 days before the year, in USD; same inputs in
-another order give the same lists. Every mutant of the module's source must trip a check.
+and 1; the cost cap is the latest FY row readable on the year's first day under lag rule lr-2 (each line by
+its own exchange: a US filing date, else the US or market days after the period end; none on an exchange the
+rule has no entry for), its period end at most 540 days before the year, in USD, and the leg's lag block is
+what results_blocks writes; same inputs in another order give the same lists. Every mutant of the module's source must trip a check.
 
 The three pairs topics' own correlation queries are checked once a topic imports pairs_universe
 (a frozen-price leg forms no pair, the result does not depend on row order); until then that
@@ -35,6 +37,7 @@ PATH = os.path.join(ROOT, "pairs_universe.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from data_utils import LAG_RULES_V2, LagRule  # noqa: E402
 
 YEARS = [2019, 2020]
 T20 = date(2020, 1, 1)
@@ -42,7 +45,7 @@ F18_END, F19_END = date(2018, 12, 31), date(2019, 12, 31)
 FY17, FY18 = date(2017, 12, 31), date(2018, 12, 31)   # each 366 days before the next trading year
 LATE_FY = date(2021, 12, 31)                           # after both trading years
 TOP_N, MIN_DAYS, MIN_PX, OFFSET = 30, 200, 1.0, 1
-TABLES = ("profile", "key_metrics", "stock_eod", "forex_prices_daily", "delisted_companies")
+TABLES = ("profile", "key_metrics", "income_statement", "stock_eod", "forex_prices_daily", "delisted_companies")
 TOPICS = {"pairs-fundamentals": "compute_correlations", "pairs-zscore": "compute_pair_candidates",
           "pairs-multi-pair": "compute_pair_candidates"}
 
@@ -53,12 +56,12 @@ def ep(d):
 
 def line(symbol, sector, exchange="NYSE", country="US", currency="USD", isin=None, cik=None, name=None,
          live=True, etf=False, fund=False, caps="default", bars="default", entry=None, tv=1000.0,
-         profile_rows=None, adj=1.0, zeros=()):
+         profile_rows=None, adj=1.0, zeros=(), filed=None):
     """One listed line. bars: [(last day, n days, traded value or None)]; entry: {(month, day) of Jan 2020: price};
-    adj: adjClose / close of its bars; zeros: days with a bar at price 0.0."""
+    adj: adjClose / close of its bars; zeros: days with a bar at price 0.0; filed: {FY period end: filing date}."""
     return {"symbol": symbol, "sector": sector, "exchange": exchange, "country": country, "currency": currency,
             "isin": isin or f"ZZ{symbol}", "cik": cik, "name": name or f"{symbol} Corp", "live": live,
-            "etf": etf, "fund": fund, "profile_rows": profile_rows, "adj": adj, "zeros": zeros,
+            "etf": etf, "fund": fund, "profile_rows": profile_rows, "adj": adj, "zeros": zeros, "filed": filed or {},
             "caps": [(FY18, 5e9, "USD", "FY")] if caps == "default" else caps,
             "bars": [(F19_END, 250, tv)] if bars == "default" else bars,
             "entry": {(1, d): entry for d in range(2, 7)} if isinstance(entry, float) else (entry or {})}
@@ -148,10 +151,14 @@ def fixture():
           line("EOYFX", "Fx", currency="EOY", tv=380.0), line("JANFX", "Fx", currency="JAN", tv=280.0),
           # size is close x volume: adjClose is half the close after a later 2:1 split
           line("SPLIT", "Fx", tv=260.0, adj=0.5)]
-    # cost cap: the latest FY filing dated T - 540 to T - 45 days, in USD
+    # cost cap: the latest FY row readable on T under lr-2 (US: the filing date, else 105 days after the period
+    # end), its period end at most 540 days before T, in USD
     back = lambda days: T20 - timedelta(days=days)
-    L += [line("CAP44", "Cap", caps=[(back(44), 3e9, "USD", "FY")]),
-          line("CAP45", "Cap", caps=[(back(45), 3e9, "USD", "FY")]),
+    L += [line("CAP104", "Cap", caps=[(back(104), 3e9, "USD", "FY")]),
+          line("CAP105", "Cap", caps=[(back(105), 3e9, "USD", "FY")]),
+          line("CAPFILED", "Cap", caps=[(back(60), 6e9, "USD", "FY")], filed={back(60): T20}),
+          line("CAPLATE", "Cap", caps=[(FY18, 1e9, "USD", "FY"), (back(150), 8e9, "USD", "FY")],
+               filed={FY18: FY18 + timedelta(days=60), back(150): T20 + timedelta(days=1)}),
           line("CAP540", "Cap", caps=[(back(540), 4e9, "USD", "FY")]),
           line("CAP541", "Cap", caps=[(back(541), 4e9, "USD", "FY")]),
           line("CAPNEW", "Cap", caps=[(FY18, 1e9, "USD", "FY"), (date(2019, 6, 30), 2e9, "USD", "FY"),
@@ -169,6 +176,12 @@ def fixture():
           line("GBX.L", "Banks", exchange="LSE", country="GB", currency="GBp", tv=8000.0),
           line("USX.L", "Banks", exchange="LSE", country="GB", currency="USD"),
           line("ZZZ1.SI", "Reits", exchange="SES", country="SG", currency="ZZZ")]
+    # lr-2 by each line's own exchange on a pooled leg (LSE 120 days, NSE 60; GBP lines, so the LSE leg's pence
+    # rule keeps them out of it), and an exchange it has no entry for
+    L += [line(sym, "CapL", exchange=ex, country=cc, currency=ccy, caps=[(back(days), 2e9, "USD", "FY")])
+          for sym, ex, cc, ccy, days in (("L119.L", "LSE", "GB", "GBP", 119), ("L120.L", "LSE", "GB", "GBP", 120),
+                                         ("N59.NS", "NSE", "IN", "INR", 59), ("N60.NS", "NSE", "IN", "INR", 60))]
+    L += [line("ODD1", "CapZ", exchange="ZZX", country="ZZ")]
     L += [line("SPY", None, exchange="AMEX", etf=True, caps=[],
                bars=[(date(2003, 12, 31), 5, 1000.0), (F19_END, 250, 1000.0)])]
     fx = [("USDGBP", date(2019, 12, 30), 0.8), ("USDGBP", F19_END, 0.0),
@@ -178,7 +191,8 @@ def fixture():
           ("USDNEW", date(2019, 12, 27), 5.0), ("USDNEW", date(2019, 12, 30), 10.0),
           ("USDEOY", date(2019, 12, 30), 4.0), ("USDEOY", F19_END, 2.0),
           ("USDJAN", date(2019, 12, 30), 4.0), ("USDJAN", T20, 2.0),
-          ("USDKRW", date(2019, 12, 30), 1200.0), ("USDEUR", date(2019, 12, 30), 0.9)]
+          ("USDKRW", date(2019, 12, 30), 1200.0), ("USDEUR", date(2019, 12, 30), 0.9),
+          ("USDINR", date(2019, 12, 30), 70.0)]
     return L, fx
 
 
@@ -195,7 +209,7 @@ EXPECT_2020 = {
     "Five": ["F1", "F2", "F3", "F4", "F5"],
     "Funds": ["DUP2", "GOODF", "NULLFLAG"],
     "Fx": ["EDGEFX", "EOYFX", "GBPENCE", "JANFX", "LATEFX", "NEWEST", "SPLIT", "USDLINE"],
-    "Cap": ["CAP44", "CAP45", "CAP540", "CAP541", "CAPKRW", "CAPNEW", "CAPNOFX", "CAPTIE"],
+    "Cap": ["CAP104", "CAP105", "CAP540", "CAP541", "CAPFILED", "CAPKRW", "CAPLATE", "CAPNEW", "CAPNOFX", "CAPTIE"],
     **{f"Tie{k}": [f"TI{k}A", f"TI{k}B"] for k in range(1, 9)},
 }
 EXPECT_2019 = {"Era": ["LATEFY", "OLD", "STAY"]}
@@ -204,10 +218,10 @@ EXPECT_2020_OFFSET0 = {"Isin": ["ISA", "RETDX", "TWIN_B"],
                        "Window": ["FALONG", "WA", "WB", "WCLONG", "WDLONG", "WZLONG"]}
 SIZES = {"GBPENCE": 100.0, "USDLINE": 150.0, "EDGEFX": 160.0, "LATEFX": 110.0, "NEWEST": 120.0, "F5": 7.0,
          "EOYFX": 190.0, "JANFX": 70.0, "SPLIT": 260.0, "ZMED": 2000.0}
-CAPS = {"CAP44": None, "CAP45": 3e9, "CAP540": 4e9, "CAP541": None, "CAPNEW": 2e9, "CAPKRW": 1e10,
+CAPS = {"CAP104": None, "CAP105": 3e9, "CAPFILED": 6e9, "CAPLATE": 1e9, "CAP540": 4e9, "CAP541": None, "CAPNEW": 2e9, "CAPKRW": 1e10,
         "CAPNOFX": None, "CAPTIE": 7e9, "L200": 5e9, "LATEFY": None}
-COUNTS_2020 = {"listed": 151, "no_fx": 2, "same_isin": 4, "same_company": 16, "eligible": 129,
-               "candidates": 128, "sectors": 19, "min_size_usd": 7.0,
+COUNTS_2020 = {"listed": 153, "no_fx": 2, "same_isin": 4, "same_company": 16, "eligible": 131,
+               "candidates": 130, "sectors": 19, "min_size_usd": 7.0,
                "sector_cut_usd": {"Cut31": 7000.0, "CutTwin": 17000.0}, "no_cost_cap": 4}
 COUNTS_2019 = {"listed": 3, "no_fx": 0, "same_isin": 0, "same_company": 0, "eligible": 3, "candidates": 3,
                "sectors": 1, "min_size_usd": 1000.0, "sector_cut_usd": {}, "no_cost_cap": 1}
@@ -221,12 +235,14 @@ class Warehouse:
 
     def __init__(self, lines, fx):
         c = self.con = duckdb.connect()
-        self.sent, self.problems, self.fail_next = [], [], 0
+        self.sent, self.problems, self.fail_next, self.fail_on = [], [], 0, None   # fail_on: a text the next failing SQL holds
         c.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, sector VARCHAR, country VARCHAR,"
                   " currency VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, isActivelyTrading BOOLEAN,"
                   " isEtf BOOLEAN, isFund BOOLEAN, fetchedAtEpoch BIGINT)")
         c.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, marketCap DOUBLE,"
                   " reportedCurrency VARCHAR, dateEpoch UINTEGER)")
+        c.execute("CREATE TABLE income_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
+                  " filingDate VARCHAR)")
         c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, dateEpoch UINTEGER, close DOUBLE,"
                   " adjClose DOUBLE, volume DOUBLE)")
         c.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, dateEpoch UINTEGER, close DOUBLE)")
@@ -239,6 +255,9 @@ class Warehouse:
             for d, cap, ccy, period in ln["caps"]:
                 c.execute("INSERT INTO key_metrics VALUES (?, ?, ?, ?, ?)",
                           [ln["symbol"], period, cap, ccy, ep(d) if d else None])
+                if d in ln["filed"]:
+                    c.execute("INSERT INTO income_statement VALUES (?, ?, ?, ?, ?)",
+                              [ln["symbol"], period, d.isoformat(), ep(d), ln["filed"][d].isoformat()])
             for last, n, tv in ln["bars"]:   # n consecutive days ending on `last`, close 10
                 c.execute("INSERT INTO stock_eod SELECT ?, CAST(CAST(? AS DATE) - CAST(i AS INTEGER) AS VARCHAR),"
                           " ? - i * 86400, 10.0, ?, ? FROM range(?) t(i)",
@@ -258,7 +277,7 @@ class Warehouse:
         literals = re.findall(r"'((?:[^']|'')*)'", sql)
         if ";" in sql or len(sql) > 50000 or any("[" in s or any(t in s for t in TABLES) for s in literals):
             self.problems.append(f"warehouse SQL breaks a platform rule: {sql[:120]!r}")
-        if self.fail_next:
+        if self.fail_next and (self.fail_on is None or self.fail_on in sql):
             self.fail_next -= 1
             raise RuntimeError("Rate limited. Retry after 1s")
         if format != "parquet":
@@ -287,10 +306,11 @@ def load(src):
     return mod
 
 
-def run_leg(mod, wh, exchanges, top_n=TOP_N):
-    """(con, fetch counts, per-year counts) of one leg, through the module's own fetches."""
+def run_leg(mod, wh, exchanges, top_n=TOP_N, lag=None):
+    """(con, fetch counts, per-year counts) of one leg, through the module's own fetches. lag: the leg's LagRule,
+    which the fetch dates its FY rows through."""
     con = duckdb.connect()
-    fetched = mod.fetch_universe(wh, con, exchanges, YEARS)
+    fetched = mod.fetch_universe(wh, con, exchanges, YEARS, lag=lag)
     if fetched is None:
         return con, None, None
     return con, fetched, mod.build_candidates(con, YEARS, OFFSET, MIN_PX, top_n, MIN_DAYS)
@@ -345,13 +365,17 @@ def notes_checks(mod):
         yield f"UNIVERSE_NOTES rule does not say {ANY_DATE!r}"
     if "after the formation year" not in mod.UNIVERSE_NOTES.get("filing", ""):
         yield "UNIVERSE_NOTES has no filing note saying a later filing admits a line"
+    cap = mod.UNIVERSE_NOTES.get("cost_cap", "")
+    if "lag rule" not in cap or re.search(r"\b45\b", cap):
+        yield f"UNIVERSE_NOTES cost_cap does not say the cap is read under the lag rule: {cap!r}"
     if not says_any_date(mod.__doc__):
         yield "the module docstring does not say the FY-filing test reads any date"
 
 
 def leg_checks(mod):
     """The NYSE leg end to end, then the other legs."""
-    con, fetched, counts = run_leg(mod, WH, ["NYSE"])
+    lag = mod.LagRule(mod.LAG_RULES)
+    con, fetched, counts = run_leg(mod, WH, ["NYSE"], lag=lag)
     got20, got19 = book(con, 2020), book(con, 2019)
     for name, got, want in (("2020", got20, EXPECT_2020), ("2019", got19, EXPECT_2019)):
         for sector in sorted(set(got) | set(want), key=str):
@@ -382,6 +406,7 @@ def leg_checks(mod):
         yield f"entry_px holds lines that share no company, or a wrong count: {sorted(px - shared)}"
     if con.execute("SELECT COUNT(*) FROM metrics_cache WHERE symbol = 'GOODF'").fetchone()[0] != 1:
         yield "a filing without a date was loaded, or GOODF's dated one was not"
+    yield from lag_checks(mod, con, lag)
 
     # check_pairs: two companies, both candidates of the year, a finite correlation
     if mod.check_pairs(con, 2020, [("L200", "LAST10", 0.9), ("NEW", "STAY", 0.71)]) != 0:
@@ -469,6 +494,13 @@ def leg_checks(mod):
     WH.fail_next = 1
     if run_leg(mod, WH, ["XETRA"])[1] is None or len(slept) != 1:
         yield f"a rate-limited fetch was not retried once: slept {slept}"
+    # and so is one in a shared loader the fetch calls: the ISIN map, the lag rule's lines
+    for text in ("isActivelyTrading", "SELECT symbol, exchange FROM profile"):
+        slept.clear()
+        WH.fail_next, WH.fail_on = 1, text
+        if run_leg(mod, WH, ["XETRA"])[1] is None or len(slept) != 1 or WH.fail_next:
+            yield f"a rate-limited query holding {text!r} was not retried once: slept {slept}"
+        WH.fail_next, WH.fail_on = 0, None
 
     # determinism: the same rows inserted in the opposite order
     other, _, other_counts = run_leg(mod, WH_REVERSED, ["NYSE"])
@@ -479,6 +511,32 @@ def leg_checks(mod):
         yield "candidates are not stored in (yr, symbol) order"
     for problem in WH.problems + WH_REVERSED.problems:
         yield problem
+
+
+def lag_checks(mod, con, lag):
+    """The NYSE leg's lag block, the results blocks, a pooled LSE+NSE leg and an exchange lr-2 has no entry for."""
+    if mod.LAG_RULES is not LAG_RULES_V2:
+        yield "pairs_universe does not run lag rule lr-2"
+    rows = con.execute("SELECT COUNT(*) FROM (SELECT DISTINCT symbol, filing_epoch FROM metrics_cache)").fetchone()[0]
+    want = LagRule(LAG_RULES_V2, exchanges=("NYSE",), rows=rows, us_dated=3, unread={}).block()
+    if lag.block() != want:
+        yield f"NYSE leg lag block: {lag.block()['counts']} != {want['counts']}"
+    rule = {**mod.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
+    if mod.results_blocks(lag, 30, 200) != {"universe_rule": rule, "lag_rule": want}:
+        yield "results_blocks does not give the universe rule and the leg's lag block"
+    pooled = mod.LagRule(mod.LAG_RULES)
+    leg = run_leg(mod, WH, ["LSE", "NSE"], lag=pooled)[0]
+    got = dict(leg.execute("SELECT symbol, cap_usd FROM candidates WHERE yr = 2020 AND sector = 'CapL'").fetchall())
+    if got != {"L119.L": None, "L120.L": 2e9, "N59.NS": None, "N60.NS": 2e9}:
+        yield f"pooled LSE+NSE leg: each line not dated by its own exchange: {got}"
+    if pooled.block()["markets"].keys() != {"LSE", "NSE"} or pooled.block()["counts"]["unread"]:
+        yield f"pooled LSE+NSE leg block: {pooled.block()}"
+    odd = mod.LagRule(mod.LAG_RULES)
+    leg = run_leg(mod, WH, ["ZZX"], lag=odd)[0]
+    if leg.execute("SELECT symbol, cap_usd FROM candidates WHERE yr = 2020").fetchall() != [("ODD1", None)]:
+        yield "a line on an exchange with no lr-2 entry has a cost cap"
+    if odd.block()["counts"]["unread"] != {"ZZX": 1}:
+        yield f"the unread rows of an exchange with no lr-2 entry: {odd.block()['counts']}"
 
 
 def failures(src, first_only=False):
@@ -493,7 +551,7 @@ def failures(src, first_only=False):
     except Exception as e:  # a mutant that breaks the module fails loudly
         out.append(f"error: {type(e).__name__}: {e}")
     finally:
-        WH.fail_next, WH.problems, WH_REVERSED.problems = 0, [], []
+        WH.fail_next, WH.fail_on, WH.problems, WH_REVERSED.problems = 0, None, [], []
     return out
 
 
@@ -540,6 +598,7 @@ FX_WINDOW = "utc_epoch(end - timedelta(days=FX_MAX_STALE_DAYS)), utc_epoch(end)"
 ENTRY_FETCH = "date(y, 1, 1), date(y, 1, 1) + timedelta(days=ENTRY_WINDOW_DAYS + 1)) for y in years)"
 ENTRY_END = "utc_epoch(first + timedelta(days=ENTRY_WINDOW_DAYS))"
 ISIN_OFFSET = 'isin_dedup_sql(s["sized"], t, offset_days, min_leg_price,'
+LAG_LOAD = '    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter, verbose=verbose)\n'
 MUTANTS = {
     # a: listed through the formation year
     "200 bars not enough": ("b.n_days >= ", "b.n_days > "),
@@ -626,14 +685,18 @@ MUTANTS = {
     "line without a rate kept": ("WHERE size_usd IS NOT NULL", "WHERE TRUE"),
     "size left in the quote currency": ("b.med_tv / f.per_usd AS size_usd", "b.med_tv AS size_usd"),
     # the cost cap
-    "cap filing 44 days old used": ("COST_CAP_LAG_DAYS = 45 ", "COST_CAP_LAG_DAYS = 44 "),
-    "cap filing 45 days old ignored": ("COST_CAP_LAG_DAYS = 45 ", "COST_CAP_LAG_DAYS = 46 "),
     "cap filing 541 days old used": ("COST_CAP_MAX_AGE_DAYS = 540 ", "COST_CAP_MAX_AGE_DAYS = 541 "),
     "cap filing 540 days old ignored": ("COST_CAP_MAX_AGE_DAYS = 540 ", "COST_CAP_MAX_AGE_DAYS = 539 "),
     "cap not converted": ("marketCap / per_usd AS cap_usd", "marketCap AS cap_usd"),
     "cap from the oldest filing": ("ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST",
                                    "ORDER BY m.filing_epoch ASC, m.marketCap DESC NULLS LAST"),
     "cap tie takes the smaller": ("m.marketCap DESC NULLS LAST,", "m.marketCap ASC NULLS LAST,"),
+    "cap cut on the period end": ("WHERE m.avail_epoch <= {read_by}", "WHERE m.filing_epoch <= {read_by}"),
+    "cap read a day late": ("WHERE m.avail_epoch <= {read_by}", "WHERE m.avail_epoch < {read_by}"),
+    "cap age bound on the read date": ("AND m.filing_epoch >= {cap_lo}", "AND m.avail_epoch >= {cap_lo}"),
+    "FY rows not dated by the lag rule": (LAG_LOAD, ""),
+    "the leg's lag ignored": ("lag if lag is not None else LagRule(LAG_RULES)", "LagRule(LAG_RULES)"),
+    "results without the lag block": ('"lag_rule": lag.block()', '"_lag_rule": lag.block()'),
     # pair guards and prices
     "same-company pair passes": ("if company[a] == company[b]:", "if False:"),
     "NaN correlation passes": ("if corr is None or not math.isfinite(corr):", "if corr is None:"),
@@ -644,6 +707,7 @@ MUTANTS = {
     "zero-price bars loaded": ("AND date >= '{PRICES_FROM}' AND adjClose > 0", "AND date >= '{PRICES_FROM}'"),
     "prices before 2004 loaded": (" AND date >= '{PRICES_FROM}'", ""),
     "no retry on a rate limit": ("if attempt == 3 or not wait:", "if True:"),
+    "the shared loaders' queries not retried": ("client, lag = _waiting(client), lag", "client, lag = client, lag"),
 }
 
 
