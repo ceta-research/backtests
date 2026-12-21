@@ -215,6 +215,8 @@ SCOPE_ALLOW = {
     "income-quality/README.md",
     "magic-formula/README.md",
     "capex-efficiency/README.md",
+    # capex-efficiency's merge carries each market's lag_rule block into its comparison.
+    "capex-efficiency/merge_results.py",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
     "dogs-of-dow/README.md",
     "low-debt/README.md",

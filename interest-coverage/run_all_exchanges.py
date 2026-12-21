@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg
+from data_utils import query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg, reusable
 from metrics import compute_metrics, compute_annual_returns, period_accounting
 from costs import tiered_cost, apply_costs
 from cli_utils import get_risk_free_rate, get_mktcap_threshold, REGIONAL_RISK_FREE_RATES
@@ -89,7 +89,7 @@ def main():
 
         # Skip if already completed in resume mode
         if (args.resume and all_results.get(name, {}).get("status") == "completed"
-                and all_results[name].get("exit_method", "drop") == args.exit_method):
+                and reusable(all_results[name], args.exit_method, LAG_RULES)):
             print(f"\n  SKIPPING {name} (already completed)")
             continue
 

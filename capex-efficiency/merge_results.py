@@ -103,6 +103,7 @@ for chart_key, (metrics_stem, bench_name) in exchanges.items():
         "win_rate_vs_spy": round(metrics["comparison"]["win_rate"] * 100, 2),
         "annual_returns": annual_returns,
         "invested_periods": len(period_returns),
+        **({"lag_rule": metrics["lag_rule"]} if "lag_rule" in metrics else {}),
     }
 
     print(f"  ✓ {chart_key}: {output[chart_key]['portfolio']['cagr']}% CAGR")
