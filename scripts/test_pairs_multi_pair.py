@@ -1367,7 +1367,7 @@ OWN = {
                                                     "yd = per_year_data[0]"),
     "universe rule not recorded": (RULE, ""),
     "universe rule in place of the leg's name": ('"universe":               universe_name,',
-                                                 '"universe":               dict(UNIVERSE_NOTES),'),
+                                                 '"universe":               results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS)["universe_rule"],'),
     "top N recorded from another constant": ("results_blocks(lag, TOP_N_PER_SECTOR,", "results_blocks(lag, MIN_CANDIDATES,"),
     "formation bars recorded from another constant": ("TOP_N_PER_SECTOR, MIN_CORR_DAYS),", "TOP_N_PER_SECTOR, Z_LOOKBACK),"),
     "listing rule not recorded": ('"listing_filter":         listing_filter,', '"listing_filter":         None,'),

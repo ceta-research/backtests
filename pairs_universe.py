@@ -122,18 +122,34 @@ def company_keys(rows):
     return {s: find(s) for s in sorted(lines)}
 
 
+class _Waiting:
+    """A client whose query waits out a rate limit ("Retry after Ns"), three times at most."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def __getattr__(self, name):
+        return getattr(self.client, name)
+
+    def query(self, sql, **kw):
+        for attempt in range(4):
+            try:
+                return self.client.query(sql, **kw)
+            except Exception as e:
+                wait = re.search(r"Retry after (\d+)s", str(e))
+                if attempt == 3 or not wait:
+                    raise
+                time.sleep(max(int(wait.group(1)), 5 * (attempt + 1)))
+
+
+def _waiting(client):
+    return client if isinstance(client, _Waiting) else _Waiting(client)
+
+
 def _fetch(cr, sql, con, table, schema, verbose=False, **kw):
     """query_parquet into `table`, waiting out a rate limit; an empty result keeps the declared columns."""
-    for attempt in range(4):
-        con.execute(f"DROP TABLE IF EXISTS {table}")
-        try:
-            n = query_parquet(cr, sql, con, table, verbose=verbose, **kw)
-            break
-        except Exception as e:
-            wait = re.search(r"Retry after (\d+)s", str(e))
-            if attempt == 3 or not wait:
-                raise
-            time.sleep(max(int(wait.group(1)), 5 * (attempt + 1)))
+    con.execute(f"DROP TABLE IF EXISTS {table}")
+    n = query_parquet(_waiting(cr), sql, con, table, verbose=verbose, **kw)
     if not n:  # query_parquet's empty-result placeholder has none of the columns
         con.execute(f"DROP TABLE {table}")
         con.execute(f"CREATE TABLE {table}({schema})")
@@ -180,7 +196,7 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
     The universe has no isActivelyTrading test: a name that has since stopped trading stays in the
     years it was listed.
     """
-    lag = lag if lag is not None else LagRule(LAG_RULES)
+    client, lag = _waiting(client), lag if lag is not None else LagRule(LAG_RULES)   # every query waits out a rate limit
     if not exchanges:
         raise ValueError("the pairs universe needs an exchange list")
     years = sorted(int(y) for y in years)

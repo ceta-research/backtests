@@ -1342,7 +1342,7 @@ MUTANTS = {
     "universe counts not passed": ("per_year=per_year, ", ""),
     "universe rule not recorded": (RULE, ""),
     "universe rule in place of the leg's name": ('"universe":             universe_name,',
-                                                 '"universe":             dict(UNIVERSE_NOTES),'),
+                                                 '"universe":             results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS)["universe_rule"],'),
     "top N recorded from another constant": ("results_blocks(lag, TOP_N_PER_SECTOR,", "results_blocks(lag, MAX_PAIRS,"),
     "listing rule not recorded": ('"listing_filter":      listing_filter,', '"listing_filter":      None,'),
     "listing rule not passed": ("listing_filter=campaign_listing_label(exchanges),", "listing_filter=None,"),

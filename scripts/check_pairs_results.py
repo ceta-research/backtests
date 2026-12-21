@@ -6,7 +6,8 @@ universe of pairs_universe.py. A per-market file is one node; exchange_compariso
 {key: node}. A node fails when:
   - it is an error node, or has no universe_rule block saying top 30 per sector, or the block's
     text is not pairs_universe.UNIVERSE_NOTES as it stands (a run made before a wording fix)
-  - it has no lag_rule block of pairs_universe.LAG_RULES' version (a run made before the lag rule)
+  - its lag_rule block fails gate 16's results check or is not pairs_universe.LAG_RULES' version
+    (a run made before the lag rule)
   - exit_method is not ltp, at the top or in the ltp block (never install a both or drop run)
   - a year has no candidates/sectors count, or more than 30 candidates per sector
   - a year's same_company_pairs is not 0
@@ -29,7 +30,10 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from data_utils import LAG_RULES_BY_VERSION  # noqa: E402
 from pairs_universe import LAG_RULES, UNIVERSE_NOTES  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from verify_floor_guard import lag_results_problem  # noqa: E402
 
 TOPICS = ("pairs-fundamentals", "pairs-zscore", "pairs-multi-pair")
 TOP_N = 30   # names per sector: TOP_N_PER_SECTOR in the three topics
@@ -61,8 +65,9 @@ def problems(node):
     elif any(rule.get(k) != v for k, v in UNIVERSE_NOTES.items()):
         out.append("universe_rule text is not the current UNIVERSE_NOTES: "
                    + ", ".join(k for k, v in UNIVERSE_NOTES.items() if rule.get(k) != v))
-    if (node.get("lag_rule") or {}).get("version") != LAG_RULES["version"]:
-        out.append(f"no lag_rule block of {LAG_RULES['version']}")
+    why = lag_results_problem(node)
+    if why or node["lag_rule"]["version"] != LAG_RULES["version"]:
+        out.append(why or f"lag_rule version is not {LAG_RULES['version']}")
     modes = exit_methods(node)
     if node.get("exit_method") != "ltp" or any(m != "ltp" for m in modes):
         out.append(f"exit_method is {sorted({str(m) for m in modes}) or 'missing'}, not ltp")
@@ -192,7 +197,11 @@ def self_test():
                     "year and traded; one line per security and per company; top N per sector by size"), "UNIVERSE_NOTES: rule"),
         ("no filing note", lambda n: n["universe_rule"].pop("filing"), "UNIVERSE_NOTES: filing"),
         ("no lag_rule block", lambda n: n.pop("lag_rule"), "no lag_rule block"),
-        ("a lag_rule block of lr-1", lambda n: n["lag_rule"].__setitem__("version", "lr-1"), "no lag_rule block"),
+        ("a lag_rule block of only its version", lambda n: n.__setitem__("lag_rule", {"version": "lr-2"}), "lag_rule"),
+        ("a lag_rule that is no block", lambda n: n.__setitem__("lag_rule", "lr-2"), "no lag_rule block"),
+        ("a lag_rule block of lr-1", lambda n: n.__setitem__("lag_rule", dict(n["lag_rule"], version="lr-1",
+                                                                            rule=LAG_RULES_BY_VERSION["lr-1"]["rule"])),
+         "lag_rule"),
         ("one candidate over the cap", year("candidates", cap + 1), "candidates in 11 sectors"),
         ("no candidates count", lambda n: n["annual_returns"][3].pop("candidates"), "no candidates/sectors"),
         ("no sectors count", lambda n: n["annual_returns"][3].pop("sectors"), "no candidates/sectors"),

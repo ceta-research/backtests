@@ -235,7 +235,7 @@ class Warehouse:
 
     def __init__(self, lines, fx):
         c = self.con = duckdb.connect()
-        self.sent, self.problems, self.fail_next = [], [], 0
+        self.sent, self.problems, self.fail_next, self.fail_on = [], [], 0, None   # fail_on: a text the next failing SQL holds
         c.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, sector VARCHAR, country VARCHAR,"
                   " currency VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, isActivelyTrading BOOLEAN,"
                   " isEtf BOOLEAN, isFund BOOLEAN, fetchedAtEpoch BIGINT)")
@@ -277,7 +277,7 @@ class Warehouse:
         literals = re.findall(r"'((?:[^']|'')*)'", sql)
         if ";" in sql or len(sql) > 50000 or any("[" in s or any(t in s for t in TABLES) for s in literals):
             self.problems.append(f"warehouse SQL breaks a platform rule: {sql[:120]!r}")
-        if self.fail_next:
+        if self.fail_next and (self.fail_on is None or self.fail_on in sql):
             self.fail_next -= 1
             raise RuntimeError("Rate limited. Retry after 1s")
         if format != "parquet":
@@ -494,6 +494,13 @@ def leg_checks(mod):
     WH.fail_next = 1
     if run_leg(mod, WH, ["XETRA"])[1] is None or len(slept) != 1:
         yield f"a rate-limited fetch was not retried once: slept {slept}"
+    # and so is one in a shared loader the fetch calls: the ISIN map, the lag rule's lines
+    for text in ("isActivelyTrading", "SELECT symbol, exchange FROM profile"):
+        slept.clear()
+        WH.fail_next, WH.fail_on = 1, text
+        if run_leg(mod, WH, ["XETRA"])[1] is None or len(slept) != 1 or WH.fail_next:
+            yield f"a rate-limited query holding {text!r} was not retried once: slept {slept}"
+        WH.fail_next, WH.fail_on = 0, None
 
     # determinism: the same rows inserted in the opposite order
     other, _, other_counts = run_leg(mod, WH_REVERSED, ["NYSE"])
@@ -544,7 +551,7 @@ def failures(src, first_only=False):
     except Exception as e:  # a mutant that breaks the module fails loudly
         out.append(f"error: {type(e).__name__}: {e}")
     finally:
-        WH.fail_next, WH.problems, WH_REVERSED.problems = 0, [], []
+        WH.fail_next, WH.fail_on, WH.problems, WH_REVERSED.problems = 0, None, [], []
     return out
 
 
@@ -688,7 +695,7 @@ MUTANTS = {
     "cap read a day late": ("WHERE m.avail_epoch <= {read_by}", "WHERE m.avail_epoch < {read_by}"),
     "cap age bound on the read date": ("AND m.filing_epoch >= {cap_lo}", "AND m.avail_epoch >= {cap_lo}"),
     "FY rows not dated by the lag rule": (LAG_LOAD, ""),
-    "the leg's lag ignored": ("lag = lag if lag is not None else LagRule(LAG_RULES)", "lag = LagRule(LAG_RULES)"),
+    "the leg's lag ignored": ("lag if lag is not None else LagRule(LAG_RULES)", "LagRule(LAG_RULES)"),
     "results without the lag block": ('"lag_rule": lag.block()', '"_lag_rule": lag.block()'),
     # pair guards and prices
     "same-company pair passes": ("if company[a] == company[b]:", "if False:"),
@@ -700,6 +707,7 @@ MUTANTS = {
     "zero-price bars loaded": ("AND date >= '{PRICES_FROM}' AND adjClose > 0", "AND date >= '{PRICES_FROM}'"),
     "prices before 2004 loaded": (" AND date >= '{PRICES_FROM}'", ""),
     "no retry on a rate limit": ("if attempt == 3 or not wait:", "if True:"),
+    "the shared loaders' queries not retried": ("client, lag = _waiting(client), lag", "client, lag = client, lag"),
 }
 
 
