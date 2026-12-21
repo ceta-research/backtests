@@ -17,6 +17,8 @@ Four filters, ranked by lowest P/E:
 
 **Portfolio construction:** Top 30 stocks by lowest P/E. Equal weight. Cash if fewer than 10 qualify.
 
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
+
 ## Usage
 
 ```bash

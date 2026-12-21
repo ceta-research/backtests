@@ -2,16 +2,24 @@
 """Offline check that each topic on the lag rule reads no fiscal-year row before its availability day (no network).
 
 For each topic in gate 16's LAG_TOPICS (or those named with --topic), the topic's own fetch and selection
-(`select` where it has one, else `screen_stocks`) run on lag_fixture's made-up warehouse, a leg of eight lines with
-four years of FY rows each and daily bars, on rebalance day D, plus the rows (EXTRA) and FY columns (SHAPE) a
-topic's book needs that lag_fixture's seeded numbers can't give it. One line's latest FY rows are the probe. Each
-scenario builds the probe twice, once readable on D and once a day later, and compares the book with the book
-without the probe's rows: the late probe must leave every row of the book as it was, and the readable probe must
-change the book on at least one of the seeds and probe lines tried (else the scenario can't see the rows and
-fails). The scenarios:
-  US: on NYSE the probe's income_statement filing date is D (readable) or D + 1 (late).
-  NSE: the probe's filing date equals its period end, as the vendor's Indian rows do, and its period end is
-       D - 60 days (readable, SEBI's 60 days) or D - 59 (late).
+(SELECT names it where it isn't `select` or `screen_stocks`) run on lag_fixture's made-up warehouse, a leg of eight
+lines with four years of FY rows each and daily bars, on a rebalance day (D unless the scenario names another),
+plus the rows (EXTRA) and FY columns (SHAPE) a topic's book needs that lag_fixture's seeded numbers can't give it.
+A leg of two markets takes their lines in turn. One line's latest FY rows are the probe. Each scenario builds the
+probe twice, once readable on the day and once a day later, and compares the book with the book without the
+probe's rows: the late probe must leave every row of the book as it was, and the readable probe must change the
+book on at least one of the seeds and probe lines tried (else the scenario can't see the rows and fails). A probe
+on a US line has the income_statement filing date of its year ending the year before: the day (readable) or the
+day after (late). A probe on any other line has a filing date equal to its period end, as the vendor's rows
+outside the US do, and a period end its market's days before the day (readable) or one day fewer (late). The
+scenarios, on every topic:
+  US: NYSE.
+  NSE: NSE, 60 days (SEBI's).
+and on a topic of lr-2 (its LAG_RULES dates each row by its line's exchange; a topic with no LAG_RULES yet is
+held to lr-2):
+  TSX+TSXV: one leg of TSX lines (90 days) and TSXV lines (120).
+  pooled: the --global book (exchanges None) over NYSE and NSE lines.
+  HKSE 2009: HKSE on 15 Apr 2010, a period end before 2010-12-31, so lr-2's HKSE era of 120 days (not 90).
 A pending topic (gate 16's LAG_PENDING) can be named with --topic to see it fail. Each of MUTANTS (a topic's read
 moved off its availability day) must fail its scenario; --no-mutants skips them. --verbose prints each book.
 
@@ -31,14 +39,17 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold   # noqa: E402
+from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
-from test_data_checks import FakeClient, check, load_topic, topic_from_text   # noqa: E402
+from test_data_checks import FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
 from verify_floor_guard import LAG_TOPICS   # noqa: E402
 
 D = date(2020, 4, 15)
 LINES = [f"L{i}" for i in range(8)]
 SEEDS = range(4)
 MIN_TRIES = 4
+DAY = "target_epoch = utc_epoch(target_date)"
+DOW_YIELD = "WHERE avail_epoch <= ? AND filing_epoch >= ?\n            ),\n            latest_metrics"
 # Mutants of a topic on the rule, each of which must fail a scenario: (topic, scenario, label, anchor, replacement).
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
@@ -51,40 +62,56 @@ MUTANTS = [
      "WHERE avail_epoch <= ? + 86400 AND filing_epoch >= ?"),
     ("rising-yield", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?",
      "WHERE m.filing_epoch <= ? AND m.filing_epoch >= ?"),
+    ("low-pe", "us", "the cap read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("low-pe", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("piotroski", "us", "every read a day after the filing date", DAY, DAY + " + 86400"),
+    ("piotroski", "us", "the P/B read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("piotroski", "hkse_2009", "every read a day late", DAY, DAY + " + 86400"),
+    ("piotroski", "hkse_2009", "the current year anchored on the rebalance date",
+     "FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM income_cache WHERE avail_epoch <= ? AND filing_epoch > ? - 45 * 86400"),
+    ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
+     DOW_YIELD.replace("avail_epoch", "filing_epoch")),
+    ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
-def book(mod, rows, exchanges, seed, verbose=False):
-    """The topic's selection on D from a warehouse of rows: its rows as tuples, figures rounded to 9 places."""
+def book(mod, topic, rows, exchanges, seed, day=D, verbose=False):
+    """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places."""
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if hasattr(mod, "leg_rules"):
         rules.update(mod.leg_rules(exchanges, **screens._accepted_kwargs(mod.leg_rules,{"data_checks": "uncapped"})))
-    selector = getattr(mod, "select", None) or mod.screen_stocks
+    selector, extra = SELECT[topic](mod, exchanges) if topic in SELECT else (
+        getattr(mod, "select", None) or mod.screen_stocks, {})
     try:
-        dates = screens.window_dates(mod, D, D + timedelta(days=60))
+        dates = screens.window_dates(mod, day, day + timedelta(days=60))
     except AttributeError:
-        dates = [D]
+        dates = [day]
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         con = mod.fetch_data_via_api(FakeClient(Warehouse(rows, seed)), exchanges, dates,
                                      **screens._accepted_kwargs(mod.fetch_data_via_api, rules))
         if con is None:
             return []
-        result = selector(con, D, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1}))
+        result = selector(con, day, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1, **extra}))
     if hasattr(mod, "select"):
         result = result[1]
+    if isinstance(result, dict):   # {symbol: (figures)}
+        result = [(k, *v) for k, v in result.items()]
     got = sorted(tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result)
     if verbose:
         print(f"      seed {seed}: {got}")
     return got
 
 
-def rising_dividends(lines):
-    """A quarterly dividend per line from ten years before D's year, each year's 8% above the year before's."""
+def rising_dividends(lines, day):
+    """A quarterly dividend per line from ten years before day's year, each year's 8% above the year before's."""
     return {"dividend_calendar": [
-        {"symbol": s, "date": date(y, m, 15).isoformat(), "adjDividend": round(0.05 * 1.08 ** (y - D.year), 6),
-         "dividend": round(0.05 * 1.08 ** (y - D.year), 6)}
-        for s in lines for y in range(D.year - 10, D.year + 1) for m in (2, 5, 8, 11) if date(y, m, 15) < D]}
+        {"symbol": s, "date": date(y, m, 15).isoformat(), "adjDividend": round(0.05 * 1.08 ** (y - day.year), 6),
+         "dividend": round(0.05 * 1.08 ** (y - day.year), 6)}
+        for s in lines for y in range(day.year - 10, day.year + 1) for m in (2, 5, 8, 11) if date(y, m, 15) < day]}
 
 
 def rising_yield(table, symbol, period_end):
@@ -105,18 +132,68 @@ def cash_turning(table, symbol, period_end):
     return {"freeCashFlow": -1e9 if period_end.year == D.year - 1 else 1e9} if table == "cash_flow_statement" else {}
 
 
+def dow_and_fx(lines, day):
+    """dogs-of-dow's US universe (dowjones_constituent: the leg's lines) and a flat USDxxx close each weekday for
+    every currency a scenario's lines are in, so a pooled book can restate their caps in USD."""
+    days = weekdays(date(day.year - 4, 1, 1), day + timedelta(days=60))
+    return {"dowjones_constituent": [{"symbol": s} for s in lines],
+            "forex_prices_daily": [{"symbol": f"USD{c}", "date": d.isoformat(), "dateEpoch": ep(d), "close": px}
+                                   for c, px in (("INR", 80.0), ("CAD", 1.3), ("HKD", 7.8)) for d in days]}
+
+
+def cheap_by_line(table, symbol, period_end):
+    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and a cap over every market's
+    floor that moves with the period end: piotroski's value fifth is then the lines with the newest readable year,
+    so a probe's year read early moves its line into it, and a probe's new year moves its cap."""
+    age = (date(D.year + 1, 1, 1) - period_end).days / 365
+    return {"financial_ratios": {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age},
+            "key_metrics": {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)}}.get(table, {})
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
-EXTRA = {"dividend-growth": rising_dividends}
-SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning}
+EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
+SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line}
+# A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
+# Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
+NOT_EMPTY = {"piotroski"}
+SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
+          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)})}
 
 
-def leg(topic, exchange, currency, period_ends, filed):
-    """The leg's rows: LINES on exchange with FY rows at period_ends, bars from four years before D to 60 days on,
-    and the topic's EXTRA rows."""
-    rows = universe(LINES, exchange, period_ends, filed, date(D.year - 4, 1, 1), D + timedelta(days=60), currency,
-                    SHAPE.get(topic))
+def market(markets, symbol):
+    """(exchange, currency, days) of the line: the leg's markets take its lines in turn; days None on a US one."""
+    return markets[LINES.index(symbol) % len(markets)]
+
+
+def fy_end(exchange, year):
+    """The year's FY period end of a line on exchange: 31 March in India, else 31 December."""
+    return date(year, 3, 31) if exchange in ("NSE", "BSE") else date(year, 12, 31)
+
+
+def probe_rows(markets, day, probe, readable):
+    """The probe line's (period end, filing date): on a US line its year ending the year before, filed on the day or
+    the day after; else a period end its market's days before the day, or one day fewer, filed on it."""
+    exchange, _, days = market(markets, probe)
+    if days is None:
+        return fy_end(exchange, day.year - 1), day if readable else day + timedelta(days=1)
+    end = day - timedelta(days=days if readable else days - 1)
+    return end, end
+
+
+def leg(topic, markets, day):
+    """The leg's rows: LINES on their markets with FY rows at the four year ends before day's year (a US line's filed
+    50 days after, any other's on its period end), bars from four years before day to 60 days on, and the topic's
+    EXTRA rows."""
+    rows = {}
+    for exchange, currency, days in markets:
+        lines = [s for s in LINES if market(markets, s)[0] == exchange]
+        filed = (lambda s, pe: pe + timedelta(days=50)) if days is None else (lambda s, pe: pe)
+        ends = [fy_end(exchange, y) for y in range(day.year - 4, day.year)]
+        for t, rs in universe(lines, exchange, ends, filed, date(day.year - 4, 1, 1), day + timedelta(days=60),
+                              currency, SHAPE.get(topic)).items():
+            rows.setdefault(t, []).extend(rs)
     if topic in EXTRA:
-        rows.update(EXTRA[topic](LINES))
+        rows.update(EXTRA[topic](LINES, day))
     return rows
 
 
@@ -128,63 +205,77 @@ def with_probe(topic, rows, probe, period_end, filed, currency):
     return out
 
 
-def scenario(mod, topic, name, exchange, currency, ends, filed, probe_rows, verbose=False):
-    """Check one scenario: ends are the leg's period ends, filed its filing dates, probe_rows(probe, readable) the
-    probe's (period end, filing date). Tries (seed, probe line) pairs in order, a late probe on each, until a
-    readable probe has changed the book and MIN_TRIES pairs are done. Returns that pair."""
-    seen, tried, full = None, 0, leg(topic, exchange, currency, ends, filed)
+def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
+    """Check one scenario: a leg of markets ((exchange, currency, days) each) run as exchanges (None: pooled) on day.
+    Tries (seed, probe line) pairs in order, a late probe on each, until a readable probe on each of the leg's
+    exchanges has changed the book and MIN_TRIES pairs are done. Returns {exchange: that pair}."""
+    seen, tried, full = {}, 0, leg(topic, markets, day)
     for seed, probe in ((s, p) for s in SEEDS for p in LINES):
-        if seen is not None and tried >= MIN_TRIES:
+        if len(seen) == len(markets) and tried >= MIN_TRIES:
             break
         tried += 1
-        readable_rows = probe_rows(probe, True)
+        currency = market(markets, probe)[1]
+        readable_rows = probe_rows(markets, day, probe, True)
         end = readable_rows[0].isoformat()
         base = dict(full)
         for t in FY_TABLES:   # the probe's own rows at that period end come from probe_rows
             base[t] = [r for r in full[t] if (r["symbol"], r["date"]) != (probe, end)]
-        without = book(mod, base, [exchange], seed, verbose)
-        late = book(mod, with_probe(topic, base, probe, *probe_rows(probe, False), currency), [exchange], seed, verbose)
-        check(late == without, f"{name}: {probe}'s FY rows, readable only the day after D, change the book on D "
-                               f"(seed {seed}):\n  without {without}\n  with    {late}")
-        if seen is None:
-            readable = book(mod, with_probe(topic, base, probe, *readable_rows, currency), [exchange], seed, verbose)
+        without = book(mod, topic, base, exchanges, seed, day, verbose)
+        check(without or topic not in NOT_EMPTY, f"{name}: the leg's own rows give an empty book (seed {seed})")
+        late = book(mod, topic, with_probe(topic, base, probe, *probe_rows(markets, day, probe, False), currency),
+                    exchanges, seed, day, verbose)
+        check(late == without, f"{name}: {probe}'s FY rows, readable only the day after {day}, change the book on "
+                               f"{day} (seed {seed}):\n  without {without}\n  with    {late}")
+        exchange = market(markets, probe)[0]
+        if exchange not in seen:
+            readable = book(mod, topic, with_probe(topic, base, probe, *readable_rows, currency), exchanges, seed, day,
+                            verbose)
             if readable != without:
-                seen = (seed, probe)
-    check(seen is not None, f"{name}: no seed or probe line's readable FY rows changed the book, so the scenario "
-                            "can't see a late read: give the topic rows it selects from")
+                seen[exchange] = (seed, probe)
+    missing = [m[0] for m in markets if m[0] not in seen]
+    check(not missing, f"{name}: no seed or probe line's readable FY rows on {', '.join(missing)} changed the book, "
+                       "so the scenario can't see a late read there: give the topic rows it selects from")
     return seen
 
 
-def us(mod, topic, verbose=False):
-    """NYSE: the probe's year is filed on D (readable) or D + 1 (late); the others' 50 days after their year end."""
-    ends = [date(y, 12, 31) for y in range(D.year - 4, D.year)]
-    last = ends[-1]
-    return scenario(mod, topic, "US", "NYSE", "USD", ends, lambda s, pe: pe + timedelta(days=50),
-                    lambda s, ok: (last, D if ok else D + timedelta(days=1)), verbose)
+# name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
+SCENARIOS = {
+    "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
+    "nse": (["NSE"], [("NSE", "INR", 60)], D, False),
+    "tsx_tsxv": (["TSX", "TSXV"], [("TSX", "CAD", 90), ("TSXV", "CAD", 120)], D, True),
+    "pooled": (None, [("NYSE", "USD", None), ("NSE", "INR", 60)], D, True),
+    "hkse_2009": (["HKSE"], [("HKSE", "HKD", 120)], date(2010, 4, 15), True),
+}
 
 
-def nse(mod, topic, verbose=False):
-    """NSE: every filing date is its period end; the probe's year ends 60 days before D (readable) or 59 (late)."""
-    ends = [date(y, 3, 31) for y in range(D.year - 4, D.year)]
-    return scenario(mod, topic, "NSE", "NSE", "INR", ends, lambda s, pe: pe,
-                    lambda s, ok: ((D - timedelta(days=60 if ok else 59)),) * 2, verbose)
+def run(mod, topic, name, verbose=False):
+    """Check the named scenario on the topic."""
+    exchanges, markets, day, _ = SCENARIOS[name]
+    return scenario(mod, topic, name, exchanges, markets, day, verbose)
 
 
-def mutants():
-    """Each mutant must fail its scenario."""
-    runs = {"us": us, "nse": nse}
+def scenarios_of(mod):
+    """The scenarios a topic runs: all of them on lr-2 (or no LAG_RULES yet), the lr-1 ones on lr-1."""
+    per_row = bool(getattr(mod, "LAG_RULES", du.LAG_RULES_V2).get("per_row"))
+    return [n for n, (_, _, _, lr2) in SCENARIOS.items() if per_row or not lr2]
+
+
+def mutants(topics):
+    """Each mutant of the topics must fail its scenario."""
     with tempfile.TemporaryDirectory() as tmp:
-        for i, (topic, run, label, anchor, new) in enumerate(MUTANTS):
+        for i, (topic, name, label, anchor, new) in enumerate(MUTANTS):
+            if topic not in topics:
+                continue
             with open(os.path.join(ROOT, topic, "backtest.py")) as fh:
                 src = fh.read()
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
-                runs[run](mod, topic)
+                run(mod, topic, name)
             except SystemExit:
-                print(f"  mutant caught: {topic} {run}, {label}")
+                print(f"  mutant caught: {topic} {name}, {label}")
                 continue
-            check(False, f"mutant missed: {topic} {run}, {label}")
+            check(False, f"mutant missed: {topic} {name}, {label}")
 
 
 def main():
@@ -196,12 +287,12 @@ def main():
     topics = args.topic.split(",") if args.topic else sorted(LAG_TOPICS)
     for topic in topics:
         mod = load_topic(topic)
-        for run in (us, nse):
-            seen = run(mod, topic, args.verbose)
-            print(f"  {topic} {run.__name__}: a late probe left the book alone; seed {seen[0]}, {seen[1]} saw a "
-                  "readable one")
+        for name in scenarios_of(mod):
+            seen = run(mod, topic, name, args.verbose)
+            saw = "; ".join(f"seed {s}, {p} on {ex}" for ex, (s, p) in seen.items())
+            print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
     if not args.no_mutants:
-        mutants()
+        mutants(topics)
     print("PASS")
 
 

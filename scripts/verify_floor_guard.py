@@ -201,6 +201,9 @@ SCOPE_ALLOW = {
     "fcf-conversion/README.md",
     "cash-conversion/README.md",
     "graham-net-net/README.md",
+    # The lag rule's topics say which rule their code and their committed results read.
+    "low-pe/README.md",
+    "piotroski/README.md",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
     "dogs-of-dow/README.md",
     "low-debt/README.md",
@@ -864,18 +867,18 @@ def lag_pins(root):
 # Lag rule (gate 16). Every file that reads FY rows (each */backtest.py, and pairs_universe.py) sits in one of two
 # sets: LAG_TOPICS dates its FY rows through a data_utils.LagRule, LAG_PENDING still cuts them at a fixed lag from
 # the period end. A topic moves from one to the other in the PR that moves its code; LAG_PENDING ends empty.
-LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield"}
+LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piotroski", "dogs-of-dow"}
 LAG_PENDING = {
     '52-week-low', 'altman-z', 'analyst-revision', 'asset-growth', 'asset-light', 'beat-streaks',
     'capex-efficiency', 'cash-conversion', 'cyclical-timing', 'dcf-discount', 'dcf-threshold',
-    'defensive-quality', 'deleveraging', 'dividend-coverage', 'dividend-sustainability', 'dogs-of-dow',
+    'defensive-quality', 'deleveraging', 'dividend-coverage', 'dividend-sustainability',
     'earnings-consistency', 'earnings-surprise', 'earnings-yield', 'equity-growth', 'etf-concentration',
     'etf-crowding', 'etf-rebalancing', 'etf-underowned', 'ev-ebitda', 'ev-ebitda-relative', 'fcf-compounders',
     'fcf-conversion', 'fcf-growth', 'fcf-yield', 'garp', 'graham-net-net', 'graham-number', 'graham-timing',
     'high-yield', 'high-yield-quality', 'income-quality', 'industry-leader', 'interest-coverage', 'low-debt',
-    'low-pe', 'low-vol-quality', 'ma-arbitrage', 'magic-formula', 'margin-expansion', 'market-share',
+    'low-vol-quality', 'ma-arbitrage', 'magic-formula', 'margin-expansion', 'market-share',
     'net-debt-ebitda', 'ocf-growth', 'oversold-quality', 'owner-earnings', 'pairs_universe', 'pe-compression',
-    'pe-mean-revert', 'pead', 'peg-ratio', 'piotroski', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
+    'pe-mean-revert', 'pead', 'peg-ratio', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
     'price-to-book', 'price-to-sales', 'qarp', 'quality-momentum', 'rd-efficiency', 'relative-strength',
     'revenue-accel', 'revenue-surprise', 'roe-dupont', 'sector-pe-compression', 'small-cap', 'small-value',
     'sp500-survivorship', 'stock-split', 'sustained-roic', 'tangible-book', 'trending-value', 'upgrade-cluster',

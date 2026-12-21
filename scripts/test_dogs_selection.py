@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Offline check of dogs-of-dow's selection: yield from each company's LATEST FY filing (no network).
 
-screen_dogs must take the latest financial_ratios filing on or before the 45-day cutoff and no older
-than MAX_FILING_AGE_DAYS first, and only then require dividendYield > 0. Testing first (yield > 0
-inside the window, then rn = 1) kept a company that cut its dividend to zero ranking on its last
+screen_dogs takes the latest financial_ratios row readable on the rebalance date under lr-2.
+It limits age to MAX_FILING_AGE_DAYS before ranking and tests dividendYield > 0 only after.
+Testing yield first (inside the window, then rn = 1) kept a dividend cutter ranking on its last
 paying filing, however old: UBSG.SW stayed a top-10 yielder on SIX at the 2010-2012 rebalances on
 its FY2007 filing. A latest filing with no yield drops the company too. The market-cap filing has
 the same age bound: without one in range a Dow name keeps the default cap, a non-US name (here with
@@ -18,6 +18,7 @@ import re
 import sys
 import types
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import duckdb
 
@@ -32,8 +33,9 @@ D = date(2020, 4, 1)
 FLOOR = 5e8
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)   # 457 and 92 days before D
 OLD_DAY = D - timedelta(days=541)       # one day past MAX_FILING_AGE_DAYS
-IN_LAG = D - timedelta(days=44)         # one day inside the 45-day lag
-AT_CUTOFF = D - timedelta(days=45)
+FIXTURE_LAG = timedelta(days=45)
+AT_CUTOFF = D - FIXTURE_LAG             # readable on D
+IN_LAG = AT_CUTOFF + timedelta(days=1)  # readable tomorrow
 AT_MAX_AGE = D - timedelta(days=540)
 
 
@@ -90,15 +92,16 @@ def db(filings):
     con = duckdb.connect()
     con.execute("CREATE TABLE universe(symbol VARCHAR)")
     con.execute("CREATE TABLE metrics_cache(symbol VARCHAR, marketCap DOUBLE, filing_epoch BIGINT, period VARCHAR,"
-                " reportedCurrency VARCHAR)")
+                " reportedCurrency VARCHAR, avail_epoch BIGINT)")
     con.execute("CREATE TABLE ratios_cache(symbol VARCHAR, dividendYield DOUBLE, dividendPerShare DOUBLE,"
-                " filing_epoch BIGINT, period VARCHAR)")
+                " filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT)")
     con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE,"
                 " close DOUBLE)")
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     # The non-US size inputs: every line reports and trades in the leg's currency and has no share
     # count, so its size is its market cap (scripts/test_dogs_size.py covers the size rule).
-    con.execute("CREATE TABLE shares_cache(symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")
+    con.execute("CREATE TABLE shares_cache(symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT,"
+                " avail_epoch BIGINT)")
     con.execute("CREATE TABLE fx_cache(ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE)")
     con.execute("CREATE TABLE ccy_map(symbol VARCHAR, currency VARCHAR)")
     con.execute("CREATE TABLE leg_ccy AS SELECT 'INR' AS ccy")
@@ -106,9 +109,11 @@ def db(filings):
         con.execute("INSERT INTO universe VALUES (?)", [s])
         con.execute("INSERT INTO ccy_map VALUES (?, 'INR')", [s])
         for d, mcap in metrics:
-            con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 'FY', 'INR')", [s, mcap, ep(d)])
+            con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 'FY', 'INR', ?)",
+                        [s, mcap, ep(d), ep(d + FIXTURE_LAG)])
         for d, yld in ratios:
-            con.execute("INSERT INTO ratios_cache VALUES (?, ?, 1.0, ?, 'FY')", [s, yld, ep(d)])
+            con.execute("INSERT INTO ratios_cache VALUES (?, ?, 1.0, ?, 'FY', ?)",
+                        [s, yld, ep(d), ep(d + FIXTURE_LAG)])
         px = PRICE.get(s, 5.0)
         con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6, ?)", [s, ep(date(2020, 4, 2)), px, px])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, ISIN.get(s)])
@@ -136,7 +141,7 @@ def fetch_sql(mod):
     mod.load_isin_map = lambda *a, **k: 0
     mod.remove_price_oscillations = lambda *a, **k: None
     mod.print = lambda *a, **k: None
-    mod.fetch_data_via_api(_Client(), ["BSE"], [D]).close()
+    mod.fetch_data_via_api(_Client(), ["BSE"], [D], lag=Mock(spec=mod.LagRule)).close()
     return sent
 
 
@@ -161,15 +166,16 @@ def failures(src):
 
 ROWNUM = ("                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,"
           " dividendYield DESC NULLS LAST) AS rn\n                FROM ratios_cache\n"
-          "                WHERE filing_epoch <= ? AND ")
+          "                WHERE avail_epoch <= ? AND ")
 R_DOW = "SELECT symbol, dividendYield, filing_epoch,\n" + ROWNUM      # the Dow branch's latest_ratios
 R_XUS = "SELECT symbol, dividendYield,\n" + ROWNUM                    # the non-US branch's
-M_DOW = "FROM metrics_cache WHERE filing_epoch <= ? AND "
-M_XUS = "FROM metrics_cache\n                WHERE filing_epoch <= ? AND "
+M_DOW = "FROM metrics_cache WHERE avail_epoch <= ? AND "
+M_XUS = "FROM metrics_cache\n                WHERE avail_epoch <= ? AND "
 AGE, NO_AGE = "filing_epoch >= ?", "? IS NOT NULL"
-P_DOW = "[cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch, DOGS_COUNT]"
-P_XUS = ("[cutoff_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,\n"
-         "              cutoff_epoch, earliest_epoch, DOGS_COUNT]")
+TARGET = "target_epoch = utc_epoch(target_date)"
+P_DOW = "[target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT]"
+P_XUS = ("[target_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,\n"
+         "              target_epoch, earliest_epoch, DOGS_COUNT]")
 WRAP = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})\n"
 PRICED = "                WHERE priced\n"   # the non-US entry-price test sits between the dedup and the cut
 CUT_DOW, CUT_XUS = "ORDER BY dividendYield DESC, symbol", "ORDER BY marketCap DESC, symbol"
@@ -189,19 +195,17 @@ MUTANTS = {
     "no staleness bound (metrics, Dow)": (M_DOW + AGE, M_DOW + NO_AGE),
     "no staleness bound (metrics, non-US)": (M_XUS + AGE, M_XUS + NO_AGE),
     "staleness bound ten times wider": ("MAX_FILING_AGE_DAYS = 540", "MAX_FILING_AGE_DAYS = 5400"),
-    "no lag": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-               "cutoff_epoch = utc_epoch(target_date)"),
+    "no lag": (TARGET, TARGET + f" + {FIXTURE_LAG.days} * 86400"),
     # each window bound one day looser
     "filing a day too old allowed": ("MAX_FILING_AGE_DAYS = 540", "MAX_FILING_AGE_DAYS = 541"),
     "filing age measured from the cutoff": (
         "earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))",
-        "earliest_epoch = cutoff_epoch - MAX_FILING_AGE_DAYS * 86400"),
-    "lag a day short": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                        "cutoff_epoch = utc_epoch(target_date - timedelta(days=44))"),
-    "ratios bounds swapped (Dow)": (P_DOW, P_DOW.replace("[cutoff_epoch, earliest_epoch", "[earliest_epoch, cutoff_epoch")),
-    "metrics bounds swapped (Dow)": (P_DOW, P_DOW.replace("cutoff_epoch, earliest_epoch, DOGS", "earliest_epoch, cutoff_epoch, DOGS")),
-    "ratios bounds swapped (non-US)": (P_XUS, P_XUS.replace("cutoff_epoch, earliest_epoch, DOGS", "earliest_epoch, cutoff_epoch, DOGS")),
-    "metrics bounds swapped (non-US)": (P_XUS, P_XUS.replace("[cutoff_epoch, earliest_epoch", "[earliest_epoch, cutoff_epoch")),
+        f"earliest_epoch = target_epoch - (MAX_FILING_AGE_DAYS + {FIXTURE_LAG.days}) * 86400"),
+    "lag a day short": (TARGET, TARGET + " + 86400"),
+    "ratios bounds swapped (Dow)": (P_DOW, P_DOW.replace("[target_epoch, earliest_epoch", "[earliest_epoch, target_epoch")),
+    "metrics bounds swapped (Dow)": (P_DOW, P_DOW.replace("target_epoch, earliest_epoch, DOGS", "earliest_epoch, target_epoch, DOGS")),
+    "ratios bounds swapped (non-US)": (P_XUS, P_XUS.replace("target_epoch, earliest_epoch, DOGS", "earliest_epoch, target_epoch, DOGS")),
+    "metrics bounds swapped (non-US)": (P_XUS, P_XUS.replace("[target_epoch, earliest_epoch", "[earliest_epoch, target_epoch")),
     # the same-security dedup: gone, or after the top-N cut
     "no dedup (Dow)": ("\n            " + WRAP, "\n            FROM ({candidates})\n"),
     "no dedup (non-US)": ("\n                " + WRAP, "\n                FROM ({candidates})\n"),
