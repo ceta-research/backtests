@@ -304,8 +304,8 @@ python3 scripts/rebuild_comparison.py pairs-multi-pair --check
 with a stand-in `ltp` run under every `_outputs` name.
 
 After installing a pairs topic: `python3 scripts/check_pairs_results.py <topic>` (every per-market file
-and comparison node is an `ltp` run of the per-year universe with the current `universe_rule` text, no
-same-company pair, no non-finite correlation and no `error` node). It fails on any file left from
+and comparison node is an `ltp` run of the per-year universe with the current `universe_rule` text and
+the lag rule's `lag_rule` block, no same-company pair, no non-finite correlation and no `error` node). It fails on any file left from
 before the rerun.
 
 ## Per-topic adapters (kept from stage A)

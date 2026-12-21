@@ -88,7 +88,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import pairs_universe  # noqa: E402
-from lag_fixture import leg_block  # noqa: E402
+from lag_fixture import fixture_lag, leg_block  # noqa: E402
 import test_pairs_zscore as Z  # noqa: E402  the made-up market and the shared code's checks
 from pairs_math import common_logs, ols_beta, spread_vol  # noqa: E402
 from data_utils import get_local_benchmark  # noqa: E402
@@ -778,7 +778,7 @@ RESULT_KEYS = (   # every top-level key of a results file: the leg, the period a
     "unmeasured_periods", "window_label", "n_years", "years", "frequency", "portfolio_config", "benchmark_name",
     "avg_active_pairs", "total_trades", "trade_stats", "portfolio", "spy", "comparison", "excess_cagr", "win_rate_vs_spy",
     "annual_returns", "diversification_analysis", "universe_rule", "listing_filter", "isin_dedup", "company_dedup",
-    "exit_method", "ltp")
+    "exit_method", "ltp", "lag_rule")
 
 
 def published(values, keys):
@@ -819,8 +819,10 @@ def primary_checks(mod):
         yield f"run_single on hand-built years: {[c[0] for c in calls]}"
         return
     (_, f_args, f_kw), (_, r_args, r_kw) = calls
-    if f_args != (Z.WH, ["ZNONE"]) or f_kw != {"verbose": False, "benchmark_symbol": "^X", "offset_days": 0}:
-        yield f"fetch called with {f_args[1:]} {f_kw}"
+    lag = f_kw.pop("lag", None)
+    if (f_args != (Z.WH, ["ZNONE"]) or f_kw != {"verbose": False, "benchmark_symbol": "^X", "offset_days": 0}
+            or not isinstance(lag, mod.LagRule) or out.get("lag_rule") != lag.block()):
+        yield f"fetch called with {f_args[1:]} {f_kw}, lag {lag}"
     helper = r_kw.pop("ltp", None)
     if (r_args != (blank,) or r_kw != {"use_costs": False, "verbose": False, "benchmark_symbol": "^X", "offset_days": 0}
             or not isinstance(helper, pairs_universe.PairLtp) or helper.con is not blank):
@@ -1197,11 +1199,10 @@ OUT = ("def build_output", "def diversification_path")
 OUT_CASH = 'cash_periods = sum(1 for y in executed_primary if y["is_cash"])'
 OUT_ACTIVE = 'invested_yrs = [y for y in executed_primary if not y["is_cash"]]'
 COUNTS = '**(per_year or {}).get(y["year"], {}),'
-RULE = ('        "universe_rule":          {**UNIVERSE_NOTES, "top_n_per_sector": TOP_N_PER_SECTOR,\n'
-        '                                   "min_formation_bars": MIN_CORR_DAYS},\n')
+RULE = '        **results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS),\n'
 PRIMARY = 'primary_yearly = compute_portfolio_for_size(per_year_data, 20, "inverse_vol")'
 FETCH = ("fetched = fetch_data_via_api(cr, exchanges, verbose=verbose,\n"
-         "                                 benchmark_symbol=benchmark_symbol, offset_days=offset_days)")
+         "                                 benchmark_symbol=benchmark_symbol, offset_days=offset_days, lag=lag)")
 RUN = ("con, use_costs=use_costs, verbose=verbose,\n"
        "        benchmark_symbol=benchmark_symbol, offset_days=offset_days, ltp=ltp\n    )")
 SIDE = "div_path = diversification_path(output_path)"
@@ -1367,8 +1368,8 @@ OWN = {
     "universe rule not recorded": (RULE, ""),
     "universe rule in place of the leg's name": ('"universe":               universe_name,',
                                                  '"universe":               dict(UNIVERSE_NOTES),'),
-    "top N recorded from another constant": ('"top_n_per_sector": TOP_N_PER_SECTOR,', '"top_n_per_sector": MIN_CANDIDATES,'),
-    "formation bars recorded from another constant": ('"min_formation_bars": MIN_CORR_DAYS}', '"min_formation_bars": Z_LOOKBACK}'),
+    "top N recorded from another constant": ("results_blocks(lag, TOP_N_PER_SECTOR,", "results_blocks(lag, MIN_CANDIDATES,"),
+    "formation bars recorded from another constant": ("TOP_N_PER_SECTOR, MIN_CORR_DAYS),", "TOP_N_PER_SECTOR, Z_LOOKBACK),"),
     "listing rule not recorded": ('"listing_filter":         listing_filter,', '"listing_filter":         None,'),
     "ISIN dedup not recorded": ('"isin_dedup":             True,', '"isin_dedup":             False,'),
     "company dedup not recorded": ('"company_dedup":          True,', '"company_dedup":          False,'),
@@ -1377,7 +1378,9 @@ OWN = {
     "benchmark symbol not recorded": ("benchmark_name=benchmark_name,\n                       benchmark_symbol=benchmark_symbol,\n",
                                       "benchmark_name=benchmark_name,\n"),
     # run_single: what it asks of the fetch and of the year loop
-    "entry offset not passed to the fetch": (FETCH, FETCH.replace(", offset_days=offset_days)", ")")),
+    "entry offset not passed to the fetch": (FETCH, FETCH.replace(", offset_days=offset_days,", ",")),
+    "the leg's lag not passed to the fetch": (FETCH, FETCH.replace(", lag=lag)", ")")),
+    "the fetch's lag not passed to the universe": ("verbose=verbose, lag=lag) is None", "verbose=verbose) is None"),
     "benchmark not passed to the fetch": (FETCH, FETCH.replace("benchmark_symbol=benchmark_symbol, ", "")),
     "exit helper not passed to the year loop": (RUN, RUN.replace(", ltp=ltp", "")),
     "costs switch not passed to the year loop": (RUN, RUN.replace("use_costs=use_costs, ", "")),
@@ -1398,6 +1401,7 @@ OWN = {
 
 
 def main():
+    pairs_universe.LAG_RULES = fixture_lag(row[1] for row in Z.PROFILE)   # the topic loads read it
     shared, foreign = shared_mutants()
     mutants = {**shared, **OWN}
     base = list(guard_checks()) + fixture_problems()

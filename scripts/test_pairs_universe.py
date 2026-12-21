@@ -176,9 +176,10 @@ def fixture():
           line("GBX.L", "Banks", exchange="LSE", country="GB", currency="GBp", tv=8000.0),
           line("USX.L", "Banks", exchange="LSE", country="GB", currency="USD"),
           line("ZZZ1.SI", "Reits", exchange="SES", country="SG", currency="ZZZ")]
-    # lr-2 by each line's own exchange on a pooled leg (LSE 120 days, NSE 60), and an exchange it has no entry for
-    L += [line(f"{sym}", "CapL", exchange=ex, country=cc, currency=ccy, caps=[(back(days), 2e9, "USD", "FY")])
-          for sym, ex, cc, ccy, days in (("L119.L", "LSE", "GB", "GBp", 119), ("L120.L", "LSE", "GB", "GBp", 120),
+    # lr-2 by each line's own exchange on a pooled leg (LSE 120 days, NSE 60; GBP lines, so the LSE leg's pence
+    # rule keeps them out of it), and an exchange it has no entry for
+    L += [line(sym, "CapL", exchange=ex, country=cc, currency=ccy, caps=[(back(days), 2e9, "USD", "FY")])
+          for sym, ex, cc, ccy, days in (("L119.L", "LSE", "GB", "GBP", 119), ("L120.L", "LSE", "GB", "GBP", 120),
                                          ("N59.NS", "NSE", "IN", "INR", 59), ("N60.NS", "NSE", "IN", "INR", 60))]
     L += [line("ODD1", "CapZ", exchange="ZZX", country="ZZ")]
     L += [line("SPY", None, exchange="AMEX", etf=True, caps=[],

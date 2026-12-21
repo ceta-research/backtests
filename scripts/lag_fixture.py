@@ -7,6 +7,7 @@ symbol, date, name and the warehouse's seed, scaled by its name (`fill_sql`), so
 fetch without a schema per topic, and the same rows and seed give the same warehouse. test_data_checks.FakeClient
 runs the topic's SQL on it (`execute`). Builds nothing on import.
 """
+import copy
 import re
 
 import duckdb
@@ -95,6 +96,15 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
     rows["stock_eod"] = [{"symbol": s, "date": d.isoformat(), "dateEpoch": ep(d)} for s in symbols
                          for d in weekdays(start, end)]
     return rows
+
+
+def fixture_lag(exchanges, days=45):
+    """lr-2 with an entry of `days` for each of `exchanges` it doesn't know: a fixture's made-up legs keep the lag
+    their rows were written for, and every real exchange keeps lr-2's own entry."""
+    cfg = copy.deepcopy(LAG_RULES_V2)
+    known = set(cfg["markets"]) | set(cfg["us"]["exchanges"])
+    cfg["markets"].update({e: {"days": days, "source": "made-up test exchange"} for e in sorted(set(exchanges) - known)})
+    return cfg
 
 
 def leg_block(con, exchanges, table="metrics_cache"):
