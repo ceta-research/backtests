@@ -4,6 +4,8 @@ Price-to-Book Value - Current Stock Screen
 
 Screens for low P/B value stocks using TTM data: P/B 0-1.5,
 ROE > 8%, market cap > local currency threshold.
+Stocks must have traded in the last 14 days. Shell companies are excluded.
+Where comparable, P/B must agree with the latest balance sheet within a factor of ten.
 
 Usage:
     python3 price-to-book/screen.py
@@ -20,7 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
-from data_utils import screen_ordinary_sql, screen_traded_sql
+from data_utils import screen_ordinary_sql, screen_traded_sql, screen_not_shell_sql, screen_pb_band_sql
 
 # Signal parameters (match backtest.py)
 PB_MIN = 0.0
@@ -56,6 +58,8 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
           AND k.marketCap > {mktcap_min}
           AND {screen_ordinary_sql("k.symbol")}
           AND {screen_traded_sql("k.symbol")}
+          AND {screen_not_shell_sql("k.symbol")}
+          AND {screen_pb_band_sql("k.symbol", "r.priceToBookRatioTTM", "k.marketCap")}
           {exchange_filter}
         QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol ORDER BY r.priceToBookRatioTTM ASC) = 1
         ORDER BY r.priceToBookRatioTTM ASC
@@ -91,7 +95,9 @@ def main():
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
     print(f"Price-to-Book Screen | Universe: {universe_name}")
-    print(f"Filters: P/B {PB_MIN}-{PB_MAX}, ROE > {ROE_MIN*100:.0f}%, MCap > {mktcap_min/1e9:.1f}B local")
+    print(f"Filters: P/B {PB_MIN}-{PB_MAX}, ROE > {ROE_MIN*100:.0f}%, MCap > {mktcap_min/1e9:.1f}B local, "
+          "traded in the last 14 days, no shell companies, "
+          "P/B agrees with the latest balance sheet within a factor of ten where comparable")
     print("=" * 90)
 
     results = run_screen(cr, exchanges, mktcap_min, verbose=args.verbose)
