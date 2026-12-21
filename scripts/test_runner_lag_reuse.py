@@ -51,9 +51,10 @@ def interest_coverage():
     calls = []
     m.fetch_data_via_api = lambda *a, **kw: calls.append(a) or None
     current = m.LAG_RULES["version"]
+    period = {"rebalance_date": "2020-01-01", "exit_date": "2021-01-01"}
     done = {"status": "completed", "exit_method": "ltp", "portfolio": {"cagr": 1.0, "sharpe_ratio": None,
-            "max_drawdown": -1.0}, "spy": {"cagr": 1.0}, "excess_cagr": 0.0, "cash_periods": 0, "n_periods": 1,
-            "avg_stocks_when_invested": 1}
+            "max_drawdown": -1.0}, "spy": {"cagr": 1.0}, "excess_cagr": 0.0, "avg_stocks_when_invested": 1,
+            **m.period_accounting([period], [period], 0, warn=False)}
     cases = SAVED + [(current, {"lag_rule": {"version": current}}, False),
                      ("drop", {"lag_rule": {"version": current}, "exit_method": "drop"}, True)]
     failures = []
