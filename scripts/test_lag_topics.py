@@ -102,6 +102,43 @@ MUTANTS = [
     ("yield-gap", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
      "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
     ("yield-gap", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("fcf-yield", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("fcf-yield", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("fcf-yield", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("high-yield", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
+     "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
+    ("high-yield", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("high-yield", "us", "the cashflow read cut on the period end", "FROM cashflow_cache\n            WHERE avail_epoch <= ?",
+     "FROM cashflow_cache\n            WHERE filing_epoch <= ?"),
+    ("high-yield", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("dividend-coverage", "us", "the cashflow read cut on the period end", "FROM cashflow_cache WHERE avail_epoch <= ?",
+     "FROM cashflow_cache WHERE filing_epoch <= ?"),
+    ("dividend-coverage", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("dividend-coverage", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("dividend-coverage", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("interest-coverage", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("interest-coverage", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("interest-coverage", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("income-quality", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("income-quality", "us", "the income read cut on the period end", "FROM income_cache WHERE avail_epoch <= ?",
+     "FROM income_cache WHERE filing_epoch <= ?"),
+    ("income-quality", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("magic-formula", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("magic-formula", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("capex-efficiency", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("capex-efficiency", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("capex-efficiency", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -215,7 +252,8 @@ NOT_EMPTY = {"piotroski"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
-              "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))})}
+              "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
+          "income-quality": lambda mod, exchanges: (mod.classify_stocks, {})}
 
 
 def market(markets, symbol):

@@ -209,6 +209,12 @@ SCOPE_ALLOW = {
     "earnings-yield/README.md",
     "peg-ratio/README.md",
     "yield-gap/README.md",
+    "high-yield/README.md",
+    "dividend-coverage/README.md",
+    "interest-coverage/README.md",
+    "income-quality/README.md",
+    "magic-formula/README.md",
+    "capex-efficiency/README.md",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
     "dogs-of-dow/README.md",
     "low-debt/README.md",
@@ -874,22 +880,21 @@ def lag_pins(root):
 # the period end. A topic moves from one to the other in the PR that moves its code; LAG_PENDING ends empty.
 LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piotroski", "dogs-of-dow",
               "pairs_universe", "ev-ebitda", "net-debt-ebitda", "earnings-yield", "peg-ratio", "rd-efficiency",
-              "yield-gap"}
+              "yield-gap", "fcf-yield", "high-yield", "dividend-coverage", "interest-coverage", "income-quality",
+              "magic-formula", "capex-efficiency"}
 LAG_PENDING = {
-    '52-week-low', 'altman-z', 'analyst-revision', 'asset-growth', 'asset-light', 'beat-streaks',
-    'capex-efficiency', 'cash-conversion', 'cyclical-timing', 'dcf-discount', 'dcf-threshold',
-    'defensive-quality', 'deleveraging', 'dividend-coverage', 'dividend-sustainability',
-    'earnings-consistency', 'earnings-surprise', 'equity-growth', 'etf-concentration',
-    'etf-crowding', 'etf-rebalancing', 'etf-underowned', 'ev-ebitda-relative', 'fcf-compounders',
-    'fcf-conversion', 'fcf-growth', 'fcf-yield', 'garp', 'graham-net-net', 'graham-number', 'graham-timing',
-    'high-yield', 'high-yield-quality', 'income-quality', 'industry-leader', 'interest-coverage', 'low-debt',
-    'low-vol-quality', 'ma-arbitrage', 'magic-formula', 'margin-expansion', 'market-share',
-    'ocf-growth', 'oversold-quality', 'owner-earnings', 'pe-compression',
-    'pe-mean-revert', 'pead', 'post-earnings-dip', 'pre-earnings', 'price-momentum',
-    'price-to-book', 'price-to-sales', 'qarp', 'quality-momentum', 'relative-strength',
-    'revenue-accel', 'revenue-surprise', 'roe-dupont', 'sector-pe-compression', 'small-cap', 'small-value',
-    'sp500-survivorship', 'stock-split', 'sustained-roic', 'tangible-book', 'trending-value', 'upgrade-cluster',
-    'value-momentum', 'volume-confirmed-momentum', 'working-capital'}
+    '52-week-low', 'altman-z', 'analyst-revision', 'asset-growth', 'asset-light', 'beat-streaks', 'cash-conversion',
+    'cyclical-timing', 'dcf-discount', 'dcf-threshold', 'defensive-quality', 'deleveraging',
+    'dividend-sustainability', 'earnings-consistency', 'earnings-surprise', 'equity-growth', 'etf-concentration',
+    'etf-crowding', 'etf-rebalancing', 'etf-underowned', 'ev-ebitda-relative', 'fcf-compounders', 'fcf-conversion',
+    'fcf-growth', 'garp', 'graham-net-net', 'graham-number', 'graham-timing', 'high-yield-quality',
+    'industry-leader', 'low-debt', 'low-vol-quality', 'ma-arbitrage', 'margin-expansion', 'market-share',
+    'ocf-growth', 'oversold-quality', 'owner-earnings', 'pe-compression', 'pe-mean-revert', 'pead',
+    'post-earnings-dip', 'pre-earnings', 'price-momentum', 'price-to-book', 'price-to-sales', 'qarp',
+    'quality-momentum', 'relative-strength', 'revenue-accel', 'revenue-surprise', 'roe-dupont',
+    'sector-pe-compression', 'small-cap', 'small-value', 'sp500-survivorship', 'stock-split', 'sustained-roic',
+    'tangible-book', 'trending-value', 'upgrade-cluster', 'value-momentum', 'volume-confirmed-momentum',
+    'working-capital'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter
