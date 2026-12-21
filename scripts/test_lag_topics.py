@@ -39,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 import screens   # noqa: E402
-from cli_utils import get_mktcap_threshold   # noqa: E402
+from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
 from test_data_checks import FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
@@ -76,6 +76,32 @@ MUTANTS = [
     ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
      DOW_YIELD.replace("avail_epoch", "filing_epoch")),
     ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("ev-ebitda", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("ev-ebitda", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("net-debt-ebitda", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("net-debt-ebitda", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("earnings-yield", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("earnings-yield", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("earnings-yield", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("peg-ratio", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("peg-ratio", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("peg-ratio", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("rd-efficiency", "us", "the income read cut on the period end", "FROM income_cache\n            WHERE avail_epoch <= ?",
+     "FROM income_cache\n            WHERE filing_epoch <= ?"),
+    ("rd-efficiency", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("rd-efficiency", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("yield-gap", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("yield-gap", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
+     "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
+    ("yield-gap", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -158,7 +184,9 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
-          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)})}
+          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
+          "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
+              "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))})}
 
 
 def market(markets, symbol):
