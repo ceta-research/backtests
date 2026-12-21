@@ -67,6 +67,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import cr_client  # noqa: E402
 import gate_ltp  # noqa: E402
 import pairs_universe  # noqa: E402
+from lag_fixture import leg_block  # noqa: E402
 from cli_utils import get_risk_free_rate  # noqa: E402
 from data_utils import DEFAULT_EXIT_METHOD, EXIT_METHODS, get_local_benchmark  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
@@ -926,7 +927,8 @@ def main_checks(mod):
             yield f"{mode}: a key the charts and posts read is gone, or universe is not the leg's name: {sorted(out)}"
         rule = {**pairs_universe.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
         active = [r["pairs_active"] for r in records]
-        for key, value in (("universe_rule", rule), ("listing_filter", "country DE"), ("isin_dedup", True),
+        for key, value in (("universe_rule", rule), ("lag_rule", leg_block(con, MAIN)),
+                           ("listing_filter", "country DE"), ("isin_dedup", True),
                            ("company_dedup", True), ("years", "2019-2020"), ("total_rebalances", 2), ("n_periods", 2),
                            ("n_years", 2), ("cash_periods", 0), ("invested_periods", 2),
                            ("legs_capped", 5 if mode == "ltp" else 3),   # the published book's: two more at last common bars

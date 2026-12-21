@@ -57,6 +57,7 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 
 import cr_client  # noqa: E402
+from lag_fixture import leg_block  # noqa: E402
 import pairs_universe  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
 from pairs_math import cov, mean, pearson, span, zscore  # noqa: E402,F401  (F401: other tests read them as Z.*)
@@ -983,7 +984,7 @@ CHART_KEYS = ("universe", "annual_returns", "portfolio", "spy", "trade_stats", "
 
 def main_checks(mod):
     """run_single on the XETRA leg: fetch, two years, the results JSON."""
-    _, counts = cached("main", lambda: leg(MAIN, BENCH))
+    leg_con, counts = cached("main", lambda: leg(MAIN, BENCH))
     trades, years = main_wanted()
     seen, real = {}, mod.run_backtest
 
@@ -1058,7 +1059,8 @@ def main_checks(mod):
     rule = {**pairs_universe.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
     block = {"exit_method": "ltp", "source": "last common bar of the pair", "delist_grace_days": 7,
              "early_closes": 1, "fills": [CLOSE_2020]}
-    for key, value in (("universe_rule", rule), ("listing_filter", "country DE"), ("isin_dedup", True),
+    for key, value in (("universe_rule", rule), ("lag_rule", leg_block(leg_con, MAIN)),
+                       ("listing_filter", "country DE"), ("isin_dedup", True),
                        ("company_dedup", True), ("exit_method", "ltp"), ("ltp", block), ("years", "2019-2020"),
                        ("total_rebalances", 2), ("n_periods", 2), ("n_years", 2), ("cash_periods", 0),
                        ("invested_periods", 2), ("avg_pairs_with_trades", 4.0), ("total_trades", n_trades),

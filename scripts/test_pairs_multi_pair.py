@@ -88,6 +88,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import pairs_universe  # noqa: E402
+from lag_fixture import leg_block  # noqa: E402
 import test_pairs_zscore as Z  # noqa: E402  the made-up market and the shared code's checks
 from pairs_math import common_logs, ols_beta, spread_vol  # noqa: E402
 from data_utils import get_local_benchmark  # noqa: E402
@@ -940,7 +941,8 @@ def main_checks(mod):
     rule = {**pairs_universe.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
     block = {"exit_method": "ltp", "source": "last common bar of the pair", "delist_grace_days": 7,
              "early_closes": 1, "fills": [Z.CLOSE_2020]}
-    for key, value in (("universe", "XETRA"), ("universe_rule", rule), ("listing_filter", "country DE"),
+    for key, value in (("universe", "XETRA"), ("universe_rule", rule), ("lag_rule", leg_block(leg_con, Z.MAIN)),
+                       ("listing_filter", "country DE"),
                        ("isin_dedup", True), ("company_dedup", True), ("exit_method", "ltp"), ("ltp", block),
                        ("years", "2019-2021"), ("n_years", 3), ("total_rebalances", 3), ("n_periods", 3),
                        ("cash_periods", 1), ("invested_periods", 2), ("avg_active_pairs", 4.0),

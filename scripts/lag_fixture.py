@@ -10,7 +10,7 @@ runs the topic's SQL on it (`execute`). Builds nothing on import.
 import re
 
 import duckdb
-from data_utils import utc_epoch as ep
+from data_utils import LAG_RULES_V2, LagRule, utc_epoch as ep
 from test_data_checks import weekdays
 
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
@@ -95,6 +95,12 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
     rows["stock_eod"] = [{"symbol": s, "date": d.isoformat(), "dateEpoch": ep(d)} for s in symbols
                          for d in weekdays(start, end)]
     return rows
+
+
+def leg_block(con, exchanges, table="metrics_cache"):
+    """The lag_rule block lr-2 writes for a leg with no US line and no unread row, its rows counted from table."""
+    rows = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT symbol, filing_epoch FROM {table})").fetchone()[0]
+    return LagRule(LAG_RULES_V2, exchanges=tuple(sorted(exchanges)), rows=rows, unread={}).block()
 
 
 class Warehouse:
