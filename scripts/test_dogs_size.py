@@ -4,10 +4,11 @@
 A non-US line is sized as the SMALLER of two market caps, both in the leg's currency
 (data_utils.get_local_currency: pounds on LSE, rand on JNB, one currency for TSX+TSXV, USD on a
 mixed or global leg):
-  A  key_metrics.marketCap of the latest FY filing (45-day lag, at most MAX_FILING_AGE_DAYS old),
+  A  key_metrics.marketCap of the latest FY filing (at most MAX_FILING_AGE_DAYS old),
      restated from its reportedCurrency;
   B  the entry bar's close x weightedAverageShsOut of the latest FY income statement (same bounds),
      x0.01 on sub-unit quotes (GBp, ZAc, ILA), restated from the line's own quote currency.
+Each FY row must be readable on the rebalance date under lr-2.
 Restating uses the newest USDxxx close on or before the entry bar, at most FX_MAX_STALE_DAYS old;
 a figure with no currency or no fresh rate does not exist. With one figure missing the other is
 the size; a line with neither is out. A line takes a blue-chip slot only if the first bar in
@@ -46,8 +47,8 @@ from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
 
 D = date(2020, 1, 1)
 BAR = D + timedelta(days=1)             # first day of the entry window with offset_days=1
-FY = date(2019, 9, 30)                  # 93 days before D
-FY_PREV = date(2018, 9, 30)             # 458 days before D
+FY = date(2019, 8, 31)                  # 123 days before D, readable even on 120-day markets
+FY_PREV = date(2018, 8, 31)             # 488 days before D
 NEXT, LAST = date(2021, 1, 1), date(2022, 1, 1)
 
 
@@ -87,7 +88,7 @@ def source(lines, fx=(), dow=(), bench=()):
     src.execute("CREATE TABLE financial_ratios(symbol VARCHAR, period VARCHAR, dateEpoch INTEGER,"
                 " dividendYield DOUBLE, dividendPerShare DOUBLE)")
     src.execute("CREATE TABLE income_statement(symbol VARCHAR, period VARCHAR, dateEpoch INTEGER,"
-                " weightedAverageShsOut DOUBLE)")
+                " weightedAverageShsOut DOUBLE, date VARCHAR, filingDate VARCHAR)")
     src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, dateEpoch INTEGER, adjClose DOUBLE,"
                 " close DOUBLE, volume DOUBLE)")
     src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date VARCHAR, dateEpoch INTEGER, close DOUBLE)")
@@ -98,7 +99,9 @@ def source(lines, fx=(), dow=(), bench=()):
         for d, cap, rccy in ln["caps"]:
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, ep(d), cap, rccy])
         for d, n in ln["shares"]:
-            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?)", [s, ep(d), n])
+            filed = d + timedelta(days=60) if ln["ex"] == "NYSE" else d
+            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, ?)",
+                        [s, ep(d), n, d.isoformat(), filed.isoformat()])
         src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0)", [s, ep(FY), ln["yld"]])
         for d, adj, close in ln["bars"]:
             src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, 1e6)", [s, d.isoformat(), ep(d), adj, close])
@@ -228,11 +231,11 @@ HK = {
     "CORRUPT.HK": (L("CORRUPT.HK", 3.8e18, 6.7e7), None),
     "CORRLO.HK": (L("CORRLO.HK", 1.5e13, 6.7e7), None),                 # inflated but under the ceiling: out on B
     "INFL.HK": (L("INFL.HK", 9e15, 2.7e9), 2.7e10),
-    # the share-count filing: 45-day lag, at most 540 days old, the newest one
+    # The latest share count readable under lr-2 on D, at most 540 days old.
     "SHS540.HK": (L("SHS540.HK", 9.5e10, shares=[(day(-540), 2.1e9)]), 2.1e10),
     "SHS541.HK": (L("SHS541.HK", 9.6e10, shares=[(day(-541), 2e9)]), 9.6e10),
-    "LAG45.HK": (L("LAG45.HK", 9.7e10, shares=[(FY, 8e9), (day(-45), 2.2e9)]), 2.2e10),
-    "LAG44.HK": (L("LAG44.HK", 9.8e10, shares=[(FY, 8.1e9), (day(-44), 2e9)]), 8.1e10),
+    "LAG90.HK": (L("LAG90.HK", 9.7e10, shares=[(FY, 8e9), (day(-90), 2.2e9)]), 2.2e10),
+    "LAG89.HK": (L("LAG89.HK", 9.8e10, shares=[(FY, 8.1e9), (day(-89), 2e9)]), 8.1e10),
     "NEWSHS.HK": (L("NEWSHS.HK", 9.9e10, shares=[(FY_PREV, 9e9), (FY, 2.3e9)]), 2.3e10),
     # duplicate rows resolve the same way every run
     "DUPS.HK": (L("DUPS.HK", 9.4e10, shares=[(FY, 1e9), (FY, 2.6e9)]), 2.6e10),
@@ -413,7 +416,7 @@ def failures(mod, src):
         con, sqls = leg("sau", SAU, (), ["SAU"], 1e9, "SAR")
         chk(not any("forex_prices_daily" in s for s in sqls), "sau fetch: no foreign currency, no FX query")
         chk([c[0] for c in con.execute("DESCRIBE shares_cache").fetchall()]
-            == ["symbol", "weightedAverageShsOut", "filing_epoch"]
+            == ["symbol", "weightedAverageShsOut", "filing_epoch", "avail_epoch"]
             and [c[1] for c in con.execute("DESCRIBE fx_cache").fetchall()] == ["VARCHAR", "BIGINT", "DOUBLE"],
             "sau fetch: empty share and FX results leave typed tables")
 
@@ -461,7 +464,9 @@ def failures(mod, src):
         got = mod.screen_dogs(con, D, use_dow=True, offset_days=1)
         chk(got == US_BOOK, f"us book {got} != {US_BOOK}")
         tables = {r[0] for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
-        chk(not tables & SIZE_TABLES and not any("income_statement" in s or "forex_prices_daily" in s for s in sqls),
+        # lr-2 reads US filing dates from income_statement. The Dow still fetches no shares or FX.
+        chk(not tables & SIZE_TABLES and not any("weightedAverageShsOut" in s or "forex_prices_daily" in s
+                                                or ("income_statement" in s and "filingDate" not in s) for s in sqls),
             f"us fetch: no size inputs ({sorted(tables & SIZE_TABLES)})")
         out, _ = run_main(mod, src_db, ["--preset", "us"])
         chk("size_excluded" not in out and out.get("strategy") == "Dogs of the Dow", "us results: no size block")
@@ -490,7 +495,8 @@ A_FX = "CASE WHEN marketCap > 0 THEN marketCap END * {to_leg('rccy', 'r')} AS a"
 B_PX = "CASE WHEN close > 0 THEN close END * shares"
 LEG_RATE = "CASE WHEN lccy = 'USD' THEN 1.0 WHEN trade_epoch - l_ep <= {stale} THEN l_usd END"
 SRC_RATE = "CASE WHEN {ccy} = 'USD' THEN 1.0 WHEN trade_epoch - {fx}_ep <= {stale} THEN {fx}_usd END"
-SHS_WHERE = "WHERE filing_epoch <= {cutoff_epoch} AND filing_epoch >= {earliest_epoch} AND weightedAverageShsOut > 0"
+SHS_WHERE = "WHERE avail_epoch <= {target_epoch} AND filing_epoch >= {earliest_epoch} AND weightedAverageShsOut > 0"
+TARGET = "target_epoch = utc_epoch(target_date)"
 WINDOW = "lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=10))"
 PRICED = "COALESCE(adjClose > 0 AND adjClose >= 1.0, FALSE) AS priced"
 BAR_ORDER = "ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST,\n                        close DESC NULLS LAST) AS rn"
@@ -505,7 +511,7 @@ CEIL_MULT = "SIZE_CEILING_MULT = 15000 "
 CEILING = "ceiling = mktcap_min * SIZE_CEILING_MULT "
 SUB_LEG = '(100 if con.execute("SELECT ccy FROM leg_ccy").fetchone()[0] in SUBUNIT_CCY.values() else 1) '
 P_SCREEN = "mktcap_min, ceiling, BLUECHIP_COUNT,"
-P_COUNT = "[cutoff_epoch, earliest_epoch, ceiling, mktcap_min]"
+P_COUNT = "[target_epoch, earliest_epoch, ceiling, mktcap_min]"
 LEG_CCY = '[get_local_currency(exchanges) or "USD"]'
 FX_FROM = "utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))"
 FX_TO = "AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})"
@@ -622,16 +628,14 @@ MUTANTS = {
                                            "hk size SHS541.HK"),
     "share filing age a day short": ([(SHS_WHERE, SHS_WHERE.replace(">= {earliest_epoch}", ">= {earliest_epoch} + 86400"))],
                                      "hk size SHS540.HK"),
-    "share filing lag a day short": ([(SHS_WHERE, SHS_WHERE.replace("<= {cutoff_epoch}", "<= {cutoff_epoch} + 86400"))],
-                                     "hk size LAG44.HK"),
-    "share filing lag a day long": ([(SHS_WHERE, SHS_WHERE.replace("<= {cutoff_epoch}", "<= {cutoff_epoch} - 86400"))],
-                                    "hk size LAG45.HK"),
+    "share filing lag a day short": ([(SHS_WHERE, SHS_WHERE.replace("<= {target_epoch}", "<= {target_epoch} + 86400"))],
+                                     "hk size LAG89.HK"),
+    "share filing lag a day long": ([(SHS_WHERE, SHS_WHERE.replace("<= {target_epoch}", "<= {target_epoch} - 86400"))],
+                                    "hk size LAG90.HK"),
     "filings 541 days old allowed": ([("MAX_FILING_AGE_DAYS = 540", "MAX_FILING_AGE_DAYS = 541")], "hk size SHS541.HK"),
     "filings 539 days old at most": ([("MAX_FILING_AGE_DAYS = 540", "MAX_FILING_AGE_DAYS = 539")], "hk size SHS540.HK"),
-    "lag of 44 days": ([("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                         "cutoff_epoch = utc_epoch(target_date - timedelta(days=44))")], "hk size LAG44.HK"),
-    "lag of 46 days": ([("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                         "cutoff_epoch = utc_epoch(target_date - timedelta(days=46))")], "hk size LAG45.HK"),
+    "rebalance a day late": ([(TARGET, TARGET + " + 86400")], "hk size LAG89.HK"),
+    "rebalance a day early": ([(TARGET, TARGET + " - 86400")], "hk size LAG90.HK"),
     "oldest share filing first": ([("ORDER BY filing_epoch DESC,\n                        weightedAverageShsOut DESC NULLS LAST",
                                     "ORDER BY filing_epoch ASC,\n                        weightedAverageShsOut DESC NULLS LAST")],
                                   "hk size NEWSHS.HK"),
@@ -681,7 +685,7 @@ MUTANTS = {
                                                          "counters {"),
     "lines at the ceiling counted": ([(COUNT, COUNT.replace("size > ?", "size >= ?"))], "counters {"),
     "over-ceiling counter dropped": ([(COUNT, COUNT.replace("priced AND size > ?", "FALSE AND ? IS NOT NULL"))], "counters {"),
-    "counter's floor and ceiling binds swapped": ([(P_COUNT, "[cutoff_epoch, earliest_epoch, mktcap_min, ceiling]")],
+    "counter's floor and ceiling binds swapped": ([(P_COUNT, "[target_epoch, earliest_epoch, mktcap_min, ceiling]")],
                                                   "counters {"),
     "counter ignores offset_days": ([("offset_days=offset_days, excluded=True", "excluded=True")], "counters follow offset_days"),
     "last rebalance date counted": ([("          for d in rebalance_dates[:-1]}\n    tot", "          for d in rebalance_dates}\n    tot")],

@@ -24,7 +24,7 @@ SOURCE = re.compile(r"\b(?:FROM|JOIN)\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?", re.I)
 KEYWORDS = {"where", "on", "join", "left", "right", "inner", "outer", "cross", "group", "order", "qualify", "limit",
             "using", "union", "window", "having", "full", "natural", "semi", "anti", "positional", "asof", "to"}
 MONEY = re.compile(r"(?i)cap|revenue|income|assets|liabilit|equity|debt|cash|value|ebit|profit|expense|sales|"
-                   r"shares|capex|expenditure|dividendsPaid|inventor|receivable|payable|stock|flow|earnings|interest|"
+                   r"shares|Shs|capex|expenditure|dividendsPaid|inventor|receivable|payable|stock|flow|earnings|interest|"
                    r"goodwill|intangible|tax|depreciation|amortization|investment|cost")
 RATE = re.compile(r"(?i)yield|margin|growth|return|roe|roa|roic|roce|percent|payout")
 MULTIPLE = re.compile(r"(?i)ratio|To[A-Z]|PerShare|multiple|days")
@@ -85,7 +85,7 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
     a walk from 10."""
     rows = {"profile": [{"symbol": s, "exchange": exchange, "exchangeShortName": exchange, "currency": currency,
                          "isActivelyTrading": True, "isFund": False, "isEtf": False, "isAdr": False,
-                         "isin": f"XX{i:010d}", "companyName": f"Company {s}", "country": "US",
+                         "isin": "XX" + s.rjust(10, "0"), "companyName": f"Company {s}", "country": "US",
                          "sector": ("Industrials", "Technology", "Utilities")[i % 3], "industry": "Machinery"}
                         for i, s in enumerate(symbols)]}
     for s in symbols:

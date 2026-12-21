@@ -13,7 +13,7 @@ On each January rebalance date:
 **US (the Dow leg)**
 
 1. Start from the Dow Jones Industrial Average members in `dowjones_constituent`. The table holds today's members, and they are used for every year (see Known limits).
-2. Take each member's latest fiscal-year ratios row whose fiscal year ended at least 45 days before the rebalance date and at most 540 days before it. A member with no such row, or whose row shows no dividend yield above zero, is out for the year.
+2. Take each member's latest fiscal-year ratios row that lag rule lr-2 makes readable by the rebalance date (its US filing date, or its market's deadline elsewhere; METHODOLOGY.md, Filing Lag), with a fiscal year that ended at most 540 days before it. A member with no such row, or whose row shows no dividend yield above zero, is out for the year.
 3. Keep one line per ISIN.
 4. Hold the 10 highest yields at equal weight.
 
@@ -23,7 +23,7 @@ On each January rebalance date:
 2. Size each line as the smaller of two figures, both in the exchange's currency: its latest fiscal-year market cap restated from its reporting currency, and its entry-bar close times its latest fiscal-year weighted average share count (times 0.01 on pence and cent quotes). The exchange rate is the newest USD rate on or before the entry bar, at most 7 days old. If one figure is missing the other is used.
 3. A line can take a blue-chip slot only if it has a usable entry price (an adjusted close of at least 1.0 in the 10 days after the rebalance date) and its size is at or above the market's floor (table under Usage) and at most 15,000 times that floor. The ceiling is a data-error limit, not a size preference.
 4. Keep one line per ISIN and take the 30 largest.
-5. Of those 30, keep the lines whose latest fiscal-year ratios row (same 45-day lag and 540-day limit) shows a dividend yield above zero, and hold the 10 highest yields at equal weight.
+5. Of those 30, keep the lines whose latest fiscal-year ratios row (same lag rule and 540-day limit) shows a dividend yield above zero, and hold the 10 highest yields at equal weight.
 
 If fewer than 5 names pass, the portfolio holds cash for the year.
 
@@ -35,7 +35,7 @@ If fewer than 5 names pass, the portfolio holds cash for the year.
 - **Weighting:** Equal weight
 - **Return cap:** A holding whose one-year return is above 200% is treated as a price error. It is left out of that year's average and not replaced, so an invested year can average fewer names than it bought (see Trimmed and short books).
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit (0.2% to 1.0% round trip). The tier thresholds are in US dollars and sizes aren't converted, so on the seven markets whose floor is 10 billion local units or more (BSE, NSE, JPX, KSC, SET, TAI, JNB) every holding pays the 0.1% tier.
-- **Data lag:** 45 days after the fiscal year end. A fiscal-year row more than 540 days old is not used.
+- **Data lag:** lag rule lr-2, a row's US filing date or its market's deadline elsewhere. The committed results predate the rule and read each row 45 days after the fiscal year end. A fiscal-year row more than 540 days old is not used.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes, preferred shares and Thai `-R` lines have their own ISINs and are not merged (see Lines are not companies).
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. Shenzhen, South Africa and Saudi Arabia have no local index in the price data and are measured against the S&P 500 in USD.
@@ -196,7 +196,7 @@ Use the arguments as shown. `--preset india` runs NSE and `--preset taiwan` adds
 - **One line per ISIN isn't one line per company** (Lines are not companies, above).
 - **Missing price history.** A line needs an entry price to take a blue-chip slot. Some large companies have no price history in the data before 2026, and their slots go to smaller names. See DATA_QUALITY_ISSUES.md.
 - **South Africa's prices are unreliable in the mid-2000s.** The return cap removed 6 of the 10 names bought in 2005. Treat that market's early years with caution.
-- **Fiscal-year rows are used 45 days after the fiscal year end.** Many companies publish annual results later than that, so a row can be used before it was public.
+- **The committed results read fiscal-year rows 45 days after the fiscal year end.** Many companies publish annual results later than that, so a row could be used before it was public. The code now waits for lag rule lr-2, and a rerun applies it.
 - **`screen.py`** shows today's screen on trailing figures. It ranks raw market caps and applies none of the listing rules, the dedup or the size rule.
 
 ## Data Requirements
