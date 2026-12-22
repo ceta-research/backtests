@@ -37,7 +37,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, remove_price_oscillations,
-                        LOCAL_INDEX_BENCHMARKS, utc_epoch, LagRule, LAG_RULES_V2)
+                        LOCAL_INDEX_BENCHMARKS, utc_epoch, LagRule, LAG_RULES_V2,
+                        typed_if_empty)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -120,6 +121,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
           AND {sym_filter_sql}
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose)
+    typed_if_empty(con, "metrics_cache", count,
+                   "symbol VARCHAR, returnOnEquity DOUBLE, marketCap DOUBLE, filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
 
     # 3. Financial ratios (FY) - operating profit margin
@@ -133,6 +136,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
           AND {sym_filter_sql}
     """
     count = query_parquet(client, ratios_sql, con, "ratios_cache", verbose=verbose)
+    typed_if_empty(con, "ratios_cache", count,
+                   "symbol VARCHAR, operatingProfitMargin DOUBLE, filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
     lag.load(client, con, exchanges, ["metrics_cache", "ratios_cache"], sym_filter_sql, verbose=verbose)
 

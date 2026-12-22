@@ -59,7 +59,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, domicile_sql_condition, utc_epoch,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V2, typed_if_empty)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -77,6 +77,9 @@ MIN_STOCKS = 10                # Hold cash if fewer qualify
 SECTOR_MIN_STOCKS = 5          # Need at least 5 stocks in sector to compute meaningful median
 DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V2
+FY_COLUMNS = {"metrics_cache": "symbol VARCHAR, evToEBITDA DOUBLE, returnOnEquity DOUBLE, marketCap DOUBLE, "
+                              "filing_epoch BIGINT, period VARCHAR",
+              "ratios_cache": "symbol VARCHAR, debtToEquityRatio DOUBLE, filing_epoch BIGINT, period VARCHAR"}
 DEFAULT_REBALANCE_MONTHS = [1]  # January
 MAX_SINGLE_RETURN = 2.0        # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0          # Skip stocks with entry price < $1 (price data artifact)
@@ -180,6 +183,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
+        typed_if_empty(con, table_name, count, FY_COLUMNS[table_name])
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 

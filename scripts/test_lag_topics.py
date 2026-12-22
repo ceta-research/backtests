@@ -5,6 +5,7 @@ For each topic folder in gate 16's LAG_TOPICS (or those named with --topic), the
 (SELECT names it where it isn't `select` or `screen_stocks`) run on lag_fixture's made-up warehouse, a leg of eight
 lines with four years of FY rows each and daily bars, on a rebalance day (D unless the scenario names another),
 plus the rows (EXTRA) and FY columns (SHAPE) a topic's book needs that lag_fixture's seeded numbers can't give it.
+A topic of NO_FY_NONE must also return None from its fetch on a leg with no FY rows.
 A leg of two markets takes their lines in turn. One line's latest FY rows are the probe. Each scenario builds the
 probe twice, once readable on the day and once a day later, and compares the book with the book without the
 probe's rows: the late probe must leave every row of the book as it was, and the readable probe must change the
@@ -35,6 +36,8 @@ import sys
 import tempfile
 from datetime import date, timedelta
 
+import duckdb
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
@@ -42,7 +45,7 @@ import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
-from test_data_checks import FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
+from test_data_checks import EmptyBytesClient, FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
 from verify_floor_guard import LAG_TOPICS   # noqa: E402
 
 D = date(2020, 4, 15)
@@ -51,7 +54,8 @@ SEEDS = range(4)
 MIN_TRIES = 4
 DAY = "target_epoch = utc_epoch(target_date)"
 DOW_YIELD = "WHERE avail_epoch <= ? AND filing_epoch >= ?\n            ),\n            latest_metrics"
-# Mutants of a topic on the rule, each of which must fail a scenario: (topic, scenario, label, anchor, replacement).
+# Mutants of a topic on the rule, each of which must fail a scenario, or no_fy's check: (topic, scenario or "no_fy",
+# label, anchor, replacement).
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -175,6 +179,10 @@ MUTANTS = [
     ("owner-earnings", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
      "FROM ratios_cache WHERE filing_epoch <= ?"),
     ("owner-earnings", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("ev-ebitda-relative", "no_fy", "an empty FY cache left untyped",
+     "typed_if_empty(con, table_name, count, FY_COLUMNS[table_name])", "None"),
+    ("low-vol-quality", "no_fy", "an empty metrics cache left untyped",
+     'typed_if_empty(con, "metrics_cache", count,', 'print(con, "metrics_cache", count,'),
 ]
 
 
@@ -373,6 +381,8 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
+# The topics whose fetch returns None on a leg with no FY rows.
+NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
@@ -462,6 +472,21 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
     return seen
 
 
+def no_fy(mod, topic):
+    """A topic of NO_FY_NONE: its fetch on a NYSE leg with no FY rows, each empty query answered with no bytes as the
+    API does, returns None (the lag rule dates typed empty caches) rather than raising."""
+    rows = {t: rs for t, rs in leg(topic, [("NYSE", "USD", None)], D).items() if t not in FY_TABLES}
+    rules = {"mktcap_min": get_mktcap_threshold(["NYSE"])}
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            con = mod.fetch_data_via_api(EmptyBytesClient(Warehouse(rows)), ["NYSE"], [D],
+                                         **screens._accepted_kwargs(mod.fetch_data_via_api, rules))
+    except duckdb.Error as e:
+        check(False, f"{topic}: a leg with no FY rows raises {type(e).__name__}: {e}")
+    check(con is None, f"{topic}: a leg with no FY rows gives a connection, not None")
+    print(f"  {topic}: a leg with no FY rows gives None")
+
+
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
@@ -495,7 +520,7 @@ def mutants(topics):
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
-                run(mod, topic, name)
+                no_fy(mod, topic) if name == "no_fy" else run(mod, topic, name)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -515,6 +540,8 @@ def main():
             seen = run(mod, topic, name, args.verbose)
             saw = "; ".join(f"seed {s}, {p} on {ex}" for ex, (s, p) in seen.items())
             print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
+        if topic in NO_FY_NONE:
+            no_fy(mod, topic)
     if not args.no_mutants:
         mutants(topics)
     print("PASS")
