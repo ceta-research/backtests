@@ -42,7 +42,8 @@ Gates:
  16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
                caches with lag.load, writes the lag_rule block, keeps no 45-day lag and no
                filing_epoch or filing_date <= cut, nor < ?) or LAG_PENDING, and no listed
-               name is stale
+               name is stale; every backtest.py on the rule, a pairs topic's included, hands
+               its run's rule to each fetch (lag=lag)
 
 Usage:  python scripts/verify_floor_guard.py
 """
@@ -904,16 +905,16 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "price-to-book", "tangible-book", "small-value", "ev-ebitda-relative", "low-vol-quality",
               "owner-earnings", "altman-z", "asset-light", "roe-dupont", "graham-timing", "pe-mean-revert",
               "price-to-sales", "dcf-discount", "graham-number", "graham-net-net", "dividend-sustainability", "low-debt",
-              "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "dcf-threshold", "trending-value"}
+              "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "dcf-threshold", "trending-value",
+              "price-momentum", "relative-strength", "value-momentum", "volume-confirmed-momentum", "quality-momentum"}
 LAG_PENDING = {
     '52-week-low', 'analyst-revision', 'asset-growth', 'beat-streaks', 'cash-conversion', 'cyclical-timing',
     'defensive-quality', 'deleveraging', 'earnings-consistency', 'earnings-surprise', 'equity-growth',
     'fcf-compounders', 'fcf-conversion', 'fcf-growth', 'garp', 'high-yield-quality', 'industry-leader',
-    'ma-arbitrage', 'margin-expansion', 'market-share', 'ocf-growth', 'oversold-quality', 'pe-compression', 'pead',
-    'post-earnings-dip', 'pre-earnings', 'price-momentum', 'qarp', 'quality-momentum', 'relative-strength',
-    'revenue-accel', 'revenue-surprise', 'sector-pe-compression', 'small-cap', 'sp500-survivorship', 'stock-split',
-    'sustained-roic', 'upgrade-cluster', 'value-momentum', 'volume-confirmed-momentum',
-    'working-capital'}
+    'ma-arbitrage', 'margin-expansion', 'market-share', 'ocf-growth', 'oversold-quality', 'pe-compression',
+    'pead', 'post-earnings-dip', 'pre-earnings', 'qarp', 'revenue-accel', 'revenue-surprise',
+    'sector-pe-compression', 'small-cap', 'sp500-survivorship', 'stock-split', 'sustained-roic',
+    'upgrade-cluster', 'working-capital'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter
@@ -951,10 +952,24 @@ def lag_wiring(src):
     return why
 
 
+LAG_FETCHES = {"fetch_data_via_api", "fetch_universe"}   # each takes lag=None and builds a rule of its own without one
+
+
+def lag_handoffs(src):
+    """Why a file's run doesn't hand its lag rule to its fetches, as a list (empty when it does): it calls a
+    LAG_FETCHES function, and each such call passes lag=lag. A fetch given no rule dates its rows by one of its own,
+    so the run's results would carry the block of a rule that dated nothing."""
+    calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and _callee(n) in LAG_FETCHES]
+    bad = [n for n in calls if not any(k.arg == "lag" and getattr(k.value, "id", None) == "lag" for k in n.keywords)]
+    return ([f"line {n.lineno}: {_callee(n)} isn't handed the run's rule (lag=lag)" for n in bad] if calls
+            else ["calls no fetch that takes the run's rule (lag=lag)"])
+
+
 def lag_census(files):
     """Gate 16's problems over {name: source}, each a (name, why). A file that reads FY rows is in
     exactly one of LAG_TOPICS and LAG_PENDING; each listed name is such a file; a LAG_TOPICS file is wired
-    (lag_wiring); a LAG_PENDING file that already is belongs in LAG_TOPICS, and one that has started on the rule
+    (lag_wiring); a file on the rule, a topic that reads its FY rows through pairs_universe.py included, hands it to its
+    fetches (lag_handoffs; pairs_universe.py itself runs none); a LAG_PENDING file that already is belongs in LAG_TOPICS, and one that has started on the rule
     (LAG_MARKER) is finished first."""
     out = []
     for name in sorted((LAG_TOPICS | LAG_PENDING) - set(files)):
@@ -973,6 +988,8 @@ def lag_census(files):
             out.append((name, "wired to the lag rule: move it from LAG_PENDING to LAG_TOPICS"))
         elif pending and LAG_MARKER.search(src):
             out.append((name, "partly wired to the lag rule: finish it (gate 16's wiring) and move it to LAG_TOPICS"))
+        if name != "pairs_universe" and not pending and LAG_MARKER.search(src):
+            out += [(name, w) for w in lag_handoffs(src)]
     return out
 
 
@@ -2404,7 +2421,8 @@ def main():
             '    lag.load(client, con, ex, ["metrics_cache"], s)\n'
             'def screen(con, t):\n'
             '    return con.execute("SELECT 1 FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?")\n'
-            'def run(lag):\n    return {"lag_rule": lag.block()}\n')
+            'def run(client, ex, lag):\n    con = fetch_data_via_api(client, ex, lag=lag)\n'
+            '    return {"lag_rule": lag.block()}\n')
     if lag_wiring(ok16):
         print(f"    SELF-TEST FAIL: gate 16 flags the CORRECT wiring: {lag_wiring(ok16)}")
         fails.append(("gate 16 false positive", "wired probe"))
@@ -2448,6 +2466,20 @@ def main():
         if not lag_census(files):
             print(f"    SELF-TEST FAIL: gate 16's census misses {label}")
             fails.append(("gate 16 census probe", label))
+    pairs16 = 'uni = pu.fetch_universe(client, ex, lag=lag)\nout = {"lag_rule": lag.block()}\n'   # a pairs topic's backtest.py
+    for label, name, src in (
+            ("a fetch handed no rule", some_topic, ok16.replace(", lag=lag)", ")")),
+            ("a fetch handed None", some_topic, ok16.replace("lag=lag)", "lag=None)")),
+            ("a fetch handed a rule of its own", some_topic, ok16.replace("lag=lag)", "lag=LagRule(LAG_RULES))")),
+            ("one of two fetches handed no rule", some_topic, ok16 + "con = fetch_data_via_api(client, ex)\n"),
+            ("a topic that calls no fetch", some_topic, ok16.replace("fetch_data_via_api(", "fetch_rows(")),
+            ("a pairs topic's fetch_universe handed no rule", "a-pairs-topic", pairs16.replace(", lag=lag)", ")"))):
+        if [n for n, _ in lag_census({**census, name: src})] != [name]:
+            print(f"    SELF-TEST FAIL: gate 16 no longer flags {label}")
+            fails.append(("gate 16 hand-off probe", label))
+    if lag_census({**census, "a-pairs-topic": pairs16}):
+        print("    SELF-TEST FAIL: gate 16 faults a pairs topic that hands its rule over")
+        fails.append(("gate 16 false positive", "pairs hand-off"))
     if lag_census({**census, "no-fy-topic": plain}):
         print("    SELF-TEST FAIL: gate 16 faults a topic that reads no FY rows and is in neither set")
         fails.append(("gate 16 census false positive", "no FY"))
