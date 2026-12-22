@@ -232,6 +232,11 @@ SCOPE_ALLOW = {
     "etf-rebalancing/README.md",
     "etf-underowned/README.md",
     "dcf-threshold/README.md",
+    "price-momentum/README.md",
+    "relative-strength/README.md",
+    "value-momentum/README.md",
+    "volume-confirmed-momentum/README.md",
+    "quality-momentum/README.md",
     # capex-efficiency's merge carries each market's lag_rule block into its comparison.
     "capex-efficiency/merge_results.py",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
@@ -2471,7 +2476,8 @@ def main():
             ("a fetch handed no rule", some_topic, ok16.replace(", lag=lag)", ")")),
             ("a fetch handed None", some_topic, ok16.replace("lag=lag)", "lag=None)")),
             ("a fetch handed a rule of its own", some_topic, ok16.replace("lag=lag)", "lag=LagRule(LAG_RULES))")),
-            ("one of two fetches handed no rule", some_topic, ok16 + "con = fetch_data_via_api(client, ex)\n"),
+            ("one of its fetches handed no rule", some_topic,   # neither the first call the walk meets nor the last
+             ok16 + "a = fetch_data_via_api(client, ex, lag=lag)\nb = fetch_data_via_api(client, ex)\n"),
             ("a topic that calls no fetch", some_topic, ok16.replace("fetch_data_via_api(", "fetch_rows(")),
             ("a pairs topic's fetch_universe handed no rule", "a-pairs-topic", pairs16.replace(", lag=lag)", ")"))):
         if [n for n, _ in lag_census({**census, name: src})] != [name]:

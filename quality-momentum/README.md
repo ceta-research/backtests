@@ -8,7 +8,7 @@ Quality filters eliminate fundamentally weak companies. Momentum selects the str
 
 **Universe:** Full exchange (not index-constrained). NYSE+NASDAQ+AMEX for US.
 
-**Quality filter** (FY annual data, 45-day filing lag):
+**Quality filter** (FY annual data, each row read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag); the committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public):
 - ROE > 15%
 - Debt-to-Equity < 1.0 (and non-negative)
 - Net income > 0

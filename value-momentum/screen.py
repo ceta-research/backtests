@@ -37,7 +37,7 @@ from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold
 
 # Composite value+momentum screen using TTM tables.
 # Momentum computed inline from stock_eod (current price vs ~365 days ago).
-# The backtest uses point-in-time FY data with 45-day filing lag.
+# The backtest reads fiscal-year rows instead, each from the day lag rule lr-2 makes it public.
 SCREEN_SQL_TEMPLATE = """
 WITH value_stocks AS (
     SELECT

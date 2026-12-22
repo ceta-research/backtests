@@ -28,6 +28,7 @@ Combines two return factors with negative correlation — value (cheap P/E) and 
 - **Max stocks**: 30 (top 30 by composite score)
 - **Transaction costs**: Size-tiered (0.1%–0.5% one-way)
 - **Period**: 2000–2025
+- **Filing lag**: each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 
 ## Academic Basis
 
