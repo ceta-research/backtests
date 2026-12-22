@@ -8,6 +8,7 @@ Period: 2020-2026 (minute data availability)
 """
 
 from nse_arena.framework import Strategy
+from nse_arena.minute_bars import trading_date_sql
 
 
 class GapUpScalp(Strategy):
@@ -62,6 +63,7 @@ class GapUpScalp(Strategy):
         pullback_factor = round(1.0 - cfg["pullback_pct"], 6)
         target_factor = round(1.0 + cfg["target_pct"], 6)
         stop_factor = round(1.0 - cfg["stop_pct"], 6)
+        td = trading_date_sql()
 
         return f"""
 WITH
@@ -100,20 +102,20 @@ bench AS (
 bars AS (
     SELECT
         m.symbol,
-        to_timestamp(m.dateEpoch)::DATE AS trade_date,
+        {td} AS trade_date,
         m.dateEpoch, m.open, m.high, m.low, m.close,
         ROW_NUMBER() OVER (
-            PARTITION BY m.symbol, to_timestamp(m.dateEpoch)::DATE
+            PARTITION BY m.symbol, {td}
             ORDER BY m.dateEpoch
         ) AS bar_num,
         FIRST_VALUE(m.open) OVER (
-            PARTITION BY m.symbol, to_timestamp(m.dateEpoch)::DATE
+            PARTITION BY m.symbol, {td}
             ORDER BY m.dateEpoch
         ) AS gap_open
     FROM fmp.stock_prices_minute m
     INNER JOIN gap_up g
         ON m.symbol = g.symbol
-        AND to_timestamp(m.dateEpoch)::DATE = g.trade_date
+        AND {td} = g.trade_date
     WHERE m.exchange = 'NSE'
 ),
 
