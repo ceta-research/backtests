@@ -415,12 +415,12 @@ def compute_track_metrics(periods, track_key, risk_free_rate, periods_per_year):
                             risk_free_rate=risk_free_rate)
 
 
-def build_output(periods, universe_name, risk_free_rate, periods_per_year, lag_rule):
+def build_output(periods, universe_name, risk_free_rate, periods_per_year):
     """Build Piotroski output with all three tracks + strategy-specific analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
     if n == 0:
-        return {"universe": universe_name, "lag_rule": lag_rule, "error": "No valid periods"}
+        return {"universe": universe_name, "error": "No valid periods"}
 
     # Compute metrics for each track using shared metrics module
     spy_returns = [p["spy_return"] for p in valid]
@@ -516,7 +516,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year, lag_r
         "universe": universe_name,
         "period": f"1985-2025 ({n} years)",
         "rebalancing": "annual (April 1)",
-        "lag_rule": lag_rule,
         "weighting": "equal weight",
         "transaction_costs": "0.1-0.5% per trade (size-tiered)",
         "portfolios": {
@@ -679,7 +678,8 @@ def main():
     bt_time = time.time() - t1
 
     # Phase 3: Compute and display metrics
-    output = build_output(periods, universe_name, risk_free_rate, periods_per_year, lag.block())
+    output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
+    output.update({"lag_rule": lag.block()})
     if "error" in output:
         print(f"\n{universe_name}: {output['error']}")
     else:

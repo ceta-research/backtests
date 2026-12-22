@@ -81,7 +81,7 @@ GUARD = ("    if \"error\" in output:\n        print(f\"\\n{universe_name}: {out
 
 
 COUNTS = {"exchanges": ("NYSE",), "rows": 7, "us_dated": 5, "unread": {"OTC": 3}}
-ERROR_BLOCK = '"lag_rule": lag_rule, "error": "No valid periods"'
+BLOCK = '{"lag_rule": lag.block()}'
 
 
 def fetch(cr, exchanges, dates, verbose=False, lag=None):
@@ -117,10 +117,9 @@ def main():
               f"a run with no valid period writes its error and its leg's lag_rule {block}, got {got} ({err})")
         with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
             src = fh.read()
-        check(src.count(ERROR_BLOCK) == 1, "the error result is not once in piotroski/backtest.py")
-        for i, new in enumerate(('"lag_rule": None, "error": "No valid periods"',
-                                 '"lag_rule": LagRule(LAG_RULES).block(), "error": "No valid periods"')):
-            got, _ = empty_run(topic_from_text(src.replace(ERROR_BLOCK, new), tmp, f"piotroski_block_{i}"),
+        check(src.count(BLOCK) == 1, "the lag_rule block is not once in piotroski/backtest.py")
+        for i, new in enumerate(('{"lag_rule": None}', '{"lag_rule": LagRule(LAG_RULES).block()}')):
+            got, _ = empty_run(topic_from_text(src.replace(BLOCK, new), tmp, f"piotroski_block_{i}"),
                                os.path.join(tmp, f"block{i}.json"))
             check(got is None or got.get("lag_rule") != block, f"mutant missed: the error file's lag_rule as {new}")
         check(src.count(GUARD) == 1, "the error guard is not once in piotroski/backtest.py")

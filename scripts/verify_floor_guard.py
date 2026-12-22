@@ -935,10 +935,10 @@ def lag_files():
     return out
 
 
-def dates_caches(tree):
-    """True for a source that calls <rule>.load(client, con, ...): it dates its FY caches through LagRule.load."""
-    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "load"
-               and [getattr(a, "id", None) for a in n.args[:2]] == ["client", "con"] for n in ast.walk(tree))
+def cache_loads(tree):
+    """A source's <rule>.load(client, con, ...) calls: each dates its FY caches through LagRule.load."""
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "load" and [getattr(a, "id", None) for a in n.args[:2]] == ["client", "con"]]
 
 
 def lag_wiring(src):
@@ -948,7 +948,7 @@ def lag_wiring(src):
     why, tree = [], ast.parse(src)
     if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V\d+\s*$", src, re.M):
         why.append("names no rule (LAG_RULES = LAG_RULES_V<n>)")
-    if not dates_caches(tree):
+    if not cache_loads(tree):
         why.append("dates no cache (lag.load(client, con, ...))")
     if not writes_lag_rule(tree):
         why.append('writes no "lag_rule" block')
@@ -960,35 +960,43 @@ def lag_wiring(src):
 LAG_FETCHES = {"fetch_data_via_api", "fetch_universe"}   # each takes lag=None and builds a rule of its own without one
 
 
-LAG_NEW, LAG_DEFAULT = "lag = LagRule(LAG_RULES)", "lag = lag if lag is not None else LagRule(LAG_RULES)"
+LAG_RUN_BINDS = ("LagRule(LAG_RULES)", "rules['lag']")   # rules is what the topic's leg_rules gives
+LAG_FETCH_BINDS = ("lag if lag is not None else LagRule(LAG_RULES)",)
+
+
+def _bound(tree, name):
+    """The values the tree's assignments give a name, one of a tuple's included."""
+    pairs = [(t, n.value) for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets]
+    pairs += [p for t, v in pairs if isinstance(t, ast.Tuple) and isinstance(v, ast.Tuple) for p in zip(t.elts, v.elts)]
+    return [v for t, v in pairs if getattr(t, "id", None) == name]
 
 
 def lag_swaps(tree):
     """Where a file could date its rows by one rule and report another, as a list of (line, why). It passes only the
-    forms the topics share. A run binds lag, hands it to its fetch, then uses it, leg after leg. A function given lag
-    binds it in LAG_DEFAULT alone. A rule is built in LAG_NEW, in LAG_DEFAULT, under a "lag" key, or to ask for its
-    days. A lag_rule block is lag.block(), or the lag_rule its function was handed."""
-    out, built = [], set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Dict):
-            pairs = [(getattr(k, "value", None), v) for k, v in zip(n.keys, n.values)]
-            built |= {id(v) for k, v in pairs if k == "lag"}
-            out += [(v.lineno, "the lag_rule block isn't lag's own") for k, v in pairs
-                    if k == "lag_rule" and ast.unparse(v) not in ("lag.block()", "lag_rule")]
-        elif isinstance(n, ast.Attribute) and n.attr == "days":
-            built.add(id(n.value))
-    for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
-        nodes, given = list(ast.walk(f)), any(a.arg == "lag" for a in f.args.args + f.args.kwonlyargs)
-        fetches = [n for n in nodes if isinstance(n, ast.Call) and _callee(n) in LAG_FETCHES]
+    forms the topics share. A run binds lag as LAG_RUN_BINDS says, hands it to its fetch, then uses it, leg after leg.
+    A function given lag binds it as LAG_FETCH_BINDS says or not at all. Any other rule is built in leg_rules or to ask
+    for its days. The caches load by lag, and "lag_rule" is written only as a dict's key for lag.block()."""
+    nodes = list(ast.walk(tree))
+    built = {id(n.value) for n in nodes if isinstance(n, ast.Attribute) and n.attr == "days"}
+    keys = {id(k) for n in nodes if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if ast.unparse(v) == "lag.block()"}
+    out = [(n.lineno, "the lag_rule block isn't lag's own") for n in nodes
+           if isinstance(n, ast.Constant) and n.value == "lag_rule" and id(n) not in keys]
+    out += [(n.lineno, "loads its caches by a rule other than lag") for n in cache_loads(tree)
+            if getattr(n.func.value, "id", None) != "lag"]
+    for f in (n for n in nodes if isinstance(n, ast.FunctionDef)):
+        inner, given = list(ast.walk(f)), any(a.arg == "lag" for a in f.args.args + f.args.kwonlyargs)
+        fetches = [n for n in inner if isinstance(n, ast.Call) and _callee(n) in LAG_FETCHES]
         handed = {id(m) for n in fetches for m in ast.walk(n)}
-        names = [n for n in nodes if isinstance(n, ast.Name) and n.id == "lag" and id(n) not in handed]
+        names = [n for n in inner if isinstance(n, ast.Name) and n.id == "lag" and id(n) not in handed]
         steps = "".join("fetch " if isinstance(n, ast.Call) else "bind " if isinstance(n.ctx, ast.Store) else "use "
                         for n in sorted(fetches + names, key=lambda n: (n.lineno, n.col_offset)))
-        binds = [n for n in nodes if isinstance(n, ast.Assign) and ast.unparse(n) == (LAG_DEFAULT if given else LAG_NEW)]
-        built |= {id(n.value.orelse if given else n.value) for n in binds}
-        if steps.count("bind") != len(binds) if given else not re.fullmatch("(bind (fetch )+(use )*)*", steps):
+        binds = [v for v in _bound(f, "lag") if ast.unparse(v) in (LAG_FETCH_BINDS if given else LAG_RUN_BINDS)]
+        built |= {id(m) for v in binds for m in ast.walk(v)}
+        if f.name == "leg_rules":
+            built |= {id(v) for n in inner if isinstance(n, ast.Dict) for v in n.values}
+        if steps.count("bind") != len(binds) or not (given or re.fullmatch("(bind (fetch )+(use )*)*", steps)):
             out.append((f.lineno, f"{f.name} swaps its rule, or uses it before its fetch ({steps.strip()})"))
-    return out + [(n.lineno, "builds a rule of its own") for n in ast.walk(tree)
+    return out + [(n.lineno, "builds a rule of its own") for n in nodes
                   if isinstance(n, ast.Call) and _callee(n) == "LagRule" and id(n) not in built]
 
 
@@ -2509,27 +2517,37 @@ def main():
     pairs16 = ('def out(lag):\n    return {"lag_rule": lag.block()}\n'   # a pairs topic's backtest.py
                'def run(client, ex):\n    lag = LagRule(LAG_RULES)\n    uni = pu.fetch_universe(client, ex, lag=lag)\n'
                '    return out(lag)\n')
-    for label, name, src in (
-            ("a fetch handed no rule", some_topic, ok16.replace(", lag=lag)", ")")),
-            ("a fetch handed None", some_topic, ok16.replace("lag=lag)", "lag=None)")),
-            ("a fetch handed a rule of its own", some_topic, ok16.replace("lag=lag)", "lag=LagRule(LAG_RULES))")),
+    unhanded, not_own = "isn't handed the run's rule", "block isn't lag's own"
+    for label, name, src, why in (
+            ("a fetch handed no rule", some_topic, ok16.replace(", lag=lag)", ")"), unhanded),
+            ("a fetch handed None", some_topic, ok16.replace("lag=lag)", "lag=None)"), unhanded),
+            ("a fetch handed a rule of its own", some_topic, ok16.replace("lag=lag)", "lag=LagRule(LAG_RULES))"), unhanded),
             ("one of its fetches handed no rule", some_topic,   # neither the first call the walk meets nor the last
-             ok16 + "a = fetch_data_via_api(client, ex, lag=lag)\nb = fetch_data_via_api(client, ex)\n"),
-            ("a fetch that swaps the rule it is given", some_topic, ok16.replace("lag if lag is not None else ", "")),
+             ok16 + "a = fetch_data_via_api(client, ex, lag=lag)\nb = fetch_data_via_api(client, ex)\n", unhanded),
+            ("a fetch that swaps the rule it is given", some_topic, ok16.replace("lag if lag is not None else ", ""), "fetch swaps"),
             ("a fetch that drops the rule before its default", some_topic,
-             ok16.replace("    lag = lag if", "    lag = None\n    lag = lag if")),
+             ok16.replace("    lag = lag if", "    lag = None\n    lag = lag if"), "fetch swaps"),
+            ("a fetch that keeps a rule of its own in a dict", some_topic,
+             ok16.replace("    lag.load(", '    rules = {"lag": LagRule(LAG_RULES)}\n    lag.load('), "builds a rule of its own"),
+            ("a fetch that loads by a rule other than lag", some_topic, ok16.replace("    lag.load(", '    rules["lag"].load('),
+             "loads its caches by a rule other than lag"),
+            ("a run with no rule", some_topic, ok16.replace("    lag = LagRule(LAG_RULES)\n", "    lag = None\n"), "run swaps"),
             ("a run that swaps its rule after the fetch", some_topic,
-             ok16.replace("    return {", "    lag = LagRule(LAG_RULES)\n    return {")),
+             ok16.replace("    return {", "    lag = LagRule(LAG_RULES)\n    return {"), "run swaps"),
             ("a run that swaps its rule before its output helper", "a-pairs-topic",
-             pairs16.replace("    return", "    lag = LagRule(LAG_RULES)\n    return")),
-            ("another rule's block in the results", some_topic, ok16.replace("lag.block()", "LagRule(LAG_RULES).block()")),
-            ("another rule's block through a name", some_topic,
-             ok16.replace("    return {", "    lag_rule = LagRule(LAG_RULES).block()\n    return {").replace("lag.block()}", "lag_rule}")),
-            ("an empty lag_rule block", some_topic, ok16.replace("lag.block()", "None")),
-            ("a topic that calls no fetch", some_topic, ok16.replace("fetch_data_via_api(", "fetch_rows(")),
-            ("a pairs topic's fetch_universe handed no rule", "a-pairs-topic", pairs16.replace(", lag=lag)", ")"))):
-        if {n for n, _ in lag_census({**census, name: src})} != {name}:
-            print(f"    SELF-TEST FAIL: gate 16 no longer flags {label}")
+             pairs16.replace("    return out(", "    lag = LagRule(LAG_RULES)\n    return out("), "run swaps"),
+            ("another rule's block in the results", some_topic,
+             ok16.replace("lag.block()", "LagRule(LAG_RULES).block()"), not_own),
+            ("a block through a name", some_topic,
+             ok16.replace("    return {", "    lag_rule = None\n    return {").replace("lag.block()}", "lag_rule}"), not_own),
+            ("an empty lag_rule block", some_topic, ok16.replace("lag.block()", "None"), not_own),
+            ("a lag_rule block written over", some_topic,
+             ok16.replace('    return {"lag_rule": lag.block()}', '    res = {"lag_rule": lag.block()}\n    res["lag_rule"] = None'), not_own),
+            ("a topic that calls no fetch", some_topic, ok16.replace("fetch_data_via_api(", "fetch_rows("), "calls no fetch"),
+            ("a pairs topic's fetch_universe handed no rule", "a-pairs-topic", pairs16.replace(", lag=lag)", ")"), unhanded)):
+        found = lag_census({**census, name: src})
+        if {n for n, _ in found} != {name} or not any(why in w for _, w in found):
+            print(f"    SELF-TEST FAIL: gate 16 no longer flags {label}: {found}")
             fails.append(("gate 16 hand-off probe", label))
     if lag_handoffs(ok16 + ok16[ok16.index("    lag = LagRule"):]):   # capex-efficiency's main: a rule a leg, twice over
         print("    SELF-TEST FAIL: gate 16 faults a run that builds a rule for each of two legs")
