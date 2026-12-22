@@ -26,6 +26,8 @@ Screen for stocks trading at a 30%+ discount to their sector's median EV/EBITDA,
 
 **Rebalancing:** Annual (January), 2000-2025.
 
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
+
 **Benchmark:** each market against its own local index, not a US one. S&P 500 (SPY) for the US,
 Sensex for India, Nikkei 225 for Japan, FTSE 100 for the UK, DAX for Germany, SMI for Switzerland,
 TSX Composite for Canada, SSE Composite for China, Hang Seng for Hong Kong, KOSPI for Korea,
@@ -111,4 +113,4 @@ python3 ev-ebitda-relative/generate_charts.py
 
 ## Data Source
 
-Ceta Research (FMP financial data warehouse). FY key_metrics (EV/EBITDA, ROE, market cap) and financial_ratios (D/E). Point-in-time with 45-day filing lag.
+Ceta Research (FMP financial data warehouse). FY key_metrics (EV/EBITDA, ROE, market cap) and financial_ratios (D/E). Point-in-time through lag rule lr-2 (the committed results used a 45-day lag).

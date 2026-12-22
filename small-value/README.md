@@ -51,7 +51,7 @@ rebalance_months: [7]   # July
 min_stocks: 10          # Cash if fewer qualify
 max_stocks: 30          # Top 30 by P/B ascending
 weighting: equal
-filing_lag: 45 days     # Point-in-time: July rebalance sees filings through ~May 17
+filing_lag: lr-2        # US filing date, else the market's deadline; committed results used 45 days
 transaction_costs: true # Size-tiered model from costs.py
 ```
 

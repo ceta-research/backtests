@@ -7,6 +7,7 @@ Quarterly-rebalanced portfolio of the 30 lowest-volatility stocks that pass qual
 **Signal:** Quality filter + lowest 252-day realized volatility
 **Selection:** Top 30 by lowest vol, equal weight
 **Rebalancing:** Quarterly (Jan/Apr/Jul/Oct)
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 **Universe:** All stocks on the exchange with market cap above exchange-specific threshold
 
 ### Filters

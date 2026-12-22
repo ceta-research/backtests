@@ -8,6 +8,7 @@ Screen for stocks trading below 1.5x book value with positive ROE (returns on eq
 **Portfolio:** Top 30 by lowest P/B, equal weight
 **Rebalancing:** Annual (January), 2000–2025
 **Min stocks:** 10 (hold cash if fewer qualify)
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 
 The price-to-book ratio measures what the market pays for a company's net assets (total assets minus total liabilities). A P/B below 1.0 means the market values the company at less than its accounting book value. The ROE filter removes value traps — companies with low P/B but no profitability.
 

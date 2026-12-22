@@ -279,8 +279,42 @@ def every_third(shape, table, on, off):
     return thirds
 
 
-# The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
+def small_cap(shape):
+    """shape, with a cap that rises by the line from 2e8 (L0) and moves with the period end as big_cap's does: some
+    lines sit inside each market's small-cap band."""
+    def small(table, symbol, period_end):
+        cols = shape(table, symbol, period_end)
+        if table == "key_metrics":
+            cols["marketCap"] = 2e8 * (1 + int(symbol[1:])) * (1 + period_end.toordinal() % 97 / 97)
+        return cols
+    return small
+
+
+def ev_by_line(table, symbol, period_end):
+    """An EV/EBITDA that rises by the line, 2 on L0 to 16 on L7, a passing ROE and big_cap's cap: the lines under 70%
+    of their sector's median are then in the book whatever year each reads, so a probe's year read early moves its
+    cap there."""
+    if table != "key_metrics":
+        return {}
+    return {**big_cap(table, symbol, period_end), "evToEBITDA": 2.0 + 2 * int(symbol[1:]), "returnOnEquity": 0.2}
+
+
+def cheap_one_year_in_four(table, symbol, period_end):
+    """A P/B inside price-to-book's band one year in four, offset by the line, else above it, a passing ROE and
+    big_cap's cap. Its fetch keeps only the rows inside the band, so a line falls back to its last cheap year: an
+    alternating P/B never moves its book, and a line's one cheap year read early does."""
+    cols = big_cap(table, symbol, period_end)
+    if table == "key_metrics":
+        cols["returnOnEquity"] = 0.2
+    if table == "financial_ratios":
+        cols["priceToBookRatio"] = 1.0 if (period_end.year + int(symbol[1:])) % 4 == 0 else 3.0
+    return cols
+
+
+# The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
+# columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
+PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}}
 SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
@@ -293,6 +327,28 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                       {"researchAndDevelopmentExpenses": 5e9},
                                       {"key_metrics": {"returnOnEquity": 0.2},
                                        "income_statement": {"revenue": 1e10, "grossProfit": 6e9}}),
+         "price-to-book": cheap_one_year_in_four,
+         "small-value": small_cap(alternating("financial_ratios", {"priceToBookRatio": 1.0},
+                                              {"priceToBookRatio": 3.0},
+                                              {"key_metrics": {"returnOnEquity": 0.2},
+                                               "financial_ratios": {"debtToEquityRatio": 0.5}})),
+         "tangible-book": every_third(alternating("balance_sheet", {"goodwill": 1e9, "intangibleAssets": 1e9},
+                                                  {"goodwill": 1.5e10, "intangibleAssets": 1e10},
+                                                  {"key_metrics": {"returnOnEquity": 0.2, "returnOnAssets": 0.1},
+                                                   "balance_sheet": {"totalStockholdersEquity": 2e10}}),
+                                      "financial_ratios", {"operatingProfitMargin": 0.2},
+                                      {"operatingProfitMargin": 0.02}),
+         "ev-ebitda-relative": every_third(ev_by_line, "financial_ratios", {"debtToEquityRatio": 0.5},
+                                           {"debtToEquityRatio": 3.0}),
+         "owner-earnings": every_third(every_third(alternating("income_statement", {"netIncome": 2e9},
+                                                               {"netIncome": -8e9},
+                                                               {"key_metrics": {"returnOnEquity": 0.2},
+                                                                "income_statement": {
+                                                                    "depreciationAndAmortization": 1e10}}),
+                                                   "cash_flow_statement", {"capitalExpenditure": -1e9},
+                                                   {"capitalExpenditure": -2e10}),
+                                       "financial_ratios", {"operatingProfitMargin": 0.2},
+                                       {"operatingProfitMargin": 0.02}),
          "high-yield": every_third(alternating("financial_ratios", {"dividendYield": 0.06}, {"dividendYield": 0.02},
                                                {"key_metrics": {"returnOnEquity": 0.2},
                                                 "financial_ratios": {"dividendPayoutRatio": 0.5,
@@ -321,7 +377,9 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
               "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
-          "income-quality": lambda mod, exchanges: (mod.classify_stocks, {})}
+          "income-quality": lambda mod, exchanges: (mod.classify_stocks, {}),
+          "small-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
+              ("small_cap_min", "small_cap_max"), mod.get_small_cap_bounds(exchanges))))}
 
 
 def market(markets, symbol):
@@ -346,8 +404,8 @@ def probe_rows(markets, day, probe, readable):
 
 def leg(topic, markets, day):
     """The leg's rows: LINES on their markets with FY rows at the four year ends before day's year (a US line's filed
-    50 days after, any other's on its period end), bars from four years before day to 60 days on, and the topic's
-    EXTRA rows."""
+    50 days after, any other's on its period end), bars from four years before day to 60 days on, the topic's
+    PROFILE columns and its EXTRA rows."""
     rows = {}
     for exchange, currency, days in markets:
         lines = [s for s in LINES if market(markets, s)[0] == exchange]
@@ -356,6 +414,8 @@ def leg(topic, markets, day):
         for t, rs in universe(lines, exchange, ends, filed, date(day.year - 4, 1, 1), day + timedelta(days=60),
                               currency, SHAPE.get(topic)).items():
             rows.setdefault(t, []).extend(rs)
+    for r in rows["profile"]:
+        r.update(PROFILE.get(topic, {}))
     if topic in EXTRA:
         rows.update(EXTRA[topic](LINES, day))
     return rows

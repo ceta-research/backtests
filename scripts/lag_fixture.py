@@ -20,7 +20,7 @@ FLAGS = ("isActivelyTrading", "isFund", "isEtf", "isAdr")
 FY_TABLES = ("key_metrics", "financial_ratios", "income_statement", "balance_sheet", "cash_flow_statement")
 NO_TABLE = re.compile(r"Table with name (\w+) does not exist")
 NO_ALIASED = re.compile(r'Table "(\w+)" does not have a column named "(\w+)"')
-NO_COLUMN = re.compile(r'Referenced column "(\w+)" not found')
+NO_COLUMN = re.compile(r'(?:Referenced column|Column) "(\w+)" (?:not found|referenced that exists in the SELECT clause)')
 SOURCE = re.compile(r"\b(?:FROM|JOIN)\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?", re.I)
 KEYWORDS = {"where", "on", "join", "left", "right", "inner", "outer", "cross", "group", "order", "qualify", "limit",
             "using", "union", "window", "having", "full", "natural", "semi", "anti", "positional", "asof", "to"}

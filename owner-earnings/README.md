@@ -26,7 +26,8 @@ This differs from FCF yield (which deducts all capex) by not penalizing companie
 
 ## Parameters
 
-- **Rebalancing**: Annual (July, after FY filings + 45-day lag)
+- **Rebalancing**: Annual (July)
+- **Filing lag**: a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 - **Portfolio size**: Top 30 by OE yield, equal weight
 - **Minimum stocks**: 10 (holds cash if fewer qualify)
 - **Transaction costs**: Size-tiered model (0.1-0.5% one-way)

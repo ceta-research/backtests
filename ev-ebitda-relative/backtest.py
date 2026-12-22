@@ -58,7 +58,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, domicile_sql_condition, utc_epoch)
+                        remove_price_oscillations, domicile_sql_condition, utc_epoch,
+                        LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -75,6 +76,7 @@ MAX_STOCKS = 30                # Top 30 by sector-relative compression, equal we
 MIN_STOCKS = 10                # Hold cash if fewer qualify
 SECTOR_MIN_STOCKS = 5          # Need at least 5 stocks in sector to compute meaningful median
 DEFAULT_FREQUENCY = "annual"
+LAG_RULES = LAG_RULES_V2
 DEFAULT_REBALANCE_MONTHS = [1]  # January
 MAX_SINGLE_RETURN = 2.0        # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0          # Skip stocks with entry price < $1 (price data artifact)
@@ -100,17 +102,18 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         profile_cache(symbol VARCHAR, sector VARCHAR, exchange VARCHAR)
-        metrics_cache(symbol, evToEBITDA, returnOnEquity, marketCap, filing_epoch, period)
-        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period)
+        metrics_cache(symbol, evToEBITDA, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # EXPERIMENTAL, opt-in via --domicile-filter, default OFF. Restricts the
     # universe to companies domiciled in the exchange's home country, stripping
     # foreign secondary listings. No published result uses it. See
@@ -178,6 +181,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     if con.execute("SELECT COUNT(*) FROM metrics_cache").fetchone()[0] == 0:
         print("  No FY key_metrics data found. This exchange may not have EV/EBITDA data.")
@@ -229,17 +233,16 @@ def screen_stocks(con, target_date, mktcap_min):
     Returns list of (symbol, market_cap) tuples sorted by EV/EBITDA ratio ASC.
 
     Logic:
-    - For each symbol, get the most recent FY EV/EBITDA filing within 45-day lag
+    - For each symbol, use the latest FY EV/EBITDA available under lag rule lr-2
     - Compute the sector median EV/EBITDA across all stocks in that exchange/sector at this date
     - Screen for stocks where (stock EV/EBITDA / sector median EV/EBITDA) < SECTOR_RATIO_MAX
     - Apply quality filters: ROE > 8%, D/E < 2.0, market cap threshold
-    - Uses 45-day lag for point-in-time data integrity
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH latest_metrics AS (
-            -- Most recent FY EV/EBITDA + ROE + mktcap per symbol as of cutoff
+            -- Latest FY EV/EBITDA + ROE + mktcap per symbol available on the rebalance date
             SELECT
                 m.symbol,
                 m.evToEBITDA AS ev_ebitda,
@@ -249,17 +252,17 @@ def screen_stocks(con, target_date, mktcap_min):
                     m.marketCap DESC NULLS LAST, m.evToEBITDA DESC NULLS LAST,
                     m.returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache m
-            WHERE m.filing_epoch <= ?
+            WHERE m.avail_epoch <= ?
               AND m.evToEBITDA BETWEEN ? AND ?
         ),
         latest_ratios AS (
-            -- Most recent FY D/E per symbol as of cutoff
+            -- Latest FY D/E per symbol available on the rebalance date
             SELECT
                 symbol, debtToEquityRatio,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         current_stocks AS (
             -- Join metrics, ratios, sector info
@@ -298,9 +301,9 @@ def screen_stocks(con, target_date, mktcap_min):
         WHERE cs.ev_ebitda / sm.median_ev_ebitda < ?
         ORDER BY cs.ev_ebitda / sm.median_ev_ebitda ASC, cs.symbol
         LIMIT ?
-    """, [cutoff_epoch,
+    """, [target_epoch,
           EV_EBITDA_MIN, EV_EBITDA_MAX,
-          cutoff_epoch,
+          target_epoch,
           ROE_MIN, DE_MAX, mktcap_min,
           SECTOR_MIN_STOCKS,
           SECTOR_RATIO_MAX,
@@ -525,8 +528,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             domicile=domicile)
+                             domicile=domicile, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -585,6 +589,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks,
                           benchmark_symbol=benchmark_symbol, benchmark_name=benchmark_name)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

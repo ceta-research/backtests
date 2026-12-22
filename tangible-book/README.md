@@ -36,7 +36,7 @@ Filter:
   - marketCap > exchange-specific threshold
 
 Select: Top 30 by P/TBV ASC (lowest first), equal weight
-Rebalance: Annual (July), 45-day filing lag
+Rebalance: Annual (July), filing lag lr-2
 ```
 
 ---
@@ -46,7 +46,7 @@ Rebalance: Annual (July), 45-day filing lag
 | Parameter | Value |
 |-----------|-------|
 | Rebalancing | Annual (July) |
-| Filing lag | 45 days (FY filings) |
+| Filing lag | lr-2: the US filing date, else the market's deadline (METHODOLOGY.md, Filing Lag); the committed results used 45 days from the period end |
 | Min stocks | 10 (hold cash if fewer qualify) |
 | Max stocks | 30 |
 | Weighting | Equal weight |
@@ -114,4 +114,4 @@ Barth et al. (1998) found that brand values and intangibles have reduced reliabi
 
 ## Data Source
 
-All data from Ceta Research (FMP financial data warehouse). Historical FY financials, adjusted close prices, point-in-time via 45-day filing lag.
+All data from Ceta Research (FMP financial data warehouse). Historical FY financials, adjusted close prices, point-in-time through lag rule lr-2 (the committed results used a 45-day lag).
