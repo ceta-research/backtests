@@ -183,6 +183,41 @@ MUTANTS = [
      "typed_if_empty(con, table_name, count, FY_COLUMNS[table_name])", "None"),
     ("low-vol-quality", "no_fy", "an empty metrics cache left untyped",
      'typed_if_empty(con, "metrics_cache", count,', 'print(con, "metrics_cache", count,'),
+    ("altman-z", "us", "the balance read cut on the period end", 'FROM balance_cache WHERE avail_epoch <= ?',
+     'FROM balance_cache WHERE filing_epoch <= ?'),
+    ("altman-z", "us", "the income read cut on the period end", 'FROM income_cache WHERE avail_epoch <= ?',
+     'FROM income_cache WHERE filing_epoch <= ?'),
+    ("altman-z", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
+     'FROM metrics_cache WHERE filing_epoch <= ?'),
+    ("altman-z", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("asset-light", "us", "the income read cut on the period end", 'FROM income_cache WHERE avail_epoch <= ?',
+     'FROM income_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "us", "the balance read cut on the period end", 'FROM balance_cache WHERE avail_epoch <= ?',
+     'FROM balance_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "us", "the cash-flow read cut on the period end", 'FROM cashflow_cache WHERE avail_epoch <= ?',
+     'FROM cashflow_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
+     'FROM metrics_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("roe-dupont", "us", "the income read cut on the period end", 'FROM income_cache WHERE avail_epoch <= ?',
+     'FROM income_cache WHERE filing_epoch <= ?'),
+    ("roe-dupont", "us", "the balance read cut on the period end", 'FROM balance_cache WHERE avail_epoch <= ?',
+     'FROM balance_cache WHERE filing_epoch <= ?'),
+    ("roe-dupont", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
+     'FROM metrics_cache WHERE filing_epoch <= ?'),
+    ("roe-dupont", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("graham-timing", "us", "the income read cut on the period end", 'FROM income_cache\n            WHERE avail_epoch <= ?',
+     'FROM income_cache\n            WHERE filing_epoch <= ?'),
+    ("graham-timing", "us", "the balance read cut on the period end", 'FROM balance_cache\n            WHERE avail_epoch <= ?',
+     'FROM balance_cache\n            WHERE filing_epoch <= ?'),
+    ("graham-timing", "us", "the metrics read cut on the period end", 'FROM metrics_cache\n            WHERE avail_epoch <= ?',
+     'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
+    ("graham-timing", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("pe-mean-revert", "us", "the ratios read cut on the period end", 'WHERE r.avail_epoch <= ?',
+     'WHERE r.filing_epoch <= ?'),
+    ("pe-mean-revert", "us", "the metrics read cut on the period end", 'FROM metrics_cache\n            WHERE avail_epoch <= ?',
+     'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
+    ("pe-mean-revert", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -206,8 +241,8 @@ def book(mod, topic, rows, exchanges, seed, day=D, verbose=False):
         result = selector(con, day, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1, **extra}))
     if hasattr(mod, "select"):
         result = result[1]
-    if isinstance(result, dict):   # {symbol: (figures)}
-        result = [(k, *v) for k, v in result.items()]
+    if isinstance(result, dict):   # {symbol: (figures) or {name: figure}}
+        result = [(k, *(v.values() if isinstance(v, dict) else v)) for k, v in result.items()]
     got = sorted(tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result)
     if verbose:
         print(f"      seed {seed}: {got}")
@@ -298,13 +333,18 @@ def small_cap(shape):
     return small
 
 
-def ev_by_line(table, symbol, period_end):
-    """An EV/EBITDA that rises by the line, 2 on L0 to 16 on L7, a passing ROE and big_cap's cap: the lines under 70%
-    of their sector's median are then in the book whatever year each reads, so a probe's year read early moves its
-    cap there."""
-    if table != "key_metrics":
-        return {}
-    return {**big_cap(table, symbol, period_end), "evToEBITDA": 2.0 + 2 * int(symbol[1:]), "returnOnEquity": 0.2}
+def by_line(table, column):
+    """A shape: table's column rising by the line, 2 on L0 to 16 on L7, a passing ROE and big_cap's cap: the lines
+    under a share of their sector's median are then in the book whatever year each reads, so a probe's year read
+    early moves its cap there."""
+    def shape(t, symbol, period_end):
+        cols = big_cap(t, symbol, period_end)
+        if t == "key_metrics":
+            cols["returnOnEquity"] = 0.2
+        if t == table:
+            cols[column] = 2.0 + 2 * int(symbol[1:])
+        return cols
+    return shape
 
 
 def cheap_one_year_in_four(table, symbol, period_end):
@@ -322,7 +362,7 @@ def cheap_one_year_in_four(table, symbol, period_end):
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
-PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}}
+PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}, "pe-mean-revert": {"sector": "Industrials"}}
 SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
@@ -346,7 +386,7 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                                    "balance_sheet": {"totalStockholdersEquity": 2e10}}),
                                       "financial_ratios", {"operatingProfitMargin": 0.2},
                                       {"operatingProfitMargin": 0.02}),
-         "ev-ebitda-relative": every_third(ev_by_line, "financial_ratios", {"debtToEquityRatio": 0.5},
+         "ev-ebitda-relative": every_third(by_line("key_metrics", "evToEBITDA"), "financial_ratios", {"debtToEquityRatio": 0.5},
                                            {"debtToEquityRatio": 3.0}),
          "owner-earnings": every_third(every_third(alternating("income_statement", {"netIncome": 2e9},
                                                                {"netIncome": -8e9},
@@ -357,6 +397,12 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                                    {"capitalExpenditure": -2e10}),
                                        "financial_ratios", {"operatingProfitMargin": 0.2},
                                        {"operatingProfitMargin": 0.02}),
+         "pe-mean-revert": every_third(by_line("financial_ratios", "priceToEarningsRatio"), "financial_ratios",
+                                       {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
+         "graham-timing": every_third(alternating("income_statement", {"netIncome": 1e10}, {"netIncome": -1e9},
+                                                  {"key_metrics": {"returnOnEquity": 0.2}}),
+                                      "balance_sheet", {"totalStockholdersEquity": 1e11},
+                                      {"totalStockholdersEquity": -1e9}),
          "high-yield": every_third(alternating("financial_ratios", {"dividendYield": 0.06}, {"dividendYield": 0.02},
                                                {"key_metrics": {"returnOnEquity": 0.2},
                                                 "financial_ratios": {"dividendPayoutRatio": 0.5,
@@ -388,6 +434,9 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
               "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
           "income-quality": lambda mod, exchanges: (mod.classify_stocks, {}),
+          "altman-z": lambda mod, exchanges: (mod.compute_z_scores, {}),
+          "asset-light": lambda mod, exchanges: (mod.compute_asset_light_scores, {}),
+          "roe-dupont": lambda mod, exchanges: (mod.compute_dupont, {}),
           "small-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
               ("small_cap_min", "small_cap_max"), mod.get_small_cap_bounds(exchanges))))}
 
