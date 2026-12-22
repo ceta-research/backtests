@@ -5,7 +5,7 @@ Buy quality stocks with the **lowest ETF ownership**. Tests whether under-owned 
 ## Signal
 
 1. **ETF crowding score**: Count distinct ETFs holding each stock (from `etf_holder`)
-2. **Quality filters** (point-in-time FY data):
+2. **Quality filters** (FY data under lag rule lr-2, see Data Caveat):
    - ROE > 10%
    - P/E between 0 and 40
    - Market cap > exchange-specific threshold
@@ -26,7 +26,7 @@ Buy quality stocks with the **lowest ETF ownership**. Tests whether under-owned 
 
 ## Data Caveat
 
-The `etf_holder` table contains **current snapshot data only** (no historical holdings). Crowding classifications are applied retrospectively across all backtest periods. This introduces look-ahead bias in the crowding signal. The quality filters (ROE, P/E, market cap) use point-in-time FY data and are free of look-ahead bias.
+The `etf_holder` table contains **current snapshot data only** (no historical holdings). Crowding classifications are applied retrospectively across all backtest periods. This introduces look-ahead bias in the crowding signal. The quality filters (ROE, P/E, market cap) read each fiscal-year row from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule: they read each row 45 days after its fiscal year end, which can be before it was public.
 
 Results should be interpreted as: "How would a portfolio of currently under-owned quality stocks have performed historically?" This is an empirical study, not a fully point-in-time tradeable strategy.
 

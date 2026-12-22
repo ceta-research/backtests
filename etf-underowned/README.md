@@ -43,7 +43,7 @@ The underowned quality thesis **largely fails across global markets**. Only Germ
 
 ## Caveat
 
-ETF holdings data (`etf_holder`) is a **current snapshot**, not historical. Ownership classifications are applied retrospectively. Quality filters use point-in-time FY data (no look-ahead bias). The ownership signal has look-ahead bias.
+ETF holdings data (`etf_holder`) is a **current snapshot**, not historical. Ownership classifications are applied retrospectively. Quality filters read each fiscal-year row from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule: they read each row 45 days after its fiscal year end, which can be before it was public. The ownership signal has look-ahead bias.
 
 ## Usage
 

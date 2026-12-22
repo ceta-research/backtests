@@ -16,6 +16,7 @@ A stock in 5 ETFs at 5% avg weight = high concentration, low crowding.
 
 Portfolio: Bottom 30 by avg ETF weight (least concentrated), equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (July), 2005-2025.
+The screen reads each FY row from the day lag rule lr-2 makes it public.
 
 Academic basis:
 - Wurgler (2011): Cap-weighted indices create feedback loops that concentrate passive flows
@@ -52,7 +53,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -68,21 +69,23 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch ETF concentration scores, financial data, and prices into DuckDB.
 
     Tables created:
         concentration_cache(symbol VARCHAR, etf_count INTEGER, total_weight DOUBLE, avg_weight DOUBLE, max_weight DOUBLE)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
-        ratios_cache(symbol, priceToEarningsRatio, filing_epoch, period)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, priceToEarningsRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE p.exchange IN ({ex_filter})"
@@ -173,6 +176,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Prices at rebalance dates
     print("  Fetching prices...")
@@ -216,12 +220,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for least weight-concentrated quality stocks at a given date.
 
-    Quality filters use point-in-time FY data (45-day lag).
+    Quality filters read each FY row from the day lag rule lr-2 makes it public.
     Concentration uses current snapshot (static across all periods).
 
     Returns list of (symbol, market_cap, avg_weight) sorted by avg_weight ASC.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH km AS (
@@ -229,13 +233,13 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         fr AS (
             SELECT symbol, priceToEarningsRatio, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, priceToEarningsRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         )
         SELECT km.symbol, km.marketCap, cc.avg_weight
         FROM km
@@ -248,7 +252,7 @@ def screen_stocks(con, target_date, mktcap_min):
           AND km.marketCap > ?
         ORDER BY cc.avg_weight ASC, km.symbol
         LIMIT ?
-    """, [cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch,
           ROE_MIN, PE_MIN, PE_MAX,
           mktcap_min, MAX_STOCKS]).fetchall()
 
@@ -479,7 +483,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2005, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -541,6 +546,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks, avg_wt)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

@@ -32,7 +32,7 @@ For each stock, compute average weight per ETF position (`AVG(weightPercentage)`
 
 ## Data Caveat
 
-ETF holdings data (`etf_holder`) is a current snapshot, not historical. The concentration signal is applied retrospectively (look-ahead bias). Quality filters (ROE, P/E, market cap) use point-in-time FY data and are bias-free.
+ETF holdings data (`etf_holder`) is a current snapshot, not historical. The concentration signal is applied retrospectively (look-ahead bias). Quality filters (ROE, P/E, market cap) read each fiscal-year row from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule: they read each row 45 days after its fiscal year end, which can be before it was public.
 
 ## Usage
 

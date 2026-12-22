@@ -562,7 +562,16 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
                                          {"key_metrics": {"capexToRevenue": 0.04, "capexToOperatingCashFlow": 0.2,
                                                           "returnOnInvestedCapital": 0.2}}),
          "dividend-sustainability": failing_years(improving, F_SCORE_OFFS),
-         "low-debt": failing_years(improving, F_SCORE_OFFS)}
+         "low-debt": failing_years(improving, F_SCORE_OFFS),
+         **{t: alternating("financial_ratios", {"priceToEarningsRatio": 15.0}, {"priceToEarningsRatio": 60.0},
+                           {"key_metrics": {"returnOnEquity": 0.2},
+                            "financial_ratios": {"debtToEquityRatio": 0.5, "currentRatio": 2.0,
+                                                 "netProfitMargin": 0.1}}) for t in ETF_TOPICS},
+         "dcf-threshold": every_third(alternating("cash_flow_statement",
+                                                  {"freeCashFlow": 1.5e10, "operatingCashFlow": 2e10},
+                                                  {"freeCashFlow": 1e9, "operatingCashFlow": 2e10},
+                                                  {"key_metrics": {"returnOnEquity": 0.2}}),
+                                      "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
