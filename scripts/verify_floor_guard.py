@@ -300,6 +300,12 @@ SCOPE_ALLOW = {
     # Same denominator fix, plus it now carries window_label through to the
     # arena summary.
     "nse_arena/framework.py",
+    # The intraday builders date a minute bar by its trading_date, through one shared helper.
+    "nse_arena/minute_bars.py",
+    "nse_arena/gap_up_scalp.py",
+    "nse_arena/orb.py",
+    "nse_arena/vwap_reversion.py",
+    "nse_arena/CLAUDE.md",
 }
 
 

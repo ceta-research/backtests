@@ -11,7 +11,7 @@ Strategy:
         OR forced EOD close.
 
 Data:
-  fmp.stock_prices_minute  — NSE bars dated by trading_date or, if NULL, legacy wall-clock dateEpoch
+  fmp.stock_prices_minute  — NSE minute bars, dated by trading_date (a legacy row: IST wall clock stored as UTC)
   fmp.stock_eod            — daily OHLCV (prior close, volume)
 
 Borrows from ATO_Simulator:
