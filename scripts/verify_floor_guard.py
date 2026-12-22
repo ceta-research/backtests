@@ -896,12 +896,12 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "magic-formula", "capex-efficiency",
               "price-to-book", "tangible-book", "small-value", "ev-ebitda-relative", "low-vol-quality",
               "owner-earnings", "altman-z", "asset-light", "roe-dupont", "graham-timing", "pe-mean-revert",
-              "price-to-sales", "dcf-discount", "graham-number", "graham-net-net"}
+              "price-to-sales", "dcf-discount", "graham-number", "graham-net-net", "dividend-sustainability", "low-debt"}
 LAG_PENDING = {
     '52-week-low', 'analyst-revision', 'asset-growth', 'beat-streaks', 'cash-conversion', 'cyclical-timing',
-    'dcf-threshold', 'defensive-quality', 'deleveraging', 'dividend-sustainability', 'earnings-consistency',
+    'dcf-threshold', 'defensive-quality', 'deleveraging', 'earnings-consistency',
     'earnings-surprise', 'equity-growth', 'etf-concentration', 'etf-crowding', 'etf-rebalancing', 'etf-underowned',
-    'fcf-compounders', 'fcf-conversion', 'fcf-growth', 'garp', 'high-yield-quality', 'industry-leader', 'low-debt',
+    'fcf-compounders', 'fcf-conversion', 'fcf-growth', 'garp', 'high-yield-quality', 'industry-leader',
     'ma-arbitrage', 'margin-expansion', 'market-share', 'ocf-growth', 'oversold-quality', 'pe-compression', 'pead',
     'post-earnings-dip', 'pre-earnings', 'price-momentum', 'qarp', 'quality-momentum', 'relative-strength',
     'revenue-accel', 'revenue-surprise', 'sector-pe-compression', 'small-cap', 'sp500-survivorship', 'stock-split',

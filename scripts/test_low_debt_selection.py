@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline check that low-debt compares each company's current FY row with ITS OWN prior year (no network).
 
-screen_stocks takes the latest FY row on or before the 45-day cutoff and no older than 595 days,
+screen_stocks takes the latest FY row readable on the rebalance date (avail_epoch, which a stand-in
+for the lag rule sets 45 days after each period end here) and ending less than 595 days before it,
 then pairs it with the same company's previous fiscal year: the latest row 300-430 days before
 THAT row. The prior row used to come from a window off the rebalance date (410-595 days back,
 185 days wide), which no fiscal year ending between May 18 and Nov 13 can fall in at a July
@@ -26,10 +27,11 @@ PATH = os.path.join(ROOT, "low-debt", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from lag_fixture import readable_after  # noqa: E402
 
 D = date(2020, 7, 1)
 FLOOR = 1e9
-CUTOFF = D - timedelta(days=45)         # 2020-05-17, inclusive
+CUTOFF = D - timedelta(days=45)         # 2020-05-17, readable on D
 TOO_OLD = D - timedelta(days=595)       # 2018-11-14, exclusive
 FY17, FY18, FY19 = date(2017, 12, 31), date(2018, 12, 31), date(2019, 12, 31)
 STUB = date(2019, 6, 30)                # 184 days before FY19
@@ -58,19 +60,22 @@ PRIOR_B, CURR_B = (1000, 400, 200, 100, 500), (1050, 500, 200, 50, 600)
 # rows BETTER than CURR: taken as the prior year, either one alone drops F to 6
 DECOY_I, DECOY_B = (300, 900, 2000), (1000, 900, 200, 10, 900)
 BAD_I, BAD_B = (-50, 100, 500), (2000, 100, 400, 1500, 100)
+DILUTED_B = PRIOR_B[:4] + (700,)        # a prior year with more equity: CURR scores F = 8 against it
 OCF = 150.0
 
 
-def co(*days, inc=None, bal=None, de=None, mcap=5e9, px=5.0, isin=None):
+def co(*days, inc=None, bal=None, de=None, ocf=None, mcaps=None, mcap=5e9, px=5.0, isin=None):
     """One FY row per day in every table: the last day gets the CURR values, earlier days PRIOR.
 
-    inc/bal override a day's income/balance values (None drops that statement's row), de its D/E.
+    inc/bal override a day's income/balance values (None drops that statement's row), de its D/E,
+    ocf its operating cash flow and mcaps its market cap.
     """
     i = {d: (CURR_I if d == days[-1] else PRIOR_I) for d in days}
     b = {d: (CURR_B if d == days[-1] else PRIOR_B) for d in days}
     i.update(inc or {})
     b.update(bal or {})
-    return {"days": days, "inc": i, "bal": b, "de": de or {}, "mcap": mcap, "px": px, "isin": isin}
+    return {"days": days, "inc": i, "bal": b, "de": de or {}, "ocf": ocf or {}, "mcaps": mcaps or {}, "mcap": mcap,
+            "px": px, "isin": isin}
 
 
 def year(curr, gap=365, **kw):
@@ -106,13 +111,16 @@ COMPANIES = {
     "EDGE_MAX": year(FY19, gap=430),
     "UNDER_MIN": year(FY19, gap=299),
     "OVER_MAX": year(FY19, gap=431),
-    # current-row rule, unchanged: on the cutoff is in, 595 days old is out, a row in the lag is ignored
+    # current-row rule: public on the day is in, the day after is out, 595 days old is out, and a row in the lag
+    # is ignored in every table
     "EDGE_LAG": year(CUTOFF),
+    "EDGE_LATE": year(CUTOFF + timedelta(days=1)),
     "EDGE_FRESH": year(TOO_OLD + timedelta(days=1)),
     "EDGE_STALE": year(TOO_OLD),
     "STALE": year(date(2018, 10, 31)),
     "LAGGED": co(FY18, FY19, IN_LAG, inc={FY19: CURR_I, IN_LAG: BAD_I},
-                 bal={FY19: CURR_B, IN_LAG: BAD_B}, de={IN_LAG: 0.9}),
+                 bal={FY18: DILUTED_B, FY19: CURR_B, IN_LAG: BAD_B}, de={IN_LAG: 0.9}, ocf={IN_LAG: -500.0},
+                 mcaps={IN_LAG: 1e6}),
     # the tests themselves, unchanged: F-score, D/E on the latest row, size
     "WORSE": co(FY18, FY19, inc={FY18: CURR_I, FY19: PRIOR_I}, bal={FY18: CURR_B, FY19: PRIOR_B}),
     "LEVERED": year(FY19, de={FY19: 0.9}),
@@ -121,14 +129,15 @@ COMPANIES = {
     "TWIN_A": year(FY19, px=None, isin="US0000000001"),
     "TWIN_B": year(FY19, isin="US0000000001"),
 }
-OUT = {"GAP", "GAP_JUN", "GAP_INC", "GAP_BAL", "UNDER_MIN", "OVER_MAX", "EDGE_STALE", "STALE",
+OUT = {"GAP", "GAP_JUN", "GAP_INC", "GAP_BAL", "UNDER_MIN", "OVER_MAX", "EDGE_LATE", "EDGE_STALE", "STALE",
        "WORSE", "LEVERED", "SMALL", "TWIN_A"}
 EXPECT = sorted(((s, c["mcap"]) for s, c in COMPANIES.items() if s not in OUT),
                 key=lambda r: (-r[1], r[0]))            # marketCap DESC, symbol
 
 
 def db(companies, epoch_type="UINTEGER"):
-    """The caches screen_stocks reads. The warehouse's dateEpoch is unsigned 32-bit."""
+    """The caches screen_stocks reads, each row readable 45 days after its period end. The warehouse's dateEpoch
+    is unsigned 32-bit."""
     con = duckdb.connect()
     e = f"filing_epoch {epoch_type}, period VARCHAR"
     con.execute(f"CREATE TABLE income_cache(symbol VARCHAR, netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE, {e})")
@@ -148,10 +157,11 @@ def db(companies, epoch_type="UINTEGER"):
                 con.execute("INSERT INTO balance_cache VALUES (?, ?, ?, ?, ?, ?, ?, 'FY')", [s, *c["bal"][d], ep(d)])
             con.execute("INSERT INTO cashflow_cache VALUES (?, ?, ?, 'FY')", [s, c.get("ocf", {}).get(d, OCF), ep(d)])
             con.execute("INSERT INTO ratios_cache VALUES (?, ?, ?, 'FY')", [s, c["de"].get(d, 0.2), ep(d)])
-            con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 'FY')", [s, c["mcap"], ep(d)])
+            con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 'FY')", [s, c["mcaps"].get(d, c["mcap"]), ep(d)])
         if c["px"]:
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6)", [s, ep(D + timedelta(days=1)), c["px"]])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, c["isin"]])
+    readable_after(con, ("income_cache", "balance_cache", "cashflow_cache", "ratios_cache", "metrics_cache"), 45)
     return con
 
 
@@ -180,7 +190,7 @@ def sweep_companies():
     out["GAPPY_JUN"] = {d: v for d, v in out["JUN"].items() if d.year % 2 == 0}
     return {s: {"days": tuple(rows), "inc": {d: v[0] for d, v in rows.items()},
                 "bal": {d: v[1] for d, v in rows.items()}, "ocf": {d: v[2] for d, v in rows.items()},
-                "de": {}, "mcap": 5e9, "px": None, "isin": None}
+                "de": {}, "mcaps": {}, "mcap": 5e9, "px": None, "isin": None}
             for s, rows in out.items()}
 
 
@@ -211,11 +221,11 @@ def failures(src, epoch_types=("UINTEGER",)):
 
 INC_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol\n"
 BAL_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol\n"
-GAP_WHERE = "            WHERE filing_epoch <= curr_epoch - ? AND filing_epoch >= curr_epoch - ?\n"
-NO_MAX = "            WHERE filing_epoch <= curr_epoch - ? AND ? IS NOT NULL\n"
-NO_MIN = "            WHERE filing_epoch < curr_epoch AND ? IS NOT NULL AND filing_epoch >= curr_epoch - ?\n"
-INC_ARGS = "        prior_gap_min, prior_gap_max,          # inc_prev\n"
-BAL_ARGS = "        prior_gap_min, prior_gap_max,            # bal_prev\n"
+GAP_WHERE = "            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?\n"
+NO_MAX = "            WHERE ? IS NOT NULL AND filing_epoch <= curr_epoch - ?\n"
+NO_MIN = "            WHERE filing_epoch >= curr_epoch - ? AND filing_epoch < curr_epoch AND ? IS NOT NULL\n"
+INC_ARGS = "        prior_gap_max, prior_gap_min,          # inc_prev\n"
+BAL_ARGS = "        prior_gap_max, prior_gap_min,            # bal_prev\n"
 # the old bug: the prior row taken from a window off the rebalance date
 DATE_WHERE = "            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
 DATE_ARGS = "        utc_epoch(target_date - timedelta(days=410)), stale_cutoff_epoch,\n"
@@ -228,7 +238,16 @@ BAL_LATEST = ("ORDER BY filing_epoch DESC,\n"
               "                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,\n"
               "                    totalStockholdersEquity DESC NULLS LAST) AS rn\n"
               "            FROM balance_cache\n" + BAL_JOIN)
-# name: [(old, new), ...]; every `old` must occur exactly once in the source
+DAY = "target_epoch = utc_epoch(target_date)"
+CURR = "FROM {}\n            WHERE avail_epoch <= ?"
+
+
+def cut(table):
+    """The table's read cut on the period end."""
+    return [(CURR.format(table), CURR.format(table).replace("avail_epoch", "filing_epoch"))]
+
+
+# name: [(old, new), ...]; every `old` must occur once in the source
 MUTANTS = {
     "old date window (income)": [(INC_JOIN + GAP_WHERE, DATE_WHERE), (INC_ARGS, DATE_ARGS)],
     "old date window (balance)": [(BAL_JOIN + GAP_WHERE, DATE_WHERE), (BAL_ARGS, DATE_ARGS)],
@@ -243,13 +262,21 @@ MUTANTS = {
     "no lower gap bound (balance)": [(BAL_JOIN + GAP_WHERE, BAL_JOIN + NO_MIN)],
     "earliest row in the window (income)": [(INC_LATEST, INC_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
     "earliest row in the window (balance)": [(BAL_LATEST, BAL_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
-    "gap bounds swapped": [(INC_ARGS, "        prior_gap_max, prior_gap_min,\n")],
+    "gap bounds swapped": [(INC_ARGS, "        prior_gap_min, prior_gap_max,\n")],
     "lower gap bound 301 days": [("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 301 ")],
     "upper gap bound 429 days": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 429 ")],
     "upper gap bound admits a skipped year": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 800 ")],
-    "no maximum age for current rows": [("stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=45 + 550))",
+    "no maximum age for current rows": [("stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))",
                                          "stale_cutoff_epoch = 0")],
-    "no lag": [("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))", "cutoff_epoch = utc_epoch(target_date)")],
+    "maximum age 594 days": [("MAX_FY_AGE_DAYS = 595", "MAX_FY_AGE_DAYS = 594")],
+    "maximum age 596 days": [("MAX_FY_AGE_DAYS = 595", "MAX_FY_AGE_DAYS = 596")],
+    "every read a day early": [(DAY, DAY + " - 86400")],
+    "every read a day late": [(DAY, DAY + " + 86400")],
+    "the income read cut on the period end": cut("income_cache"),
+    "the balance read cut on the period end": cut("balance_cache"),
+    "the cash-flow read cut on the period end": cut("cashflow_cache"),
+    "the ratios read cut on the period end": cut("ratios_cache"),
+    "the metrics read cut on the period end": cut("metrics_cache"),
     "same-ISIN dedup removed": [("FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})",
                                  "FROM ({candidates})")],
     "no D/E ceiling": [("          AND debtToEquityRatio < ?\n", "          AND ? IS NOT NULL\n")],

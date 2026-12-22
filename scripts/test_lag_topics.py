@@ -251,6 +251,18 @@ MUTANTS = [
     ("graham-net-net", "us", "the metrics read cut on the period end",
      "FROM metrics_cache\n            WHERE avail_epoch <= ?", "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
     ("graham-net-net", "nse", "every FY read a day late", "return sql, [target_epoch,", "return sql, [target_epoch + 86400,"),
+    *[("dividend-sustainability", "us", f"the {name} read cut on the period end", f"FROM {table} WHERE avail_epoch <= ?{tail}",
+       f"FROM {table} WHERE filing_epoch <= ?{tail}")
+      for name, table, tail in (("ratios", "ratios_cache", ""), ("cash-flow", "cashflow_cache", "\n"),
+                                ("metrics", "metrics_cache", ""), ("current cash-flow", "cashflow_cache", " AND avail_epoch > ?"),
+                                ("current income", "income_cache", " AND avail_epoch > ?"),
+                                ("current balance", "balance_cache", " AND avail_epoch > ?"))],
+    ("dividend-sustainability", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    *[("low-debt", "us", f"the {name} read cut on the period end", f"FROM {table}\n            WHERE avail_epoch <= ?",
+       f"FROM {table}\n            WHERE filing_epoch <= ?")
+      for name, table in (("income", "income_cache"), ("balance", "balance_cache"), ("cash-flow", "cashflow_cache"),
+                          ("ratios", "ratios_cache"), ("metrics", "metrics_cache"))],
+    ("low-debt", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
