@@ -251,12 +251,15 @@ MUTANTS = [
     ("graham-net-net", "us", "the metrics read cut on the period end",
      "FROM metrics_cache\n            WHERE avail_epoch <= ?", "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
     ("graham-net-net", "nse", "every FY read a day late", "return sql, [target_epoch,", "return sql, [target_epoch + 86400,"),
-    *[("dividend-sustainability", "us", f"the {name} read cut on the period end", f"FROM {table} WHERE avail_epoch <= ?{tail}",
+    # The F-Score's current year needs all three statements made public in the 400 days: a US line's year before
+    # D is 421 days old, so a cut on one current read alone moves no US book, and those cuts run on NSE.
+    *[("dividend-sustainability", leg, f"the {name} read cut on the period end", f"FROM {table} WHERE avail_epoch <= ?{tail}",
        f"FROM {table} WHERE filing_epoch <= ?{tail}")
-      for name, table, tail in (("ratios", "ratios_cache", ""), ("cash-flow", "cashflow_cache", "\n"),
-                                ("metrics", "metrics_cache", ""), ("current cash-flow", "cashflow_cache", " AND avail_epoch > ?"),
-                                ("current income", "income_cache", " AND avail_epoch > ?"),
-                                ("current balance", "balance_cache", " AND avail_epoch > ?"))],
+      for leg, name, table, tail in (("us", "ratios", "ratios_cache", ""), ("us", "cash-flow", "cashflow_cache", "\n"),
+                                     ("us", "metrics", "metrics_cache", ""),
+                                     ("nse", "current cash-flow", "cashflow_cache", " AND avail_epoch > ?"),
+                                     ("nse", "current income", "income_cache", " AND avail_epoch > ?"),
+                                     ("nse", "current balance", "balance_cache", " AND avail_epoch > ?"))],
     ("dividend-sustainability", "nse", "every read a day late", DAY, DAY + " + 86400"),
     *[("low-debt", "us", f"the {name} read cut on the period end", f"FROM {table}\n            WHERE avail_epoch <= ?",
        f"FROM {table}\n            WHERE filing_epoch <= ?")
@@ -422,6 +425,38 @@ def two_tiers(table, symbol, period_end):
     return cols
 
 
+def improving(table, symbol, period_end):
+    """big_cap's cap, a D/E of 0.3, a 30% payout, a 5% yield, a 20% ROE, a covered dividend and statements that
+    improve each year on every F-Score test but asset turnover: a line with its year before scores F 8."""
+    g = 1 + (period_end - date(1990, 1, 1)).days / 3650
+    return {**big_cap(table, symbol, period_end), **{
+        "financial_ratios": {"debtToEquityRatio": 0.3, "dividendPayoutRatio": 0.3, "dividendYield": 0.05},
+        "key_metrics": {"returnOnEquity": 0.2},
+        "cash_flow_statement": {"freeCashFlow": 5e9, "commonDividendsPaid": -1e9, "operatingCashFlow": 2e9 * g},
+        "income_statement": {"netIncome": 1e9 * g, "revenue": 1e10, "grossProfit": 2e9 * g},
+        "balance_sheet": {"totalAssets": 2e10, "longTermDebt": 1e9 / g, "totalCurrentAssets": 5e9 * g,
+                          "totalCurrentLiabilities": 2e9, "totalStockholdersEquity": 1e10 * g},
+    }.get(table, {})}
+
+
+def failing_years(shape, offs):
+    """shape, with every table's columns in offs failing in alternate years, offset by the line: L0 passes in 2018
+    and fails in 2019, the us scenario's first probe's current year without it and with it, so that probe's row of
+    any one table read early moves its line out of the book (key_metrics' moves its cap)."""
+    def years(table, symbol, period_end):
+        cols = shape(table, symbol, period_end)
+        if (period_end.year + int(symbol[1:])) % 2:
+            cols.update(offs.get(table, {}))
+        return cols
+    return years
+
+
+F_SCORE_OFFS = {"income_statement": {"netIncome": -1e9},
+                "balance_sheet": {"longTermDebt": 1e10, "totalCurrentLiabilities": 2e10},
+                "cash_flow_statement": {"operatingCashFlow": -1e9, "commonDividendsPaid": 0.0},
+                "financial_ratios": {"debtToEquityRatio": 3.0}}
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
@@ -489,7 +524,9 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
          "capex-efficiency": alternating("financial_ratios", {"operatingProfitMargin": 0.25},
                                          {"operatingProfitMargin": 0.05},
                                          {"key_metrics": {"capexToRevenue": 0.04, "capexToOperatingCashFlow": 0.2,
-                                                          "returnOnInvestedCapital": 0.2}})}
+                                                          "returnOnInvestedCapital": 0.2}}),
+         "dividend-sustainability": failing_years(improving, F_SCORE_OFFS),
+         "low-debt": failing_years(improving, F_SCORE_OFFS)}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
