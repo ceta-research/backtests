@@ -216,9 +216,17 @@ MUTANTS = [
      'FROM metrics_cache\n            WHERE avail_epoch <= ?',
      'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
     ("graham-timing", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("graham-timing", "age_bound", "the income read without the age bound",
+     "FROM income_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM income_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    ("graham-timing", "age_bound", "the balance read without the age bound",
+     "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM balance_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
     ("graham-timing", "age_bound", "the metrics read without the age bound",
      "FROM metrics_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
      "FROM metrics_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    ("graham-timing", "age_bound", "a 365-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 365"),
+    ("graham-timing", "age_bound", "a 401-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 401"),
     ("graham-timing", "age_bound", "the age bound counted 445 days from a 120-day market's period end",
      "timedelta(days=MAX_PUBLIC_AGE_DAYS))", "timedelta(days=445)) + 120 * 86400"),
     ("pe-mean-revert", "us", "the ratios read cut on the period end", 'WHERE r.avail_epoch <= ?',
@@ -566,18 +574,29 @@ def no_fy(mod, topic):
 
 
 def age_bound(mod, topic):
-    """A topic of AGE_BOUND. On a NYSE leg the whole leg gives a book, and with each line's key_metrics row of the
-    year before D dropped, its newest metrics row, made public 421 days before D, is not read beside newer
-    statements, so the book is empty. On an XETRA leg (120 days) D can't read the year before yet, so it reads the
-    year before that, made public 351 days before, and the book is not empty."""
+    """A topic of AGE_BOUND. On a NYSE leg whose year two before D was filed 80 days after it ended, with one FY
+    table's rows of the year before D dropped, that table's newest row is the older year's: a day 399 days after its
+    filing reads it, so the book is not empty, and a day 400 days after leaves the book empty, for each of the three
+    tables in turn. Both days fall after the 105 days that date the year before's rows with no income row. On an
+    XETRA leg (120 days) D can't read the year before yet, so it reads the year before that, made public 351 days
+    before, and the book is not empty."""
     rows = leg(topic, [("NYSE", "USD", None)], D)
-    check(book(mod, topic, rows, ["NYSE"], 0), f"{topic}: the whole NYSE leg gives an empty book")
-    last = fy_end("NYSE", D.year - 1).isoformat()
-    got = book(mod, topic, {**rows, "key_metrics": [r for r in rows["key_metrics"] if r["date"] != last]}, ["NYSE"], 0)
-    check(not got, f"{topic}: metrics rows made public 421 days before {D} are read: {got}")
+    last, older = fy_end("NYSE", D.year - 1).isoformat(), fy_end("NYSE", D.year - 2)
+    public = older + timedelta(days=80)
+    for r in rows["income_statement"]:
+        if r["date"] == older.isoformat():
+            r.update(filingDate=public.isoformat(), acceptedDate=public.isoformat())
+    for table in ("income_statement", "balance_sheet", "key_metrics"):
+        stale = {**rows, table: [r for r in rows[table] if r["date"] != last]}
+        for days, kept in ((399, True), (400, False)):
+            day = public + timedelta(days=days)
+            got = book(mod, topic, stale, ["NYSE"], 0, day)
+            check(bool(got) == kept, f"{topic}: with {table}'s newest row made public {days} days before {day}, "
+                  f"the book is {got or 'empty'}")
     check(book(mod, topic, leg(topic, [("XETRA", "EUR", 120)], D), ["XETRA"], 0),
           f"{topic}: an XETRA leg gives an empty book on {D}, though its rows made public 351 days before are in age")
-    print(f"  {topic}: rows made public over 400 days before the rebalance are not read; a 120-day market's are")
+    print(f"  {topic}: each FY read takes a row made public 399 days before the rebalance, not 400; a 120-day "
+          "market's are read")
 
 
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
