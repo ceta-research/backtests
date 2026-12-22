@@ -20,6 +20,7 @@ Z = 1.2*(WC/TA) + 1.4*(RE/TA) + 3.3*(EBITDA/TA) + 0.6*(MktCap/TL) + 1.0*(Rev/TA)
 
 **Portfolio construction:** Equal weight all safe-zone stocks. Four tracks tested: Safe, Gray, Distress, All-ex-Distress.
 **Rebalancing:** Annual (April 1), 2000-2025.
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 **Benchmark:** S&P 500 (SPY).
 **Exclusions:** Financial Services, Utilities, stocks below exchange-specific market cap threshold.
 

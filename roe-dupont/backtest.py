@@ -42,7 +42,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
-                         utc_epoch)
+                         utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -53,7 +53,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 ROE_MIN = 0.15              # Minimum ROE for inclusion
 NET_MARGIN_MIN = 0.08       # Quality ROE: minimum net margin
 EQUITY_MULT_MAX = 3.0       # Quality ROE: maximum equity multiplier
-FILING_LAG_DAYS = 45        # Days after FY end before data is available
+LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ("Financial Services", "Utilities")
 START_YEAR = 2000
 END_YEAR = 2025
@@ -66,18 +66,19 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch all historical financial data and load into DuckDB.
 
     Populates DuckDB tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, revenue, filing_epoch)
-        balance_cache(symbol, totalAssets, totalStockholdersEquity, filing_epoch)
-        metrics_cache(symbol, marketCap, filing_epoch)
+        income_cache(symbol, netIncome, revenue, filing_epoch, avail_epoch)
+        balance_cache(symbol, totalAssets, totalStockholdersEquity, filing_epoch, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns a DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         sym_filter_sql = f"""
@@ -155,6 +156,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                               limit=5000000, timeout=600,
                               memory_mb=4096, threads=2)
         print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices (only at rebalance dates + 11-day windows for MOC offset)
     print("  Fetching prices...")
@@ -200,6 +202,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def compute_dupont(con, target_date, mktcap_min):
     """Compute DuPont decomposition for all qualifying stocks at a rebalance date.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Returns dict: {symbol: {net_margin, asset_turnover, equity_multiplier,
                             roe_dupont, market_cap, classification}}
 
@@ -209,7 +212,7 @@ def compute_dupont(con, target_date, mktcap_min):
       leverage_driven: Top quartile equity multiplier (within ROE > 15%)
       mixed:           Everything else with ROE > 15%
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH
@@ -217,20 +220,20 @@ def compute_dupont(con, target_date, mktcap_min):
             SELECT symbol, netIncome, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ?
+            FROM income_cache WHERE avail_epoch <= ?
         ),
         bs AS (
             SELECT symbol, totalAssets, totalStockholdersEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     totalAssets DESC NULLS LAST, totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ?
+            FROM balance_cache WHERE avail_epoch <= ?
               AND totalStockholdersEquity > 0
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         dupont_raw AS (
             SELECT
@@ -269,7 +272,7 @@ def compute_dupont(con, target_date, mktcap_min):
         FROM ranked
         GROUP BY ALL  -- a symbol repeated in universe collapses to one row, its later quartile
         ORDER BY symbol
-    """, [cutoff_epoch, cutoff_epoch, cutoff_epoch, mktcap_min, ROE_MIN]).fetchall()
+    """, [target_epoch, target_epoch, target_epoch, mktcap_min, ROE_MIN]).fetchall()
 
     result = {}
     for (sym, nm, at, em, roe, mcap, mq, lq) in rows:
@@ -736,7 +739,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -756,6 +760,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
                           benchmark_name=benchmark_name, benchmark_symbol=benchmark_symbol)
+    output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
         # Headline block = quality_roe with run-wide counts; one sub-block per track with its own counts.

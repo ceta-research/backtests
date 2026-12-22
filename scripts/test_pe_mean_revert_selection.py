@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline check that pe-mean-revert screens on each company's LATEST FY filing (no network).
 
-The screen must pick the latest financial_ratios and key_metrics filing on or before the 45-day
-cutoff first and only then apply the P/E band and the quality tests; a filing older than
+The screen must pick the latest financial_ratios and key_metrics filing readable on the rebalance
+date (avail_epoch, which a stand-in for the lag rule sets 45 days after each period end here) first
+and only then apply the P/E band and the quality tests; a filing older than
 MAX_FILING_AGE_DAYS drops the company. Testing first (a pass-only fetch, then the band inside
 the latest-row pick) let a company whose P/E had left the band qualify on its last in-band
 filing for years. The sector median and its 5-name minimum stay over in-band latest P/Es only.
@@ -31,8 +32,9 @@ BAR = date(2020, 4, 2)
 FLOOR = 5e8
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)
 OLD_DAY = D - timedelta(days=541)       # one day past MAX_FILING_AGE_DAYS
-IN_LAG = D - timedelta(days=44)         # one day inside the 45-day lag
-AT_CUTOFF = D - timedelta(days=45)
+FIXTURE_LAG = timedelta(days=45)
+AT_CUTOFF = D - FIXTURE_LAG             # readable on D
+IN_LAG = AT_CUTOFF + timedelta(days=1)  # readable tomorrow
 AT_MAX_AGE = D - timedelta(days=540)
 TECH, ENERGY, UTIL = "Technology", "Energy", "Utilities"
 
@@ -69,7 +71,7 @@ COMPANIES = {
     "OLD_M": (TECH, [(FY19, 8.0, 0.5)], [(OLD_DAY, *GOOD_M)]),
     # newest filing is inside the lag and fails; the one before passes: in
     "LAGGED": (TECH, [(FY19, 6.0, 0.5), (IN_LAG, 80.0, 0.5)], [(FY19, *GOOD_M), (IN_LAG, -1.0, 1e9)]),
-    # filings exactly on the cutoff and exactly MAX_FILING_AGE_DAYS old: both bounds are inclusive
+    # filings readable on D and exactly MAX_FILING_AGE_DAYS old: both bounds are inclusive
     "EDGE_LAG": (TECH, [(AT_CUTOFF, 9.0, 0.5)], [(AT_CUTOFF, *GOOD_M)]),
     "EDGE_AGE": (TECH, [(AT_MAX_AGE, 10.0, 0.5)], [(AT_MAX_AGE, *GOOD_M)]),
     # one security, two lines: TWIN_A has no entry bar, so TWIN_B is the line kept
@@ -131,6 +133,15 @@ class _Client:
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+class FixtureLag:
+    """Stands in for the lag rule: each FY row is readable FIXTURE_LAG after its period end."""
+
+    def load(self, client, con, exchanges, tables, sym_filter_sql, verbose=False):
+        for t in tables:
+            con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
+            con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {FIXTURE_LAG.days * 86400}")
+
+
 def fetched(mod):
     """The topic's own fetch, with its loaders pointed at the made-up warehouse."""
     con = warehouse()
@@ -148,7 +159,7 @@ def fetched(mod):
     mod.load_isin_map = fake_load_isin_map
     mod.remove_price_oscillations = lambda *a, **k: None
     mod.print = lambda *a, **k: None
-    return mod.fetch_data_via_api(_Client(con), ["NYSE"], [D])
+    return mod.fetch_data_via_api(_Client(con), ["NYSE"], [D], lag=FixtureLag())
 
 
 def failures(src):
@@ -168,8 +179,9 @@ def failures(src):
     return out, None
 
 
-R_WHERE = "WHERE r.filing_epoch <= ? AND r.filing_epoch >= ?"
-M_WHERE = "WHERE filing_epoch <= ? AND filing_epoch >= ?"
+R_WHERE = "WHERE r.avail_epoch <= ? AND r.filing_epoch >= ?"
+M_WHERE = "WHERE avail_epoch <= ? AND filing_epoch >= ?"
+DAY = "target_epoch = utc_epoch(target_date)"
 FETCH_PE = "              AND priceToEarningsRatio IS NOT NULL\n"
 BAND = "              AND lr.pe BETWEEN ? AND ?\n"
 RATIO_CUT = "        WHERE cs.pe / sm.median_pe < ?\n"
@@ -187,19 +199,18 @@ MUTANTS = {
     # the old bug's other half: only positive, under-200 P/Es loaded into ratios_cache
     "positive-P/E-only fetch": [(FETCH_PE, FETCH_PE + "              AND priceToEarningsRatio > 0\n")],
     "P/E-under-200-only fetch": [(FETCH_PE, FETCH_PE + "              AND priceToEarningsRatio < 200\n")],
-    "no staleness bound (ratios)": [(R_WHERE, "WHERE r.filing_epoch <= ? AND ? IS NOT NULL")],
-    "no staleness bound (metrics)": [(M_WHERE, "WHERE filing_epoch <= ? AND ? IS NOT NULL")],
+    "no staleness bound (ratios)": [(R_WHERE, "WHERE r.avail_epoch <= ? AND ? IS NOT NULL")],
+    "no staleness bound (metrics)": [(M_WHERE, "WHERE avail_epoch <= ? AND ? IS NOT NULL")],
     "staleness bound 10x": [("MAX_FILING_AGE_DAYS = 540 ", "MAX_FILING_AGE_DAYS = 5400 ")],
-    "no lag": [("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                "cutoff_epoch = utc_epoch(target_date)")],
+    "FY rows cut on the period end": [(R_WHERE, "WHERE r.filing_epoch <= ? AND r.filing_epoch >= ?"),
+                                      (M_WHERE, "WHERE filing_epoch <= ? AND filing_epoch >= ?")],
     # each window bound one day looser
     "filing a day too old allowed": [("MAX_FILING_AGE_DAYS = 540 ", "MAX_FILING_AGE_DAYS = 541 ")],
-    "filing age measured from the cutoff": [
+    "filing age measured from 45 days before the day": [
         ("earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))",
-         "earliest_epoch = cutoff_epoch - MAX_FILING_AGE_DAYS * 86400")],
-    "lag a day short": [("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                         "cutoff_epoch = utc_epoch(target_date - timedelta(days=44))")],
-    "bounds swapped": [("[cutoff_epoch, earliest_epoch,\n", "[earliest_epoch, cutoff_epoch,\n")],
+         "earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS + 45))")],
+    "every read a day early": [(DAY, "target_epoch = utc_epoch(target_date + timedelta(days=1))")],
+    "bounds swapped": [("[target_epoch, earliest_epoch,\n", "[earliest_epoch, target_epoch,\n")],
     # the band moved below the sector median: out-of-band P/Es would count in it and in the 5-name minimum
     "band after the median": [(BAND, ""), (RATIO_CUT, RATIO_CUT.rstrip("\n") + " AND cs.pe BETWEEN ? AND ?\n"),
                               (PARAMS, PARAMS[len("          PE_MIN, PE_MAX,\n"):] + "          PE_MIN, PE_MAX,\n")],

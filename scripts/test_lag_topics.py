@@ -183,6 +183,58 @@ MUTANTS = [
      "typed_if_empty(con, table_name, count, FY_COLUMNS[table_name])", "None"),
     ("low-vol-quality", "no_fy", "an empty metrics cache left untyped",
      'typed_if_empty(con, "metrics_cache", count,', 'print(con, "metrics_cache", count,'),
+    ("altman-z", "us", "the balance read cut on the period end", 'FROM balance_cache WHERE avail_epoch <= ?',
+     'FROM balance_cache WHERE filing_epoch <= ?'),
+    ("altman-z", "us", "the income read cut on the period end", 'FROM income_cache WHERE avail_epoch <= ?',
+     'FROM income_cache WHERE filing_epoch <= ?'),
+    ("altman-z", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
+     'FROM metrics_cache WHERE filing_epoch <= ?'),
+    ("altman-z", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("asset-light", "us", "the income read cut on the period end", 'FROM income_cache WHERE avail_epoch <= ?',
+     'FROM income_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "us", "the balance read cut on the period end", 'FROM balance_cache WHERE avail_epoch <= ?',
+     'FROM balance_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "us", "the cash-flow read cut on the period end", 'FROM cashflow_cache WHERE avail_epoch <= ?',
+     'FROM cashflow_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
+     'FROM metrics_cache WHERE filing_epoch <= ?'),
+    ("asset-light", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("roe-dupont", "us", "the income read cut on the period end", 'FROM income_cache WHERE avail_epoch <= ?',
+     'FROM income_cache WHERE filing_epoch <= ?'),
+    ("roe-dupont", "us", "the balance read cut on the period end", 'FROM balance_cache WHERE avail_epoch <= ?',
+     'FROM balance_cache WHERE filing_epoch <= ?'),
+    ("roe-dupont", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
+     'FROM metrics_cache WHERE filing_epoch <= ?'),
+    ("roe-dupont", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("graham-timing", "nse", "the income read cut on the period end",
+     'FROM income_cache\n            WHERE avail_epoch <= ?',
+     'FROM income_cache\n            WHERE filing_epoch <= ?'),
+    ("graham-timing", "nse", "the balance read cut on the period end",
+     'FROM balance_cache\n            WHERE avail_epoch <= ?',
+     'FROM balance_cache\n            WHERE filing_epoch <= ?'),
+    ("graham-timing", "nse", "the metrics read cut on the period end",
+     'FROM metrics_cache\n            WHERE avail_epoch <= ?',
+     'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
+    ("graham-timing", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("graham-timing", "age_bound", "the income read without the age bound",
+     "FROM income_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM income_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    ("graham-timing", "age_bound", "the balance read without the age bound",
+     "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM balance_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    ("graham-timing", "age_bound", "the metrics read without the age bound",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    ("graham-timing", "age_bound", "a 365-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 365"),
+    ("graham-timing", "age_bound", "a 401-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 401"),
+    ("graham-timing", "age_bound", "the age bound counted 445 days from a 120-day market's period end",
+     "timedelta(days=MAX_PUBLIC_AGE_DAYS))", "timedelta(days=445)) + 120 * 86400"),
+    ("pe-mean-revert", "us", "the ratios read cut on the period end", 'WHERE r.avail_epoch <= ?',
+     'WHERE r.filing_epoch <= ?'),
+    ("pe-mean-revert", "us", "the metrics read cut on the period end",
+     'FROM metrics_cache\n            WHERE avail_epoch <= ?',
+     'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
+    ("pe-mean-revert", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -206,8 +258,8 @@ def book(mod, topic, rows, exchanges, seed, day=D, verbose=False):
         result = selector(con, day, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1, **extra}))
     if hasattr(mod, "select"):
         result = result[1]
-    if isinstance(result, dict):   # {symbol: (figures)}
-        result = [(k, *v) for k, v in result.items()]
+    if isinstance(result, dict):   # {symbol: (figures) or {name: figure}}
+        result = [(k, *(v.values() if isinstance(v, dict) else v)) for k, v in result.items()]
     got = sorted(tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result)
     if verbose:
         print(f"      seed {seed}: {got}")
@@ -263,26 +315,32 @@ def cheap_by_line(table, symbol, period_end):
     return {**pb, **big_cap(table, symbol, period_end)}
 
 
+def held(steady):
+    """A shape: big_cap's cap and steady's {table: columns}."""
+    return lambda table, symbol, period_end: {**big_cap(table, symbol, period_end), **steady.get(table, {})}
+
+
 def alternating(flip_table, on, off, steady):
     """A shape: big_cap's cap, steady's {table: columns} that pass the topic's screen, and flip_table's columns `on`
     (passing) in alternate years, offset by the line, else `off`: a line's newest year read early or late then
     moves it in or out of the book, and on half the lines its year before is in it, so another table's row read
     early moves its cap there."""
     def shape(table, symbol, period_end):
-        cols = {**big_cap(table, symbol, period_end), **steady.get(table, {})}
+        cols = held(steady)(table, symbol, period_end)
         if table == flip_table:
             cols.update(on if (period_end.year + int(symbol[1:])) % 2 else off)
         return cols
     return shape
 
 
-def every_third(shape, table, on, off):
-    """shape, with table's columns `off` (failing) every third year, offset by the line, else `on`: a row of that
-    table read early or late then moves its line in or out of the book too, apart from shape's own flip."""
+def every_third(shape, table, on, off, phase=0):
+    """shape, with table's columns `off` (failing) every third year, offset by the line and by phase, else `on`: a
+    row of that table read early or late then moves its line in or out of the book too, apart from shape's own
+    flip."""
     def thirds(t, symbol, period_end):
         cols = shape(t, symbol, period_end)
         if t == table:
-            cols.update(off if (period_end.year + int(symbol[1:])) % 3 == 0 else on)
+            cols.update(off if (period_end.year + int(symbol[1:])) % 3 == phase else on)
         return cols
     return thirds
 
@@ -298,13 +356,18 @@ def small_cap(shape):
     return small
 
 
-def ev_by_line(table, symbol, period_end):
-    """An EV/EBITDA that rises by the line, 2 on L0 to 16 on L7, a passing ROE and big_cap's cap: the lines under 70%
-    of their sector's median are then in the book whatever year each reads, so a probe's year read early moves its
-    cap there."""
-    if table != "key_metrics":
-        return {}
-    return {**big_cap(table, symbol, period_end), "evToEBITDA": 2.0 + 2 * int(symbol[1:]), "returnOnEquity": 0.2}
+def by_line(table, column):
+    """A shape: table's column rising by the line, 2 on L0 to 16 on L7, a passing ROE and big_cap's cap: the lines
+    under a share of their sector's median are then in the book whatever year each reads, so a probe's year read
+    early moves its cap there."""
+    def shape(t, symbol, period_end):
+        cols = big_cap(t, symbol, period_end)
+        if t == "key_metrics":
+            cols["returnOnEquity"] = 0.2
+        if t == table:
+            cols[column] = 2.0 + 2 * int(symbol[1:])
+        return cols
+    return shape
 
 
 def cheap_one_year_in_four(table, symbol, period_end):
@@ -319,10 +382,22 @@ def cheap_one_year_in_four(table, symbol, period_end):
     return cols
 
 
+def two_tiers(table, symbol, period_end):
+    """A P/E of 4 to 7 on L0 to L3, under 60% of their sector's median, and 20 to 23 on L4 to L7, a passing ROE and
+    big_cap's cap, and on L0 to L3 a D/E that fails in alternate years, offset by the line: those lines move in and
+    out of the book by the year each reads, each with its year's cap, while at least six lines stay in the median."""
+    i = int(symbol[1:])
+    cols = held({"key_metrics": {"returnOnEquity": 0.2}})(table, symbol, period_end)
+    if table == "financial_ratios":
+        cols["priceToEarningsRatio"] = 4.0 + i if i < 4 else 16.0 + i
+        cols["debtToEquityRatio"] = 3.0 if i < 4 and (period_end.year + i) % 2 == 0 else 0.5
+    return cols
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
-PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}}
+PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}, "pe-mean-revert": {"sector": "Industrials"}}
 SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
@@ -346,8 +421,8 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                                    "balance_sheet": {"totalStockholdersEquity": 2e10}}),
                                       "financial_ratios", {"operatingProfitMargin": 0.2},
                                       {"operatingProfitMargin": 0.02}),
-         "ev-ebitda-relative": every_third(ev_by_line, "financial_ratios", {"debtToEquityRatio": 0.5},
-                                           {"debtToEquityRatio": 3.0}),
+         "ev-ebitda-relative": every_third(by_line("key_metrics", "evToEBITDA"), "financial_ratios",
+                                           {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
          "owner-earnings": every_third(every_third(alternating("income_statement", {"netIncome": 2e9},
                                                                {"netIncome": -8e9},
                                                                {"key_metrics": {"returnOnEquity": 0.2},
@@ -357,6 +432,12 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                                    {"capitalExpenditure": -2e10}),
                                        "financial_ratios", {"operatingProfitMargin": 0.2},
                                        {"operatingProfitMargin": 0.02}),
+         "pe-mean-revert": two_tiers,
+         "graham-timing": every_third(every_third(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement",
+                                                  {"netIncome": 1e10}, {"netIncome": -1e9}),
+                                      "balance_sheet", {"totalStockholdersEquity": 1e11},
+                                      {"totalStockholdersEquity": -1e9}, phase=1),
+         "asset-light": alternating("balance_sheet", {"totalAssets": 1e9}, {"totalAssets": 1e12}, {}),
          "high-yield": every_third(alternating("financial_ratios", {"dividendYield": 0.06}, {"dividendYield": 0.02},
                                                {"key_metrics": {"returnOnEquity": 0.2},
                                                 "financial_ratios": {"dividendPayoutRatio": 0.5,
@@ -383,11 +464,16 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
 NOT_EMPTY = {"piotroski"}
 # The topics whose fetch returns None on a leg with no FY rows.
 NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
+# Topics that read only FY rows made public in the 400 days to the rebalance.
+AGE_BOUND = {"graham-timing"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
               "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
           "income-quality": lambda mod, exchanges: (mod.classify_stocks, {}),
+          "altman-z": lambda mod, exchanges: (mod.compute_z_scores, {}),
+          "asset-light": lambda mod, exchanges: (mod.compute_asset_light_scores, {}),
+          "roe-dupont": lambda mod, exchanges: (mod.compute_dupont, {}),
           "small-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
               ("small_cap_min", "small_cap_max"), mod.get_small_cap_bounds(exchanges))))}
 
@@ -487,6 +573,32 @@ def no_fy(mod, topic):
     print(f"  {topic}: a leg with no FY rows gives None")
 
 
+def age_bound(mod, topic):
+    """A topic of AGE_BOUND. On a NYSE leg whose year two before D was filed 80 days after it ended, with one FY
+    table's rows of the year before D dropped, that table's newest row is the older year's: a day 399 days after its
+    filing reads it, so the book is not empty, and a day 400 days after leaves the book empty, for each of the three
+    tables in turn. Both days fall after the 105 days that date the year before's rows with no income row. On an
+    XETRA leg (120 days) D can't read the year before yet, so it reads the year before that, made public 351 days
+    before, and the book is not empty."""
+    rows = leg(topic, [("NYSE", "USD", None)], D)
+    last, older = fy_end("NYSE", D.year - 1).isoformat(), fy_end("NYSE", D.year - 2)
+    public = older + timedelta(days=80)
+    for r in rows["income_statement"]:
+        if r["date"] == older.isoformat():
+            r.update(filingDate=public.isoformat(), acceptedDate=public.isoformat())
+    for table in ("income_statement", "balance_sheet", "key_metrics"):
+        stale = {**rows, table: [r for r in rows[table] if r["date"] != last]}
+        for days, kept in ((399, True), (400, False)):
+            day = public + timedelta(days=days)
+            got = book(mod, topic, stale, ["NYSE"], 0, day)
+            check(bool(got) == kept, f"{topic}: with {table}'s newest row made public {days} days before {day}, "
+                  f"the book is {got or 'empty'}")
+    check(book(mod, topic, leg(topic, [("XETRA", "EUR", 120)], D), ["XETRA"], 0),
+          f"{topic}: an XETRA leg gives an empty book on {D}, though its rows made public 351 days before are in age")
+    print(f"  {topic}: each FY read takes a row made public 399 days before the rebalance, not 400; a 120-day "
+          "market's are read")
+
+
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
@@ -520,7 +632,7 @@ def mutants(topics):
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
-                no_fy(mod, topic) if name == "no_fy" else run(mod, topic, name)
+                {"no_fy": no_fy, "age_bound": age_bound}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -542,6 +654,8 @@ def main():
             print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
         if topic in NO_FY_NONE:
             no_fy(mod, topic)
+        if topic in AGE_BOUND:
+            age_bound(mod, topic)
     if not args.no_mutants:
         mutants(topics)
     print("PASS")
