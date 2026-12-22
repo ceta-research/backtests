@@ -64,24 +64,35 @@ DILUTED_B = PRIOR_B[:4] + (700,)        # a prior year with more equity: CURR sc
 OCF = 150.0
 
 
-def co(*days, inc=None, bal=None, de=None, ocf=None, mcaps=None, mcap=5e9, px=5.0, isin=None):
+def co(*days, inc=None, bal=None, de=None, ocf=None, mcaps=None, mcap=5e9, px=5.0, isin=None, skip=None):
     """One FY row per day in every table: the last day gets the CURR values, earlier days PRIOR.
 
     inc/bal override a day's income/balance values (None drops that statement's row), de its D/E,
-    ocf its operating cash flow and mcaps its market cap.
+    ocf its operating cash flow and mcaps its market cap; skip maps a table to the days it has no row for.
     """
     i = {d: (CURR_I if d == days[-1] else PRIOR_I) for d in days}
     b = {d: (CURR_B if d == days[-1] else PRIOR_B) for d in days}
     i.update(inc or {})
     b.update(bal or {})
     return {"days": days, "inc": i, "bal": b, "de": de or {}, "ocf": ocf or {}, "mcaps": mcaps or {}, "mcap": mcap,
-            "px": px, "isin": isin}
+            "px": px, "isin": isin, "skip": skip or {}}
 
 
 def year(curr, gap=365, **kw):
     return co(back(curr, gap), curr, **kw)
 
 
+AGED = ("income_cache", "balance_cache", "cashflow_cache", "ratios_cache")
+
+
+def stale_in(table):
+    """Current on FY19 in every table but `table`, whose latest row ends 595 days before the rebalance: out."""
+    old = (back(TOO_OLD, 365), TOO_OLD)
+    skip = {t: ({FY18, FY19} if t == table else set(old)) for t in AGED + ("metrics_cache",)}
+    return co(*old, FY18, FY19, inc={TOO_OLD: CURR_I}, bal={TOO_OLD: CURR_B}, skip=skip)
+
+
+STALE_IN = {f"STALE_{t.split('_')[0].upper()}": stale_in(t) for t in AGED}
 COMPANIES = {
     # fiscal calendars: the last five have year-ends in the old dead zone (May 18 - Nov 13)
     "DEC": year(FY19, mcap=6e9),
@@ -118,6 +129,8 @@ COMPANIES = {
     "EDGE_FRESH": year(TOO_OLD + timedelta(days=1)),
     "EDGE_STALE": year(TOO_OLD),
     "STALE": year(date(2018, 10, 31)),
+    # the age bound holds in each table on its own
+    **STALE_IN,
     "LAGGED": co(FY18, FY19, IN_LAG, inc={FY19: CURR_I, IN_LAG: BAD_I},
                  bal={FY18: DILUTED_B, FY19: CURR_B, IN_LAG: BAD_B}, de={IN_LAG: 0.9}, ocf={IN_LAG: -500.0},
                  mcaps={IN_LAG: 1e6}),
@@ -130,7 +143,7 @@ COMPANIES = {
     "TWIN_B": year(FY19, isin="US0000000001"),
 }
 OUT = {"GAP", "GAP_JUN", "GAP_INC", "GAP_BAL", "UNDER_MIN", "OVER_MAX", "EDGE_LATE", "EDGE_STALE", "STALE",
-       "WORSE", "LEVERED", "SMALL", "TWIN_A"}
+       *STALE_IN, "WORSE", "LEVERED", "SMALL", "TWIN_A"}
 EXPECT = sorted(((s, c["mcap"]) for s, c in COMPANIES.items() if s not in OUT),
                 key=lambda r: (-r[1], r[0]))            # marketCap DESC, symbol
 
@@ -151,13 +164,15 @@ def db(companies, epoch_type="UINTEGER"):
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     for s, c in companies.items():
         for d in c["days"]:
-            if c["inc"][d]:
-                con.execute("INSERT INTO income_cache VALUES (?, ?, ?, ?, ?, 'FY')", [s, *c["inc"][d], ep(d)])
-            if c["bal"][d]:
-                con.execute("INSERT INTO balance_cache VALUES (?, ?, ?, ?, ?, ?, ?, 'FY')", [s, *c["bal"][d], ep(d)])
-            con.execute("INSERT INTO cashflow_cache VALUES (?, ?, ?, 'FY')", [s, c.get("ocf", {}).get(d, OCF), ep(d)])
-            con.execute("INSERT INTO ratios_cache VALUES (?, ?, ?, 'FY')", [s, c["de"].get(d, 0.2), ep(d)])
-            con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 'FY')", [s, c["mcaps"].get(d, c["mcap"]), ep(d)])
+            rows = {"income_cache": c["inc"][d] and [*c["inc"][d]],
+                    "balance_cache": c["bal"][d] and [*c["bal"][d]],
+                    "cashflow_cache": [c["ocf"].get(d, OCF)],
+                    "ratios_cache": [c["de"].get(d, 0.2)],
+                    "metrics_cache": [c["mcaps"].get(d, c["mcap"])]}
+            for table, vals in rows.items():
+                if vals and d not in c["skip"].get(table, ()):
+                    marks = ", ".join("?" * (len(vals) + 2))
+                    con.execute(f"INSERT INTO {table} VALUES ({marks}, 'FY')", [s, *vals, ep(d)])
         if c["px"]:
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6)", [s, ep(D + timedelta(days=1)), c["px"]])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, c["isin"]])
@@ -190,7 +205,7 @@ def sweep_companies():
     out["GAPPY_JUN"] = {d: v for d, v in out["JUN"].items() if d.year % 2 == 0}
     return {s: {"days": tuple(rows), "inc": {d: v[0] for d, v in rows.items()},
                 "bal": {d: v[1] for d, v in rows.items()}, "ocf": {d: v[2] for d, v in rows.items()},
-                "de": {}, "mcaps": {}, "mcap": 5e9, "px": None, "isin": None}
+                "de": {}, "mcaps": {}, "mcap": 5e9, "px": None, "isin": None, "skip": {}}
             for s, rows in out.items()}
 
 
@@ -247,6 +262,11 @@ def cut(table):
     return [(CURR.format(table), CURR.format(table).replace("avail_epoch", "filing_epoch"))]
 
 
+def aged(table, term):
+    """The table's age bound replaced by term."""
+    return [(CURR.format(table) + " AND filing_epoch > ?", CURR.format(table) + term)]
+
+
 # name: [(old, new), ...]; every `old` must occur once in the source
 MUTANTS = {
     "old date window (income)": [(INC_JOIN + GAP_WHERE, DATE_WHERE), (INC_ARGS, DATE_ARGS)],
@@ -268,6 +288,8 @@ MUTANTS = {
     "upper gap bound admits a skipped year": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 800 ")],
     "no maximum age for current rows": [("stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))",
                                          "stale_cutoff_epoch = 0")],
+    **{f"no maximum age ({t})": aged(t, " AND ? IS NOT NULL") for t in AGED},
+    **{f"maximum age inclusive ({t})": aged(t, " AND filing_epoch >= ?") for t in AGED},
     "maximum age 594 days": [("MAX_FY_AGE_DAYS = 595", "MAX_FY_AGE_DAYS = 594")],
     "maximum age 596 days": [("MAX_FY_AGE_DAYS = 595", "MAX_FY_AGE_DAYS = 596")],
     "every read a day early": [(DAY, DAY + " - 86400")],
