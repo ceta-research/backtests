@@ -225,6 +225,11 @@ SCOPE_ALLOW = {
     "asset-light/README.md",
     "roe-dupont/README.md",
     "graham-timing/README.md",
+    "etf-concentration/README.md",
+    "etf-crowding/README.md",
+    "etf-rebalancing/README.md",
+    "etf-underowned/README.md",
+    "dcf-threshold/README.md",
     # capex-efficiency's merge carries each market's lag_rule block into its comparison.
     "capex-efficiency/merge_results.py",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
@@ -896,16 +901,16 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "magic-formula", "capex-efficiency",
               "price-to-book", "tangible-book", "small-value", "ev-ebitda-relative", "low-vol-quality",
               "owner-earnings", "altman-z", "asset-light", "roe-dupont", "graham-timing", "pe-mean-revert",
-              "price-to-sales", "dcf-discount", "graham-number", "graham-net-net", "dividend-sustainability", "low-debt"}
+              "price-to-sales", "dcf-discount", "graham-number", "graham-net-net", "dividend-sustainability", "low-debt",
+              "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "dcf-threshold", "trending-value"}
 LAG_PENDING = {
     '52-week-low', 'analyst-revision', 'asset-growth', 'beat-streaks', 'cash-conversion', 'cyclical-timing',
-    'dcf-threshold', 'defensive-quality', 'deleveraging', 'earnings-consistency',
-    'earnings-surprise', 'equity-growth', 'etf-concentration', 'etf-crowding', 'etf-rebalancing', 'etf-underowned',
+    'defensive-quality', 'deleveraging', 'earnings-consistency', 'earnings-surprise', 'equity-growth',
     'fcf-compounders', 'fcf-conversion', 'fcf-growth', 'garp', 'high-yield-quality', 'industry-leader',
     'ma-arbitrage', 'margin-expansion', 'market-share', 'ocf-growth', 'oversold-quality', 'pe-compression', 'pead',
     'post-earnings-dip', 'pre-earnings', 'price-momentum', 'qarp', 'quality-momentum', 'relative-strength',
     'revenue-accel', 'revenue-surprise', 'sector-pe-compression', 'small-cap', 'sp500-survivorship', 'stock-split',
-    'sustained-roic', 'trending-value', 'upgrade-cluster', 'value-momentum', 'volume-confirmed-momentum',
+    'sustained-roic', 'upgrade-cluster', 'value-momentum', 'volume-confirmed-momentum',
     'working-capital'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
