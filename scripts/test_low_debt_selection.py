@@ -286,24 +286,30 @@ MUTANTS = {
 }
 
 
+def mutant_results(source, mutants, check, label):
+    """(survived, raised): the mutants check catches nothing on, and those it catches only by raising."""
+    survived, broken = [], []
+    for name, edits in mutants.items():
+        src = source
+        for old, new in edits:
+            if source.count(old) != 1:
+                print(f"{label}: FAIL (mutant anchor not once in the source: {name})")
+                sys.exit(1)
+            src = src.replace(old, new)
+        got = check(src)
+        if not got:
+            survived.append(name)
+        elif any(f.startswith("error:") for f in got):
+            broken.append((name, got))
+    return survived, broken
+
+
 def main():
     base = failures(SRC, epoch_types=("UINTEGER", "BIGINT"))
     if base:
         print("test_low_debt_selection: FAIL", base)
         sys.exit(1)
-    survived, broken = [], []
-    for name, edits in MUTANTS.items():
-        src = SRC
-        for old, new in edits:
-            if SRC.count(old) != 1:
-                print(f"test_low_debt_selection: FAIL (mutant anchor not unique: {name})")
-                sys.exit(1)
-            src = src.replace(old, new)
-        got = failures(src)
-        if not got:
-            survived.append(name)
-        elif any(f.startswith("error:") for f in got):
-            broken.append((name, got))
+    survived, broken = mutant_results(SRC, MUTANTS, failures, "test_low_debt_selection")
     if survived or broken:
         print("test_low_debt_selection: FAIL (mutants survived:", survived, "; mutants that raised:", broken, ")")
         sys.exit(1)

@@ -24,6 +24,7 @@ PATH = os.path.join(ROOT, "dividend-sustainability", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from test_low_debt_selection import mutant_results  # noqa: E402
 
 D = date(2020, 7, 1)
 FLOOR = 1e9
@@ -218,19 +219,7 @@ def main():
     if base:
         print("test_ds_selection: FAIL", base)
         sys.exit(1)
-    survived, broken = [], []
-    for name, edits in MUTANTS.items():
-        src = SRC
-        for old, new in edits:
-            if SRC.count(old) != 1:
-                print(f"test_ds_selection: FAIL (mutant anchor not once in the source: {name})")
-                sys.exit(1)
-            src = src.replace(old, new)
-        got = failures(src)
-        if not got:
-            survived.append(name)
-        elif any(f.startswith("error:") for f in got):
-            broken.append((name, got))
+    survived, broken = mutant_results(SRC, MUTANTS, failures, "test_ds_selection")
     if survived or broken:
         print("test_ds_selection: FAIL (mutants survived:", survived, "; mutants that raised:", broken, ")")
         sys.exit(1)
