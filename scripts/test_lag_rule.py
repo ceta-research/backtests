@@ -283,12 +283,25 @@ def unit_failures(m):
         out += leg_failures("NSE, loaded twice", got, b, WANT_NSE, {"rows": len(NSE_ROWS), "us_filing_dated": None},
                             {"NSE": 60})
         out += v2_failures(m)
+        out += [f"reusable({r}, {x!r}, {v}) is {not want}" for r, x, v, want in REUSE
+                if m.reusable(r, x, getattr(m, v)) != want]
     except Exception as e:   # reported as an error: main() requires most mutants to fail on a value
         out.append(f"error: {type(e).__name__}: {e}")
     return out
 
 
+# (saved result, exit method, lag rules' name, may a resumed run keep it)
+REUSE = [({"exit_method": "ltp", "lag_rule": {"version": "lr-2"}}, "ltp", "LAG_RULES_V2", True),
+         ({"lag_rule": {"version": "lr-2"}}, "drop", "LAG_RULES_V2", True),
+         ({"exit_method": "ltp", "lag_rule": {"version": "lr-2"}}, "drop", "LAG_RULES_V2", False),
+         ({"exit_method": "ltp", "lag_rule": {"version": "lr-1"}}, "ltp", "LAG_RULES_V2", False),
+         ({"exit_method": "ltp"}, "ltp", "LAG_RULES_V2", False),
+         ({"lag_rule": {"version": "lr-1"}}, "drop", "LAG_RULES_V1", True)]
+
+
 MUTANTS = {   # text replacements on data_utils.py
+    "a saved leg kept under any lag rule": ('.get("version") == lag_rules["version"])', '.get("version") or True)'),
+    "a saved leg kept under any exit method": ('result.get("exit_method", "drop") == exit_method', 'True'),
     "undated US rows at 104 days": ('"no_date_days": 105', '"no_date_days": 104'),
     "undated US rows at 106 days": ('"no_date_days": 105', '"no_date_days": 106'),
     "undated US rows at 45 days": ('"no_date_days": 105', '"no_date_days": 45'),

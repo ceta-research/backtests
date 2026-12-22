@@ -20,7 +20,7 @@ The Capital Expenditure Efficiency strategy identifies companies that generate s
 
 **Rebalancing:**
 - Annual (July)
-- Uses FY data with 45-day filing lag
+- Uses FY data from the day lag rule lr-2 makes it public (Filing lag, under Data Source)
 - 2000-2025 backtest period
 
 ## Academic Foundation
@@ -115,6 +115,8 @@ python3 capex-efficiency/backtest.py --no-costs
 - FMP financial data warehouse via Ceta Research API
 - Tables: `key_metrics` (FY), `financial_ratios` (FY), `stock_eod`, `profile`
 - Columns: `capexToRevenue`, `capexToOperatingCashFlow`, `capexToDepreciation`, `returnOnInvestedCapital`, `operatingProfitMargin`, `marketCap`
+
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 
 ## References
 

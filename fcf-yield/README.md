@@ -18,7 +18,7 @@ Gray & Vogel (2012), "Analyzing Valuation Measures: A Performance Horse Race Ove
 
 **Sorting:** Highest FCF yield first. Top 30.
 
-Every filter is tested on the company's latest fiscal-year row dated at least 45 days before the rebalance. There is no maximum filing age, so a company that stopped filing can keep qualifying on its last row.
+Every filter is tested on the company's latest fiscal-year row that lag rule lr-2 has made public by the rebalance. There is no maximum filing age, so a company that stopped filing can keep qualifying on its last row.
 
 ## Parameters
 
@@ -27,7 +27,7 @@ Every filter is tested on the company's latest fiscal-year row dated at least 45
 - **Max stocks:** 30
 - **Weighting:** Equal weight
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX, KSC, TAI/TWO and SET, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
-- **Data lag:** 45 days, counted from the fiscal year end (the warehouse row's date), not from the filing date.
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 - **Data guards:** FCF yield capped at 50%, entry price of at least 1.00 in local units, and single-stock returns above 200% for the year left out as price artifacts.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.

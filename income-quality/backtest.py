@@ -36,7 +36,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch)
+                        remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch,
+                        LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -46,7 +47,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 IQ_HIGH_THRESHOLD = 1.2     # OCF/NI > 1.2 = high quality
 IQ_LOW_THRESHOLD = 0.5      # OCF/NI < 0.5 = low quality (accrual-heavy)
-FILING_LAG_DAYS = 45        # Point-in-time data lag
+LAG_RULES = LAG_RULES_V2
 START_YEAR = 2000
 END_YEAR = 2025
 
@@ -58,8 +59,9 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch all historical financial data and load into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         sym_filter_sql = f"""
@@ -119,6 +121,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
     print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, ["metrics_cache", "income_cache"], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 10-day windows)
     print("  Fetching prices...")
@@ -166,7 +169,7 @@ def classify_stocks(con, target_date, mktcap_min):
     Returns dict: {symbol: (income_quality, group, market_cap)}
     where group is 'high', 'medium', or 'low'
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH
@@ -179,7 +182,7 @@ def classify_stocks(con, target_date, mktcap_min):
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
                         marketCap DESC NULLS LAST, incomeQuality DESC NULLS LAST
                 ) AS dedup_rn
-                FROM metrics_cache WHERE filing_epoch <= ?
+                FROM metrics_cache WHERE avail_epoch <= ?
             ) WHERE dedup_rn = 1
         ),
         -- Most recent FY income statement per symbol (for NI > 0 filter)
@@ -191,7 +194,7 @@ def classify_stocks(con, target_date, mktcap_min):
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
                         netIncome DESC NULLS LAST
                 ) AS dedup_rn
-                FROM income_cache WHERE filing_epoch <= ?
+                FROM income_cache WHERE avail_epoch <= ?
             ) WHERE dedup_rn = 1
         )
         SELECT
@@ -205,7 +208,7 @@ def classify_stocks(con, target_date, mktcap_min):
           AND m.marketCap > ?
           AND i.netIncome > 0  -- Only positive net income (avoid misleading IQ ratios)
         ORDER BY m.symbol  -- fixed row order: portfolio dicts and return sums follow it
-    """, [cutoff_epoch, cutoff_epoch, mktcap_min]).fetchall()
+    """, [target_epoch, target_epoch, mktcap_min]).fetchall()
 
     result = {}
     for sym, iq, mcap in rows:
@@ -638,7 +641,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -658,6 +662,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
                           benchmark_name=benchmark_name, benchmark_symbol=benchmark_symbol)
+    output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
         # Headline block = high track with run-wide counts; one sub-block per track with its own counts.

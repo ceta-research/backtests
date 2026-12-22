@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from data_utils import add_exit_method_arg
+from data_utils import add_exit_method_arg, reusable
+from backtest import LAG_RULES
 
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
@@ -51,13 +52,12 @@ EXIT_METHOD = _ap.parse_known_args()[0].exit_method
 def run_exchange(name, args, skip_existing=True):
     output_file = RESULTS_DIR / f"magic_formula_{name}.json"
 
-    # Skip if already complete (useful for resume after rate limit), and run with the same exit method
+    # Skip if already complete (useful for resume after rate limit), and run with the same exit method and lag rule
     if skip_existing and output_file.exists():
         try:
             with open(output_file) as f:
                 data = json.load(f)
-            # No exit_method key = a drop run (drop records none), whatever the default is now.
-            if data.get("portfolio", {}).get("cagr") is not None and data.get("exit_method", "drop") == EXIT_METHOD:
+            if data.get("portfolio", {}).get("cagr") is not None and reusable(data, EXIT_METHOD, LAG_RULES):
                 print(f"\n  Skipping {name} (result exists)")
                 return data
         except Exception:
@@ -129,6 +129,7 @@ def build_comparison(all_results):
             # Carry the per-period array through. avg_stocks hides the minimum book
             # size, which is what a re-run population scan needs to see.
             "period_data": data.get("period_data"),
+            **({"lag_rule": data["lag_rule"]} if "lag_rule" in data else {}),
         }
 
     output = {

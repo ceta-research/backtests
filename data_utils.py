@@ -5200,3 +5200,10 @@ class LagRule:
         return {"version": self.cfg["version"], "rule": self.cfg["rule"],
                 "us": {k: us[k] for k in ("exchanges", "filing_date", "window_days", "no_date_days")},
                 "markets": markets, "counts": counts}
+
+
+def reusable(result, exit_method, lag_rules):
+    """A saved leg result a resumed run may keep: written with this exit method (none recorded is a drop run)
+    under lag rules' version, so one comparison never mixes a 45-day leg with an lr-2 one."""
+    return (result.get("exit_method", "drop") == exit_method
+            and (result.get("lag_rule") or {}).get("version") == lag_rules["version"])

@@ -40,7 +40,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics, compute_annual_returns, format_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, save_results,
@@ -54,7 +54,8 @@ OPM_MIN = 0.15                 # Operating profit margin > 15% (pricing power)
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July (annual FY filings available, 45-day lag)
+LAG_RULES = LAG_RULES_V2
+DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-2)
 
 # Presets to skip in global mode (data quality or covered by broader preset)
 EXCLUDED_PRESETS = {
@@ -65,18 +66,19 @@ EXCLUDED_PRESETS = {
 }
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
         metrics_cache(symbol, capexToRevenue, capexToOperatingCashFlow, capexToDepreciation,
-                      returnOnInvestedCapital, marketCap, filing_epoch, period)
-        ratios_cache(symbol, operatingProfitMargin, filing_epoch, period)
+                      returnOnInvestedCapital, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE exchange IN ({ex_filter})"
@@ -137,6 +139,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 10-day window)
     print("  Fetching prices...")
@@ -179,8 +182,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for capital-efficient stocks with high ROIC.
     Returns list of (symbol, market_cap, roic) tuples."""
-    # 45-day lag: use filings available at least 45 days before rebalance date
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH m AS (
@@ -190,13 +192,13 @@ def screen_stocks(con, target_date, mktcap_min):
                     capexToRevenue DESC NULLS LAST, capexToOperatingCashFlow DESC NULLS LAST,
                     capexToDepreciation DESC NULLS LAST, returnOnInvestedCapital DESC NULLS LAST,
                     marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         r AS (
             SELECT symbol, operatingProfitMargin, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     operatingProfitMargin DESC NULLS LAST) AS rn
-            FROM ratios_cache WHERE filing_epoch <= ?
+            FROM ratios_cache WHERE avail_epoch <= ?
         )
         SELECT m.symbol, m.marketCap, m.returnOnInvestedCapital
         FROM m
@@ -211,7 +213,7 @@ def screen_stocks(con, target_date, mktcap_min):
           AND m.marketCap > ?
         ORDER BY m.returnOnInvestedCapital DESC, m.symbol
         LIMIT ?
-    """, [cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch,
           CAPEX_TO_REV_MAX, CAPEX_TO_OCF_MAX, ROIC_MIN, OPM_MIN, mktcap_min, MAX_STOCKS]).fetchall()
 
     return [(r[0], r[1], r[2]) for r in rows]
@@ -436,7 +438,8 @@ def main():
                 mktcap_min = get_mktcap_threshold(exchanges)
                 rebalance_dates = generate_rebalance_dates(2000, 2025, DEFAULT_FREQUENCY, DEFAULT_REBALANCE_MONTHS)
 
-                con = fetch_data_via_api(client, exchanges, rebalance_dates, verbose=args.verbose)
+                lag = LagRule(LAG_RULES)
+                con = fetch_data_via_api(client, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
                 if not con:
                     print(f"  Skipping {preset_name}: no data")
                     continue
@@ -471,6 +474,7 @@ def main():
                     "portfolio": metrics,
                     "annual_returns": annual_returns,
                     "period_results": period_results,
+                    "lag_rule": lag.block(),
                     **({"exit_method": args.exit_method, "ltp": ltp_block} if ltp_block else {}),
                 }
 
@@ -508,7 +512,8 @@ def main():
     rebalance_dates = generate_rebalance_dates(2000, 2025, DEFAULT_FREQUENCY, DEFAULT_REBALANCE_MONTHS)
     print(f"Rebalance dates: {len(rebalance_dates)} ({rebalance_dates[0]} to {rebalance_dates[-1]})")
 
-    con = fetch_data_via_api(client, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(client, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if not con:
         print("No data fetched. Exiting.")
         return
@@ -547,6 +552,8 @@ def main():
     if ltp_block:
         # save_results writes this dict as the metrics JSON, the only JSON single mode has.
         metrics.update({"exit_method": args.exit_method, "ltp": ltp_block})
+
+    metrics.update({"lag_rule": lag.block()})
 
     # Save if requested
     if args.output:

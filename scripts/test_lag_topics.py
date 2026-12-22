@@ -102,6 +102,43 @@ MUTANTS = [
     ("yield-gap", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
      "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
     ("yield-gap", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("fcf-yield", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("fcf-yield", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("fcf-yield", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("high-yield", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
+     "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
+    ("high-yield", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("high-yield", "us", "the cashflow read cut on the period end", "FROM cashflow_cache\n            WHERE avail_epoch <= ?",
+     "FROM cashflow_cache\n            WHERE filing_epoch <= ?"),
+    ("high-yield", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("dividend-coverage", "us", "the cashflow read cut on the period end", "FROM cashflow_cache WHERE avail_epoch <= ?",
+     "FROM cashflow_cache WHERE filing_epoch <= ?"),
+    ("dividend-coverage", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("dividend-coverage", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("dividend-coverage", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("interest-coverage", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("interest-coverage", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("interest-coverage", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("income-quality", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("income-quality", "us", "the income read cut on the period end", "FROM income_cache WHERE avail_epoch <= ?",
+     "FROM income_cache WHERE filing_epoch <= ?"),
+    ("income-quality", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("magic-formula", "us", "the metrics read cut on the period end", "FROM metrics_cache\n            WHERE avail_epoch <= ?",
+     "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("magic-formula", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("capex-efficiency", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("capex-efficiency", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("capex-efficiency", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -195,6 +232,17 @@ def alternating(flip_table, on, off, steady):
     return shape
 
 
+def every_third(shape, table, on, off):
+    """shape, with table's columns `off` (failing) every third year, offset by the line, else `on`: a row of that
+    table read early or late then moves its line in or out of the book too, apart from shape's own flip."""
+    def thirds(t, symbol, period_end):
+        cols = shape(t, symbol, period_end)
+        if t == table:
+            cols.update(off if (period_end.year + int(symbol[1:])) % 3 == 0 else on)
+        return cols
+    return thirds
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, and the columns its FY rows need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
 SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
@@ -208,14 +256,36 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
          "rd-efficiency": alternating("income_statement", {"researchAndDevelopmentExpenses": 1e9},
                                       {"researchAndDevelopmentExpenses": 5e9},
                                       {"key_metrics": {"returnOnEquity": 0.2},
-                                       "income_statement": {"revenue": 1e10, "grossProfit": 6e9}})}
+                                       "income_statement": {"revenue": 1e10, "grossProfit": 6e9}}),
+         "high-yield": every_third(alternating("financial_ratios", {"dividendYield": 0.06}, {"dividendYield": 0.02},
+                                               {"key_metrics": {"returnOnEquity": 0.2},
+                                                "financial_ratios": {"dividendPayoutRatio": 0.5,
+                                                                     "debtToEquityRatio": 0.5}}),
+                                   "cash_flow_statement", {"freeCashFlow": 1e9}, {"freeCashFlow": -1e9}),
+         "fcf-yield": every_third(alternating("key_metrics", {"freeCashFlowYield": 0.2}, {"freeCashFlowYield": 0.02},
+                                              {"key_metrics": {"returnOnEquity": 0.2},
+                                               "financial_ratios": {"interestCoverageRatio": 10.0}}),
+                                  "financial_ratios", {"operatingProfitMargin": 0.25}, {"operatingProfitMargin": 0.05}),
+         "interest-coverage": every_third(alternating("financial_ratios", {"interestCoverageRatio": 10.0},
+                                                      {"interestCoverageRatio": 2.0},
+                                                      {"financial_ratios": {"debtToEquityRatio": 0.5}}),
+                                          "key_metrics", {"returnOnEquity": 0.2}, {"returnOnEquity": 0.02}),
+         "income-quality": every_third(alternating("key_metrics", {"incomeQuality": 1.5}, {"incomeQuality": 0.8}, {}),
+                                       "income_statement", {"netIncome": 1e9}, {"netIncome": -1e9}),
+         "dividend-coverage": alternating("cash_flow_statement", {"freeCashFlow": 5e9, "commonDividendsPaid": -1e9},
+                                          {"freeCashFlow": 5e9, "commonDividendsPaid": -5e9}, {}),
+         "capex-efficiency": alternating("financial_ratios", {"operatingProfitMargin": 0.25},
+                                         {"operatingProfitMargin": 0.05},
+                                         {"key_metrics": {"capexToRevenue": 0.04, "capexToOperatingCashFlow": 0.2,
+                                                          "returnOnInvestedCapital": 0.2}})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
-              "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))})}
+              "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
+          "income-quality": lambda mod, exchanges: (mod.classify_stocks, {})}
 
 
 def market(markets, symbol):
