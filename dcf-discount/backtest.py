@@ -21,9 +21,9 @@ Parameters:
     MarketCap minimum: $1B
     Portfolio: Top 50 by FCF yield (= deepest discount), equal weight
     Rebalancing: Annual (April, after most FY filings are available)
-    Filing lag: 45 days. Staleness: 18 months. Each company is tested on its latest FY
-    filing in that window: one whose latest free cash flow is not positive, or not in the
-    market's reporting currency, is out.
+    The screen reads each FY row from the day lag rule lr-2 makes it public.
+    It tests each company's latest available FY period ending within the past 540 days
+    and excludes companies without positive free cash flow in the market's reporting currency.
 
 Academic reference: Gordon (1959) "Dividends, Earnings, and Stock Prices".
 Margin of safety concept: Graham & Dodd (1934) "Security Analysis".
@@ -54,7 +54,8 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_local_currency, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map)
+                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -77,6 +78,7 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April (most FY filings available by then)
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0     # Cap individual returns at 200% (data quality)
 MIN_ENTRY_PRICE = 1.0       # Skip penny stocks / price data artifacts
 
@@ -104,19 +106,20 @@ GLOBAL_LEGS = [
 leg_rules = floor_rules
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        fcf_cache(symbol, freeCashFlow, ccy_ok, filing_epoch, period)
-        metrics_cache(symbol, marketCap, filing_epoch, period)
+        fcf_cache(symbol, freeCashFlow, ccy_ok, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
 
     A screen passes win to cut price windows at the last completed day.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     win = win if win is not None else RunWindow.typed()
     # Quality filters at universe selection: exclude funds and ETFs.
     # isActivelyTrading is deliberately NOT used: it is today's snapshot, so it would
@@ -188,6 +191,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               limit=2000000, timeout=600, memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates, +11 day window each)
     print("  Fetching prices...")
@@ -238,9 +242,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples sorted by FCF yield DESC (deepest discount first).
     With figures=True each tuple also includes the FCF yield.
     """
-    # 45-day lag for point-in-time (most FY filings available 6 weeks after fiscal year end)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    # Staleness: only use filings within last 18 months
+    # Read each FY row from the day lag rule lr-2 makes it public.
+    target_epoch = utc_epoch(target_date)
+    # Measure age from the FY period end to the rebalance date.
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))
 
     # Latest FY filing first, THEN the tests: testing first kept a name on its last positive-FCF filing.
@@ -250,14 +254,14 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     freeCashFlow DESC NULLS LAST, ccy_ok DESC NULLS LAST) AS rn
             FROM fcf_cache
-            WHERE filing_epoch <= ? AND filing_epoch >= ?
+            WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         km AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ? AND filing_epoch >= ?
+            WHERE avail_epoch <= ? AND filing_epoch >= ?
         )
         SELECT f.symbol, km.marketCap,
             f.freeCashFlow / km.marketCap AS fcf_yield
@@ -276,7 +280,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY fcf_yield DESC, symbol
         LIMIT ?
-    """, [cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch,
+    """, [target_epoch, earliest_epoch, target_epoch, earliest_epoch,
           mktcap_min, FCF_YIELD_MIN, FCF_YIELD_MAX, MAX_STOCKS]).fetchall()
 
     return rows if figures else [row[:2] for row in rows]
@@ -500,7 +504,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -558,6 +563,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
