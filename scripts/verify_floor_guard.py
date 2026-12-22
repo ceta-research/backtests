@@ -895,17 +895,18 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "yield-gap", "fcf-yield", "high-yield", "dividend-coverage", "interest-coverage", "income-quality",
               "magic-formula", "capex-efficiency",
               "price-to-book", "tangible-book", "small-value", "ev-ebitda-relative", "low-vol-quality",
-              "owner-earnings", "altman-z", "asset-light", "roe-dupont", "graham-timing", "pe-mean-revert"}
+              "owner-earnings", "altman-z", "asset-light", "roe-dupont", "graham-timing", "pe-mean-revert",
+              "price-to-sales", "dcf-discount", "graham-number", "graham-net-net"}
 LAG_PENDING = {
     '52-week-low', 'analyst-revision', 'asset-growth', 'beat-streaks', 'cash-conversion', 'cyclical-timing',
-    'dcf-discount', 'dcf-threshold', 'defensive-quality', 'deleveraging', 'dividend-sustainability',
-    'earnings-consistency', 'earnings-surprise', 'equity-growth', 'etf-concentration', 'etf-crowding',
-    'etf-rebalancing', 'etf-underowned', 'fcf-compounders', 'fcf-conversion', 'fcf-growth', 'garp', 'graham-net-net',
-    'graham-number', 'high-yield-quality', 'industry-leader', 'low-debt', 'ma-arbitrage', 'margin-expansion',
-    'market-share', 'ocf-growth', 'oversold-quality', 'pe-compression', 'pead', 'post-earnings-dip', 'pre-earnings',
-    'price-momentum', 'price-to-sales', 'qarp', 'quality-momentum', 'relative-strength', 'revenue-accel',
-    'revenue-surprise', 'sector-pe-compression', 'small-cap', 'sp500-survivorship', 'stock-split', 'sustained-roic',
-    'trending-value', 'upgrade-cluster', 'value-momentum', 'volume-confirmed-momentum', 'working-capital'}
+    'dcf-threshold', 'defensive-quality', 'deleveraging', 'dividend-sustainability', 'earnings-consistency',
+    'earnings-surprise', 'equity-growth', 'etf-concentration', 'etf-crowding', 'etf-rebalancing', 'etf-underowned',
+    'fcf-compounders', 'fcf-conversion', 'fcf-growth', 'garp', 'high-yield-quality', 'industry-leader', 'low-debt',
+    'ma-arbitrage', 'margin-expansion', 'market-share', 'ocf-growth', 'oversold-quality', 'pe-compression', 'pead',
+    'post-earnings-dip', 'pre-earnings', 'price-momentum', 'qarp', 'quality-momentum', 'relative-strength',
+    'revenue-accel', 'revenue-surprise', 'sector-pe-compression', 'small-cap', 'sp500-survivorship', 'stock-split',
+    'sustained-roic', 'trending-value', 'upgrade-cluster', 'value-momentum', 'volume-confirmed-momentum',
+    'working-capital'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter

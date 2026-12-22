@@ -26,6 +26,7 @@ import duckdb
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from lag_fixture import PeriodEndLag, readable_after  # noqa: E402
 
 PATH = os.path.join(ROOT, "graham-net-net", "backtest.py")
 with open(PATH) as fh:
@@ -94,6 +95,7 @@ def screen_db(lines=LINES, fx=FX, isin=()):
         con.execute("INSERT INTO fx_cache VALUES (?, ?, ?)", [c, ep(d), v])
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
+    readable_after(con, ("metrics_cache",), 45)
     return con
 
 
@@ -244,7 +246,7 @@ def failures(mod, src):
     def wiring():
         for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 2), ("LSE", ["UKP.L", "EXPN.L"], 0)):
             with contextlib.redirect_stdout(io.StringIO()):
-                con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D])
+                con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D], lag=PeriodEndLag(45))
                 got = book(mod, con)
             chk(got == want, f"wiring {ex}: profile/key_metrics/forex -> book {got} != {want}")
             chk(mod.ccy_excluded(con, D, 1e6) == n_excl, f"wiring {ex}: ccy_excluded != {n_excl}")

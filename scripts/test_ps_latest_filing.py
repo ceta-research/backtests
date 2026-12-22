@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Offline check that price-to-sales screens on each company's LATEST FY filing (no network).
 
-The screen must pick the latest key_metrics and financial_ratios filing on or before the 45-day
-cutoff first and only then apply the six tests (P/S band, gross margin, operating margin, ROE,
-size); a filing older than MAX_FILING_AGE_DAYS drops the company. Testing first (pass-only
+The screen must pick the latest key_metrics and financial_ratios filing readable on the rebalance
+date (avail_epoch, which a stand-in for the lag rule sets 45 days after each period end here)
+first and only then apply the six tests (P/S band, gross margin, operating margin, ROE, size);
+a filing older than MAX_FILING_AGE_DAYS drops the company. Testing first (pass-only
 fetches, then rn = 1) let a company whose P/S or ROE had turned qualify on its last passing
 filing for years: ORLY held in 2024 on its FY2004 P/S. Every mutant of the topic's source must
 trip a check.
@@ -16,6 +17,7 @@ import re
 import sys
 import types
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import duckdb
 
@@ -25,13 +27,15 @@ PATH = os.path.join(ROOT, "price-to-sales", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from lag_fixture import readable_after  # noqa: E402
 
 D = date(2020, 4, 1)
 FLOOR = 5e8
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)
-OLD_DAY = date(2018, 6, 30)             # 641 days before D
-IN_LAG = date(2020, 3, 1)               # inside the 45-day lag
-AT_CUTOFF = D - timedelta(days=45)
+OLD_DAY = D - timedelta(days=541)       # one day past MAX_FILING_AGE_DAYS
+FIXTURE_LAG = 45
+AT_CUTOFF = D - timedelta(days=FIXTURE_LAG)     # readable on D
+IN_LAG = AT_CUTOFF + timedelta(days=1)          # readable the day after D
 AT_MAX_AGE = D - timedelta(days=540)
 
 
@@ -59,13 +63,13 @@ FILINGS = {
     "SHRANK": ([(FY18, *GOOD_M), (FY19, 0.20, 1e5)], [(FY18, *GOOD_R), (FY19, *GOOD_R)]),
     # latest gross margin below 20%: out
     "GM_TURNED": ([(FY18, *GOOD_M), (FY19, *GOOD_M)], [(FY18, *GOOD_R), (FY19, 0.50, 0.10, 0.10)]),
-    # only filing is 641 days old, in one table or both: out
+    # only filing is 541 days old, in one table or both: out
     "OLD": ([(OLD_DAY, *GOOD_M)], [(OLD_DAY, *GOOD_R)]),
     "OLD_M": ([(OLD_DAY, *GOOD_M)], [(FY19, *GOOD_R)]),
     "OLD_R": ([(FY19, *GOOD_M)], [(OLD_DAY, *GOOD_R)]),
-    # newest filing is inside the lag and fails; the one before passes: in
+    # newest filing is readable the day after D and fails; the one before passes: in
     "LAGGED": ([(FY19, *GOOD_M), (IN_LAG, -1.0, 1e9)], [(FY19, 0.40, 0.30, 0.10), (IN_LAG, 3.0, 0.30, 0.10)]),
-    # filings exactly on the cutoff and exactly MAX_FILING_AGE_DAYS old: both bounds are inclusive
+    # filings readable on D and exactly MAX_FILING_AGE_DAYS old: both bounds are inclusive
     "EDGE_LAG": ([(AT_CUTOFF, *GOOD_M)], [(AT_CUTOFF, 0.60, 0.30, 0.10)]),
     "EDGE_AGE": ([(AT_MAX_AGE, *GOOD_M)], [(AT_MAX_AGE, 0.70, 0.30, 0.10)]),
 }
@@ -86,6 +90,7 @@ def db():
         for d, ps, gm, om in ratios:
             con.execute("INSERT INTO ratios_cache VALUES (?, ?, ?, ?, ?, 'FY')", [s, ps, gm, om, ep(d)])
         con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(date(2020, 4, 2))])
+    readable_after(con, ("metrics_cache", "ratios_cache"), FIXTURE_LAG)
     return con
 
 
@@ -109,7 +114,7 @@ def fetch_sql(mod):
     mod.load_isin_map = lambda *a, **k: 0
     mod.remove_price_oscillations = lambda *a, **k: None
     mod.print = lambda *a, **k: None
-    mod.fetch_data_via_api(_Client(), ["NYSE"], [D]).close()
+    mod.fetch_data_via_api(_Client(), ["NYSE"], [D], lag=Mock(spec=mod.LagRule)).close()
     return sent
 
 
@@ -129,19 +134,25 @@ def failures(src):
     return out
 
 
-M_WHERE = "FROM metrics_cache WHERE filing_epoch <= ? AND filing_epoch >= ?"
-R_WHERE = "FROM ratios_cache WHERE filing_epoch <= ? AND filing_epoch >= ?"
+M_WHERE = "FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?"
+R_WHERE = "FROM ratios_cache WHERE avail_epoch <= ? AND filing_epoch >= ?"
+DAY = "target_epoch = utc_epoch(target_date)"
 MUTANTS = {
     # the old bug: a test applied before picking the latest filing
     "ROE test before latest": (M_WHERE, M_WHERE + " AND returnOnEquity > 0.10"),
     "size test before latest": (M_WHERE, M_WHERE + " AND marketCap > 500000000"),
     "P/S test before latest": (R_WHERE, R_WHERE + " AND priceToSalesRatio < 1.0"),
-    "no staleness bound (metrics)": (M_WHERE, "FROM metrics_cache WHERE filing_epoch <= ? AND ? IS NOT NULL"),
-    "no staleness bound (ratios)": (R_WHERE, "FROM ratios_cache WHERE filing_epoch <= ? AND ? IS NOT NULL"),
-    "no lag": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-               "cutoff_epoch = utc_epoch(target_date)"),
-    "bounds swapped": ("[cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch,",
-                       "[earliest_epoch, cutoff_epoch, cutoff_epoch, earliest_epoch,"),
+    "no staleness bound (metrics)": (M_WHERE, "FROM metrics_cache WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    "no staleness bound (ratios)": (R_WHERE, "FROM ratios_cache WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    "metrics cut on the period end": (M_WHERE, "FROM metrics_cache WHERE filing_epoch <= ? AND filing_epoch >= ?"),
+    "ratios cut on the period end": (R_WHERE, "FROM ratios_cache WHERE filing_epoch <= ? AND filing_epoch >= ?"),
+    "every read a day early": (DAY, "target_epoch = utc_epoch(target_date + timedelta(days=1))"),
+    "every read a day late": (DAY, "target_epoch = utc_epoch(target_date - timedelta(days=1))"),
+    "filing age measured from 45 days before the day": (
+        "earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))",
+        "earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS + 45))"),
+    "bounds swapped": ("[target_epoch, earliest_epoch, target_epoch, earliest_epoch,",
+                       "[earliest_epoch, target_epoch, target_epoch, earliest_epoch,"),
     "no P/S ceiling": ("          AND r.priceToSalesRatio < ?", "          AND ? IS NOT NULL"),
     "no ROE test": ("          AND m.returnOnEquity > ?", "          AND ? IS NOT NULL"),
     "no size floor": ("          AND m.marketCap > ?", "          AND ? IS NOT NULL"),

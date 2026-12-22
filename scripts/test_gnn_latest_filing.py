@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline check that graham-net-net screens on each company's LATEST FY filing (no network).
 
-The screen must pick the latest filing on or before the 45-day cutoff first and only then require
+The screen must pick the latest filing readable on the rebalance date (avail_epoch, which a stand-in
+for the lag rule sets 45 days after each period end here) first and only then require
 NCAV > 0 and the size floor; a filing older than MAX_FILING_AGE_DAYS drops the company. Filtering
 first let a company whose NCAV turned negative qualify on its last positive filing for years.
 Every mutant of the topic's source must trip a check.
@@ -21,6 +22,7 @@ PATH = os.path.join(ROOT, "graham-net-net", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from lag_fixture import readable_after  # noqa: E402
 
 D = date(2020, 4, 1)
 
@@ -42,7 +44,7 @@ FILINGS = {
     "TURNED": [(date(2018, 12, 31), 10.0, 1e9), (date(2019, 12, 31), -3.0, 1e9)],  # latest negative: out
     "SHRANK": [(date(2018, 12, 31), 10.0, 1e9), (date(2019, 12, 31), 10.0, 1e5)],  # latest below floor: out
     "OLD": [(date(2018, 6, 30), 10.0, 1e9)],                                       # 641 days old: out
-    "LAGGED": [(date(2019, 12, 31), 10.0, 1e9), (date(2020, 3, 1), -3.0, 1e9)],   # newest is inside the lag: in
+    "LAGGED": [(date(2019, 12, 31), 10.0, 1e9), (date(2020, 3, 1), -3.0, 1e9)],   # newest readable 15 Apr: in
     "BLANK": [(date(2018, 12, 31), 10.0, 1e9), (date(2019, 12, 31), None, 1e9)],   # latest has no NCAV: out
 }
 EXPECT = {"OK", "LAGGED"}
@@ -61,6 +63,7 @@ def db():
             con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 2.0, 'USD', ?)", [s, g, m, ep(d)])
         con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(date(2020, 4, 2))])
         con.execute("INSERT INTO ccy_map VALUES (?, 'USD', FALSE)", [s])
+    readable_after(con, ("metrics_cache",), 45)
     return con
 
 
@@ -84,14 +87,15 @@ def failures(src):
 
 MUTANTS = {
     # the old bug: NCAV / size tests applied before picking the latest filing
-    "NCAV test before latest": ("WHERE filing_epoch <= ? AND filing_epoch >= ?",
-                                "WHERE filing_epoch <= ? AND filing_epoch >= ? AND grahamNetNet > 0"),
-    "size test before latest": ("WHERE filing_epoch <= ? AND filing_epoch >= ?",
-                                "WHERE filing_epoch <= ? AND filing_epoch >= ? AND marketCap > 1000000"),
-    "no staleness bound": ("WHERE filing_epoch <= ? AND filing_epoch >= ?", "WHERE filing_epoch <= ? AND ? IS NOT NULL"),
+    "NCAV test before latest": ("WHERE avail_epoch <= ? AND filing_epoch >= ?",
+                                "WHERE avail_epoch <= ? AND filing_epoch >= ? AND grahamNetNet > 0"),
+    "size test before latest": ("WHERE avail_epoch <= ? AND filing_epoch >= ?",
+                                "WHERE avail_epoch <= ? AND filing_epoch >= ? AND marketCap > 1000000"),
+    "no staleness bound": ("WHERE avail_epoch <= ? AND filing_epoch >= ?", "WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    "FY rows cut on the period end": ("WHERE avail_epoch <= ? AND filing_epoch >= ?", "WHERE filing_epoch <= ? AND filing_epoch >= ?"),
     "no size floor": ("WHERE rn = 1 AND grahamNetNet > 0 AND marketCap > ?", "WHERE rn = 1 AND grahamNetNet > 0 AND ? IS NOT NULL"),
-    "no lag": ("cutoff_epoch = utc_epoch(target_date - timedelta(days=DATA_LAG_DAYS))",
-               "cutoff_epoch = utc_epoch(target_date)"),
+    "every FY read a day early": ("return sql, [target_epoch, earliest_epoch,",
+                                  "return sql, [target_epoch + 86400, earliest_epoch,"),
     # the old bug's other half: only positive-NCAV filings loaded into metrics_cache
     "positive-only fetch": ("        WHERE period = 'FY'\n          AND {sym_filter_sql}",
                             "        WHERE period = 'FY'\n          AND grahamNetNet > 0\n          AND {sym_filter_sql}"),

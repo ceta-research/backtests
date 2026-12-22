@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline checks for graham-number's selection: latest FY filing and price/Graham Number units (no network).
 
-Latest filing. The screen must pick each company's latest FY filing on or before the 45-day cutoff
-and at most MAX_FILING_AGE_DAYS old first, and only then require grahamNumber > 0 and the size
+Latest filing. The screen must pick each company's latest FY filing readable on the rebalance date
+(avail_epoch, which a stand-in for the lag rule sets 45 days after each period end here) and at
+most MAX_FILING_AGE_DAYS old first, and only then require grahamNumber > 0 and the size
 floor. Testing first (a positive-only fetch, then rn = 1) kept a company whose EPS or book value
 had turned negative on its last positive filing for years; FMP stores that undefined Graham Number
 as NULL, so the fetch must load NULL rows too.
@@ -37,13 +38,15 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from lag_fixture import PeriodEndLag, readable_after  # noqa: E402
 
 D, BAR = date(2020, 1, 1), date(2020, 1, 2)
 FLOOR, MC = 1e9, 1e12
 FY_PREV, FY_LAST = date(2018, 9, 30), date(2019, 9, 30)   # 458 and 93 days before D
 OLD_DAY = date(2018, 3, 31)             # 641 days before D
-IN_LAG = date(2019, 12, 1)              # inside the 45-day lag
-AT_CUTOFF = D - timedelta(days=45)
+FIXTURE_LAG = 45
+IN_LAG = date(2019, 12, 1)              # readable on 15 Jan, after D
+AT_CUTOFF = D - timedelta(days=FIXTURE_LAG)   # readable on D
 AT_MAX_AGE = D - timedelta(days=540)
 
 
@@ -68,7 +71,7 @@ FILINGS = {
     "MCAP0": ([(FY_PREV, 10.0, MC), (FY_LAST, 10.0, 0.0)], 1.0, BAR),   # latest marketCap 0: out
     "OLD": ([(OLD_DAY, 10.0, MC)], 1.0, BAR),                           # 641 days old: out
     "AGE541": ([(D - timedelta(days=541), 10.0, MC)], 1.0, BAR),        # one day past the maximum age: out
-    "LAGGED": ([(FY_LAST, 10.0, MC), (IN_LAG, None, MC)], 4.0, BAR),    # newest is inside the lag: in
+    "LAGGED": ([(FY_LAST, 10.0, MC), (IN_LAG, None, MC)], 4.0, BAR),    # newest not yet readable: in
     "LAG44": ([(FY_LAST, 10.0, MC), (D - timedelta(days=44), None, MC)], 6.5, BAR),   # ... by one day: in
     "EDGE_LAG": ([(AT_CUTOFF, 10.0, MC)], 6.0, BAR),                    # both bounds are inclusive
     "EDGE_AGE": ([(AT_MAX_AGE, 10.0, MC)], 7.0, BAR),
@@ -135,6 +138,7 @@ def filing_db(isin=()):
         con.execute("INSERT INTO ccy_map VALUES (?, 'USD', FALSE)", [s])
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
+    readable_after(con, ("metrics_cache",), FIXTURE_LAG)
     return con
 
 
@@ -149,6 +153,7 @@ def ccy_db(lines=LINES, fx=FX, isin=()):
         con.execute("INSERT INTO fx_cache VALUES (?, ?, ?)", [c, ep(d), v])
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
+    readable_after(con, ("metrics_cache",), FIXTURE_LAG)
     return con
 
 
@@ -322,7 +327,7 @@ def failures(mod, src):
         # the fetch loads every FY filing (NULL and zero rows too), profile currency and isAdr
         for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 2), ("LSE", ["UKP.L", "EXPN.L"], 0)):
             with contextlib.redirect_stdout(io.StringIO()):
-                con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D])
+                con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D], lag=PeriodEndLag(FIXTURE_LAG))
                 got = book(mod, con)
             chk(got == want, f"wiring {ex}: profile/key_metrics/forex -> book {got} != {want}")
             chk(mod.ccy_excluded(con, D, FLOOR) == n_excl, f"wiring {ex}: ccy_excluded != {n_excl}")
@@ -342,7 +347,8 @@ def failures(mod, src):
 
 
 # ---- every check can fail: each broken rule trips its own check ----
-L_WHERE = "WHERE filing_epoch <= ? AND filing_epoch >= ?"
+L_WHERE = "WHERE avail_epoch <= ? AND filing_epoch >= ?"
+GN_PARAMS = "return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]"
 K_WHERE = "WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ?"
 FETCH = "        WHERE period = 'FY'\n          AND {sym_filter_sql}\n"
 
@@ -362,24 +368,25 @@ MUTANTS = {
     "positive-only fetch": (fetch_only("grahamNumber > 0"), "wiring NYSE"),
     "non-NULL-only fetch": (fetch_only("grahamNumber IS NOT NULL"), "wiring NYSE"),
     "positive-size-only fetch": (fetch_only("marketCap > 0"), "wiring NYSE"),
-    "no staleness bound on the filing": ([(L_WHERE, "WHERE filing_epoch <= ? AND ? IS NOT NULL")], "filing book"),
-    "no lag": ([("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))", "cutoff_epoch = utc_epoch(target_date)")],
-               "filing book"),
+    "no staleness bound on the filing": ([(L_WHERE, "WHERE avail_epoch <= ? AND ? IS NOT NULL")], "filing book"),
+    "FY rows cut on the period end": ([(L_WHERE, L_WHERE.replace("avail_epoch", "filing_epoch"))], "filing book"),
+    "every FY read a day early": ([(GN_PARAMS, GN_PARAMS.replace("[target_epoch,", "[target_epoch + 86400,"))],
+                                  "filing book"),
+    "every FY read a day late": ([(GN_PARAMS, GN_PARAMS.replace("[target_epoch,", "[target_epoch - 86400,"))],
+                                 "filing book"),
     # ... and each window bound one day looser
     "filing a day too old allowed": ([("MAX_FILING_AGE_DAYS = 540 ", "MAX_FILING_AGE_DAYS = 541 ")], "filing book"),
-    "filing age measured from the cutoff": (
+    "filing age measured from 45 days before the day": (
         [("earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))",
-          "earliest_epoch = cutoff_epoch - MAX_FILING_AGE_DAYS * 86400")], "filing book"),
-    "lag a day short": ([("cutoff_epoch = utc_epoch(target_date - timedelta(days=45))",
-                          "cutoff_epoch = utc_epoch(target_date - timedelta(days=44))")], "filing book"),
-    "bounds swapped": ([("return sql, [cutoff_epoch, earliest_epoch,", "return sql, [earliest_epoch, cutoff_epoch,")],
+          "earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS + 45))")], "filing book"),
+    "bounds swapped": ([(GN_PARAMS, GN_PARAMS.replace("[target_epoch, earliest_epoch,", "[earliest_epoch, target_epoch,"))],
                        "filing book"),
     "no size floor": ([(K_WHERE, "WHERE rn = 1 AND grahamNumber > 0 AND ? IS NOT NULL")], "filing book"),
     "no positive-GN test": ([(K_WHERE, "WHERE rn = 1 AND marketCap > ?")], "filing ccy_excluded"),
     "no price < GN test": ([("WHERE adjClose < gn_px", "WHERE gn_px IS NOT NULL")], "filing book"),
     "zero prices screened": ([("WHERE prices.adjClose > 0", "WHERE prices.adjClose >= 0")], "filing book"),
-    "screen bar from d+1": ([("    target_epoch = utc_epoch(target_date)\n",
-                              "    target_epoch = utc_epoch(target_date + timedelta(days=1))\n")], "filing book"),
+    "screen bar from d+1": ([(GN_PARAMS, GN_PARAMS.replace("mktcap_min, target_epoch,", "mktcap_min, target_epoch + 86400,"))],
+                            "filing book"),
     "screen bar to d+11": ([("end_epoch = utc_epoch(target_date + timedelta(days=10))",
                              "end_epoch = utc_epoch(target_date + timedelta(days=11))")], "filing book"),
     "screen bar to d+9": ([("end_epoch = utc_epoch(target_date + timedelta(days=10))",

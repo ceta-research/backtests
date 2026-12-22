@@ -235,6 +235,22 @@ MUTANTS = [
      'FROM metrics_cache\n            WHERE avail_epoch <= ?',
      'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
     ("pe-mean-revert", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("price-to-sales", "us", "the metrics read cut on the period end", "FROM metrics_cache WHERE avail_epoch <= ?",
+     "FROM metrics_cache WHERE filing_epoch <= ?"),
+    ("price-to-sales", "us", "the ratios read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
+     "FROM ratios_cache WHERE filing_epoch <= ?"),
+    ("price-to-sales", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("dcf-discount", "us", "the cash-flow read cut on the period end",
+     "FROM fcf_cache\n            WHERE avail_epoch <= ?", "FROM fcf_cache\n            WHERE filing_epoch <= ?"),
+    ("dcf-discount", "us", "the metrics read cut on the period end",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ?", "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("dcf-discount", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    ("graham-number", "us", "the metrics read cut on the period end",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ?", "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("graham-number", "nse", "every FY read a day late", "return sql, [target_epoch,", "return sql, [target_epoch + 86400,"),
+    ("graham-net-net", "us", "the metrics read cut on the period end",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ?", "FROM metrics_cache\n            WHERE filing_epoch <= ?"),
+    ("graham-net-net", "nse", "every FY read a day late", "return sql, [target_epoch,", "return sql, [target_epoch + 86400,"),
 ]
 
 
