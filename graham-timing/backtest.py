@@ -36,7 +36,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
+from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2
 from metrics import (compute_metrics as _compute_metrics, compute_annual_returns,
                      format_metrics, period_accounting)
 from costs import tiered_cost
@@ -47,6 +47,7 @@ ROE_MIN = 0.10
 MIN_STOCKS = 10
 MAX_STOCKS = 30  # Top 30 most undervalued
 DEFAULT_FREQUENCY = "quarterly"
+LAG_RULES = LAG_RULES_V2
 
 # Presets to run for --global
 PRESETS_TO_RUN = [
@@ -66,12 +67,17 @@ PRESETS_TO_RUN = [
     ("indonesia", ["JKT"]),
 ]
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, benchmark_symbol="SPY", verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, benchmark_symbol="SPY", verbose=False, lag=None):
     """Fetch historical financial data and load into DuckDB.
 
     Populates tables:
-        universe, metrics_cache, ratios_cache, income_cache, balance_cache, prices_cache
+        universe(symbol VARCHAR)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        income_cache(symbol, netIncome, revenue, filing_epoch, period, avail_epoch)
+        balance_cache(symbol, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+        prices_cache(symbol, trade_epoch, adjClose, volume)
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where_direct = f"WHERE exchange IN ({ex_filter})"
@@ -119,6 +125,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, benchmark_symbol="SPY
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 6. Prices (at rebalance dates + 10-day window)
     print("  Fetching prices...")
@@ -170,39 +177,38 @@ def screen_stocks(con, target_date, mktcap_min):
         BVPS = Total Equity / Shares Outstanding
         Shares Outstanding ≈ Market Cap / Current Price
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Returns list of (symbol, price_to_graham_ratio, market_cap) sorted by ratio ASC.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
     prev_year_epoch = utc_epoch(target_date - timedelta(days=445))
 
     # Price window epochs
     price_start_epoch = utc_epoch(target_date)
     price_end_epoch = utc_epoch(target_date + timedelta(days=10))
 
-    # CRITICAL: Each table uses its own ROW_NUMBER() independently.
-    # Do NOT join by filing_epoch across tables — income_statement uses
-    # SEC filing dates while key_metrics uses fiscal year-end dates.
-    # Join by symbol only, taking the latest valid row per table.
+    # Rank public rows by period end independently in each table.
+    # Join by symbol because the latest eligible periods can differ across tables.
     rows = con.execute("""
         WITH inc AS (
             SELECT symbol, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         bal AS (
             SELECT symbol, totalStockholdersEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         met AS (
             SELECT symbol, marketCap, returnOnEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                     returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         prices AS (
             SELECT symbol, adjClose AS price,
@@ -227,9 +233,9 @@ def screen_stocks(con, target_date, mktcap_min):
           AND m.returnOnEquity > ?
           AND m.marketCap > ?
           AND p.price > 0
-    """, [cutoff_epoch, prev_year_epoch,
-          cutoff_epoch, prev_year_epoch,
-          cutoff_epoch,
+    """, [target_epoch, prev_year_epoch,
+          target_epoch, prev_year_epoch,
+          target_epoch,
           price_start_epoch, price_end_epoch,
           ROE_MIN, mktcap_min]).fetchall()
 
@@ -289,7 +295,9 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
     print(f"Market cap threshold: {mktcap_min:,.0f} (local currency)")
     print(f"Risk-free rate: {risk_free_rate*100:.1f}%\n")
 
-    con = fetch_data_via_api(client, exchanges, rebalance_dates, benchmark_symbol=benchmark_symbol, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(client, exchanges, rebalance_dates, benchmark_symbol=benchmark_symbol,
+                             verbose=verbose, lag=lag)
     if not con:
         return None
     # Remote: prices_cache holds only 11-day windows around rebalance dates.
@@ -486,6 +494,7 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
     result = {
         "universe": "+".join(sorted(set(exchanges))),
         "frequency": frequency,
+        "lag_rule": lag.block(),
         # B006: n_periods, total_rebalances, cash_periods, invested_periods and
         # the window-provenance block, from the _acct computed above. No key
         # below may re-declare one of these -- gate 8 enforces that.

@@ -36,7 +36,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch)
+                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
+                         utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -46,7 +47,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 Z_SAFE = 2.99
 Z_DISTRESS = 1.81
-FILING_LAG_DAYS = 45
+LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ("Financial Services", "Utilities")
 START_YEAR = 2000
 END_YEAR = 2025
@@ -60,19 +61,20 @@ GLOBAL_PRESETS = [
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
-                       benchmark_symbol="SPY"):
+                       benchmark_symbol="SPY", lag=None):
     """Fetch all historical financial data and load into DuckDB.
 
     Populates DuckDB tables:
         universe(symbol VARCHAR)
         balance_cache(symbol, totalCurrentAssets, totalCurrentLiabilities,
-                      totalAssets, retainedEarnings, totalLiabilities, filing_epoch)
-        income_cache(symbol, ebitda, revenue, filing_epoch)
-        metrics_cache(symbol, marketCap, filing_epoch)
+                      totalAssets, retainedEarnings, totalLiabilities, filing_epoch, avail_epoch)
+        income_cache(symbol, ebitda, revenue, filing_epoch, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns a DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Build exchange and sector filter for API queries
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
@@ -155,6 +157,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
                               limit=5000000, timeout=600,
                               memory_mb=16384, threads=6)
         print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices (only at rebalance dates + 10-day windows)
     print("  Fetching prices...")
@@ -198,9 +201,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
 def compute_z_scores(con, target_date, mktcap_min):
     """Compute Altman Z-Scores for all qualifying stocks at a rebalance date.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Returns dict: {symbol: (z_score, zone, market_cap)}
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH
@@ -211,18 +215,18 @@ def compute_z_scores(con, target_date, mktcap_min):
                     totalCurrentAssets DESC NULLS LAST, totalCurrentLiabilities DESC NULLS LAST,
                     totalAssets DESC NULLS LAST, retainedEarnings DESC NULLS LAST,
                     totalLiabilities DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ?
+            FROM balance_cache WHERE avail_epoch <= ?
         ),
         inc AS (
             SELECT symbol, ebitda, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     ebitda DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ?
+            FROM income_cache WHERE avail_epoch <= ?
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         z_raw AS (
             SELECT
@@ -250,7 +254,7 @@ def compute_z_scores(con, target_date, mktcap_min):
         FROM z_raw
         WHERE z_score IS NOT NULL
         ORDER BY symbol
-    """, [cutoff_epoch, cutoff_epoch, cutoff_epoch, mktcap_min]).fetchall()
+    """, [target_epoch, target_epoch, target_epoch, mktcap_min]).fetchall()
 
     result = {}
     for sym, z, mcap in rows:
@@ -689,8 +693,9 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose,
-                             benchmark_symbol=benchmark_symbol)
+                             benchmark_symbol=benchmark_symbol, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -710,6 +715,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
                           benchmark_name=benchmark_name)
+    output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
         # ltp = safe-zone metrics + run-wide provenance; <track>_track = the other three published books.

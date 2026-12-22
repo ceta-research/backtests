@@ -206,16 +206,20 @@ MUTANTS = [
     ("roe-dupont", "us", "the metrics read cut on the period end", 'FROM metrics_cache WHERE avail_epoch <= ?',
      'FROM metrics_cache WHERE filing_epoch <= ?'),
     ("roe-dupont", "nse", "every read a day late", DAY, DAY + " + 86400"),
-    ("graham-timing", "us", "the income read cut on the period end", 'FROM income_cache\n            WHERE avail_epoch <= ?',
+    ("graham-timing", "nse", "the income read cut on the period end",
+     'FROM income_cache\n            WHERE avail_epoch <= ?',
      'FROM income_cache\n            WHERE filing_epoch <= ?'),
-    ("graham-timing", "us", "the balance read cut on the period end", 'FROM balance_cache\n            WHERE avail_epoch <= ?',
+    ("graham-timing", "nse", "the balance read cut on the period end",
+     'FROM balance_cache\n            WHERE avail_epoch <= ?',
      'FROM balance_cache\n            WHERE filing_epoch <= ?'),
-    ("graham-timing", "us", "the metrics read cut on the period end", 'FROM metrics_cache\n            WHERE avail_epoch <= ?',
+    ("graham-timing", "nse", "the metrics read cut on the period end",
+     'FROM metrics_cache\n            WHERE avail_epoch <= ?',
      'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
     ("graham-timing", "nse", "every read a day late", DAY, DAY + " + 86400"),
     ("pe-mean-revert", "us", "the ratios read cut on the period end", 'WHERE r.avail_epoch <= ?',
      'WHERE r.filing_epoch <= ?'),
-    ("pe-mean-revert", "us", "the metrics read cut on the period end", 'FROM metrics_cache\n            WHERE avail_epoch <= ?',
+    ("pe-mean-revert", "us", "the metrics read cut on the period end",
+     'FROM metrics_cache\n            WHERE avail_epoch <= ?',
      'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
     ("pe-mean-revert", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
@@ -298,26 +302,32 @@ def cheap_by_line(table, symbol, period_end):
     return {**pb, **big_cap(table, symbol, period_end)}
 
 
+def held(steady):
+    """A shape: big_cap's cap and steady's {table: columns}."""
+    return lambda table, symbol, period_end: {**big_cap(table, symbol, period_end), **steady.get(table, {})}
+
+
 def alternating(flip_table, on, off, steady):
     """A shape: big_cap's cap, steady's {table: columns} that pass the topic's screen, and flip_table's columns `on`
     (passing) in alternate years, offset by the line, else `off`: a line's newest year read early or late then
     moves it in or out of the book, and on half the lines its year before is in it, so another table's row read
     early moves its cap there."""
     def shape(table, symbol, period_end):
-        cols = {**big_cap(table, symbol, period_end), **steady.get(table, {})}
+        cols = held(steady)(table, symbol, period_end)
         if table == flip_table:
             cols.update(on if (period_end.year + int(symbol[1:])) % 2 else off)
         return cols
     return shape
 
 
-def every_third(shape, table, on, off):
-    """shape, with table's columns `off` (failing) every third year, offset by the line, else `on`: a row of that
-    table read early or late then moves its line in or out of the book too, apart from shape's own flip."""
+def every_third(shape, table, on, off, phase=0):
+    """shape, with table's columns `off` (failing) every third year, offset by the line and by phase, else `on`: a
+    row of that table read early or late then moves its line in or out of the book too, apart from shape's own
+    flip."""
     def thirds(t, symbol, period_end):
         cols = shape(t, symbol, period_end)
         if t == table:
-            cols.update(off if (period_end.year + int(symbol[1:])) % 3 == 0 else on)
+            cols.update(off if (period_end.year + int(symbol[1:])) % 3 == phase else on)
         return cols
     return thirds
 
@@ -359,6 +369,18 @@ def cheap_one_year_in_four(table, symbol, period_end):
     return cols
 
 
+def two_tiers(table, symbol, period_end):
+    """A P/E of 4 to 7 on L0 to L3, under 60% of their sector's median, and 20 to 23 on L4 to L7, a passing ROE and
+    big_cap's cap, and on L0 to L3 a D/E that fails in alternate years, offset by the line: those lines move in and
+    out of the book by the year each reads, each with its year's cap, while at least six lines stay in the median."""
+    i = int(symbol[1:])
+    cols = held({"key_metrics": {"returnOnEquity": 0.2}})(table, symbol, period_end)
+    if table == "financial_ratios":
+        cols["priceToEarningsRatio"] = 4.0 + i if i < 4 else 16.0 + i
+        cols["debtToEquityRatio"] = 3.0 if i < 4 and (period_end.year + i) % 2 == 0 else 0.5
+    return cols
+
+
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
@@ -386,8 +408,8 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                                    "balance_sheet": {"totalStockholdersEquity": 2e10}}),
                                       "financial_ratios", {"operatingProfitMargin": 0.2},
                                       {"operatingProfitMargin": 0.02}),
-         "ev-ebitda-relative": every_third(by_line("key_metrics", "evToEBITDA"), "financial_ratios", {"debtToEquityRatio": 0.5},
-                                           {"debtToEquityRatio": 3.0}),
+         "ev-ebitda-relative": every_third(by_line("key_metrics", "evToEBITDA"), "financial_ratios",
+                                           {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
          "owner-earnings": every_third(every_third(alternating("income_statement", {"netIncome": 2e9},
                                                                {"netIncome": -8e9},
                                                                {"key_metrics": {"returnOnEquity": 0.2},
@@ -397,12 +419,12 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                                    {"capitalExpenditure": -2e10}),
                                        "financial_ratios", {"operatingProfitMargin": 0.2},
                                        {"operatingProfitMargin": 0.02}),
-         "pe-mean-revert": every_third(by_line("financial_ratios", "priceToEarningsRatio"), "financial_ratios",
-                                       {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
-         "graham-timing": every_third(alternating("income_statement", {"netIncome": 1e10}, {"netIncome": -1e9},
-                                                  {"key_metrics": {"returnOnEquity": 0.2}}),
+         "pe-mean-revert": two_tiers,
+         "graham-timing": every_third(every_third(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement",
+                                                  {"netIncome": 1e10}, {"netIncome": -1e9}),
                                       "balance_sheet", {"totalStockholdersEquity": 1e11},
-                                      {"totalStockholdersEquity": -1e9}),
+                                      {"totalStockholdersEquity": -1e9}, phase=1),
+         "asset-light": alternating("balance_sheet", {"totalAssets": 1e9}, {"totalAssets": 1e12}, {}),
          "high-yield": every_third(alternating("financial_ratios", {"dividendYield": 0.06}, {"dividendYield": 0.02},
                                                {"key_metrics": {"returnOnEquity": 0.2},
                                                 "financial_ratios": {"dividendPayoutRatio": 0.5,

@@ -38,7 +38,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch)
+                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
+                         utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -48,7 +49,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 QUINTILE_TOP = 0.80     # Asset-Light threshold (top 20%)
 QUINTILE_BOTTOM = 0.20  # Asset-Heavy threshold (bottom 20%)
-FILING_LAG_DAYS = 45
+LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ("Financial Services", "Utilities")
 START_YEAR = 2000
 END_YEAR = 2025
@@ -61,8 +62,9 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch all historical financial data and load into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         sym_filter_sql = f"""
@@ -155,6 +157,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                               limit=5000000, timeout=600,
                               memory_mb=4096, threads=2)
         print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices
     print("  Fetching prices...")
@@ -192,32 +195,33 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def compute_asset_light_scores(con, target_date, mktcap_min):
     """Compute composite asset-light scores for all qualifying stocks.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Returns dict: {symbol: (composite_score, classification, market_cap)}
     where classification is "asset_light", "asset_heavy", or "middle".
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH
         inc AS (
             SELECT symbol, revenue, grossProfit, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST, grossProfit DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ?
+            FROM income_cache WHERE avail_epoch <= ?
         ),
         bs AS (
             SELECT symbol, totalAssets, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, totalAssets DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ?
+            FROM balance_cache WHERE avail_epoch <= ?
         ),
         cf AS (
             SELECT symbol, capitalExpenditure, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, capitalExpenditure DESC NULLS LAST) AS rn
-            FROM cashflow_cache WHERE filing_epoch <= ?
+            FROM cashflow_cache WHERE avail_epoch <= ?
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         base AS (
             SELECT
@@ -255,7 +259,7 @@ def compute_asset_light_scores(con, target_date, mktcap_min):
             marketCap
         FROM ranked
         ORDER BY symbol  -- fixed row order: portfolio dicts and return sums follow it
-    """, [cutoff_epoch, cutoff_epoch, cutoff_epoch, cutoff_epoch, mktcap_min]).fetchall()
+    """, [target_epoch, target_epoch, target_epoch, target_epoch, mktcap_min]).fetchall()
 
     result = {}
     for sym, score, mcap in rows:
@@ -662,7 +666,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -681,6 +686,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
                           benchmark_name=benchmark_name)
+    output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
         # ltp = asset_light metrics + run-level provenance; heavy_track = asset_heavy's own counts, fills, metrics.

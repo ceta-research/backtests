@@ -52,7 +52,8 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, domicile_sql_condition, utc_epoch,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map)
+                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -70,22 +71,24 @@ MIN_STOCKS = 10            # Hold cash if fewer qualify
 SECTOR_MIN_STOCKS = 5      # Need at least 5 stocks in sector to compute meaningful median
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [1]  # January
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
-MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
+MAX_FILING_AGE_DAYS = 540  # Maximum age of the FY period end at rebalance
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         profile_cache(symbol VARCHAR, sector VARCHAR, exchange VARCHAR)
-        ratios_cache(symbol, priceToEarningsRatio, debtToEquityRatio, filing_epoch, period)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
+        ratios_cache(symbol, priceToEarningsRatio, debtToEquityRatio, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Opt-in domicile filter: restrict to companies HEADQUARTERED in the
     # exchange's country, not merely listed on it. Off by default.
     dom_cond = domicile_sql_condition(exchanges) if domicile else ""
@@ -160,6 +163,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -205,19 +209,19 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     Returns list of (symbol, market_cap) tuples sorted by sector P/E ratio ascending.
 
     Logic:
-    - For each symbol, get the most recent FY filing within 45-day lag, at most MAX_FILING_AGE_DAYS old
+    - Read each FY row from the day lag rule lr-2 makes it public
+    - For each symbol, take the latest available period end at most MAX_FILING_AGE_DAYS before rebalance
     - Compute the sector median P/E across all in-band stocks in that exchange/sector at this date
     - Screen for stocks where (stock P/E / sector median P/E) < SECTOR_RATIO_MAX
     - Apply quality filters: ROE > 8%, D/E < 2.0, market cap threshold
-    - Uses 45-day lag for point-in-time data integrity
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
 
     # Latest FY filing first, THEN the P/E band: testing first kept a name on its last in-band P/E.
     candidates = """
         WITH latest_ratios AS (
-            -- Most recent FY P/E per symbol as of cutoff
+            -- Latest FY P/E per symbol available on the rebalance date
             SELECT
                 r.symbol,
                 r.priceToEarningsRatio AS pe,
@@ -225,16 +229,16 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
                 ROW_NUMBER() OVER (PARTITION BY r.symbol ORDER BY r.filing_epoch DESC,
                     r.priceToEarningsRatio DESC NULLS LAST, r.debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache r
-            WHERE r.filing_epoch <= ? AND r.filing_epoch >= ?
+            WHERE r.avail_epoch <= ? AND r.filing_epoch >= ?
         ),
         latest_metrics AS (
-            -- Most recent ROE + market cap per symbol as of cutoff
+            -- Latest FY ROE and market cap per symbol available on the rebalance date
             SELECT
                 symbol, returnOnEquity, marketCap,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ? AND filing_epoch >= ?
+            WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         current_stocks AS (
             -- Join ratios, metrics, sector info; the band is tested here, so medians stay in-band only
@@ -280,8 +284,8 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY pe_ratio ASC, symbol
         LIMIT ?
-    """, [cutoff_epoch, earliest_epoch,
-          cutoff_epoch, earliest_epoch,
+    """, [target_epoch, earliest_epoch,
+          target_epoch, earliest_epoch,
           PE_MIN, PE_MAX,
           ROE_MIN, DE_MAX, mktcap_min,
           SECTOR_MIN_STOCKS,
@@ -503,7 +507,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, domicile=domicile)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, domicile=domicile, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -561,6 +566,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
