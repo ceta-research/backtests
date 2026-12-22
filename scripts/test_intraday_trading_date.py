@@ -223,16 +223,15 @@ def mutants(texts, helper):
     """{name: (texts, helper)}: each must trip at least one check."""
     out = {
         "helper: trading_date only, no fallback":
-            (texts, helper_mutant("{alias}.trading_date")),
+            (texts, helper_mutant("{alias}.trading_date::DATE")),
         "helper: legacy reading only":
-            (texts, helper_mutant("strftime(to_timestamp({alias}.dateEpoch) AT TIME ZONE 'UTC', "
-                                  "'%Y-%m-%d')")),
+            (texts, helper_mutant("epoch_ms({alias}.dateEpoch::BIGINT * 1000)::DATE")),
         "helper: fallback read in the session zone":
-            (texts, helper_mutant("COALESCE({alias}.trading_date, "
-                                  "strftime(to_timestamp({alias}.dateEpoch), '%Y-%m-%d'))")),
-        "helper: fallback cast to DATE in the session zone":
-            (texts, helper_mutant("COALESCE({alias}.trading_date, "
-                                  "to_timestamp({alias}.dateEpoch)::DATE::VARCHAR)")),
+            (texts, helper_mutant("COALESCE({alias}.trading_date::DATE, "
+                                  "to_timestamp({alias}.dateEpoch)::DATE)")),
+        "helper: fallback read as milliseconds":
+            (texts, helper_mutant("COALESCE({alias}.trading_date::DATE, "
+                                  "epoch_ms({alias}.dateEpoch::BIGINT)::DATE)")),
     }
     for rel in BUILDERS:
         src = texts[rel]
