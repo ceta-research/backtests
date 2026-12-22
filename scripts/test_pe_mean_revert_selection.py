@@ -26,6 +26,7 @@ PATH = os.path.join(ROOT, "pe-mean-revert", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from lag_fixture import PeriodEndLag  # noqa: E402
 
 D = date(2020, 4, 1)
 BAR = date(2020, 4, 2)
@@ -133,15 +134,6 @@ class _Client:
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-class FixtureLag:
-    """Stands in for the lag rule: each FY row is readable FIXTURE_LAG after its period end."""
-
-    def load(self, client, con, exchanges, tables, sym_filter_sql, verbose=False):
-        for t in tables:
-            con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-            con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {FIXTURE_LAG.days * 86400}")
-
-
 def fetched(mod):
     """The topic's own fetch, with its loaders pointed at the made-up warehouse."""
     con = warehouse()
@@ -159,7 +151,7 @@ def fetched(mod):
     mod.load_isin_map = fake_load_isin_map
     mod.remove_price_oscillations = lambda *a, **k: None
     mod.print = lambda *a, **k: None
-    return mod.fetch_data_via_api(_Client(con), ["NYSE"], [D], lag=FixtureLag())
+    return mod.fetch_data_via_api(_Client(con), ["NYSE"], [D], lag=PeriodEndLag(FIXTURE_LAG.days))
 
 
 def failures(src):

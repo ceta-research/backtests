@@ -6,9 +6,11 @@ Annual rebalancing, equal weight, top 30 by deepest discount to Graham Number.
 Fetches data via configurable provider, caches in DuckDB, runs locally.
 
 Signal: price < Graham Number (sqrt(22.5 × EPS × BVPS)), market cap filter
-  Each company's latest FY filing (45-day lag, at most 540 days old), Graham Number restated
-  in the price's unit (pence x100, point-in-time USDxxx FX across currencies; no currency, no
-  fresh rate or a depositary receipt across currencies drops the line)
+  The screen reads each FY row from the day lag rule lr-2 makes it public and uses
+  the latest available period end at most 540 days before rebalance.
+  It restates the Graham Number in the price's unit (pence x100, point-in-time USDxxx FX
+  across currencies). No currency, no fresh rate or a depositary receipt across currencies
+  drops the line.
 Portfolio: Top 30 by deepest discount (price/GN ratio), equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (January), 2000-2025.
 
@@ -43,7 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
-from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V2
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -56,6 +58,7 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = None
+LAG_RULES = LAG_RULES_V2
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
 
 GLOBAL_MARKETS = [
@@ -117,18 +120,19 @@ def fetch_fx(client, con, rebalance_dates, verbose=False, win=None):
     return n
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
-        metrics_cache(symbol, grahamNumber, marketCap, reportedCurrency, filing_epoch, period)
+        metrics_cache(symbol, grahamNumber, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
@@ -183,6 +187,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     if count == 0:
         print("  No qualifying data found.")
         return None
+    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Prices at rebalance dates
@@ -235,7 +240,6 @@ def gn_lines_sql(target_date, mktcap_min):
     depositary receipt (profile.isAdr) across currencies (conv.dr): FMP's per-share basis for
     receipts is mixed (see graham-net-net), so FX alone can't put the figure per receipt.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
     target_epoch = utc_epoch(target_date)
     end_epoch = utc_epoch(target_date + timedelta(days=10))
@@ -251,7 +255,7 @@ def gn_lines_sql(target_date, mktcap_min):
                     marketCap DESC NULLS LAST, grahamNumber DESC NULLS LAST,
                     reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ? AND filing_epoch >= ?
+            WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         km AS (
             SELECT * FROM latest
@@ -288,7 +292,7 @@ def gn_lines_sql(target_date, mktcap_min):
             FROM br
         )
     """
-    return sql, [cutoff_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
+    return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
 
 def ccy_excluded(con, target_date, mktcap_min, receipts=False):
@@ -502,7 +506,8 @@ def main():
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency, DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available. Exiting.")
         sys.exit(1)
@@ -599,6 +604,7 @@ def main():
                 valid, cash_periods, universe_name=universe_name),
             "years": round(len(valid) / periods_per_year, 1),
             "frequency": frequency,
+            "lag_rule": lag.block(),
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
             "gn_ccy_excluded": {"total": sum(ccy_excl.values()), "receipts": dr_excl, "by_period": ccy_excl},

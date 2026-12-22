@@ -12,7 +12,7 @@ Buy stocks trading below their Graham number, Benjamin Graham's fair-value estim
 
 On each January rebalance date, for every line FMP lists on the market's exchanges:
 
-1. Take the company's latest fiscal-year row whose period ended at least 45 days before the rebalance date and no more than 540 days before it. A company with no such row drops out for that year.
+1. Take the company's latest fiscal-year row that is public on the rebalance date (lag rule lr-2, below) and whose period ended no more than 540 days before it. A company with no such row drops out for that year.
 2. Keep it only if that row has a positive Graham number and a market cap above the market's floor (table below).
 3. Restate the Graham number in the unit the price is quoted in: x100 for lines quoted in pence or South African cents, and the newest USD exchange rate at most 7 days old when the reporting and quote currencies differ. A line with no currency, no fresh rate, or a depositary receipt quoted in a currency other than its reporting currency is excluded. In the US this excludes 2,762 receipt lines, summed over the 25 rebalances.
 4. Require the price (the first close on or after the rebalance date, within 10 days) to be below the Graham number.
@@ -26,7 +26,7 @@ On each January rebalance date, for every line FMP lists on the market's exchang
 - **Max stocks:** 30
 - **Weighting:** Equal weight
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** 45 days from the fiscal period end. Many companies publish annual results later than that, so a row can be used before it was public.
+- **Data lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. Many companies publish annual results later than that, so those files use some rows before they were public.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. France and South Africa have no local index configured and are measured against the S&P 500 in USD.

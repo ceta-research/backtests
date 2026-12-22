@@ -8,10 +8,11 @@ Signal: stock price < NCAV per share (Net Current Asset Value)
   NCAV per share = key_metrics.grahamNetNet (FMP pre-computed)
   = (Current Assets - Total Liabilities - Preferred Stock) / Shares Outstanding
 
-Screen: adjClose at rebalance date < grahamNetNet from most recent FY filing
-  (45-day filing lag applied), NCAV restated in the price's unit (pence x100,
-  point-in-time USDxxx FX across currencies; no currency, no fresh rate or a
-  depositary receipt across currencies drops the line)
+Screen: adjClose at rebalance date < grahamNetNet from the latest available FY filing.
+  The screen reads each FY row from the day lag rule lr-2 makes it public.
+  It restates NCAV in the price's unit (pence x100, point-in-time USDxxx FX across
+  currencies). No currency, no fresh rate or a depositary receipt across currencies
+  drops the line.
 
 Portfolio: All qualifying stocks, equal weight, max 30. Cash if < 5 qualify.
 Rebalancing: Annual (April), 2001-2025.
@@ -47,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
-from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V2
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -59,7 +60,7 @@ MAX_STOCKS = 30      # Portfolio cap
 BACKTEST_START = 2001
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]
-DATA_LAG_DAYS = 45   # Filing lag for annual data
+LAG_RULES = LAG_RULES_V2
 MAX_FILING_AGE_DAYS = 540   # a company whose latest FY filing is older drops out (as in dcf-discount)
 
 GLOBAL_LEGS = [
@@ -159,18 +160,19 @@ def fetch_fx(client, con, rebalance_dates, verbose=False, win=None):
     return n
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
-        metrics_cache(symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency, filing_epoch)
+        metrics_cache(symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency, filing_epoch, avail_epoch)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose) + index
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
@@ -223,6 +225,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     if count == 0:
         print("  No metrics data found.")
         return None
+    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Stock prices at rebalance date windows
@@ -276,7 +279,6 @@ def ncav_lines_sql(target_date, mktcap_min):
     for receipts is mixed, per ADS for TSM/PKX/RDY but 1.7-2.2x off for TAK and CAJ against
     their home lines, so FX alone can't put NCAV per receipt.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=DATA_LAG_DAYS))
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
     target_epoch = utc_epoch(target_date)
     end_epoch = utc_epoch(target_date + timedelta(days=10))
@@ -291,7 +293,7 @@ def ncav_lines_sql(target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     grahamNetNet DESC NULLS LAST, marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ? AND filing_epoch >= ?
+            WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         km AS (
             SELECT * FROM latest
@@ -329,7 +331,7 @@ def ncav_lines_sql(target_date, mktcap_min):
             FROM br
         )
     """
-    return sql, [cutoff_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
+    return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
 
 def ccy_excluded(con, target_date, mktcap_min, receipts=False):
@@ -342,9 +344,9 @@ def ccy_excluded(con, target_date, mktcap_min, receipts=False):
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for Graham net-net stocks at target_date.
 
-    Finds stocks where current price < grahamNetNet per share
-    (NCAV per share from most recent FY filing, with 45-day lag), with NCAV
-    restated in the price's unit by ncav_lines_sql().
+    Reads each FY row from the day lag rule lr-2 makes it public. Finds stocks
+    priced below NCAV per share from the latest available FY filing, restated
+    in the price's unit by ncav_lines_sql().
 
     Return symbol and market cap, with price divided by NCAV per share when figures is true.
     """
@@ -551,10 +553,11 @@ def main():
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
     print("\nPhase 1: Fetching data via API...")
-    # Annual: April each year (after December FY filings + 45-day lag)
+    # Rebalance each April using FY rows available under lag rule lr-2.
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency, DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available. Exiting.")
         sys.exit(1)
@@ -657,6 +660,7 @@ def main():
                 valid, cash_periods, universe_name=universe_name),
             "years": round(len(valid) / periods_per_year, 1),
             "frequency": frequency,
+            "lag_rule": lag.block(),
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
             "ncav_ccy_excluded": {"total": sum(ccy_excl.values()), "receipts": dr_excl, "by_period": ccy_excl},

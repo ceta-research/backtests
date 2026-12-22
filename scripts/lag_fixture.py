@@ -107,6 +107,24 @@ def fixture_lag(exchanges, days=45):
     return cfg
 
 
+def readable_after(con, tables, days):
+    """Each FY row of `tables` readable `days` after its period end: the avail_epoch a hand-built cache needs."""
+    for t in tables:
+        con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
+        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {days * 86400}")
+
+
+class PeriodEndLag:
+    """Stands in for the lag rule in a topic's fetch (lag=): each FY row readable `days` after its period end, so a
+    selection test's rows keep the meaning they had under a fixed lag."""
+
+    def __init__(self, days):
+        self.days = days
+
+    def load(self, client, con, exchanges, tables, sym_filter_sql, verbose=False):
+        readable_after(con, tables, self.days)
+
+
 def leg_block(con, exchanges, table="metrics_cache"):
     """The lag_rule block lr-2 writes for a leg with no US line and no unread row, its rows counted from table."""
     rows = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT symbol, filing_epoch FROM {table})").fetchone()[0]

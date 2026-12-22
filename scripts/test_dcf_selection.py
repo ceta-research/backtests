@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline check of dcf-discount's selection: latest FY filing first, FCF yield in a closed band (no network).
 
-screen_stocks must take each company's latest FY cash-flow filing on or before the 45-day cutoff
-and at most 540 days old first, and only then require freeCashFlow > 0 in the leg's reporting
+screen_stocks must take each company's latest FY cash-flow filing readable on the rebalance date
+(avail_epoch, which a stand-in for the lag rule sets 45 days after each period end here) and at
+most 540 days old first, and only then require freeCashFlow > 0 in the leg's reporting
 currency; the key_metrics filing is picked the same way before the size floor. Testing first
 (positive-only, leg-currency-only fetches, then rn = 1) kept a company whose free cash flow had
 turned negative, or whose newest year was filed in another currency, on an older year's figure.
@@ -35,11 +36,13 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 import cli_utils  # noqa: E402
+from lag_fixture import PeriodEndLag  # noqa: E402
 
 D = date(2020, 4, 1)
 FLOOR, NO_FLOOR, MC = 5e9, -1e30, 1e10
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)   # 457 and 92 days before D
-AT_CUTOFF, IN_LAG = D - timedelta(days=45), D - timedelta(days=44)
+FIXTURE_LAG = 45
+AT_CUTOFF, IN_LAG = D - timedelta(days=FIXTURE_LAG), D - timedelta(days=FIXTURE_LAG - 1)   # readable on D, and the day after
 AT_MAX_AGE, TOO_OLD = D - timedelta(days=540), D - timedelta(days=541)
 QTR = date(2020, 1, 31)                 # a quarterly row newer than FY19: never read
 YMIN = (1 + 0.20) / ((1 + 0.025) / (0.10 - 0.025))   # 20% DCF discount as an FCF yield, ~8.78%
@@ -77,10 +80,10 @@ STO = {
     "CCY_NULL": ([(FY18, 0.41 * MC, "SEK"), (FY19, 0.41 * MC, None)], CAPS),
     # older year in another currency, latest in the leg's: in
     "CCY_BACK": ([(FY18, 0.40 * MC, "EUR"), (FY19, 0.25 * MC, "SEK")], CAPS),
-    # newest row is one day inside the 45-day lag and fails; the one before passes: in
+    # newest row is readable the day after D and fails; the one before passes: in
     "LAG_F": ([(FY19, 0.26 * MC, "SEK"), (IN_LAG, -0.50 * MC, "SEK")], CAPS),
     "LAG_M": ([(FY19, 0.23 * MC, "SEK")], [(FY19, MC), (IN_LAG, 0.0)]),
-    # filings exactly on the cutoff and exactly 540 days old: both bounds are inclusive
+    # filings readable on D and exactly 540 days old: both bounds are inclusive
     "EDGE_LAG": ([(AT_CUTOFF, 0.27 * MC, "SEK")], [(AT_CUTOFF, MC)]),
     "EDGE_AGE": ([(AT_MAX_AGE, 0.28 * MC, "SEK")], [(AT_MAX_AGE, MC)]),
     # only filing is 541 days old, in either table: out
@@ -209,7 +212,7 @@ def failures(src):
         for leg, (exchanges, books) in LEGS.items():
             client = _Client(WAREHOUSE)
             with contextlib.redirect_stdout(io.StringIO()):
-                con = mod.fetch_data_via_api(client, exchanges, [D])
+                con = mod.fetch_data_via_api(client, exchanges, [D], lag=PeriodEndLag(FIXTURE_LAG))
             for name, floor in books:
                 got = [(r[0], r[1]) for r in mod.screen_stocks(con, D, floor, offset_days=1)]
                 if got != EXPECT[name]:
@@ -224,7 +227,7 @@ def failures(src):
             out.append(f"GLOBAL_LEGS singapore is {sg_ex}, want {want_sg}")
         sg_client = _Client(WAREHOUSE)
         with contextlib.redirect_stdout(io.StringIO()):
-            sg_con = mod.fetch_data_via_api(sg_client, sg_ex, [D])
+            sg_con = mod.fetch_data_via_api(sg_client, sg_ex, [D], lag=PeriodEndLag(FIXTURE_LAG))
         if sg_con is None:
             out.append(f"singapore ({sg_ex}): fetch returned None, want SES book")
         else:
@@ -238,17 +241,17 @@ def failures(src):
     return out
 
 
-F_WHERE = "            FROM fcf_cache\n            WHERE filing_epoch <= ? AND "
-M_WHERE = "            FROM metrics_cache\n            WHERE filing_epoch <= ? AND "
+F_WHERE = "            FROM fcf_cache\n            WHERE avail_epoch <= ? AND "
+M_WHERE = "            FROM metrics_cache\n            WHERE avail_epoch <= ? AND "
 AGE, NO_AGE = "filing_epoch >= ?", "? IS NOT NULL"
 F_TIES = "freeCashFlow DESC NULLS LAST, ccy_ok DESC NULLS LAST) AS rn"
 M_TIES = "marketCap DESC NULLS LAST) AS rn"
 T_FCF, T_CCY = "          AND f.freeCashFlow > 0\n", "          AND f.ccy_ok\n"
 T_FLOOR = "          AND km.marketCap >= ?"
 T_MIN, T_MAX = "          AND f.freeCashFlow / km.marketCap >= ?", "          AND f.freeCashFlow / km.marketCap <= ?"
-LAG = "cutoff_epoch = utc_epoch(target_date - timedelta(days=45))"
+DAY = "target_epoch = utc_epoch(target_date)"
 MAX_AGE = "earliest_epoch = utc_epoch(target_date - timedelta(days=540))"
-PARAMS = ("[cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch,\n"
+PARAMS = ("[target_epoch, earliest_epoch, target_epoch, earliest_epoch,\n"
           "          mktcap_min, FCF_YIELD_MIN, FCF_YIELD_MAX, MAX_STOCKS]")
 C_MIN, C_MAX = "FCF_YIELD_MIN = (1 + DISCOUNT_THRESHOLD) / DCF_MULTIPLE", "FCF_YIELD_MAX = 0.50"
 WRAP = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})\n"
@@ -299,12 +302,13 @@ MUTANTS = {
     "no staleness bound (cap)": (M_WHERE + AGE, M_WHERE + NO_AGE),
     "filing a day too old allowed": (MAX_AGE, MAX_AGE.replace("540", "541")),
     "filing of the maximum age dropped": (MAX_AGE, MAX_AGE.replace("540", "539")),
-    "filing age measured from the cutoff": (MAX_AGE, "earliest_epoch = cutoff_epoch - 540 * 86400"),
-    "no lag": (LAG, "cutoff_epoch = utc_epoch(target_date)"),
-    "lag a day short": (LAG, LAG.replace("45", "44")),
-    "lag a day long": (LAG, LAG.replace("45", "46")),
-    "cash-flow bounds swapped": (PARAMS, PARAMS.replace("[cutoff_epoch, earliest_epoch,", "[earliest_epoch, cutoff_epoch,")),
-    "cap bounds swapped": (PARAMS, PARAMS.replace(" cutoff_epoch, earliest_epoch,\n", " earliest_epoch, cutoff_epoch,\n")),
+    "filing age measured from 45 days before the day": (MAX_AGE, MAX_AGE.replace("540", "585")),
+    "cash flow cut on the period end": (F_WHERE + AGE, F_WHERE.replace("avail_epoch", "filing_epoch") + AGE),
+    "caps cut on the period end": (M_WHERE + AGE, M_WHERE.replace("avail_epoch", "filing_epoch") + AGE),
+    "every read a day early": (DAY, "target_epoch = utc_epoch(target_date + timedelta(days=1))"),
+    "every read a day late": (DAY, "target_epoch = utc_epoch(target_date - timedelta(days=1))"),
+    "cash-flow bounds swapped": (PARAMS, PARAMS.replace("[target_epoch, earliest_epoch,", "[earliest_epoch, target_epoch,")),
+    "cap bounds swapped": (PARAMS, PARAMS.replace(" target_epoch, earliest_epoch,\n", " earliest_epoch, target_epoch,\n")),
     # two rows on one date: each tie-break turned round
     "smaller FCF wins a same-date tie": (F_TIES, F_TIES.replace("freeCashFlow DESC", "freeCashFlow ASC")),
     "other-currency row wins a same-date tie": (F_TIES, F_TIES.replace("ccy_ok DESC", "ccy_ok ASC")),

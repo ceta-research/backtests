@@ -61,8 +61,9 @@ on graham_source (campaign_fixture's lines with the Graham figure at 100 and BUM
 trading on each compared day and the day before, USDEUR on those days), the topic's ccy_excluded recorded too. Books
 run by price / figure: AAA (0.75) first, then on the newer day BUMPS' lines and EURR (NYSE, reports EUR: 0.45), the
 rest at 0.5 and EDGI at 0.999; EDGO at 1.0, CHFR (no fresh FX) and UFLR (under both floors) stay out; LSE's pence
-lines take their figure x100; OSL's 31 slots are cut to 30. graham-number's 2015-01-01 can't see FY2014 (the 45-day
-lag), so no bump shows there. graham-net-net's screen applies sr-1 on top (screens.non_ordinary): its US legs' six
+lines take their figure x100; OSL's 31 slots are cut to 30. graham-number's 2015-01-01 can't see FY2014 (its
+period end, fy_shifted to 30 Nov, is 32 days back: unreadable at 45 days and under lr-2), so no bump shows there.
+graham-net-net's screen applies sr-1 on top (screens.non_ordinary): its US legs' six
 odd GNET lines and OSL's fund S05.OL leave, with no line taking their place, and COG, whose line ends 2021-10-01,
 stays in 2015; graham-number's lists its odd line GNET-WT. Both main()s' results are those of GRAHAM_MAIN's code on
 priced_source, a Graham screen on a closed day before today lists nothing and asks sr-1 nothing, CUTX, priced only
@@ -104,7 +105,7 @@ rules or data checks other than the backtest's, the sector switch on, the rankin
 the floor at 0, the data checks off, screen_stocks in place of select, the signal not handed back or not in the
 documents; for the Graham topics the floor at 0, the figure or its order dropped, the FX table emptied, the fetch
 over the grid alone, the cut removed, a GLOBAL_LEGS leg renamed, sr-1 off on graham-net-net or on for
-graham-number, sr-1's line ends on UTC today, the cut refilled after sr-1, graham-number's lag at 0, sr-1 queried
+graham-number, sr-1's line ends on UTC today, the cut refilled after sr-1, graham-number's FY rows read on the period end, sr-1 queried
 with no picks) and each of cyclical-timing's backtest mutants (the threshold strict, no listing rule, the signal's or the
 picks' floor on the raw cap, the signal read a day early, select picking with the signal off, run_backtest on its own
 gate) must fail a check on a wrong value, not an error.
@@ -267,13 +268,25 @@ def bump(src, table, col, step):
                     [step * steps, root, f"{root}.%", cf.FYS[-1]])
 
 
+FY_SHIFT = 31     # days: a 30 Nov period end, which the 45-day cut and lr-2 read on the same grid dates
+
+
+def fy_shifted(src):
+    """src with every FY row's period end FY_SHIFT days earlier: on a quarter-start grid date the 45-day cut and
+    lr-2 (105 days on NYSE, 60 to 120 elsewhere) then read the same rows, so the old code's book is the new one's."""
+    for table in cf.FY_TABLES:
+        src.execute(f"UPDATE {table} SET date = date - INTERVAL {FY_SHIFT} DAY,"
+                    f" dateEpoch = dateEpoch - {FY_SHIFT * 86400}")
+    return src
+
+
 def july_source(topic):
     """campaign_fixture's warehouse for a July topic: JULY_LINES on NYSE; every line also trading the day before D
     and PRIOR_JULY; BBB's NYSE entry bar on D + 1 with no volume, which check T moves; NULLY with no dividend yield;
     BUMPS' lines ranking first on D (free cash flow 10 higher, total assets 10 lower and the dividend yield 1% higher
     a step); then the topic's rows (TOPIC_ROWS', else campaign_fixture's; XCCY's cash-flow rows in dollars for
     defensive-quality, whose yield rule then finds its euro quote's yield disagree with its dividends paid), company
-    names and check M's tables."""
+    names and check M's tables; for a LAG_SHIFTED topic, its FY rows fy_shifted."""
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES:
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
@@ -288,7 +301,7 @@ def july_source(topic):
         src.execute("UPDATE cash_flow_statement SET reportedCurrency = 'USD' WHERE symbol = 'XCCY'")
     name_lines(src)
     cf.rows_checks(src)
-    return src
+    return fy_shifted(src) if topic in LAG_SHIFTED else src
 
 
 def checked_caps(mod):
@@ -363,6 +376,7 @@ def dq_yield(sym, day):
 
 # The four topics with no data checks, on july_source with their own rows below.
 DS, LD, PS, DCF = "dividend-sustainability", "low-debt", "price-to-sales", "dcf-discount"
+LAG_SHIFTED = {PS, DCF}     # the July topics on lr-2: july_source shifts their FY rows (fy_shifted)
 DCF_DAY = EARLIER               # dcf-discount's April grid date
 DCF_YIELDS = {"NOI2": 0.50, "NOI1": 0.45, "HOME": 0.40}     # on the newest filing; every other line 0.30
 DS_YIELDS = {"Y200": 0.02, "Y201": 0.0201, cf.SLOT_NAMES[0]: 0.025, cf.SLOT_NAMES[1]: 0.0201}
@@ -485,7 +499,8 @@ def dcf_yield(sym, day):
 GNN, GN = "graham-net-net", "graham-number"
 GRAHAM = (GNN, GN)
 GRAHAM_COL = {GNN: "grahamNetNet", GN: "grahamNumber"}
-# Each one's newer and older compared grid dates: FY2014 and FY2013 are each the latest filing past the 45-day lag.
+# Each one's newer and older compared grid dates: FY2014 and FY2013 are each the latest filing readable there, at 45
+# days or under lr-2 (the 30 Nov period ends fy_shifted gives them).
 GRAHAM_DAYS = {GNN: (EARLIER, date(2014, 4, 1)), GN: (date(2016, 1, 1), date(2015, 1, 1))}
 US_LEGS = "NYSE,NASDAQ,AMEX"
 SR1_LINE = "fail the sr-1 ordinary-share rule"   # graham-net-net's rule line alone
@@ -502,7 +517,7 @@ def graham_source(topic):
     USDEUR 0.9 on each compared day, so 0.45), CHFR (reporting francs, no USDCHF within a week: out), EDGE's pair,
     UFLR (a 40M cap, under both floors), COG and the six odd lines (three on NASDAQ) at ODD_PX; GRAHAM_FUND a fund.
     Every line trades at its BAR close on each compared day (its signal bar) and on the day before (the screen's
-    traded test)."""
+    traded test). Its FY rows are fy_shifted."""
     src = cf.source_db()
     col, days = GRAHAM_COL[topic], GRAHAM_DAYS[topic]
     for sym, ccy, cap in (("EURR", "EUR", 5e9), ("CHFR", "CHF", 5e9), ("EDGI", "USD", 5e9), ("EDGO", "USD", 5e9),
@@ -522,7 +537,7 @@ def graham_source(topic):
     name_lines(src)
     src.execute("UPDATE profile SET isFund = TRUE WHERE symbol IN (?, ?)", ["GNETF", GRAHAM_FUND])
     src.execute("UPDATE profile SET companyName = 'Chesapeake Energy Corporation' WHERE symbol = 'CHKEL'")
-    return src
+    return fy_shifted(src)
 
 
 ODD_NYSE = ["GNET-PA", "GNET-WT", "GNETF"]
@@ -841,6 +856,19 @@ def priced_source(topic, mod):
     return src
 
 
+def without_lag_block(mod, text):
+    """A run's results JSON text without the lag_rule block mod's lag rule adds, and what's wrong with that block
+    (None when mod has no LAG_RULES and wrote none, or wrote its rule's version)."""
+    got = json.loads(text)
+    block = got.pop("lag_rule", None) if isinstance(got, dict) else None
+    want = getattr(mod, "LAG_RULES", None)
+    if want is None:
+        return text, None if block is None else "a lag_rule block from a topic with no LAG_RULES"
+    if (block or {}).get("version") != want["version"]:
+        return text, f"lag_rule block {block and block.get('version')!r}, want {want['version']!r}"
+    return json.dumps(got, sort_keys=True, default=str), None
+
+
 def typed_results_failures():
     """Each TYPED topic's run_single on NYSE and OSL on priced_source, as on TYPED_MAIN and as now: results with
     periods, and the same JSON."""
@@ -859,6 +887,9 @@ def typed_results_failures():
                     with quiet():
                         got.append(json.dumps(mod.run_single(tdc.FakeClient(src), **run_kwargs(mod, ex)),
                                               sort_keys=True, default=str))
+                got[1], problem = without_lag_block(new, got[1])
+                if problem:
+                    out.append(f"{topic} {ex}: {problem}")
                 if got[0] == "null":
                     out.append(f"{topic} {ex}: run_single returned no results on the priced fixture")
                 elif got[0] != got[1]:
@@ -897,7 +928,11 @@ def graham_results_failures():
                         run_main(mod, tdc.FakeClient(src), ["--exchange", ex, "--exit-method", "drop",
                                                             "--output", path])
                         with open(path) as fh:
-                            got.append(json.load(fh))
+                            got.append(fh.read())
+                    text, problem = without_lag_block(new, got[1])
+                    if problem:
+                        out.append(f"{topic} {ex}: {problem}")
+                    got = [json.loads(got[0]), json.loads(text)]
                     if got[0] != got[1]:
                         out.append(f"{topic} {ex}: main()'s results changed from {GRAHAM_MAIN}'s")
                     if not any(not str(p.get("holdings", "CASH")).startswith("CASH") for p in got[1]["period_data"]):
@@ -2518,9 +2553,18 @@ def sr1_always(scr, bt, s):
     return setattr_ctx(s, "non_ordinary", lambda client, symbols, day: helper(client, list(symbols) or ["NONE"], day))
 
 
-def no_lag(scr, bt, s):
-    """The selector's 45-day filing lag at 0 days."""
-    return setattr_ctx(bt, "timedelta", lambda days=0, **k: timedelta(days=0 if days == 45 else days, **k))
+def period_end_reads(scr, bt, s):
+    """The fetch's FY rows readable from their period end: every avail_epoch set to its filing_epoch."""
+    fetch = bt.fetch_data_via_api
+
+    @functools.wraps(fetch)
+    def fetched(client, *a, **k):
+        con = fetch(client, *a, **k)
+        for (table,) in [] if con is None else con.execute("SELECT table_name FROM information_schema.columns"
+                                    " WHERE column_name = 'avail_epoch'").fetchall():
+            con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch")
+        return con
+    return setattr_ctx(bt, "fetch_data_via_api", fetched)
 
 
 UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))
@@ -2603,7 +2647,8 @@ MUTANTS = {
     "sr-1's line ends on UTC today (the helper)": (ordinary_failures, on_utc_today),
     "graham-net-net's screen refilling the cut after sr-1": (at_leg(GNN, ("OSL", GRAHAM_DAYS[GNN][0])),
                                                              lambda scr, bt, s: setattr_ctx(bt, "MAX_STOCKS", 31)),
-    "graham-number's screen lag at 0 days": (at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][1])), no_lag),
+    "graham-number's screen FY rows read on the period end": (at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][1])),
+                                                              period_end_reads),
     "a Graham screen querying sr-1 with no picks": (graham_closed_failures, sr1_always),
     "dcf-discount --global singapore as SGX": (dcf_singapore_global_failures, lambda scr, bt, s: setattr_ctx(
         bt, "GLOBAL_LEGS", [(n, ["SGX"] if n == "singapore" else ex) for n, ex in bt.GLOBAL_LEGS])),

@@ -16,7 +16,7 @@ Kenneth Fisher popularized the ratio in *Super Stocks* (1984). Barbee et al. (19
 
 **Sorting:** lowest P/S first, ties broken on the symbol. Top 30.
 
-**Which filing is tested:** each company's latest fiscal-year filing that is at least 45 days old and no more than 540 days old on the rebalance date. The latest filing has to pass every test. A company whose latest filing fails is out, even if an older filing passed, and a company with no filing inside the 540 days is out. P/S and the two margins come from `financial_ratios`; ROE and market cap come from `key_metrics`.
+**Which filing is tested:** each company's latest fiscal-year filing that is public on the rebalance date and no more than 540 days old. A fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each filing 45 days after its period end. The latest filing has to pass every test. A company whose latest filing fails is out, even if an older filing passed, and a company with no filing inside the 540 days is out. P/S and the two margins come from `financial_ratios`; ROE and market cap come from `key_metrics`.
 
 ## Parameters
 
@@ -229,7 +229,7 @@ python3 price-to-sales/screen.py --global                                     # 
 
 ## Known Limits
 
-- The filing date used is the fiscal period end, so the 45-day lag counts from the period end. A fiscal year that ended 45 to 90 days before a rebalance can be used before the annual report was public.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
 - Funds are not excluded from the published results. The US book holds mutual-fund share classes in 38 of 103 quarters. One ungated run without funds and ETFs gives 13.72% a year against 14.41% (see Funds-excluded diagnostic); the other markets weren't run that way.
 - Share classes and preference shares of one issuer are separate ISINs and are all held. Whether a preference line belongs in a price-to-sales book is an open question; the results above include them.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
