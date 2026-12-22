@@ -18,7 +18,7 @@ Fama, E.F. & French, K.R. (1992), "The Cross-Section of Expected Stock Returns",
 
 On each January rebalance date, for every company on the market's exchanges:
 
-1. Take the company's latest fiscal-year `financial_ratios` row and latest fiscal-year `key_metrics` row whose fiscal year ended at least 45 days before the rebalance date and no more than 540 days before it. A company with no such row drops out for that year.
+1. Take the company's latest fiscal-year `financial_ratios` row and latest fiscal-year `key_metrics` row that is public on the rebalance date (lag rule lr-2, below) and whose fiscal year ended no more than 540 days before it. A company with no such row drops out for that year.
 2. Keep it only if that row passes the P/E, return on equity, debt/equity and market cap tests.
 3. Take the median P/E of the companies left in each sector. A sector with fewer than 5 of them has no median, and its companies drop out.
 4. Keep the companies whose P/E is below 60% of their sector's median.
@@ -35,7 +35,7 @@ This differs from a P/E compression screen, which compares a stock's P/E with it
 - **Weighting:** Equal weight
 - **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** 45 days after the fiscal year end (point-in-time). A filing more than 540 days old is not used.
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. A filing more than 540 days old is not used.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY.
@@ -157,7 +157,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, so it doesn't reproduce 
 
 ## Known limits
 
-- The 45-day lag counts from the fiscal year end. Many companies publish annual results later than that, so a row can be used before it was public.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
 - "Latest row" means the latest fiscal-year row that carries a P/E, a return on equity and a market cap.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency.
 - The sector median is taken before the same-ISIN dedup, so a security listed under two tickers counts twice in its sector's median and toward the 5-company minimum.

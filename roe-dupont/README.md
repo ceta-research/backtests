@@ -28,7 +28,7 @@ Academic basis: Soliman (2008) showed that margin-driven ROE predicts future ret
 | Parameter | Value |
 |-----------|-------|
 | Rebalancing | Annual (April 1) |
-| Filing lag | 45 days |
+| Filing lag | A fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. |
 | Weighting | Equal weight |
 | Transaction costs | Size-tiered (0.1-0.5% per trade) |
 | Market cap | Exchange-specific thresholds |

@@ -47,7 +47,7 @@ The spread is positive on all 13 exchanges tested. Asset-light doesn't beat SPY 
 ## Parameters
 
 - **Rebalancing:** Annual (April 1)
-- **Filing lag:** 45 days
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 - **Market cap:** Exchange-specific thresholds (see `cli_utils.py`)
 - **Sector exclusions:** Financial Services, Utilities
 - **Transaction costs:** Size-tiered (0.1-0.5% per trade)
