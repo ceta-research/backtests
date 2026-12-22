@@ -208,7 +208,7 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                     returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE avail_epoch <= ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         prices AS (
             SELECT symbol, adjClose AS price,
@@ -235,7 +235,7 @@ def screen_stocks(con, target_date, mktcap_min):
           AND p.price > 0
     """, [target_epoch, prev_year_epoch,
           target_epoch, prev_year_epoch,
-          target_epoch,
+          target_epoch, prev_year_epoch,
           price_start_epoch, price_end_epoch,
           ROE_MIN, mktcap_min]).fetchall()
 
