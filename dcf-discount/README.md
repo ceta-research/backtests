@@ -28,7 +28,7 @@ discount ≥ 20%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
 
 On each rebalance date, for every company on the market's exchanges:
 
-1. Take the company's latest fiscal-year cash-flow row and its latest fiscal-year key-metrics row, each dated at least 45 days and at most 540 days before the rebalance date.
+1. Take the company's latest fiscal-year cash-flow row and its latest fiscal-year key-metrics row, each public on the rebalance date (lag rule lr-2, below) and with a fiscal year that ended at most 540 days before it.
 2. Keep the company if that cash-flow row shows free cash flow above 0 in the market's reporting currency, the market cap is above the floor, and the FCF yield is between 8.78% and 50%. A company whose latest filing fails is out for the year, even if an older filing passed.
 3. Keep one line per ISIN.
 4. Rank by FCF yield, highest first, and hold the top 50 at equal weight.
@@ -41,7 +41,7 @@ On each rebalance date, for every company on the market's exchanges:
 - **Weighting:** Equal weight.
 - **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** 45 days after the fiscal year end (point-in-time), and no filing older than 540 days.
+- **Data lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after the fiscal year end. No filing older than 540 days is used.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes, preferred lines and Thai NVDR lines have their own ISINs, so a company's two lines can both be held (see Known limits).
 - **Universe:** every listing on the market's exchanges that isn't flagged as a fund or ETF. The universe isn't restricted to companies still listed today.
@@ -195,7 +195,7 @@ python3 dcf-discount/screen.py --global                                     # ev
 ## Known limits
 
 - **Survivorship.** The price history holds almost no company that stopped trading before 2015 in the US or before 2020 elsewhere. Every result for the earlier years is measured on companies that survived at least that long, and last-traded-price exits only reach companies that stopped trading after that. See METHODOLOGY.md (Limitations: Survivorship Bias).
-- The 45-day lag counts from the fiscal year end. Many companies publish annual results later than that, so a row can be used before it was public.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
 - Free cash flow and market cap are each taken from their own latest row, so they can come from different fiscal years when one table lacks the newest year.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency. See DATA_QUALITY_ISSUES.md.
 - The US market is every line on NYSE, NASDAQ and AMEX, so it holds foreign companies' depositary receipts as well as US companies.

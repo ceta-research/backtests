@@ -8,7 +8,7 @@ Signal: stock price < NCAV per share (Net Current Asset Value)
   NCAV per share = key_metrics.grahamNetNet (FMP pre-computed)
   = (Current Assets - Total Liabilities - Preferred Stock) / Shares Outstanding
 
-Screen: adjClose at rebalance date < grahamNetNet from the latest available FY filing
+Screen: adjClose at rebalance date < grahamNetNet from the latest available FY filing.
   The screen reads each FY row from the day lag rule lr-2 makes it public.
   It restates NCAV in the price's unit (pence x100, point-in-time USDxxx FX across
   currencies). No currency, no fresh rate or a depositary receipt across currencies

@@ -46,8 +46,10 @@ FILINGS = {
     "OLD": [(date(2018, 6, 30), 10.0, 1e9)],                                       # 641 days old: out
     "LAGGED": [(date(2019, 12, 31), 10.0, 1e9), (date(2020, 3, 1), -3.0, 1e9)],   # newest readable 15 Apr: in
     "BLANK": [(date(2018, 12, 31), 10.0, 1e9), (date(2019, 12, 31), None, 1e9)],   # latest has no NCAV: out
+    "DUE": [(date(2019, 12, 31), -3.0, 1e9), (date(2020, 2, 16), 10.0, 1e9)],     # newest readable 1 Apr, the day: in
+    "EDGE": [(date(2019, 12, 31), 10.0, 1e9), (date(2020, 2, 17), -3.0, 1e9)],    # newest readable 2 Apr: in
 }
-EXPECT = {"OK", "LAGGED"}
+EXPECT = {"OK", "LAGGED", "DUE", "EDGE"}
 
 
 def db():
@@ -96,6 +98,8 @@ MUTANTS = {
     "no size floor": ("WHERE rn = 1 AND grahamNetNet > 0 AND marketCap > ?", "WHERE rn = 1 AND grahamNetNet > 0 AND ? IS NOT NULL"),
     "every FY read a day early": ("return sql, [target_epoch, earliest_epoch,",
                                   "return sql, [target_epoch + 86400, earliest_epoch,"),
+    "every FY read a day late": ("return sql, [target_epoch, earliest_epoch,",
+                                 "return sql, [target_epoch - 86400, earliest_epoch,"),
     # the old bug's other half: only positive-NCAV filings loaded into metrics_cache
     "positive-only fetch": ("        WHERE period = 'FY'\n          AND {sym_filter_sql}",
                             "        WHERE period = 'FY'\n          AND grahamNetNet > 0\n          AND {sym_filter_sql}"),

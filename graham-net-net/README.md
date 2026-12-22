@@ -12,7 +12,7 @@ Benjamin Graham's deep value screen: buy stocks trading below their net current 
 
 On each April rebalance date, for every company on the market's exchanges (a delisted one included up to the date it stopped trading, though the price data holds almost none that stopped before 2015 in the US or 2020 elsewhere: METHODOLOGY.md, Limitations: Survivorship Bias):
 
-1. Take the company's latest fiscal-year row whose fiscal year ended at least 45 days before the rebalance date and no more than 540 days before it. A company with no such row drops out for that year.
+1. Take the company's latest fiscal-year row that is public on the rebalance date (lag rule lr-2, below) and whose fiscal year ended no more than 540 days before it. A company with no such row drops out for that year.
 2. Keep it only if that row's NCAV is positive and its market cap (as of that fiscal year end) is above the market's floor (table below).
 3. Restate NCAV in the currency the stock is quoted in: x100 for pence-quoted lines, and the newest USD exchange rate at most 7 days old when the reporting and quote currencies differ. A line with no currency, no fresh rate, or a depositary receipt quoted in a currency other than its reporting currency is excluded (FMP's per-share basis for receipts is inconsistent). In the US this excludes 873 receipt lines, summed over the 24 rebalances.
 4. Require a price above 0.50 (local units) and below NCAV.
@@ -33,7 +33,7 @@ A holding with no price at the exit date exits at its last traded price on or be
 | Position sizing | Equal weight |
 | Max portfolio | 30 stocks |
 | Cash rule | Cash if fewer than 5 pass the screen or have an entry price |
-| Financial data | Fiscal-year rows, used from 45 days after the fiscal year end, dropped after 540 days |
+| Financial data | Fiscal-year rows, used from the day lag rule lr-2 makes them public (METHODOLOGY.md, Filing Lag; the committed results: 45 days after the fiscal year end), dropped after 540 days |
 | Costs | Size-tiered transaction costs |
 | Benchmark | Local index per market |
 | Period | 24 annual periods, April 2001 to April 2025 |
@@ -95,7 +95,7 @@ Net-nets are distressed micro-caps, and their price data is noisier than for lar
 
 Known limits:
 
-- Fiscal-year rows are used 45 days after the fiscal year end. Many companies publish annual results later than that, so a row can be used weeks to a couple of months before it was public.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, currency restatement, 0.50 price floor, net-net cap floor, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, and on top of the backtest's book it drops the picks that aren't ordinary shares (screen rules sr-1 on that day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules)); neither is replaced, so the list can hold fewer than 30. The backtest rebalances in April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its price to NCAV. Its `--global` prints one book for each of `run_all_exchanges.py`'s eight markets, not the backtest's pooled `--global` portfolio. The old screen compared trailing NCAV with the price across currencies, listed 50 names and printed a second quality list (current ratio, ROE); those and its `--cloud` flag are gone. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
