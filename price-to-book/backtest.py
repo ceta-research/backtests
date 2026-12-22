@@ -43,7 +43,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -57,18 +57,19 @@ ROE_MIN = 0.08             # Return on equity > 8% (avoid value traps)
 MAX_STOCKS = 30            # Top 30 by lowest P/B, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
+LAG_RULES = LAG_RULES_V2
 DEFAULT_REBALANCE_MONTHS = [1]  # January only
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        ratios_cache(symbol, priceToBookRatio, filing_epoch, period)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
+        ratios_cache(symbol, priceToBookRatio, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
@@ -76,6 +77,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     Note: priceToBookRatio lives in financial_ratios (not key_metrics).
     ROE and marketCap live in key_metrics.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE exchange IN ({ex_filter})"
@@ -130,6 +132,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,
                           memory_mb=4096, threads=2)
     print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -173,23 +176,23 @@ def screen_stocks(con, target_date, mktcap_min):
     """Screen for low P/B value stocks.
 
     Returns list of (symbol, market_cap) tuples sorted by P/B ascending.
-    Uses 45-day lag for point-in-time data integrity (annual filings).
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Joins financial_ratios (P/B) with key_metrics (ROE, mktcap).
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH r AS (
             SELECT symbol, priceToBookRatio, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     priceToBookRatio DESC NULLS LAST) AS rn
-            FROM ratios_cache WHERE filing_epoch <= ?
+            FROM ratios_cache WHERE avail_epoch <= ?
         ),
         m AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         )
         SELECT r.symbol, m.marketCap
         FROM r
@@ -201,7 +204,7 @@ def screen_stocks(con, target_date, mktcap_min):
           AND m.marketCap > ?
         ORDER BY r.priceToBookRatio ASC, r.symbol
         LIMIT ?
-    """, [cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch,
           PB_MIN, PB_MAX, ROE_MIN, mktcap_min,
           MAX_STOCKS]).fetchall()
 
@@ -421,7 +424,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -480,6 +484,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

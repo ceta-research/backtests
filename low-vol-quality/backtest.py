@@ -37,7 +37,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, remove_price_oscillations,
-                        LOCAL_INDEX_BENCHMARKS, utc_epoch)
+                        LOCAL_INDEX_BENCHMARKS, utc_epoch, LagRule, LAG_RULES_V2,
+                        typed_if_empty)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -52,6 +53,7 @@ MIN_TRADING_DAYS = 200     # Minimum trading days for valid vol computation
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "quarterly"
+LAG_RULES = LAG_RULES_V2
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]
 MAX_SINGLE_RETURN = 2.0    # Cap individual returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
@@ -61,7 +63,7 @@ PRICE_FETCH_ROE_FLOOR = 0.05  # Loose filter for price fetch (below actual 10% t
 VOL_LOOKBACK_SECONDS = VOL_LOOKBACK_MONTHS * 30 * 86400
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch financial data and daily prices, load into DuckDB.
 
     This strategy needs continuous daily price data for volatility computation,
@@ -69,13 +71,14 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 
     Tables created:
         universe(symbol VARCHAR)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
-        ratios_cache(symbol, operatingProfitMargin, filing_epoch, period)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, volume)
         daily_returns(symbol, trade_epoch, log_return)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         sym_filter_sql = f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({ex_filter}))"
@@ -118,6 +121,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
           AND {sym_filter_sql}
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose)
+    typed_if_empty(con, "metrics_cache", count,
+                   "symbol VARCHAR, returnOnEquity DOUBLE, marketCap DOUBLE, filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
 
     # 3. Financial ratios (FY) - operating profit margin
@@ -131,7 +136,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
           AND {sym_filter_sql}
     """
     count = query_parquet(client, ratios_sql, con, "ratios_cache", verbose=verbose)
+    typed_if_empty(con, "ratios_cache", count,
+                   "symbol VARCHAR, operatingProfitMargin DOUBLE, filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, ["metrics_cache", "ratios_cache"], sym_filter_sql, verbose=verbose)
 
     # 4. Daily prices - continuous data for volatility computation
     # Fetched in date chunks to handle large exchanges
@@ -243,14 +251,13 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for low-volatility quality stocks.
 
-    1. Quality filter: ROE > 10%, OPM > 10%, mktcap > threshold (FY, 45-day lag)
+    1. Apply ROE > 10%, OPM > 10% and the market cap threshold to FY rows available under lag rule lr-2
     2. Compute 252-day annualized vol from daily returns
     3. Rank by vol ASC, take top 30
 
     Returns list of (symbol, market_cap, ann_vol) tuples.
     """
     target_epoch = utc_epoch(target_date)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
     vol_start_epoch = target_epoch - VOL_LOOKBACK_SECONDS
 
     rows = con.execute("""
@@ -259,14 +266,14 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         fr AS (
             SELECT symbol, operatingProfitMargin,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     operatingProfitMargin DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         quality AS (
             SELECT km.symbol, km.marketCap
@@ -294,7 +301,7 @@ def screen_stocks(con, target_date, mktcap_min):
         WHERE v.ann_vol IS NOT NULL AND v.ann_vol > 0
         ORDER BY v.ann_vol ASC, q.symbol
         LIMIT ?
-    """, [cutoff_epoch, cutoff_epoch, ROE_MIN, OPM_MIN, mktcap_min,
+    """, [target_epoch, target_epoch, ROE_MIN, OPM_MIN, mktcap_min,
           target_epoch, vol_start_epoch, MIN_TRADING_DAYS, MAX_STOCKS]).fetchall()
 
     return [(r[0], r[1], r[2]) for r in rows]
@@ -517,7 +524,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -577,6 +585,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 
