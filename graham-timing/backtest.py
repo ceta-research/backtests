@@ -44,6 +44,7 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 
 # --- Signal parameters ---
 ROE_MIN = 0.10
+MAX_PUBLIC_AGE_DAYS = 400  # a FY row made public longer ago is not used
 MIN_STOCKS = 10
 MAX_STOCKS = 30  # Top 30 most undervalued
 DEFAULT_FREQUENCY = "quarterly"
@@ -177,11 +178,11 @@ def screen_stocks(con, target_date, mktcap_min):
         BVPS = Total Equity / Shares Outstanding
         Shares Outstanding ≈ Market Cap / Current Price
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-2 makes it public, for MAX_PUBLIC_AGE_DAYS.
     Returns list of (symbol, price_to_graham_ratio, market_cap) sorted by ratio ASC.
     """
     target_epoch = utc_epoch(target_date)
-    prev_year_epoch = utc_epoch(target_date - timedelta(days=445))
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     # Price window epochs
     price_start_epoch = utc_epoch(target_date)
@@ -194,21 +195,21 @@ def screen_stocks(con, target_date, mktcap_min):
             SELECT symbol, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE avail_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         bal AS (
             SELECT symbol, totalStockholdersEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache
-            WHERE avail_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         met AS (
             SELECT symbol, marketCap, returnOnEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                     returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE avail_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         prices AS (
             SELECT symbol, adjClose AS price,
@@ -233,9 +234,9 @@ def screen_stocks(con, target_date, mktcap_min):
           AND m.returnOnEquity > ?
           AND m.marketCap > ?
           AND p.price > 0
-    """, [target_epoch, prev_year_epoch,
-          target_epoch, prev_year_epoch,
-          target_epoch, prev_year_epoch,
+    """, [target_epoch, oldest_epoch,
+          target_epoch, oldest_epoch,
+          target_epoch, oldest_epoch,
           price_start_epoch, price_end_epoch,
           ROE_MIN, mktcap_min]).fetchall()
 

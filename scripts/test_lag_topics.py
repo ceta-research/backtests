@@ -216,9 +216,11 @@ MUTANTS = [
      'FROM metrics_cache\n            WHERE avail_epoch <= ?',
      'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
     ("graham-timing", "nse", "every read a day late", DAY, DAY + " + 86400"),
-    ("graham-timing", "stale_metrics", "the metrics read without the age bound",
-     "FROM metrics_cache\n            WHERE avail_epoch <= ? AND filing_epoch > ?",
+    ("graham-timing", "age_bound", "the metrics read without the age bound",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
      "FROM metrics_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
+    ("graham-timing", "age_bound", "the age bound counted 445 days from a 120-day market's period end",
+     "timedelta(days=MAX_PUBLIC_AGE_DAYS))", "timedelta(days=445)) + 120 * 86400"),
     ("pe-mean-revert", "us", "the ratios read cut on the period end", 'WHERE r.avail_epoch <= ?',
      'WHERE r.filing_epoch <= ?'),
     ("pe-mean-revert", "us", "the metrics read cut on the period end",
@@ -454,8 +456,8 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
 NOT_EMPTY = {"piotroski"}
 # The topics whose fetch returns None on a leg with no FY rows.
 NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
-# Topics with an age bound on every FY read: their newest key_metrics rows past it leave the book empty.
-STALE_METRICS = {"graham-timing"}
+# Topics that read only FY rows made public in the 400 days to the rebalance.
+AGE_BOUND = {"graham-timing"}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
@@ -563,16 +565,19 @@ def no_fy(mod, topic):
     print(f"  {topic}: a leg with no FY rows gives None")
 
 
-def stale_metrics(mod, topic):
-    """A topic of STALE_METRICS on a NYSE leg: the whole leg gives a book, and with each line's key_metrics row of
-    the year before D dropped, its newest metrics row ended 471 days before D, past the 445-day bound, so the book
-    is empty: no metrics row too old to use is read beside newer statements."""
+def age_bound(mod, topic):
+    """A topic of AGE_BOUND. On a NYSE leg the whole leg gives a book, and with each line's key_metrics row of the
+    year before D dropped, its newest metrics row, made public 421 days before D, is not read beside newer
+    statements, so the book is empty. On an XETRA leg (120 days) D can't read the year before yet, so it reads the
+    year before that, made public 351 days before, and the book is not empty."""
     rows = leg(topic, [("NYSE", "USD", None)], D)
     check(book(mod, topic, rows, ["NYSE"], 0), f"{topic}: the whole NYSE leg gives an empty book")
     last = fy_end("NYSE", D.year - 1).isoformat()
     got = book(mod, topic, {**rows, "key_metrics": [r for r in rows["key_metrics"] if r["date"] != last]}, ["NYSE"], 0)
-    check(not got, f"{topic}: metrics rows ended 471 days before {D} are read: {got}")
-    print(f"  {topic}: metrics rows past the age bound are not read")
+    check(not got, f"{topic}: metrics rows made public 421 days before {D} are read: {got}")
+    check(book(mod, topic, leg(topic, [("XETRA", "EUR", 120)], D), ["XETRA"], 0),
+          f"{topic}: an XETRA leg gives an empty book on {D}, though its rows made public 351 days before are in age")
+    print(f"  {topic}: rows made public over 400 days before the rebalance are not read; a 120-day market's are")
 
 
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
@@ -608,7 +613,7 @@ def mutants(topics):
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
-                {"no_fy": no_fy, "stale_metrics": stale_metrics}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                {"no_fy": no_fy, "age_bound": age_bound}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -630,8 +635,8 @@ def main():
             print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
         if topic in NO_FY_NONE:
             no_fy(mod, topic)
-        if topic in STALE_METRICS:
-            stale_metrics(mod, topic)
+        if topic in AGE_BOUND:
+            age_bound(mod, topic)
     if not args.no_mutants:
         mutants(topics)
     print("PASS")
