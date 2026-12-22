@@ -376,7 +376,7 @@ def dq_yield(sym, day):
 
 # The four topics with no data checks, on july_source with their own rows below.
 DS, LD, PS, DCF = "dividend-sustainability", "low-debt", "price-to-sales", "dcf-discount"
-LAG_SHIFTED = {PS, DCF}     # the July topics on lr-2: july_source shifts their FY rows (fy_shifted)
+LAG_SHIFTED = {DS, LD, PS, DCF}     # the July topics on lr-2: july_source shifts their FY rows (fy_shifted)
 DCF_DAY = EARLIER               # dcf-discount's April grid date
 DCF_YIELDS = {"NOI2": 0.50, "NOI1": 0.45, "HOME": 0.40}     # on the newest filing; every other line 0.30
 DS_YIELDS = {"Y200": 0.02, "Y201": 0.0201, cf.SLOT_NAMES[0]: 0.025, cf.SLOT_NAMES[1]: 0.0201}

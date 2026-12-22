@@ -45,7 +45,8 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         entry_buyable, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map)
+                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -58,11 +59,13 @@ PIOTROSKI_MIN = 7          # Piotroski F-Score >= 7 (out of 9)
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
+MAX_FY_AGE_DAYS = 595      # A current FY row ends less than 595 days before the rebalance
 PRIOR_FY_MIN_DAYS = 300    # Prior FY row: 300-430 days before the company's own current row
 PRIOR_FY_MAX_DAYS = 430    # (52/53-week years and a moved year-end fit; a skipped year does not)
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July — annual FY filings available by then (45-day lag)
+DEFAULT_REBALANCE_MONTHS = [7]  # July — annual FY filings public under lr-2 by then
+LAG_RULES = LAG_RULES_V2
 
 GLOBAL_LEGS = [
     ("us", ["NYSE", "NASDAQ", "AMEX"]),
@@ -88,23 +91,24 @@ GLOBAL_LEGS = [
 leg_rules = floor_rules
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period)
+        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                      longTermDebt, totalStockholdersEquity, filing_epoch, period)
-        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period)
-        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period)
-        metrics_cache(symbol, marketCap, filing_epoch, period)
+                      longTermDebt, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
 
     A screen passes win to cut price windows at the last completed day.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
@@ -186,6 +190,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 7. Prices (only at rebalance dates + 1 day for MOC execution)
     print("  Fetching prices...")
@@ -238,32 +243,33 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples for all qualifying stocks.
     With figures=True each tuple also includes the F-score and D/E.
     """
-    # 45-day lag for point-in-time (July rebalance = data through ~May 17)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    # Current row no older than 595 days (45 + 550)
-    stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=45 + 550))
+    # Read each FY row from the day lag rule lr-2 makes it public.
+    target_epoch = utc_epoch(target_date)
+    # Measure the current row's age from its period end.
+    stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))
     # Prior FY is measured from each company's OWN current row, not from the rebalance date:
     # a date window (410-595 days back) never matched a year-end between May 18 and Nov 13.
     prior_gap_min, prior_gap_max = PRIOR_FY_MIN_DAYS * 86400, PRIOR_FY_MAX_DAYS * 86400
 
     candidates = """
         WITH
-        -- Most recent FY before 45-day cutoff (current year)
+        -- Most recent FY public by the rebalance (current year)
         inc_curr AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         -- Prior FY (for YoY comparisons): latest filing 300-430 days before the current row
+        -- No avail_epoch term: a prior FY ends 300+ days before a readable row, and no lr-2 lag passes 180 days.
         inc_prev AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
             FROM income_cache
             JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch <= curr_epoch - ? AND filing_epoch >= curr_epoch - ?
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
@@ -273,7 +279,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         bal_prev AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
@@ -284,25 +290,25 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache
             JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch <= curr_epoch - ? AND filing_epoch >= curr_epoch - ?
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
             FROM cashflow_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         rat AS (
             SELECT symbol, debtToEquityRatio, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         -- Compute Piotroski F-Score
         scored AS (
@@ -366,13 +372,13 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY marketCap DESC, symbol
     """, [
-        cutoff_epoch, stale_cutoff_epoch,      # inc_curr
-        prior_gap_min, prior_gap_max,          # inc_prev
-        cutoff_epoch, stale_cutoff_epoch,        # bal_curr
-        prior_gap_min, prior_gap_max,            # bal_prev
-        cutoff_epoch, stale_cutoff_epoch,        # cf_curr
-        cutoff_epoch, stale_cutoff_epoch,        # rat
-        cutoff_epoch,                            # met
+        target_epoch, stale_cutoff_epoch,      # inc_curr
+        prior_gap_max, prior_gap_min,          # inc_prev
+        target_epoch, stale_cutoff_epoch,        # bal_curr
+        prior_gap_max, prior_gap_min,            # bal_prev
+        target_epoch, stale_cutoff_epoch,        # cf_curr
+        target_epoch, stale_cutoff_epoch,        # rat
+        target_epoch,                            # met
         mktcap_min,
         DE_MAX,
         PIOTROSKI_MIN,
@@ -589,7 +595,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -648,6 +655,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})

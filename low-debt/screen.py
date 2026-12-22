@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """List every qualifying low-debt security before the backtest's entry test and cash rule.
 
-The backtest computes the Piotroski F-score from consecutive annual filings with a
-45-day lag. It requires a score of at least 7 out of 9, debt to equity (D/E) of at
-least zero and below 0.5, and market cap above the leg's floor. It takes every
-qualifying security in descending market cap order and holds cash if fewer than
-10 picks are buyable at entry.
+The backtest computes the Piotroski F-score from consecutive annual filings, each read
+from the day lag rule lr-2 makes it public (METHODOLOGY.md, Filing Lag). It requires a
+score of at least 7 out of 9, debt to equity (D/E) of at least zero and below 0.5, and
+market cap above the leg's floor. It takes every qualifying security in descending
+market cap order and holds cash if fewer than 10 picks are buyable at entry.
 
 The backtest rebalances on July 1. On another day the screen shows what a rebalance
 would pick from that day's filings.

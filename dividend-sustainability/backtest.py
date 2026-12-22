@@ -43,7 +43,8 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map)
+                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -53,11 +54,13 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Signal parameters ---
 YIELD_MIN = 0.02           # Minimum dividend yield (2%)
 MIN_SCORE = 7              # Minimum sustainability score for portfolio inclusion
+MAX_PUBLIC_AGE_DAYS = 400  # Piotroski's current FY row became public in the 400 days to the rebalance
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by ~May)
+DEFAULT_REBALANCE_MONTHS = [7]  # July
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 
@@ -83,18 +86,19 @@ GLOBAL_LEGS = [
 leg_rules = floor_rules
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None, lag=None):
     """Fetch financial statements, ratios, and price data into DuckDB.
 
-    Fetches 5 data tables + prices for the sustainability score:
-      - financial_ratios: payout, D/E, yield
-      - cash_flow_statement: FCF, dividends paid, operating cash flow
-      - key_metrics: ROE, market cap
-      - income_statement: net income, gross profit, revenue (for Piotroski)
-      - balance_sheet: assets, liabilities, equity (for Piotroski)
+    Caches five FY tables plus prices for the sustainability score:
+      - financial_ratios: payout, D/E, yield, avail_epoch
+      - cash_flow_statement: FCF, dividends paid, operating cash flow, avail_epoch
+      - key_metrics: ROE, market cap, avail_epoch
+      - income_statement: net income, gross profit, revenue, avail_epoch (for Piotroski)
+      - balance_sheet: assets, liabilities, equity, avail_epoch (for Piotroski)
 
     A screen passes win to cut price windows at the last completed day.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
@@ -173,6 +177,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 7. Prices (at rebalance dates)
     print("  Fetching prices...")
@@ -218,6 +223,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for high-sustainability dividend stocks.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Computes 5-component sustainability score:
     1. Payout ratio (<50%=2, 50-80%=1, >80%=0)
     2. Debt/Equity (<0.5=2, 0.5-1.5=1, >1.5=0)
@@ -229,52 +235,54 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap, score) sorted by score DESC, yield DESC.
     With figures=True each tuple also includes the dividend yield.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    prev_year_epoch = utc_epoch(target_date - timedelta(days=445))
+    target_epoch = utc_epoch(target_date)
+    fresh_since_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     candidates = """
         WITH
-        -- Latest financial ratios before cutoff
+        -- Latest public financial ratios
         fr AS (
             SELECT symbol, dividendPayoutRatio, debtToEquityRatio, dividendYield, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     dividendPayoutRatio DESC NULLS LAST, debtToEquityRatio DESC NULLS LAST,
                     dividendYield DESC NULLS LAST) AS rn
-            FROM ratios_cache WHERE filing_epoch <= ?
+            FROM ratios_cache WHERE avail_epoch <= ?
         ),
-        -- Latest cash flow before cutoff (for FCF coverage component)
+        -- Latest public cash flow (for FCF coverage component)
         cf AS (
             SELECT symbol, freeCashFlow, commonDividendsPaid, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     freeCashFlow DESC NULLS LAST, commonDividendsPaid DESC NULLS LAST) AS rn
-            FROM cashflow_cache WHERE filing_epoch <= ?
+            FROM cashflow_cache WHERE avail_epoch <= ?
         ),
         -- Current-year cash flow (for Piotroski OCF signals)
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cashflow_cache WHERE filing_epoch <= ? AND filing_epoch > ?
+            FROM cashflow_cache WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
-        -- Latest key metrics before cutoff
+        -- Latest public key metrics
         km AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         -- Current-year income (for Piotroski)
         inc_curr AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ? AND filing_epoch > ?
+            FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         -- Previous-year income (for Piotroski YoY comparisons)
         inc_prev AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE filing_epoch <= ?
+            FROM income_cache
+            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol
+            WHERE avail_epoch <= ? AND filing_epoch < curr_epoch
         ),
         -- Current-year balance sheet (for Piotroski)
         bal_curr AS (
@@ -284,7 +292,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ? AND filing_epoch > ?
+            FROM balance_cache WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         -- Previous-year balance sheet (for Piotroski YoY comparisons)
         bal_prev AS (
@@ -294,7 +302,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE filing_epoch <= ?
+            FROM balance_cache
+            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol
+            WHERE avail_epoch <= ? AND filing_epoch < curr_epoch
         ),
         -- Piotroski F-Score computed from historical financial statements (0-9)
         piotroski AS (
@@ -389,18 +399,18 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         ORDER BY sustainability_score DESC, dividendYield DESC, symbol
         LIMIT ?
     """, [
-        cutoff_epoch,                   # fr: filing_epoch <= ?
-        cutoff_epoch,                   # cf: filing_epoch <= ?
-        cutoff_epoch, prev_year_epoch,  # cf_curr: filing_epoch <= ? AND > ?
-        cutoff_epoch,                   # km: filing_epoch <= ?
-        cutoff_epoch, prev_year_epoch,  # inc_curr: filing_epoch <= ? AND > ?
-        prev_year_epoch,                # inc_prev: filing_epoch <= ?
-        cutoff_epoch, prev_year_epoch,  # bal_curr: filing_epoch <= ? AND > ?
-        prev_year_epoch,                # bal_prev: filing_epoch <= ?
-        YIELD_MIN,                      # scored WHERE: dividendYield > ?
-        mktcap_min,                     # scored WHERE: marketCap > ?
-        MIN_SCORE,                      # final WHERE: score >= ?
-        MAX_STOCKS,                     # LIMIT ?
+        target_epoch,                     # fr
+        target_epoch,                     # cf
+        target_epoch, fresh_since_epoch,  # cf_curr
+        target_epoch,                     # km
+        target_epoch, fresh_since_epoch,  # inc_curr
+        target_epoch,                     # inc_prev
+        target_epoch, fresh_since_epoch,  # bal_curr
+        target_epoch,                     # bal_prev
+        YIELD_MIN,                        # scored WHERE: dividendYield > ?
+        mktcap_min,                       # scored WHERE: marketCap > ?
+        MIN_SCORE,                        # final WHERE: score >= ?
+        MAX_STOCKS,                       # LIMIT ?
     ]).fetchall()
 
     return rows if figures else [row[:3] for row in rows]
@@ -633,7 +643,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -692,6 +703,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
