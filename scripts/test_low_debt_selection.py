@@ -86,7 +86,7 @@ AGED = ("income_cache", "balance_cache", "cashflow_cache", "ratios_cache")
 
 
 def stale_in(table):
-    """Current on FY19 in every table but `table`, whose latest row ends 595 days before the rebalance: out."""
+    """Current on FY19 in every table but `table`, whose latest row ends 595 days before the rebalance."""
     old = (back(TOO_OLD, 365), TOO_OLD)
     skip = {t: ({FY18, FY19} if t == table else set(old)) for t in AGED + ("metrics_cache",)}
     return co(*old, FY18, FY19, inc={TOO_OLD: CURR_I}, bal={TOO_OLD: CURR_B}, skip=skip)
@@ -129,8 +129,9 @@ COMPANIES = {
     "EDGE_FRESH": year(TOO_OLD + timedelta(days=1)),
     "EDGE_STALE": year(TOO_OLD),
     "STALE": year(date(2018, 10, 31)),
-    # the age bound holds in each table on its own
+    # the age bound holds in each table on its own (out), and market cap has none (in)
     **STALE_IN,
+    "STALE_METRICS": stale_in("metrics_cache"),
     "LAGGED": co(FY18, FY19, IN_LAG, inc={FY19: CURR_I, IN_LAG: BAD_I},
                  bal={FY18: DILUTED_B, FY19: CURR_B, IN_LAG: BAD_B}, de={IN_LAG: 0.9}, ocf={IN_LAG: -500.0},
                  mcaps={IN_LAG: 1e6}),
@@ -290,6 +291,8 @@ MUTANTS = {
                                          "stale_cutoff_epoch = 0")],
     **{f"no maximum age ({t})": aged(t, " AND ? IS NOT NULL") for t in AGED},
     **{f"maximum age inclusive ({t})": aged(t, " AND filing_epoch >= ?") for t in AGED},
+    "maximum age on market cap": [(CURR.format("metrics_cache"),
+                                   CURR.format("metrics_cache") + f" AND filing_epoch > {ep(TOO_OLD)}")],
     "maximum age 594 days": [("MAX_FY_AGE_DAYS = 595", "MAX_FY_AGE_DAYS = 594")],
     "maximum age 596 days": [("MAX_FY_AGE_DAYS = 595", "MAX_FY_AGE_DAYS = 596")],
     "every read a day early": [(DAY, DAY + " - 86400")],
