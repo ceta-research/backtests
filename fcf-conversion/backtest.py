@@ -764,9 +764,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                    "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both
     output.update({
-        "lag_rule": lag.block(),         # the screen's FY reads: equal in drop, ltp and both
         "universe_rules": ub,            # the fetch's removals: equal in drop, ltp and both
         "statement_pair_guard": gb,      # the screen only: equal in drop, ltp and both
+        "lag_rule": lag.block(),         # the screen's FY reads: equal in drop, ltp and both
         "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx} if use_costs else None,
         **({"sector_exclusion": sectors.block()} if sectors is not None else {}),   # the screen only
         **({"same_bars": same_bars_block} if same_bars_block else {}),

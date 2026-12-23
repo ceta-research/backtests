@@ -610,7 +610,7 @@ def results_failures(src):
     for name, res in runs.items():
         keys = list(res)
         tail = keys[keys.index("isin_dedup") + 1:] if "isin_dedup" in keys else keys
-        want = (["data_checks", "lag_rule", "universe_rules", "statement_pair_guard", "cost_model"]
+        want = (["data_checks", "universe_rules", "statement_pair_guard", "lag_rule", "cost_model"]
                 + (["sector_exclusion"] if name in ("none", "fin") else [])
                 + (["exit_method", "ltp"] if name != "drop" else []))
         if tail != want:
