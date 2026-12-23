@@ -13,12 +13,15 @@ equal to close, so check F's drift stays 1 and the data checks can't see it. Fou
   4. every splits_calendar row inside a holding (after its entry bar, up to its exit bar), tested for absorption:
      adjClose stepping by the row's price factor means it wasn't adjusted.
 A date with two bars keeps one, the highest adjClose and then the highest close, as the backtests' price loaders
-do. A step that reverses nets out of the holding's return and changes nothing, and so does its partner: the
-holding's earliest later step opposite to it (its log step within 25% of the reversing step's, the other way) up
-to the bar that completed the reversal. A step netted as another's partner opens no pair of its own: of up, down,
-up a bar apart, the first two net out and the third stands. A one-way step with a split row,
-or whose adjClose step equals the close's at a round ratio (and isn't a reopening after zero-volume days), is an
-artifact candidate: its step is divided out of the holding's return. A split row adjClose didn't absorb is
+do. A step that reverses nets out of the holding's return and changes nothing, together with the later un-netted
+steps in the holding up to the bar that completed the reversal that undo it: when no later step sits in that
+window (only sub-threshold moves undid it), it nets on its own; otherwise it nets only with a non-empty subset
+of the window's un-netted steps whose log sum with it stays within 25% of its own log move, choosing the closest
+match (on ties, fewest steps, then latest). A step already netted opens no group and partners no other step: of
+up, down, up a bar apart, the first two net out and the third stands; of up, up, down, down, all four net out;
+and a reversal completed by two steps (x0.5 undone by x0.5 then x4) nets all three together. A one-way step with
+a split row, or whose adjClose step equals the close's at a round ratio (and isn't a reopening after zero-volume
+days), is an artifact candidate: its step is divided out of the holding's return. A split row adjClose didn't absorb is
 rebuilt with the day's traded move restored. A split row on an artifact's day is rebuilt once, as the step, and
 the rebuilds of one holding compound. The leg's CAGR and excess are recomputed from its period returns
 (metrics.compute_metrics, the file's periods per year, fractions for a partial period).
@@ -48,6 +51,7 @@ characters (a quarterly book's windows need several). Writes only OUT.
 import argparse
 import collections
 import datetime as dt
+import itertools
 import json
 import math
 import os
@@ -204,13 +208,25 @@ def classify(cands):
     netted = set()
     for i, c in enumerate(cands):
         if c["reverses"] and i not in netted:
-            netted.add(i)
             lc = math.log(c["adj_step"])
-            j = next((j for j in range(i + 1, len(cands)) if (cands[j]["symbol"], cands[j]["rebalance"]) ==
-                      (c["symbol"], c["rebalance"]) and abs(math.log(cands[j]["adj_step"]) + lc) < 0.25 * abs(lc)
-                      and cands[j]["date"] <= c["undone_by"]), None)
-            if j is not None:
-                netted.add(j)
+            tol = 0.25 * abs(lc)
+            in_win = [j for j in range(i + 1, len(cands))
+                      if (cands[j]["symbol"], cands[j]["rebalance"]) == (c["symbol"], c["rebalance"])
+                      and cands[j]["date"] <= c["undone_by"]]
+            if not in_win:
+                netted.add(i)
+                continue
+            free = [j for j in in_win if j not in netted]
+            logs = {j: math.log(cands[j]["adj_step"]) for j in free}
+            matches = [(abs(lc + sum(logs[j] for j in sub)), sub)
+                       for r in range(1, len(free) + 1)
+                       for sub in itertools.combinations(free, r)]
+            matches = [(m, sub) for m, sub in matches if m < tol]
+            if matches:
+                best = min(m for m, _ in matches)
+                chosen = max((sub for m, sub in matches if m <= best + 1e-9), key=lambda s: (-len(s), s))
+                netted.add(i)
+                netted.update(chosen)
     for i, c in enumerate(cands):
         st = c["adj_step"]
         k = st if st >= 1 else 1 / st

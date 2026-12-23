@@ -37,17 +37,35 @@ A second leg on the same periods pins the edges and the thresholds:
         prices at that day's close: neither is read;
   XP    a 0.5x step on the partial period's exit date, undone the bar after: the undoing is past the priced exit,
         so the step doesn't net out and is a round-ratio artifact.
-A third leg holds runs of 2x and 0.5x steps by turns, a bar apart, each but the last undone by the next. A reversing
-step's partner is the earliest later opposite step inside the reversal tolerance, up to the bar that completed its
-reversal, and a step netted as another's partner opens no pair of its own, so the steps net out two by two:
+A third leg holds multi-step runs: alternating 2x and 0.5x steps, nested reversals, and reversals completed by
+two later steps. A reversing step with no later steps in its reversal window nets alone; otherwise it nets only
+with the closest-matching non-empty subset of un-netted steps in that window (within 25% of its log move; on
+ties, fewest steps, then latest), and a netted step neither opens a group nor partners another:
   UDU    up, down, up with the close moving the same: the first two net out and the third is a round-ratio
          artifact, its step divided out;
   UDUDU  five such steps, the first on the day of UDU's second (a guard keyed on the date alone would block it):
          the first four net out and the fifth stands the same way;
   UDUD   four such steps: all four net out, nothing is rebuilt;
   UDUF   up, down, up of adjClose on a flat close: the third step stands with no split signature, no rebuild;
-  FTQT   x4, x3, x0.25, x1/3: the x0.25 is the x4's earliest opposite step and nets with it, though the x1/3 also
-         falls inside the tolerance, so the x3 and the x1/3 stand as round-ratio artifacts and the holding stays flat.
+  P1S1   x2, x0.5, x0.5, x0.5, x4, x2 on days 40..45: the first two net out, the next three net together, and
+         only the last stands, rebuilding the holding back to flat;
+  P1S2   x0.5, x4, x0.5, x0.5, x2, x0.5 on days 40, 42..46: the first three net together, the next two net out,
+         and only the last stands, rebuilding back to flat;
+  P1S3   x0.25, x2, x2, x0.5, x2, x0.25 on days 40, 43, 45..48: the first three net together, the next two net
+         out, and only the last stands, rebuilding back to flat;
+  P1S4   x0.5, x0.5, x4, x2, x0.5, x2 on days 40, 42, 45..48: the first three net together, the next two net
+         out, and only the last stands, rebuilding back to flat;
+  HHD    x0.5, x0.5, x4 a bar apart: all three net together, no rebuild;
+  UUDD   x2, x2, x0.5, x0.5 a bar apart: the outer pair takes the latest match so the inner pair nets too, all
+         four net out, no rebuild;
+  UUUDDD three ups then three downs a bar apart: all six net out, no rebuild;
+  UUDQ   x2, x2, x0.25 a bar apart: all three net together, no rebuild;
+  UU55   x2, x2, x0.55, x0.45 a bar apart: the full three-step subset beats either single partner, all four net;
+  FTQT   x4, x3, x0.25, x1/3: the x0.25 is the x4's closest match (the x1/3 also sits inside the tolerance) and
+         smallest exact subset, so x4 and x0.25 net while x3 and x1/3 stand and cancel, keeping the holding flat;
+  UUDUD  x2, x2, x0.5, x2, x0.25 on days 40, 41, 43, 44, 45: day 40 takes day 43, leaving day 41's window empty
+         of free steps, so day 41 stands (neither netted alone nor sharing day 43) with days 44 and 45, keeping
+         the holding flat.
 Every period has bars after its exit date, as the warehouse has once the run's end date has passed. Each leg's
 rebuilt excess is checked against metrics.compute_metrics on returns rebuilt here by hand (each
 holding's corrections compounded, two periods per year, the partial period's fraction), and so is each rebuild's
@@ -174,12 +192,27 @@ EDGE_REBUILDS = {
     ("Z", day(P2, 110)): (-0.5, 5, 2.0, "step"), ("AF", day(P2, 130)): (-0.6, 5, 2.5, "step"),
     ("SUB", day(P1, 120)): (-0.5, 7, 2.0, "step"), ("XP", day(P3, 92)): (-0.5, 5, 2.0, "step"),
 }
-RUNS = {   # 2x and 0.5x steps by turns, a bar apart; P2 holds two so that chunk_failures' TW is held twice here too
+RUNS = {   # alternating, nested, and multi-step reversal runs across P1, P2 and P3
     "UDU": (P1, [(40, 2.0, 2.0), (41, 0.5, 0.5), (42, 2.0, 2.0)], (), ()),
     "UDUDU": (P1, [(41, 2.0, 2.0), (42, 0.5, 0.5), (43, 2.0, 2.0), (44, 0.5, 0.5), (45, 2.0, 2.0)], (), ()),
+    "P1S1": (P1, [(40, 2.0, 2.0), (41, 0.5, 0.5), (42, 0.5, 0.5), (43, 0.5, 0.5), (44, 4.0, 4.0), (45, 2.0, 2.0)],
+             (), ()),
+    "P1S2": (P1, [(40, 0.5, 0.5), (42, 4.0, 4.0), (43, 0.5, 0.5), (44, 0.5, 0.5), (45, 2.0, 2.0), (46, 0.5, 0.5)],
+             (), ()),
+    "P1S3": (P1, [(40, 0.25, 0.25), (43, 2.0, 2.0), (45, 2.0, 2.0), (46, 0.5, 0.5), (47, 2.0, 2.0),
+                  (48, 0.25, 0.25)], (), ()),
+    "P1S4": (P1, [(40, 0.5, 0.5), (42, 0.5, 0.5), (45, 4.0, 4.0), (46, 2.0, 2.0), (47, 0.5, 0.5), (48, 2.0, 2.0)],
+             (), ()),
     "UDUD": (P2, [(40, 2.0, 2.0), (41, 0.5, 0.5), (42, 2.0, 2.0), (43, 0.5, 0.5)], (), ()),
     "UDUF": (P2, [(40, 1.0, 2.0), (41, 1.0, 0.5), (42, 1.0, 2.0)], (), ()),
+    "HHD": (P2, [(40, 0.5, 0.5), (41, 0.5, 0.5), (42, 4.0, 4.0)], (), ()),
+    "UUDD": (P2, [(40, 2.0, 2.0), (41, 2.0, 2.0), (42, 0.5, 0.5), (43, 0.5, 0.5)], (), ()),
+    "UUUDDD": (P2, [(40, 2.0, 2.0), (41, 2.0, 2.0), (42, 2.0, 2.0), (43, 0.5, 0.5), (44, 0.5, 0.5), (45, 0.5, 0.5)],
+               (), ()),
+    "UUDQ": (P2, [(40, 2.0, 2.0), (41, 2.0, 2.0), (42, 0.25, 0.25)], (), ()),
+    "UU55": (P2, [(40, 2.0, 2.0), (41, 2.0, 2.0), (42, 0.55, 0.55), (43, 0.45, 0.45)], (), ()),
     "FTQT": (P3, [(40, 4.0, 4.0), (41, 3.0, 3.0), (42, 0.25, 0.25), (43, 1 / 3, 1 / 3)], (), ()),
+    "UUDUD": (P3, [(40, 2.0, 2.0), (41, 2.0, 2.0), (43, 0.5, 0.5), (44, 2.0, 2.0), (45, 0.25, 0.25)], (), ()),
 }
 
 
@@ -189,12 +222,28 @@ def nets(symbol, period, days):
 
 RUN_STEPS = sorted(nets("UDU", P1, (40, 41)) + [("UDU", day(P1, 42), False, True, ROUND_WHY)]
                    + nets("UDUDU", P1, range(41, 45)) + [("UDUDU", day(P1, 45), False, True, ROUND_WHY)]
+                   + nets("P1S1", P1, range(40, 45)) + [("P1S1", day(P1, 45), False, True, ROUND_WHY)]
+                   + nets("P1S2", P1, (40, 42, 43, 44, 45)) + [("P1S2", day(P1, 46), False, True, ROUND_WHY)]
+                   + nets("P1S3", P1, (40, 43, 45, 46, 47)) + [("P1S3", day(P1, 48), False, True, ROUND_WHY)]
+                   + nets("P1S4", P1, (40, 42, 45, 46, 47)) + [("P1S4", day(P1, 48), False, True, ROUND_WHY)]
                    + nets("UDUD", P2, range(40, 44))
                    + nets("UDUF", P2, (40, 41)) + [("UDUF", day(P2, 42), False, False, NO_SIGN)]
+                   + nets("HHD", P2, (40, 41, 42))
+                   + nets("UUDD", P2, range(40, 44))
+                   + nets("UUUDDD", P2, range(40, 46))
+                   + nets("UUDQ", P2, (40, 41, 42))
+                   + nets("UU55", P2, range(40, 44))
                    + nets("FTQT", P3, (40, 42)) + [("FTQT", day(P3, 41), False, True, ROUND_WHY),
-                                                   ("FTQT", day(P3, 43), False, True, ROUND_WHY)])
-RUN_REBUILDS = {("UDU", day(P1, 42)): (1.0, 2, 0.5, "step"), ("UDUDU", day(P1, 45)): (1.0, 2, 0.5, "step"),
-                ("FTQT", day(P3, 41)): (0.0, 1, 1 / 3, "step"), ("FTQT", day(P3, 43)): (0.0, 1, 3.0, "step")}
+                                                   ("FTQT", day(P3, 43), False, True, ROUND_WHY)]
+                   + nets("UUDUD", P3, (40, 43)) + [("UUDUD", day(P3, 41), False, True, ROUND_WHY),
+                                                    ("UUDUD", day(P3, 44), False, True, ROUND_WHY),
+                                                    ("UUDUD", day(P3, 45), False, True, ROUND_WHY)])
+RUN_REBUILDS = {("UDU", day(P1, 42)): (1.0, 6, 0.5, "step"), ("UDUDU", day(P1, 45)): (1.0, 6, 0.5, "step"),
+                ("P1S1", day(P1, 45)): (1.0, 6, 0.5, "step"), ("P1S2", day(P1, 46)): (-0.5, 6, 2.0, "step"),
+                ("P1S3", day(P1, 48)): (-0.75, 6, 4.0, "step"), ("P1S4", day(P1, 48)): (1.0, 6, 0.5, "step"),
+                ("FTQT", day(P3, 41)): (0.0, 2, 1 / 3, "step"), ("FTQT", day(P3, 43)): (0.0, 2, 3.0, "step"),
+                ("UUDUD", day(P3, 41)): (0.0, 2, 0.5, "step"), ("UUDUD", day(P3, 44)): (0.0, 2, 0.5, "step"),
+                ("UUDUD", day(P3, 45)): (0.0, 2, 4.0, "step")}
 # universe: (holdings, extra bar rows, steps, split rows, rebuilds)
 CASES = {"TEST": (HOLDINGS, (), STEPS, SPLIT_ROWS, REBUILDS),
          "EDGE": (EDGE, DUPLICATES, EDGE_STEPS, EDGE_SPLIT_ROWS, EDGE_REBUILDS),
@@ -365,7 +414,7 @@ def edge_failures(mod):
 
 
 def run_failures(mod):
-    """The third leg: runs of 2x and 0.5x steps by turns."""
+    """The third leg: alternating, nested, and multi-step reversal runs."""
     return case_failures("RUN", mod.check_leg(*case_fixture("RUN"), []))
 
 
@@ -688,11 +737,21 @@ MUTANTS = {
         ("max(end for *_, end in sp)", "max(plus(end, WINDOW_DAYS) for *_, end in sp)")],
     "a reversal netted against any later opposite step": [(' and cands[j]["date"] <= c["undone_by"]', "")],
     "a step netted as a partner free to open a pair": [(" and i not in netted", "")],
-    "a reversal's partner the latest match": [("for j in range(i + 1, len(cands))",
-                                               "for j in reversed(range(i + 1, len(cands)))")],
+    "a reversal nets with a single partner only": [("for r in range(1, len(free) + 1)", "for r in (1,)")],
+    "a reversal's partner the latest match whatever its size": [("if m <= best + 1e-9", "if True")],
+    "a reversal's partner the earliest match": [("key=lambda s: (-len(s), s)",
+                                                 "key=lambda s: (-len(s), tuple(-j for j in s))")],
+    "a reversal's subset picks the largest match on ties": [("key=lambda s: (-len(s), s)", "key=lambda s: (len(s), s)")],
+    "a partner already netted free to partner again": [("free = [j for j in in_win if j not in netted]",
+                                                        "free = in_win")],
+    "a reversal with steps in its window still netted alone": [("if not in_win:\n                netted.add(i)\n"
+                                                                "                continue", "netted.add(i)")],
+    "a reversal with no steps in its window left standing": [("if not in_win:\n                netted.add(i)\n"
+                                                              "                continue", "if not in_win:\n"
+                                                              "                continue")],
     "a partner's guard keyed on its date alone": [
         ("netted = set()", "netted, dates = set(), set()"),
-        ("netted.add(j)", 'netted.add(j)\n                dates.add(cands[j]["date"])'),
+        ("netted.update(chosen)", 'netted.update(chosen)\n                dates.update(cands[j]["date"] for j in chosen)'),
         (" and i not in netted:", ' and c["date"] not in dates:')],
     "the bar that undid a reversal not netted with it": [('cands[j]["date"] <= c["undone_by"]',
                                                           'cands[j]["date"] < c["undone_by"]')],
