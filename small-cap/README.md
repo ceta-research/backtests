@@ -50,9 +50,11 @@ rebalance_months: [7]   # July
 min_stocks: 10          # Cash if fewer qualify
 max_stocks: 30          # Top 30 by revenue growth
 weighting: equal
-filing_lag: 45 days     # Point-in-time: July rebalance sees filings through ~May 17
+filing_lag: lr-2        # Lag rule: each row from the day it was public (below)
 transaction_costs: true # Size-tiered model from costs.py
 ```
+
+Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 
 ## Academic References
 
