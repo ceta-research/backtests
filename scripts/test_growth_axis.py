@@ -59,8 +59,6 @@ IMPORT = re.compile(r"^\s*(from chart_utils import|import chart_utils)", re.M)
 PATH = re.compile(r"sys\.path\.(insert|append)\(")
 SKIP = {   # topic: (why it can't run here, a path under ROOT whose absence keeps it so, or None)
     "pairs-cointegration": ("reads pairs-screening's results, which a temp copy of the topic doesn't hold", None),
-    "pead": ("has no US results file, and makes charts/ before it opens one",
-             "pead/results/pead_US_MAJOR.json"),
 }
 NO_GROWTH = {
     "event-index-recon": "abnormal returns by event window",

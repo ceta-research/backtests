@@ -42,8 +42,11 @@ python3 beat-streaks/backtest.py --global --output beat-streaks/results/exchange
 python3 beat-streaks/screen.py
 python3 beat-streaks/screen.py --preset us --min-streak 5
 
-# Generate charts (after running backtest)
+# Generate charts (after running backtest): the US and the comparison
 python3 beat-streaks/generate_charts.py
+
+# Every chart the posts use: the US, India, Japan, Taiwan, Canada, Brazil and the comparison
+python3 beat-streaks/generate_charts.py --all-exchanges
 ```
 
 ## Results Files

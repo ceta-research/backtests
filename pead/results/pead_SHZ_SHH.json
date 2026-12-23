@@ -1,0 +1,273 @@
+{
+  "strategy": "PEAD (Post-Earnings Announcement Drift)",
+  "universe": "China",
+  "benchmark": "000001.SS",
+  "study_type": "event_study",
+  "period": "2000-2025",
+  "filters": {
+    "min_market_cap": 2000000000,
+    "min_estimate": 0.01,
+    "max_surprise": 2.0
+  },
+  "windows": [
+    1,
+    5,
+    21,
+    63
+  ],
+  "car_metrics": {
+    "overall": {
+      "n_events": 20059,
+      "car_1d": {
+        "mean": 0.1002,
+        "median": -0.0886,
+        "std": 2.5119,
+        "t_stat": 5.652,
+        "significant": true,
+        "hit_rate": 47.86,
+        "n_obs": 20059
+      },
+      "car_5d": {
+        "mean": 0.2332,
+        "median": -0.1548,
+        "std": 4.9899,
+        "t_stat": 6.598,
+        "significant": true,
+        "hit_rate": 48.21,
+        "n_obs": 19926
+      },
+      "car_21d": {
+        "mean": 0.2619,
+        "median": -0.6626,
+        "std": 9.447,
+        "t_stat": 3.899,
+        "significant": true,
+        "hit_rate": 46.18,
+        "n_obs": 19782
+      },
+      "car_63d": {
+        "mean": 1.0681,
+        "median": -1.4739,
+        "std": 18.0292,
+        "t_stat": 8.33,
+        "significant": true,
+        "hit_rate": 45.69,
+        "n_obs": 19770
+      }
+    },
+    "positive": {
+      "n_events": 6946,
+      "car_1d": {
+        "mean": 0.2977,
+        "median": 0.0474,
+        "std": 2.5963,
+        "t_stat": 9.555,
+        "significant": true,
+        "hit_rate": 51.14,
+        "n_obs": 6946
+      },
+      "car_5d": {
+        "mean": 0.4641,
+        "median": 0.0201,
+        "std": 5.1432,
+        "t_stat": 7.499,
+        "significant": true,
+        "hit_rate": 50.17,
+        "n_obs": 6907
+      },
+      "car_21d": {
+        "mean": 0.2563,
+        "median": -0.5407,
+        "std": 9.3135,
+        "t_stat": 2.279,
+        "significant": true,
+        "hit_rate": 46.89,
+        "n_obs": 6859
+      },
+      "car_63d": {
+        "mean": 1.7463,
+        "median": -0.8869,
+        "std": 17.9946,
+        "t_stat": 8.038,
+        "significant": true,
+        "hit_rate": 47.27,
+        "n_obs": 6860
+      }
+    },
+    "negative": {
+      "n_events": 13113,
+      "car_1d": {
+        "mean": -0.0035,
+        "median": -0.1519,
+        "std": 2.4553,
+        "t_stat": -0.162,
+        "significant": false,
+        "hit_rate": 46.13,
+        "n_obs": 13113
+      },
+      "car_5d": {
+        "mean": 0.1074,
+        "median": -0.2745,
+        "std": 4.9033,
+        "t_stat": 2.499,
+        "significant": true,
+        "hit_rate": 47.17,
+        "n_obs": 13019
+      },
+      "car_21d": {
+        "mean": 0.2653,
+        "median": -0.7278,
+        "std": 9.5193,
+        "t_stat": 3.168,
+        "significant": true,
+        "hit_rate": 45.81,
+        "n_obs": 12923
+      },
+      "car_63d": {
+        "mean": 0.7007,
+        "median": -1.7979,
+        "std": 18.021,
+        "t_stat": 4.418,
+        "significant": true,
+        "hit_rate": 44.85,
+        "n_obs": 12910
+      }
+    }
+  },
+  "quintile_analysis": {
+    "Q1": {
+      "n_events": 4011,
+      "surprise_range": "-200.0% to -46.7%",
+      "mean_surprise": -83.81,
+      "car_1d": -0.1245,
+      "car_5d": 0.1027,
+      "car_21d": 0.3001,
+      "car_63d": 0.3668
+    },
+    "Q2": {
+      "n_events": 4011,
+      "surprise_range": "-46.7% to -18.5%",
+      "mean_surprise": -31.31,
+      "car_1d": -0.0245,
+      "car_5d": 0.0069,
+      "car_21d": 0.0743,
+      "car_63d": 0.3821
+    },
+    "Q3": {
+      "n_events": 4011,
+      "surprise_range": "-18.5% to 0.0%",
+      "mean_surprise": -9.34,
+      "car_1d": 0.0753,
+      "car_5d": 0.1441,
+      "car_21d": 0.3574,
+      "car_63d": 1.0951
+    },
+    "Q4": {
+      "n_events": 4011,
+      "surprise_range": "0.0% to 17.9%",
+      "mean_surprise": 6.36,
+      "car_1d": 0.2043,
+      "car_5d": 0.3394,
+      "car_21d": 0.1728,
+      "car_63d": 0.9486
+    },
+    "Q5": {
+      "n_events": 4015,
+      "surprise_range": "18.0% to 200.0%",
+      "mean_surprise": 56.81,
+      "car_1d": 0.3692,
+      "car_5d": 0.5949,
+      "car_21d": 0.4081,
+      "car_63d": 2.5086
+    }
+  },
+  "yearly_stats": [
+    {
+      "year": 2014,
+      "total_events": 675,
+      "beats": 195,
+      "misses": 480,
+      "beat_rate": 28.9
+    },
+    {
+      "year": 2015,
+      "total_events": 1005,
+      "beats": 300,
+      "misses": 705,
+      "beat_rate": 29.9
+    },
+    {
+      "year": 2016,
+      "total_events": 1101,
+      "beats": 392,
+      "misses": 709,
+      "beat_rate": 35.6
+    },
+    {
+      "year": 2017,
+      "total_events": 1221,
+      "beats": 428,
+      "misses": 793,
+      "beat_rate": 35.1
+    },
+    {
+      "year": 2018,
+      "total_events": 1254,
+      "beats": 453,
+      "misses": 801,
+      "beat_rate": 36.1
+    },
+    {
+      "year": 2019,
+      "total_events": 1348,
+      "beats": 496,
+      "misses": 852,
+      "beat_rate": 36.8
+    },
+    {
+      "year": 2020,
+      "total_events": 1383,
+      "beats": 549,
+      "misses": 834,
+      "beat_rate": 39.7
+    },
+    {
+      "year": 2021,
+      "total_events": 1651,
+      "beats": 690,
+      "misses": 961,
+      "beat_rate": 41.8
+    },
+    {
+      "year": 2022,
+      "total_events": 2723,
+      "beats": 934,
+      "misses": 1789,
+      "beat_rate": 34.3
+    },
+    {
+      "year": 2023,
+      "total_events": 2704,
+      "beats": 861,
+      "misses": 1843,
+      "beat_rate": 31.8
+    },
+    {
+      "year": 2024,
+      "total_events": 3131,
+      "beats": 1013,
+      "misses": 2118,
+      "beat_rate": 32.4
+    },
+    {
+      "year": 2025,
+      "total_events": 1863,
+      "beats": 635,
+      "misses": 1228,
+      "beat_rate": 34.1
+    }
+  ],
+  "n_total_events": 20059,
+  "n_positive": 6946,
+  "n_negative": 13113
+}

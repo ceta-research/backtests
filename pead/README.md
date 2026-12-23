@@ -45,7 +45,12 @@ python3 pead/backtest.py --global --output results/exchange_comparison.json --ve
 python3 pead/screen.py
 python3 pead/screen.py --direction negative
 python3 pead/screen.py --preset india --min-mcap 10000000000
+
+# Every chart the posts use, into pead/charts/
+python3 pead/generate_charts.py
 ```
+
+The charts draw from the tracked `results/pead_{EXCHANGE}.json` files. `results/exchange_comparison.json` is a superseded run: the generator opens it but draws nothing from it.
 
 ## Key Metrics
 
