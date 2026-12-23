@@ -18,7 +18,7 @@ Moskowitz & Grinblatt (1999) showed that about half of momentum profits come fro
 - Rebalancing: Quarterly (Jan, Apr, Jul, Oct)
 - Costs: Size-tiered transaction cost model (see `costs.py`)
 
-**Data lookback:** Prices from 12 months ago to 1 month ago (skip last month to avoid short-term reversal per Jegadeesh & Titman 1993). No financial filing lag needed — prices are real-time.
+**Data lookback:** Prices from 12 months ago to 1 month ago (skip last month to avoid short-term reversal per Jegadeesh & Titman 1993). Prices need no filing lag. The market cap filter does: it reads each fiscal-year row from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag).
 
 **Academic basis:**
 - Moskowitz, T. & Grinblatt, M. (1999). "Do Industries Explain Momentum?" *Journal of Finance*, 54(4), 1249-1290.
@@ -65,4 +65,4 @@ python3 relative-strength/generate_charts.py
 
 ## Data Source
 
-Ceta Research data warehouse (FMP financial data). Stock prices: `stock_eod` (~300M rows). Sector data: `profile.sector` (GICS), read once when the backtest runs and applied to every year. The warehouse's dated profile snapshots start in December 2025, so no sector record covers the years tested. A company that changed sector, such as Facebook (now Meta), which GICS moved from Technology to Communication Services in 2018, sits in its run-day sector throughout. The effect on results is not measured. Market cap: `key_metrics` FY filings (point-in-time, 45-day lag).
+Ceta Research data warehouse (FMP financial data). Stock prices: `stock_eod` (~300M rows). Sector data: `profile.sector` (GICS), read once when the backtest runs and applied to every year. The warehouse's dated profile snapshots start in December 2025, so no sector record covers the years tested. A company that changed sector, such as Facebook (now Meta), which GICS moved from Technology to Communication Services in 2018, sits in its run-day sector throughout. The effect on results is not measured. Market cap: `key_metrics` FY filings, read under lag rule lr-2 (Strategy, above). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.

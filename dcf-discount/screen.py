@@ -2,7 +2,8 @@
 """List the picks a DCF discount rebalance would make before the entry test and cash rule.
 
 The backtest ranks up to 50 securities by highest free cash flow (FCF) yield using
-the latest annual filings 45 to 540 days old. Yield must be between the model's
+the latest annual figures lag rule lr-2 has made public (METHODOLOGY.md, Filing Lag),
+with a period end at most 540 days old. Yield must be between the model's
 minimum (about 8.78%, where DCF value is at least 1.20x market cap, a 16.7% discount)
 and 50% inclusive, and market cap must meet the leg's floor.
 Funds and ETFs are excluded, and the cash flow statement must use the leg's

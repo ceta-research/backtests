@@ -57,6 +57,10 @@ DOW_YIELD = "WHERE avail_epoch <= ? AND filing_epoch >= ?\n            ),\n     
 # Mutants of a topic on the rule, each of which must fail a scenario, or no_fy's check: (topic, scenario or "no_fy",
 # label, anchor, replacement).
 ETF_TOPICS = ("etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned")
+MOMENTUM_READS = {"price-momentum": ("metrics_cache",), "relative-strength": ("metrics_cache",),
+                  "value-momentum": ("metrics_cache", "ratios_cache"),
+                  "volume-confirmed-momentum": ("income_cache", "cashflow_cache", "metrics_cache"),
+                  "quality-momentum": ("metrics_cache", "ratios_cache", "income_cache", "cashflow_cache")}
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -279,6 +283,10 @@ MUTANTS = [
        f"FROM {table} WHERE avail_epoch <= ?", f"FROM {table} WHERE filing_epoch <= ?")
       for table in ("ratios_cache", "metrics_cache", "cf_cache")],
     ("trending-value", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    *[(topic, "us", f"the {table.split('_')[0]} read cut on the period end",
+       f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
+      for topic, tables in MOMENTUM_READS.items() for table in tables],
+    *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400") for topic in MOMENTUM_READS],
 ]
 
 
@@ -496,7 +504,7 @@ F_SCORE_OFFS = {"income_statement": {"netIncome": -1e9},
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx, **{t: etf_holders for t in ETF_TOPICS}}
-PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}, "pe-mean-revert": {"sector": "Industrials"}}
+PROFILE = {t: {"sector": "Industrials"} for t in ("ev-ebitda-relative", "pe-mean-revert", "relative-strength")}
 SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
@@ -571,7 +579,24 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
                                                   {"freeCashFlow": 1.5e10, "operatingCashFlow": 2e10},
                                                   {"freeCashFlow": 1e9, "operatingCashFlow": 2e10},
                                                   {"key_metrics": {"returnOnEquity": 0.2}}),
-                                      "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0})}
+                                      "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
+         "price-momentum": big_cap, "relative-strength": big_cap,
+         "value-momentum": alternating("financial_ratios", {"priceToEarningsRatio": 10.0},
+                                       {"priceToEarningsRatio": 60.0},
+                                       {"key_metrics": {"returnOnEquity": 0.2},
+                                        "financial_ratios": {"debtToEquityRatio": 0.5}}),
+         "volume-confirmed-momentum": every_third(alternating("income_statement", {"netIncome": 1e9},
+                                                              {"netIncome": -1e9}, {}),
+                                                  "cash_flow_statement", {"operatingCashFlow": 1e9},
+                                                  {"operatingCashFlow": -1e9}),
+         "quality-momentum": every_third(every_third(alternating("financial_ratios", {"debtToEquityRatio": 0.5},
+                                                                 {"debtToEquityRatio": 3.0},
+                                                                 {"key_metrics": {"returnOnEquity": 0.2},
+                                                                  "income_statement": {"grossProfit": 5e9,
+                                                                                       "revenue": 1e10}}),
+                                                     "income_statement", {"netIncome": 1e9}, {"netIncome": -1e9}),
+                                         "cash_flow_statement", {"operatingCashFlow": 1e9},
+                                         {"operatingCashFlow": -1e9})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}

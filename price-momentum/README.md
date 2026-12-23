@@ -8,7 +8,7 @@ Jegadeesh & Titman (1993).
 
 ## Signal
 
-1. Universe: Market cap > exchange threshold (point-in-time, 45-day filing lag)
+1. Universe: Market cap > exchange threshold (from the latest fiscal year public by then, see Data)
 2. Momentum: Compute 12M-1M return for each stock (price 12M ago → price 1M ago)
 3. Portfolio: Top 30 by 12M-1M return, equal weight. Cash if < 10 qualify.
 
@@ -68,7 +68,7 @@ python3 price-momentum/screen.py --preset india --top 50
 
 ## Data
 
-- **key_metrics**: Historical annual market cap (point-in-time, 45-day lag)
+- **key_metrics**: Historical annual market cap. Each row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 - **stock_eod**: Daily adjusted close prices (full 12M+ window)
 - **profile**: Exchange membership
 
