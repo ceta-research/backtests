@@ -69,6 +69,11 @@ INCOME_PAIR = {"garp": (("current", "\n        ),\n        -- Prior FY revenue")
                "small-cap": (("current", "\n        ),\n        -- Prior FY income"),
                              ("prior", "\n        ),\n        rev_growth AS"))}
 STALE_READS = ("income_cache", "ratios_cache")
+# The FY reads of a topic that ranks or averages a line's last few years: {cache: what stands before its cut}.
+YEAR_WINDOWS = {"fcf-compounders": dict.fromkeys(("cashflow_cache", "metrics_cache", "ratios_cache"), "\n            "),
+                "margin-expansion": dict.fromkeys(("income_cache", "metrics_cache"), "\n            "),
+                "pe-compression": {"ratios_cache": "\n                ", "metrics_cache": "\n            "},
+                "sustained-roic": dict.fromkeys(("income_cache", "balance_cache", "metrics_cache"), " ")}
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -295,7 +300,10 @@ MUTANTS = [
        f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
       for topic, tables in MOMENTUM_READS.items() for table in tables],
     *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400")
-      for topic in (*MOMENTUM_READS, *INCOME_PAIR, "revenue-accel", "earnings-consistency", "cash-conversion")],
+      for topic in (*MOMENTUM_READS, *INCOME_PAIR, *YEAR_WINDOWS, "revenue-accel", "earnings-consistency",
+                    "cash-conversion")],
+    *[(topic, "us", f"the {table.split('_')[0]} read cut on the period end", f"FROM {table}{gap}WHERE avail_epoch <= ?",
+       f"FROM {table}{gap}WHERE filing_epoch <= ?") for topic, reads in YEAR_WINDOWS.items() for table, gap in reads.items()],
     *[(topic, "us", f"the {label} income read cut on the period end", f"FROM income_cache WHERE avail_epoch <= ?{after}",
        f"FROM income_cache WHERE filing_epoch <= ?{after}")
       for topic, reads in INCOME_PAIR.items() for label, after in reads],
@@ -646,7 +654,20 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
          "earnings-consistency": every_third(
              yearly(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement", "netIncome",
                     lambda k: 0.5 if k % 4 == 3 else 1.2),
-             "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0})}
+             "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
+         # Free cash flow up 30% a year and halved every third, offset by the line: five years in a row hold one fall
+         # (the line passes) or two (it fails).
+         "fcf-compounders": every_third(
+             yearly(held({"key_metrics": {"returnOnInvestedCapital": 0.2}}), "cash_flow_statement", "freeCashFlow",
+                    lambda k: 1.3 if k % 3 else 0.5),
+             "financial_ratios", {"operatingProfitMargin": 0.3}, {"operatingProfitMargin": 0.05}),
+         "margin-expansion": big_cap,
+         "pe-compression": alternating("financial_ratios", {"priceToEarningsRatio": 10.0}, {"priceToEarningsRatio": 20.0},
+                                       {"key_metrics": {"returnOnEquity": 0.2},
+                                        "financial_ratios": {"debtToEquityRatio": 0.5}}),
+         "sustained-roic": yearly(held({"balance_sheet": {"totalCurrentLiabilities": 1e8,
+                                                          "cashAndCashEquivalents": 1e8}}),
+                                  "balance_sheet", "totalAssets", lambda k: 1.1)}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
@@ -657,7 +678,7 @@ AGE_BOUND = {"graham-timing"}
 # Topics that read income and ratios rows made public in the 5 * 365 days to the rebalance: the income years each needs.
 STALE = {"revenue-accel": 3, "earnings-consistency": 4}
 # The leg's years of FY rows, where a topic needs more than four: a book without the probe's year too.
-YEARS = {"earnings-consistency": 5}
+YEARS = {"earnings-consistency": 5, "margin-expansion": 5, "pe-compression": 5, "fcf-compounders": 7}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
@@ -671,6 +692,7 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "small-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
               ("small_cap_min", "small_cap_max"), mod.get_small_cap_bounds(exchanges))))}
 SELECT["small-cap"] = SELECT["small-value"]
+SELECT["sustained-roic"] = SELECT["income-quality"]
 
 
 def market(markets, symbol):
