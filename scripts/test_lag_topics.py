@@ -310,6 +310,9 @@ MUTANTS = [
        f"FROM {table}{gap}WHERE filing_epoch <= ?") for topic, reads in YEAR_WINDOWS.items() for table, gap in reads.items()],
     ("sustained-roic", "split_year", "an income year paired with another year's balance sheet",
      "\n                    AND ABS(bs.filing_epoch - inc.filing_epoch) < 180 * 86400", ""),
+    ("sustained-roic", "split_year", "the farthest balance sheet within 180 days taken",
+     "ORDER BY ABS(bs.filing_epoch - inc.filing_epoch), bs", "ORDER BY -ABS(bs.filing_epoch - inc.filing_epoch), bs"),
+    ("sustained-roic", "split_year", "every balance sheet within 180 days taken", "WHERE near = 1", "WHERE near >= 1"),
     *[(topic, "us", f"the {label} income read cut on the period end", f"FROM income_cache WHERE avail_epoch <= ?{after}",
        f"FROM income_cache WHERE filing_epoch <= ?{after}")
       for topic, reads in INCOME_PAIR.items() for label, after in reads],
@@ -846,7 +849,8 @@ def split_year(mod, topic):
     """A topic of SPLIT_YEAR, on a NYSE leg whose newest balance rows end a day or two off the income rows, so no
     filing date matches and the 105 days date them. While only one of the two is public on D the book is the one
     without that year's income and balance rows, never an income year beside another year's balance sheet; once both
-    are, it is the one with them."""
+    are, it is the one with them, and a second balance sheet 60 days before each year's (as a changed year end leaves)
+    changes nothing: each income year keeps its nearest."""
     full, last = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     full["key_metrics"] = [r for r in full["key_metrics"] if r["date"] != last.isoformat()]   # the cap stays the year before's
     pair = ("income_statement", "balance_sheet")
@@ -861,6 +865,10 @@ def split_year(mod, topic):
         got, old = (book(mod, topic, r, ["NYSE"], 0) for r in (rows, without))
         check((got != old) == both, f"{topic}: with {what} of {last.year} public on {D}, the book is {got}, "
               f"and without that year's rows {old}")
+    second = [{**r, **{k: 3 * v for k, v in r.items() if isinstance(v, float)}, "date": e.isoformat(), "dateEpoch": ep(e)}
+              for r in rows["balance_sheet"] for e in [date.fromisoformat(r["date"]) - timedelta(days=60)]]
+    two = book(mod, topic, {**rows, "balance_sheet": rows["balance_sheet"] + second}, ["NYSE"], 0)
+    check(two == got, f"{topic}: with a second balance sheet 60 days before each year's, the book is {two}, not {got}")
     print(f"  {topic}: a year counts once its income and balance rows are both public, each year on its own balance sheet")
 
 
