@@ -24,7 +24,7 @@ Usage:
     python3 pead/backtest.py --preset india
 
     # All exchanges
-    python3 pead/backtest.py --global --output results/exchange_comparison.json --verbose
+    python3 pead/backtest.py --global --output pead/results/exchange_comparison.json --verbose
 
     # Cap surprise magnitude to reduce outlier noise
     python3 pead/backtest.py --max-surprise 5.0

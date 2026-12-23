@@ -112,6 +112,14 @@ def ensure_output(output_dir):
     os.makedirs(output_dir, exist_ok=True)
 
 
+def legend_and_source(fig, ax):
+    """The legend goes under the axis, since each corner of the plot holds data in some market."""
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=len(ax.get_legend_handles_labels()[0]),
+              fontsize=8, frameon=False)
+    fig.text(0.99, -0.04, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
+             ha="right", va="bottom", fontsize=7, color="gray")
+
+
 def save(fig, output_dir, filename):
     path = os.path.join(output_dir, filename)
     fig.savefig(path, dpi=150, bbox_inches="tight")
@@ -166,13 +174,10 @@ def chart_car_by_streak(data, output_dir, exchange_label="US",
     ax.set_title(f"Beat Streaks: CAR by Streak Length — {exchange_label}\n"
                  f"({coverage}, N={n_total:,} streak events)",
                  fontsize=11, fontweight="bold")
-    ax.legend(loc="upper right", fontsize=8)
     ax.grid(axis="y", alpha=0.3)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-
-    fig.text(0.99, 0.01, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
-             ha="right", va="bottom", fontsize=7, color="gray")
+    legend_and_source(fig, ax)
 
     prefix = exchange_label.lower().replace(" ", "_")
     return save(fig, output_dir, f"1_{prefix}_car_by_streak.png")
@@ -213,13 +218,10 @@ def chart_car_progression(data, output_dir, exchange_label="US",
     ax.set_title(f"Beat Streak CAR Progression: {exchange_label}\n"
                  f"({coverage}, N={n_total:,} total streak events, winsorized mean)",
                  fontsize=11, fontweight="bold")
-    ax.legend(fontsize=8, loc="upper right")
     ax.grid(alpha=0.3)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-
-    fig.text(0.99, 0.01, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
-             ha="right", va="bottom", fontsize=7, color="gray")
+    legend_and_source(fig, ax)
 
     prefix = exchange_label.lower().replace(" ", "_")
     return save(fig, output_dir, f"2_{prefix}_car_progression.png")

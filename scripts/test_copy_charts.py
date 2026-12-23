@@ -8,7 +8,7 @@ no charts/ counted as unmatched, a single-topic run naming no other topic, roe-d
 chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
 never a skipped region, the bare --apply refusal, CONTENT_DIR, pead's and beat-streaks' generators drawing
 every image of their posts from the results files git tracks, pead --global rewriting those files, and
-beat-streaks' charts naming the years their events fall in. The script runs with ROOT and CONTENT pointed at
+beat-streaks' charts naming the years their events fall in, with the legend clear of the plot. The script runs with ROOT and CONTENT pointed at
 temporary trees, so nothing of either repo is written. Needs the history (git show ac956ee) and matplotlib.
 
 Usage:
@@ -309,10 +309,12 @@ def event_study_posts_draw_from_tracked_results(mod, tmp):
     for topic, (flags, images) in EVENT_POSTS.items():
         r = subprocess.run([sys.executable, os.path.join(t.root, topic, "generate_charts.py"), *flags],
                            capture_output=True, text=True, env={**os.environ, "MPLBACKEND": "Agg"})
-        need(r.returncode == 0, f"{topic}'s generator stopped on the tracked files: {(r.stdout + r.stderr)[-600:]}")
+        said = "its generator said:\n" + "\n".join(
+            line.replace(t.root + os.sep, "") for line in (r.stderr + r.stdout).splitlines() if "Saved: " not in line)
+        need(r.returncode == 0, f"{topic} stopped on the tracked files; {said[-1200:]}")
         posts = [t.blog(mod.TOPIC_DIRS[topic], *image.split("/")) for image in images]
         ret, out = t.run(apply=True, only=[topic])
-        need(ret == 0, f"{topic}: {ret} post images have no chart\n{out}")
+        need(ret == 0, f"{topic}: {ret} post images have no chart; {said}\n{out}")
         old = [p for p in posts if not read(p).startswith(b"\x89PNG")]
         need(not old, f"{topic}: not replaced by a chart: {old}")
 
@@ -342,7 +344,22 @@ def pead_global_run_rewrites_the_tracked_legs(mod, tmp):
 
 def beat_streaks_charts_name_their_events_years(mod, tmp):
     charts, titles = topic_module("beat-streaks", "generate_charts"), []
-    charts.save = lambda fig, *a: (titles.append(fig.axes[0].get_title()), charts.plt.close(fig))
+    # Every tracked file ends in 2025, so made-up years show the last one is read too, and an empty year isn't.
+    rows = [{"year": y, "total": n} for y, n in ((2003, 0), (2007, 2), (2011, 1), (2012, 0))]
+    label = charts.coverage_label({"yearly_stats": rows}, "A_B")
+    need(label == "A+B, 2007–2011", f"events in 2007 and 2011 are labelled {label!r}")
+
+    def save(fig, *a):
+        ax = fig.axes[0]
+        fig.canvas.draw()
+        legend = ax.get_legend().get_window_extent()
+        need(legend.y1 < ax.bbox.y0, f"the legend covers the plot: {ax.get_title()!r}")
+        need(not any(legend.overlaps(text.get_window_extent()) for text in fig.texts),
+             f"the legend runs into the source line: {ax.get_title()!r}")
+        titles.append(ax.get_title())
+        charts.plt.close(fig)
+
+    charts.save = save
     for path in tracked("beat-streaks/results/beat_streaks_*.json"):
         key = os.path.basename(path)[len("beat_streaks_"):-len(".json")]
         data = charts.load_exchange_data(key)

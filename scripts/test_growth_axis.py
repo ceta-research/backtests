@@ -57,8 +57,8 @@ MONTHLY = ("sector-correlation", "1_us_cumulative_growth.png", "results/backtest
 YEAR = re.compile(r"\d{4}")
 IMPORT = re.compile(r"^\s*(from chart_utils import|import chart_utils)", re.M)
 PATH = re.compile(r"sys\.path\.(insert|append)\(")
-SKIP = {   # topic: (why it can't run here, a path under ROOT whose absence keeps it so, or None)
-    "pairs-cointegration": ("reads pairs-screening's results, which a temp copy of the topic doesn't hold", None),
+SKIP = {   # topic: why it can't run here
+    "pairs-cointegration": "reads pairs-screening's results, which a temp copy of the topic doesn't hold",
 }
 NO_GROWTH = {
     "event-index-recon": "abnormal returns by event window",
@@ -424,11 +424,6 @@ def run_failures(runs):
     return [f"{topic}: {r['error']}" for topic, r in runs.items() if r["error"]]
 
 
-def skip_failures():
-    return [f"{topic}: SKIP says it {why}, but {path} exists" for topic, (why, path) in SKIP.items()
-            if path and os.path.exists(os.path.join(ROOT, path))]
-
-
 def coverage_failures(found, no_growth=NO_GROWTH):
     out = []
     for topic, (_, lines) in found.items():
@@ -570,7 +565,7 @@ def main():
     runs = run(topics)
     found = analysed(runs)
     for n, label, failures in ((1, "AXIS", axis_failures(found)), (2, "LINES", line_failures(found)),
-                               (3, "SPANS", span_failures(found)), (4, "RUNS", run_failures(runs) + skip_failures()),
+                               (3, "SPANS", span_failures(found)), (4, "RUNS", run_failures(runs)),
                                (5, "COVERAGE", coverage_failures(found)),
                                (6, "IMPORTS", import_failures({t: source(t) for t in generators()})),
                                (8, "MONTHLY", monthly_failures(found) + gap_failures()), (9, "RULE", rule_failures())):

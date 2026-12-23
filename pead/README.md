@@ -39,7 +39,7 @@ python3 pead/backtest.py
 python3 pead/backtest.py --preset india
 
 # All exchanges
-python3 pead/backtest.py --global --output results/exchange_comparison.json --verbose
+python3 pead/backtest.py --global --output pead/results/exchange_comparison.json --verbose
 
 # Current earnings surprise screen
 python3 pead/screen.py
