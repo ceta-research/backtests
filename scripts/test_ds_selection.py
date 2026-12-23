@@ -3,7 +3,7 @@
 
 Each row's avail_epoch, the day the lag rule makes it public, is set by hand. The payout, D/E, FCF and ROE reads
 take the latest row readable on the rebalance date. The Piotroski F-score's current year is the latest row made
-public in the MAX_PUBLIC_AGE_DAYS to it, and its year before is the latest readable row ending before that one,
+public in the MAX_PUBLIC_AGE_DAYS to it, and its year before is the latest row ending 300 to 430 days before that one,
 for income and balance alike. Every company scores 8 on the first four components, so its score shows its F-score
 component: 8 without one, 9 for an F of 5 or 6, 10 for 7 or more. Every mutant of the topic's source must trip a
 check, by changing the book and not by raising.
@@ -79,6 +79,23 @@ def stub(table, decoy):
             + row(date(2020, 3, 31), date(2020, 5, 1)))
 
 
+def twice(table):
+    """DEC's two years and a second row of table for the current year, the same figures dated a day before it."""
+    alone = {"inc": None, "bal": None, "fr": None, "cf": None, "roe": None, table: {"inc": CURR_I, "bal": CURR_B}[table]}
+    return year(public=date(2020, 3, 1)) + row(date(2019, 12, 30), date(2020, 3, 1), **alone)
+
+
+def before(table, days, older=False):
+    """DEC with table's year before ending `days` before the current one; older=True puts one DEC would lose on 429 back."""
+    rows = year(public=date(2020, 3, 1), **{{"inc": "prev_inc", "bal": "prev_bal"}[table]: None})
+    alone = {"inc": None, "bal": None, "fr": None, "cf": None, "roe": None}
+    ends = [(days, {"inc": PRIOR_I, "bal": PRIOR_B})] + [(429, {"inc": DECOY_I, "bal": DECOY_B})] * older
+    for gap, figures in ends:
+        end = date(2019, 12, 31) - timedelta(days=gap)
+        rows += row(end, end + timedelta(days=60), **{**alone, table: figures[table]})
+    return rows
+
+
 def aged(table, days):
     """The current row of table made public `days` before the rebalance, every other table's 120."""
     return (row(date(2017, 12, 31), date(2018, 3, 1), inc=PRIOR_I, bal=PRIOR_B)
@@ -108,6 +125,12 @@ COMPANIES = {
     "ON_DAY": (year(public=D), 10),
     "LATE": (year(prev_inc=MID_I, public=date(2020, 3, 1))
              + row(date(2020, 3, 31), NEXT, inc=BAD_I, bal=BAD_B, fr=BAD_FR, cf=BAD_CF, roe=BAD_ROE), 10),
+    # the vendor's second row of the current year, a day off, is not the year before; the year before ends 300 to
+    # 430 days before it, and is the later of two such rows
+    **{f"TWICE_{t.upper()}": (twice(t), 10) for t in ("inc", "bal")},
+    **{f"GAP_{days}_{t.upper()}": (before(t, days), score) for t in ("inc", "bal")
+       for days, score in ((299, 8), (300, 10), (430, 10), (431, 8), (730, 8))},
+    **{f"PAIR_{t.upper()}": (before(t, 301, older=True), 10) for t in ("inc", "bal")},
     # a stub row ending between the two years but public after the day is not the year before
     "STUB_INC": (stub("inc", DECOY_I), 10),
     "STUB_BAL": (stub("bal", DECOY_B), 10),
@@ -159,7 +182,7 @@ def failures(src):
 DAY = "target_epoch = utc_epoch(target_date)"
 INC_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol\n"
 BAL_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol\n"
-PREV = "            WHERE avail_epoch <= ? AND filing_epoch < curr_epoch\n"
+PREV = "            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?\n"
 INC_LATEST = ("ORDER BY filing_epoch DESC,\n"
               "                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn\n"
               "            FROM income_cache\n" + INC_JOIN)
@@ -181,6 +204,11 @@ def prev(join, where):
     return [(join + PREV, join + where)]
 
 
+def upto(cut):
+    """The year before as the latest row up to an epoch, whatever the current one's."""
+    return f"            WHERE ? + ? > 0 AND {cut}\n"
+
+
 # name: [(old, new), ...]; every `old` must occur once in the source
 MUTANTS = {
     "the ratios read cut on the period end": cut("ratios_cache"),
@@ -198,17 +226,17 @@ MUTANTS = {
     "a 365-day age bound": [("MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 365")],
     "a 401-day age bound": [("MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 401")],
     "the income year before made public before the age bound":
-        prev(INC_JOIN, "            WHERE avail_epoch <= ? - 400 * 86400\n"),
+        prev(INC_JOIN, upto(f"avail_epoch <= {ep(back(400))}")),
     "the balance year before made public before the age bound":
-        prev(BAL_JOIN, "            WHERE avail_epoch <= ? - 400 * 86400\n"),
-    "the income year before on the old period-end cut": prev(INC_JOIN, "            WHERE filing_epoch <= ? - 445 * 86400\n"),
-    "the balance year before on the old period-end cut": prev(BAL_JOIN, "            WHERE filing_epoch <= ? - 445 * 86400\n"),
-    "the income year before not yet readable": prev(INC_JOIN, "            WHERE ? IS NOT NULL AND filing_epoch < curr_epoch\n"),
-    "the balance year before not yet readable": prev(BAL_JOIN, "            WHERE ? IS NOT NULL AND filing_epoch < curr_epoch\n"),
-    "the income current year as its own year before":
-        prev(INC_JOIN, "            WHERE avail_epoch <= ? AND filing_epoch <= curr_epoch\n"),
-    "the balance current year as its own year before":
-        prev(BAL_JOIN, "            WHERE avail_epoch <= ? AND filing_epoch <= curr_epoch\n"),
+        prev(BAL_JOIN, upto(f"avail_epoch <= {ep(back(400))}")),
+    "the income year before on the old period-end cut": prev(INC_JOIN, upto(f"filing_epoch <= {ep(back(445))}")),
+    "the balance year before on the old period-end cut": prev(BAL_JOIN, upto(f"filing_epoch <= {ep(back(445))}")),
+    **{f"the {t} year before {label}": prev(join, f"            WHERE filing_epoch BETWEEN curr_epoch - {hi} AND curr_epoch - {lo}\n")
+       for t, join in (("income", INC_JOIN), ("balance", BAL_JOIN))
+       for label, hi, lo in (("a day or more back", "?", "LEAST(?, 86400)"), ("over 300 days back", "?", "? + 86400"),
+                             ("under 430 days back", "? - 86400", "?"), ("up to 860 days back", "2 * ?", "?"))},
+    **{f"the {t} current year as its own year before": prev(join, upto("filing_epoch <= curr_epoch"))
+       for t, join in (("income", INC_JOIN), ("balance", BAL_JOIN))},
     "the earliest income year before": [(INC_LATEST, INC_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
     "the earliest balance year before": [(BAL_LATEST, BAL_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
 }

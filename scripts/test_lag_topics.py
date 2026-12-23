@@ -82,9 +82,17 @@ YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
               "industry-leader": ("income_cache", "metrics_cache"),
               "market-share": ("income_cache", "metrics_cache", "ratios_cache"),
               "working-capital": ("bs_cache", "inc_cache", "metrics_cache", "ratios_cache")}
-# How many days after its period end a US line's year is filed, where it isn't 50: late enough that a year-pair topic's
-# year before is still in its 400 days on D, so a late probe leaves its line in the book.
-FILED_AFTER = dict.fromkeys(YEAR_PAIRS, 80)
+# The topics that score an F-Score on data_utils.fiscal_year_pair_sql's two years, as piotroski does: the FY caches each
+# reads beside it, and what stands between the table's name and its WHERE.
+F_SCORES = {"52-week-low": {"metrics_cache": "\n            "}, "oversold-quality": {"metrics_cache": " "},
+            "qarp": {"metrics_cache": " ", "ratios_cache": " "}}
+F_SCORE_YEARS = "fiscal_year_pair_sql(target_epoch)"
+# oversold-quality's old price filter: the lines with a year of profit, and with one of positive operating cash flow
+EARNED, CASH = (f"SELECT DISTINCT symbol FROM {t} WHERE period = 'FY' AND {c} > 0 AND {{sym_filter_sql}}"
+                for t, c in (("income_statement", "netIncome"), ("cash_flow_statement", "operatingCashFlow")))
+# How many days after its period end a US line's year is filed, where it isn't 50: late enough that the year before the us
+# scenario's probe is still in the topic's 400 days on D, so a late probe leaves its line in the book.
+FILED_AFTER = {**dict.fromkeys(YEAR_PAIRS, 80), **dict.fromkeys(F_SCORES, 90)}
 # Each year-pair topic's read of its current year, bounded by age: the table's name.
 CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "market-share": "income_cache",
                 "working-capital": "inc_cache"}
@@ -111,9 +119,22 @@ MUTANTS = [
     ("piotroski", "us", "the P/B read cut on the period end", "FROM ratios_cache WHERE avail_epoch <= ?",
      "FROM ratios_cache WHERE filing_epoch <= ?"),
     ("piotroski", "hkse_2009", "every read a day late", DAY, DAY + " + 86400"),
-    ("piotroski", "hkse_2009", "the current year anchored on the rebalance date",
-     "FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?",
-     "FROM income_cache WHERE avail_epoch <= ? AND filing_epoch > ? - 45 * 86400"),
+    *[(topic, "hkse_2009", "the current year anchored on the rebalance date", F_SCORE_YEARS,
+       F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND filing_epoch + 45 * 86400 > ")')
+      for topic in ("piotroski", *F_SCORES)],
+    *[(topic, "us", "the current income read cut on the period end", F_SCORE_YEARS,
+       F_SCORE_YEARS + '.replace("WHERE avail_epoch <= ", "WHERE filing_epoch <= ", 1)') for topic in F_SCORES],
+    *[(topic, "us", f"the {table.split('_')[0]} read cut on the period end", f"FROM {table}{gap}WHERE avail_epoch <= ?",
+       f"FROM {table}{gap}WHERE filing_epoch <= ?")
+      for topic, reads in F_SCORES.items() for table, gap in reads.items()],
+    *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400") for topic in F_SCORES],
+    *[("oversold-quality", "later_profit", f"prices for the lines with a year of {label} in the data alone",
+       "SELECT DISTINCT symbol FROM income_statement WHERE period = 'FY' AND {sym_filter_sql})", f"{sql})")
+      for label, sql in (("profit", EARNED), ("cash", CASH), ("profit and one of cash", f"{EARNED} INTERSECT {CASH}"))],
+    ("52-week-low", "age_bound", "the current year without the age bound", F_SCORE_YEARS,
+     F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND 0 < ")'),
+    ("52-week-low", "age_bound", "a 401-day age bound", F_SCORE_YEARS,
+     F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND avail_epoch + 86400 > ")'),
     ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
      DOW_YIELD.replace("avail_epoch", "filing_epoch")),
     ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
@@ -367,12 +388,13 @@ MUTANTS = [
 ]
 
 
-def book(mod, topic, rows, exchanges, seed, day=D, verbose=False):
-    """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places."""
+def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
+    """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places. whole
+    runs the topic's screen_stocks where SELECT names a part of it."""
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if hasattr(mod, "leg_rules"):
         rules.update(mod.leg_rules(exchanges, **screens._accepted_kwargs(mod.leg_rules,{"data_checks": "uncapped"})))
-    selector, extra = SELECT[topic](mod, exchanges) if topic in SELECT else (
+    selector, extra = SELECT[topic](mod, exchanges) if topic in SELECT and not whole else (
         getattr(mod, "select", None) or mod.screen_stocks, {})
     try:
         dates = screens.window_dates(mod, day, day + timedelta(days=60))
@@ -580,13 +602,20 @@ def improving(table, symbol, period_end):
     }.get(table, {})}
 
 
+def cheap_and_improving(table, symbol, period_end):
+    """improving, with a P/E of 15."""
+    pe = {"priceToEarningsRatio": 15.0} if table == "financial_ratios" else {}
+    return {**improving(table, symbol, period_end), **pe}
+
+
 def failing_years(shape, offs):
-    """shape, with every table's columns in offs failing in alternate years, offset by the line: L0 passes in 2018
-    and fails in 2019, the us scenario's first probe's current year without it and with it, so that probe's row of
-    any one table read early moves its line out of the book (key_metrics' moves its cap)."""
+    """shape, with every table's columns in offs failing in alternate years, offset by pairs of lines, so a leg of two
+    markets that read different years holds lines of both kinds. L0 passes in 2018 and fails in 2019, the us
+    scenario's first probe's current year without it and with it, so that probe's row of any one table read early
+    moves its line out of the book (key_metrics' moves its cap)."""
     def years(table, symbol, period_end):
         cols = shape(table, symbol, period_end)
-        if (period_end.year + int(symbol[1:])) % 2:
+        if (period_end.year + int(symbol[1:]) // 2) % 2:
             cols.update(offs.get(table, {}))
         return cols
     return years
@@ -669,6 +698,9 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
                                                           "returnOnInvestedCapital": 0.2}}),
          "dividend-sustainability": failing_years(improving, F_SCORE_OFFS),
          "low-debt": failing_years(improving, F_SCORE_OFFS),
+         **{t: failing_years(improving, F_SCORE_OFFS) for t in ("52-week-low", "oversold-quality")},
+         # The book is a list of lines: a cap that moves shows nothing, so the ROE fails too.
+         "qarp": failing_years(cheap_and_improving, {**F_SCORE_OFFS, "key_metrics": {"returnOnEquity": 0.02}}),
          **{t: alternating("financial_ratios", {"priceToEarningsRatio": 15.0}, {"priceToEarningsRatio": 60.0},
                            {"key_metrics": {"returnOnEquity": 0.2},
                             "financial_ratios": {"debtToEquityRatio": 0.5, "currentRatio": 2.0,
@@ -738,11 +770,12 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
 # Topics whose book on the leg's own rows must hold a line: on HKSE in April 2010 the newest readable year is 470 days old,
 # past piotroski's 445 days and the 410 days that dated the YEAR_PAIRS topics' year before under the 45-day lag.
 # market-share's book holds a line only when the probe's row is read, on some seeds, so hkse_2009 asks for one such book in all.
-NOT_EMPTY = {"piotroski", *YEAR_PAIRS} - {"market-share"}
+NOT_EMPTY = {"piotroski", *F_SCORES, *YEAR_PAIRS} - {"market-share"}
 # The topics whose fetch returns None on a leg with no FY rows.
 NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
-# Topics that read only FY rows made public in the 400 days to the rebalance.
-AGE_BOUND = {"graham-timing": ("income_statement", "balance_sheet", "key_metrics"),
+# Topics that read only FY rows made public in the 400 days to the rebalance, and the tables each bounds: an F-Score
+# bounds its income row, and reads the other statements for that row's year.
+AGE_BOUND = {"graham-timing": ("income_statement", "balance_sheet", "key_metrics"), "52-week-low": ("income_statement",),
              "fcf-growth": ("cash_flow_statement",), "industry-leader": ("income_statement",),
              "market-share": ("income_statement",), "working-capital": ("income_statement", "balance_sheet")}
 # Topics that read income and ratios rows made public in the 5 * 365 days to the rebalance: the income years each needs.
@@ -750,6 +783,9 @@ STALE = {"revenue-accel": 3, "earnings-consistency": 4}
 # The leg's years of FY rows, where a topic needs more than four: a book without the probe's year too.
 YEARS = {"earnings-consistency": 5, "margin-expansion": 5, "pe-compression": 5, "fcf-compounders": 7}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
+          # The prices pick from these scores: no FY row is read after them.
+          "52-week-low": lambda mod, exchanges: (mod.compute_piotroski_scores, {}),
+          "oversold-quality": lambda mod, exchanges: (mod.compute_piotroski, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
               "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
@@ -976,6 +1012,29 @@ def prior_year(mod, topic):
     print(f"  {topic}: the year before ends 300 to 430 days before the newest, never the same year a day off")
 
 
+def later_profit(mod, topic):
+    """oversold-quality's whole screen, on a NYSE leg whose lines all lose money, burn cash and score F 7 on the other
+    tests: it picks them whatever their RSI, and a year after D with a profit and cash coming in changes nothing."""
+    mod.RSI_MAX = 101
+    rows, end = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year)
+
+    def losing(table, r):
+        cols = improving(table, r["symbol"], date.fromisoformat(r["date"]))
+        if table == "income_statement":
+            g = cols["netIncome"] / 1e9
+            cols.update(netIncome=-1e9 / g, revenue=1e10 * g, grossProfit=2e9 * g * g)
+        return {**r, **cols, **({"operatingCashFlow": -1e8} if table == "cash_flow_statement" else {})}
+    rows.update({t: [losing(t, r) for r in rows[t]] for t in FY_TABLES})
+    later = {**rows, **{t: list(rows[t]) for t in FY_TABLES}}
+    for s in LINES:
+        for t, rs in fy_rows(s, end, end + timedelta(days=50), "USD", improving).items():
+            later[t] += rs
+    got, after = (book(mod, topic, r, ["NYSE"], 0, whole=True) for r in (rows, later))
+    check(got, f"{topic}: a leg of lines that lose money, burn cash and score F 7 gives an empty book")
+    check(after == got, f"{topic}: with a profitable year after {D} the book is {after}, not {got}")
+    print(f"  {topic}: a line that has never made a profit or cash is priced and picked, and a later year of both changes nothing")
+
+
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
@@ -1011,7 +1070,7 @@ def mutants(topics):
             try:
                 {"no_fy": no_fy, "age_bound": age_bound, "stale": stale,
                  "split_year": split_year, "negative_wc": negative_wc,
-                 "prior_year": prior_year}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                 "prior_year": prior_year, "later_profit": later_profit}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -1043,6 +1102,8 @@ def main():
             prior_year(mod, topic)
         if topic == "working-capital":
             negative_wc(mod, topic)
+        if topic == "oversold-quality":
+            later_profit(load_topic(topic), topic)
     if not args.no_mutants:
         mutants(topics)
     print("PASS")

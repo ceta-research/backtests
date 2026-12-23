@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backtest as bt
 from cr_client import CetaResearch
-from data_utils import LtpExits, add_exit_method_arg
+from data_utils import LagRule, LtpExits, add_exit_method_arg
 
 EXCHANGES = ["NYSE", "NASDAQ", "AMEX"]
 SIZES = [10, 15, 20, 30]
@@ -26,7 +26,8 @@ cr = CetaResearch()
 rebalance_dates = bt.generate_rebalance_dates(2002, 2025, "quarterly",
                                               months=bt.DEFAULT_REBALANCE_MONTHS)
 print("Fetching US data once...")
-con = bt.fetch_data_via_api(cr, EXCHANGES, rebalance_dates, verbose=False)
+lag = LagRule(bt.LAG_RULES)
+con = bt.fetch_data_via_api(cr, EXCHANGES, rebalance_dates, verbose=False, lag=lag)
 mktcap = bt.get_mktcap_threshold(EXCHANGES)
 rfr = bt.get_risk_free_rate(EXCHANGES, None)
 print(f"mktcap_min={mktcap:,.0f}  rfr={rfr:.3f}")
@@ -49,6 +50,7 @@ for n in SIZES:
     final_strat = 10000 * (1 + p["total_return"])
     final_spy = 10000 * (1 + b["total_return"])
     summary[n] = {
+        "lag_rule": lag.block(),
         "n_periods": len(valid),
         "avg_stocks": round(avg_stocks, 1),
         "cagr": round(p["cagr"] * 100, 2),

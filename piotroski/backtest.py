@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits,
-                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
+                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2, fiscal_year_pair_sql)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
@@ -181,58 +181,11 @@ def screen_and_score(con, target_date, mktcap_min):
 
     Returns dict: {symbol: (score, market_cap)}
     """
-    # The current year is the latest income row readable in the last 400 days, the year before the latest readable
-    # one ending earlier. Balance and cash-flow rows are read for those same two years (period ends within 180 days).
     target_epoch = utc_epoch(target_date)
-    fresh_since_epoch = utc_epoch(target_date - timedelta(days=400))
 
-    rows = con.execute("""
+    rows = con.execute(f"""
         WITH
-        inc_curr AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?
-        ),
-        inc_prev AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) ic USING (symbol)
-            WHERE avail_epoch <= ? AND filing_epoch < ic.curr_epoch
-        ),
-        years AS (
-            SELECT c.symbol, c.filing_epoch AS curr_epoch, p.filing_epoch AS prev_epoch
-            FROM inc_curr c JOIN inc_prev p ON p.symbol = c.symbol AND p.rn = 1
-            WHERE c.rn = 1
-        ),
-        bal_curr AS (
-            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                longTermDebt, totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch),
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache JOIN years y USING (symbol)
-            WHERE avail_epoch <= ? AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
-        ),
-        bal_prev AS (
-            SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets, totalCurrentLiabilities,
-                totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.prev_epoch),
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache JOIN years y USING (symbol)
-            WHERE avail_epoch <= ? AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
-        ),
-        cf_curr AS (
-            SELECT symbol, operatingCashFlow, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch), operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cashflow_cache JOIN years y USING (symbol)
-            WHERE avail_epoch <= ? AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
-        ),
+        {fiscal_year_pair_sql(target_epoch)},
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
@@ -289,11 +242,6 @@ def screen_and_score(con, target_date, mktcap_min):
         FROM scored
         ORDER BY symbol
     """, [
-        target_epoch, fresh_since_epoch,
-        target_epoch,
-        target_epoch,
-        target_epoch,
-        target_epoch,
         target_epoch,
         target_epoch,
         mktcap_min,

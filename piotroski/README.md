@@ -8,7 +8,7 @@ A multi-exchange backtest of Joseph Piotroski's 9-point quality checklist applie
 **Signal:** Piotroski F-Score (9 binary criteria from financial statements).
 **Portfolios:** Score 8-9 (long quality), Score 0-2 (avoid), All Value (baseline).
 **Rebalancing:** Annual (April 1, after annual reports filed).
-**Filing lag:** each statement is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year is the latest readable in the 400 days to April 1, scored against the year before it. The balance sheet and cash flow are read for those same two years, and a stock missing one isn't scored. So on a 120-day market an April book scores the year before last. The committed results predate the rule and read each statement 45 days after its period end.
+**Filing lag:** each statement is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year is the latest readable in the 400 days to April 1, scored against the year ending 300 to 430 days before it. The balance sheet is read for those same two years and the cash flow for the current one, and a stock missing one isn't scored. So on a 120-day market an April book scores the year before last. The committed results predate the rule and read each statement 45 days after its period end.
 **Period:** 1985-2025.
 **Benchmark:** S&P 500 (SPY).
 
