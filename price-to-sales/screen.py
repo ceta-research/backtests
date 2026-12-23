@@ -2,7 +2,8 @@
 """List the picks a price-to-sales rebalance would make before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by lowest price-to-sales ratio (P/S),
-using the latest annual figures 45 to 540 days old. P/S must be positive and
+using the latest annual figures lag rule lr-2 has made public (METHODOLOGY.md,
+Filing Lag), with a period end at most 540 days old. P/S must be positive and
 below 1, and market cap must exceed the leg's floor. The screen requires gross
 margin above 20%, operating margin above 5% and return on equity above 10%.
 
