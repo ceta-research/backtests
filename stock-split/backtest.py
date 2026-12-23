@@ -35,10 +35,11 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS
+from data_utils import query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V2
 from cli_utils import get_mktcap_threshold, EXCHANGE_PRESETS
 
 # ─── Parameters ───────────────────────────────────────────────────────────────
+LAG_RULES = LAG_RULES_V2
 STRATEGY_NAME = "Post-Stock Split Performance"
 # DEFAULT_MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold(use_low_threshold=True)
 DEFAULT_MIN_RATIO = 1.5             # Minimum forward split ratio
@@ -64,14 +65,17 @@ def classify_split_ratio(ratio: float) -> str:
 
 # ─── Data Fetching ────────────────────────────────────────────────────────────
 
-def fetch_splits_and_prices(client, con, args, verbose, benchmark_symbol="SPY"):
+def fetch_splits_and_prices(client, con, args, verbose, benchmark_symbol="SPY", lag=None):
     """Load split events, market cap filter, benchmark prices, and stock prices into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
 
     # 1. Load splits events
     exchange_filter = ""
+    sym_filter = "1=1"
     if args.exchanges:
         ex_list = ", ".join(f"'{e}'" for e in args.exchanges)
         exchange_filter = f"AND p.exchange IN ({ex_list})"
+        sym_filter = f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({ex_list}))"
 
     # Fund/ETF share splits are not the retail "stock split" event this study is
     # about, and they carried the retired -11.7% 5-for-1+ headline (fund splits
@@ -106,26 +110,30 @@ def fetch_splits_and_prices(client, con, args, verbose, benchmark_symbol="SPY"):
 
     # 2. Market cap filter (most recent FY key_metrics before event)
     print("  Applying market cap filter...")
-    km_sql = """
-        SELECT symbol, CAST(date AS DATE) AS filing_date, marketCap
+    km_sql = f"""
+        SELECT symbol, dateEpoch AS filing_epoch, marketCap
         FROM key_metrics
         WHERE period = 'FY' AND marketCap IS NOT NULL AND marketCap > 0
+          AND {sym_filter}
     """
     query_parquet(client, km_sql, con, "km_cache", verbose=verbose, memory_mb=4096, threads=2)
+    lag.load(client, con, args.exchanges, ["km_cache"], sym_filter, verbose=verbose)
 
     con.execute(f"""
         CREATE TABLE events AS
         WITH ranked AS (
             SELECT s.symbol, s.event_date, s.split_ratio, km.marketCap,
                    ROW_NUMBER() OVER (PARTITION BY s.symbol, s.event_date
-                                      ORDER BY km.filing_date DESC, km.marketCap DESC NULLS LAST,
+                                      ORDER BY km.filing_epoch DESC, km.marketCap DESC NULLS LAST,
                                                s.split_ratio DESC NULLS LAST) AS rn
             FROM raw_splits s
-            LEFT JOIN km_cache km ON s.symbol = km.symbol AND km.filing_date <= s.event_date
+            LEFT JOIN km_cache km ON s.symbol = km.symbol AND km.avail_epoch <= EPOCH(s.event_date)
         )
         SELECT symbol, event_date, split_ratio
         FROM ranked
         WHERE rn = 1 AND (marketCap IS NULL OR marketCap > {args.min_mktcap})
+          -- a line whose caps lr-2 can't date (no entry for its exchange) can't be sized: out
+          AND NOT EXISTS (SELECT 1 FROM km_cache u WHERE u.symbol = ranked.symbol AND u.avail_epoch IS NULL)
         QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, event_date ORDER BY split_ratio DESC) = 1
     """)
 
@@ -383,7 +391,7 @@ def aggregate(con, all_windows):
 # ─── Output ──────────────────────────────────────────────────────────────────
 
 def save_results(con, overall, by_cat, all_windows, output_dir, args,
-                 benchmark_symbol="SPY", benchmark_name="S&P 500", offset_days=0):
+                 benchmark_symbol="SPY", benchmark_name="S&P 500", offset_days=0, *, lag):
     """Save summary_metrics.json and event_returns.csv."""
     os.makedirs(output_dir, exist_ok=True)
 
@@ -417,6 +425,7 @@ def save_results(con, overall, by_cat, all_windows, output_dir, args,
         },
         "cumulative_abnormal_returns": overall,
         "by_category": by_cat,
+        "lag_rule": lag.block(),
     }
 
     json_path = os.path.join(output_dir, "summary_metrics.json")
@@ -548,8 +557,9 @@ def main():
     all_windows = PRE_WINDOWS + WINDOWS
 
     print("\nPhase 1: Loading data...")
+    lag = LagRule(LAG_RULES)
     fetch_splits_and_prices(client, con, args, args.verbose,
-                            benchmark_symbol=benchmark_symbol)
+                            benchmark_symbol=benchmark_symbol, lag=lag)
 
     print("\nPhase 2: Running event study...")
     run_event_study(con, all_windows, args.verbose, offset_days=offset_days)
@@ -562,7 +572,7 @@ def main():
     print("\nPhase 4: Saving results...")
     save_results(con, overall, by_cat, all_windows, args.output, args,
                  benchmark_symbol=benchmark_symbol, benchmark_name=benchmark_name,
-                 offset_days=offset_days)
+                 offset_days=offset_days, lag=lag)
     print("\nDone.")
 
 

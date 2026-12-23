@@ -10,7 +10,7 @@ Event study measuring cumulative abnormal returns (CAR) around forward stock spl
 
 **Type:** Event study (not a portfolio backtest)
 **Data:** FMP splits_calendar + stock_eod + key_metrics via Ceta Research API
-**Universe:** US listings (NYSE/NASDAQ/AMEX) with market cap > $500M, forward splits only
+**Universe:** US listings (NYSE/NASDAQ/AMEX) with market cap > $500M, forward splits only. The cap is the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public. A run with no `--exchange` reads every exchange, and leaves out a company whose caps lr-2 can't date.
 **Period:** 2000-2025 (1,968 events with complete price data)
 **Benchmark:** SPY
 **Execution:** MOC — the base price is the close of the trading day *after* the effective split date, so T+1 through T+252 measure only what you could capture after realistic entry

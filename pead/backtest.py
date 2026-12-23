@@ -44,11 +44,12 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, LOCAL_INDEX_BENCHMARKS, get_local_benchmark,
-                        remove_price_oscillations)
+                        remove_price_oscillations, LagRule, LAG_RULES_V2)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
+LAG_RULES = LAG_RULES_V2
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 MIN_ESTIMATE = 0.01           # |epsEstimated| > $0.01 (avoid extreme ratios)
 MAX_SURPRISE = 2.0            # Cap surprise at 200% to reduce outlier noise
@@ -61,8 +62,9 @@ START_YEAR = 2000
 END_YEAR = 2025
 
 
-def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=False):
+def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=False, lag=None):
     """Fetch earnings surprises, prices, and market cap data into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
     con.execute("SET threads TO 2")
@@ -122,6 +124,7 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
     count = query_parquet(client, mcap_sql, con, "mcap_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
     print(f"    -> {count} market cap rows")
 
     # 3. Filter by market cap (most recent FY before event)
@@ -137,7 +140,7 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
                                             s.category DESC NULLS LAST) AS rn
             FROM surprises s
             LEFT JOIN mcap_cache m ON s.symbol = m.symbol
-                AND m.filing_epoch <= EPOCH(s.event_date)
+                AND m.avail_epoch <= EPOCH(s.event_date)
         )
         SELECT symbol, event_date, surprise_pct, category
         FROM matched
@@ -575,7 +578,8 @@ def run_single(cr, exchanges, universe_name, mktcap_min, verbose=False, output_p
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
-    con = fetch_data(cr, exchanges, mktcap_min, benchmark_symbol=benchmark_symbol, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, exchanges, mktcap_min, benchmark_symbol=benchmark_symbol, verbose=verbose, lag=lag)
     if con is None:
         return None
     fetch_time = time.time() - t0
@@ -618,6 +622,7 @@ def run_single(cr, exchanges, universe_name, mktcap_min, verbose=False, output_p
 
     output = build_output(car_metrics, quintiles, yearly, results, universe_name, benchmark, mktcap_min)
 
+    output.update({"lag_rule": lag.block()})
     if output_path:
         os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
         with open(output_path, "w") as f:

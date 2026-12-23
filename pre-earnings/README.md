@@ -101,7 +101,7 @@ Statistical significance (t-stats): T-10 overall t=6.27**, habitual beater t=5.3
 - **Point-in-time beat rates**: For each event at date T, only events before T count toward that symbol's beat rate. This prevents look-ahead bias.
 - **Winsorization**: Returns winsorized at 1st/99th percentile to reduce outlier influence on means.
 - **Benchmark**: SPY for US; iShares country ETFs for international (see REGIONAL_BENCHMARKS in data_utils.py).
-- **Market cap**: Exchange-specific thresholds (see cli_utils.py MKTCAP_THRESHOLD_MAP).
+- **Market cap**: Exchange-specific thresholds (see cli_utils.py MKTCAP_THRESHOLD_MAP). The cap is the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 - **Deduplication**: Multiple records for the same symbol/date are deduplicated before analysis.
 - **No transaction costs**: This is an event study measuring population drift, not a trading strategy backtest.
 

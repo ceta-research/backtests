@@ -49,11 +49,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, REGIONAL_BENCHMARKS, get_local_benchmark,
                         LOCAL_INDEX_NAMES, domicile_sql_condition,
-                        remove_price_oscillations, filter_returns)
+                        remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
+LAG_RULES = LAG_RULES_V2
 WINDOWS = [1, 5, 21, 63]       # Trading day windows post-event
 START_YEAR = 2012               # stock_grade sparse before 2012
 END_YEAR = 2025
@@ -86,7 +87,7 @@ def grade_to_score(grade_str):
     return GRADE_SCORES.get(grade_str.lower().strip())
 
 
-def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False):
+def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False, lag=None):
     """Fetch analyst revision events, market caps, and prices via API.
 
     domicile=True restricts the universe to companies headquartered in the
@@ -94,6 +95,7 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False):
     LISTED on an exchange, which outside the US is largely foreign secondary
     listings. Opt-in so the published universe stays comparable.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
     con.execute("SET threads TO 2")
@@ -110,7 +112,7 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False):
             print(f"  Universe: domicile-filtered ({dom_cond})")
         sym_filter = f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE {profile_where})"
     else:
-        sym_filter = "1=1"
+        sym_filter = "symbol IS NOT NULL"
 
     # 1. Fetch stock_grade events (individual analyst grade changes)
     # Deduplicate by (symbol, date, gradingCompany) keeping most recent fetch.
@@ -277,6 +279,7 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False):
     mcap_count = query_parquet(client, mcap_sql, con, "mcap_cache",
                                verbose=verbose, limit=5000000, timeout=600,
                                memory_mb=4096, threads=2)
+    lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
     print(f"    -> {mcap_count} market cap rows")
 
     # Apply market cap filter: keep events where most recent FY mcap > threshold
@@ -299,7 +302,7 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False):
                    ) AS rn
             FROM final_events e
             LEFT JOIN mcap_cache m ON e.symbol = m.symbol
-                AND m.filing_epoch <= EPOCH(e.event_date)
+                AND m.avail_epoch <= EPOCH(e.event_date)
         )
         SELECT symbol, event_date, action, magnitude, mag_label, cluster_status, category
         FROM matched
@@ -710,7 +713,8 @@ def run_single(cr, exchanges, universe_name, mktcap_min, verbose=False, output_p
 
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
-    con = fetch_data(cr, exchanges, mktcap_min, verbose=verbose, domicile=domicile)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, exchanges, mktcap_min, verbose=verbose, domicile=domicile, lag=lag)
     if con is None:
         return None
     fetch_time = time.time() - t0
@@ -778,6 +782,7 @@ def run_single(cr, exchanges, universe_name, mktcap_min, verbose=False, output_p
         "n_clustered_upgrades": len([r for r in results if r["category"] == "upgrade_clustered"]),
     }
 
+    output.update({"lag_rule": lag.block()})
     if output_path:
         os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
         with open(output_path, "w") as f:
