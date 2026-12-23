@@ -35,7 +35,8 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V2
+from data_utils import (query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import get_mktcap_threshold, EXCHANGE_PRESETS
 
 # ─── Parameters ───────────────────────────────────────────────────────────────
@@ -116,7 +117,8 @@ def fetch_splits_and_prices(client, con, args, verbose, benchmark_symbol="SPY", 
         WHERE period = 'FY' AND marketCap IS NOT NULL AND marketCap > 0
           AND {sym_filter}
     """
-    query_parquet(client, km_sql, con, "km_cache", verbose=verbose, memory_mb=4096, threads=2)
+    n_caps = query_parquet(client, km_sql, con, "km_cache", verbose=verbose, memory_mb=4096, threads=2)
+    typed_if_empty(con, "km_cache", n_caps, EVENT_CAP_COLUMNS)
     lag.load(client, con, args.exchanges, ["km_cache"], sym_filter, verbose=verbose)
 
     con.execute(f"""
@@ -132,8 +134,7 @@ def fetch_splits_and_prices(client, con, args, verbose, benchmark_symbol="SPY", 
         SELECT symbol, event_date, split_ratio
         FROM ranked
         WHERE rn = 1 AND (marketCap IS NULL OR marketCap > {args.min_mktcap})
-          -- a line whose caps lr-2 can't date (no entry for its exchange) can't be sized: out
-          AND NOT EXISTS (SELECT 1 FROM km_cache u WHERE u.symbol = ranked.symbol AND u.avail_epoch IS NULL)
+          AND NOT {undated_cap_sql("km_cache", "ranked.symbol", "EPOCH(event_date)")}
         QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, event_date ORDER BY split_ratio DESC) = 1
     """)
 

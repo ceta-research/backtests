@@ -52,7 +52,8 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, get_benchmark_return,
-                        remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import get_mktcap_threshold
 
 # --- Parameters ---
@@ -154,6 +155,7 @@ def fetch_data(client, args, verbose=False, lag=None):
     n_mcap = query_parquet(client, mcap_sql, con, "mcap_cache",
                            verbose=verbose, limit=5000000, timeout=300,
                            memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", n_mcap, EVENT_CAP_COLUMNS)
     lag.load(client, con, None, ["mcap_cache"], "1=1", verbose=verbose)
     print(f"    -> {n_mcap} market cap rows")
 
@@ -175,8 +177,7 @@ def fetch_data(client, args, verbose=False, lag=None):
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
-          -- a line whose caps lr-2 can't date (no entry for its exchange) can't be sized: out
-          AND NOT EXISTS (SELECT 1 FROM mcap_cache u WHERE u.symbol = matched.symbol AND u.avail_epoch IS NULL)
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(deal_date)")}
     """)
     con.execute("DROP TABLE all_events")
 

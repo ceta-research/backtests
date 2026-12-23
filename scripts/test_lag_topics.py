@@ -25,8 +25,8 @@ held to lr-2):
   HKSE 2009: HKSE on 15 Apr 2010, a period end before 2010-12-31, so lr-2's HKSE era of 120 days (not 90);
     a topic whose START_YEAR is later skips it.
 An event topic (EVENTS) has no selection on a day: its book is its fetch's table of the events that pass its cap
-filter, on lines with an event every two weeks up to the day. One of UNDATED must also leave out a line whose FY caps
-lr-2 can't date.
+filter, on lines with an event every two weeks up to the day. Each must also size out a line whose FY caps lr-2 can't
+date (undated).
 LAG_TOPICS' pairs_universe.py is no topic folder: test_pairs_universe.py checks its reads, on the day and a day late.
 A pending topic (gate 16's LAG_PENDING) can be named with --topic to see it fail. Each of MUTANTS (a topic's read
 moved off its availability day) must fail its scenario; --no-mutants skips them. --verbose prints each book.
@@ -41,7 +41,7 @@ import math
 import os
 import sys
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import duckdb
 
@@ -109,11 +109,11 @@ RANKED = " " * 16 + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoc
 EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events", "earnings-surprise": "unique_events",
           "ma-arbitrage": "events", "pead": "unique_events", "post-earnings-dip": "beats_mcap",
           "pre-earnings": "filtered_events", "stock-split": "events", "upgrade-cluster": "unique_events"}
-# The event topics that always read every exchange, so a line lr-2 can't date too: the end of each one's cap filter.
-UNDATED = {"ma-arbitrage": ("mcap_cache", "matched"), "stock-split": ("km_cache", "ranked")}
 MUTANTS = [
-    *[(topic, "undated", "a line lr-2 can't date kept", f"AND NOT EXISTS (SELECT 1 FROM {cache} u WHERE "
-       f"u.symbol = {cte}.symbol AND u.avail_epoch IS NULL)", "") for topic, (cache, cte) in UNDATED.items()],
+    *[(topic, "undated", label, anchor, new) for topic in EVENTS for label, anchor, new in (
+        ("a line lr-2 can't date kept", "AND NOT {undated_cap_sql(", "AND NOT {'FALSE' or undated_cap_sql("),
+        ("a cap from after the event counted", '"EPOCH(', '"1e10 + EPOCH('),
+        ("an empty cap table left with no columns", "typed_if_empty(con, ", "print(con, "))],
     *[(topic, name, f"the cap read {label}", "m.avail_epoch <= EPOCH(", new) for topic in EVENTS
       for name, label, new in (("us", "cut on the period end", "m.filing_epoch <= EPOCH("),
                                ("nse", "a day late", "m.avail_epoch - 86400 <= EPOCH("))],
@@ -424,7 +424,7 @@ def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if topic in EVENTS:
         with contextlib.redirect_stdout(io.StringIO()):
-            con = fetch_events(mod, topic, FakeClient(Warehouse(rows, seed)), exchanges, rules)
+            con = fetch_events(mod, topic, EmptyBytesClient(Warehouse(rows, seed)), exchanges, rules)
         got = sorted(con.execute(f"SELECT * FROM {EVENTS[topic]}").fetchall()) if con else []
         if verbose:
             print(f"      seed {seed}: {len(got)} events, on the day {[r for r in got if r[1] == day]}")
@@ -1004,18 +1004,35 @@ def stale(mod, topic):
 
 
 def undated(mod, topic):
-    """An event topic of UNDATED: a line on an exchange with no entry (OTC) that has FY caps is out whatever its cap,
-    since lr-2 can't date them, and one with none passes as unknown, as on any exchange."""
-    rows = leg(topic, [("NYSE", "USD", None)], D)
-    big, small = LINES[0], LINES[1]
-    rows["key_metrics"] = [r for r in rows["key_metrics"] if r["symbol"] != small]
-    before = {s for s, *_ in book(mod, topic, rows, None, 0)}
-    check({big, small} <= before, f"{topic}: {big} (over the floor) and {small} (no caps) aren't both in {sorted(before)}")
-    rows["profile"] = [{**r, "exchange": "OTC"} if r["symbol"] in (big, small) else r for r in rows["profile"]]
-    got = {s for s, *_ in book(mod, topic, rows, None, 0)}
-    check(got == before - {big}, f"{topic}: with {big} and {small} on OTC the lines kept are {sorted(got)}, "
-          f"not {sorted(before - {big})}")
-    print(f"  {topic}: a line on an exchange with no entry is out when it has caps, and in when it has none")
+    """An event topic on lines with no entry for their exchange (OTC), whose caps lr-2 can't date: such a line is out
+    from 180 days after the period end of its first cap (lr-2's longest wait), to the day and whatever its cap; before
+    that, and with no caps, it passes as unknown. A cap from after the event changes nothing, nor does a dated line's
+    row with no period end, and a fetch with no cap row at all keeps every event."""
+    rows, (big, near, bare, late, holed) = leg(topic, [("NYSE", "USD", None)], D), LINES[:5]
+    ends, edge = sorted({r["date"] for r in rows["key_metrics"]}), D - timedelta(days=14 * 28)   # an event's day
+    first = {big: edge - timedelta(days=180), near: edge - timedelta(days=179)}   # the first cap's period end
+    caps = []
+    for r in rows["key_metrics"]:
+        s = r["symbol"]
+        if s == bare or (s == late and r["date"] != ends[-1]) or (s in first and r["date"] == ends[0]):
+            continue
+        if s in first and r["date"] == ends[1]:
+            r = {**r, "date": first[s].isoformat(), "dateEpoch": ep(first[s])}
+        caps.append({**r, "marketCap": 5e10})
+    kept = lambda rs: {(s, d.date() if isinstance(d, datetime) else d) for s, d, *_ in book(mod, topic, rs, None, 0)}
+    before = kept({**rows, "key_metrics": caps})
+    check({(s, edge) for s in LINES[:5]} <= before, f"{topic}: a line of {LINES[:5]} has no event on {edge}")
+    otc = [{**r, "exchange": "OTC"} if r["symbol"] in (big, near, bare, late) else r for r in rows["profile"]]
+    hole = {**next(r for r in caps if r["symbol"] == holed), "date": None, "dateEpoch": None}
+    want = {(s, d) for s, d in before if s not in first or d < first[s] + timedelta(days=180)}
+    got = kept({**rows, "profile": otc, "key_metrics": [*caps, hole]})
+    check(got == want, f"{topic}: undated lines: {sorted(got ^ want)[:6]} differ")
+    try:
+        none = kept({t: rs for t, rs in rows.items() if t != "key_metrics"})
+    except duckdb.Error as e:
+        check(False, f"{topic}: the fetch fails with no cap row at all: {e}")
+    check(before <= none, f"{topic}: with no cap row at all, {len(before - none)} events are gone")
+    print(f"  {topic}: a line lr-2 can't date is out from 180 days after its first cap's period end")
 
 
 def split_year(mod, topic):
@@ -1178,7 +1195,7 @@ def main():
             negative_wc(mod, topic)
         if topic == "oversold-quality":
             later_profit(load_topic(topic), topic)
-        if topic in UNDATED:
+        if topic in EVENTS:
             undated(mod, topic)
     if not args.no_mutants:
         mutants(topics)

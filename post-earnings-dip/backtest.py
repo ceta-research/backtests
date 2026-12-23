@@ -47,7 +47,8 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_local_benchmark, remove_price_oscillations, LagRule, LAG_RULES_V2
+from data_utils import (query_parquet, get_local_benchmark, remove_price_oscillations, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
@@ -120,9 +121,10 @@ def fetch_data(client, exchanges, mktcap_min, min_dip=MIN_DIP, verbose=False, la
           AND marketCap IS NOT NULL
           AND {sym_filter}
     """
-    query_parquet(client, mcap_sql, con, "mcap_cache",
-                  verbose=verbose, limit=5000000, timeout=600,
-                  memory_mb=4096, threads=2)
+    mcap_count = query_parquet(client, mcap_sql, con, "mcap_cache",
+                               verbose=verbose, limit=5000000, timeout=600,
+                               memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", mcap_count, EVENT_CAP_COLUMNS)
     lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
 
     # Filter beats by market cap
@@ -141,6 +143,7 @@ def fetch_data(client, exchanges, mktcap_min, min_dip=MIN_DIP, verbose=False, la
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(event_date)")}
     """)
 
     n_filtered = con.execute("SELECT COUNT(*) FROM beats_mcap").fetchone()[0]

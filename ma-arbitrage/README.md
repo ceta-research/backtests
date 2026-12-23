@@ -33,7 +33,7 @@ Windows measured: T+1, T+5, T+21, T+63 trading days post-announcement.
 
 **Deduplication:** Each deal generates multiple filings (average ~2.9 per deal, from different share classes). We deduplicate to one event per (symbol, transactionDate) pair.
 
-**Market cap:** the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public. The study reads every exchange, and a company whose caps lr-2 can't date is left out.
+**Market cap:** the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public. The study reads every exchange. On one lr-2 has no entry for, such as OTC, it leaves out a company's events from 180 days after the end of its first fiscal year with a cap.
 
 ---
 

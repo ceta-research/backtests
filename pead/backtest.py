@@ -44,7 +44,8 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, LOCAL_INDEX_BENCHMARKS, get_local_benchmark,
-                        remove_price_oscillations, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
@@ -124,6 +125,7 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
     count = query_parquet(client, mcap_sql, con, "mcap_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", count, EVENT_CAP_COLUMNS)
     lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
     print(f"    -> {count} market cap rows")
 
@@ -146,6 +148,7 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(event_date)")}
     """)
     # Deduplicate (one event per symbol per date)
     con.execute("""
