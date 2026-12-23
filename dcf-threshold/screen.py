@@ -3,7 +3,7 @@
 DCF Threshold Live Screen
 
 Shows stocks currently passing the DCF Threshold signal:
-  - FCF/MarketCap >= 8.78% (= 20% discount to Gordon Growth DCF intrinsic value)
+  - FCF/MarketCap >= 8.78% (DCF value >= 1.20x market cap, 16.7% discount)
   - Operating Cash Flow > 0
   - ROE > 8%
   - D/E < 1.5 (or null)
@@ -29,7 +29,7 @@ from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
 GROWTH_RATE = 0.025
 DISCOUNT_RATE = 0.10
 DCF_MULTIPLE = (1 + GROWTH_RATE) / (DISCOUNT_RATE - GROWTH_RATE)  # 13.67
-DISCOUNT_THRESHOLD = 0.20
+DISCOUNT_THRESHOLD = 0.20   # Value >= 1.20x market cap (16.7% discount to DCF, 1 - 1/1.20)
 FCF_YIELD_MIN = (1 + DISCOUNT_THRESHOLD) / DCF_MULTIPLE  # ~8.78%
 
 ROE_MIN = 0.08
@@ -120,7 +120,9 @@ def main():
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
     print(f"\nDCF Threshold Screen: {universe_name}")
-    print(f"Signal: FCF yield >= {FCF_YIELD_MIN*100:.2f}% (= {DISCOUNT_THRESHOLD*100:.0f}% DCF discount)")
+    implied_discount = (1 - 1 / (1 + DISCOUNT_THRESHOLD)) * 100
+    print(f"Signal: FCF yield >= {FCF_YIELD_MIN*100:.2f}% "
+          f"(value >= {1 + DISCOUNT_THRESHOLD:.2f}x MCap, {implied_discount:.1f}% DCF discount)")
     print(f"Quality: ROE > {ROE_MIN*100:.0f}%, D/E < {DE_MAX}, OCF > 0")
     print(f"Universe: MCap >= {mktcap_label} local")
     print(f"Gordon Growth Model: g={GROWTH_RATE*100:.1f}%, r={DISCOUNT_RATE*100:.0f}%, "

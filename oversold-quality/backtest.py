@@ -142,7 +142,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
 
-    # 5. Prices — extended window: RSI lookback (22 cal days before) + entry price (10 days after)
+    # 5. Prices — extended window: RSI lookback (22 cal days before) + entry price (11 days after)
     # 22 calendar days ≈ 14-16 trading days (enough for RSI-14 computation).
     # Symbol filter: only symbols with at least one profitable FY (netIncome > 0 AND OCF > 0)
     # This uses warehouse subqueries (not inline symbol lists) to keep the SQL compact.
@@ -150,7 +150,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
     date_conditions = []
     for d in rebalance_dates:
         rsi_start = d - timedelta(days=RSI_WINDOW_DAYS)
-        entry_end = d + timedelta(days=10)
+        entry_end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(
             f"(date >= '{rsi_start.isoformat()}' AND date <= '{entry_end.isoformat()}')"
         )
@@ -635,7 +635,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     # Phase 2: Run backtest
     print(f"\nPhase 2: Running {frequency} backtest (2000-2025)...")
     t1 = time.time()
-    # prices_cache holds only [R-22d, R+10d] windows, not the holding period: LTP reads stock_eod remotely.
+    # prices_cache holds only [R-22d, R+11d] windows, not the holding period: LTP reads stock_eod remotely.
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,

@@ -45,7 +45,7 @@ FIXTURE_LAG = 45
 AT_CUTOFF, IN_LAG = D - timedelta(days=FIXTURE_LAG), D - timedelta(days=FIXTURE_LAG - 1)   # readable on D, and the day after
 AT_MAX_AGE, TOO_OLD = D - timedelta(days=540), D - timedelta(days=541)
 QTR = date(2020, 1, 31)                 # a quarterly row newer than FY19: never read
-YMIN = (1 + 0.20) / ((1 + 0.025) / (0.10 - 0.025))   # 20% DCF discount as an FCF yield, ~8.78%
+YMIN = (1 + 0.20) / ((1 + 0.025) / (0.10 - 0.025))   # DCF value >= 1.20x market cap (16.7% discount) as an FCF yield, ~8.78%
 YMAX = 0.50
 P2 = float(2 ** 34)                     # a power-of-two cap: FCF / P2 is exact, so a yield can sit on a bound
 CAPS = [(FY18, MC), (FY19, MC)]

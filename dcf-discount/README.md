@@ -1,6 +1,6 @@
 # DCF Discount Value Strategy
 
-Buys companies whose market value is at least 20% below a simple discounted-cash-flow value: the Gordon Growth Model applied to the latest annual free cash flow. That condition reduces to a free cash flow yield (free cash flow / market cap) of at least 8.78%, so the screen ranks companies by FCF yield and holds the 50 highest, at equal weight, for a year.
+Buys companies whose simple discounted-cash-flow value is at least 1.20 times their market cap (a 16.7% discount to DCF value), using the Gordon Growth Model on the latest annual free cash flow. That condition reduces to a free cash flow yield (free cash flow / market cap) of at least 8.78%, so the screen ranks companies by FCF yield and holds the 50 highest, at equal weight, for a year.
 
 ## Academic Basis
 
@@ -10,9 +10,9 @@ Buys companies whose market value is at least 20% below a simple discounted-cash
 ## The Model
 
 ```
-DCF value     = FCF × (1 + g) / (r − g) = FCF × 13.67      (g = 2.5%, r = 10%)
-discount      = 1 − marketCap / (FCF × 13.67)
-discount ≥ 20%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
+DCF value  = FCF × (1 + g) / (r − g) = FCF × 13.67        (g = 2.5%, r = 10%)
+discount   = 1 − marketCap / (FCF × 13.67)
+DCF value ≥ 1.20 × marketCap  ⇔  discount ≥ 16.7%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
 ```
 
 `FCF` is the company's latest fiscal-year free cash flow. The signal doesn't depend on the share price beyond the market cap, and one set of assumptions is applied to every company and every market. A higher discount rate raises the threshold (r = 12% gives 11.12%), a lower one lowers it (r = 8% gives 6.44%).
@@ -21,7 +21,7 @@ discount ≥ 20%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
 
 | Filter | Threshold | Source |
 |--------|-----------|--------|
-| FCF yield | 8.78% to 50% (a 20% or deeper discount; a yield above 50% is treated as a data error) | `cash_flow_statement` FY / `key_metrics` FY |
+| FCF yield | 8.78% to 50% (DCF value at least 1.20× market cap, a 16.7% or deeper discount; a yield above 50% is treated as a data error) | `cash_flow_statement` FY / `key_metrics` FY |
 | Free cash flow | Above 0, reported in the market's reporting currency, on the latest filing | `cash_flow_statement` FY |
 | Market cap | At least the market's entry in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, C$500M in Canada, €500M on XETRA, ₹20B on NSE, ₩500B on KSC, SEK 5B on STO, NT$10B in Taiwan, ¥100B on JPX | `key_metrics` FY |
 | Instrument | Not flagged as a fund or ETF | `profile` |
@@ -124,7 +124,12 @@ A market invested in fewer than half of the 25 years isn't a test of the screen.
 
 ### Australia and Brazil
 
-The results directory holds `australia.json` and `brazil.json` because `generate_charts.py` reads them, but neither market is ranked here or in the comparison charts. The published Australian and Brazilian posts were withdrawn over broken split adjustments in the upstream ASX and SAO price data. This rerun reads the same price table, so it doesn't show whether that problem is gone. For checking only: Australia 5.80% a year against 3.67% for the ASX 200 (a price index), 9 years in cash; Brazil 10.25% against 8.58% for the Bovespa (which includes dividends), 6 years in cash, and 47% of the first ten names recorded in its invested years are preferred lines or units.
+The results directory holds `australia.json` and `brazil.json` because `generate_charts.py` reads them, but neither market is ranked here or in the comparison charts. The published Australian and Brazilian posts were withdrawn over broken split adjustments in the upstream ASX and SAO price data, and both legs stay withheld pending a separate decision. For checking only: Australia 5.80% a year against 3.67% for the ASX 200 (a price index), 9 years in cash; Brazil 10.25% against 8.58% for the Bovespa (which includes dividends), 6 years in cash, and 47% of the first ten names recorded in its invested years are preferred lines or units.
+
+A 2026-12-23 read-only warehouse check (`scripts/split_check.py`, plus a supplementary scan of non-reverting moves of +40% or -28.6% and bars around each split row) tested all recorded names inside their holding windows: 79 Australian names across 16 invested years (160 held line-periods, all priced) and 71 Brazilian names across 19 invested years (190 held line-periods, all priced). Because each invested year records only the first ten holdings from books of up to 45 names in Australia and 34 in Brazil, the check covers recorded names only, not the full books. `scripts/split_check.py` doesn't flag unrecorded splits below 1.8x with no `splits_calendar` row, and unrecorded splits below 1.4x still escape the supplementary scan.
+
+- **Australia (ASX):** clean of major unapplied splits or consolidations, under the 0.15pp bar (`scripts/split_check.py` net +0.000pp confirmed; +0.001pp before ruling out two flat-bar flags on `EVT.AX` 2009-11-05 and `DOW.AX` 2017-03-23). The one large single-day drop (`FPR.AX`, -56.1% on 2019-03-20 in the 2018-04 holding) is a real sell-off with no split row, and the three lines with whole-history ratios above 1,000 (`MND.AX`, `NST.AX`, `DTL.AX`) reflect long-term price growth. One small entitlement-offer step appears two days before its `splits_calendar` date: `DOW.AX` (2016-04 holding, 20-stock book) drops 5.6% on halted day 2017-03-21 matching its `53:50` factor on 2017-03-23; restoring `53/50` moves the holding from +57.1% to +66.5% and Australia's 25-year excess by +0.014pp (CAGR 5.80% to 5.81%).
+- **Brazil (SAO):** no unapplied 2-for-1 or larger split or consolidation in the recorded names, and under the 0.15pp bar (`scripts/split_check.py` net +0.029pp confirmed; +0.030pp before ruling out an absorbed flat-bar `11:10` flag on `BBDC3.SA` 2010-07-14). All 36 one-day steps of +80% or -44% (`EKTR4.SA`, `TAEE11.SA`, `TAEE3.SA`, `WHRL4.SA`) reverse inside the holding window and net out, with none on an entry or exit bar. Two recorded lines carry one unabsorbed `111:100` bonus share issue on 2021-05-03 in the 2021-04 holding (28-stock book): `CMIG3.SA` (+62.9% booked to +74.3% rebuilt, +0.016pp on leg excess) and `CMIG4.SA` (+32.4% to +41.6%, +0.013pp), moving Brazil from 10.25% (+1.67pp excess) to 10.28% (+1.70pp).
 
 ## Rerun October 2026
 

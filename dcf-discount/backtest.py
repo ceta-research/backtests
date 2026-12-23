@@ -11,12 +11,12 @@ based on the Gordon Growth Model:
     discount_pct  = (DCF_per_share - price) / DCF_per_share
                   = 1 - marketCap / (FCF * 13.67)
 
-Key insight: screening condition FCF*13.67/MarketCap > 1.20 is equivalent to
-  FCF/MarketCap >= 8.78% (price-independent signal).
+Key insight: screening condition FCF*13.67/MarketCap >= 1.20 (a 16.7% discount,
+  1 - 1/1.20) is equivalent to FCF/MarketCap >= 8.78% (price-independent signal).
 
 Parameters:
     g = 2.5% terminal growth, r = 10% discount rate, multiple = 13.67
-    Discount threshold: 20% (FCF yield >= 8.78%)
+    Valuation threshold: DCF value >= 1.20x market cap (16.7% discount, FCF yield >= 8.78%)
     FCF yield cap: 50% (the published regional screens use the same 8.78% to 50% band)
     MarketCap minimum: $1B
     Portfolio: Top 50 by FCF yield (= deepest discount), equal weight
@@ -66,8 +66,8 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 GROWTH_RATE = 0.025         # g = 2.5% terminal growth
 DISCOUNT_RATE = 0.10        # r = 10% discount rate
 DCF_MULTIPLE = (1 + GROWTH_RATE) / (DISCOUNT_RATE - GROWTH_RATE)  # 13.67
-DISCOUNT_THRESHOLD = 0.20   # 20% discount to computed DCF
-# Condition: FCF * DCF_MULTIPLE / marketCap > (1 + DISCOUNT_THRESHOLD)
+DISCOUNT_THRESHOLD = 0.20   # Value >= 1.20x market cap (16.7% discount to DCF, 1 - 1/1.20)
+# Condition: FCF * DCF_MULTIPLE / marketCap >= (1 + DISCOUNT_THRESHOLD)
 # Equivalent FCF yield: (1 + DISCOUNT_THRESHOLD) / DCF_MULTIPLE
 FCF_YIELD_MIN = (1 + DISCOUNT_THRESHOLD) / DCF_MULTIPLE  # ~8.78%
 FCF_YIELD_MAX = 0.50        # FCF yield cap, as in the published regional screens
@@ -237,7 +237,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for high FCF yield (= deep DCF discount) stocks.
 
-    Signal: FCF/MarketCap from FCF_YIELD_MIN (equivalent to 20% DCF discount) to FCF_YIELD_MAX,
+    Signal: FCF/MarketCap from FCF_YIELD_MIN (DCF value >= 1.20x market cap, 16.7% discount) to FCF_YIELD_MAX,
     on each company's latest FY filing.
     Returns list of (symbol, market_cap) tuples sorted by FCF yield DESC (deepest discount first).
     With figures=True each tuple also includes the FCF yield.
@@ -488,7 +488,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     mktcap_min = leg_rules(exchanges)["mktcap_min"]
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "Same-day close" if offset_days == 0 else "Next-day MOC"
-    signal_desc = (f"FCF yield {FCF_YIELD_MIN*100:.2f}% (= {DISCOUNT_THRESHOLD*100:.0f}% DCF discount) to "
+    implied_discount = (1 - 1 / (1 + DISCOUNT_THRESHOLD)) * 100
+    signal_desc = (f"FCF yield {FCF_YIELD_MIN*100:.2f}% "
+                   f"(value >= {1 + DISCOUNT_THRESHOLD:.2f}x MCap, {implied_discount:.1f}% DCF discount) to "
                    f"{FCF_YIELD_MAX*100:.0f}% on the latest FY filing, "
                    f"MCap >= {mktcap_min/1e9:.0f}B local, top {MAX_STOCKS} by FCF yield")
     print_header("DCF DISCOUNT BACKTEST", universe_name, exchanges, signal_desc)

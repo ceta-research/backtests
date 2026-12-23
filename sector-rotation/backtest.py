@@ -56,14 +56,19 @@ MIN_ENTRY_PRICE = 0.50        # Skip stocks below this price at entry (data arti
 SECTOR_RETURN_MAX = 5.0       # Sanity cap on 12-month stock returns for sector scoring
 BACKTEST_START = 2000
 BACKTEST_END = 2025
+PRICE_END_DATE = date(2026, 3, 1)  # Upper bound for price fetch and rebalance grid
+PRICE_WINDOW_DAYS = 15             # Quarter-start price window (days 1..15)
 
 
-def generate_rebalance_dates(start_year, end_year, months):
-    """Generate quarter-start rebalance dates."""
+def generate_rebalance_dates(start_year, end_year, months, end_date=None):
+    """Generate quarter-start rebalance dates, optionally capped at end_date."""
     dates = []
     for year in range(start_year, end_year + 1):
         for month in months:
-            dates.append(date(year, month, 1))
+            d = date(year, month, 1)
+            if end_date is not None and d > end_date:
+                continue
+            dates.append(d)
     return sorted(dates)
 
 
@@ -144,9 +149,9 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
         FROM stock_eod
         WHERE {price_sym_filter}
           AND EXTRACT(MONTH FROM CAST(date AS DATE)) IN (1, 4, 7, 10)
-          AND EXTRACT(DAY FROM CAST(date AS DATE)) <= 15
+          AND EXTRACT(DAY FROM CAST(date AS DATE)) <= {PRICE_WINDOW_DAYS}
           AND CAST(date AS DATE) >= '1999-01-01'
-          AND CAST(date AS DATE) <= '2026-03-01'
+          AND CAST(date AS DATE) <= '{PRICE_END_DATE.isoformat()}'
           AND adjClose IS NOT NULL
           AND adjClose > 0
     """
@@ -247,7 +252,7 @@ def get_prices_at(con, symbols, year, month, offset_days=0):
         return {}
     sym_list = ", ".join(f"'{s}'" for s in symbols)
     start = date(year, month, 1) + timedelta(days=offset_days)
-    end = date(year, month, 15)
+    end = date(year, month, PRICE_WINDOW_DAYS)
     if start > end:
         end = start + timedelta(days=14)
     result = con.execute(f"""
@@ -306,7 +311,7 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, n_worst=N_
                                           offset_days=offset_days)
         exit_prices_map = get_prices_at(con, symbols, exit_date.year, exit_date.month)
         # LTP fills only for periods that clear the entry-side cash guard below.
-        # Empty exit map = past the price cache (the 2026-01 -> 2026-04 stub), not a delisting: no fills.
+        # Empty exit map = no exit prices in cache, not a delisting: no fills.
         ltp_fill = (ltp.fill(symbols, entry_prices_map, exit_prices_map, entry_date, exit_date,
                              offset_days=offset_days, min_entry_price=MIN_ENTRY_PRICE)
                     if ltp and exit_prices_map and entry_buyable_prices(
@@ -504,9 +509,14 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
           f"{', funds/ETFs excluded' if exclude_funds else ''}")
     print("=" * 65)
 
-    # Generate rebalance dates
+    # Cap rebalance dates at both BACKTEST_END's final exit and PRICE_END_DATE's full price window
+    grid_end = min(
+        date(BACKTEST_END + 1, min(DEFAULT_REBALANCE_MONTHS), 1),
+        PRICE_END_DATE - timedelta(days=PRICE_WINDOW_DAYS - 1),
+    )
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, BACKTEST_END + 1,
-                                               DEFAULT_REBALANCE_MONTHS)
+                                               DEFAULT_REBALANCE_MONTHS,
+                                               end_date=grid_end)
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data...")
@@ -548,22 +558,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # B006: count over `executed`, not `valid`. Using `valid` drops periods the
     # strategy DID run but the benchmark cannot price, understating the honest
-    # cash rate, which is the defect this convention exists to prevent.
-    #
-    # CORRECTION to an earlier version of this comment, which claimed `executed`
-    # excludes this topic's trailing stubs. IT DOES NOT. The price fetch stops
-    # at 2026-03-01 while the rebalance grid runs to 2026-10, so the last few
-    # periods cannot be run -- but they are recorded at lines 286 and 320 as
-    # portfolio_return 0.0 with stocks_held 0, i.e. as CASH, not as None. They
-    # therefore pass the filter below and inflate both cash_periods and
-    # total_rebalances. No results.append site in this repo writes a None
-    # portfolio_return (204 checked), so `executed == results` everywhere and
-    # the filter is a forward guard, not a live exclusion.
-    #
-    # Consequence for the re-run, logged in DATA_QUALITY_ISSUES.md: this topic's
-    # cash count rises by ~3 per exchange for reasons that are NOT honest cash.
-    # Capping the grid at the price-fetch date is the real fix and needs a run
-    # to verify, so it is deliberately not done here.
+    # cash rate, which is the defect this convention exists to prevent. The
+    # rebalance grid above is capped to PRICE_END_DATE so unrunnable trailing
+    # periods are never generated.
     executed = [r for r in results if r["portfolio_return"] is not None]
     cash_periods = sum(1 for r in executed if r["stocks_held"] == 0)
     invested = [r["stocks_held"] for r in executed if r["stocks_held"] > 0]

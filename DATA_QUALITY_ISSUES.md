@@ -2,7 +2,7 @@
 
 Known data quality issues affecting backtests. All strategies in this repo are affected unless noted otherwise.
 
-Last updated: 2026-11-29
+Last updated: 2026-12-23
 
 ---
 
@@ -90,12 +90,22 @@ Generated from our register of known defects in FMP's data. The register is kept
 
 ## ASX (Australian Securities Exchange)
 
-**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp. dividend-growth's ported code runs Australia as its 14th leg; the check runs on that leg at its rerun.
+**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp. dividend-growth's ported code runs Australia as its 14th leg, and rising-yield's ported code lists Australia in `PRESETS`; the check runs on those legs at their reruns. Outside those split-checked legs (`asset-growth` and `52-week-high`), ASX isn't excluded across the repo: `cli_utils.EXCHANGE_PRESETS` defines `australia` (`ASX`), 23 topics include ASX in their `--global` or `run_all_exchanges.py` market lists, 23 topics hold committed ASX JSON result files (17 `returns_ASX.json` plus 8 files under other names), and 17 `exchange_comparison.json` files include ASX. Those other committed and published figures aren't verified clean.
 **Issue:** FMP `adjClose` has incorrect stock split/consolidation adjustments
 **Severity:** Fatal (produces 58%+ CAGR artifacts)
 
+**Excluded in code (32 topics):**
+- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
+
+**Price guards relied on by remaining topics:**
+- `data_utils.filter_returns()` (75 `backtest.py` files; `earnings-surprise` mirrors the floor and cap in SQL without calling it): drops entries below `min_entry_price=1.0` (local currency units) and caps single-period returns at `max_single_return=2.0` (200% default; 300% in `graham-net-net`, `small-cap`, `small-value` and `trending-value`; disabled via `None` in the eight `DataChecks` topics; unused in `qarp`, `low-pe`, `sector-correlation`, and event studies such as `beat-streaks`, `pead` and `upgrade-cluster`, which winsorize event returns instead). The cap is upside-only, so downward split artifacts pass through.
+- `data_utils.remove_price_oscillations()` (82 `backtest.py` files): deletes 1-to-2-day spikes that revert (tier 1 >= 2.0x; tier 2 >= 1.3x with >= 5 occurrences per symbol, restricted since 2026-08-21 to neighbours within 10 calendar days). It catches reverting spikes, not permanent one-way split steps.
+- `data_utils.DataChecks` (8 topics' code: `dc-1` in `asset-growth`, `cyclical-timing`, `defensive-quality` and `deleveraging`; `dc-3` in `52-week-high`, `dividend-growth`, `fcf-conversion` and `rising-yield`): replaces the 200% cap with holiday-row, zero-volume, market-cap, adjustment-factor drift, and large-move checks (`dc-3` adds the stale-repeat rule and reviewed hand list). When both `adjClose` and `close` step together by the split ratio, `adjClose / close` stays 1 so check F can't see it, which is why rerun legs run `scripts/split_check.py`.
+- `data_utils.validate_price_data()` (non-blocking warning when max/min `adjClose` exceeds 1,000x): defined in `data_utils.py`, currently called by zero `backtest.py` scripts.
+
 **Evidence:**
-- 314 stocks with max/min adjClose ratios exceeding 1,000x
+- 314 stocks with max/min adjClose ratios exceeding 1,000x (measured 2026-03-03)
 - IIQ.AX (INOVIQ Ltd): adjClose oscillates between ~25 and ~15,000
 - NCR.AX: 11.7 million x price ratio (0.0001 to 1,635.10)
 - Produces extreme annual returns: 2005 (+740%), 2008 (+698%)
@@ -122,31 +132,42 @@ HAVING price_ratio > 1000
 ORDER BY price_ratio DESC
 ```
 
-**Filed:** FMP bug report (2026-03-03) documenting 314 affected ASX symbols.
+**Vendor status (not re-tested):** FMP bug report filed 2026-03-03 documenting 314 affected ASX symbols. FMP replied with a partial fix for actively traded ASX symbols; many micro-caps in the original 314-symbol list were accepted as genuine value loss (false positives) on review. A 2026-03-23 follow-up check (drafted, not confirmed sent) still flagged `BLY.AX` (Boart Longyear): `adjClose` read A$116,224 in October 2007 against an April 2007 IPO around A$1.76 to A$2.10 and a profile price of A$2.91, consistent with applying a cumulative 60,000x consolidation factor (10x in 2010, 300x in 2019, 20x in 2021) across intervening dilutive equity raises. Neither FMP's partial ASX fix nor `BLY.AX` has been re-tested against the warehouse or FMP's live API since that draft.
 
 ---
 
 ## SAO (Sao Paulo Stock Exchange, Brazil)
 
-**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun, as for ASX above. asset-growth's check of 2026-11-11 found no artifact moving its Brazil leg by 0.15pp. It rests on one person's call: CEAB3.SA's -47.5% on 2026-10-26, which the check's round-ratio test flags as a candidate, is a real drop, the sell-off after Brazil's election. SBT News gives CEAB3 -41.7% from 23 October to 9 November, matching the vendor's 13.84 to 8.07, and no split is on record. A rerun of the check on that file passes `--not-artifact CEAB3.SA:2026-07-01:2026-10-26`. With it the leg nets +0.084pp: three bonus issues adjClose hadn't absorbed (CMIG3.SA's in 2010 and 2021, DEXP4.SA's in 2025), rebuilt with the bonus shares restored. 52-week-high ranks Brazil too: its check, on its November 2026 books, nets +0.0742pp over 10 rebuilds, under the bar, with 4 more spans booked by the hand list and no row passed as `--not-artifact` (`52-week-high/results/split_check/SAO.json`). A scan of those books for splits inside its 252-bar lookback moves Brazil +0.06pp.
-**Issue:** Same FMP `adjClose` issue as ASX
+**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun, as for ASX above. asset-growth's check of 2026-11-11 found no artifact moving its Brazil leg by 0.15pp. It rests on one person's call: CEAB3.SA's -47.5% on 2026-10-26, which the check's round-ratio test flags as a candidate, is a real drop, the sell-off after Brazil's election. SBT News gives CEAB3 -41.7% from 23 October to 9 November, matching the vendor's 13.84 to 8.07, and no split is on record. A rerun of the check on that file passes `--not-artifact CEAB3.SA:2026-07-01:2026-10-26`. With it the leg nets +0.084pp: three bonus issues adjClose hadn't absorbed (CMIG3.SA's in 2010 and 2021, DEXP4.SA's in 2025), rebuilt with the bonus shares restored. 52-week-high ranks Brazil too: its check, on its November 2026 books, nets +0.0742pp over 10 rebuilds, under the bar, with 4 more spans booked by the hand list and no row passed as `--not-artifact` (`52-week-high/results/split_check/SAO.json`). A scan of those books for splits inside its 252-bar lookback moves Brazil +0.06pp. rising-yield's ported code also lists Brazil in `PRESETS`; the check runs on that leg at its rerun. Outside those split-checked legs (`asset-growth` and `52-week-high`), SAO isn't excluded across the repo: `cli_utils.EXCHANGE_PRESETS` defines `brazil` (`SAO`), 30 topics include SAO in their `--global` or `run_all_exchanges.py` market lists, 23 topics hold committed SAO JSON result files (15 `returns_SAO.json` plus 12 files under other names, excluding archived pre-MOC `altman-z` output), and 22 `exchange_comparison.json` files include SAO. Those other committed and published figures aren't verified clean.
+**Issue:** Same FMP `adjClose` issue as ASX, plus B3 quotation-factor transitions (`FATCOT`) and cumulative reverse-split scaling on diluted shares
 **Severity:** Fatal (produces 3,250% single-year returns)
 
+**Excluded in code (32 topics):**
+- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
+
+**Price guards relied on by remaining topics:** Same shared guards as ASX above: `data_utils.filter_returns()` (`min_entry_price=1.0`, upside-only `max_single_return=2.0` default; event studies such as `beat-streaks`, `pead`, `pre-earnings` and `upgrade-cluster` winsorize event returns instead), `data_utils.remove_price_oscillations()` (reverting spikes within 10 calendar days, not permanent one-way split steps), `data_utils.DataChecks` plus `scripts/split_check.py` on rerun legs, and `data_utils.validate_price_data()` (unused by `backtest.py` scripts).
+
 **Evidence:**
-- 20+ stocks with >1,000x price ratios in 2007 alone
+- 20+ stocks with >1,000x price ratios in 2007 alone (measured 2026-03-03)
 - CTNM3.SA: max adjClose 132,118,525 vs min 37.90 (3.5 million x ratio)
 - CEDO3.SA: 880,395x ratio
 - CGAS3.SA: 701,818x ratio
 - LUXM3.SA: 147,122x ratio
 
-**Root cause:** Same as ASX. Reverse splits and consolidations not applied retroactively to adjClose.
+**Root cause:** Same unadjusted reverse splits and consolidations as ASX, plus two Brazil-specific defects seen in the 2026-03-23 follow-up check: B3 per-lot (`FATCOT=1000`) to per-share (`FATCOT=1`) quotation-factor changes not applied during ingestion, and cumulative reverse-split factors applied retroactively across dilutive capital raisings.
 
 **Impact on backtests:**
 - Interest Coverage: 39.44% CAGR (artifact), 3,250% single-year return in 2013
 - QARP: Not tested
 - Low P/E: Not tested
 
-**Filed:** Included in FMP bug report (2026-03-03).
+**Vendor status (not re-tested):** Included in the 2026-03-03 FMP bug report. FMP replied that it had reset several SAO symbols, though a 2026-03-23 follow-up check (drafted, not confirmed sent) found three originally cited symbols still broken on FMP's API:
+- `CTNM3.SA`: 1,020x intraday drop on 2007-08-10 (`adjOpen` 50,867.40 to `adjClose` 49.87) from B3's `FATCOT=1000` to `FATCOT=1` quotation-factor transition, plus an empty `splits_calendar` despite three corporate actions (Sep 2002 15:1 bonus issue, Sep 2015 4:1 split, Aug 2024 5:1 reverse split).
+- `CEDO3.SA`: `adjClose` oscillates on consecutive trading days between R$3.2M+ and ~R$10K to R$13K (2007-02-08 3,238,320.75 to 2007-02-09 12,801.76 and back on 2007-02-12; 500x drop on 2007-10-24), consistent with inconsistent application of its November 2007 500:1 consolidation factor.
+- `PDGR3.SA`: `adjClose` of R$8.57 billion per share on 2010-01-04 (against ~R$8.50 to R$9.11 unadjusted), consistent with applying a cumulative reverse-split factor across 9 consolidations without accounting for intervening dilutive capital raisings.
+
+Neither FMP's SAO resets nor these three symbols (`CTNM3.SA`, `CEDO3.SA`, `PDGR3.SA`) have been re-tested against the warehouse or FMP's live API since that draft.
 
 ---
 
@@ -226,9 +247,6 @@ Q4 2010: |XLY -43.2% - SPY +11.4%| = 54.6% > 45% threshold → correctly filtere
 US_MAJOR (NYSE+NASDAQ+AMEX), BSE, NSE, STO, TSX, SHZ, HKSE, SET, XETRA, SHH, SIX, TAI, KSC, SES, OSL, MIL, KLS, JKT
 
 Clean here means adjClose. Other fields on these exchanges can still be wrong: see Known defects in FMP's data, at the top of this file.
-
-### JPX and LSE — FY data fixed, adjClose unverified
-FY data now exists for both exchanges (resolved 2026-03-09). adjClose quality check still needed before adding to backtests. See JPX and LSE sections above.
 
 ### JNB (Johannesburg Stock Exchange) — moderate quality concern
 **Status:** Included with documented caveat
@@ -536,10 +554,13 @@ recomputes CAR per domicile group using the study's own winsorization. It
 generalises to any topic that writes per-event CSVs. SQL-only version is Q9 in
 `ts-content-creator/content/_ready/momentum-05-analyst-revision/backtest.sql`.
 
-**Unchecked and likely affected**, same `stock_grade` + exchange-filter pattern:
-`upgrade-cluster` (same table, start here), `pead`, `revenue-surprise`,
-`pre-earnings`, `beat-streaks`, `stock-split`, `index-recon`, `ma-arbitrage`,
-`spinoff`.
+**Checked on 2026-08-29:** all nine event-study topics (`upgrade-cluster`,
+`pead`, `revenue-surprise`, `pre-earnings`, `beat-streaks`, `stock-split`,
+`event-index-recon`, `ma-arbitrage`, `spinoff`) were checked on 2026-08-29.
+Six (`upgrade-cluster`, `pead`, `revenue-surprise`, `pre-earnings`,
+`beat-streaks`, `stock-split`) received guards, chart fixes or
+`RESULTS_PROVENANCE.md` notes the same day; `event-index-recon`,
+`ma-arbitrage` and `spinoff` carry none.
 
 ### Backtests were not bit-reproducible until 2026-10-10 (found 2026-08-13)
 
@@ -2114,13 +2135,16 @@ Sign is positive here (removing funds *helps*), opposite to `small-cap`. Third t
 third direction: measure, never assume. Screening logic left unchanged, disclosed in
 the content.
 
-**Still unchecked.** Only `revenue-accel`, `small-cap`, `sector-rotation` and, since
-October 2026, `price-to-sales` (US only) carry an `isFund` diagnostic.
-These rank on a revenue-derived metric with no guard at all: `market-share`,
-`ocf-growth`, `revenue-surprise` and `owner-earnings`, and `fcf-conversion` in its committed
-results. Measure `--exclude-funds` on each when its topic next comes up for a rerun.
-fcf-conversion's code removes the lines the profile flags as funds or ETFs, under universe rules
-ur-3, since November 2026.
+**Still unchecked.** Six topics carry an opt-in `--exclude-funds` (`isFund` /
+`isEtf`) diagnostic: `revenue-accel`, `small-cap`, `sector-rotation`,
+`sector-momentum` (since 2026-08-19), `revenue-surprise` (since 2026-08-19; US
+sensitivity in `revenue-surprise/README.md`) and `price-to-sales` (measured on
+US in October 2026). `dcf-discount` and `stock-split` filter `isFund` and
+`isEtf` directly, and topics on `UniverseRules` (including `fcf-conversion`
+under `ur-3`, whose committed results carry `ur-3` since November 2026) drop
+profile-flagged funds and ETFs by default. These rank on a revenue-derived
+metric without a fund guard: `market-share`, `ocf-growth` and `owner-earnings`.
+Measure `--exclude-funds` on each when its topic next comes up for a rerun.
 
 **price-to-sales: measured on the US leg (2026-10-14).** The rerun US book has mutual-fund
 share classes (PRGTX, JTSSX, SMTAX, JMUEX, GEMAX, FLCSX) among its ten recorded lowest-P/S
@@ -2143,9 +2167,9 @@ Removing funds *hurts* here, as in `small-cap`: without them the US book returns
 2020 against +20.60% and -1.76% in 2019 against +4.03%, so the fund share classes damped the
 2018-2020 fall. The return differs in 13 of 26 years, all from 2013. The US result doesn't rest
 on the funds: it is 5.71 points a year ahead of the S&P 500 without them. The other 15
-markets weren't run without funds. fcf-conversion was rerun in the first wave without a
-funds-excluded run; its code now leaves the lines the profile flags as funds or ETFs out of the
-universe (ur-3), and a BDC or SPAC the flags miss stays.
+markets weren't run without funds. fcf-conversion's first-wave rerun had no funds-excluded run; its November 2026
+rerun and code leave the lines the profile flags as funds or ETFs out of the
+universe (ur-3), while a BDC or SPAC the flags miss stays.
 
 ---
 
@@ -2715,37 +2739,32 @@ Fix is to cap the rebalance grid at the price-fetch date, or to skip rather than
 append past it. Either changes published numbers and needs a run to verify, so
 B006 left it alone.
 
-### ts-content-creator's fact-check gates use the wrong cash denominator
+**Code fixed 2026-12-23.** Both topics now share a single `PRICE_END_DATE`
+(`2026-03-01`) and `PRICE_WINDOW_DAYS` (`15`) across their price SQL and
+rebalance grid cap, ending the grid at `2026-01-01` (104 periods, 2000-2025).
+Reruns no longer append the three 2026 stub periods or mark full-length legs
+truncated. Committed results still date from August 2026 and await rerun.
+
+### ts-content-creator's fact-check gates and the cash denominator
 
 Two scripts in the sibling content repo validate published copy against these
-results JSONs, and both predate the convention:
+results JSONs. Both predated convention (B) when this note was written; since
+October 2026:
 
-- `ts-content-creator/scripts/check_pct_tokens.py:30` computes
-  `d["cash_periods"] / d["n_periods"] * 100`. Under convention (B) that mixes
-  populations. On the real committed `52-week-low/results/returns_OSL.json`
-  (n_periods=50, total_rebalances=95, cash_periods=84, invested_periods=11) it
-  yields 168.0% and 22.0% where the true rates are 88.4% and 11.6%. Those values
-  go into the `canon` set the checker validates against, so the effect is
-  inverted: a writer who correctly states Norway's 88.4% cash rate gets it
-  rejected as unsourced, while 168.0% is blessed as canonical. Fix is
-  `d.get("total_rebalances") or d["n_periods"]`, the same fallback used at
-  `nse_arena/framework.py:338` and `oversold-quality/generate_charts.py:299`.
-  Note also that the divide is unconditional, so a leg with `n_periods == 0`
-  raises ZeroDivisionError. None exists in committed data today, but under
-  convention (B) a fully-truncated leg is a reportable record rather than a
-  suppressed one, which makes that case reachable.
+- `ts-content-creator/scripts/check_pct_tokens.py` (`cash_rate_problem()` and
+  the rate loader) now divides `cash_periods` and `invested_periods` by
+  `total_rebalances` with no fallback to `n_periods`, rejects legs whose
+  `total_rebalances` is missing or inconsistent (preventing `ZeroDivisionError`
+  when `n_periods == 0`), and adds legacy `cash_periods / n_periods` and
+  `invested_periods / n_periods` rates to a `deny` set whenever
+  `0 < n_periods != total_rebalances`.
 
-- `ts-content-creator/scripts/check_nonpct_tokens.py:164-180` matches
-  `"sat in cash for X of the Y years"` and compares only `X` against
-  `cash_periods`; `m.group(2)`, the year count, is never referenced. It is
-  therefore blind to precisely the window length defect (b) corrupts, and
-  "sat in cash for 84 of the 25 years" passes cleanly. Fix is to compare the
-  denominator against `total_rebalances` and report a mismatch with the leg's
-  `window_label`.
-
-Both are outside this repo and outside every gate here, so B006 did not touch
-them. **They must be fixed before the first re-run topic is fact-checked**, or
-the gate will reject correct numbers and accept wrong ones.
+- `ts-content-creator/scripts/check_nonpct_tokens.py` checks both the cash
+  count and the denominator on `window_truncated` legs (accepting either
+  measured cash over `n_periods` or `cash_periods` over `total_rebalances`)
+  and requires the window's start year on the same line. On full-window
+  (non-truncated) legs it still compares only the cash count against
+  `cash_periods` and doesn't check the stated year count.
 
 ### Re-run population, and the 13 live posts that depend on it
 
@@ -2764,8 +2783,9 @@ measured). The legs stay benchmark-truncated, because `^OSEAX` still starts in 2
 over their measured periods, deleveraging is invested in 26 of 50 quarters and is testable
 but not ranked with full-window markets, and fcf-compounders (0 of 12 years) and fcf-yield
 (2 of 12) are too thin to test. The table keeps the records as they were; the last column
-says which are repaired. The three second-wave posts have not been rewritten yet, so the
-findings about live posts below still apply to them.
+says which are repaired. The three second-wave posts (`cashflow-04-compounders`,
+`value-04-fcf-yield` and `risk-03-deleveraging`) were rewritten on 2026-10-14
+and 2026-10-15; the live-post findings below record the pre-rewrite state.
 
 **As of 2026-10-14 it flags 1 record in 1 topic: `qarp` JNB.** The third wave reran the
 Norway leg of the other eight topics in the table (and of five more) with `--exit-method
@@ -2779,7 +2799,8 @@ over their measured periods, five of the eight are too thin to test (earnings-co
 etf-underowned and ev-ebitda-relative never invest, garp invests in 14 of 50 quarters and
 oversold-quality in 2 of 50); ev-ebitda (7 of its 11 measured years invested),
 relative-strength (38 of 50 quarters) and value-momentum (18 of 24 half-years) are testable
-but not ranked with full-window markets. Their posts haven't been rewritten yet either.
+but not ranked with full-window markets. Their comparison posts were rewritten
+on 2026-10-15; the live-post findings below record the pre-rewrite state.
 
 `^OSEAX` starting 2013-03-05 is the whole cause, re-verified against the
 warehouse on 2026-09-03: `^OSEAX` 2013-03-05 (3,377 rows), `^TWII` 1997-07-02
@@ -2863,11 +2884,10 @@ reversion-03, factor-03, momentum-08) and 4 in prose only (risk-03,
 cashflow-04, value-04, momentum-07). qarp's bad leg is JNB, so it carries no
 Norway row at all. Note the shared dividend-disclosure paragraph names "Oslo All
 Share" in almost every comparison blog; those boilerplate mentions are excluded
-from this count. Two mappings are not in
-`scripts/copy_charts_to_content.py`'s `TOPIC_DIRS` and were resolved from the
-results filenames instead: `fcf-yield` publishes as `value-04-fcf-yield` (its
-results files are literally named `value-04-fcf-yield_norway.json`), and
-`etf-underowned` as `etf-03-underowned`.
+from this count. Both `fcf-yield` (`value-04-fcf-yield`) and `etf-underowned`
+(`etf-03-underowned`) are mapped in `scripts/copy_charts_to_content.py`'s
+`TOPIC_DIRS` (added 2026-09-30; at the time of this 2026-09-03 audit they were
+resolved from the results filenames instead).
 
 The published cash rates **cannot be reproduced from the committed records** and
 must be re-derived after the re-run rather than relabelled. Examples:

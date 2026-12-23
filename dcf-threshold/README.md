@@ -3,7 +3,7 @@
 **Category:** Timing / Value
 **Exchanges:** 15 global markets
 **Rebalancing:** Annual (January)
-**Signal:** FCF yield >= 8.78% (= 20% DCF discount) + ROE > 8% + D/E < 1.5 + OCF > 0
+**Signal:** FCF yield >= 8.78% (DCF value >= 1.20x market cap, a 16.7% discount) + ROE > 8% + D/E < 1.5 + OCF > 0
 
 ---
 
@@ -17,11 +17,12 @@ value premium without owning distressed companies hiding behind temporarily elev
 
 ```
 DCF_value  = FCF * (1+g)/(r-g) = FCF * 13.67
-discount%  = 1 - marketCap / (FCF * 13.67)
+discount%  = 1 − marketCap / (FCF * 13.67)
+DCF_value >= 1.20 * marketCap  <=>  discount% >= 16.7%  <=>  FCF / marketCap >= 1.20 / 13.67 = 8.78%
 ```
 
-With g=2.5%, r=10%, a 20% discount threshold translates to FCF/MarketCap >= 8.78%.
-This is a price-independent signal — it depends only on fundamentals and market cap.
+With g=2.5% and r=10%, requiring DCF value >= 1.20x market cap (a 16.7% discount to DCF value, `1 − 1/1.20`) translates to FCF/MarketCap >= 8.78%.
+This is a price-independent signal that depends only on fundamentals and market cap.
 
 ---
 
@@ -44,9 +45,9 @@ Together these eliminate most value traps while preserving genuine undervaluatio
 |--------------------|--------|------------------------------------------------|
 | Growth rate (g)    | 2.5%   | Conservative terminal growth                   |
 | Discount rate (r)  | 10%    | Equity cost of capital                         |
-| DCF multiple       | 13.67x | (1+g)/(r-g)                                    |
-| Discount threshold | 20%    | Graham-style margin of safety                  |
-| FCF yield minimum  | 8.78%  | Equivalent price-independent signal            |
+| DCF multiple       | 13.67x | (1+g)/(r-g)                                        |
+| Value/cap minimum  | 1.20x  | 16.7% discount to DCF value (1 − 1/1.20)           |
+| FCF yield minimum  | 8.78%  | Equivalent price-independent signal (1.20 / 13.67) |
 | ROE minimum        | 8%     | Profitability quality gate                     |
 | D/E maximum        | 1.5    | Leverage quality gate                          |
 | Min stocks         | 10     | Hold cash if fewer qualify                     |

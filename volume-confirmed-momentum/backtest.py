@@ -153,7 +153,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices + Volume — extended window per rebalance date
-    # Window per date: [T - 400 days, T + 10 days]
+    # Window per date: [T - 400 days, T + 11 days]
     #   - Covers 12M momentum lookback (T-365d), skip-month price (T-30d)
     #   - Covers 12M volume history for trend computation
     #   - Covers entry price at T and exit price at next rebalance T
@@ -162,7 +162,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
     date_conditions = []
     for d in rebalance_dates:
         momentum_start = d - timedelta(days=MOMENTUM_LOOKBACK_FETCH)
-        entry_end = d + timedelta(days=10)
+        entry_end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(
             f"(date >= '{momentum_start.isoformat()}' AND date <= '{entry_end.isoformat()}')"
         )
@@ -636,7 +636,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     print(f"\nPhase 2: Running {frequency} backtest (2001-2025)...")
     t1 = time.time()
-    # Jan/Jul cache windows [R-400, R+10] span every holding period, so LTP reads the local cache.
+    # Jan/Jul cache windows [R-400, R+11] span every holding period, so LTP reads the local cache.
     ltp = LtpExits(cr, con, local=True, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=verbose,
