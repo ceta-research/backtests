@@ -65,7 +65,9 @@ ties, fewest steps, then latest), and a netted step neither opens a group nor pa
          smallest exact subset, so x4 and x0.25 net while x3 and x1/3 stand and cancel, keeping the holding flat;
   UUDUD  x2, x2, x0.5, x2, x0.25 on days 40, 41, 43, 44, 45: day 40 takes day 43, leaving day 41's window empty
          of free steps, so day 41 stands (neither netted alone nor sharing day 43) with days 44 and 45, keeping
-         the holding flat.
+         the holding flat;
+  OUTOL  x2, x0.4, x1.25 on days 40..42: the sub-threshold x1.25 finishes day 40's reversal, while day 41's x0.4
+         is outside the 25% subset tolerance, so neither nets and day 40 stands as a round-ratio artifact.
 Every period has bars after its exit date, as the warehouse has once the run's end date has passed. Each leg's
 rebuilt excess is checked against metrics.compute_metrics on returns rebuilt here by hand (each
 holding's corrections compounded, two periods per year, the partial period's fraction), and so is each rebuild's
@@ -213,6 +215,7 @@ RUNS = {   # alternating, nested, and multi-step reversal runs across P1, P2 and
     "UU55": (P2, [(40, 2.0, 2.0), (41, 2.0, 2.0), (42, 0.55, 0.55), (43, 0.45, 0.45)], (), ()),
     "FTQT": (P3, [(40, 4.0, 4.0), (41, 3.0, 3.0), (42, 0.25, 0.25), (43, 1 / 3, 1 / 3)], (), ()),
     "UUDUD": (P3, [(40, 2.0, 2.0), (41, 2.0, 2.0), (43, 0.5, 0.5), (44, 2.0, 2.0), (45, 0.25, 0.25)], (), ()),
+    "OUTOL": (P3, [(40, 2.0, 2.0), (41, 0.4, 0.4), (42, 1.25, 1.25)], (), ()),
 }
 
 
@@ -237,13 +240,14 @@ RUN_STEPS = sorted(nets("UDU", P1, (40, 41)) + [("UDU", day(P1, 42), False, True
                                                    ("FTQT", day(P3, 43), False, True, ROUND_WHY)]
                    + nets("UUDUD", P3, (40, 43)) + [("UUDUD", day(P3, 41), False, True, ROUND_WHY),
                                                     ("UUDUD", day(P3, 44), False, True, ROUND_WHY),
-                                                    ("UUDUD", day(P3, 45), False, True, ROUND_WHY)])
+                                                    ("UUDUD", day(P3, 45), False, True, ROUND_WHY)]
+                   + [("OUTOL", day(P3, 40), False, True, ROUND_WHY), ("OUTOL", day(P3, 41), False, False, NO_SIGN)])
 RUN_REBUILDS = {("UDU", day(P1, 42)): (1.0, 6, 0.5, "step"), ("UDUDU", day(P1, 45)): (1.0, 6, 0.5, "step"),
                 ("P1S1", day(P1, 45)): (1.0, 6, 0.5, "step"), ("P1S2", day(P1, 46)): (-0.5, 6, 2.0, "step"),
                 ("P1S3", day(P1, 48)): (-0.75, 6, 4.0, "step"), ("P1S4", day(P1, 48)): (1.0, 6, 0.5, "step"),
-                ("FTQT", day(P3, 41)): (0.0, 2, 1 / 3, "step"), ("FTQT", day(P3, 43)): (0.0, 2, 3.0, "step"),
-                ("UUDUD", day(P3, 41)): (0.0, 2, 0.5, "step"), ("UUDUD", day(P3, 44)): (0.0, 2, 0.5, "step"),
-                ("UUDUD", day(P3, 45)): (0.0, 2, 4.0, "step")}
+                ("FTQT", day(P3, 41)): (0.0, 3, 1 / 3, "step"), ("FTQT", day(P3, 43)): (0.0, 3, 3.0, "step"),
+                ("UUDUD", day(P3, 41)): (0.0, 3, 0.5, "step"), ("UUDUD", day(P3, 44)): (0.0, 3, 0.5, "step"),
+                ("UUDUD", day(P3, 45)): (0.0, 3, 4.0, "step"), ("OUTOL", day(P3, 40)): (0.0, 3, 0.5, "step")}
 # universe: (holdings, extra bar rows, steps, split rows, rebuilds)
 CASES = {"TEST": (HOLDINGS, (), STEPS, SPLIT_ROWS, REBUILDS),
          "EDGE": (EDGE, DUPLICATES, EDGE_STEPS, EDGE_SPLIT_ROWS, EDGE_REBUILDS),
@@ -735,23 +739,24 @@ MUTANTS = {
     "the partial span fetched past its exit date": [
         ("{epoch(r)}, {epoch(end)})", "{epoch(r)}, {epoch(plus(end, WINDOW_DAYS))})"),
         ("max(end for *_, end in sp)", "max(plus(end, WINDOW_DAYS) for *_, end in sp)")],
-    "a reversal netted against any later opposite step": [(' and cands[j]["date"] <= c["undone_by"]', "")],
+    "a reversal netted against any later opposite step": [('if cands[j]["date"] <= c["undone_by"]:', "if True:")],
     "a step netted as a partner free to open a pair": [(" and i not in netted", "")],
     "a reversal nets with a single partner only": [("for r in range(1, len(free) + 1)", "for r in (1,)")],
+    "a reversal's subset ignores the tolerance": [("if m < tol]", "if True]")],
     "a reversal's partner the latest match whatever its size": [("if m <= best + 1e-9", "if True")],
     "a reversal's partner the earliest match": [("key=lambda s: (-len(s), s)",
                                                  "key=lambda s: (-len(s), tuple(-j for j in s))")],
     "a reversal's subset picks the largest match on ties": [("key=lambda s: (-len(s), s)", "key=lambda s: (len(s), s)")],
     "a partner already netted free to partner again": [("free = [j for j in in_win if j not in netted]",
                                                         "free = in_win")],
-    "a reversal with steps in its window still netted alone": [("if not in_win:\n                netted.add(i)\n"
-                                                                "                continue", "netted.add(i)")],
-    "a reversal with no steps in its window left standing": [("if not in_win:\n                netted.add(i)\n"
-                                                              "                continue", "if not in_win:\n"
-                                                              "                continue")],
+    "a reversal with steps in its window still netted alone": [("if not in_win:\n                    netted.add(i)\n"
+                                                                "                    continue", "netted.add(i)")],
+    "a reversal with no steps in its window left standing": [("if not in_win:\n                    netted.add(i)\n"
+                                                              "                    continue", "if not in_win:\n"
+                                                              "                    continue")],
     "a partner's guard keyed on its date alone": [
         ("netted = set()", "netted, dates = set(), set()"),
-        ("netted.update(chosen)", 'netted.update(chosen)\n                dates.update(cands[j]["date"] for j in chosen)'),
+        ("netted.update(chosen)", 'netted.update(chosen)\n                    dates.update(cands[j]["date"] for j in chosen)'),
         (" and i not in netted:", ' and c["date"] not in dates:')],
     "the bar that undid a reversal not netted with it": [('cands[j]["date"] <= c["undone_by"]',
                                                           'cands[j]["date"] < c["undone_by"]')],

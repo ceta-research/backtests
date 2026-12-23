@@ -206,27 +206,35 @@ def steps(seq, ent, ext, split_rows):
 def classify(cands):
     """Marks each step netted (the module docstring's reversal and partner rules), artifact and why."""
     netted = set()
-    for i, c in enumerate(cands):
-        if c["reverses"] and i not in netted:
-            lc = math.log(c["adj_step"])
-            tol = 0.25 * abs(lc)
-            in_win = [j for j in range(i + 1, len(cands))
-                      if (cands[j]["symbol"], cands[j]["rebalance"]) == (c["symbol"], c["rebalance"])
-                      and cands[j]["date"] <= c["undone_by"]]
-            if not in_win:
-                netted.add(i)
-                continue
-            free = [j for j in in_win if j not in netted]
-            logs = {j: math.log(cands[j]["adj_step"]) for j in free}
-            matches = [(abs(lc + sum(logs[j] for j in sub)), sub)
-                       for r in range(1, len(free) + 1)
-                       for sub in itertools.combinations(free, r)]
-            matches = [(m, sub) for m, sub in matches if m < tol]
-            if matches:
-                best = min(m for m, _ in matches)
-                chosen = max((sub for m, sub in matches if m <= best + 1e-9), key=lambda s: (-len(s), s))
-                netted.add(i)
-                netted.update(chosen)
+    by_holding = collections.defaultdict(list)
+    for idx, c in enumerate(cands):
+        by_holding[(c["symbol"], c["rebalance"])].append(idx)
+    for idxs in by_holding.values():
+        for pos, i in enumerate(idxs):
+            c = cands[i]
+            if c["reverses"] and i not in netted:
+                lc = math.log(c["adj_step"])
+                tol = 0.25 * abs(lc)
+                in_win = []
+                for j in idxs[pos + 1:]:
+                    if cands[j]["date"] <= c["undone_by"]:
+                        in_win.append(j)
+                    else:
+                        break
+                if not in_win:
+                    netted.add(i)
+                    continue
+                free = [j for j in in_win if j not in netted]
+                logs = {j: math.log(cands[j]["adj_step"]) for j in free}
+                matches = [(abs(lc + sum(logs[j] for j in sub)), sub)
+                           for r in range(1, len(free) + 1)
+                           for sub in itertools.combinations(free, r)]
+                matches = [(m, sub) for m, sub in matches if m < tol]
+                if matches:
+                    best = min(m for m, _ in matches)
+                    chosen = max((sub for m, sub in matches if m <= best + 1e-9), key=lambda s: (-len(s), s))
+                    netted.add(i)
+                    netted.update(chosen)
     for i, c in enumerate(cands):
         st = c["adj_step"]
         k = st if st >= 1 else 1 / st
