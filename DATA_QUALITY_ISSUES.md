@@ -2,7 +2,7 @@
 
 Known data quality issues affecting backtests. All strategies in this repo are affected unless noted otherwise.
 
-Last updated: 2026-11-29
+Last updated: 2026-12-23
 
 ---
 
@@ -226,9 +226,6 @@ Q4 2010: |XLY -43.2% - SPY +11.4%| = 54.6% > 45% threshold → correctly filtere
 US_MAJOR (NYSE+NASDAQ+AMEX), BSE, NSE, STO, TSX, SHZ, HKSE, SET, XETRA, SHH, SIX, TAI, KSC, SES, OSL, MIL, KLS, JKT
 
 Clean here means adjClose. Other fields on these exchanges can still be wrong: see Known defects in FMP's data, at the top of this file.
-
-### JPX and LSE — FY data fixed, adjClose unverified
-FY data now exists for both exchanges (resolved 2026-03-09). adjClose quality check still needed before adding to backtests. See JPX and LSE sections above.
 
 ### JNB (Johannesburg Stock Exchange) — moderate quality concern
 **Status:** Included with documented caveat
@@ -536,10 +533,13 @@ recomputes CAR per domicile group using the study's own winsorization. It
 generalises to any topic that writes per-event CSVs. SQL-only version is Q9 in
 `ts-content-creator/content/_ready/momentum-05-analyst-revision/backtest.sql`.
 
-**Unchecked and likely affected**, same `stock_grade` + exchange-filter pattern:
-`upgrade-cluster` (same table, start here), `pead`, `revenue-surprise`,
-`pre-earnings`, `beat-streaks`, `stock-split`, `index-recon`, `ma-arbitrage`,
-`spinoff`.
+**Checked on 2026-08-29:** all nine event-study topics (`upgrade-cluster`,
+`pead`, `revenue-surprise`, `pre-earnings`, `beat-streaks`, `stock-split`,
+`event-index-recon`, `ma-arbitrage`, `spinoff`) were checked on 2026-08-29.
+Six (`upgrade-cluster`, `pead`, `revenue-surprise`, `pre-earnings`,
+`beat-streaks`, `stock-split`) received guards, chart fixes or
+`RESULTS_PROVENANCE.md` notes the same day; `event-index-recon`,
+`ma-arbitrage` and `spinoff` carry none.
 
 ### Backtests were not bit-reproducible until 2026-10-10 (found 2026-08-13)
 
@@ -2114,13 +2114,16 @@ Sign is positive here (removing funds *helps*), opposite to `small-cap`. Third t
 third direction: measure, never assume. Screening logic left unchanged, disclosed in
 the content.
 
-**Still unchecked.** Only `revenue-accel`, `small-cap`, `sector-rotation` and, since
-October 2026, `price-to-sales` (US only) carry an `isFund` diagnostic.
-These rank on a revenue-derived metric with no guard at all: `market-share`,
-`ocf-growth`, `revenue-surprise` and `owner-earnings`, and `fcf-conversion` in its committed
-results. Measure `--exclude-funds` on each when its topic next comes up for a rerun.
-fcf-conversion's code removes the lines the profile flags as funds or ETFs, under universe rules
-ur-3, since November 2026.
+**Still unchecked.** Six topics carry an opt-in `--exclude-funds` (`isFund` /
+`isEtf`) diagnostic: `revenue-accel`, `small-cap`, `sector-rotation`,
+`sector-momentum` (since 2026-08-19), `revenue-surprise` (since 2026-08-19; US
+sensitivity in `revenue-surprise/README.md`) and `price-to-sales` (measured on
+US in October 2026). `dcf-discount` and `stock-split` filter `isFund` and
+`isEtf` directly, and topics on `UniverseRules` (including `fcf-conversion`
+under `ur-3`, whose committed results carry `ur-3` since November 2026) drop
+profile-flagged funds and ETFs by default. These rank on a revenue-derived
+metric without a fund guard: `market-share`, `ocf-growth` and `owner-earnings`.
+Measure `--exclude-funds` on each when its topic next comes up for a rerun.
 
 **price-to-sales: measured on the US leg (2026-10-14).** The rerun US book has mutual-fund
 share classes (PRGTX, JTSSX, SMTAX, JMUEX, GEMAX, FLCSX) among its ten recorded lowest-P/S
@@ -2143,9 +2146,9 @@ Removing funds *hurts* here, as in `small-cap`: without them the US book returns
 2020 against +20.60% and -1.76% in 2019 against +4.03%, so the fund share classes damped the
 2018-2020 fall. The return differs in 13 of 26 years, all from 2013. The US result doesn't rest
 on the funds: it is 5.71 points a year ahead of the S&P 500 without them. The other 15
-markets weren't run without funds. fcf-conversion was rerun in the first wave without a
-funds-excluded run; its code now leaves the lines the profile flags as funds or ETFs out of the
-universe (ur-3), and a BDC or SPAC the flags miss stays.
+markets weren't run without funds. fcf-conversion's first-wave rerun had no funds-excluded run; its November 2026
+rerun and code leave the lines the profile flags as funds or ETFs out of the
+universe (ur-3), while a BDC or SPAC the flags miss stays.
 
 ---
 
@@ -2715,37 +2718,26 @@ Fix is to cap the rebalance grid at the price-fetch date, or to skip rather than
 append past it. Either changes published numbers and needs a run to verify, so
 B006 left it alone.
 
-### ts-content-creator's fact-check gates use the wrong cash denominator
+### ts-content-creator's fact-check gates and the cash denominator
 
 Two scripts in the sibling content repo validate published copy against these
-results JSONs, and both predate the convention:
+results JSONs. Both predated convention (B) when this note was written; since
+October 2026:
 
-- `ts-content-creator/scripts/check_pct_tokens.py:30` computes
-  `d["cash_periods"] / d["n_periods"] * 100`. Under convention (B) that mixes
-  populations. On the real committed `52-week-low/results/returns_OSL.json`
-  (n_periods=50, total_rebalances=95, cash_periods=84, invested_periods=11) it
-  yields 168.0% and 22.0% where the true rates are 88.4% and 11.6%. Those values
-  go into the `canon` set the checker validates against, so the effect is
-  inverted: a writer who correctly states Norway's 88.4% cash rate gets it
-  rejected as unsourced, while 168.0% is blessed as canonical. Fix is
-  `d.get("total_rebalances") or d["n_periods"]`, the same fallback used at
-  `nse_arena/framework.py:338` and `oversold-quality/generate_charts.py:299`.
-  Note also that the divide is unconditional, so a leg with `n_periods == 0`
-  raises ZeroDivisionError. None exists in committed data today, but under
-  convention (B) a fully-truncated leg is a reportable record rather than a
-  suppressed one, which makes that case reachable.
+- `ts-content-creator/scripts/check_pct_tokens.py` (`cash_rate_problem()` and
+  the rate loader) now divides `cash_periods` and `invested_periods` by
+  `total_rebalances` with no fallback to `n_periods`, rejects legs whose
+  `total_rebalances` is missing or inconsistent (preventing `ZeroDivisionError`
+  when `n_periods == 0`), and adds legacy `cash_periods / n_periods` and
+  `invested_periods / n_periods` rates to a `deny` set whenever
+  `0 < n_periods != total_rebalances`.
 
-- `ts-content-creator/scripts/check_nonpct_tokens.py:164-180` matches
-  `"sat in cash for X of the Y years"` and compares only `X` against
-  `cash_periods`; `m.group(2)`, the year count, is never referenced. It is
-  therefore blind to precisely the window length defect (b) corrupts, and
-  "sat in cash for 84 of the 25 years" passes cleanly. Fix is to compare the
-  denominator against `total_rebalances` and report a mismatch with the leg's
-  `window_label`.
-
-Both are outside this repo and outside every gate here, so B006 did not touch
-them. **They must be fixed before the first re-run topic is fact-checked**, or
-the gate will reject correct numbers and accept wrong ones.
+- `ts-content-creator/scripts/check_nonpct_tokens.py` checks both the cash
+  count and the denominator on `window_truncated` legs (accepting either
+  measured cash over `n_periods` or `cash_periods` over `total_rebalances`)
+  and requires the window's start year on the same line. On full-window
+  (non-truncated) legs it still compares only the cash count against
+  `cash_periods` and doesn't check the stated year count.
 
 ### Re-run population, and the 13 live posts that depend on it
 
@@ -2764,8 +2756,9 @@ measured). The legs stay benchmark-truncated, because `^OSEAX` still starts in 2
 over their measured periods, deleveraging is invested in 26 of 50 quarters and is testable
 but not ranked with full-window markets, and fcf-compounders (0 of 12 years) and fcf-yield
 (2 of 12) are too thin to test. The table keeps the records as they were; the last column
-says which are repaired. The three second-wave posts have not been rewritten yet, so the
-findings about live posts below still apply to them.
+says which are repaired. The three second-wave posts (`cashflow-04-compounders`,
+`value-04-fcf-yield` and `risk-03-deleveraging`) were rewritten on 2026-10-14
+and 2026-10-15; the live-post findings below record the pre-rewrite state.
 
 **As of 2026-10-14 it flags 1 record in 1 topic: `qarp` JNB.** The third wave reran the
 Norway leg of the other eight topics in the table (and of five more) with `--exit-method
@@ -2779,7 +2772,8 @@ over their measured periods, five of the eight are too thin to test (earnings-co
 etf-underowned and ev-ebitda-relative never invest, garp invests in 14 of 50 quarters and
 oversold-quality in 2 of 50); ev-ebitda (7 of its 11 measured years invested),
 relative-strength (38 of 50 quarters) and value-momentum (18 of 24 half-years) are testable
-but not ranked with full-window markets. Their posts haven't been rewritten yet either.
+but not ranked with full-window markets. Their comparison posts were rewritten
+on 2026-10-15; the live-post findings below record the pre-rewrite state.
 
 `^OSEAX` starting 2013-03-05 is the whole cause, re-verified against the
 warehouse on 2026-09-03: `^OSEAX` 2013-03-05 (3,377 rows), `^TWII` 1997-07-02
@@ -2863,11 +2857,10 @@ reversion-03, factor-03, momentum-08) and 4 in prose only (risk-03,
 cashflow-04, value-04, momentum-07). qarp's bad leg is JNB, so it carries no
 Norway row at all. Note the shared dividend-disclosure paragraph names "Oslo All
 Share" in almost every comparison blog; those boilerplate mentions are excluded
-from this count. Two mappings are not in
-`scripts/copy_charts_to_content.py`'s `TOPIC_DIRS` and were resolved from the
-results filenames instead: `fcf-yield` publishes as `value-04-fcf-yield` (its
-results files are literally named `value-04-fcf-yield_norway.json`), and
-`etf-underowned` as `etf-03-underowned`.
+from this count. Both `fcf-yield` (`value-04-fcf-yield`) and `etf-underowned`
+(`etf-03-underowned`) are mapped in `scripts/copy_charts_to_content.py`'s
+`TOPIC_DIRS` (added 2026-09-30; at the time of this 2026-09-03 audit they were
+resolved from the results filenames instead).
 
 The published cash rates **cannot be reproduced from the committed records** and
 must be re-derived after the re-run rather than relabelled. Examples:
