@@ -16,9 +16,11 @@ from test_data_checks import weekdays
 
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
         "cik", "companyName", "sector", "industry", "country", "calendarYear", "fiscalYear", "exchangeShortName",
-        "asset", "targetedSymbol", "transactionDate", "gradingCompany", "previousGrade", "newGrade", "action")
+        "asset", "targetedSymbol", "transactionDate", "gradingCompany", "previousGrade", "newGrade", "action", "removedTicker",
+        "addedSecurity", "removedSecurity")
 FLAGS = ("isActivelyTrading", "isFund", "isEtf", "isAdr")
-FY_TABLES = ("key_metrics", "financial_ratios", "income_statement", "balance_sheet", "cash_flow_statement")
+FY_TABLES = ("key_metrics", "financial_ratios", "income_statement", "balance_sheet", "cash_flow_statement",
+             "cash_flow_statement_growth")
 NO_TABLE = re.compile(r"Table with name (\w+) does not exist")
 NO_ALIASED = re.compile(r'Table "(\w+)" does not have a column named "(\w+)"')
 NO_COLUMN = re.compile(r'(?:Referenced column|Column) "(\w+)" (?:not found|referenced that exists in the SELECT clause)')
