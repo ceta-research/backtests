@@ -106,7 +106,8 @@ def check_charts():
         "rising-yield": ("1_comparison_cagr.png", "2_comparison_drawdown.png"),
         "graham-number": ("1_comparison_cagr.png", "2_comparison_excess.png"),
     }
-    runs = run_topics([*excluded, "dogs-of-dow", "ev-ebitda", "margin-expansion"], snapshot)
+    runs = run_topics([*excluded, "dogs-of-dow", "ev-ebitda", "margin-expansion",
+                       "small-value", "roe-dupont"], snapshot)
     for topic, run in runs.items():
         assert not run["error"], (topic, run["error"])
     for topic, files in excluded.items():
@@ -120,6 +121,7 @@ def check_charts():
          ["Saudi Arabia", "South Africa", "Shenzhen"]),
         ("ev-ebitda", ["comparison_cagr.png", "comparison_drawdown.png"], ["Italy", "South Africa", "Israel"]),
         ("margin-expansion", ["1_comparison_cagr.png", "2_comparison_drawdown.png"], ["South Africa"]),
+        ("small-value", ["comparison_sharpe.png"], ["South Africa"]),
     ):
         for name in files:
             labels, bars, note = runs[topic]["figures"][name]
@@ -131,6 +133,40 @@ def check_charts():
             assert sum(bool(hatch) for hatch, _ in bars) == len(markets), (topic, name)
             if topic == "dogs-of-dow":
                 assert all(hatch for hatch, _ in bars[-len(markets):]), name
+
+    # DuPont draws one container per portfolio, then a solid benchmark for every row.
+    for name, portfolios in (("1_comparison_cagr.png", 3), ("2_comparison_drawdown.png", 1)):
+        labels, bars, note = runs["roe-dupont"]["figures"][name]
+        assert "Not ranked against the S&P 500 in USD: South Africa." in note, (name, note)
+        assert len(bars) == (portfolios + 1) * len(labels), name
+        index = labels.index("South Africa (S&P 500*)")
+        row = bars[index::len(labels)]
+        assert row == [("//", "#9e9e9e")] * portfolios + [(None, "#9e9e9e")], (name, row)
+        assert sum(bool(hatch) for hatch, _ in bars) == portfolios, name
+
+
+def check_roe_legend():
+    # An unknown exchange comes first in both sort orders. The legend should still
+    # show the normal portfolio colours used for the US row.
+    charts_roe = runpy.run_path(str(Path(ROOT, "roe-dupont", "generate_charts.py")))
+
+    def leg(cagr):
+        metrics = {"cagr": cagr, "max_drawdown": -10}
+        return {"portfolios": dict.fromkeys(("quality_roe", "margin_driven", "leverage_driven", "sp500"), metrics)}
+
+    def with_legend(fig):
+        handles = fig.axes[0].get_legend().legend_handles
+        return snapshot(fig), [(h.get_hatch(), to_hex(h.get_facecolor())) for h in handles]
+
+    data = {"AAA": leg(-1), "US_MAJOR": leg(8)}
+    with recorded(with_legend) as figures:
+        charts_roe["chart_comparison_cagr"](data)
+        charts_roe["chart_comparison_drawdown"](data)
+    for name in ("1_comparison_cagr.png", "2_comparison_drawdown.png"):
+        (labels, bars, note), legend = figures[name]
+        assert labels[0].startswith("AAA ") and "AAA" in note, (name, labels, note)
+        assert bars[::2] == [("//", "#9e9e9e")] * (len(legend) - 1) + [(None, "#9e9e9e")], name
+        assert legend == bars[1::2], (name, legend, bars)
 
 
 def check_new_market():
@@ -189,6 +225,7 @@ if __name__ == "__main__":
     check_rule()
     check_guard()
     check_charts()
+    check_roe_legend()
     check_new_market()
     check_event_files()
     print("PASS: benchmark eligibility, ranking guard and comparison charts")

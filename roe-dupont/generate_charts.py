@@ -16,7 +16,7 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (unranked_benchmark, unranked_note,
+from chart_utils import (hatch_unranked, unranked_benchmark, unranked_note,
                          benchmark_label, benchmark_legend, money, money_axis_label, money_formatter,
                          currency_prefix, localize_money_title)
 import json
@@ -58,12 +58,12 @@ def _row_label(all_results, name):
 
 
 def _comparison_footnote(all_results, names, metric, fx_notes=True):
-    note = f"{metric} in local currency. Grey bar = each market's own index."
+    note = f"{metric} in local currency. Solid grey bars show the benchmark."
     proxies = [n for n in names if unranked_benchmark(all_results, n)]
     if proxies:
-        note += "\n* " + unranked_note(proxies) + " "
+        note += " Hatched bars are unranked.\n* " + unranked_note(proxies)
         if fx_notes:
-            note += " ".join(PROXY_FX_NOTES[n] for n in proxies if n in PROXY_FX_NOTES)
+            note += "\n" + " ".join(PROXY_FX_NOTES[n] for n in proxies if n in PROXY_FX_NOTES)
     return note.strip()
 
 
@@ -208,12 +208,12 @@ def chart_comparison_cagr(all_results, output_prefix=""):
 
     x = range(len(exchanges))
     width = 0.2
-    ax.barh([i - 1.5*width for i in x], quality_cagrs, width,
-            label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
-    ax.barh([i - 0.5*width for i in x], margin_cagrs, width,
-            label="Margin-Driven", color=COLORS["margin_driven"], alpha=0.8)
-    ax.barh([i + 0.5*width for i in x], leverage_cagrs, width,
-            label="Leverage-Driven", color=COLORS["leverage_driven"], alpha=0.8)
+    quality = ax.barh([i - 1.5*width for i in x], quality_cagrs, width,
+                      label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
+    margin = ax.barh([i - 0.5*width for i in x], margin_cagrs, width,
+                     label="Margin-Driven", color=COLORS["margin_driven"], alpha=0.8)
+    leverage = ax.barh([i + 0.5*width for i in x], leverage_cagrs, width,
+                       label="Leverage-Driven", color=COLORS["leverage_driven"], alpha=0.8)
     ax.barh([i + 1.5*width for i in x], spy_cagrs, width,
             label="Local benchmark", color=COLORS["spy"], alpha=0.8)
 
@@ -222,7 +222,13 @@ def chart_comparison_cagr(all_results, output_prefix=""):
     ax.set_xlabel("CAGR (%)")
     ax.set_title("DuPont ROE: CAGR Comparison Across Exchanges",
                  fontsize=14, fontweight="bold")
+    # The legend copies the first bar, which may belong to an unranked market.
     ax.legend(loc="lower right")
+    for bars in (quality, margin, leverage):
+        hatch_unranked(bars, all_results, exchanges)
+        for bar in bars:
+            if bar.get_hatch():
+                bar.set_linewidth(0.8)  # Separate adjacent portfolios with the same grey hatch.
     ax.grid(True, alpha=0.3, axis="x")
 
     note = _comparison_footnote(all_results, exchanges, "CAGRs")
@@ -257,8 +263,8 @@ def chart_comparison_drawdown(all_results, output_prefix=""):
 
     x = range(len(exchanges))
     width = 0.35
-    ax.barh([i - width/2 for i in x], quality_dd, width,
-            label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
+    bars = ax.barh([i - width/2 for i in x], quality_dd, width,
+                   label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
     ax.barh([i + width/2 for i in x], spy_dd, width,
             label="Local benchmark", color=COLORS["spy"], alpha=0.8)
 
@@ -268,6 +274,7 @@ def chart_comparison_drawdown(all_results, output_prefix=""):
     ax.set_title("DuPont Quality ROE: Max Drawdown Comparison",
                  fontsize=14, fontweight="bold")
     ax.legend()
+    hatch_unranked(bars, all_results, exchanges)
     ax.grid(True, alpha=0.3, axis="x")
 
     fig.text(0.01, 0.01, _comparison_footnote(all_results, exchanges, "Drawdowns", fx_notes=False),

@@ -7,7 +7,7 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
-                         is_usd_benchmark_proxy, localize_money_title, market_name,
+                         is_usd_benchmark_proxy, localize_money_title, market_bars, market_name,
                          money, money_axis_label, money_formatter, not_ranked_lines,
                          own_index_cagr_lines, own_index_verdict, period_end_years,
                          save_own_index_chart)
@@ -214,7 +214,7 @@ def chart_comparison_sharpe(filename):
     colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
 
     fig, ax = plt.subplots(figsize=(12, 9))
-    bars = ax.barh(range(len(names)), sharpes, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], sharpes, colors)
 
     spy_sharpe = data["NYSE_NASDAQ_AMEX"]["spy"]["sharpe_ratio"]
     ax.axvline(x=spy_sharpe, color="#e74c3c", linewidth=1.5, linestyle="--",

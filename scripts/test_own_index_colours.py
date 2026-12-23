@@ -39,8 +39,8 @@ markets that beat their index. Each generator runs from a copy in a temp dir on 
               palette passed as style=, and no generate_charts.py keeps a TIE_BAND or TIE_PP
   7 WINDOW    rising-yield on a run-window file (window: each leg stamped with an end date) draws its window
               chart against each leg's own index: checks 3 and 4 on WINDOW_CHARTS (Japan, +0.19, a tie)
-  8 ROE       roe-dupont's comparison draws its four series each in its own colour, as its legend names them,
-              and says in a footer that bar colours mark the portfolio, not a verdict
+  8 ROE       roe-dupont's comparison uses its legend colours except for hatched unranked portfolios.
+              Its footer explains what the colours mean.
   9 RUNS      every generator in scope runs to the end and draws its named charts
  10 MUTANTS   each check above fails on code that breaks it: each of MUTANTS runs its topics the way its
               checks read them (as committed, nudged, on the window file, truncated or with the US leg failed;
@@ -142,6 +142,7 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("owner-earnings", C1): {_SA: _NO, "Israel": _NO, "Saudi": _NO},
     ("price-momentum", C1): {_SA: _NO, "Italy": _NO, "Malaysia": _NO},
     ("price-to-book", "comparison_cagr.png"): {_SA: _NO, "Malaysia": _NO},
+    ("roe-dupont", C1): {_SA: _NO},
     ("small-cap", C1): {_SA: _NO},
     ("small-value", "comparison_cagr.png"): {_SA: _NO},
     ("tangible-book", C1): {_SA: _NO},
@@ -723,7 +724,7 @@ def window_failures(runs, st):
     return out + pin_failures(runs, st, WINDOW_CHARTS) + style_failures(runs, st, WINDOW_CHARTS)
 
 
-def roe_failures(runs):
+def roe_failures(runs, st):
     """Check 8."""
     topic, name, legend, note = ROE
     fig = figure(runs, topic, name)
@@ -734,11 +735,17 @@ def roe_failures(runs):
     got = [tuple(e[:2]) for e in ax["legend"] if e[1] is not None]
     if got != legend:
         out.append(f"{topic}/{name}: legend {got}, not {legend}")
-    n = len(ax["bars"]) // len(legend)
+    n = len(ax["yticks"])
+    if not n or len(ax["bars"]) != n * len(legend):
+        out.append(f"{topic}/{name}: expected {len(legend)} bars per market")
     for i, (label, colour) in enumerate(legend):
-        colours = {b["colour"] for b in ax["bars"][i * n:(i + 1) * n]}
-        if colours != {colour}:
-            out.append(f"{topic}/{name}: the {label!r} bars take {sorted(colours)}, not {colour}")
+        for bar in ax["bars"][i * n:(i + 1) * n]:
+            market = row_label(topic, fig, bar)
+            verdict = unranked(topic, name, market) if i < len(legend) - 1 else None
+            want = style(st, topic, name)[verdict][:2] if verdict else (colour, None)
+            got = (bar["colour"], bar["hatch"])
+            if got != want:
+                out.append(f"{topic}/{name}: {market!r} {label!r} draws {got}, expected {want}")
     if not any(note in f.replace("\n", " ") for f in fig["footers"]):
         out.append(f"{topic}/{name}: no footer says {note!r}")
     return out
@@ -989,7 +996,7 @@ def main():
                                (5, "SP500 nudged", sp500_failures(nudged, st, cu)),
                                (6, "RULE", rule_failures(cu)),
                                (7, "WINDOW", window_failures(windowed, st) if window_topics else []),
-                               (8, "ROE", roe_failures(runs)),
+                               (8, "ROE", roe_failures(runs, st)),
                                (11, "SHORT", short_failures(truncated, False) if short else []),
                                (11, "SHORT failed US", short_failures(failed_us, True) if short else [])):
         for what in failures:
