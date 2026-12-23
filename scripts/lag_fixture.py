@@ -33,12 +33,13 @@ MULTIPLE = re.compile(r"(?i)ratio|To[A-Z]|PerShare|multiple|days")
 
 
 def col_type(name):
-    """A column's type by its name: VARCHAR or BOOLEAN for the names above, BIGINT for an epoch, else DOUBLE."""
+    """A column's type by its name: VARCHAR or BOOLEAN for the names above, UINTEGER for an epoch as the server
+    stores it (one epoch less a later one is an error, not a negative number), else DOUBLE."""
     if name in TEXT:
         return "VARCHAR"
     if name in FLAGS:
         return "BOOLEAN"
-    return "BIGINT" if name.lower().endswith("epoch") else "DOUBLE"
+    return "UINTEGER" if name.lower().endswith("epoch") else "DOUBLE"
 
 
 def fill_sql(name, keys, seed):
@@ -163,7 +164,7 @@ class Warehouse:
     def _fill(self, table, col):
         """Fill col's NULLs in table: an epoch from the row's date, a number from fill_sql; text stays NULL."""
         kind, have = col_type(col), self._columns(table)
-        if kind == "BIGINT" and "date" in have:
+        if kind == "UINTEGER" and "date" in have:
             expr = "epoch(CAST(date AS DATE))"
         elif kind == "DOUBLE":
             expr = fill_sql(col, [k for k in ("symbol", "date", "period") if k in have], self.seed)

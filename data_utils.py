@@ -5265,8 +5265,10 @@ class LagRule:
                         f" lag_filed.symbol AND l.exchange IN ({_sql_list(us['exchanges'])}))")
         for t in tables:
             row_days = f"(SELECT {days} FROM lag_line l WHERE l.symbol = {t}.symbol)" if self.per_row else days
+            # the server's epochs are UINTEGER, where one less a later one is an error: a screen compares them freely
+            con.execute(f"ALTER TABLE {t} ALTER filing_epoch TYPE BIGINT")
             con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS avail_epoch BIGINT")
-            con.execute(f"UPDATE {t} SET avail_epoch = CAST(filing_epoch AS BIGINT) + {row_days} * {LAG_DAY}")
+            con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {row_days} * {LAG_DAY}")
             con.execute(f"UPDATE {t} SET avail_epoch = f.filed_epoch FROM lag_filed f"
                         f" WHERE f.symbol = {t}.symbol AND f.period_epoch = {t}.filing_epoch")
         keys = " UNION ALL ".join(f"SELECT symbol, filing_epoch FROM {t}" for t in tables)
