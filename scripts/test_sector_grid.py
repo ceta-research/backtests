@@ -127,6 +127,7 @@ def t1_sql_and_grid_share_price_end(topic):
     orig_qp = mod.query_parquet
     orig_rm = mod.remove_price_oscillations
     orig_end = mod.PRICE_END_DATE
+    orig_win = mod.PRICE_WINDOW_DAYS
     mod.query_parquet = fake_query_parquet
     mod.remove_price_oscillations = lambda *a, **k: None
     try:
@@ -137,18 +138,21 @@ def t1_sql_and_grid_share_price_end(topic):
         assert f"<= '{mod.PRICE_END_DATE.isoformat()}'" in price_sql, price_sql
         assert f"<= {mod.PRICE_WINDOW_DAYS}" in price_sql, price_sql
 
-        # Mutating PRICE_END_DATE updates the SQL bound directly.
+        # Mutating PRICE_END_DATE and PRICE_WINDOW_DAYS updates the SQL bounds directly.
         captured.clear()
         mod.PRICE_END_DATE = date(2025, 10, 15)
+        mod.PRICE_WINDOW_DAYS = 7
         with contextlib.redirect_stdout(io.StringIO()):
             con = mod.fetch_data(None, ["HKSE"], 1e9, benchmark_symbol="^HSI")
         con.close()
         price_sql2 = dict(captured)["prices_cache"]
         assert "<= '2025-10-15'" in price_sql2, price_sql2
+        assert "<= 7" in price_sql2, price_sql2
     finally:
         mod.query_parquet = orig_qp
         mod.remove_price_oscillations = orig_rm
         mod.PRICE_END_DATE = orig_end
+        mod.PRICE_WINDOW_DAYS = orig_win
 
     # Backward-compatible generate_rebalance_dates without end_date vs with end_date.
     uncapped = mod.generate_rebalance_dates(2000, 2026, [1, 4, 7, 10])
@@ -213,9 +217,10 @@ def t4_late_benchmark_still_marks_truncated_and_warns(topic):
 def t5_price_end_date_boundaries(topic):
     mod = load_topic(topic)
     orig_end = mod.PRICE_END_DATE
+    orig_win = mod.PRICE_WINDOW_DAYS
     try:
-        # Mid-window PRICE_END_DATE (Jan 5 < Jan 15): drops 2026-01-01 exit -> 103 periods.
-        mod.PRICE_END_DATE = date(2026, 1, 5)
+        # Day before inclusive 15-day window end (Jan 14): drops 2026-01-01 exit -> 103 periods.
+        mod.PRICE_END_DATE = date(2026, 1, 14)
         con = build_db(price_end=mod.PRICE_END_DATE)
         res, _, err = run_with_db(mod, con)
         assert res["total_rebalances"] == 103, res["total_rebalances"]
@@ -224,7 +229,7 @@ def t5_price_end_date_boundaries(topic):
         assert res["window_truncated"] is False
         assert "WARNING" not in err, err
 
-        # Exact window end (Jan 15): keeps 2026-01-01 exit -> 104 periods.
+        # Exact 15-day window end (Jan 15): keeps 2026-01-01 exit -> 104 periods.
         mod.PRICE_END_DATE = date(2026, 1, 15)
         con = build_db(price_end=mod.PRICE_END_DATE)
         res, _, err = run_with_db(mod, con)
@@ -233,6 +238,23 @@ def t5_price_end_date_boundaries(topic):
         assert res["period_data"][-1]["exit_date"] == "2026-01-01"
         assert res["window_truncated"] is False
         assert "WARNING" not in err, err
+
+        # Varying PRICE_WINDOW_DAYS (7 days): Jan 6 drops 2026-01-01, Jan 7 keeps it.
+        mod.PRICE_WINDOW_DAYS = 7
+        mod.PRICE_END_DATE = date(2026, 1, 6)
+        con = build_db(price_end=mod.PRICE_END_DATE)
+        res, _, err = run_with_db(mod, con)
+        assert res["total_rebalances"] == 103, res["total_rebalances"]
+        assert res["period_data"][-1]["exit_date"] == "2025-10-01"
+        assert "WARNING" not in err, err
+
+        mod.PRICE_END_DATE = date(2026, 1, 7)
+        con = build_db(price_end=mod.PRICE_END_DATE)
+        res, _, err = run_with_db(mod, con)
+        assert res["total_rebalances"] == 104, res["total_rebalances"]
+        assert res["period_data"][-1]["exit_date"] == "2026-01-01"
+        assert "WARNING" not in err, err
+        mod.PRICE_WINDOW_DAYS = orig_win
 
         # Looser PRICE_END_DATE (2027-03-01) with BACKTEST_END=2025: still caps at 2026-01-01.
         mod.PRICE_END_DATE = date(2027, 3, 1)
@@ -245,6 +267,7 @@ def t5_price_end_date_boundaries(topic):
         assert "WARNING" not in err, err
     finally:
         mod.PRICE_END_DATE = orig_end
+        mod.PRICE_WINDOW_DAYS = orig_win
 
 
 def main():
