@@ -69,7 +69,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     Populates tables:
         universe(symbol VARCHAR)
         ocf_growth_cache(symbol, growthOCF, growthFCF, filing_epoch, period, avail_epoch)
-        ni_growth_cache(symbol, growthNI, filing_epoch, period, avail_epoch)
+        income_cache(symbol, fiscalYear, netIncome, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -114,34 +114,18 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
               AND growthOperatingCashFlow IS NOT NULL
               AND {sym_filter_sql}
         """, "cash flow growth (OCF, FCF)"),
-        # 3. Net income growth (FY) — reconstructed from raw income_statement.
-        # The warehouse income_statement_growth table lost its historical rows
-        # (only the most recent fiscal year is populated), so we recompute YoY
-        # growth from income_statement.netIncome using FMP's (curr-prev)/prev
-        # convention. Signal is unchanged; only the data source is repaired.
-        ("ni_growth_cache", f"""
-            WITH ni_dedup AS (
-                SELECT symbol, fiscalYear, netIncome, dateEpoch,
-                    ROW_NUMBER() OVER (PARTITION BY symbol, fiscalYear
-                                       ORDER BY dateEpoch DESC, netIncome DESC NULLS LAST) AS rn
-                FROM income_statement
-                WHERE period = 'FY'
-                  AND netIncome IS NOT NULL
-                  AND {sym_filter_sql}
-            ),
-            ni_yoy AS (
-                SELECT symbol, dateEpoch,
-                    (netIncome - LAG(netIncome) OVER (PARTITION BY symbol
-                                                      ORDER BY fiscalYear)) /
-                    NULLIF(LAG(netIncome) OVER (PARTITION BY symbol
-                                                ORDER BY fiscalYear), 0) AS growthNI
-                FROM ni_dedup
-                WHERE rn = 1
-            )
-            SELECT symbol, growthNI, dateEpoch AS filing_epoch, 'FY' AS period
-            FROM ni_yoy
-            WHERE growthNI IS NOT NULL
-        """, "net income growth (reconstructed from income_statement)"),
+        # 3. Net income (FY). The warehouse income_statement_growth table lost its historical rows
+        # (only the most recent fiscal year is populated), so screen_stocks computes YoY growth from
+        # these rows, using FMP's (curr-prev)/prev convention. Signal is unchanged; only the data
+        # source is repaired.
+        ("income_cache", f"""
+            SELECT symbol, fiscalYear, netIncome,
+                   dateEpoch as filing_epoch, period
+            FROM income_statement
+            WHERE period = 'FY'
+              AND netIncome IS NOT NULL
+              AND {sym_filter_sql}
+        """, "net income (income_statement)"),
         # 4. Key metrics (ROE, market cap)
         ("metrics_cache", f"""
             SELECT symbol, returnOnEquity, marketCap,
@@ -166,7 +150,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
-    lag.load(client, con, exchanges, ["ocf_growth_cache", "ni_growth_cache", "metrics_cache", "ratios_cache"],
+    lag.load(client, con, exchanges, ["ocf_growth_cache", "income_cache", "metrics_cache", "ratios_cache"],
              sym_filter_sql, verbose=verbose)
 
     # 6. Prices (only at rebalance dates + 11-day window)
@@ -218,8 +202,20 @@ def screen_stocks(con, target_date, mktcap_min):
         WITH ocf AS (
             SELECT * FROM ocf_growth_cache WHERE avail_epoch <= ?
         ),
+        -- Net income growth from the public income rows: one row a fiscal year, against the year before.
+        ni_dedup AS (
+            SELECT symbol, fiscalYear, netIncome, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol, fiscalYear ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
+            FROM income_cache WHERE avail_epoch <= ?
+        ),
+        ni_yoy AS (
+            SELECT symbol, filing_epoch,
+                (netIncome - LAG(netIncome) OVER (PARTITION BY symbol ORDER BY fiscalYear)) /
+                NULLIF(LAG(netIncome) OVER (PARTITION BY symbol ORDER BY fiscalYear), 0) AS growthNI
+            FROM ni_dedup WHERE rn = 1
+        ),
         ni AS (
-            SELECT * FROM ni_growth_cache WHERE avail_epoch <= ?
+            SELECT * FROM ni_yoy WHERE growthNI IS NOT NULL
         ),
         -- Match the latest public cash-flow year to its nearest public net income year.
         y AS (
