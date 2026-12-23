@@ -2810,11 +2810,33 @@ def stand_in_failures(res):
     return []
 
 
+# Dates whose bar volumes appear in the byte-test JSON (closed-day events, ZV.BK, BIG.BK, DLST.BK): at most 2
+# rebalance windows per pair (< SAME_BARS_MIN_WINDOWS), so keeping offset 0 preserves byte identity with
+# origin/main while per-symbol offsets elsewhere keep every line's bars distinct for DataChecks.same_bars.
+_VARY_KEEP = {
+    None: ("2012-01-02", "2012-01-03", "2012-07-02", "2012-07-03"),
+    "BIG.BK": ("2015-07-02", "2016-04-04", "2016-07-04"),
+    "ZV.BK": ("2013-01-03", "2016-07-05"),
+    "DLST.BK": ("2018-05-15", "2018-05-18"),
+}
+
+
 def vary(src):
-    """Per-day volume on the fixture's flat traded bars: a bar of volume 1e5 gets 1e5 plus 1 to 7 by its date, so
-    no two neighbouring bars of a line repeat their close and volume, and dc-2's rule S moves none. Closes, zero
-    volumes and every other volume stay. A second call changes only the bars added since (the run window's)."""
-    src.execute("UPDATE stock_eod SET volume = 1e5 + 1 + (dateEpoch // 86400) % 7 WHERE volume = 1e5")
+    """Per-day, per-symbol volume on the fixture's flat traded bars: a bar of volume 1e5 gets 1e5 plus 1 to 7 by
+    its date and a unique multiple of 10 by its symbol (0 on _VARY_KEEP's serialized event/fill dates), so no two
+    neighbouring bars of a line repeat (dc-2 rule S) and no two lines share 3+ identical windows (same_bars).
+    Closes, zero volumes and every other volume stay. A second call changes only the bars added since."""
+    keep_all = ", ".join(f"'{d}'" for d in _VARY_KEEP[None])
+    keep_sym = " OR ".join(
+        f"(e.symbol = '{s}' AND SUBSTR(e.date, 1, 10) IN ({', '.join(repr(d) for d in ds)}))"
+        for s, ds in _VARY_KEEP.items() if s is not None)
+    src.execute(f"""
+        UPDATE stock_eod AS e
+        SET volume = 1e5 + 1 + (e.dateEpoch // 86400) % 7
+                   + CASE WHEN SUBSTR(e.date, 1, 10) IN ({keep_all}) OR {keep_sym} THEN 0 ELSE o.off END
+        FROM (SELECT symbol, ROW_NUMBER() OVER (ORDER BY symbol) * 10 AS off
+              FROM (SELECT DISTINCT symbol FROM stock_eod)) o
+        WHERE e.symbol = o.symbol AND e.volume = 1e5""")
     return src
 
 
@@ -3870,6 +3892,16 @@ def gate15_failures():
             check(m != src, f"gate 15's lag_rule mutant found nothing to change in {t}")
             if writes_lag_rule(ast.parse(m)):
                 f.append(f"gate 15 reads {t} without its lag_rule key as still writing it")
+        if DC_VERSIONS[t] == "dc-3":
+            for label, old, new in (
+                ("same_bars skipped", "    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)\n", ""),
+                ("same_bars drops ur", "dc.same_bars(con, results, ur=ur,", "dc.same_bars(con, results,"),
+                ("same_bars key omitted", '        **({"same_bars": same_bars_block} if same_bars_block else {}),\n', ""),
+            ):
+                m = src.replace(old, new, 1)
+                check(m != src, f"gate 15 dc-3 mutant {label} found nothing to change in {t}")
+                if not dc_wiring(ast.parse(m), n):
+                    f.append(f"gate 15 misses {label} in {t}")
     # a capped topic that drops its cap without opting in: every form of a None cap is a use
     ld = open(os.path.join(ROOT, "low-debt", "backtest.py")).read()
     gn = open(os.path.join(ROOT, "graham-net-net", "backtest.py")).read()
@@ -4038,7 +4070,20 @@ def results_check_failures(problem=dc_results_problem, scan=dc_committed_problem
             {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01", "holdings": "BCE.TO",
              "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True),
         ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": [["SCL.TO", "2009-05-19"]]}}}, True),
-        ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": []}}}, False))]
+        ({"data_checks": {"mode": "on"}, "dividend_streak": {"one_off": {"stale": []}}}, False),
+        ({"data_checks": {"mode": "on"}, "same_bars": {"min_windows": 3, "pairs": []}}, False),
+        ({"data_checks": {"mode": "on"},
+          "same_bars": {"min_windows": 3, "pairs": [{"pair": ["A00.BK", "COPY.BK"],
+                                                     "windows": ["2020-07-02", "2021-07-02", "2022-07-04"],
+                                                     "own_windows": ["2020-07-02", "2021-07-02", "2022-07-04"]}]}}, True),
+        ({**trades_dc3_file(),
+          "same_bars": {"min_windows": 3, "pairs": [{"pair": ["A00.BK", "COPY.BK"],
+                                                     "windows": ["2020-07-02"], "own_windows": ["2020-07-02"]}]}}, True),
+        ({"data_checks": {"mode": "on"}, "same_bars": None}, True),
+        ({"data_checks": {"mode": "on"}, "same_bars": {}}, True),
+        ({"data_checks": {"mode": "on"}, "same_bars": []}, True),
+        ({"data_checks": {"mode": "on"}, "same_bars": {"pairs": "bad"}}, True),
+        ({"data_checks": {"mode": "on"}, "same_bars": {"pairs": [123]}}, True))]
     probes += [(res, True, bad) for res, bad in (
         (trades_file(), False), (trades_file(stored=0.09), True),
         (trades_file(stored=0.09, turnover=None), True), (trades_file(full=False, turnover=None), True),
@@ -4150,9 +4195,56 @@ GATE15_RESULTS_MUTANTS = {
     "a US leg's dated count not checked": ("count(dated) and dated <= rows if us", "True if us"),
     "a US leg with every row dated refused": ("count(dated) and dated <= rows if us", "count(dated) and dated < rows if us"),
     "a dated count off the US passed": ("if us else dated is None", "if us else True"),
+    "a same_bars block ignored": ('    if "same_bars" in res:\n', "    if False:\n"),
+    "a malformed same_bars block passed": (
+        '        if not isinstance(sb, dict) or not isinstance(sb.get("pairs"), list):\n',
+        '        if not isinstance(sb, dict):\n'),
+    "a non-empty same_bars pair list passed": ('        if sb["pairs"]:\n', "        if False:\n"),
     "rows counted as True passed": ("count = lambda x: type(x) is int and x >= 0",
                                     "count = lambda x: isinstance(x, int) and x >= 0"),
 }
+
+
+def same_bars_e2e_failures(tmp):
+    """End-to-end dc-3 same_bars gate on fcf-conversion: adding COPY.BK with A00.BK's exact bars under another ISIN
+    causes a mode-on run to emit a non-empty same_bars block naming ['A00.BK', 'COPY.BK'] that gate 15 refuses,
+    while uncapped mode omits it; covering COPY.BK via line_starts, line_ends, or known removes same_bars and
+    passes gate 15."""
+    src = fcf_source()
+    copy_sym = "COPY.BK"
+    src.execute("INSERT INTO profile SELECT ?, exchange, country, 'TH0099999999', sector, marketCap, "
+                "isActivelyTrading, currency, 'Copy Corp', cik, isFund, isEtf, isAdr "
+                "FROM profile WHERE symbol = 'A00.BK'", [copy_sym])
+    for tbl in ("financial_ratios", "key_metrics", "income_statement", "cash_flow_statement", "stock_eod"):
+        cols = [r[0] for r in src.execute(f"DESCRIBE {tbl}").fetchall()]
+        sel = ", ".join(["?" if c == "symbol" else c for c in cols])
+        src.execute(f"INSERT INTO {tbl} SELECT {sel} FROM {tbl} WHERE symbol = 'A00.BK'", [copy_sym])
+    f = []
+    res_on, _ = run_topic("fcf-conversion", src, "ltp", "on", tmp, tag=".sb_on")
+    sb = res_on.get("same_bars")
+    if not sb or [tuple(p["pair"]) for p in sb.get("pairs", [])] != [("A00.BK", copy_sym)]:
+        f.append(f"unexplained copy not reported in same_bars: {sb}")
+    if not dc_results_problem(res_on):
+        f.append("gate 15 did not refuse dc-3 results file with unexplained same_bars pair")
+    res_unc, _ = run_topic("fcf-conversion", src, "ltp", "uncapped", tmp, tag=".sb_unc")
+    if "same_bars" in res_unc:
+        f.append(f"uncapped arm must omit same_bars, got {res_unc['same_bars']}")
+    # Each resolution route (line_starts, line_ends, known non-ordinary) clears same_bars and passes gate 15.
+    base_ur = du.UNIVERSE_RULES_V3
+    variants = (
+        ("line_start", {**base_ur, "line_starts": base_ur["line_starts"] + ((copy_sym, "2026-01-01", "test"),)}),
+        ("line_end", {**base_ur, "line_ends": base_ur["line_ends"] + ((copy_sym, "2000-01-01", "test"),)}),
+        ("known", {**base_ur, "known": base_ur["known"] + ((copy_sym, "copy", "test"),)}),
+    )
+    for label, ur_cfg in variants:
+        mod = load_topic("fcf-conversion")
+        mod.UNIVERSE_RULES = ur_cfg
+        res, _ = run_topic("fcf-conversion", src, "ltp", "on", tmp, tag=f".sb_{label}", mod=mod)
+        if "same_bars" in res:
+            f.append(f"copy covered by {label} still wrote same_bars: {res['same_bars']}")
+        if dc_results_problem(res):
+            f.append(f"gate 15 refused copy covered by {label}: {dc_results_problem(res)}")
+    return f
 
 
 def gate15_results_mutant_failures(tmp):
@@ -4326,6 +4418,7 @@ def main():
             expect(f"H {t} on a dc-3 hand list end to end", hand_topic_failures(t, srcs.get(t, src), tmp))
         expect("H mutants each fail a check", hand_mutant_failures(tmp, {None: src, **srcs}))
         expect("gate 15 results mutants each fail a check", gate15_results_mutant_failures(tmp))
+        expect("dc-3 same_bars end to end and gate 15 refusal", same_bars_e2e_failures(tmp))
     expect("gate 15 on the real topics and mutants", gate15_failures())
     print("\n".join(f"ok {r}" for r in ran))
     print(f"test_data_checks: PASS ({len(ran)} checks)")

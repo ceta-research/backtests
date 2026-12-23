@@ -30,17 +30,16 @@ Usage:
 """
 import argparse
 import collections
-import itertools
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from data_utils import (SAME_BARS_MIN_WINDOWS as MIN_WINDOWS, _sao_issuer as sao_issuer,   # noqa: E402
+                        same_bars_pairs, same_bars_twin as twin)
 from split_check import (MAX_SQL, WINDOW_DAYS, epoch, grouped, leg_key, one_per_day, plus, spans,   # noqa: E402
                          sql_list)
-
-MIN_WINDOWS = 3
 
 
 def held_lines(res):
@@ -49,22 +48,6 @@ def held_lines(res):
 
 def rebalance_dates(res):
     return sorted({r["rebalance_date"][:10] for r in res["period_data"]})
-
-
-def sao_issuer(symbol):
-    return symbol[:4] if symbol.endswith(".SA") else None
-
-
-def twin(a, b, class_twins, isin):
-    """Why two held lines are one security the rules key already, or None. isin: each line's profile ISIN on a leg
-    whose ISIN dedup books one line of an ISIN a period, else empty."""
-    if any(x.endswith("-R.BK") and y == x[:-len("-R.BK")] + ".BK" for x, y in ((a, b), (b, a))):
-        return "check N twin"
-    if class_twins and sao_issuer(a) is not None and sao_issuer(a) == sao_issuer(b):
-        return "class twin"
-    if isin.get(a) and isin.get(a) == isin.get(b):
-        return "same ISIN: the leg's ISIN dedup books one of the two a period"
-    return None
 
 
 def rules(res):
@@ -108,30 +91,8 @@ def pairs(res, bars):
     starts, ends, class_twins, isin_dedup = rules(res)
     lines = held_lines(res)
     isin = isins(bars, lines) if isin_dedup else {}
-    hits = collections.defaultdict(list)
-    for got in first_bars(bars, rebalance_dates(res), lines).values():
-        same = collections.defaultdict(list)
-        for s, (_, cents, vol) in got.items():
-            same[(cents, vol)].append(s)
-        for group in same.values():
-            for a, b in itertools.combinations(sorted(group), 2):
-                hits[(a, b)].append((got[a][0], got[b][0]))
-    listed, exempt = [], []
-    for (a, b), days in sorted(hits.items()):
-        if len(days) < MIN_WINDOWS:
-            continue
-        rec = {"pair": [a, b], "windows": [da for da, _ in days]}
-        why = twin(a, b, class_twins, isin)
-        own = [da for da, db in days
-               if all(starts.get(x, "") <= dx <= ends.get(x, "9999-12-31") for x, dx in ((a, da), (b, db)))]
-        if why:
-            exempt.append({**rec, "reason": why})
-        elif len(own) < MIN_WINDOWS:
-            exempt.append({**rec, "reason": f"line start or end: {len(own)} of {len(days)} windows inside both "
-                                            "lines' own days"})
-        else:
-            listed.append({**rec, "own_windows": own})
-    return listed, exempt
+    return same_bars_pairs(first_bars(bars, rebalance_dates(res), lines), starts=starts, ends=ends,
+                           class_twins=class_twins, isin=isin, min_windows=MIN_WINDOWS)
 
 
 def fetch_sql(legs, max_len=None):

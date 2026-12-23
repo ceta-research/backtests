@@ -753,6 +753,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     total_time = time.time() - t0
     print(f"\n  Total time: {total_time:.0f}s (fetch: {fetch_time:.0f}s, backtest: {bt_time:.0f}s)")
 
+    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
     output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
@@ -763,6 +764,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
         "statement_pair_guard": gb,      # the screen only: equal in drop, ltp and both
         "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx} if use_costs else None,
         **({"sector_exclusion": sectors.block()} if sectors is not None else {}),   # the screen only
+        **({"same_bars": same_bars_block} if same_bars_block else {}),
     })
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
