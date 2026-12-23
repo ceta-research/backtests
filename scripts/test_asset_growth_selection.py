@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Offline check that asset-growth pairs each company's current FY balance row with ITS OWN prior year (no network).
 
-screen_stocks takes the latest FY balance-sheet, key-metrics and ratios rows whose period end is in
-(T-410, T-45] days, then the latest balance row 300-430 days before the current one in the same
-reportedCurrency (NULL matches NULL), among the lines in `universe`. The old screen paired the current
-row with any row on or before T-410, so a skipped year, a stub or a currency switch still ranked. A line
+screen_stocks takes the latest FY balance-sheet, key-metrics and ratios rows made public in the 400 days to
+the rebalance date (avail_epoch, which a stand-in for the lag rule sets 45 days after each period end here),
+then the latest balance row 300-430 days before the current one in the same reportedCurrency (NULL matches
+NULL), among the lines in `universe`. An earlier screen paired the current row with any row at least 410 days
+old, so a skipped year, a stub or a currency switch still ranked. A line
 left without a prior row is unranked, and the screen's prior_year_guard record counts it
 (currency_switch, no_prior_in_window). Every mutant of the topic's source must trip a check, by changing
-the book or the record and not by raising. test_fcf_conversion_selection.py runs diff, screen and
-brazil_failures from here on its own caches.
+the book or the record and not by raising. test_fcf_conversion_selection.py runs made_public, diff, screen
+and brazil_failures from here on its own caches.
 
 Usage:
     python scripts/test_asset_growth_selection.py [repo root]
@@ -34,8 +35,9 @@ from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V2, empty_cap_
 D = date(2020, 7, 1)
 D2 = date(2019, 7, 1)                   # a second screen, for the record's order
 FLOOR = 1e9
-CUTOFF = D - timedelta(days=45)         # 2020-05-17, inclusive
-STALE = D - timedelta(days=410)         # 2019-05-18, exclusive
+PUBLIC_AFTER = 45                       # days from a period end to the day its row is public, in these fixtures
+CUTOFF = D - timedelta(days=PUBLIC_AFTER)          # 2020-05-17: public on D
+STALE = D - timedelta(days=400 + PUBLIC_AFTER)     # 2019-04-13: public 400 days before D, too long ago
 FY17, FY18, FY19 = date(2017, 12, 31), date(2018, 12, 31), date(2019, 12, 31)
 STUB = date(2019, 6, 30)                # 184 days before FY19
 IN_LAG = date(2020, 6, 15)
@@ -102,19 +104,19 @@ COMPANIES = {
     "EDGE_MAX": year(FY19, gap=430),
     "UNDER_MIN": year(FY19, gap=299),
     "OVER_MAX": year(FY19, gap=431),
-    # the current balance row: a period end after T-410 (exclusive) and on or before T-45
-    "CUR_409": year(STALE + timedelta(days=1), **ON_FY19),
-    "CUR_410": year(STALE, **ON_FY19),
-    "CUR_411": year(STALE - timedelta(days=1), **ON_FY19),
+    # the current balance row: public less than 400 days before D, and by D
+    "CUR_444": year(STALE + timedelta(days=1), **ON_FY19),
+    "CUR_445": year(STALE, **ON_FY19),
+    "CUR_446": year(STALE - timedelta(days=1), **ON_FY19),
     "CUR_45": year(CUTOFF),
     "CUR_44": year(CUTOFF + timedelta(days=1)),                  # its T-409 row is current, with no prior
     "LAGGED": co(FY18, FY19, IN_LAG, ta={FY19: PRIOR_TA + next(_curr), IN_LAG: DECOY_TA}, bad=(IN_LAG,)),
     # key metrics and ratios: the same window
-    "KM_409": year(FY19, km=(FY18, STALE + timedelta(days=1))),
-    "KM_410": year(FY19, km=(FY18, STALE)),
+    "KM_444": year(FY19, km=(FY18, STALE + timedelta(days=1))),
+    "KM_445": year(FY19, km=(FY18, STALE)),
     "KM_OLD": year(FY19, km=(FY18,)),
-    "FR_409": year(FY19, fr=(FY18, STALE + timedelta(days=1))),
-    "FR_410": year(FY19, fr=(FY18, STALE)),
+    "FR_444": year(FY19, fr=(FY18, STALE + timedelta(days=1))),
+    "FR_445": year(FY19, fr=(FY18, STALE)),
     "FR_OLD": year(FY19, fr=(FY18,)),
     # the reporting currency: prior then current
     "CCY_SWITCH": year(FY19, ccys={FY18: "AUD"}),
@@ -147,7 +149,7 @@ COMPANIES = {
 NO_PRIOR = {"GAP", "GAP_JUN", "STUB_ONLY", "UNDER_MIN", "OVER_MAX", "CUR_44"}
 SWITCHED = {"CCY_SWITCH", "NULL_AUD", "AUD_NULL"}
 OUT = NO_PRIOR | SWITCHED | {
-    "CUR_410", "CUR_411", "KM_410", "KM_OLD", "FR_410", "FR_OLD", "G_MAX", "G_MIN", "LOW_ROE", "LOW_ROA",
+    "CUR_445", "CUR_446", "KM_445", "KM_OLD", "FR_445", "FR_OLD", "G_MAX", "G_MIN", "LOW_ROE", "LOW_ROA",
     "LOW_OPM", "LOW_ROE_GAP", "SMALL", "SMALL_GAP", "INELIG", "OUTSIDE", "OUTSIDE_GAP", "TWIN_A"}
 
 
@@ -188,6 +190,13 @@ AREZZO_CROWD = {**{f"F{i:02d}": year(FY19, curr=900.0 + 5 * i) for i in range(30
                 "AZZA3.SA": year(FY19, curr=850.0, isin="BRAZZAACNOR9")}
 
 
+def made_public(con, *tables):
+    """Each table's avail_epoch, as the lag rule's load writes it: PUBLIC_AFTER days after the period end."""
+    for t in tables:
+        con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
+        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch::BIGINT + {PUBLIC_AFTER * 86400}")
+
+
 def db(companies, epoch_type="UINTEGER", on=D):
     """The caches screen_stocks reads. The warehouse's dateEpoch is unsigned 32-bit."""
     con = duckdb.connect()
@@ -217,6 +226,7 @@ def db(companies, epoch_type="UINTEGER", on=D):
         if c["px"]:
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(on + timedelta(days=1)), c["px"], c["px"]])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, c["isin"]])
+    made_public(con, "balance_cache", "metrics_cache", "ratios_cache")
     mark_nvdr_twins(con)     # the twin key's columns, as a data-checks run has them
     return con
 
@@ -382,12 +392,12 @@ def failures(src, epoch_types=("UINTEGER",)):
         return out + [f"error: {type(e).__name__}: {e}"]
 
 
-CUR_WHERE = "FROM balance_cache\n            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
-KM_WHERE = "WHERE m.filing_epoch <= ? AND m.filing_epoch > ?\n"
-FR_WHERE = "FROM ratios_cache\n            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
+CUR_WHERE = "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
+KM_WHERE = "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?\n"
+FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
 SEMI = "          AND bc.symbol IN (SELECT symbol FROM universe)\n"
 BAND = "{growth} < ? AND {growth} > ?)"
-LAG = "cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))"
+DAY = "target_epoch = utc_epoch(target_date)"
 DEDUP = ("FROM ({isin_dedup_sql(paired, target_date, offset_days, MIN_ENTRY_PRICE,\n"
          "                              twin_key=(dc is not None and dc.on) or bool(UNIVERSE_RULES.get(\"class_twins\")))})")
 # name: [(old, new), ...]; every `old` must occur exactly once in the source
@@ -412,19 +422,21 @@ MUTANTS = {
     "the guard's reason dropped": [("bp.prior_guard{extra}", "CAST(NULL AS VARCHAR) AS prior_guard{extra}")],
     "an unpaired line left out of the count": [("AND (bp.prior_guard IS NOT NULL OR (", "AND ((")],
     # the current rows
-    "no lag": [(LAG, "cutoff_epoch = utc_epoch(target_date)")],
-    "lag 44 days": [("FILING_LAG_DAYS = 45 ", "FILING_LAG_DAYS = 44 ")],
-    "lag 46 days": [("FILING_LAG_DAYS = 45 ", "FILING_LAG_DAYS = 46 ")],
-    "current rows to 411 days": [("CURRENT_ROW_MAX_DAYS = 410 ", "CURRENT_ROW_MAX_DAYS = 411 ")],
-    "current rows to 409 days": [("CURRENT_ROW_MAX_DAYS = 410 ", "CURRENT_ROW_MAX_DAYS = 409 ")],
-    "balance bound inclusive": [(CUR_WHERE, CUR_WHERE.replace("filing_epoch > ?", "filing_epoch >= ?"))],
-    "no age bound on the balance row": [(CUR_WHERE, CUR_WHERE.replace("AND filing_epoch > ?", "AND ? IS NOT NULL"))],
-    "key-metrics bound inclusive": [(KM_WHERE, KM_WHERE.replace("m.filing_epoch > ?", "m.filing_epoch >= ?"))],
-    "no age bound on key metrics": [(KM_WHERE, "WHERE m.filing_epoch <= ? AND ? IS NOT NULL\n")],
-    "key metrics read in the lag": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.filing_epoch > ?\n")],
-    "ratios bound inclusive": [(FR_WHERE, FR_WHERE.replace("filing_epoch > ?", "filing_epoch >= ?"))],
-    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND filing_epoch > ?", "AND ? IS NOT NULL"))],
-    "ratios read in the lag": [(FR_WHERE, FR_WHERE.replace("filing_epoch <= ? AND", "? IS NOT NULL AND"))],
+    "every read a day early": [(DAY, DAY + " + 86400")],
+    "every read a day late": [(DAY, DAY + " - 86400")],
+    "current rows public for 401 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 401 ")],
+    "current rows public for 399 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 399 ")],
+    "current balance row read by its period end": [(CUR_WHERE, CUR_WHERE.replace("avail_epoch <=", "filing_epoch <="))],
+    "current balance row's age counted from its period end": [
+        (CUR_WHERE, CUR_WHERE.replace("avail_epoch >", "filing_epoch >"))],
+    "balance bound inclusive": [(CUR_WHERE, CUR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
+    "no age bound on the balance row": [(CUR_WHERE, CUR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "key-metrics bound inclusive": [(KM_WHERE, KM_WHERE.replace("m.avail_epoch > ?", "m.avail_epoch >= ?"))],
+    "no age bound on key metrics": [(KM_WHERE, "WHERE m.avail_epoch <= ? AND ? IS NOT NULL\n")],
+    "key metrics read before they are public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.avail_epoch > ?\n")],
+    "ratios bound inclusive": [(FR_WHERE, FR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
+    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "ratios read before they are public": [(FR_WHERE, FR_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
     # the universe and the tests
     "no universe semi-join": [(SEMI, "")],
     "growth band closed": [(BAND, "{growth} <= ? AND {growth} >= ?)")],

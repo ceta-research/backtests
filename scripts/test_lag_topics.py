@@ -94,7 +94,17 @@ NEWEST_ROWS = {"high-yield-quality": dict.fromkeys(("ratios_cache", "metrics_cac
 YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
               "industry-leader": ("income_cache", "metrics_cache"),
               "market-share": ("income_cache", "metrics_cache", "ratios_cache"),
-              "working-capital": ("bs_cache", "inc_cache", "metrics_cache", "ratios_cache")}
+              "working-capital": ("bs_cache", "inc_cache", "metrics_cache", "ratios_cache"),
+              "deleveraging": ("ratios_cache",), "cyclical-timing": ("revenue_cache",)}
+# The FY reads of a topic that reads the rows made public in the 400 days to the rebalance: {cache: its cut's text}.
+AGE_READS = {
+    "asset-growth": {"balance_cache": "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+                     "metrics_cache": "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?",
+                     "ratios_cache": "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?"},
+    "fcf-conversion": {"cashflow_cache": "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+                       "income_cache": "WHERE i.avail_epoch <= ? AND i.avail_epoch > ?",
+                       "metrics_cache": "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?",
+                       "ratios_cache": "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?"}}
 # The topics that score an F-Score on data_utils.fiscal_year_pair_sql's two years, as piotroski does: the FY caches each
 # reads beside it, and what stands between the table's name and its WHERE.
 F_SCORES = {"52-week-low": {"metrics_cache": "\n            "}, "oversold-quality": {"metrics_cache": " "},
@@ -105,14 +115,14 @@ EARNED, CASH = (f"SELECT DISTINCT symbol FROM {t} WHERE period = 'FY' AND {c} > 
                 for t, c in (("income_statement", "netIncome"), ("cash_flow_statement", "operatingCashFlow")))
 # How many days after its period end a US line's year is filed, where it isn't 50: late enough that the year before the us
 # scenario's probe is still in the topic's 400 days on D, so a late probe leaves its line in the book.
-FILED_AFTER = {**dict.fromkeys(YEAR_PAIRS, 80), **dict.fromkeys(F_SCORES, 90)}
+FILED_AFTER = {**dict.fromkeys((*YEAR_PAIRS, *AGE_READS), 80), **dict.fromkeys(F_SCORES, 90)}
 # Each year-pair topic's read of its current year, bounded by age: the table's name.
 CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "market-share": "income_cache",
-                "working-capital": "inc_cache"}
+                "working-capital": "inc_cache", "deleveraging": "ratios_cache", "cyclical-timing": "revenue_cache"}
 # Their read of the year before: its cut, and the last column it selects before ranking the rows.
 PRIOR_CUT = "WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?"
 PRIOR_FIGURE = {"fcf-growth": "ocf_prior", "industry-leader": "prior_revenue", "market-share": "prior_revenue",
-                "working-capital": "revenue_prior"}
+                "working-capital": "revenue_prior", "deleveraging": "prior_epoch", "cyclical-timing": "rev_prior"}
 RANKED = " " * 16 + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch"
 # The event topics, which keep an event by its line's newest FY cap public by then: the table of the events kept.
 EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events", "earnings-surprise": "unique_events",
@@ -366,8 +376,8 @@ MUTANTS = [
        f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
       for topic, tables in MOMENTUM_READS.items() for table in tables],
     *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400")
-      for topic in (*MOMENTUM_READS, *INCOME_PAIR, *YEAR_WINDOWS, *YEAR_PAIRS, *NEWEST_ROWS, "revenue-accel",
-                    "earnings-consistency", "cash-conversion")],
+      for topic in (*MOMENTUM_READS, *INCOME_PAIR, *YEAR_WINDOWS, *YEAR_PAIRS, *NEWEST_ROWS, *AGE_READS, "revenue-accel",
+                    "earnings-consistency", "cash-conversion", "defensive-quality") if topic != "cyclical-timing"],
     *[(topic, "split_year" if table in SPLIT_YEAR.get(topic, ()) else "us",
        f"the {table.split('_')[0]} read cut on the period end", f"FROM {table}{gap}WHERE avail_epoch <= ?",
        f"FROM {table}{gap}WHERE filing_epoch <= ?") for topic, reads in {**YEAR_WINDOWS, **NEWEST_ROWS}.items()
@@ -398,8 +408,10 @@ MUTANTS = [
        f"the {table.split('_')[0]} read cut on the period end",
        f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
       for topic, tables in YEAR_PAIRS.items() for table in tables],
-    *[(topic, "hkse_2009", "the year before anchored on the rebalance date", PRIOR_CUT,
-       f"WHERE filing_epoch <= {ep(date(2010, 4, 15) - timedelta(days=410))} AND ? > ?") for topic in YEAR_PAIRS],
+    *[(topic, "hkse_2009", "the year before anchored on the rebalance date", cut,
+       f"WHERE filing_epoch <= {ep(date(2010, 4, 15) - timedelta(days=410))}{rest}") for topic in YEAR_PAIRS
+      for cut, rest in [(PRIOR_CUT.replace("?", "{{{} * 86400}}").format("PRIOR_FY_MAX_DAYS", "PRIOR_FY_MIN_DAYS"), "")
+                        if topic == "cyclical-timing" else (PRIOR_CUT, " AND ? > ?")]],
     *[(topic, "prior_year", f"the year-before window's {end} at {days} days", f"PRIOR_FY_{end}_DAYS * 86400",
        f"{days} * 86400") for topic in YEAR_PAIRS for end, days in (("MIN", 1), ("MIN", 301), ("MAX", 429), ("MAX", 800))],
     *[(topic, "prior_year", "the oldest row in the window taken as the year before", f"{figure},\n{RANKED} DESC",
@@ -412,6 +424,26 @@ MUTANTS = [
     ("working-capital", "negative_wc", "years of negative working capital not loaded",
      "              AND totalCurrentLiabilities IS NOT NULL\n",
      "              AND totalCurrentLiabilities IS NOT NULL\n              AND totalCurrentAssets > totalCurrentLiabilities\n"),
+    # fcf-conversion's late income row pairs with no cash-flow row: test_fcf_conversion_selection.py cuts it alone.
+    *[(topic, "us", f"the {table.split('_')[0]} read cut on the period end", cut, cut.replace("avail_epoch <=", "filing_epoch <="))
+      for topic, reads in AGE_READS.items() for table, cut in reads.items() if (topic, table) != ("fcf-conversion", "income_cache")],
+    # fcf-conversion's cash-flow and income rows leave together: test_fcf_conversion_selection.py bounds each alone.
+    *[(topic, "age_bound", f"the {table.split('_')[0]} read without the age bound", cut, cut.rsplit(" AND ", 1)[0] + " AND ? IS NOT NULL")
+      for topic, reads in AGE_READS.items() for table, cut in reads.items()
+      if (topic, table) not in (("fcf-conversion", "cashflow_cache"), ("fcf-conversion", "income_cache"))],
+    *[(topic, "age_bound", f"a {days}-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", f"MAX_PUBLIC_AGE_DAYS = {days}")
+      for topic in AGE_READS for days in (365, 401)],
+    ("defensive-quality", "us", "the metrics read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
+    ("defensive-quality", "us", "the ratios read cut on the period end", "FROM ratios_cache\n            WHERE avail_epoch <= ?",
+     "FROM ratios_cache\n            WHERE filing_epoch <= ?"),
+    ("deleveraging", "us", "the metrics read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
+    *[("cyclical-timing", "us", f"the {name}'s cap read cut on the period end", f"WHERE m.avail_epoch <= ?{tail}",
+       f"WHERE m.filing_epoch <= ?{tail}") for name, tail in (("signal", "\n        )\n        SELECT\n            {cols}"),
+                                                             ("screen", "\n        )\n        SELECT rc.symbol, km.cap_used"))],
+    *[("cyclical-timing", "nse", f"every read of the {name} a day late",
+       f"params = [target_epoch, oldest_epoch, target_epoch, mktcap_min{tail}]",
+       f"params = [target_epoch + 86400, oldest_epoch, target_epoch + 86400, mktcap_min{tail}]")
+      for name, tail in (("signal", ""), ("screen", ", ROE_MIN"))],
     ("ocf-growth", "split_year", "a cash-flow year paired with another year's net income",
      "\n                AND ABS(ni.filing_epoch - ocf.filing_epoch) < 180 * 86400", ""),
     ("ocf-growth", "split_year", "the farthest net income within 180 days taken",
@@ -747,7 +779,8 @@ EXTRA = {**dict.fromkeys(EVENTS, events),
          "dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx, **{t: etf_holders for t in ETF_TOPICS},
          "revenue-surprise": quarters, "sector-pe-compression": sp500, "sp500-survivorship": sp500}
 PROFILE = {t: {"sector": "Industrials"} for t in ("ev-ebitda-relative", "pe-mean-revert", "relative-strength",
-                                                  "market-share")}
+                                                  "market-share", "cyclical-timing")}
+PROFILE["defensive-quality"] = {"sector": "Utilities"}
 SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
@@ -895,7 +928,27 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
              yearly(held({"key_metrics": {"returnOnEquity": 0.2}, "balance_sheet": {"totalCurrentLiabilities": 1e8}}),
                     "income_statement", "revenue", lambda k: 1.3 if k % 2 else 0.9),
              "financial_ratios", {"operatingProfitMargin": 0.2}, {"operatingProfitMargin": 0.02}, phase=1),
-             "balance_sheet", {"totalCurrentAssets": 2e8}, {"totalCurrentAssets": 1e11}, phase=2)}
+             "balance_sheet", {"totalCurrentAssets": 2e8}, {"totalCurrentAssets": 1e11}, phase=2),
+         "asset-growth": every_third(
+             yearly(held({"key_metrics": {"returnOnEquity": 0.2, "returnOnAssets": 0.1}}), "balance_sheet", "totalAssets",
+                    lambda k: 1.05 if k % 2 else 1.3),
+             "financial_ratios", {"operatingProfitMargin": 0.2}, {"operatingProfitMargin": 0.02}, phase=1),
+         "fcf-conversion": every_third(every_third(
+             alternating("cash_flow_statement", {"freeCashFlow": 2e9}, {"freeCashFlow": 5e8},
+                         {"key_metrics": {"returnOnEquity": 0.2}, "income_statement": {"revenue": 1e10}}),
+             "income_statement", {"netIncome": 1e9}, {"netIncome": -1e9}, phase=2),
+             "financial_ratios", {"operatingProfitMargin": 0.2}, {"operatingProfitMargin": 0.02}, phase=1),
+         "defensive-quality": alternating("financial_ratios", {"dividendYield": 0.04}, {"dividendYield": 0.002},
+                                          {"key_metrics": {"returnOnEquity": 0.2},
+                                           "financial_ratios": {"operatingProfitMargin": 0.2, "debtToEquityRatio": 0.5}}),
+         "deleveraging": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 1.0},
+                                     {"key_metrics": {"returnOnEquity": 0.2}}),
+         # Revenue up 30% four years in five and down 10% the fifth, offset by the line, and a cap under every floor one
+         # year in three: the signal's share and the picks both move by the year a line reads.
+         "cyclical-timing": every_third(
+             yearly(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement", "revenue",
+                    lambda k: 1.3 if k % 5 else 0.9),
+             "key_metrics", {}, {"marketCap": 1e6})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: on HKSE in April 2010 the newest readable year is 470 days old,
 # past piotroski's 445 days and the 410 days that dated the YEAR_PAIRS topics' year before under the 45-day lag.
@@ -907,7 +960,10 @@ NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
 # bounds its income row, and reads the other statements for that row's year.
 AGE_BOUND = {"graham-timing": ("income_statement", "balance_sheet", "key_metrics"), "52-week-low": ("income_statement",),
              "fcf-growth": ("cash_flow_statement",), "industry-leader": ("income_statement",),
-             "market-share": ("income_statement",), "working-capital": ("income_statement", "balance_sheet")}
+             "market-share": ("income_statement",), "working-capital": ("income_statement", "balance_sheet"),
+             "deleveraging": ("financial_ratios",), "cyclical-timing": ("income_statement",),
+             "asset-growth": ("balance_sheet", "key_metrics", "financial_ratios"),
+             "fcf-conversion": ("cash_flow_statement", "key_metrics", "financial_ratios")}
 # Topics that read the rows made public in the five years to the rebalance: the age in days of the oldest row read, and
 # the years each table (or tables, joined by year) needs.
 STALE = {"revenue-accel": (5 * 365 - 1, {("income_statement",): 3, ("financial_ratios",): 1}),
@@ -935,6 +991,18 @@ SELECT["small-cap"] = SELECT["small-value"]
 SELECT["sector-pe-compression"] = lambda mod, exchanges: (lambda con, day: mod.compute_sector_pe(con, ep(day)), {})
 SELECT["sp500-survivorship"] = lambda mod, exchanges: (lambda con, day: mod.screen_low_pe(con, day, set(LINES)), {})
 SELECT["sustained-roic"] = SELECT["income-quality"]
+
+
+def picks_and_signal(mod):
+    """cyclical-timing's select, its signal one more row where there are picks: the share of lines whose revenue grew,
+    and their count."""
+    def selector(con, day, mktcap_min):
+        signal, picks = mod.select(con, day, mktcap_min)
+        return signal, picks and [*picks, ("signal", signal["expansion_ratio"], signal["n_signal_stocks"])]
+    return selector
+
+
+SELECT["cyclical-timing"] = lambda mod, exchanges: (picks_and_signal(mod), {})
 
 
 def market(markets, symbol):
@@ -1059,7 +1127,10 @@ def age_bound(mod, topic):
             got = book(mod, topic, stale, ["NYSE"], 0, day)
             check(bool(got) == kept, f"{topic}: with {table}'s newest row made public {days} days before {day}, "
                   f"the book is {got or 'empty'}")
-    check(book(mod, topic, leg(topic, [("XETRA", "EUR", 120)], D), ["XETRA"], 0),
+    xetra = leg(topic, [("XETRA", "EUR", 120)], D)
+    for r in xetra["profile"]:   # a campaign topic's XETRA leg lists German companies alone
+        r["country"] = "DE"
+    check(book(mod, topic, xetra, ["XETRA"], 0),
           f"{topic}: an XETRA leg gives an empty book on {D}, though its rows made public 351 days before are in age")
     print(f"  {topic}: each FY read takes a row made public 399 days before the rebalance, not 400; a 120-day "
           "market's are read")

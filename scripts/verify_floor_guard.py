@@ -972,9 +972,9 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "analyst-revision", "beat-streaks", "earnings-surprise", "ma-arbitrage", "pead", "post-earnings-dip",
               "pre-earnings", "stock-split", "upgrade-cluster",
               "high-yield-quality", "equity-growth", "ocf-growth", "revenue-surprise", "sector-pe-compression",
-              "sp500-survivorship"}
-LAG_PENDING = {
-    'asset-growth', 'cyclical-timing', 'defensive-quality', 'deleveraging', 'fcf-conversion'}
+              "sp500-survivorship",
+              "asset-growth", "cyclical-timing", "defensive-quality", "deleveraging", "fcf-conversion"}
+LAG_PENDING = set()
 # A LAG_TOPICS file's read of quarterly rows, which no lag rule dates: its own cut, allowed once each.
 QUARTERLY_READS = {"revenue-surprise": ("quarter_epoch = utc_epoch(target_date - timedelta(days=45))",
                                         "FROM revenue_cache\n            WHERE filing_epoch <= ?")}

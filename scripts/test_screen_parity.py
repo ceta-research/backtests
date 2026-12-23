@@ -45,7 +45,7 @@ and run_backtest and the screen (screens.run_day's signal) both call it. Its fix
 NYSE lines, CAPL and shrinkers (Energy lines whose revenue fell, ROE 0.02: counted, never picked) on NYSE and XETRA,
 with no CAP_DIV: check M finds CAPM's and CAPL's divisor (10) from their bars, so CAPM's 8B FY cap is 0.8B, under
 the floor, and out of both the signal and the picks, and CAPL's 20B is 2B. On D NYSE's signal is 17 of 34 rows,
-exactly the 50% threshold (SHR17's filing sits on the 45-day cutoff); XETRA's is 10 of 21, off, though six lines
+exactly the 50% threshold (SHR17's filing goes public on D itself); XETRA's is 10 of 21, off, though six lines
 would be picked; LSE's is on with 7 picks, too few to invest. run_single on each leg must call select once a grid
 date, the signal inside it on the same connection, day, floor and checks, the picks only when it's on, and leg_rules
 once; the signal, its rows and check M's events for CAPM must be the hand ones, and run_day's picks and signal
@@ -204,6 +204,7 @@ def add_bars(src, syms, bars):
 
 
 def delev_source():
+    """campaign_fixture's warehouse for deleveraging, its FY rows fy_shifted (its 2015-04-01 book needs FY2014)."""
     src = cf.source_db()
     add_line(src, "FLOR", "NYSE", "US", "US00FLOR0001", "USD", 1.2 * NYSE_FLOOR)
     add_line(src, "UNDR", "NYSE", "US", "US00UNDR0001", "USD", 0.8 * NYSE_FLOOR)
@@ -212,7 +213,7 @@ def delev_source():
     cf.rule_columns(src)
     name_lines(src)
     cf.rows_checks(src)
-    return src
+    return fy_shifted(src)
 
 
 WH_TRADED = (D - timedelta(days=430), date(2016, 7, 15))   # every weekday in it, for the NYSE leg's lines
@@ -1910,8 +1911,8 @@ def shrinker(src, sym, ex, country, ccy):
 def cyc_source():
     """campaign_fixture's warehouse for cyclical-timing: JULY_LINES and CAPL (FY cap 20B) on NYSE, CAPM's and CAPL's
     check M evidence (cap_used 0.8B and 2B), shrinkers SHR01 to SHR17 on NYSE and SHK01.DE to SHK11.DE on XETRA,
-    SHR17's FY2014 filing on D's 45-day cutoff, every line trading the day before D and PRIOR_JULY, BBB's NYSE entry
-    bar on D + 1 with no volume (check T moves it), and BUMPS' lines' FY2014 ROE a step (0.01) higher."""
+    SHR17's FY2014 rows public on D itself (105 days: no filing date) and its FY2013 ones 425 days older, every line trading the day before D and
+    PRIOR_JULY, BBB's NYSE entry bar on D + 1 with no volume (check T moves it), and BUMPS' lines' FY2014 ROE a step (0.01) higher."""
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES + (("CAPL", 20e9, "USD", True),):
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
@@ -1920,8 +1921,9 @@ def cyc_source():
     for i in range(1, 12):
         shrinker(src, f"SHK{i:02d}.DE", "XETRA", "DE", "EUR")
     for table in ("income_statement", "key_metrics"):
-        src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?",
-                    [cf.ep(D - timedelta(days=45)), cf.FYS[-1]])
+        for fy, back in ((cf.FYS[-1], 105), (cf.FYS[-2], 530)):
+            src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?",
+                        [cf.ep(D - timedelta(days=back)), fy])
     trade_before(src, (PRIOR_JULY - timedelta(days=1), D - timedelta(days=1)))
     src.execute("UPDATE stock_eod SET volume = 0 WHERE symbol = 'BBB' AND date = ?", [cf.BAR])
     for root, steps in BUMPS.items():
@@ -1934,8 +1936,18 @@ def cyc_source():
     return src
 
 
+def cyc_results_source():
+    """cyc_source with SHR17's rows on their period ends, as every other line's: public on D, they'd still be a
+    current year on the next July's grid date, where OLD_CYC read them as their own year before and dropped them."""
+    src = cyc_source()
+    for table in ("income_statement", "key_metrics"):
+        for fy in cf.FYS[-2:]:
+            src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?", [cf.ep(fy), fy])
+    return src
+
+
 def rules_line(src, sym, sector, revs, roe, cap=5e9, profile_cap=5e9):
-    """A NYSE line in sector with FY revenue {days before D: revenue} and one FY key_metrics row (roe, cap) 60 days
+    """A NYSE line in sector with FY revenue {days before D: revenue} and one FY key_metrics row (roe, cap) 120 days
     before D; its profile cap profile_cap."""
     add_line(src, sym, "NYSE", "US", f"US00{sym:0<6}01", "USD", profile_cap)
     src.execute("UPDATE profile SET sector = ? WHERE symbol = ?", [sector, sym])
@@ -1945,7 +1957,7 @@ def rules_line(src, sym, sector, revs, roe, cap=5e9, profile_cap=5e9):
         day = D - timedelta(days=back)
         src.execute("INSERT INTO income_statement (symbol, period, date, dateEpoch, revenue, netIncome,"
                     " weightedAverageShsOut) VALUES (?, 'FY', ?, ?, ?, 100, 1e12)", [sym, day, cf.ep(day), rev])
-    day = D - timedelta(days=60)
+    day = D - timedelta(days=120)
     src.execute("INSERT INTO key_metrics (symbol, period, date, dateEpoch, returnOnEquity, marketCap, reportedCurrency)"
                 " VALUES (?, 'FY', ?, ?, ?, ?, 'USD')", [sym, day, cf.ep(day), roe, cap])
 
@@ -1955,19 +1967,19 @@ def cyc_rules_source():
     src = cf.source_db()
     for table in ("profile", "income_statement", "key_metrics", "stock_eod"):
         src.execute(f"DELETE FROM {table}")
-    rules_line(src, "CYA", "Industrials", {425: 1000.0, 60: 1100.0}, 0.20, profile_cap=0.5e9)   # the FY cap decides
-    rules_line(src, "CYB", "Energy", {425: 1000.0, 60: 1050.0}, 0.10)
-    rules_line(src, "CYC", "Basic Materials", {425: 1000.0, 60: 900.0}, 0.30)           # shrinks: counts, not picked
-    rules_line(src, "LAG", "Consumer Cyclical", {425: 1000.0, 60: 1200.0, 30: 500.0}, 0.15)   # 30 days: not yet
-    rules_line(src, "TECH", "Technology", {425: 1000.0, 60: 2000.0}, 0.40)              # not a cyclical sector
-    rules_line(src, "ONE", "Industrials", {500: 1000.0}, 0.25)                          # its own prior year
-    rules_line(src, "BOOM", "Energy", {425: 100.0, 60: 1500.0}, 0.08)                   # past 10x: picked, not counted
-    rules_line(src, "LOWROE", "Industrials", {425: 1000.0, 60: 1100.0}, 0.02)           # counts, not picked
-    rules_line(src, "CAPLOW", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=0.5e9)   # FY cap under the floor
-    rules_line(src, "CAPEQ", "Industrials", {425: 1000.0, 60: 1300.0}, 0.25, cap=NYSE_FLOOR)   # on it: strict
-    rules_line(src, "ROE5", "Industrials", {425: 1000.0, 60: 1100.0}, 0.05)             # on the ROE floor: inclusive
+    rules_line(src, "CYA", "Industrials", {485: 1000.0, 120: 1100.0}, 0.20, profile_cap=0.5e9)   # the FY cap decides
+    rules_line(src, "CYB", "Energy", {485: 1000.0, 120: 1050.0}, 0.10)
+    rules_line(src, "CYC", "Basic Materials", {485: 1000.0, 120: 900.0}, 0.30)           # shrinks: counts, not picked
+    rules_line(src, "LAG", "Consumer Cyclical", {485: 1000.0, 120: 1200.0, 90: 500.0}, 0.15)   # 90 days: not yet
+    rules_line(src, "TECH", "Technology", {485: 1000.0, 120: 2000.0}, 0.40)              # not a cyclical sector
+    rules_line(src, "ONE", "Industrials", {500: 1000.0}, 0.25)                          # no year before
+    rules_line(src, "BOOM", "Energy", {485: 100.0, 120: 1500.0}, 0.08)                   # past 10x: picked, not counted
+    rules_line(src, "LOWROE", "Industrials", {485: 1000.0, 120: 1100.0}, 0.02)           # counts, not picked
+    rules_line(src, "CAPLOW", "Industrials", {485: 1000.0, 120: 1300.0}, 0.25, cap=0.5e9)   # FY cap under the floor
+    rules_line(src, "CAPEQ", "Industrials", {485: 1000.0, 120: 1300.0}, 0.25, cap=NYSE_FLOOR)   # on it: strict
+    rules_line(src, "ROE5", "Industrials", {485: 1000.0, 120: 1100.0}, 0.05)             # on the ROE floor: inclusive
     for i in range(26):                                     # with ROE5, 31 picks: Z25 is cut
-        rules_line(src, f"Z{i:02d}", "Industrials", {425: 1000.0, 60: 1100.0}, 0.05)
+        rules_line(src, f"Z{i:02d}", "Industrials", {485: 1000.0, 120: 1100.0}, 0.05)
     trade_before(src, (D - timedelta(days=1),))
     name_lines(src)
     cf.rows_checks(src)
@@ -2068,9 +2080,9 @@ def cyc_reference(ex, loader=cyc_load):
             ref.order.append(entry)
             if name == "compute_expansion_signal" and bound.arguments["target_date"] == D and ref.rows is None:
                 con, floor = bound.arguments["con"], bound.arguments["mktcap_min"]
-                cut = du.utc_epoch(D - timedelta(days=45))
+                day, oldest = du.utc_epoch(D), du.utc_epoch(D - timedelta(days=400))
                 ref.rows = sorted(r[0] for r in con.execute(mod._signal_sql("km.cap_used > ?"), [
-                    cut, du.utc_epoch(D - timedelta(days=410)), cut, floor]).fetchall())
+                    day, oldest, day, floor]).fetchall())
                 ref.cap_rows = con.execute("SELECT DISTINCT symbol, rule, cap_div FROM cap_check"
                                            " WHERE symbol IN ('CAPM', 'CAPL') ORDER BY 1").fetchall()
             entry[2] = orig(*a, **k)
@@ -2207,7 +2219,8 @@ def cyc_results_failures(loader=cyc_load):
         dc = du.DataChecks("on", mod.DATA_CHECKS)
         floor = get_mktcap_threshold([ex])
         with quiet():
-            con = mod.fetch_data_via_api(tdc.FakeClient(cyc_src()), [ex], dates, mktcap_min=floor, dc=dc, win=win)
+            con = mod.fetch_data_via_api(tdc.FakeClient(cyc_src(cyc_results_source)), [ex], dates, mktcap_min=floor,
+                                         dc=dc, win=win)
             if then:
                 then(mod)
             return mod.run_backtest(con, dates, floor, offset_days=1, exit_method="drop", dc=dc, win=win)
