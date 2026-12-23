@@ -20,7 +20,7 @@ Buys profitable, dividend-paying companies in three defensive sectors (Consumer 
 
 On each rebalance date, for every ordinary share on the market's exchanges:
 
-1. Take the company's latest fiscal-year `key_metrics` row and latest fiscal-year `financial_ratios` row whose fiscal year ended at least 45 days and at most 540 days before the rebalance date.
+1. Take the company's latest fiscal-year `key_metrics` row and latest fiscal-year `financial_ratios` row that are public under lag rule lr-2 on the rebalance date ([METHODOLOGY.md](../METHODOLOGY.md#filing-lag)) and whose fiscal year ended at most 540 days before it.
 2. Keep the company if it is in one of the three sectors and passes the five filters above.
 3. Drop a dividend yield the screen can't trust: one above 25%, or one computed across two currencies that disagrees with the company's own dividends paid that year.
 4. Keep one line per security (ISIN; a Thai NVDR shares its ordinary line's).
@@ -36,7 +36,7 @@ Ordinary shares only: preferred and preference shares, notes, bonds, units, warr
 - **Weighting:** Equal weight.
 - **Data checks:** No return cap. The data checks (`dc-1`, [METHODOLOGY.md](../METHODOLOGY.md#data-checks)) move holiday rows, zero-volume rows of lines that traded, stale lines with no volume, a thin share class's bar off its sibling's scale and non-positive prices out of each price window, hold a Thai NVDR line and its ordinary line once, test the market-cap floor on a cap checked against later reverse splits, and flag adjustment-factor steps, splits and every return above +100% or below -50% for review.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** 45 days after the fiscal year end (point-in-time). A fiscal year that ended more than 540 days before the rebalance isn't used.
+- **Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. A fiscal year that ended more than 540 days before the rebalance isn't used.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's two classes can both be held (see What the books hold).
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. Malaysia, Indonesia and South Africa have no local index configured and are measured against the S&P 500 (SPY) in USD.
@@ -253,7 +253,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 
 - **Survivorship.** Not removed. The data holds almost no company that stopped trading before 2015 (US) or 2020 (other markets), so every result for 2000-2014 in the US, and for 2000-2019 elsewhere, is measured on companies that survived at least to 2015 or 2020. Removing the active-listings filter lets the screen pick a company that stopped trading after those dates; it can't bring back the earlier ones. See METHODOLOGY.md (Limitations: Survivorship Bias).
 - **Sectors are today's.** The sector comes from the current `profile` snapshot and is applied to every year. A company that moved into or out of the three sectors is classified by where it sits now.
-- The 45-day lag counts from the fiscal year end. Many companies publish annual results later than that, so a row can be used before it was public.
+- The committed results' 45-day lag counts from the fiscal year end. Many companies publish annual results later than that, so those results can use a row before it was public. The code now reads rows under lag rule lr-2.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency. A US-listed ADR of a company reporting in pesos or yen is measured in those units. See DATA_QUALITY_ISSUES.md.
 - **The ranking key is a vendor ratio.** The yield rule removes yields above 25% and cross-currency yields that disagree with the company's own dividends paid. A wrong yield that agrees with itself under 25% stays, and a cross-currency line whose cash flow shows no dividends paid that year drops even when its yield is right.
 - **The ordinary-shares rule is a list of patterns plus a hand list.** A plain-named note, unit or second line the probe didn't find gets in; for US lines the results' `cik_shared` report shows candidates.

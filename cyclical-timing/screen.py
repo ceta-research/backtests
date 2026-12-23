@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show the expansion signal and, when it is on, the picks a cyclical-timing rebalance would make on a day.
+"""Show the day's expansion signal and, when it is on, the cyclical-timing picks.
 
 The screen uses the backtest's fetch, signal and selection. The signal turns on
 when at least half the qualifying cyclical rows show positive year-over-year
@@ -10,8 +10,8 @@ leg's floor. The picks come before the entry test and cash rule: under 10 names,
 or under 10 with an entry price, the backtest would hold cash.
 
 The signal counts both twins with the same ISIN and counts a symbol twice if it
-has a second cyclical profile row. Annual figures enter with a 45-day lag from
-the fiscal period end. ROE is a fraction. The backtest rebalances only in July.
+has a second cyclical profile row. Annual figures enter on the day lag rule lr-2
+makes them public. ROE is a fraction. The backtest rebalances only in July.
 On another day the screen shows what a rebalance on that day's filings would decide.
 
 The default is the leg's latest good day (the latest common day with --global).

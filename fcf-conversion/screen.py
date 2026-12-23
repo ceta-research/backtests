@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""List the picks an FCF conversion rebalance would make on a day, before the entry test and cash rule.
+"""List the day's FCF conversion picks before the entry test and cash rule.
 
-The screen uses FY rows with period ends at least 45 but less than 410 days before the screen
-day, pairing the cash-flow and income rows in the same currency with period ends within 31 days.
+The screen reads FY rows made public in the last 400 days
+(lag rule lr-2: METHODOLOGY.md, Filing Lag). It pairs cash-flow and income rows in the same
+currency with period ends within 31 days.
 It requires free cash flow over net income above 100% and below 300%, FCF margin, ROE and operating
 margin each above 10%, and market cap above the leg's floor. It selects up to 30 ordinary shares
 under universe rules ur-3 by highest FCF conversion. Each security gets one line.

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""List the picks an asset growth rebalance would make on a day, before the entry test and cash rule.
+"""List the day's asset growth picks before the entry test and cash rule.
 
-The screen compares total assets from a fiscal year that ended at least 45 but less than 410 days
-before the screen day with the prior fiscal year, which must end 300 to 430 days earlier and use
-the same reporting currency. It requires asset growth above -20% and below +10%, ROE above 8%,
-ROA above 5%, operating margin above 10% and market cap above the leg's low floor. It selects up
-to 30 ordinary shares under universe rules ur-2 by lowest asset growth. Each security gets one line.
+The screen compares total assets from a fiscal year made public in the last 400 days
+(lag rule lr-2: METHODOLOGY.md, Filing Lag) with the prior fiscal year, which must end 300 to 430
+days earlier and use the same reporting currency. It requires asset growth above -20% and
+below +10%, ROE above 8%, ROA above 5%, operating margin above 10% and market cap above the leg's
+low floor. It selects up to 30 ordinary shares under universe rules ur-2 by lowest asset growth.
+Each security gets one line.
 
 The backtest rebalances only in July. On another day the screen shows what a rebalance would
 pick from that day's filings. The portfolio held since July can differ.

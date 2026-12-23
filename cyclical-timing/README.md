@@ -8,7 +8,7 @@ Buy quality cyclicals only when corporate revenues confirm economic expansion.
 **Signal (timing):** ≥50% of cyclical stocks with positive YoY revenue growth (FY data)
 **Selection (when signal is on):** Top 30 by ROE, with positive revenue growth and ROE ≥ 5%
 **Cash rule:** Cash when the signal is off, or when fewer than 10 names pass the screen or have a usable entry price
-**Rebalancing:** Annual (July), using FY data with 45-day lag
+**Rebalancing:** Annual (July). Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year must have become public in the 400 days to the rebalance, and the year before it ends 300 to 430 days earlier. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 **Costs and execution:** Size-tiered transaction costs, trades at the next day's close
 **Data checks:** No return cap. The data checks (`dc-1`, [METHODOLOGY.md](../METHODOLOGY.md#data-checks)) move holiday rows, zero-volume rows of lines that traded, stale lines with no volume, a thin share class's replacement bar off its sibling's scale and non-positive prices out of each price window, hold a Thai NVDR line and its ordinary line once, test both market-cap floors (the signal's and the screen's) on a cap checked against later reverse splits, and flag adjustment-factor steps, splits and every return above +100% or below -50% for review. The results below come from the rerun with these checks, which replaced a 200% cap on a single stock's annual return; [Rerun October 2026](#rerun-october-2026) lists what moved.
 **Period:** 2001–2025 (24 annual periods, July 2001 to July 2025)

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """List the picks a deleveraging rebalance would make on a day, before the entry test and cash rule.
 
-The screen uses the backtest's fetch and selection. It applies a 45-day lag to
-annual figures and ranks up to 30 stocks by the largest year-over-year drop in
-debt to equity (D/E). D/E must fall by more than 10%, from above 0.1 to at least
-0.01. Return on equity must exceed 8% and market cap must exceed the leg's floor.
+The screen uses the backtest's fetch and selection. Annual debt to equity (D/E) figures count as
+current for 400 days from the day lag rule lr-2 makes them public. The screen ranks up to 30 stocks
+by the largest year-over-year drop in D/E. D/E must fall by more than 10%, from above 0.1 to at
+least 0.01. Return on equity must exceed 8% and market cap must exceed the leg's floor.
 Each security gets one line.
 
 The default is the leg's latest good day (the latest common day with --global).

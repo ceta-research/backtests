@@ -14,7 +14,7 @@ Companies that cut their debt-to-equity ratio by at least 10% in a year while st
 
 **Sorting:** largest D/E reduction first. Top 30.
 
-**D/E change** = (D/E latest fiscal year - D/E prior fiscal year) / D/E prior fiscal year. The latest row is the newest fiscal-year filing at least 45 days old on the rebalance date; the prior row is the newest one at least 410 days old.
+**D/E change** = (D/E latest fiscal year - D/E prior fiscal year) / D/E prior fiscal year. Each row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The latest row is the newest one made public in the 400 days to the rebalance date; the prior row is the newest one ending 300 to 430 days before it. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public, and took the newest row at least 410 days old as the prior one.
 
 ## Parameters
 
@@ -179,7 +179,7 @@ The committed files were made one market at a time, each with `--preset <name> -
 
 ## Known Limits
 
-- The filing date used is the fiscal period end, so the 45-day lag counts from the period end. A fiscal year that ended 45 to 90 days before a rebalance can be used before the annual report was public.
+- In the committed results the 45-day lag counts from the fiscal period end, so a fiscal year that ended 45 to 90 days before a rebalance can be used before the annual report was public. The code now reads rows under lag rule lr-2.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - The market-cap check catches only caps whose price was later scaled up 3 times or more by reverse splits. Factor flags record adjustment steps the close doesn't mirror but don't repair them. Both are listed in METHODOLOGY.md (Data Checks).
 - ASX and SAO are not run: adjClose split artifacts distort returns there.

@@ -45,7 +45,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
+from data_utils import (LagRule, LAG_RULES_V2, query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -70,6 +70,7 @@ MAX_STOCKS = 30             # Top 30 by dividend yield
 MIN_STOCKS = 10             # Hold cash if fewer than 10 qualify
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (FY filings available, market settled from Q1 earnings)
+LAG_RULES = LAG_RULES_V2
 BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0       # Skip stocks with entry price < $1 (price data artifact)
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at the floor) clean the
@@ -107,15 +108,15 @@ def leg_rules(exchanges, data_checks="on", full_holdings=False):
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
-                       win=None):
+                       win=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         sector_map(symbol VARCHAR, sector VARCHAR, exchange VARCHAR): ordinary lines only
         line_ccy(symbol, currency): each kept line's trading currency
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, debtToEquityRatio, dividendYield,
-                     reportedCurrency, filing_epoch, period)
+                     reportedCurrency, filing_epoch, period, avail_epoch)
         paid_cache(symbol, filing_epoch, paid, reportedCurrency): FY dividends paid
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
@@ -123,8 +124,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     ur: a data_utils.UniverseRules, which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
+    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     checks = dc is not None and dc.on
     ur = ur if ur is not None else UniverseRules()
     win = win if win is not None else RunWindow.typed()
@@ -148,7 +151,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         sector_sym_sql = (f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE exchange IN ({ex_filter}){listing_and} "
                           f"AND sector IN ('{sectors_sql}'))")
     else:
-        exchange_where = ""
+        exchange_where = "WHERE TRUE"
         sym_filter_sql = "1=1"
         sector_sym_sql = f"symbol IN (SELECT DISTINCT symbol FROM profile WHERE sector IN ('{sectors_sql}'))"
     price_universe_filter = f"(symbol IN ({bench_list}) OR {sector_sym_sql})"
@@ -202,14 +205,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     count = query_parquet(client, km_sql, con, "metrics_cache", verbose=verbose)
     print(f"    -> {count} rows")
 
-    # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
-    if checks:
-        print("  Fetching market-cap check inputs and splits...")
-        dc.record_cap(load_cap_check(client, con, sym_filter_sql, mktcap_min, dc.cfg, verbose=verbose))
-        load_splits(client, con, sym_filter_sql, verbose=verbose)
-    else:
-        empty_cap_check(con)
-
     # 3. Financial ratios FY (OPM, D/E, dividend yield and its reporting currency)
     print("  Fetching financial ratios (OPM, D/E, dividend yield)...")
     fr_sql = f"""
@@ -222,6 +217,16 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     """
     count = query_parquet(client, fr_sql, con, "ratios_cache", verbose=verbose)
     print(f"    -> {count} rows")
+
+    lag.load(client, con, exchanges, ["metrics_cache", "ratios_cache"], sym_filter_sql, verbose=verbose)
+
+    # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
+    if checks:
+        print("  Fetching market-cap check inputs and splits...")
+        dc.record_cap(load_cap_check(client, con, sym_filter_sql, mktcap_min, dc.cfg, verbose=verbose))
+        load_splits(client, con, sym_filter_sql, verbose=verbose)
+    else:
+        empty_cap_check(con)
 
     # 3b. FY dividends paid, for the yield rule's cross-currency check
     print("  Fetching dividends paid (cash flow statement)...")
@@ -271,7 +276,7 @@ def _candidates_sql(cap_test):
                     m.marketCap DESC NULLS LAST, m.returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.filing_epoch <= ? AND m.filing_epoch >= ?
+            WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?
         ),
         fr AS (
             SELECT symbol, operatingProfitMargin, debtToEquityRatio, dividendYield, reportedCurrency,
@@ -280,7 +285,7 @@ def _candidates_sql(cap_test):
                     dividendYield DESC NULLS LAST, operatingProfitMargin DESC NULLS LAST,
                     debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ? AND filing_epoch >= ?
+            WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         {YIELD_INPUT_CTES}
         SELECT sm.symbol, km.cap_used AS marketCap, fr.dividendYield,
@@ -313,13 +318,12 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None)
     dc (data_utils.DataChecks): when on, NVDR twins share a security (check N); it also records the
     screen's twin and market-cap events. ur (data_utils.UniverseRules) records the yield rule's drops.
     """
-    # 45-day lag for point-in-time (July rebalance → filings through ~May 17)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    # Staleness: last 18 months only, else a delisted name's last FY row keeps a slot forever (B041)
+    target_epoch = utc_epoch(target_date)
+    # Keep the 540-day limit on the period end so a delisted name's last FY row expires (B041).
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))
 
     candidates = _candidates_sql("km.cap_used > ?")
-    params = [cutoff_epoch, earliest_epoch, cutoff_epoch, earliest_epoch,
+    params = [target_epoch, earliest_epoch, target_epoch, earliest_epoch,
               ROE_MIN, OPM_MIN, DE_MAX, DIV_YIELD_MIN, mktcap_min]
     kept = _kept(candidates)
     # One row per security BEFORE the top-N cut, so a collapsed twin (or a symbol the sector_map
@@ -589,8 +593,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win)
+                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -662,6 +667,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
                    "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both
+    output.update({"lag_rule": lag.block()})   # the screen's FY reads: equal in drop, ltp and both
     output["universe_rules"] = ub        # equal in drop, ltp and both (uncapped, yield drops read the raw-cap floor)
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
