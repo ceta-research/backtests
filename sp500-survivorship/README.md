@@ -16,7 +16,7 @@ Same screen applied to both universes:
 
 **Portfolio construction:** Top 100 stocks by lowest P/E. Equal weight. Quarterly rebalance (Jan/Apr/Jul/Oct).
 
-**Filing lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. A past member whose current line trades on an exchange lr-2 has no entry for, such as OTC, can't be dated, so neither book buys it: 8 of the 991 members with P/E rows in December 2026. Each run counts their rows under `unread` in its `lag_rule` block.
+**Filing lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. A member, past or current, whose line trades on an exchange lr-2 has no entry for can't be dated, so neither book buys it: 8 of the 991 members with P/E rows in December 2026 (5 on CBOE, 1 on OTC, 2 with no exchange). Each run counts their rows under `unread` in its `lag_rule` block.
 
 **Two universes tested:**
 - **Biased (current S&P 500):** Screens today's ~500 members across all historical dates. This is what most retail screeners and many academic papers do.
