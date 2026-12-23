@@ -4854,6 +4854,11 @@ def without_lines_sql(candidates_sql, lines):
 
 
 PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
+# A growth screen's year before: the latest row ending this many days before the company's current one. 52/53-week years
+# and a moved year end fit; a skipped year, or a second row of the same year a few days off, doesn't. No lr-2 lag passes
+# 180 days, so such a row is public whenever the current one is.
+PRIOR_FY_MIN_DAYS = 300
+PRIOR_FY_MAX_DAYS = 430
 
 
 def prior_fy_sql(table, current, cols, order, min_days, max_days):
