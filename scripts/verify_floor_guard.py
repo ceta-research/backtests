@@ -984,11 +984,14 @@ def lag_census(files):
 # Zero-filled benchmark returns (gate 17). A period the benchmark cannot price
 # must stay None and drop out of `valid` via period_accounting(), never be
 # filled with 0.0 (which invents a 0% market return and hides window truncation).
-# Intraday per-day bench_by_date maps (gap-up-scalp, nse_arena) and monthly
-# event-study bench_ret (event-index-recon) are outside this rebalance-period gate.
+# Intraday per-day bench_by_date maps (gap-up-scalp, nse_arena) are outside this
+# rebalance-period gate.
 BENCH_RECORD_KEYS = ("spy_return", "benchmark_return", "bench_return")
 BENCH_SERIES_NAMES = ("spy_returns", "bench_returns", "benchmark_returns")
 BENCH_VAR_NAMES = ("spy_return", "benchmark_return", "bench_return")
+BENCH_ZERO_EXEMPT = {
+    "event-index-recon": "monthly event-study simulator whose trading calendar is built from the benchmark ETF itself",
+}
 
 
 def _is_zero_const(node):
@@ -1023,9 +1026,28 @@ def _reads_bench(node):
     return False
 
 
+def _stored_bench_vars(tree):
+    """Variable names that flow into a per-period benchmark record or series."""
+    out = set(BENCH_VAR_NAMES)
+    skip = {"round", "None", "True", "False"}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value in BENCH_RECORD_KEYS:
+                    out |= {s.id for s in ast.walk(v) if isinstance(s, ast.Name) and s.id not in skip}
+        elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "append" and n.args
+              and isinstance(n.func.value, ast.Name)
+              and (n.func.value.id in BENCH_SERIES_NAMES
+                   or n.func.value.id.endswith(("_spy_returns", "_bench_returns", "_benchmark_returns")))):
+            out |= {s.id for s in ast.walk(n.args[0]) if isinstance(s, ast.Name) and s.id not in skip}
+    return out
+
+
 def bench_zero_hits(tree):
     """(lineno, why) for every zero-filled per-period benchmark return in a backtest AST."""
     out = []
+    stored = _stored_bench_vars(tree)
     for n in ast.walk(tree):
         if isinstance(n, ast.Dict):
             for k, v in zip(n.keys, n.values):
@@ -1047,7 +1069,7 @@ def bench_zero_hits(tree):
                                 for c in ast.walk(n.value))
             targets = n.targets if isinstance(n, ast.Assign) else [n.target]
             for t in targets:
-                if isinstance(t, ast.Name) and (t.id in BENCH_VAR_NAMES or is_bench_call):
+                if isinstance(t, ast.Name) and (t.id in stored or is_bench_call):
                     out.append((n.lineno, f"{t.id} assigned zero fallback ({ast.unparse(n.value)})"))
                 elif (isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant)
                       and t.slice.value in BENCH_RECORD_KEYS):
@@ -2538,13 +2560,17 @@ def main():
     # ---- gate 17: no topic backtest fills a missing per-period benchmark return with 0.0
     bad17, scanned17 = [], 0
     for t in all_topics:
+        if t in BENCH_ZERO_EXEMPT:
+            continue
         tree = parse(t)
         if _reads_bench(tree):
             scanned17 += 1
         for lineno, why in bench_zero_hits(tree):
             bad17.append((t, lineno, why))
-    print(f"17 BENCHZERO  {len(all_topics) - len({t for t, _, _ in bad17})}/{len(all_topics)} "
-          f"topics free of zero-filled benchmark returns ({scanned17} read per-period benchmarks)")
+    in_scope17 = len(all_topics) - len(BENCH_ZERO_EXEMPT)
+    print(f"17 BENCHZERO  {in_scope17 - len({t for t, _, _ in bad17})}/{in_scope17} "
+          f"topics free of zero-filled benchmark returns ({scanned17} read per-period benchmarks; "
+          f"exempt: {list(BENCH_ZERO_EXEMPT)})")
     for b in bad17:
         print("    ZERO BENCHMARK:", b)
     fails += [("zero-filled benchmark", b) for b in bad17]
@@ -2566,7 +2592,9 @@ def main():
             ("conditional zero assignment to bench_return",
              "if bench_return is None:\n    bench_return = 0.0\n"),
             ("subscript zero fallback",
-             'rec["spy_return"] = bench_return or 0.0\n')):
+             'rec["spy_return"] = bench_return or 0.0\n'),
+            ("alias spy_ret flowing into period record (pairs-fundamentals / sp500-survivorship shape)",
+             'spy_ret = (xp - ep) / ep if ep and xp else 0.0\nrec = {"spy_return": spy_ret}\n')):
         if not bench_zero_hits(ast.parse(src)):
             print(f"    SELF-TEST FAIL: gate 17 no longer flags {label}")
             fails.append(("gate 17 probe", label))
@@ -2577,7 +2605,10 @@ def main():
              'r = {"spy_return": round(spy_return, 6) if spy_return is not None else None}\n'),
             ("valid comprehension", 'bench_returns = [r["spy_return"] for r in valid]\n'),
             ("display percentage formatting", "bench_pct = spy_ret * 100 if spy_ret else 0\n"),
-            ("None init before price check", "bench_return = None\n")):
+            ("None init before price check", "bench_return = None\n"),
+            ("split-divergence alias not stored in record (sector-pe-compression shape)",
+             'spy_ret = spy_return if spy_return is not None else 0.0\n'
+             'rec = {"spy_return": round(spy_return, 6) if spy_return is not None else None}\n')):
         if bench_zero_hits(ast.parse(src)):
             print(f"    SELF-TEST FAIL: gate 17 flags {label}, which is CORRECT")
             fails.append(("gate 17 false positive", label))

@@ -425,6 +425,8 @@ def summarize_periods(period_results, benchmark_symbol, rfr, universe_name,
 
     metrics = compute_metrics(returns, bench_returns, periods_per_year=1, risk_free_rate=rfr)
     annual_returns = compute_annual_returns(returns, bench_returns, period_dates, periods_per_year=1)
+    # results_block computes drop/ltp return metrics over valid (benchmark-priced)
+    # periods only; its fill provenance audit still covers all executed periods.
     ltp_block = ltp.results_block(exit_method, valid, 1, rfr, key="return") if ltp else None
     return metrics, annual_returns, acct, ltp_block
 

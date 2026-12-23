@@ -478,7 +478,8 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
         periods_per_year=periods_per_year,
         risk_free_rate=risk_free_rate
     )
-    # results_block reads fraction records; period_data is percent with no benchmark, so feed valid periods.
+    # results_block computes drop/ltp return metrics over valid (benchmark-priced)
+    # periods only; its fill provenance audit still covers all executed periods.
     ltp_block = ltp.results_block(exit_method, [
         {"portfolio_return": portfolio_returns[j],
          "spy_return": spy_returns[j],
@@ -555,7 +556,13 @@ def main():
             if result:
                 all_results[result["universe"]] = result
                 cagr = (result.get("portfolio") or {}).get("cagr")
-                cagr_str = f"{cagr * 100:.2f}% CAGR" if cagr is not None else "no measured periods"
+                n_measured = result.get("n_periods", 0)
+                if cagr is not None:
+                    cagr_str = f"{cagr * 100:.2f}% CAGR"
+                elif n_measured == 0:
+                    cagr_str = "no measured periods"
+                else:
+                    cagr_str = f"N/A CAGR ({n_measured} measured period{'s' if n_measured != 1 else ''})"
                 print(f"\nCompleted {preset_name}: {cagr_str}")
             else:
                 print(f"\nSkipped {preset_name}: No data")
@@ -599,14 +606,16 @@ def main():
                 s = result['spy']
                 c = result['comparison']
                 fmt_pct = lambda v, sign="": f"{v*100:{sign}7.2f}%" if v is not None else "     N/A"
+                fmt_num = lambda v: f"{v:>7.3f}" if v is not None else "    N/A"
+                fmt_cap = lambda v: f"{v*100:>7.1f}%" if v is not None else "     N/A"
                 print(f"\n{'='*70}")
                 print(f"✅ BACKTEST COMPLETE: {result['universe']}")
                 print(f"{'='*70}")
                 print(f"  CAGR:      {fmt_pct(p['cagr'])}  ({bname}: {fmt_pct(s['cagr']).strip()})")
                 print(f"  Excess:    {fmt_pct(c['excess_cagr'], '+')}")
-                print(f"  Sharpe:    {(p['sharpe_ratio'] or 0):>7.3f}")
+                print(f"  Sharpe:    {fmt_num(p['sharpe_ratio'])}")
                 print(f"  Max DD:    {fmt_pct(p['max_drawdown'])}")
-                print(f"  Down Cap:  {(c['down_capture'] or 0)*100:>7.1f}%")
+                print(f"  Down Cap:  {fmt_cap(c['down_capture'])}")
                 print(f"  Cash:      {result['cash_periods']}"
                       f"/{result.get('total_rebalances') or result['n_periods']} periods")
                 print(f"  Avg Stks:  {result['avg_stocks_when_invested']:.1f}")
