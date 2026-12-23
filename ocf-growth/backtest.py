@@ -163,11 +163,11 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
 
-    # 6. Prices (only at rebalance dates + 10-day window)
+    # 6. Prices (only at rebalance dates + 11-day window)
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=10)
+        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
