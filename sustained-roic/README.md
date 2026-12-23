@@ -9,7 +9,7 @@ Screens for companies with ROIC above 12% in at least 3 of the last 5 fiscal yea
 - **Invested Capital** = Total Assets - Current Liabilities - Cash
 - **Sustained** = ROIC > 12% in 3+ of last 5 FY periods
 
-Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
+Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). Each year's income row is paired with its own balance sheet, and the year counts once both are public. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 
 ## Key Results (US, 2000-2025)
 

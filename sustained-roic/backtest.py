@@ -187,11 +187,10 @@ def classify_stocks(con, target_date, mktcap_min):
 
     rows = con.execute("""
         WITH
-        -- Get most recent FY filings per symbol, up to 5 years back
+        -- One income and one balance row per symbol and period end
         inc AS (
             SELECT symbol, operatingIncome, incomeTaxExpense, incomeBeforeTax,
-                   filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
+                   filing_epoch
             FROM (
                 SELECT *, ROW_NUMBER() OVER (
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
@@ -203,8 +202,7 @@ def classify_stocks(con, target_date, mktcap_min):
         ),
         bs AS (
             SELECT symbol, totalAssets, totalCurrentLiabilities,
-                   cashAndCashEquivalents, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
+                   cashAndCashEquivalents, filing_epoch
             FROM (
                 SELECT *, ROW_NUMBER() OVER (
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
@@ -225,24 +223,35 @@ def classify_stocks(con, target_date, mktcap_min):
                 FROM metrics_cache WHERE avail_epoch <= ?
             ) WHERE dedup_rn = 1
         ),
+        -- Each income year with its own balance sheet (the nearest within 180 days), newest first:
+        -- the two can become public on different days, and a year counts once both have.
+        years AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
+            FROM (
+                SELECT inc.*, bs.totalAssets, bs.totalCurrentLiabilities, bs.cashAndCashEquivalents,
+                    ROW_NUMBER() OVER (PARTITION BY inc.symbol, inc.filing_epoch
+                        ORDER BY ABS(bs.filing_epoch - inc.filing_epoch), bs.filing_epoch DESC) AS near
+                FROM inc JOIN bs ON inc.symbol = bs.symbol
+                    AND ABS(bs.filing_epoch - inc.filing_epoch) < 180 * 86400
+            ) WHERE near = 1
+        ),
         -- Compute ROIC for each of the last N years
         roic_by_year AS (
             SELECT
-                inc.symbol,
-                inc.yr_rank,
+                symbol,
+                yr_rank,
                 CASE
-                    WHEN bs.totalAssets - bs.totalCurrentLiabilities
-                         - COALESCE(bs.cashAndCashEquivalents, 0) > 0
-                    THEN (inc.operatingIncome * (1.0 - COALESCE(
-                            inc.incomeTaxExpense / NULLIF(inc.incomeBeforeTax, 0),
+                    WHEN totalAssets - totalCurrentLiabilities
+                         - COALESCE(cashAndCashEquivalents, 0) > 0
+                    THEN (operatingIncome * (1.0 - COALESCE(
+                            incomeTaxExpense / NULLIF(incomeBeforeTax, 0),
                             0.25)))
-                         / (bs.totalAssets - bs.totalCurrentLiabilities
-                            - COALESCE(bs.cashAndCashEquivalents, 0))
+                         / (totalAssets - totalCurrentLiabilities
+                            - COALESCE(cashAndCashEquivalents, 0))
                     ELSE NULL
                 END AS roic
-            FROM inc
-            JOIN bs ON inc.symbol = bs.symbol AND inc.yr_rank = bs.yr_rank
-            WHERE inc.yr_rank <= ?
+            FROM years
+            WHERE yr_rank <= ?
         ),
         -- Summarize ROIC history per symbol
         roic_summary AS (
