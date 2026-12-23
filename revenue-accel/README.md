@@ -28,7 +28,7 @@ Buys companies whose revenue growth is speeding up: this year's growth rate is h
 - **Max stocks:** 30. The top 30 is ranked on acceleration alone. Before the cut, prices are read only to choose between two lines of the same security. A name with no usable entry price keeps its slot and is not replaced, so an invested year holds between 10 and 30 names. The table gives the average per market.
 - **Weighting:** Equal weight.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit (0.2% to 1.0% round trip). The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX, KSC, TAI + TWO, SET and JNB, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
-- **Data lag:** 45 days, counted from the fiscal year end.
+- **Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). Income and ratios rows made public five years or more before the rebalance are left out.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once.
 - **Data checks:** Price rows where the adjusted close spikes and reverts within one or two days are dropped. A position is left out of the year's average if it enters below 1.0 in local units or posts a single-year return above 200%.
@@ -149,7 +149,7 @@ The direction is not the same everywhere: excluding funds helps in the US and th
 
 ## Known limits
 
-- The 45-day lag is counted from the fiscal year end, not from the filing date. Many companies publish annual results later than that, so an April 1 rebalance can use a December year-end report before it was public.
+- The committed results predate lag rule lr-2 and read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so an April 1 rebalance in them can use a December year-end report before it was public.
 - The size floor compares `key_metrics.marketCap`, which is in the company's reporting currency, with a floor set in the listing currency.
 - The entry-price floor of 1.0 is in local units. It is a bad-price guard, but in Singapore dollars and Hong Kong dollars it also removes real low-priced shares.
 - The three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.

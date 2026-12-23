@@ -12,7 +12,7 @@ A PEG below 1.5 means you're paying at most 1.5x the company's growth rate in P/
 
 ## Signal
 
-All conditions must be met at rebalance date (45-day lag on annual filings):
+All conditions must be met at rebalance date. Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 
 | Filter | Value | Rationale |
 |--------|-------|-----------|
@@ -97,7 +97,7 @@ garp/
 ## Methodology
 
 See `backtests/METHODOLOGY.md` for complete details on:
-- Data sources and point-in-time compliance (45-day filing lag)
+- Data sources and point-in-time compliance (Filing Lag)
 - Transaction cost model
 - Return calculation and benchmark
 - Survivorship bias handling

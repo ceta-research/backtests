@@ -8,7 +8,7 @@ Screen for companies that grew net income every year for 3 consecutive years. Co
 
 **Selection:** Top 30 by ROE, equal weight.
 
-**Rebalancing:** Annual (July). Annual frequency matches the fiscal year data cadence. July rebalance allows a 45-day lag from December/March FY-end filings.
+**Rebalancing:** Annual (July). Annual frequency matches the fiscal year data cadence. By July most December and March year-ends are public.
 
 **Universe:** Full exchange universe (not index-constrained). Backtested 2000–2025 across 17 exchanges.
 
@@ -66,12 +66,12 @@ python3 earnings-consistency/generate_charts.py
 | ROE minimum | 8% | Quality floor; screens out low-margin pass-throughs |
 | D/E maximum | 2.0 | Manageable leverage; growth companies may carry moderate debt |
 | Max stocks | 30 | Concentrated enough for factor signal, diversified enough for stability |
-| Rebalance | Annual (July) | Matches FY filing cadence with 45-day lag buffer |
+| Rebalance | Annual (July) | Matches FY filing cadence |
 | Costs | Size-tiered | Per `costs.py` model |
 
 ## Data Notes
 
-- **Point-in-time:** Filing date used, not fiscal year end, with 45-day lag to simulate real-world availability.
-- **Stale cutoff:** FY filings older than 5 years are ignored (avoids zombie symbols with no recent filings).
+- **Point-in-time:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
+- **Stale cutoff:** Income and ratios rows made public five years or more before the rebalance are ignored (avoids zombie symbols with no recent filings).
 - **Survivorship:** The price data holds almost no company that stopped trading before 2015 (US) or 2020 (other markets), so the earlier years are measured on companies that survived at least that long. The committed results use drop exits, so a holding that stopped trading during a period is left out of that period's return in any year. See METHODOLOGY.md (Limitations: Survivorship Bias).
 - **ASX/SAO excluded:** Adjusted close price artifacts per `DATA_QUALITY_ISSUES.md`.

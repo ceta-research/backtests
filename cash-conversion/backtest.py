@@ -38,7 +38,8 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, entry_buyable_prices, LtpExits,
                         add_exit_method_arg, utc_epoch,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map)
+                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -48,7 +49,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 CCC_LOW = 30       # Below this = "low CCC" (capital-efficient)
 CCC_HIGH = 90      # Above this = "high CCC" (capital-intensive)
-FILING_LAG_DAYS = 45
+LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ("Financial Services",)  # CCC meaningless for banks/insurance
 START_YEAR = 2000
 END_YEAR = 2025
@@ -64,8 +65,9 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch CCC data and prices into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Campaign listing rule: XETRA/SIX home country, LSE pence lines.
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -133,6 +135,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                           limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
     print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates + 11-day windows)
     print("  Fetching prices...")
@@ -177,11 +180,13 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     """Screen stocks by CCC at a rebalance date.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
+
     Returns dict: {symbol: {"ccc": float, "ccc_prior": float|None,
                              "ccc_change": float|None, "bucket": str,
                              "direction": str, "mcap": float}}
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     candidates = """
         WITH ranked AS (
@@ -192,7 +197,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, cashConversionCycle DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         current_and_prior AS (
             SELECT
@@ -216,7 +221,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
         SELECT symbol, ccc, ccc_prior, ccc_change, marketCap
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})
         ORDER BY symbol
-    """, [cutoff_epoch, mktcap_min]).fetchall()
+    """, [target_epoch, mktcap_min]).fetchall()
 
     result = {}
     for sym, ccc, ccc_prior, ccc_change, mcap in rows:
@@ -691,7 +696,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -708,6 +714,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     bt_time = time.time() - t1
 
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
+    output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["benchmark"] = {"symbol": benchmark_symbol, "name": benchmark_name}
     output["execution"] = exec_model
