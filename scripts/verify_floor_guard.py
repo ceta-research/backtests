@@ -231,6 +231,9 @@ SCOPE_ALLOW = {
     "etf-rebalancing/README.md",
     "etf-underowned/README.md",
     "dcf-threshold/README.md",
+    # dcf-threshold's strategy card and live screen state the 16.7% DCF discount wording alongside its README.
+    "dcf-threshold/STRATEGY_CARD.yaml",
+    "dcf-threshold/screen.py",
     # capex-efficiency's merge carries each market's lag_rule block into its comparison.
     "capex-efficiency/merge_results.py",
     # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).

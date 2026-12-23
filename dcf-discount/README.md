@@ -1,6 +1,6 @@
 # DCF Discount Value Strategy
 
-Buys companies whose market value is at least 20% below a simple discounted-cash-flow value: the Gordon Growth Model applied to the latest annual free cash flow. That condition reduces to a free cash flow yield (free cash flow / market cap) of at least 8.78%, so the screen ranks companies by FCF yield and holds the 50 highest, at equal weight, for a year.
+Buys companies whose simple discounted-cash-flow value is at least 1.20 times their market cap (a 16.7% discount to DCF value), using the Gordon Growth Model on the latest annual free cash flow. That condition reduces to a free cash flow yield (free cash flow / market cap) of at least 8.78%, so the screen ranks companies by FCF yield and holds the 50 highest, at equal weight, for a year.
 
 ## Academic Basis
 
@@ -10,9 +10,9 @@ Buys companies whose market value is at least 20% below a simple discounted-cash
 ## The Model
 
 ```
-DCF value     = FCF × (1 + g) / (r − g) = FCF × 13.67      (g = 2.5%, r = 10%)
-discount      = 1 − marketCap / (FCF × 13.67)
-discount ≥ 20%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
+DCF value  = FCF × (1 + g) / (r − g) = FCF × 13.67        (g = 2.5%, r = 10%)
+discount   = 1 − marketCap / (FCF × 13.67)
+DCF value ≥ 1.20 × marketCap  ⇔  discount ≥ 16.7%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
 ```
 
 `FCF` is the company's latest fiscal-year free cash flow. The signal doesn't depend on the share price beyond the market cap, and one set of assumptions is applied to every company and every market. A higher discount rate raises the threshold (r = 12% gives 11.12%), a lower one lowers it (r = 8% gives 6.44%).
@@ -21,7 +21,7 @@ discount ≥ 20%  ⇔  FCF / marketCap ≥ 1.20 / 13.67 = 8.78%
 
 | Filter | Threshold | Source |
 |--------|-----------|--------|
-| FCF yield | 8.78% to 50% (a 20% or deeper discount; a yield above 50% is treated as a data error) | `cash_flow_statement` FY / `key_metrics` FY |
+| FCF yield | 8.78% to 50% (DCF value at least 1.20× market cap, a 16.7% or deeper discount; a yield above 50% is treated as a data error) | `cash_flow_statement` FY / `key_metrics` FY |
 | Free cash flow | Above 0, reported in the market's reporting currency, on the latest filing | `cash_flow_statement` FY |
 | Market cap | At least the market's entry in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, C$500M in Canada, €500M on XETRA, ₹20B on NSE, ₩500B on KSC, SEK 5B on STO, NT$10B in Taiwan, ¥100B on JPX | `key_metrics` FY |
 | Instrument | Not flagged as a fund or ETF | `profile` |

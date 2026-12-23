@@ -5,7 +5,7 @@ DCF Threshold Value Strategy Backtest
 Gordon Growth Model DCF screen with quality filters to avoid value traps.
 
 Signal:
-    FCF / MarketCap >= 8.78%  (= 20% discount to DCF intrinsic value)
+    FCF / MarketCap >= 8.78%  (DCF value >= 1.20x market cap, 16.7% discount)
     + Operating cash flow > 0
     + ROE > 8%
     + D/E < 1.5 (or null — not penalized)
@@ -13,10 +13,11 @@ Signal:
 DCF math:
     DCF_value  = FCF * (1+g)/(r-g) = FCF * 13.67
     discount%  = 1 - marketCap / (FCF * 13.67)
-    Threshold: FCF/marketCap >= (1 + 0.20) / 13.67 = 8.78%
+    Threshold: DCF_value >= 1.20 * marketCap (discount >= 16.7%)
+               FCF/marketCap >= (1 + 0.20) / 13.67 = 8.78%
 
 Parameters:
-    g = 2.5%, r = 10%, multiple = 13.67, threshold = 20%
+    g = 2.5%, r = 10%, multiple = 13.67, value/cap >= 1.20x (16.7% discount)
     Portfolio: Top 30 by FCF yield, equal weight
     Rebalancing: Annual (January)
     The screen reads each FY row from the day lag rule lr-2 makes it public.
@@ -60,7 +61,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 GROWTH_RATE = 0.025         # g = 2.5% terminal growth
 DISCOUNT_RATE = 0.10        # r = 10% discount rate
 DCF_MULTIPLE = (1 + GROWTH_RATE) / (DISCOUNT_RATE - GROWTH_RATE)  # 13.67
-DISCOUNT_THRESHOLD = 0.20   # 20% margin of safety
+DISCOUNT_THRESHOLD = 0.20   # Value >= 1.20x market cap (16.7% discount to DCF, 1 - 1/1.20)
 FCF_YIELD_MIN = (1 + DISCOUNT_THRESHOLD) / DCF_MULTIPLE  # ~8.78%
 
 # Quality filters
@@ -184,7 +185,7 @@ def screen_stocks(con, target_date, mktcap_min):
     """Screen for quality-filtered, deep DCF-discount stocks.
 
     Signal:
-      - FCF/MarketCap >= 8.78% (= 20% DCF discount via Gordon Growth)
+      - FCF/MarketCap >= 8.78% (DCF value >= 1.20x market cap, 16.7% discount via Gordon Growth)
       - OperatingCashFlow > 0 (genuine cash generation)
       - ROE > 8% (profitable)
       - D/E < 1.5 (not over-leveraged; NULL is allowed)
@@ -451,8 +452,10 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     """Run backtest for a single exchange set. Returns output dict or None."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
 
+    implied_discount = (1 - 1 / (1 + DISCOUNT_THRESHOLD)) * 100
     signal_desc = (
-        f"FCF yield >= {FCF_YIELD_MIN*100:.2f}% (= {DISCOUNT_THRESHOLD*100:.0f}% DCF discount), "
+        f"FCF yield >= {FCF_YIELD_MIN*100:.2f}% "
+        f"(value >= {1 + DISCOUNT_THRESHOLD:.2f}x MCap, {implied_discount:.1f}% DCF discount), "
         f"ROE > {ROE_MIN*100:.0f}%, D/E < {DE_MAX}, OCF > 0, "
         f"MCap >= {mktcap_threshold/1e9:.0f}B local, top {MAX_STOCKS}"
     )
