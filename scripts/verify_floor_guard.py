@@ -43,6 +43,7 @@ Gates:
                caches with lag.load, writes the lag_rule block, keeps no 45-day lag and no
                filing_epoch or filing_date <= cut, nor < ?) or LAG_PENDING, and no listed
                name is stale
+ 17 BENCHZERO  no topic backtest fills a missing per-period benchmark return with 0.0
 
 Usage:  python scripts/verify_floor_guard.py
 """
@@ -976,6 +977,81 @@ def lag_census(files):
             out.append((name, "wired to the lag rule: move it from LAG_PENDING to LAG_TOPICS"))
         elif pending and LAG_MARKER.search(src):
             out.append((name, "partly wired to the lag rule: finish it (gate 16's wiring) and move it to LAG_TOPICS"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Zero-filled benchmark returns (gate 17). A period the benchmark cannot price
+# must stay None and drop out of `valid` via period_accounting(), never be
+# filled with 0.0 (which invents a 0% market return and hides window truncation).
+# Intraday per-day bench_by_date maps (gap-up-scalp, nse_arena) and monthly
+# event-study bench_ret (event-index-recon) are outside this rebalance-period gate.
+BENCH_RECORD_KEYS = ("spy_return", "benchmark_return", "bench_return")
+BENCH_SERIES_NAMES = ("spy_returns", "bench_returns", "benchmark_returns")
+BENCH_VAR_NAMES = ("spy_return", "benchmark_return", "bench_return")
+
+
+def _is_zero_const(node):
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float) and node.value == 0
+
+
+def _zero_fallback(node):
+    """True when `node` is a zero literal or substitutes zero for a missing value."""
+    if _is_zero_const(node):
+        return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "round" and node.args:
+        return _zero_fallback(node.args[0])
+    if isinstance(node, ast.IfExp):
+        return _is_zero_const(node.body) or _is_zero_const(node.orelse)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return any(_is_zero_const(v) for v in node.values)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+        if len(node.args) >= 2 and _is_zero_const(node.args[1]):
+            return True
+        return any(kw.arg == "default" and _is_zero_const(kw.value) for kw in node.keywords)
+    return False
+
+
+def _reads_bench(node):
+    for n in ast.walk(node):
+        if isinstance(n, ast.Constant) and n.value in BENCH_RECORD_KEYS:
+            return True
+        if isinstance(n, ast.Name) and n.id in BENCH_VAR_NAMES:
+            return True
+        if isinstance(n, ast.Call) and _callee(n) == "get_benchmark_return":
+            return True
+    return False
+
+
+def bench_zero_hits(tree):
+    """(lineno, why) for every zero-filled per-period benchmark return in a backtest AST."""
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value in BENCH_RECORD_KEYS and _zero_fallback(v):
+                    out.append((v.lineno, f"{k.value!r} filled with zero ({ast.unparse(v)})"))
+        elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "append" and n.args
+              and isinstance(n.func.value, ast.Name)
+              and (n.func.value.id in BENCH_SERIES_NAMES
+                   or n.func.value.id.endswith(("_spy_returns", "_bench_returns", "_benchmark_returns")))
+              and _zero_fallback(n.args[0])):
+            out.append((n.lineno, f"{n.func.value.id}.append fills missing benchmark with zero "
+                                  f"({ast.unparse(n.args[0])})"))
+        elif isinstance(n, ast.ListComp) and _zero_fallback(n.elt) and _reads_bench(n.elt):
+            out.append((n.lineno, f"benchmark comprehension fills missing return with zero "
+                                  f"({ast.unparse(n.elt)})"))
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None and _zero_fallback(n.value):
+            is_bench_call = any(isinstance(c, ast.Call) and _callee(c) == "get_benchmark_return"
+                                for c in ast.walk(n.value))
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            for t in targets:
+                if isinstance(t, ast.Name) and (t.id in BENCH_VAR_NAMES or is_bench_call):
+                    out.append((n.lineno, f"{t.id} assigned zero fallback ({ast.unparse(n.value)})"))
+                elif (isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant)
+                      and t.slice.value in BENCH_RECORD_KEYS):
+                    out.append((n.lineno, f"{t.slice.value!r} assigned zero fallback ({ast.unparse(n.value)})"))
     return out
 
 
@@ -2458,6 +2534,57 @@ def main():
     if fy16 < 84:
         print("    SELF-TEST FAIL: gate 16 finds fewer than 84 FY readers; READS_FY has probably stopped matching")
         fails.append(("gate 16 coverage", "FY readers"))
+
+    # ---- gate 17: no topic backtest fills a missing per-period benchmark return with 0.0
+    bad17, scanned17 = [], 0
+    for t in all_topics:
+        tree = parse(t)
+        if _reads_bench(tree):
+            scanned17 += 1
+        for lineno, why in bench_zero_hits(tree):
+            bad17.append((t, lineno, why))
+    print(f"17 BENCHZERO  {len(all_topics) - len({t for t, _, _ in bad17})}/{len(all_topics)} "
+          f"topics free of zero-filled benchmark returns ({scanned17} read per-period benchmarks)")
+    for b in bad17:
+        print("    ZERO BENCHMARK:", b)
+    fails += [("zero-filled benchmark", b) for b in bad17]
+    for label, src in (
+            ("graham-timing append fallback",
+             "spy_returns.append(bench_return if bench_return is not None else 0.0)\n"),
+            ("capex-efficiency dict fallback",
+             'r = {"spy_return": bench_return if bench_return is not None else 0.0}\n'),
+            ("literal 0.0 in period record",
+             'r = {"spy_return": 0.0}\n'),
+            ("rounded zero fallback in record",
+             'r = {"spy_return": round(bench_return or 0.0, 6)}\n'),
+            ("comprehension or 0.0 fallback",
+             'bench_returns = [r["spy_return"] or 0.0 for r in results]\n'),
+            ("comprehension dict.get 0.0 default",
+             'spy_returns = [r.get("spy_return", 0.0) for r in results]\n'),
+            ("get_benchmark_return or 0.0 assignment",
+             "b = get_benchmark_return(con, sym, d1, d2) or 0.0\n"),
+            ("conditional zero assignment to bench_return",
+             "if bench_return is None:\n    bench_return = 0.0\n"),
+            ("subscript zero fallback",
+             'rec["spy_return"] = bench_return or 0.0\n')):
+        if not bench_zero_hits(ast.parse(src)):
+            print(f"    SELF-TEST FAIL: gate 17 no longer flags {label}")
+            fails.append(("gate 17 probe", label))
+    for label, src in (
+            ("raw append", "spy_returns.append(bench_return)\n"),
+            ("raw dict value", 'r = {"spy_return": bench_return}\n'),
+            ("rounded or None dict value",
+             'r = {"spy_return": round(spy_return, 6) if spy_return is not None else None}\n'),
+            ("valid comprehension", 'bench_returns = [r["spy_return"] for r in valid]\n'),
+            ("display percentage formatting", "bench_pct = spy_ret * 100 if spy_ret else 0\n"),
+            ("None init before price check", "bench_return = None\n")):
+        if bench_zero_hits(ast.parse(src)):
+            print(f"    SELF-TEST FAIL: gate 17 flags {label}, which is CORRECT")
+            fails.append(("gate 17 false positive", label))
+    if scanned17 < 80:
+        print(f"    SELF-TEST FAIL: gate 17 scanned only {scanned17} benchmark-reading topics; "
+              "the benchmark anchor has probably stopped matching")
+        fails.append(("gate 17 coverage", scanned17))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")
