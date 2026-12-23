@@ -33,7 +33,7 @@ The signal draws from three lines of evidence:
 - **Max stocks:** 30
 - **Weighting:** Equal weight
 - **Transaction costs:** Size-tiered (0.1% mega-cap to 0.5% mid-cap, round-trip)
-- **Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one. A current year made public more than 400 days before the rebalance isn't used, so a company that stopped filing drops out.
+- **Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one. A current year made public 400 or more days before the rebalance isn't used, so a company that stopped filing drops out.
 
 ## Results Summary (2000-2025)
 

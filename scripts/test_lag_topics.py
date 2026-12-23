@@ -88,7 +88,11 @@ FILED_AFTER = dict.fromkeys(YEAR_PAIRS, 80)
 # Each year-pair topic's read of its current year, bounded by age: the table's name.
 CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "market-share": "income_cache",
                 "working-capital": "inc_cache"}
-PRIOR_CUT = "WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?"   # their read of the year before
+# Their read of the year before: its cut, and the last column it selects before ranking the rows.
+PRIOR_CUT = "WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?"
+PRIOR_FIGURE = {"fcf-growth": "ocf_prior", "industry-leader": "prior_revenue", "market-share": "prior_revenue",
+                "working-capital": "revenue_prior"}
+RANKED = " " * 16 + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch"
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -346,9 +350,10 @@ MUTANTS = [
       for topic, tables in YEAR_PAIRS.items() for table in tables],
     *[(topic, "hkse_2009", "the year before anchored on the rebalance date", PRIOR_CUT,
        f"WHERE filing_epoch <= {ep(date(2010, 4, 15) - timedelta(days=410))} AND ? > ?") for topic in YEAR_PAIRS],
-    *[(topic, "prior_year", f"a year before ending {label}", "PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400", new)
-      for topic in YEAR_PAIRS for label, new in (("a day or more before", "PRIOR_FY_MAX_DAYS * 86400, 86400"),
-                                                 ("up to 800 days before", "800 * 86400, PRIOR_FY_MIN_DAYS * 86400"))],
+    *[(topic, "prior_year", f"the year-before window's {end} at {days} days", f"PRIOR_FY_{end}_DAYS * 86400",
+       f"{days} * 86400") for topic in YEAR_PAIRS for end, days in (("MIN", 1), ("MIN", 301), ("MAX", 429), ("MAX", 800))],
+    *[(topic, "prior_year", "the oldest row in the window taken as the year before", f"{figure},\n{RANKED} DESC",
+       f"{figure},\n{RANKED} ASC") for topic, figure in PRIOR_FIGURE.items()],
     *[(topic, "age_bound", "the current year read without the age bound",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND ? IS NOT NULL") for topic, table in CURRENT_YEAR.items()],
@@ -945,16 +950,25 @@ def negative_wc(mod, topic):
 
 
 def prior_year(mod, topic):
-    """A YEAR_PAIRS topic, on a NYSE leg: a second row of every line's newest year, dated a day before it, changes
-    nothing, and with the year before gone no line has a growth, since the year before that is too old."""
+    """A YEAR_PAIRS topic, on a NYSE leg. A second row of every line's newest year, dated a day before it, changes
+    nothing. The year before is read when it ends 300 or 430 days before the newest, and at 299 or 431 no line has a
+    growth, since the year before that is too old. Of two rows in the window the later one is read."""
     rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
-    before, second = fy_end("NYSE", D.year - 2).isoformat(), newest - timedelta(days=1)
-    twice = {**rows, **{t: rows[t] + [{**r, "date": second.isoformat(), "dateEpoch": ep(second)} for r in rows[t]
-                                      if r["date"] == newest.isoformat()] for t in FY_TABLES}}
-    skipped = {**rows, **{t: [r for r in rows[t] if r["date"] != before] for t in FY_TABLES}}
-    got, two, gap = (book(mod, topic, r, ["NYSE"], 0) for r in (rows, twice, skipped))
+    before = fy_end("NYSE", D.year - 2)
+
+    def with_rows(year, days, keep=False, times=1):
+        """The book with each line's rows of year ending `days` before its newest, beside the leg's own when keep."""
+        end = newest - timedelta(days=days)
+        moved = {t: [{**{k: v * times if isinstance(v, float) else v for k, v in r.items()}, "date": end.isoformat(),
+                      "dateEpoch": ep(end)} for r in rows[t] if r["date"] == year.isoformat()] for t in FY_TABLES}
+        return book(mod, topic, {**rows, **{t: [r for r in rows[t] if keep or r["date"] != year.isoformat()] + moved[t]
+                                            for t in FY_TABLES}}, ["NYSE"], 0)
+    got, two, older = book(mod, topic, rows, ["NYSE"], 0), with_rows(newest, 1, True), with_rows(before, 420, True, 1000)
     check(got and two == got, f"{topic}: with a second row a day before each newest year's the book is {two}, not {got}")
-    check(not gap, f"{topic}: with the year before {newest.year} missing the book is {gap}, not empty")
+    check(older == got, f"{topic}: with an older row in the window too the book is {older}, not {got}")
+    for days, want in ((299, []), (300, got), (430, got), (431, [])):
+        at = with_rows(before, days)
+        check(at == want, f"{topic}: with the year before ending {days} days before the newest the book is {at}, not {want}")
     print(f"  {topic}: the year before ends 300 to 430 days before the newest, never the same year a day off")
 
 
