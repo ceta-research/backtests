@@ -42,6 +42,7 @@ Usage:
     python scripts/test_same_bars_scan.py [repo root]
 """
 import contextlib
+import duckdb
 import io
 import json
 import os
@@ -52,8 +53,9 @@ import types
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATH = os.path.join(ROOT, "scripts", "same_bars_scan.py")
+DU_PATH = os.path.join(ROOT, "data_utils.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
-from split_check import plus   # noqa: E402
+from split_check import epoch, plus   # noqa: E402
 from test_split_check import Warehouse, fake_cr_client   # noqa: E402
 
 DATES = [f"{y}-07-01" for y in range(2015, 2025)]
@@ -278,11 +280,138 @@ def chunk_failures(mod, bar_file):
     return out
 
 
-def failures(src):
+def dc_same_bars_failures(du_mod, bar_file):
+    """DataChecks.same_bars on an in-memory DuckDB prices_cache and isin_map: catches the exact unexplained pairs
+    of LEG1 and LEG2, returns None on LEG3 (exempt only), uncapped mode, and an all-cash leg; respects ur's
+    starts/ends/class_twins, isin_dedup, duplicate same-date bars, zero/NULL/NaN bars, offset_days=0 vs 1,
+    holdings_full, and real tickers named CASH."""
+    out = []
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
+                "volume DOUBLE)")
+    con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR)")
+    rows = [(s, epoch(d), a, c, v) for s, rs in bar_file.items() for d, c, v, a, *_ in rs]
+    rows += [
+        ("CASH", epoch(plus(DATES[0], 1)), 21.0, 21.0, 5000.0),
+        ("CASH", epoch(plus(DATES[1], 1)), 22.0, 22.0, 5100.0),
+        ("CASH", epoch(plus(DATES[2], 1)), 23.0, 23.0, 5200.0),
+        ("CASH2", epoch(plus(DATES[0], 1)), 21.0, 21.0, 5000.0),
+        ("CASH2", epoch(plus(DATES[1], 1)), 22.0, 22.0, 5100.0),
+        ("CASH2", epoch(plus(DATES[2], 1)), 23.0, 23.0, 5200.0),
+        ("NAN1", epoch(plus(DATES[0], 1)), 10.0, float("nan"), 100.0),
+        ("NAN2", epoch(plus(DATES[0], 1)), 10.0, None, None),
+        ("NAN1", epoch(plus(DATES[1], 1)), 10.0, 10.0, float("nan")),
+        ("NAN2", epoch(plus(DATES[1], 1)), 10.0, 10.0, float("inf")),
+    ]
+    con.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?)", rows)
+    con.executemany("INSERT INTO isin_map VALUES (?, ?)", PROFILE)
+    ur = du_mod.UniverseRules({
+        **du_mod.UNIVERSE_RULES_V3,
+        "line_starts": tuple((x["symbol"], x["first_day"], "t") for x in UR1["line_starts"]["lines"]),
+        "line_ends": tuple((x["symbol"], x["last_day"], "t") for x in UR1["line_ends"]["lines"]),
+    })
+    ur.starts = {x["symbol"]: (x["first_day"], "t") for x in UR1["line_starts"]["lines"]}
+    ur.ends = {x["symbol"]: (x["last_day"], "t") for x in UR1["line_ends"]["lines"]}
+    dc = du_mod.DataChecks("on", du_mod.DATA_CHECKS_V3)
+    got1 = dc.same_bars(con, LEGS["LEG1"]["period_data"], ur=ur, offset_days=1, isin_dedup=True)
+    pairs1 = sorted(tuple(p["pair"]) for p in (got1 or {}).get("pairs", []))
+    if (got1 or {}).get("min_windows") != 3 or pairs1 != sorted(LISTED1):
+        out.append(f"dc.same_bars LEG1: {pairs1}, want {sorted(LISTED1)}")
+    got1_no_isin = dc.same_bars(con, LEGS["LEG1"]["period_data"], ur=ur, offset_days=1, isin_dedup=False)
+    pairs1_no_isin = sorted(tuple(p["pair"]) for p in (got1_no_isin or {}).get("pairs", []))
+    if pairs1_no_isin != sorted(LISTED1 + [("SAME1", "SAME2")]):
+        out.append(f"dc.same_bars LEG1 without isin_dedup: {pairs1_no_isin}")
+    got2 = dc.same_bars(con, LEGS["LEG2"]["period_data"], ur=None, offset_days=1, isin_dedup=False)
+    pairs2 = sorted(tuple(p["pair"]) for p in (got2 or {}).get("pairs", []))
+    if pairs2 != [("PETR3.SA", "PETR4.SA"), ("SAME1", "SAME2")]:
+        out.append(f"dc.same_bars LEG2: {pairs2}")
+    if dc.same_bars(con, LEGS["LEG3"]["period_data"], ur=ur, offset_days=1, isin_dedup=True) is not None:
+        out.append("dc.same_bars LEG3 (exempt only) must return None")
+    unc = du_mod.DataChecks("uncapped", du_mod.DATA_CHECKS_V3)
+    if unc.same_bars(con, LEGS["LEG1"]["period_data"], ur=ur, offset_days=1, isin_dedup=True) is not None:
+        out.append("dc.same_bars uncapped must return None")
+    cash_only = [{"rebalance_date": d, "exit_date": plus(d, 365), "stocks_held": 0, "holdings": "CASH (0 passed)"}
+                 for d in DATES]
+    if dc.same_bars(con, cash_only, ur=ur, offset_days=1, isin_dedup=True) is not None:
+        out.append("dc.same_bars on an all-cash leg must return None")
+    # real ticker CASH paired with CASH2, plus NAN1/NAN2 skipped cleanly
+    cash_ticker = [{"rebalance_date": d, "exit_date": plus(d, 365), "stocks_held": 4,
+                    "holdings": "CASH,CASH2,NAN1,NAN2"} for d in DATES]
+    got_cash = dc.same_bars(con, cash_ticker, ur=None, offset_days=1, isin_dedup=True)
+    if sorted(tuple(p["pair"]) for p in (got_cash or {}).get("pairs", [])) != [("CASH", "CASH2")]:
+        out.append(f"dc.same_bars real ticker CASH: {got_cash}")
+    # holdings_full-only line beside holdings string
+    hf_rows = [{"rebalance_date": d, "exit_date": plus(d, 365), "stocks_held": 2, "holdings": "AAA",
+                "holdings_full": [{"symbol": "AAA"}, {"symbol": "BBB"}]} for d in DATES]
+    got_hf = dc.same_bars(con, hf_rows, ur=None, offset_days=1, isin_dedup=True)
+    if sorted(tuple(p["pair"]) for p in (got_hf or {}).get("pairs", [])) != [("AAA", "BBB")]:
+        out.append(f"dc.same_bars holdings_full: {got_hf}")
+    # offset_days=0 reads the rebalance date itself, where every line shares the synthetic bar (99.0, 5)
+    got_off0 = dc.same_bars(con, leg("OFF0", ["NEAR1", "NEAR2"])["period_data"], ur=None, offset_days=0,
+                            isin_dedup=False)
+    if sorted(tuple(p["pair"]) for p in (got_off0 or {}).get("pairs", [])) != [("NEAR1", "NEAR2")]:
+        out.append(f"dc.same_bars offset_days=0: {got_off0}")
+    if dc.same_bars(con, leg("OFF1", ["NEAR1", "NEAR2"])["period_data"], ur=None, offset_days=1,
+                    isin_dedup=False) is not None:
+        out.append("dc.same_bars offset_days=1 must not read the rebalance date's bar")
+    # Live sec_key table (after mark_nvdr_twins / mark_class_twins): unlinked NVDR or SAO lines with conflicting
+    # ISINs must NOT be exempted by ticker name, while genuinely linked twins and same-ISIN pairs are exempted.
+    con2 = duckdb.connect(":memory:")
+    con2.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
+                 "volume DOUBLE)")
+    con2.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
+    sec_rows = []
+    for w, d in enumerate(DATES[:4]):
+        ep_d = epoch(plus(d, 1))
+        for pair, base_px, base_vol in (
+                (("NVOK.BK", "NVOK-R.BK"), 20.0, 2000.0),         # valid NVDR twin: linked by mark_nvdr_twins
+                (("NVBAD.BK", "NVBAD-R.BK"), 30.0, 3000.0),       # conflicting ISIN: NOT linked by check N
+                (("BRAA3.SA", "BRAA4.SA"), 40.0, 4000.0),         # valid SAO class twin (NULL ISIN -> sec_key=BRAA3.SA)
+                (("BADD3.SA", "BADD4.SA"), 50.0, 5000.0)):        # conflicting SAO ISIN issuers: NOT linked
+            for s in pair:
+                sec_rows.append((s, ep_d, base_px + w, base_px + w, base_vol + w))
+    con2.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?)", sec_rows)
+    con2.executemany("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [
+        ("NVOK.BK", "TH0001010000"), ("NVOK-R.BK", "TH0001010R00"),
+        ("NVBAD.BK", "TH0002010000"), ("NVBAD-R.BK", "TH9999010R00"),
+        ("BRAA3.SA", None), ("BRAA4.SA", None),
+        ("BADD3.SA", "BRAAAAACNOR1"), ("BADD4.SA", "BRBBBBACNPR2"),
+    ])
+    du_mod.mark_nvdr_twins(con2)
+    du_mod.mark_class_twins(con2)
+    sec_leg = leg("SEC", ["NVOK.BK", "NVOK-R.BK", "NVBAD.BK", "NVBAD-R.BK",
+                          "BRAA3.SA", "BRAA4.SA", "BADD3.SA", "BADD4.SA"])["period_data"]
+    got_sec = dc.same_bars(con2, sec_leg, ur=ur, offset_days=1, isin_dedup=True)
+    pairs_sec = sorted(tuple(p["pair"]) for p in (got_sec or {}).get("pairs", []))
+    want_sec = [("BADD3.SA", "BADD4.SA"), ("NVBAD-R.BK", "NVBAD.BK")]
+    if pairs_sec != want_sec:
+        out.append(f"dc.same_bars with live sec_key: {pairs_sec}, want {want_sec}")
+    con2.close()
+    con.close()
+    return out
+
+
+def _load_du(du_src):
+    du_mod = types.ModuleType("data_utils")
+    du_mod.__file__ = DU_PATH
+    exec(compile(du_src, DU_PATH, "exec"), du_mod.__dict__)
+    return du_mod
+
+
+def failures(src, du_src):
     try:
-        mod = types.ModuleType("same_bars_scan_under_test")
-        mod.__file__ = PATH
-        exec(compile(src, PATH, "exec"), mod.__dict__)
+        du_mod = _load_du(du_src)
+        keep = sys.modules.get("data_utils")
+        sys.modules["data_utils"] = du_mod
+        try:
+            mod = types.ModuleType("same_bars_scan_under_test")
+            mod.__file__ = PATH
+            exec(compile(src, PATH, "exec"), mod.__dict__)
+        finally:
+            if keep is None:
+                sys.modules.pop("data_utils", None)
+            else:
+                sys.modules["data_utils"] = keep
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
     out, bar_file = [], bars()
@@ -291,45 +420,61 @@ def failures(src):
             out += check(mod, bar_file)
         except Exception as e:   # reported as an error: main() does not count it as a caught mutant
             out.append(f"error: {check.__name__}: {type(e).__name__}: {e}")
+    try:
+        out += dc_same_bars_failures(du_mod, bar_file)
+    except Exception as e:
+        out.append(f"error: dc_same_bars_failures: {type(e).__name__}: {e}")
     return out
 
 
-# name: [(old, new), ...]; every `old` occurs once and only once in the source
+# name: (target, [(old, new), ...]); target is "du" (data_utils.py) or "scan" (same_bars_scan.py);
+# every `old` occurs once and only once in its target source
 MUTANTS = {
-    "no check N exemption": [('return "check N twin"', "return None")],
-    "an NVDR line exempt beside any .BK line": [('y == x[:-len("-R.BK")] + ".BK"', 'y.endswith(".BK")')],
-    "no class-twin exemption": [("if class_twins and", "if False and")],
-    "class twins exempt on a leg that doesn't key them": [("if class_twins and", "if True and")],
-    "class twins on any exchange": [('return symbol[:4] if symbol.endswith(".SA") else None', "return symbol[:4]")],
-    "a three-character issuer key": [('return symbol[:4] if symbol.endswith(".SA") else None',
-                                      'return symbol[:3] if symbol.endswith(".SA") else None')],
-    "line starts ignored": [('starts.get(x, "") <= dx', '"" <= dx')],
-    "a line start exempts every window": [('starts.get(x, "") <= dx', 'x not in starts and "" <= dx')],
-    "a match on a line start's first own day not counted": [('starts.get(x, "") <= dx', 'starts.get(x, "") < dx')],
-    "line ends ignored": [('dx <= ends.get(x, "9999-12-31")', 'dx <= "9999-12-31"')],
-    "a match on a line end's last own day not counted": [('dx <= ends.get(x, "9999-12-31")',
-                                                          'dx < ends.get(x, "9999-12-31")')],
-    "one own window lists a pair": [("elif len(own) < MIN_WINDOWS:", "elif not own:")],
-    "every bar row kept": [("in one_per_day(", "in list(")],
-    "zero-volume windows compared": [("if b is not None and b[2]:", "if b is not None:")],
-    "volume not compared": [("same[(cents, vol)].append(s)", "same[cents].append(s)")],
-    "closes compared to the dime": [("round(float(b[1]) * 100)", "round(float(b[1]) * 10)")],
-    "two windows list a pair": [("MIN_WINDOWS = 3", "MIN_WINDOWS = 2")],
-    "four windows needed": [("MIN_WINDOWS = 3", "MIN_WINDOWS = 4")],
-    "the rebalance date's bar read as the window's first": [("d < b[0] <= hi", "d <= b[0] <= hi")],
-    "the first window bar with no 11-day bound": [("if d < b[0] <= hi), None)", "if d < b[0]), None)")],
-    "exit 0 with a pair left": [("return 1 if left else 0", "return 0")],
-    "no same-ISIN exemption": [("if isin.get(a) and isin.get(a) == isin.get(b):", "if False:")],
-    "same-ISIN pairs exempt on a leg without the dedup": [('res.get("isin_dedup") is True', "True")],
-    "lines with no ISIN pair": [("isin.get(a) and isin.get(a) == isin.get(b)", "isin.get(a) == isin.get(b)")],
-    "two ISINs exempt a pair": [("isin.get(a) and isin.get(a) == isin.get(b)", "isin.get(a) and isin.get(b)")],
-    "the ISIN read raw": [("MIN(NULLIF(UPPER(TRIM(isin)), ''))", "MIN(isin)")],
-    "a line's highest ISIN read, not its lowest as the dedup": [("MIN(NULLIF(UPPER(TRIM(isin)), ''))",
-                                                                 "MAX(NULLIF(UPPER(TRIM(isin)), ''))")],
-    "the last fetch group dropped": [("build, max_len or MAX_SQL)]", "build, max_len or MAX_SQL)[:-1]]")],
-    "the fetch's limit not passed": [("max_len or MAX_SQL)", "MAX_SQL)")],
-    "main sends the first fetch query only": [("for sql in fetch_sql([res for _, res in legs]):",
-                                               "for sql in fetch_sql([res for _, res in legs])[:1]:")],
+    "no check N exemption": ("du", [('return "check N twin"', "return None")]),
+    "an NVDR line exempt beside any .BK line": ("du", [('y == x[:-len("-R.BK")] + ".BK"', 'y.endswith(".BK")')]),
+    "no class-twin exemption": ("du", [("if class_twins and", "if False and")]),
+    "class twins exempt on a leg that doesn't key them": ("du", [("if class_twins and", "if True and")]),
+    "class twins on any exchange": ("du", [('return symbol[:4] if symbol.endswith(".SA") else None',
+                                            "return symbol[:4]")]),
+    "a three-character issuer key": ("du", [('return symbol[:4] if symbol.endswith(".SA") else None',
+                                             'return symbol[:3] if symbol.endswith(".SA") else None')]),
+    "line starts ignored": ("du", [('starts.get(x, "") <= dx', '"" <= dx')]),
+    "a line start exempts every window": ("du", [('starts.get(x, "") <= dx', 'x not in starts and "" <= dx')]),
+    "a match on a line start's first own day not counted": ("du", [('starts.get(x, "") <= dx',
+                                                                    'starts.get(x, "") < dx')]),
+    "line ends ignored": ("du", [('dx <= ends.get(x, "9999-12-31")', 'dx <= "9999-12-31"')]),
+    "a match on a line end's last own day not counted": ("du", [('dx <= ends.get(x, "9999-12-31")',
+                                                                 'dx < ends.get(x, "9999-12-31")')]),
+    "one own window lists a pair": ("du", [("elif len(own) < min_windows:", "elif not own:")]),
+    "every bar row kept": ("scan", [("in one_per_day(", "in list(")]),
+    "zero-volume windows compared": ("scan", [("if b is not None and b[2]:", "if b is not None:")]),
+    "volume not compared": ("du", [("same[(cents, vol)].append(s)", "same[cents].append(s)")]),
+    "closes compared to the dime": ("scan", [("round(float(b[1]) * 100)", "round(float(b[1]) * 10)")]),
+    "two windows list a pair": ("du", [("SAME_BARS_MIN_WINDOWS = 3", "SAME_BARS_MIN_WINDOWS = 2")]),
+    "four windows needed": ("du", [("SAME_BARS_MIN_WINDOWS = 3", "SAME_BARS_MIN_WINDOWS = 4")]),
+    "the rebalance date's bar read as the window's first": ("scan", [("d < b[0] <= hi", "d <= b[0] <= hi")]),
+    "the first window bar with no 11-day bound": ("scan", [("if d < b[0] <= hi), None)", "if d < b[0]), None)")]),
+    "exit 0 with a pair left": ("scan", [("return 1 if left else 0", "return 0")]),
+    "no same-ISIN exemption": ("du", [("if isin.get(a) and isin.get(a) == isin.get(b):", "if False:")]),
+    "same-ISIN pairs exempt on a leg without the dedup": ("scan", [('res.get("isin_dedup") is True', "True")]),
+    "lines with no ISIN pair": ("du", [("isin.get(a) and isin.get(a) == isin.get(b)",
+                                        "isin.get(a) == isin.get(b)")]),
+    "two ISINs exempt a pair": ("du", [("isin.get(a) and isin.get(a) == isin.get(b)",
+                                        "isin.get(a) and isin.get(b)")]),
+    "the ISIN read raw": ("scan", [("MIN(NULLIF(UPPER(TRIM(isin)), ''))", "MIN(isin)")]),
+    "a line's highest ISIN read, not its lowest as the dedup": ("scan", [("MIN(NULLIF(UPPER(TRIM(isin)), ''))",
+                                                                         "MAX(NULLIF(UPPER(TRIM(isin)), ''))")]),
+    "the last fetch group dropped": ("scan", [("build, max_len or MAX_SQL)]", "build, max_len or MAX_SQL)[:-1]]")]),
+    "the fetch's limit not passed": ("scan", [("max_len or MAX_SQL)", "MAX_SQL)")]),
+    "main sends the first fetch query only": ("scan", [("for sql in fetch_sql([res for _, res in legs]):",
+                                                        "for sql in fetch_sql([res for _, res in legs])[:1]:")]),
+    "dc.same_bars runs in uncapped mode": ("du", [("if not self.on or not results:", "if not results:")]),
+    "dc.same_bars ignores isin_dedup": ("du", [("if isin_dedup:", "if False:")]),
+    "dc.same_bars compares zero-volume bars": ("du", [("math.isfinite(vf) and vf > 0:", "math.isfinite(vf):")]),
+    "dc.same_bars drops holdings_full": ("du", [('held |= {h.get("symbol") for h in p.get("holdings_full") or [] if h.get("symbol")}',
+                                                 "pass")]),
+    "dc.same_bars strips real CASH ticker": ("du", [('.startswith("CASH (")', '.startswith("CASH")')]),
+    "dc.same_bars ignores live sec_key": ("du", [('if "sec_key" in cols:', "if False:")]),
 }
 
 
@@ -339,21 +484,27 @@ def main():
         sys.exit(1)
     with open(PATH) as fh:
         src = fh.read()
-    base = failures(src)
+    with open(DU_PATH) as fh:
+        du_src = fh.read()
+    base = failures(src, du_src)
     if base:
         print("test_same_bars_scan: FAIL")
         for f in base:
             print("  ", f)
         sys.exit(1)
     survived, broken = [], []
-    for name, edits in MUTANTS.items():
-        m = src
+    for name, (target, edits) in MUTANTS.items():
+        m_scan, m_du = src, du_src
         for old, new in edits:
-            if src.count(old) != 1:
-                print(f"test_same_bars_scan: FAIL (mutant anchor not unique: {name})")
+            base_text = du_src if target == "du" else src
+            if base_text.count(old) != 1:
+                print(f"test_same_bars_scan: FAIL (mutant anchor not unique in {target}: {name})")
                 sys.exit(1)
-            m = m.replace(old, new)
-        got = failures(m)
+            if target == "du":
+                m_du = m_du.replace(old, new)
+            else:
+                m_scan = m_scan.replace(old, new)
+        got = failures(m_scan, m_du)
         if not got:
             survived.append(name)
         elif all(f.startswith("error:") for f in got):
@@ -362,7 +513,8 @@ def main():
         print("test_same_bars_scan: FAIL (mutants survived:", survived, "; mutants that only raised:", broken, ")")
         sys.exit(1)
     print(f"test_same_bars_scan: PASS ({len(LEGS)} legs, {len(COPIES)} copied lines, {len(DATES)} windows; "
-          f"main's exit codes, --fetch and its groups, a bars file without ISINs; {len(MUTANTS)} mutants caught)")
+          f"main's exit codes, --fetch and its groups, a bars file without ISINs, DataChecks.same_bars; "
+          f"{len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":
