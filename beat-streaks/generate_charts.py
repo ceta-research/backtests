@@ -77,30 +77,15 @@ STREAK_LABELS = {
 }
 
 
-# Coverage period labels per exchange (for chart subtitles)
-EXCHANGE_COVERAGE = {
-    "NYSE_NASDAQ_AMEX": "NYSE+NASDAQ+AMEX, 2000–2025",
-    "TSX": "TSX, 2000–2025",
-    "JPX": "JPX, 2009–2025",
-    "TAI_TWO": "TAI+TWO, 2012–2025",
-    "NSE": "NSE, 2020–2025",
-    "SAO": "SAO, 2015–2025",
-    "LSE": "LSE, 2020–2025",
-    "XETRA": "XETRA, 2020–2025",
-    "SHZ_SHH": "SHZ+SHH, 2015–2025",
-    "KSC": "KSC, 2016–2025",
-    "HKSE": "HKSE, 2020–2025",
-    "SET": "SET, 2017–2025",
-    "STO": "STO, 2015–2025",
-    "ASX": "ASX, 2020–2025",
-    "OSL": "OSL, 2021–2025",
-    "SIX": "SIX, 2021–2025",
-}
-
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+def coverage_label(data, exchange_key):
+    """The exchanges and the years the charted events fall in."""
+    years = [row["year"] for row in data["yearly_stats"] if row["total"]]
+    return f"{exchange_key.replace('_', '+')}, {min(years)}–{max(years)}"
+
+
 def load_exchange_data(exchange_key="NYSE_NASDAQ_AMEX"):
     path = os.path.join(RESULTS_DIR, f"beat_streaks_{exchange_key}.json")
     if not os.path.exists(path) and exchange_key == "NYSE_NASDAQ_AMEX":
@@ -147,7 +132,7 @@ def chart_car_by_streak(data, output_dir, exchange_label="US",
 
     metrics = data.get("car_metrics", {})
     n_total = metrics.get("overall", {}).get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
+    coverage = coverage_label(data, exchange_key)
 
     # Get CAR for each streak at each window
     car_data = {}
@@ -206,7 +191,7 @@ def chart_car_progression(data, output_dir, exchange_label="US",
     metrics = data.get("car_metrics", {})
     overall = metrics.get("overall", {})
     n_total = overall.get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
+    coverage = coverage_label(data, exchange_key)
 
     fig, ax = plt.subplots(figsize=(9, 5))
 

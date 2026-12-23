@@ -6,8 +6,9 @@ draws, no content topic targeted twice), the content topics whose images come fr
 a bulk run naming each content topic it doesn't know and counting it in --apply's exit, a mapped topic with
 no charts/ counted as unmatched, a single-topic run naming no other topic, roe-dupont's {key}_{N}_{key}_
 chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
-never a skipped region, the bare --apply refusal, CONTENT_DIR, and pead's and beat-streaks' generators drawing
-every image of their posts from the results files git tracks. The script runs with ROOT and CONTENT pointed at
+never a skipped region, the bare --apply refusal, CONTENT_DIR, pead's and beat-streaks' generators drawing
+every image of their posts from the results files git tracks, pead --global rewriting those files, and
+beat-streaks' charts naming the years their events fall in. The script runs with ROOT and CONTENT pointed at
 temporary trees, so nothing of either repo is written. Needs the history (git show ac956ee) and matplotlib.
 
 Usage:
@@ -316,6 +317,43 @@ def event_study_posts_draw_from_tracked_results(mod, tmp):
         need(not old, f"{topic}: not replaced by a chart: {old}")
 
 
+def topic_module(topic, name):
+    spec = importlib.util.spec_from_file_location(f"{topic}_{name}".replace("-", "_"),
+                                                  os.path.join(ROOT, topic, f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def pead_global_run_rewrites_the_tracked_legs(mod, tmp):
+    """Under another name, a rerun leaves the old file beside the new one and the comparison draws both."""
+    pead, written, argv = topic_module("pead", "backtest"), set(), sys.argv
+    pead.CetaResearch = lambda **k: None
+    pead.run_single = lambda *a, output_path=None, **k: written.add(os.path.basename(output_path))
+    sys.argv = ["pead", "--global", "--output", os.path.join(tmp, "exchange_comparison.json")]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            pead.main()
+    finally:
+        sys.argv = argv
+    stale = sorted({f"pead_{leg}.json" for leg in PEAD_LEGS} - written)
+    need(not stale, f"pead --global leaves {stale} as they were; it writes {sorted(written)}")
+
+
+def beat_streaks_charts_name_their_events_years(mod, tmp):
+    charts, titles = topic_module("beat-streaks", "generate_charts"), []
+    charts.save = lambda fig, *a: (titles.append(fig.axes[0].get_title()), charts.plt.close(fig))
+    for path in tracked("beat-streaks/results/beat_streaks_*.json"):
+        key = os.path.basename(path)[len("beat_streaks_"):-len(".json")]
+        data = charts.load_exchange_data(key)
+        years = [row["year"] for row in data["yearly_stats"] if row["total"]]
+        charts.chart_car_by_streak(data, tmp, key, key)
+        charts.chart_car_progression(data, tmp, key, key)
+        want = f"({key.replace('_', '+')}, {min(years)}–{max(years)}, N="
+        need(len(titles) == 2 and all(want in t for t in titles), f"{key}: {want!r} not in {titles}")
+        titles.clear()
+
+
 def run_without_content_raises_nothing(mod, tmp):
     Trees(mod, tmp)
     mod.CONTENT = os.path.join(tmp, "no-such-dir")
@@ -328,7 +366,8 @@ CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bul
           known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
           topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
           apply_writes_only_the_named_topic, cli_refusals_and_content_dir,
-          event_study_posts_draw_from_tracked_results, run_without_content_raises_nothing]
+          event_study_posts_draw_from_tracked_results, pead_global_run_rewrites_the_tracked_legs,
+          beat_streaks_charts_name_their_events_years, run_without_content_raises_nothing]
 
 
 def main():

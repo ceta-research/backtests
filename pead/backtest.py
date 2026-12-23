@@ -677,7 +677,7 @@ def main():
         all_results = {}
         presets_to_run = [
             ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("canada", ["TSX"]),
+            ("canada", ["TSX", "TSXV"]),
             ("uk", ["LSE"]),
             ("japan", ["JPX"]),
             ("india", ["NSE"]),
@@ -689,7 +689,7 @@ def main():
             ("australia", ["ASX"]),
             ("brazil", ["SAO"]),
             ("switzerland", ["SIX"]),
-            ("taiwan", ["TAI"]),
+            ("taiwan", ["TAI", "TWO"]),
             ("thailand", ["SET"]),
             ("norway", ["OSL"]),
         ]
