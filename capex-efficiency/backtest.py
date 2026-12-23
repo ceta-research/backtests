@@ -41,7 +41,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
-from metrics import compute_metrics, compute_annual_returns, format_metrics
+from metrics import compute_metrics, compute_annual_returns, format_metrics, period_accounting
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, save_results,
                        get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
@@ -250,7 +250,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "entry_buyable": None,
                 "min_stocks": MIN_STOCKS,
                 "return": 0.0,
-                "spy_return": bench_return if bench_return is not None else 0.0,
+                "spy_return": bench_return,
                 "avg_roic": None,
                 "msg": f"cash (< {MIN_STOCKS} stocks)"
             })
@@ -284,7 +284,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "entry_buyable": entry_buyable_prices(symbols, px_start),
                 "min_stocks": MIN_STOCKS,
                 "return": 0.0,
-                "spy_return": bench_return if bench_return is not None else 0.0,
+                "spy_return": bench_return,
                 "avg_roic": None,
                 "msg": "cash (no prices for the period)"
             })
@@ -345,7 +345,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 "entry_buyable": buyable,
                 "min_stocks": MIN_STOCKS,
                 "return": 0.0,
-                "spy_return": bench_return if bench_return is not None else 0.0,
+                "spy_return": bench_return,
                 "avg_roic": None,
                 "msg": f"cash ({buyable} buyable at entry of {n_stocks} screened)"
             })
@@ -386,7 +386,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
             "entry_buyable": buyable,
             "min_stocks": MIN_STOCKS,
             "return": port_return,
-            "spy_return": bench_return if bench_return is not None else 0.0,
+            "spy_return": bench_return,
             "avg_roic": avg_roic,
             "msg": "invested"
         })
@@ -400,6 +400,35 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         print(f"    → Return: {port_return*100:.2f}% ({len(clean)} stocks, bench: {bench_str})")
 
     return results
+
+
+def summarize_periods(period_results, benchmark_symbol, rfr, universe_name,
+                      ltp=None, exit_method="drop"):
+    """Compute metrics, annual returns, period accounting, and LTP block.
+
+    Cash periods with a priced benchmark compound at 0% in the measured series;
+    periods the benchmark cannot price (spy_return is None) are left out and
+    reported as unmeasured via period_accounting.
+    """
+    executed = [r for r in period_results if r["return"] is not None]
+    valid = [r for r in executed if r["spy_return"] is not None]
+    cash_periods = sum(1 for r in executed if r["stocks_held"] == 0)
+    acct = period_accounting(
+        executed, valid, cash_periods,
+        benchmark_symbol=benchmark_symbol,
+        date_key="start_date", end_key="end_date",
+        universe_name=universe_name)
+
+    returns = [r["return"] for r in valid]
+    bench_returns = [r["spy_return"] for r in valid]
+    period_dates = [r["start_date"] for r in valid]
+
+    metrics = compute_metrics(returns, bench_returns, periods_per_year=1, risk_free_rate=rfr)
+    annual_returns = compute_annual_returns(returns, bench_returns, period_dates, periods_per_year=1)
+    # results_block computes drop/ltp return metrics over valid (benchmark-priced)
+    # periods only; its fill provenance audit still covers all executed periods.
+    ltp_block = ltp.results_block(exit_method, valid, 1, rfr, key="return") if ltp else None
+    return metrics, annual_returns, acct, ltp_block
 
 
 def main():
@@ -452,34 +481,24 @@ def main():
                     print(f"  Skipping {preset_name}: no valid periods")
                     continue
 
-                # Cash periods compound at 0%, they are not deleted. Filtering to
-                # msg == "invested" dropped them from the series, and with
-                # periods_per_year=1 metrics.py derives years from len(series), so
-                # a dropped bad period shortened the horizon and inflated CAGR.
-                # Every other floor topic compounds cash at 0%; match them.
-                returns = [r["return"] for r in period_results]
-                bench_returns = [r["spy_return"] for r in period_results]
-
-                if not returns:
-                    print(f"  Skipping {preset_name}: no valid returns")
-                    continue
-
                 rfr = get_risk_free_rate(exchanges)
-                metrics = compute_metrics(returns, bench_returns, periods_per_year=1, risk_free_rate=rfr)
-                period_dates = [r["start_date"] for r in period_results]
-                annual_returns = compute_annual_returns(returns, bench_returns, period_dates, periods_per_year=1)
-                ltp_block = ltp.results_block(args.exit_method, period_results, 1, rfr, key="return") if ltp else None
+                metrics, annual_returns, acct, ltp_block = summarize_periods(
+                    period_results, benchmark_symbol, rfr, preset_name.upper(),
+                    ltp=ltp, exit_method=args.exit_method)
 
                 all_results[preset_name.upper()] = {
                     "portfolio": metrics,
                     "annual_returns": annual_returns,
                     "period_results": period_results,
                     "lag_rule": lag.block(),
+                    **acct,
                     **({"exit_method": args.exit_method, "ltp": ltp_block} if ltp_block else {}),
                 }
 
                 print("\n  Summary:")
                 print(format_metrics(metrics))
+                if acct["window_truncated"]:
+                    print(f"  Window: {acct['window_label']}")
 
             except Exception as e:
                 print(f"  Error in {preset_name}: {e}")
@@ -528,32 +547,24 @@ def main():
         print("No valid periods. Exiting.")
         return
 
-    # Every period counts, cash included at 0%. See the note in the global path:
-    # filtering cash out shortened the horizon and inflated CAGR.
-    returns = [r["return"] for r in period_results]
-    bench_returns = [r["spy_return"] for r in period_results]
-
-    if not returns:
-        print("No valid returns. Exiting.")
-        return
-
     # Compute metrics
     rfr = get_risk_free_rate(exchanges)
-    metrics = compute_metrics(returns, bench_returns, periods_per_year=1, risk_free_rate=rfr)
-    period_dates = [r["start_date"] for r in period_results]
-    annual_returns = compute_annual_returns(returns, bench_returns, period_dates, periods_per_year=1)
+    metrics, annual_returns, acct, ltp_block = summarize_periods(
+        period_results, benchmark_symbol, rfr, exchange_label,
+        ltp=ltp, exit_method=args.exit_method)
 
     # Print results
     print("\n" + "="*60)
     print("BACKTEST RESULTS")
     print("="*60)
     print(format_metrics(metrics))
-    ltp_block = ltp.results_block(args.exit_method, period_results, 1, rfr, key="return") if ltp else None
+    if acct["window_truncated"]:
+        print(f"  Window: {acct['window_label']}")
     if ltp_block:
         # save_results writes this dict as the metrics JSON, the only JSON single mode has.
         metrics.update({"exit_method": args.exit_method, "ltp": ltp_block})
 
-    metrics.update({"lag_rule": lag.block()})
+    metrics.update({"lag_rule": lag.block(), **acct})
 
     # Save if requested
     if args.output:

@@ -445,28 +445,27 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
         # Local benchmark
         bench_return = get_benchmark_return(
             con, benchmark_symbol, target_date, exit_date, offset_days=offset_days)
-        spy_returns.append(bench_return if bench_return is not None else 0.0)
+        spy_returns.append(bench_return)
         if bench_return is None and verbose:
             print(f"    {benchmark_symbol}: Missing price data")
 
     con.close()
 
-    # Compute metrics
-    n_periods = len(portfolio_returns)
+    # Compute metrics over benchmark-priced periods only; unpriced periods stay
+    # in period_data (executed) and are reported as unmeasured via period_accounting.
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
+    universe = "+".join(sorted(set(exchanges)))
+    valid_idx = [j for j, s in enumerate(spy_returns) if s is not None]
+    valid = [period_data[j] for j in valid_idx]
+    valid_portfolio_returns = [portfolio_returns[j] for j in valid_idx]
+    valid_spy_returns = [spy_returns[j] for j in valid_idx]
 
-    # B006: this topic has NO benchmark truncation, and the reason matters.
-    # Above, spy_returns.append(bench_return if bench_return is not None else 0.0)
-    # force-fills a missing benchmark with 0.0, so there is no `valid` filter at
-    # all and every executed period is also a metrics period: executed == valid
-    # == period_data, and window_truncated is False by construction. That is
-    # correct for the accounting; the 0.0 substitution is a SEPARATE defect
-    # (it silently scores an unpriced period as a 0% benchmark return) logged in
-    # DATA_QUALITY_ISSUES.md, not fixed here.
     _acct = period_accounting(
-        period_data, period_data,
+        period_data, valid,
         sum(1 for pd in period_data if pd["stocks_held"] == 0),
-        benchmark_symbol=benchmark_symbol)
+        benchmark_symbol=benchmark_symbol,
+        universe_name=universe)
+    n_periods = _acct["n_periods"]
     cash_periods = _acct["cash_periods"]
     invested_periods = _acct["invested_periods"]
     avg_stocks = sum(pd["stocks_held"] for pd in period_data if pd["stocks_held"] > 0)
@@ -475,25 +474,28 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
     years = n_periods / periods_per_year
 
     metrics = _compute_metrics(
-        portfolio_returns, spy_returns,
+        valid_portfolio_returns, valid_spy_returns,
         periods_per_year=periods_per_year,
         risk_free_rate=risk_free_rate
     )
-    # results_block reads fraction records; period_data is percent with no benchmark, so feed the metrics lists.
+    # results_block computes drop/ltp return metrics over valid (benchmark-priced)
+    # periods only; its fill provenance audit still covers all executed periods.
     ltp_block = ltp.results_block(exit_method, [
-        {"portfolio_return": p, "spy_return": s, "portfolio_return_ltp": ltp_returns.get(j, p)}
-        for j, (p, s) in enumerate(zip(portfolio_returns, spy_returns))
+        {"portfolio_return": portfolio_returns[j],
+         "spy_return": spy_returns[j],
+         "portfolio_return_ltp": ltp_returns.get(j, portfolio_returns[j])}
+        for j in valid_idx
     ], periods_per_year, risk_free_rate) if ltp else None
 
     # Convert dates to ISO strings for compute_annual_returns
-    period_dates = [d.isoformat() for d in rebalance_dates[:-1]]
+    period_dates = [rebalance_dates[j].isoformat() for j in valid_idx]
     annual_returns = compute_annual_returns(
-        portfolio_returns, spy_returns, period_dates,
+        valid_portfolio_returns, valid_spy_returns, period_dates,
         periods_per_year
     )
 
     result = {
-        "universe": "+".join(sorted(set(exchanges))),
+        "universe": universe,
         "frequency": frequency,
         "lag_rule": lag.block(),
         # B006: n_periods, total_rebalances, cash_periods, invested_periods and
@@ -553,7 +555,15 @@ def main():
 
             if result:
                 all_results[result["universe"]] = result
-                print(f"\nCompleted {preset_name}: {result['portfolio']['cagr']:.2f}% CAGR")
+                cagr = (result.get("portfolio") or {}).get("cagr")
+                n_measured = result.get("n_periods", 0)
+                if cagr is not None:
+                    cagr_str = f"{cagr * 100:.2f}% CAGR"
+                elif n_measured == 0:
+                    cagr_str = "no measured periods"
+                else:
+                    cagr_str = f"N/A CAGR ({n_measured} measured period{'s' if n_measured != 1 else ''})"
+                print(f"\nCompleted {preset_name}: {cagr_str}")
             else:
                 print(f"\nSkipped {preset_name}: No data")
 
@@ -595,22 +605,22 @@ def main():
                 p = result['portfolio']
                 s = result['spy']
                 c = result['comparison']
+                fmt_pct = lambda v, sign="": f"{v*100:{sign}7.2f}%" if v is not None else "     N/A"
+                fmt_num = lambda v: f"{v:>7.3f}" if v is not None else "    N/A"
+                fmt_cap = lambda v: f"{v*100:>7.1f}%" if v is not None else "     N/A"
                 print(f"\n{'='*70}")
                 print(f"✅ BACKTEST COMPLETE: {result['universe']}")
                 print(f"{'='*70}")
-                print(f"  CAGR:      {p['cagr']*100:>7.2f}%  ({bname}: {s['cagr']*100:.2f}%)")
-                print(f"  Excess:    {c['excess_cagr']*100:>+7.2f}%")
-                print(f"  Sharpe:    {(p['sharpe_ratio'] or 0):>7.3f}")
-                print(f"  Max DD:    {p['max_drawdown']*100:>7.2f}%")
-                print(f"  Down Cap:  {(c['down_capture'] or 0)*100:>7.1f}%")
-                # B006: total_rebalances, not n_periods. They are equal for this
-                # topic (executed == valid, see the note at the accounting call)
-                # so nothing printed changes, but the cash count belongs against
-                # the run it was counted over. If a `valid` filter is ever added
-                # here, this line stays correct instead of quietly going wrong.
+                print(f"  CAGR:      {fmt_pct(p['cagr'])}  ({bname}: {fmt_pct(s['cagr']).strip()})")
+                print(f"  Excess:    {fmt_pct(c['excess_cagr'], '+')}")
+                print(f"  Sharpe:    {fmt_num(p['sharpe_ratio'])}")
+                print(f"  Max DD:    {fmt_pct(p['max_drawdown'])}")
+                print(f"  Down Cap:  {fmt_cap(c['down_capture'])}")
                 print(f"  Cash:      {result['cash_periods']}"
                       f"/{result.get('total_rebalances') or result['n_periods']} periods")
                 print(f"  Avg Stks:  {result['avg_stocks_when_invested']:.1f}")
+                if result.get("window_truncated"):
+                    print(f"  Window:    {result['window_label']}")
                 print(f"\nResults saved to: {args.output}")
             else:
                 print(f"\n✅ Backtest complete. Use --output to save results.")
