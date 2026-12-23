@@ -129,7 +129,7 @@ The listing rules drive the large moves:
 
 Run from the repository root. `--exit-method` defaults to `ltp`. The listing rules need no flag: they apply whenever XETRA, SIX or LSE is run as its own market, as in the table below. A mixed leg such as `--exchange XETRA,LSE` or `--exchange LSE,NYSE` gets no listing rule.
 
-A run goes to the latest close every market in it traded, with the last year partial (METHODOLOGY.md, "Run Window"). The committed files are the runs pinned to `--end-date 2026-11-09`, and the same pin rebuilds them; it fixes the prices, not the vendor's later restatements. `--end-year 2025` stops at July 2025. A rerun for new figures gives every market one `--end-date` (`scripts/data_end.py --legs-file scripts/gate_legs/wave1.json --topic asset-growth` prints the common date), so the comparison file holds one window: `rebuild_comparison.py` refuses markets that end on different dates.
+A run goes to the latest close every market in it traded, with the last year partial (METHODOLOGY.md, "Run Window"). The committed files are the runs pinned to `--end-date 2026-11-09`. The same pin runs that window, with new figures under lag rule lr-2; it fixes the prices, not the vendor's later restatements. The code that made the committed figures is at the commit that last changed them (`git log -1 -- asset-growth/results`). `--end-year 2025` stops at July 2025. A rerun for new figures gives every market one `--end-date` (`scripts/data_end.py --legs-file scripts/gate_legs/wave1.json --topic asset-growth` prints the common date), so the comparison file holds one window: `rebuild_comparison.py` refuses markets that end on different dates.
 
 ```bash
 # US (default universe: NYSE + NASDAQ + AMEX), to the latest close

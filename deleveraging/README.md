@@ -118,7 +118,7 @@ On the 13 ranked markets, 10 had a positive excess in June and 8 have one now, T
 
 Run from the repository root. `--exit-method` defaults to `ltp`. The listing rules need no flag: they apply whenever XETRA, SIX or LSE is run as its own market.
 
-A run goes to the latest close every market in it traded, with the last quarter partial (METHODOLOGY.md, "Run Window"). The committed files are the published January 2000 to October 2025 window, and `--end-year 2025` rebuilds them. A rerun for new figures gives every market one `--end-date` (`scripts/data_end.py --legs-file scripts/gate_legs/wave2.json --topic deleveraging` prints the common date), so the comparison file holds one window: `rebuild_comparison.py` refuses markets that end on different dates.
+A run goes to the latest close every market in it traded, with the last quarter partial (METHODOLOGY.md, "Run Window"). The committed files are the published January 2000 to October 2025 window. `--end-year 2025` runs that window, with new figures under lag rule lr-2. The code that made the committed figures is at the commit that last changed them (`git log -1 -- deleveraging/results`). A rerun for new figures gives every market one `--end-date` (`scripts/data_end.py --legs-file scripts/gate_legs/wave2.json --topic deleveraging` prints the common date), so the comparison file holds one window: `rebuild_comparison.py` refuses markets that end on different dates.
 
 ```bash
 # US (default universe: NYSE + NASDAQ + AMEX), to the latest close

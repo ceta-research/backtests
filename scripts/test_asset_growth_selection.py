@@ -8,8 +8,8 @@ NULL), among the lines in `universe`. An earlier screen paired the current row w
 old, so a skipped year, a stub or a currency switch still ranked. A line
 left without a prior row is unranked, and the screen's prior_year_guard record counts it
 (currency_switch, no_prior_in_window). Every mutant of the topic's source must trip a check, by changing
-the book or the record and not by raising. test_fcf_conversion_selection.py runs made_public, diff, screen
-and brazil_failures from here on its own caches.
+the book or the record and not by raising. test_fcf_conversion_selection.py runs diff, screen and
+brazil_failures from here on its own caches.
 
 Usage:
     python scripts/test_asset_growth_selection.py [repo root]
@@ -31,6 +31,7 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V2, empty_cap_check,   # noqa: E402
                         mark_nvdr_twins, utc_epoch as ep)
+from lag_fixture import readable_after   # noqa: E402
 
 D = date(2020, 7, 1)
 D2 = date(2019, 7, 1)                   # a second screen, for the record's order
@@ -190,13 +191,6 @@ AREZZO_CROWD = {**{f"F{i:02d}": year(FY19, curr=900.0 + 5 * i) for i in range(30
                 "AZZA3.SA": year(FY19, curr=850.0, isin="BRAZZAACNOR9")}
 
 
-def made_public(con, *tables):
-    """Each table's avail_epoch, as the lag rule's load writes it: PUBLIC_AFTER days after the period end."""
-    for t in tables:
-        con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch::BIGINT + {PUBLIC_AFTER * 86400}")
-
-
 def db(companies, epoch_type="UINTEGER", on=D):
     """The caches screen_stocks reads. The warehouse's dateEpoch is unsigned 32-bit."""
     con = duckdb.connect()
@@ -226,7 +220,7 @@ def db(companies, epoch_type="UINTEGER", on=D):
         if c["px"]:
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(on + timedelta(days=1)), c["px"], c["px"]])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, c["isin"]])
-    made_public(con, "balance_cache", "metrics_cache", "ratios_cache")
+    readable_after(con, ("balance_cache", "metrics_cache", "ratios_cache"), PUBLIC_AFTER)
     mark_nvdr_twins(con)     # the twin key's columns, as a data-checks run has them
     return con
 

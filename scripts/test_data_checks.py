@@ -697,10 +697,10 @@ def ag_cap_con(with_check=True):
 
 def public_after_90_days(con):
     """Dates each FY cache as LagRule.load does (avail_epoch), 90 days after its period end."""
-    for (t,) in con.execute("SELECT table_name FROM information_schema.tables WHERE table_name IN ('ratios_cache',"
-                            " 'metrics_cache', 'revenue_cache', 'balance_cache')").fetchall():
-        con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + 90 * 86400")
+    from lag_fixture import readable_after   # lag_fixture imports this file
+    tables = con.execute("SELECT table_name FROM information_schema.tables WHERE table_name IN ('ratios_cache',"
+                         " 'metrics_cache', 'revenue_cache', 'balance_cache')").fetchall()
+    readable_after(con, [t for (t,) in tables], 90)
 
 
 def cap_screen_failures(with_check=True):

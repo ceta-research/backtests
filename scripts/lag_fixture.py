@@ -115,7 +115,7 @@ def readable_after(con, tables, days):
     """Each FY row of `tables` readable `days` after its period end: the avail_epoch a hand-built cache needs."""
     for t in tables:
         con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {days * 86400}")
+        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch::BIGINT + {days * 86400}")
 
 
 class PeriodEndLag:

@@ -57,7 +57,8 @@ from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V3, empty_cap_
 from costs import apply_costs, get_fx_per_usd   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 # asset growth's selection test: its screen dates and floor, and the checks both topics' screens share
-from test_asset_growth_selection import D, D2, FLOOR, brazil_failures, diff, made_public, screen   # noqa: E402
+from lag_fixture import readable_after   # noqa: E402
+from test_asset_growth_selection import D, D2, FLOOR, PUBLIC_AFTER, brazil_failures, diff, screen   # noqa: E402
 
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)
 NI = 100.0
@@ -227,7 +228,7 @@ def db(companies, epoch_type="UINTEGER", on=(D,)):
         for d in on if c["px"] else ():
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(d + timedelta(days=1)), c["px"], c["px"]])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, c["isin"]])
-    made_public(con, "cashflow_cache", "income_cache", "metrics_cache", "ratios_cache")
+    readable_after(con, ("cashflow_cache", "income_cache", "metrics_cache", "ratios_cache"), PUBLIC_AFTER)
     mark_nvdr_twins(con)     # the twin key's columns, as a data-checks run has them
     return con
 
