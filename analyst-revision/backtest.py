@@ -268,13 +268,14 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False, lag
     # a median current cap of $3.2B and a third of them no longer trade, so
     # dropping them would remove qualifying large caps and censor delisted
     # names. That is survivorship bias, and it moves every reported number up.
+    # LEFT JOIN: a line with no profile row keeps its caps, which lr-2 then counts as undated.
     #
     print("  Fetching market cap data for filter...")
     mcap_sql = f"""
         SELECT k.symbol, k.dateEpoch AS filing_epoch, k.marketCap,
                k.reportedCurrency, p.currency AS listing_currency
         FROM key_metrics k
-        JOIN profile p ON k.symbol = p.symbol
+        LEFT JOIN profile p ON k.symbol = p.symbol
         WHERE k.period = 'FY' AND k.marketCap IS NOT NULL AND k.{sym_filter}
     """
     mcap_count = query_parquet(client, mcap_sql, con, "mcap_cache",

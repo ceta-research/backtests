@@ -114,6 +114,8 @@ MUTANTS = [
         ("a line lr-2 can't date kept", "AND NOT {undated_cap_sql(", "AND NOT {'FALSE' or undated_cap_sql("),
         ("a cap from after the event counted", '"EPOCH(', '"1e10 + EPOCH('),
         ("an empty cap table left with no columns", "typed_if_empty(con, ", "print(con, "))],
+    ("analyst-revision", "undated", "the caps of a line with no profile row dropped", "LEFT JOIN profile p ON k.",
+     "JOIN profile p ON k."),
     *[(topic, name, f"the cap read {label}", "m.avail_epoch <= EPOCH(", new) for topic in EVENTS
       for name, label, new in (("us", "cut on the period end", "m.filing_epoch <= EPOCH("),
                                ("nse", "a day late", "m.avail_epoch - 86400 <= EPOCH("))],
@@ -1004,29 +1006,35 @@ def stale(mod, topic):
 
 
 def undated(mod, topic):
-    """An event topic on lines with no entry for their exchange (OTC), whose caps lr-2 can't date: such a line is out
-    from 180 days after the period end of its first cap (lr-2's longest wait), to the day and whatever its cap; before
-    that, and with no caps, it passes as unknown. A cap from after the event changes nothing, nor does a dated line's
-    row with no period end, and a fetch with no cap row at all keeps every event."""
+    """An event topic on lines with no entry for their exchange (OTC), in a pooled leg and in one that names it, or with
+    no profile row, whose caps lr-2 can't date: such a line is out from 180 days after the period end of its first cap
+    (lr-2's longest wait), to the day and whatever its cap; before that, and with no caps, it passes as unknown. A
+    line whose first cap ends after its last event keeps them all, a dated line's row with no period end changes
+    nothing, and a fetch with no cap row at all keeps every event."""
     rows, (big, near, bare, late, holed) = leg(topic, [("NYSE", "USD", None)], D), LINES[:5]
     ends, edge = sorted({r["date"] for r in rows["key_metrics"]}), D - timedelta(days=14 * 28)   # an event's day
-    first = {big: edge - timedelta(days=180), near: edge - timedelta(days=179)}   # the first cap's period end
+    # each line's first cap's period end
+    first = {big: edge - timedelta(days=180), near: edge - timedelta(days=179), late: D + timedelta(days=1)}
     caps = []
     for r in rows["key_metrics"]:
         s = r["symbol"]
-        if s == bare or (s == late and r["date"] != ends[-1]) or (s in first and r["date"] == ends[0]):
+        if s == bare or (s == late and r["date"] != ends[1]) or (s in first and r["date"] == ends[0]):
             continue
         if s in first and r["date"] == ends[1]:
             r = {**r, "date": first[s].isoformat(), "dateEpoch": ep(first[s])}
         caps.append({**r, "marketCap": 5e10})
-    kept = lambda rs: {(s, d.date() if isinstance(d, datetime) else d) for s, d, *_ in book(mod, topic, rs, None, 0)}
+    kept = lambda rs, exchanges=None: {(s, d.date() if isinstance(d, datetime) else d)
+                                       for s, d, *_ in book(mod, topic, rs, exchanges, 0)}
     before = kept({**rows, "key_metrics": caps})
     check({(s, edge) for s in LINES[:5]} <= before, f"{topic}: a line of {LINES[:5]} has no event on {edge}")
     otc = [{**r, "exchange": "OTC"} if r["symbol"] in (big, near, bare, late) else r for r in rows["profile"]]
     hole = {**next(r for r in caps if r["symbol"] == holed), "date": None, "dateEpoch": None}
     want = {(s, d) for s, d in before if s not in first or d < first[s] + timedelta(days=180)}
-    got = kept({**rows, "profile": otc, "key_metrics": [*caps, hole]})
-    check(got == want, f"{topic}: undated lines: {sorted(got ^ want)[:6]} differ")
+    unlisted = [r for r in rows["profile"] if r["symbol"] not in (big, near, bare, late)]
+    for what, profile, exchanges in (("on OTC", otc, None), ("with no profile row", unlisted, None),
+                                     ("in a leg that names OTC", otc, ["NYSE", "OTC"])):
+        got = kept({**rows, "profile": profile, "key_metrics": [*caps, hole]}, exchanges)
+        check(got == want, f"{topic}: undated lines {what}: {sorted(got ^ want)[:6]} differ")
     try:
         none = kept({t: rs for t, rs in rows.items() if t != "key_metrics"})
     except duckdb.Error as e:
