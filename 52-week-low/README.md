@@ -9,6 +9,8 @@ Screen for financially strong companies trading near their 52-week lows. The com
 - Piotroski F-score ≥ 7 (out of 9 possible points)
 - Market cap above exchange-specific threshold
 
+**Filing lag:** each statement is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year is the latest readable in the 400 days to the rebalance, scored against the year ending 300 to 430 days before it, and the balance sheet and cash flow are read for those same two years. The committed results predate the rule and read each statement 45 days after its fiscal year end, which can be before it was public.
+
 **Portfolio construction:**
 - Equal weight, quarterly rebalancing (January, April, July, October)
 - Up to 30 stocks, sorted by proximity to 52-week low (most depressed first)

@@ -5325,6 +5325,61 @@ class LagRule:
                 "markets": markets, "counts": counts}
 
 
+def fiscal_year_pair_sql(target_epoch):
+    """Return the CTEs that select two fiscal years for the Piotroski F-Score.
+
+    The current income row is the latest that became readable in the 400 days up to the rebalance.
+    The prior row is the latest ending 300 to 430 days before the current one. For each year, take
+    the nearest readable balance sheet within 180 days of its end. Match current cash flow the same way.
+    """
+    target_epoch = int(target_epoch)
+    return f"""inc_curr AS (
+            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+            FROM income_cache WHERE avail_epoch <= {target_epoch} AND avail_epoch > {target_epoch - 400 * 86400}
+        ),
+        inc_prev AS (
+            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+            FROM income_cache
+            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) ic USING (symbol)
+            WHERE filing_epoch BETWEEN ic.curr_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND ic.curr_epoch - {PRIOR_FY_MIN_DAYS * 86400}
+        ),
+        years AS (
+            SELECT c.symbol, c.filing_epoch AS curr_epoch, p.filing_epoch AS prev_epoch
+            FROM inc_curr c JOIN inc_prev p ON p.symbol = c.symbol AND p.rn = 1
+            WHERE c.rn = 1
+        ),
+        bal_curr AS (
+            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
+                longTermDebt, totalStockholdersEquity, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch),
+                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
+                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
+                    totalStockholdersEquity DESC NULLS LAST) AS rn
+            FROM balance_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+        ),
+        bal_prev AS (
+            SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets, totalCurrentLiabilities,
+                totalStockholdersEquity, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.prev_epoch),
+                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
+                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
+                    totalStockholdersEquity DESC NULLS LAST) AS rn
+            FROM balance_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
+        ),
+        cf_curr AS (
+            SELECT symbol, operatingCashFlow, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch), operatingCashFlow DESC NULLS LAST) AS rn
+            FROM cashflow_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+        )"""
+
+
 def reusable(result, exit_method, lag_rules):
     """A saved leg result a resumed run may keep: written with this exit method (none recorded is a drop run)
     under lag rules' version, so one comparison never mixes a 45-day leg with an lr-2 one."""
