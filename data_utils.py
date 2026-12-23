@@ -19,11 +19,12 @@ Usage:
 import contextlib
 import contextvars
 import copy
+import itertools
 import json
 import math
 import os
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 
 
@@ -2750,6 +2751,64 @@ def load_splits(client, con, sym_filter_sql, verbose=False):
     return n
 
 
+SAME_BARS_MIN_WINDOWS = 3
+
+
+def _sao_issuer(symbol):
+    return symbol[:4] if symbol.endswith(".SA") else None
+
+
+def same_bars_twin(a, b, class_twins, isin, sec_keys=None):
+    """Why two held lines are one security the rules key already, or None. When `sec_keys` is provided (each
+    line's live security key from isin_map, COALESCE(sec_key, isin, symbol), as _twin_ranked_sql partitions by),
+    a pair is exempt if and only if both lines share one security key: conflicting ISINs that check N or
+    mark_class_twins left unlinked are never exempted by ticker name. Without `sec_keys` (an offline bars scan),
+    exempts check N NVDR names, SAO class-twin prefixes when `class_twins` is True, and equal non-empty ISINs."""
+    if sec_keys is not None:
+        return "same security key" if sec_keys.get(a) and sec_keys.get(a) == sec_keys.get(b) else None
+    if any(x.endswith("-R.BK") and y == x[:-len("-R.BK")] + ".BK" for x, y in ((a, b), (b, a))):
+        return "check N twin"
+    if class_twins and _sao_issuer(a) is not None and _sao_issuer(a) == _sao_issuer(b):
+        return "class twin"
+    if isin.get(a) and isin.get(a) == isin.get(b):
+        return "same ISIN: the leg's ISIN dedup books one of the two a period"
+    return None
+
+
+def same_bars_pairs(first_bars_by_date, starts=None, ends=None, class_twins=False, isin=None,
+                    min_windows=SAME_BARS_MIN_WINDOWS, sec_keys=None):
+    """(listed, exempt): pairs of held lines whose first window bars match (close to the cent, volume) in
+    min_windows or more rebalance windows. first_bars_by_date maps rebalance date to {symbol: (bar date, close in
+    cents, volume)} for traded first bars. Each record holds {"pair", "windows"}; a listed pair adds "own_windows",
+    and an exempt pair adds "reason"."""
+    starts, ends, isin = starts or {}, ends or {}, isin or {}
+    hits = defaultdict(list)
+    for rd in sorted(first_bars_by_date):
+        got = first_bars_by_date[rd]
+        same = defaultdict(list)
+        for s, (_, cents, vol) in got.items():
+            same[(cents, vol)].append(s)
+        for group in same.values():
+            for a, b in itertools.combinations(sorted(group), 2):
+                hits[(a, b)].append((got[a][0], got[b][0]))
+    listed, exempt = [], []
+    for (a, b), days in sorted(hits.items()):
+        if len(days) < min_windows:
+            continue
+        rec = {"pair": [a, b], "windows": [da for da, _ in days]}
+        why = same_bars_twin(a, b, class_twins, isin, sec_keys=sec_keys)
+        own = [da for da, db in days
+               if all(starts.get(x, "") <= dx <= ends.get(x, "9999-12-31") for x, dx in ((a, da), (b, db)))]
+        if why:
+            exempt.append({**rec, "reason": why})
+        elif len(own) < min_windows:
+            exempt.append({**rec, "reason": f"line start or end: {len(own)} of {len(days)} windows inside both "
+                                            "lines' own days"})
+        else:
+            listed.append({**rec, "own_windows": own})
+    return listed, exempt
+
+
 def _event_key(e):
     return (e["rebalance_date"], e["symbol"], e["check"], e.get("side") or "",
             json.dumps(e, sort_keys=True, default=str))
@@ -3105,6 +3164,63 @@ class DataChecks:
                 "large_moves": sorted(self.large_moves, key=lambda m: (m["rebalance_date"], m["symbol"])),
                 "sibling_gaps": list(self.clean.get("sibling_gaps", [])),
                 "cap_unchecked": list(self.cap.get("cap_unchecked", []))}
+
+    def same_bars(self, con, results, ur=None, offset_days=1, isin_dedup=True,
+                  prices_table="prices_cache", isin_table="isin_map"):
+        """Unexplained pairs of held lines whose first window bars match (close to the cent, volume) in
+        SAME_BARS_MIN_WINDOWS or more rebalance windows, read from `prices_table` (cleaned bars after check T) and
+        `isin_table`, minus check N NVDR twins, SAO class twins, same-ISIN pairs, line starts and line ends.
+        Returns None when mode is uncapped or no pair is left (so the caller omits the block and clean legs stay
+        byte-identical), else {"min_windows": SAME_BARS_MIN_WINDOWS, "pairs": listed}."""
+        if not self.on or not results:
+            return None
+        held = set()
+        for p in results:
+            if (p.get("stocks_held") or 0) > 0 and not str(p.get("holdings") or "").startswith("CASH ("):
+                held |= {s for s in (p.get("holdings") or "").split(",") if s}
+                held |= {h.get("symbol") for h in p.get("holdings_full") or [] if h.get("symbol")}
+        dates = sorted({str(r["rebalance_date"])[:10] for r in results if r.get("rebalance_date")})
+        if len(held) < 2 or len(dates) < SAME_BARS_MIN_WINDOWS:
+            return None
+        lines = sorted(held)
+        syms = _sql_list(lines)
+        wins = ", ".join(f"('{d}', {lo}, {hi})"
+                         for d in dates for lo, hi in (self._window(date.fromisoformat(d), offset_days),))
+        rows = con.execute(f"""
+            WITH wins(rd, lo, hi) AS (VALUES {wins})
+            SELECT w.rd, p.symbol, p.trade_epoch, p.close, p.volume
+            FROM wins w
+            JOIN {prices_table} p
+              ON p.symbol IN ({syms}) AND p.trade_epoch >= w.lo AND p.trade_epoch <= w.hi
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY w.rd, p.symbol
+                ORDER BY p.trade_epoch ASC, p.adjClose DESC NULLS LAST,
+                         p.close DESC NULLS LAST, p.volume DESC NULLS LAST) = 1""").fetchall()
+        first = defaultdict(dict)
+        for rd, s, ep, c, v in rows:
+            if c is not None and v is not None:
+                cf, vf = float(c), float(v)
+                if math.isfinite(cf) and math.isfinite(vf) and vf > 0:
+                    first[rd][s] = (utc_date(ep).isoformat(), round(cf * 100), round(vf))
+        isin, sec_keys = {}, None
+        if isin_dedup:
+            cols = {r[0] for r in con.execute(f"DESCRIBE {isin_table}").fetchall()}
+            if "sec_key" in cols:
+                sec_keys = {s: k for s, k in con.execute(
+                    f"SELECT symbol, COALESCE(MIN(sec_key), MIN(NULLIF(UPPER(TRIM(isin)), '')), symbol) "
+                    f"FROM {isin_table} WHERE symbol IN ({syms}) GROUP BY symbol").fetchall()}
+                for s in lines:
+                    sec_keys.setdefault(s, s)
+            else:
+                isin = {s: i for s, i in con.execute(
+                    f"SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) FROM {isin_table} "
+                    f"WHERE symbol IN ({syms}) GROUP BY symbol").fetchall() if i}
+        starts = {s: d for s, (d, _) in ur.starts.items()} if ur is not None else {}
+        ends = {s: d for s, (d, _) in ur.ends.items()} if ur is not None else {}
+        class_twins = bool(ur.cfg.get("class_twins")) if ur is not None else False
+        listed, _ = same_bars_pairs(first, starts=starts, ends=ends, class_twins=class_twins, isin=isin,
+                                    sec_keys=sec_keys)
+        return {"min_windows": SAME_BARS_MIN_WINDOWS, "pairs": listed} if listed else None
 
     def summary(self):
         c = self.block()["counts"]

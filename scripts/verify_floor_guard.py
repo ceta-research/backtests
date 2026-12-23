@@ -29,7 +29,8 @@ Gates:
                dropped MAX_SINGLE_RETURN only with check M at every market-cap floor, passes its
                DataChecks cfg (cfg=dc.cfg) to LtpExits, calls dc.hand after each filter_returns, and
                their committed results hold no data_checks block but mode "on" (on dc-3, also no
-               unreviewed factor flag or stale hand entry: scripts/factor_review.py), none holds
+               unreviewed factor flag or stale hand entry: scripts/factor_review.py, and no
+               unexplained identical-bars pair in same_bars), none holds
                BCE-PY.TO in a period exiting on or after BCE_PY_FROM or a stale one-off entry in its
                dividend_streak block, and one whose cost_model
                states its turnover convention reproduces each row from its holdings_full
@@ -765,7 +766,8 @@ DATA_CHECKS_TOPICS = {"deleveraging": 1, "cyclical-timing": 2, "defensive-qualit
 BCE_PY_FROM = "2026-01-01"
 DC_NAMES = ("DATA_CHECKS_V1", "DATA_CHECKS_V2", "DATA_CHECKS_V3", "FACTOR_HAND", "DataChecks", "clean_price_cache",
             "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check", "cap_used_sql", "CAP_FAIL_TEST",
-            "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql")
+            "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
+            "SAME_BARS_MIN_WINDOWS", "same_bars_twin", "same_bars_pairs")
 DC_KWARGS = ("twin_key", "traded_only")
 RAW_FLOOR = re.compile(r"\bmarketCap\s*>\s*\?")
 USED_FLOOR = re.compile(r"\bcap_used\s*>\s*\?")
@@ -969,6 +971,23 @@ def lag_census(files):
     return out
 
 
+def same_bars_problem(res):
+    """Why a results node's same_bars block cannot be committed, or None. Absent same_bars passes (clean runs
+    omit the key); any malformed same_bars block or non-empty pairs list is refused fail-closed."""
+    if not isinstance(res, dict) or "same_bars" not in res:
+        return None
+    sb = res["same_bars"]
+    if not isinstance(sb, dict) or not isinstance(sb.get("pairs"), list):
+        return f"same_bars block malformed: {sb!r}"
+    if sb["pairs"]:
+        names = [f"{p['pair'][0]}/{p['pair'][1]}"
+                 if isinstance(p, dict) and isinstance(p.get("pair"), list) and len(p["pair"]) == 2
+                 else repr(p) for p in sb["pairs"]]
+        return (f"same_bars lists {len(names)} unexplained identical-bars pair(s): "
+                + ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else ""))
+    return None
+
+
 def dc_results_problem(res, stated=False, lagged=False):
     """Why a results file of an opted-in topic can't be committed, or None. A file with no data_checks
     block predates the opt-in; the uncapped attribution arm is never published; BCE-PY.TO is held only in
@@ -995,6 +1014,9 @@ def dc_results_problem(res, stated=False, lagged=False):
     stale = ((res.get("dividend_streak") or {}).get("one_off") or {}).get("stale")
     if stale:   # dividend-growth: a one-off entry whose vendor row moved or changed is a list to fix first
         return f"dividend_streak lists one-off entries no vendor row matches: {stale[:3]}"
+    why = same_bars_problem(res)
+    if why:
+        return why
     cm = res.get("cost_model")
     if stated and cm is not None and not (isinstance(cm, dict) and "turnover" in cm):
         return ("cost_model states no turnover convention, and the topic's backtest.py writes one: the file comes "
@@ -1033,6 +1055,12 @@ def dc_committed_problems(root):
             why = dc_results_problem(res, stated, lagged and rel not in pins)
             if why:
                 found.append((rel, why))
+            elif isinstance(res, dict) and "data_checks" not in res:
+                for leg, node in sorted(res.items()):
+                    if isinstance(node, dict) and "data_checks" in node:
+                        leg_why = same_bars_problem(node)
+                        if leg_why:
+                            found.append((f"{rel}[{leg}]", leg_why))
     found += [(rel, f"pinned in {LAG_PINS}, but no data-checks topic's results file") for rel in sorted(pins)
               if rel not in walked]
     return n, found
@@ -1082,6 +1110,46 @@ def dc_wiring(tree, n_floors):
         inner = [c for r in runs for c in ast.walk(r) if isinstance(c, ast.Call) and _callee(c) == fn]
         if not inner or not all(any(k.arg == "dc" for k in c.keywords) for c in inner):
             out.append((0, f"run_single does not pass dc= to {fn}: the checks would default off"))
+    is_v3 = any((isinstance(n, ast.Name) and n.id == "DATA_CHECKS_V3")
+                or (isinstance(n, ast.Attribute) and n.attr == "DATA_CHECKS_V3")
+                or (isinstance(n, ast.alias) and n.name == "DATA_CHECKS_V3")
+                for n in ast.walk(tree))
+    if is_v3:
+        is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                              and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
+                              and c.func.attr == "same_bars" and any(k.arg == "ur" for k in c.keywords))
+        sb_vars = set()
+        for r in runs:
+            for n in ast.walk(r):
+                if isinstance(n, ast.Assign) and is_dc_sb(n.value):
+                    sb_vars |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+                elif isinstance(n, ast.AnnAssign) and is_dc_sb(n.value) and isinstance(n.target, ast.Name):
+                    sb_vars.add(n.target.id)
+        uses_sb = lambda v: is_dc_sb(v) or (isinstance(v, ast.Name) and v.id in sb_vars)
+        dict_writes_sb = lambda node: any(
+            isinstance(d, ast.Dict) and any(
+                isinstance(k, ast.Constant) and k.value == "same_bars" and uses_sb(v)
+                for k, v in zip(d.keys, d.values))
+            for d in ast.walk(node))
+        wired_sb = False
+        for r in runs:
+            for n in ast.walk(r):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "update" \
+                        and isinstance(n.func.value, ast.Name) and n.func.value.id == "output" \
+                        and any(dict_writes_sb(a) for a in n.args):
+                    wired_sb = True
+                elif isinstance(n, ast.Assign) and any(
+                        isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id == "output"
+                        and isinstance(t.slice, ast.Constant) and t.slice.value == "same_bars"
+                        for t in n.targets) and uses_sb(n.value):
+                    wired_sb = True
+                elif isinstance(n, ast.Assign) and any(
+                        isinstance(t, ast.Name) and t.id == "output" for t in n.targets) and dict_writes_sb(n.value):
+                    wired_sb = True
+                elif isinstance(n, ast.Return) and n.value is not None and dict_writes_sb(n.value):
+                    wired_sb = True
+        if not wired_sb:
+            out.append((0, 'run_single does not wire dc.same_bars(..., ur=...) into output["same_bars"]'))
     return out
 
 
@@ -2087,8 +2155,9 @@ def main():
     print(f"15 DATACHECKS {len(stray15)} uses outside {sorted(DATA_CHECKS_TOPICS)}; "
           f"{len(DATA_CHECKS_TOPICS) - len({t for t, _, _ in wiring15})}/{len(DATA_CHECKS_TOPICS)} opted-in "
           f"topics fully wired ({sum(used15.values())} uses); {n_res15} committed results carry a data_checks "
-          f"block, {len(results15)} with a problem (not mode on, a hand-list fault, a cost convention that isn't "
-          f"stated or doesn't reproduce, no or stale lag_rule, or BCE-PY.TO in a period exiting from {BCE_PY_FROM})")
+          f"block, {len(results15)} with a problem (not mode on, a hand-list fault, an unexplained same-bars pair, "
+          f"a cost convention that isn't stated or doesn't reproduce, no or stale lag_rule, or BCE-PY.TO in a period "
+          f"exiting from {BCE_PY_FROM})")
     for b in stray15:
         print("    NOT OPTED IN:", b)
     for b in wiring15:
@@ -2125,6 +2194,24 @@ def main():
     if dc_wiring(ast.parse(ok15), 1):
         print(f"    SELF-TEST FAIL: gate 15 flags the CORRECT wiring: {dc_wiring(ast.parse(ok15), 1)}")
         fails.append(("gate 15 false positive", "wired probe"))
+    ok15_v3 = (ok15.replace("from data_utils import ", "from data_utils import DATA_CHECKS_V3, ")
+               .replace("\ndef fetch_data_via_api", "\nDATA_CHECKS = DATA_CHECKS_V3\ndef fetch_data_via_api")
+               + "    sb = dc.same_bars(con, results, ur=ur)\n"
+               + "    output.update({**({'same_bars': sb} if sb else {})})\n")
+    for label, src in (
+            ("dc-3 same_bars skipped", ok15_v3.replace("    sb = dc.same_bars(con, results, ur=ur)\n", "")),
+            ("dc-3 same_bars drops ur", ok15_v3.replace(", ur=ur", "")),
+            ("dc-3 same_bars on wrong receiver", ok15_v3.replace("dc.same_bars(", "other.same_bars(")),
+            ("dc-3 same_bars key omitted", ok15_v3.replace("'same_bars': sb", "'other': sb")),
+            ("dc-3 same_bars written to unused dict",
+             ok15_v3.replace("output.update(", "unused = (")),
+            ("dc-3 same_bars value ignored", ok15_v3.replace("'same_bars': sb", "'same_bars': None"))):
+        if not dc_wiring(ast.parse(src), 1):
+            print(f"    SELF-TEST FAIL: gate 15 no longer flags {label}")
+            fails.append(("gate 15 probe", label))
+    if dc_wiring(ast.parse(ok15_v3), 1):
+        print(f"    SELF-TEST FAIL: gate 15 flags the CORRECT dc-3 wiring: {dc_wiring(ast.parse(ok15_v3), 1)}")
+        fails.append(("gate 15 false positive", "wired dc-3 probe"))
     for label, src in (("twin_key=", "isin_dedup_sql(c, d, 1, 1.0, twin_key=True)\n"),
                        ("traded_only=", "LtpExits(cr, con, traded_only=True)\n"),
                        ("max_single_return=None", "filter_returns(d, max_single_return=None)\n"),
@@ -2172,7 +2259,16 @@ def main():
                          {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01"}]}, False),
                      ({"data_checks": {"mode": "on"}, "period_data": [
                          {"rebalance_date": "2025-07-01", "exit_date": "2026-07-01", "holdings": "BCE.TO",
-                          "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True)):
+                          "holdings_full": [{"symbol": "BCE-PY.TO"}]}]}, True),
+                     ({"data_checks": {"mode": "on"}, "same_bars": {"min_windows": 3, "pairs": []}}, False),
+                     ({"data_checks": {"mode": "on"},
+                       "same_bars": {"min_windows": 3, "pairs": [{"pair": ["AAA", "BBB"], "windows": ["2020-07-02"],
+                                                                  "own_windows": ["2020-07-02"]}]}}, True),
+                     ({"data_checks": {"mode": "on"}, "same_bars": None}, True),
+                     ({"data_checks": {"mode": "on"}, "same_bars": {}}, True),
+                     ({"data_checks": {"mode": "on"}, "same_bars": []}, True),
+                     ({"data_checks": {"mode": "on"}, "same_bars": {"pairs": "bad"}}, True),
+                     ({"data_checks": {"mode": "on"}, "same_bars": {"pairs": [123]}}, True)):
         if bool(dc_results_problem(res)) != bad:
             print(f"    SELF-TEST FAIL: gate 15's results check reads {res} wrong")
             fails.append(("gate 15 results probe", str(res)))
