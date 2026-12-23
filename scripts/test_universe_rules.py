@@ -811,14 +811,28 @@ def ur_file_tampers(docs):
     if other:
         out["a diagnostics block changed"] = edit(
             lambda d: d[other]["universe_rules"]["ordinary_shares"].update(lines=-1), other)
+    def change_line_date(u, key, day):
+        line = u[key]["lines"][0]
+        new_day = "1999-01-02" if line[day] == "1999-01-01" else "1999-01-01"
+        line[day] = new_day
+        if key == "line_starts" and "lookback_clip" in u:
+            for c in u["lookback_clip"]["lines"]:
+                if c["symbol"] == line["symbol"]:
+                    c["first_day"] = new_day
+
     for key in ("line_starts", "line_ends"):
         n = market(key)
         if n:
+            day = "first_day" if key == "line_starts" else "last_day"
             out[f"a {key} line dropped from the file"] = edit(
                 lambda d, n=n, key=key: d[n]["universe_rules"][key]["lines"].pop(), n)
             out[f"a {key} rule text changed"] = every(n, lambda u, key=key: u[key].update(rule="changed"))
             out[f"a {key} line the list never held"] = every(n, lambda u, key=key: u[key]["lines"].append(
-                {"symbol": "XMUT", "first_day" if key == "line_starts" else "last_day": "2025-01-02", "evidence": "x"}))
+                {"symbol": "XMUT", day: "2025-01-02", "evidence": "x"}))
+            out[f"a {key} line date changed"] = every(
+                n, lambda u, key=key, day=day: change_line_date(u, key, day))
+            out[f"a {key} line evidence changed"] = every(
+                n, lambda u, key=key: u[key]["lines"][0].update(evidence="changed"))
     clipped = sorted((n for n in docs if n.startswith("returns_") and "lookback_clip" in docs[n]["universe_rules"]),
                      key=lambda n: len(docs[n]["universe_rules"]["lookback_clip"]["lines"]))
     if clipped:
