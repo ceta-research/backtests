@@ -156,8 +156,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     print("  Fetching prices (rebalance + momentum windows)...")
     date_conditions = []
     for d in rebalance_dates:
-        # Entry/exit window (rebalance day + 10 days buffer)
-        end = d + timedelta(days=10)
+        # Entry/exit window (rebalance day + 11 days buffer)
+        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
         # Momentum lookback window
         mom_start = d - timedelta(days=MOMENTUM_DAYS + 10)

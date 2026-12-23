@@ -125,18 +125,18 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
 
-    # 4. Prices — extended window: momentum lookback start (R-395 days) through entry/exit (R+10 days)
-    # For each rebalance date D, fetches [D-395, D+10].
+    # 4. Prices — extended window: momentum lookback start (R-395 days) through entry/exit (R+11 days)
+    # For each rebalance date D, fetches [D-395, D+11].
     # This single window per rebalance covers:
     #   - 12M momentum start price: found in [D-395, D-335] via get_prices(..., window_days=30)
-    #   - Entry price: found in [D, D+10] via get_prices(...)
+    #   - Entry price: found in [D+1, D+11] via get_prices(..., offset_days=1)
     # Exit prices for period i are covered by the next rebalance date's entry window.
     # Symbol filter: stocks that have P/E and D/E data (value candidates only).
     print("  Fetching prices (extended momentum + entry window)...")
     date_conditions = []
     for d in rebalance_dates:
         momentum_start = d - timedelta(days=MOMENTUM_LOOKBACK_FETCH)
-        entry_end = d + timedelta(days=10)
+        entry_end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(
             f"(date >= '{momentum_start.isoformat()}' AND date <= '{entry_end.isoformat()}')"
         )
