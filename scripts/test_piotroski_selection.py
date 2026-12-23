@@ -4,7 +4,8 @@ period writes its error file, and every run's file carries its leg's lag_rule bl
 
 On a 90-day market in April 2020 the current-year window holds both FY2019 (readable 30 March 2020) and FY2018
 (readable 31 March 2019). The income rows set the two years: a line missing its FY2019 balance sheet, its FY2019
-cash flow or its FY2018 balance sheet is not scored, rather than scored against another year. The year before
+cash flow or its FY2018 balance sheet is not scored, rather than scored against another year, and so is one whose
+current balance sheet or cash flow is readable only after the rebalance. The year before
 is the latest income row ending 300 to 430 days before the current one, never a second FY2019 row a day off. The year
 before's balance sheet ends 300 to 430 days before the current year's, so one sheet never stands for both years; of two
 current sheets as near the income row, with the same figures, the later one counts, whatever order they load in. Mutants
@@ -44,6 +45,9 @@ LINES = {
     "NO_BAL_2019": (YEARS, (2017, 2018), YEARS),
     "NO_CF_2019": (YEARS, YEARS, (2017, 2018)),
     "NO_BAL_2018": (YEARS, (2017, 2019), YEARS),
+    # a current row five days after the income year, so readable on 4 April, after the rebalance
+    "LATE_BAL": (YEARS, (2017, 2018, date(2020, 1, 5)), YEARS),
+    "LATE_CF": (YEARS, YEARS, (2017, 2018, date(2020, 1, 5))),
     "NO_INC_2018": (before(), YEARS, YEARS),
     "TWO_INC_2019": (before(1), YEARS, YEARS),
     **{f"GAP_{d}": (before(d), YEARS, YEARS) for d in (299, 300, 430, 431)},
@@ -94,6 +98,7 @@ def scored(mod):
 
 
 CUT = f"WHERE avail_epoch <= {ep(R)}" + " AND ABS(filing_epoch - y.{0}_epoch) < 180 * 86400"
+NO_CUT = "WHERE ABS(filing_epoch - y.curr_epoch) < 180 * 86400"
 BAL = "FROM balance_cache JOIN years y USING (symbol)\n            "
 BAL_PREV = BAL + "JOIN (SELECT symbol, filing_epoch AS bal_epoch FROM bal_curr WHERE rn = 1) b USING (symbol)\n            "
 CF = "FROM cashflow_cache JOIN years y USING (symbol)\n            "
@@ -109,6 +114,8 @@ MUTANTS = {
                                                       BAL_PREV + "WHERE filing_epoch <= y.prev_epoch"),
     "the cash flow picks its own year": (CF + CUT.format("curr"),
                                          CF + "WHERE filing_epoch <= y.curr_epoch"),
+    "the current balance sheet read before it is public": (BAL + CUT.format("curr"), BAL + NO_CUT),
+    "the cash flow read before it is public": (CF + CUT.format("curr"), CF + NO_CUT),
     **{f"the year-before window's {old} days at {new}": (f"ic.curr_epoch - {old * 86400}", f"ic.curr_epoch - {new * 86400}")
        for old, new in ((300, 1), (300, 301), (430, 429), (430, 800))},
     "the oldest row in the window taken as the year before": (f"{PREV} DESC", f"{PREV} ASC"),
