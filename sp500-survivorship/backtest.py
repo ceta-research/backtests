@@ -26,7 +26,8 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, generate_rebalance_dates, filter_returns, remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch
+from data_utils import (query_parquet, generate_rebalance_dates, filter_returns, remove_price_oscillations,
+                        entry_usable, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 
@@ -34,14 +35,15 @@ from costs import tiered_cost, apply_costs
 PE_MAX = 15.0
 PE_MIN = 0.0
 TOP_N = 100
-FILING_LAG_DAYS = 45
+LAG_RULES = LAG_RULES_V2
 START_YEAR = 2000
 END_YEAR = 2025
 RISK_FREE_RATE = 0.02  # US 10-year average
 
 
-def fetch_data(client, rebalance_dates, verbose=False):
+def fetch_data(client, rebalance_dates, verbose=False, lag=None):
     """Fetch S&P 500 constituent + financial data into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
 
@@ -108,6 +110,7 @@ def fetch_data(client, rebalance_dates, verbose=False):
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
     print(f"    -> {count:,} market cap rows")
+    lag.load(client, con, None, ["ratios_cache", "metrics_cache"], sp500_sym_filter, verbose=verbose)
 
     # 6. Prices at rebalance windows
     print("  Fetching prices...")
@@ -180,12 +183,13 @@ def reconstruct_sp500_at_date(con, target_date):
 def screen_low_pe(con, target_date, universe_symbols):
     """Screen for low P/E stocks within a given universe.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
     Returns list of (symbol, pe_ratio, market_cap) sorted by P/E ascending.
     """
     if not universe_symbols:
         return []
 
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     # Insert universe into temp table for efficient joining
     con.execute("DROP TABLE IF EXISTS _screen_universe")
@@ -203,7 +207,7 @@ def screen_low_pe(con, target_date, universe_symbols):
                    ) AS rn
             FROM ratios_cache r
             JOIN _screen_universe u ON r.symbol = u.symbol
-            WHERE r.filing_epoch <= ?
+            WHERE r.avail_epoch <= ?
         ),
         latest_mcap AS (
             SELECT m.symbol, m.marketCap,
@@ -212,7 +216,7 @@ def screen_low_pe(con, target_date, universe_symbols):
                    ) AS rn
             FROM metrics_cache m
             JOIN _screen_universe u ON m.symbol = u.symbol
-            WHERE m.filing_epoch <= ?
+            WHERE m.avail_epoch <= ?
         )
         SELECT p.symbol, p.pe, COALESCE(c.marketCap, 1e9) AS mcap
         FROM latest_pe p
@@ -222,7 +226,7 @@ def screen_low_pe(con, target_date, universe_symbols):
           AND p.pe < {PE_MAX}
         ORDER BY p.pe ASC, p.symbol
         LIMIT {TOP_N}
-    """, [cutoff_epoch, cutoff_epoch]).fetchall()
+    """, [target_epoch, target_epoch]).fetchall()
 
     con.execute("DROP TABLE IF EXISTS _screen_universe")
     return [(r[0], r[1], r[2]) for r in rows]
@@ -478,7 +482,6 @@ def build_output(periods):
         "rebalancing": "quarterly (Jan/Apr/Jul/Oct)",
         "weighting": "equal weight",
         "transaction_costs": "0.1-0.5% per trade (size-tiered)",
-        "filing_lag": f"{FILING_LAG_DAYS} days",
         "portfolios": {
             "biased": results["biased"],
             "unbiased": results["unbiased"],
@@ -529,7 +532,6 @@ def print_summary(m):
     print(f"Signal: {m['signal']}")
     print(f"Rebalancing: {m['rebalancing']}")
     print(f"Costs: {m['transaction_costs']}")
-    print(f"Filing lag: {m['filing_lag']}")
 
     counts = m["avg_counts"]
     print(f"Avg portfolio: Biased={counts['biased_portfolio']:.0f}, "
@@ -611,7 +613,7 @@ def main():
     print(f"  Signal: Low P/E (0 < P/E < {PE_MAX}), top {TOP_N}")
     print(f"  Rebalancing: Quarterly, {START_YEAR}-{END_YEAR}")
     print(f"  Costs: {'size-tiered' if not args.no_costs else 'none'}")
-    print(f"  Filing lag: {FILING_LAG_DAYS} days")
+    print(f"  Filing lag: rule {LAG_RULES['version']}")
     print(f"  Execution: {exec_model}")
     print("=" * 75)
 
@@ -620,7 +622,8 @@ def main():
         START_YEAR, END_YEAR, "quarterly"
     )
     t0 = time.time()
-    con = fetch_data(cr, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return
@@ -636,6 +639,7 @@ def main():
     bt_time = time.time() - t1
 
     output = build_output(periods)
+    output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
         # Top-level block = point-in-time (unbiased) book; the biased book rides under biased_track.

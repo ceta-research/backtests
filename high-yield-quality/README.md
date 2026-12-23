@@ -15,6 +15,8 @@ Dividend yield screen with quality filters. Combines a high yield (4% to 15%) wi
 
 **Rebalancing:** Annual, each January.
 
+**Filing lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
+
 **Min stocks:** 10 (holds cash if fewer qualify).
 
 ## Academic basis

@@ -77,6 +77,8 @@ The strategy requires:
 - Date proximity: filing_epoch within 90 days of estimate date
 - Point-in-time compliance: 45-day lag after quarter-end for data availability
 
+**Fiscal-year rows (ROE, market cap, D/E):** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The quarterly rows keep the 45 days.
+
 ## Usage
 
 ```bash

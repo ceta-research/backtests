@@ -29,7 +29,7 @@ Campbell & Shiller (1988) established that valuation ratios are mean-reverting a
 | Weighting | Equal weight across compressed sectors |
 | No-signal default | Hold SPY |
 | Transaction costs | 0.1% per trade (ETFs) |
-| Data lag | 45 days (annual filing) |
+| Data lag | Lag rule lr-2: a row's US filing date, or its market's deadline (METHODOLOGY.md, Filing Lag). The committed results predate it and used 45 days |
 
 ## Sector ETF Mapping
 
