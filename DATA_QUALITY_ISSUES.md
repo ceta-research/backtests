@@ -2739,6 +2739,12 @@ Fix is to cap the rebalance grid at the price-fetch date, or to skip rather than
 append past it. Either changes published numbers and needs a run to verify, so
 B006 left it alone.
 
+**Code fixed 2026-12-23.** Both topics now share a single `PRICE_END_DATE`
+(`2026-03-01`) and `PRICE_WINDOW_DAYS` (`15`) across their price SQL and
+rebalance grid cap, ending the grid at `2026-01-01` (104 periods, 2000-2025).
+Reruns no longer append the three 2026 stub periods or mark full-length legs
+truncated. Committed results still date from August 2026 and await rerun.
+
 ### ts-content-creator's fact-check gates and the cash denominator
 
 Two scripts in the sibling content repo validate published copy against these
