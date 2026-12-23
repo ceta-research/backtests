@@ -2,15 +2,15 @@ strategy:
   name: "DCF Discount + Quality (DCF Threshold)"
   slug: "dcf-threshold"
   content_slug: "timing-04-dcf-threshold"
-  description: "Gordon Growth Model DCF screen with quality filters. Buys stocks trading
-    20%+ below intrinsic value (FCF yield >= 8.78%) while avoiding value traps via ROE,
-    D/E, and positive cash flow filters."
+  description: "Gordon Growth Model DCF screen with quality filters. Buys stocks whose
+    DCF value is at least 1.20x market cap (a 16.7% discount, FCF yield >= 8.78%) while
+    avoiding value traps via ROE, D/E, and positive cash flow filters."
   academic_reference: "Gordon (1959) Dividends, Earnings, and Stock Prices. Graham & Dodd
     (1934) Security Analysis (margin of safety). Piotroski (2000) value trap avoidance."
 
 signal:
   filters:
-    - {name: "FCF Yield (DCF discount signal)", operator: ">=", threshold: "8.78% (= 20% discount to Gordon Growth DCF)"}
+    - {name: "FCF Yield (DCF discount signal)", operator: ">=", threshold: "8.78% (DCF value >= 1.20x market cap, 16.7% discount)"}
     - {name: "Operating Cash Flow", operator: ">", threshold: "0"}
     - {name: "Return on Equity (ROE)", operator: ">", threshold: "8%"}
     - {name: "Debt-to-Equity Ratio", operator: "<", threshold: "1.5 (or NULL — not penalized)"}
@@ -23,11 +23,12 @@ signal_math: |
     DCF_value  = FCF * (1+g) / (r-g) = FCF * 13.67
     discount%  = 1 - marketCap / (FCF * 13.67)
   Threshold condition (price-independent):
+    DCF_value >= 1.20 * marketCap  <=>  discount% >= 16.7%
     FCF / marketCap >= (1 + 0.20) / 13.67 = 8.78%
   Parameters:
     g = 2.5%  (terminal growth rate)
     r = 10.0% (discount rate)
-    threshold = 20% (margin of safety)
+    value/cap minimum = 1.20x (16.7% discount to DCF value, 1 - 1/1.20)
 
 parameters:
   rebalancing: "annual"

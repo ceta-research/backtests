@@ -3,7 +3,8 @@
 
 The backtest ranks up to 50 securities by highest free cash flow (FCF) yield using
 the latest annual filings 45 to 540 days old. Yield must be between the model's
-minimum (about 8.78%) and 50% inclusive, and market cap must meet the leg's floor.
+minimum (about 8.78%, where DCF value is at least 1.20x market cap, a 16.7% discount)
+and 50% inclusive, and market cap must meet the leg's floor.
 Funds and ETFs are excluded, and the cash flow statement must use the leg's
 reporting currency when the leg has a single currency.
 
@@ -32,8 +33,10 @@ screen = partial(screens.screen, backtest)
 
 
 def main():
+    discount = 1 - 1 / (1 + backtest.DISCOUNT_THRESHOLD)
     screens.main(backtest, "DCF Discount", ("fcf_yield",), [
         f"Top {backtest.MAX_STOCKS} by FCF yield, from {backtest.FCF_YIELD_MIN:.2%} "
+        f"(DCF value >= {1 + backtest.DISCOUNT_THRESHOLD:.2f}x market cap, {discount:.1%} discount) "
         f"to {backtest.FCF_YIELD_MAX:.0%} inclusive, with one line per security.",
         "Market cap at or above the leg's floor. Exclude funds and ETFs and require the leg's "
         "reporting currency when it has one.",
