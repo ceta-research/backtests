@@ -45,7 +45,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        domicile_sql_condition, remove_price_oscillations, utc_epoch)
+                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -64,17 +64,18 @@ MAX_STOCKS = 30            # Top 30 by compression score, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [1]  # January
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        ratios_cache(symbol, priceToEarningsRatio, debtToEquityRatio, filing_epoch, period)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
+        ratios_cache(symbol, priceToEarningsRatio, debtToEquityRatio, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Args:
@@ -84,6 +85,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     dom_cond = domicile_sql_condition(exchanges) if domicile else ""
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
@@ -146,6 +148,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -188,21 +191,22 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for P/E compressed stocks with stable fundamentals.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
+
     Returns list of (symbol, market_cap) tuples sorted by compression ratio ascending.
 
     Logic:
     - For each symbol, compute the average P/E from the 3-5 prior annual filings
-    - Current P/E = most recent filing <= cutoff date
+    - Current P/E = P/E for the latest fiscal year public by the rebalance date
     - Compression ratio = current_PE / avg_prior_PE
     - Screen for stocks where compression >= 15% (ratio < 0.85)
     - Apply quality filters: ROE > 10%, D/E < 2.0, market cap threshold
-    - Uses 45-day lag for point-in-time data integrity
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH pe_history AS (
-            -- All historical P/E rows per symbol up to cutoff, compute window avg
+            -- Average prior P/E values per symbol using rows public by the rebalance date
             SELECT
                 symbol,
                 priceToEarningsRatio AS pe,
@@ -224,16 +228,16 @@ def screen_stocks(con, target_date, mktcap_min):
                 SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     priceToEarningsRatio DESC NULLS LAST, debtToEquityRatio DESC NULLS LAST) AS rn
                 FROM ratios_cache
-                WHERE filing_epoch <= ?
+                WHERE avail_epoch <= ?
             )
         ),
         m AS (
-            -- Most recent quality metrics (ROE, market cap) as of cutoff
+            -- Latest quality metrics (ROE, market cap) public by the rebalance date
             SELECT symbol, returnOnEquity, marketCap,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         )
         SELECT
             ph.symbol,
@@ -254,8 +258,8 @@ def screen_stocks(con, target_date, mktcap_min):
         ORDER BY ph.pe / ph.avg_pe_prior ASC, ph.symbol
         LIMIT ?
     """, [N_PRIOR_WINDOW, N_PRIOR_WINDOW,
-          cutoff_epoch,
-          cutoff_epoch,
+          target_epoch,
+          target_epoch,
           N_PRIOR_MIN,
           PE_MIN, PE_MAX, COMPRESSION_MAX,
           ROE_MIN, DE_MAX,
@@ -493,8 +497,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             domicile=domicile)
+                             domicile=domicile, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -570,6 +575,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                           frequency, periods_per_year, cash_periods, avg_stocks,
                           min_stocks=min_stocks, benchmark_symbol=benchmark_symbol,
                           benchmark_name=benchmark_name, domicile=domicile)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

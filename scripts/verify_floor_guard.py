@@ -242,6 +242,9 @@ SCOPE_ALLOW = {
     "quality-momentum/README.md",
     "small-cap/README.md",
     "earnings-consistency/README.md",
+    "margin-expansion/README.md",
+    "pe-compression/README.md",
+    "sustained-roic/README.md",
     # dcf-threshold's strategy card and live screen state the 16.7% DCF discount wording alongside its README.
     "dcf-threshold/STRATEGY_CARD.yaml",
     "dcf-threshold/screen.py",
@@ -936,13 +939,14 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "price-to-sales", "dcf-discount", "graham-number", "graham-net-net", "dividend-sustainability", "low-debt",
               "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "dcf-threshold", "trending-value",
               "price-momentum", "relative-strength", "value-momentum", "volume-confirmed-momentum", "quality-momentum",
-              "garp", "revenue-accel", "small-cap", "earnings-consistency", "cash-conversion"}
+              "garp", "revenue-accel", "small-cap", "earnings-consistency", "cash-conversion",
+              "fcf-compounders", "margin-expansion", "pe-compression", "sustained-roic"}
 LAG_PENDING = {
     '52-week-low', 'analyst-revision', 'asset-growth', 'beat-streaks', 'cyclical-timing', 'defensive-quality',
-    'deleveraging', 'earnings-surprise', 'equity-growth', 'fcf-compounders', 'fcf-conversion', 'fcf-growth',
-    'high-yield-quality', 'industry-leader', 'ma-arbitrage', 'margin-expansion', 'market-share', 'ocf-growth',
-    'oversold-quality', 'pe-compression', 'pead', 'post-earnings-dip', 'pre-earnings', 'qarp', 'revenue-surprise',
-    'sector-pe-compression', 'sp500-survivorship', 'stock-split', 'sustained-roic', 'upgrade-cluster',
+    'deleveraging', 'earnings-surprise', 'equity-growth', 'fcf-conversion', 'fcf-growth',
+    'high-yield-quality', 'industry-leader', 'ma-arbitrage', 'market-share', 'ocf-growth',
+    'oversold-quality', 'pead', 'post-earnings-dip', 'pre-earnings', 'qarp', 'revenue-surprise',
+    'sector-pe-compression', 'sp500-survivorship', 'stock-split', 'upgrade-cluster',
     'working-capital'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
