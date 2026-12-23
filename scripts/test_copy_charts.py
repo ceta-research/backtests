@@ -302,10 +302,10 @@ def event_study_posts_draw_from_tracked_results(mod, tmp):
     legs = {os.path.basename(p)[len("pead_"):-len(".json")] for p in tracked("pead/results/pead_*.json")}
     need(legs == PEAD_LEGS, f"pead's tracked legs: missing {sorted(PEAD_LEGS - legs)}, extra {sorted(legs - PEAD_LEGS)}")
     t = Trees(mod, tmp)
+    # The files as staged, so an uncommitted file or edit in the checkout can't stand in for a missing one.
+    files = tracked(":(glob)*.py", *EVENT_POSTS, ":(exclude)*/charts/*", ":(exclude)*.csv")
+    subprocess.run(["git", "-C", ROOT, "checkout-index", f"--prefix={t.root}/", "--", *files], check=True)
     for topic, (flags, images) in EVENT_POSTS.items():
-        # The files as staged, so an uncommitted file or edit in the checkout can't stand in for a missing one.
-        files = tracked(":(glob)*.py", topic, f":(exclude){topic}/charts", ":(exclude)*.csv")
-        subprocess.run(["git", "-C", ROOT, "checkout-index", f"--prefix={t.root}/", "--", *files], check=True)
         r = subprocess.run([sys.executable, os.path.join(t.root, topic, "generate_charts.py"), *flags],
                            capture_output=True, text=True, env={**os.environ, "MPLBACKEND": "Agg"})
         need(r.returncode == 0, f"{topic}'s generator stopped on the tracked files: {(r.stdout + r.stderr)[-600:]}")
