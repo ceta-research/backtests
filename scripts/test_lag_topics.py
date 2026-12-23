@@ -56,6 +56,7 @@ DAY = "target_epoch = utc_epoch(target_date)"
 DOW_YIELD = "WHERE avail_epoch <= ? AND filing_epoch >= ?\n            ),\n            latest_metrics"
 # Mutants of a topic on the rule, each of which must fail a scenario, or no_fy's check: (topic, scenario or "no_fy",
 # label, anchor, replacement).
+ETF_TOPICS = ("etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned")
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -266,6 +267,18 @@ MUTANTS = [
       for name, table in (("income", "income_cache"), ("balance", "balance_cache"), ("cash-flow", "cashflow_cache"),
                           ("ratios", "ratios_cache"), ("metrics", "metrics_cache"))],
     ("low-debt", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    *[(topic, "us", f"the {table.split('_')[0]} read cut on the period end", f"FROM {table}\n            WHERE avail_epoch <= ?",
+       f"FROM {table}\n            WHERE filing_epoch <= ?")
+      for topic in ETF_TOPICS for table in ("metrics_cache", "ratios_cache")],
+    *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400") for topic in ETF_TOPICS],
+    *[("dcf-threshold", "us", f"the {table.split('_')[0]} read cut on the period end",
+       f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
+      for table in ("cashflow_cache", "metrics_cache", "ratios_cache")],
+    ("dcf-threshold", "nse", "every read a day late", DAY, DAY + " + 86400"),
+    *[("trending-value", "us", f"the {table.split('_')[0]} read cut on the period end",
+       f"FROM {table} WHERE avail_epoch <= ?", f"FROM {table} WHERE filing_epoch <= ?")
+      for table in ("ratios_cache", "metrics_cache", "cf_cache")],
+    ("trending-value", "nse", "every read a day late", DAY, DAY + " + 86400"),
 ]
 
 
@@ -332,9 +345,32 @@ def dow_and_fx(lines, day):
                                    for c, px in (("INR", 80.0), ("CAD", 1.3), ("HKD", 7.8)) for d in days]}
 
 
+def etf_holders(lines, day):
+    """Each line held by five to eight ETFs (etf_holder, a weight and a value per ETF that differ by line) and a TTM
+    cap (key_metrics_ttm) that keeps each line's ETF ownership under one."""
+    return {"etf_holder": [{"symbol": f"E{j}", "asset": s, "weightPercentage": 1 + 0.3 * i + 0.1 * j,
+                            "marketValue": 1e6 * (i + 1) * (j + 1)}
+                           for i, s in enumerate(lines) for j in range(5 + i % 4)],
+            "key_metrics_ttm": [{"symbol": s, "marketCap": 1e12} for s in lines]}
+
+
 def big_cap(table, symbol, period_end):
     """A cap over every market's floor that moves with the period end, so a probe's new year moves its line's cap."""
     return {"marketCap": 5e10 * (1 + period_end.toordinal() % 97 / 97)} if table == "key_metrics" else {}
+
+
+def trending(table, symbol, period_end):
+    """FY columns that pass trending-value's screen on every line, which its eight-stock floor needs: a cap inside
+    each market's small/mid band that moves with the period end, a P/E that rises by the line and jumps in odd
+    years, so a probe's year moves its value rank, and a negative operating cash flow on L0's year two before D's,
+    so L0's book is empty until its year before D's is read."""
+    k = int(symbol[1:])
+    return {"key_metrics": {"marketCap": 1.1e9 * (1 + 0.3 * (period_end.toordinal() % 97) / 97),
+                            "evToEBITDA": 8.0, "returnOnEquity": 0.15},
+            "financial_ratios": {"priceToEarningsRatio": 4.0 + 2 * k + 6 * (period_end.year % 2),
+                                 "priceToBookRatio": 1.5, "debtToEquityRatio": 0.5},
+            "cash_flow_statement": {"operatingCashFlow": -1e9 if k == 0 and period_end.year == D.year - 2 else 1e9},
+            }.get(table, {})
 
 
 def cheap_by_line(table, symbol, period_end):
@@ -459,9 +495,9 @@ F_SCORE_OFFS = {"income_statement": {"netIncome": -1e9},
 
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
-EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx}
+EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx, **{t: etf_holders for t in ETF_TOPICS}}
 PROFILE = {"ev-ebitda-relative": {"sector": "Industrials"}, "pe-mean-revert": {"sector": "Industrials"}}
-SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
+SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
                                         "financial_ratios": {"interestCoverageRatio": 10.0}}),
@@ -526,7 +562,16 @@ SHAPE = {"rising-yield": rising_yield, "dividend-growth": cash_turning, "piotros
                                          {"key_metrics": {"capexToRevenue": 0.04, "capexToOperatingCashFlow": 0.2,
                                                           "returnOnInvestedCapital": 0.2}}),
          "dividend-sustainability": failing_years(improving, F_SCORE_OFFS),
-         "low-debt": failing_years(improving, F_SCORE_OFFS)}
+         "low-debt": failing_years(improving, F_SCORE_OFFS),
+         **{t: alternating("financial_ratios", {"priceToEarningsRatio": 15.0}, {"priceToEarningsRatio": 60.0},
+                           {"key_metrics": {"returnOnEquity": 0.2},
+                            "financial_ratios": {"debtToEquityRatio": 0.5, "currentRatio": 2.0,
+                                                 "netProfitMargin": 0.1}}) for t in ETF_TOPICS},
+         "dcf-threshold": every_third(alternating("cash_flow_statement",
+                                                  {"freeCashFlow": 1.5e10, "operatingCashFlow": 2e10},
+                                                  {"freeCashFlow": 1e9, "operatingCashFlow": 2e10},
+                                                  {"key_metrics": {"returnOnEquity": 0.2}}),
+                                      "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0})}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
 NOT_EMPTY = {"piotroski"}
@@ -542,6 +587,8 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "altman-z": lambda mod, exchanges: (mod.compute_z_scores, {}),
           "asset-light": lambda mod, exchanges: (mod.compute_asset_light_scores, {}),
           "roe-dupont": lambda mod, exchanges: (mod.compute_dupont, {}),
+          "trending-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
+              ("cap_min", "cap_max"), mod.get_cap_bounds(exchanges)))),
           "small-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
               ("small_cap_min", "small_cap_max"), mod.get_small_cap_bounds(exchanges))))}
 

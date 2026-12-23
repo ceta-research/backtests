@@ -15,7 +15,8 @@ from data_utils import LAG_RULES_V2, LagRule, utc_epoch as ep
 from test_data_checks import weekdays
 
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
-        "cik", "companyName", "sector", "industry", "country", "calendarYear", "fiscalYear", "exchangeShortName")
+        "cik", "companyName", "sector", "industry", "country", "calendarYear", "fiscalYear", "exchangeShortName",
+        "asset")
 FLAGS = ("isActivelyTrading", "isFund", "isEtf", "isAdr")
 FY_TABLES = ("key_metrics", "financial_ratios", "income_statement", "balance_sheet", "cash_flow_statement")
 NO_TABLE = re.compile(r"Table with name (\w+) does not exist")

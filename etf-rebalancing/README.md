@@ -41,7 +41,7 @@ A stock could be held by 50 ETFs with tiny positions (low ratio, high count) or 
 
 ## Data Caveat
 
-ETF ownership data (`etf_holder`) is a current snapshot, not historical. Ownership ratios are applied retrospectively. Quality filters (ROE, P/E, market cap) use point-in-time FY data with 45-day lag.
+ETF ownership data (`etf_holder`) is a current snapshot, not historical. Ownership ratios are applied retrospectively. Quality filters (ROE, P/E, market cap) read each fiscal-year row from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule: they read each row 45 days after its fiscal year end, which can be before it was public.
 
 ## Usage
 

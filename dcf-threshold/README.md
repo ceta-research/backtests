@@ -69,7 +69,7 @@ Together these eliminate most value traps while preserving genuine undervaluatio
 ## Backtest Setup
 
 - **Period:** 2000–2025 (26 annual periods)
-- **Filing lag:** 45 days (point-in-time data integrity)
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after the fiscal year end.
 - **Staleness limit:** 18 months (uses most recent annual filing within window)
 - **Transaction costs:** Size-tiered (0.1% for large-cap, 0.5% for small-cap), one-way
 - **Benchmark:** S&P 500 (SPY)

@@ -18,6 +18,7 @@ Signal construction:
 
 Portfolio: Equal weight top 25, cash if < 8 qualify.
 Rebalancing: Quarterly (Jan/Apr/Jul/Oct), 2000-2025.
+The screen reads each FY row from the day lag rule lr-2 makes it public.
 
 Academic references:
   - O'Shaughnessy (2011) "What Works on Wall Street" — trending value as top strategy
@@ -47,7 +48,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -64,6 +65,7 @@ MIN_STOCKS = 8             # Hold cash if fewer qualify
 VALUE_DECILE_PCT = 0.30    # Take cheapest 30% by composite value rank
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 3.0    # Cap individual stock returns at 300% (matches small-value)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks below $1 (matches value-momentum / price-momentum)
 MOMENTUM_DAYS = 180        # 6-month momentum lookback
@@ -87,8 +89,9 @@ def get_cap_bounds(exchanges):
     return int(standard * SMALL_CAP_MIN_FACTOR), int(standard * SMALL_CAP_MAX_FACTOR)
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch fundamental + price data into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE exchange IN ({ex_filter})"
@@ -147,6 +150,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     count = query_parquet(client, cf_sql, con, "cf_cache", verbose=verbose,
                           memory_mb=4096, threads=2)
     print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache", "cf_cache"], sym_filter_sql, verbose=verbose)
 
     # 5. Prices: need rebalance dates + momentum lookback
     print("  Fetching prices (rebalance + momentum windows)...")
@@ -225,8 +229,9 @@ def screen_stocks(con, target_date, cap_min, cap_max):
     """Screen for small/mid-cap value stocks with quality guard.
 
     Returns list of (symbol, market_cap, composite_value_rank, momentum) tuples.
+    Reads each FY row from the day lag rule lr-2 makes it public.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     # Step 1: Fundamental screen — value + quality
     rows = con.execute("""
@@ -235,19 +240,19 @@ def screen_stocks(con, target_date, cap_min, cap_max):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     priceToEarningsRatio DESC NULLS LAST, priceToBookRatio DESC NULLS LAST,
                     debtToEquityRatio DESC NULLS LAST) AS rn
-            FROM ratios_cache WHERE filing_epoch <= ?
+            FROM ratios_cache WHERE avail_epoch <= ?
         ),
         m AS (
             SELECT symbol, evToEBITDA, returnOnEquity, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, evToEBITDA DESC NULLS LAST,
                     returnOnEquity DESC NULLS LAST) AS rn
-            FROM metrics_cache WHERE filing_epoch <= ?
+            FROM metrics_cache WHERE avail_epoch <= ?
         ),
         cf AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cf_cache WHERE filing_epoch <= ?
+            FROM cf_cache WHERE avail_epoch <= ?
         )
         SELECT r.symbol, m.marketCap,
                m.evToEBITDA as ev_ebitda,
@@ -270,7 +275,7 @@ def screen_stocks(con, target_date, cap_min, cap_max):
           AND m.marketCap >= ?
           AND m.marketCap <= ?
         ORDER BY r.symbol
-    """, [cutoff_epoch, cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch, target_epoch,
           EV_EBITDA_MAX, PE_MAX, ROE_MIN, DE_MAX,
           cap_min, cap_max]).fetchall()
 
@@ -554,7 +559,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -612,6 +618,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 
