@@ -15,28 +15,33 @@ Per results file, on the DuckDB populated by the topic's own `fetch_data_via_api
   2. Candidate events over every non-benchmark line in `prices_cache` (deduplicated to one bar per day by highest
      adjClose then highest close, on open days):
        - `calendar_unabsorbed`: `splits_calendar` rows whose price factor `pf = den / num` close and high did not
-         absorb (on the split bar, or up to 3 bars away for large ratios `|ln(pf)| >= 0.18`);
+         absorb (on the split bar, or up to 3 trading bars away for large ratios `|ln(pf)| >= 0.18`);
        - `calendar_ambiguous`: small-ratio (`0.05 < |ln(pf)| < 0.18`) `splits_calendar` rows where close/high
          movement is consistent with the split but could also be a normal day's move;
        - `step_adj_flat` / `step_adj_too`: uncalendared one-day close moves of +80% or more or -44% or less
          (`split_check.STEP`) at a round ratio (`split_check.ROUND`, within 6%), with high stepping within 10%
-         of close, no `splits_calendar` row within `split_check.SPLIT_DAYS` (3) days, and not reversed within
-         `split_check.REVERSAL_BARS` (5) trading days (reversing steps and their earliest opposite partner net
-         out in pairs, as in `split_check.classify`), split by whether adjClose stayed flat (`|ln(adj_step)| < 0.1`);
-       - `all`: union of `calendar_unabsorbed`, `step_adj_flat` and `step_adj_too`.
-  3. At each rebalance date, for every ranked line with an event strictly after its lookback frame's first bar and
-     on or before its signal bar (`frame_start < step_epoch <= signal_epoch`, clipped by `ur.clips` when present),
-     the event's factor is divided out of earlier open-day bars (`high * pf`), scaling the backtest's ratio by
-     `rebuilt / open_day_base`, and the quarter is re-ranked with the topic's tie-break order.
-  4. Top-N changes are priced shrunk-book style against the leg's period returns: a leaving name removes its booked
-     return, an entering name books its raw return from `prices_cache` (`data_utils.get_prices` and
-     `data_utils.entry_usable`, with no return cap, using exit offset 0 on a partial period; missing window prices
-     drop the entering name rather than running remote LTP fills), and CAGR/excess are recomputed through
-     `factor_review._cagr_excess`.
-  5. The bar is `split_check.BAR` (0.15pp). A confirmed arm with `|d_excess| >= 0.15` puts the leg over the bar.
-     A person reviews candidates that move a book and reruns with `--not-artifact SYMBOL:DATE` for any called no
-     change; the record keeps `every_candidate` beside the confirmed `arms`, and refuses a key matching no
-     moved-book candidate (exit 2).
+         of close, no `splits_calendar` row within `split_check.SPLIT_DAYS` (3) calendar days and not already
+         matched by an off-date calendar split, and not reversed within `split_check.REVERSAL_BARS` (5) trading
+         days (reversing steps and their earliest opposite partner net out in pairs, as in `split_check.classify`),
+         split by whether adjClose stayed flat (`|ln(adj_step)| < 0.1`);
+       - `all`: deduplicated union of `calendar_unabsorbed`, `step_adj_flat` and `step_adj_too` (by symbol and
+         actual step epoch, calendar events taking precedence).
+  3. At each rebalance date, for every ranked line with an event strictly after its selected 252-row signal frame's
+     first bar and on or before its signal bar (`frame_start < step_epoch <= signal_epoch`, clipped by `ur.clips`
+     when present), the event's factor is divided out of earlier open-day rows belonging to that exact frame
+     (`high * pf`), and the quarter is re-ranked with the topic's tie-break order (preserving exact ratios when
+     unchanged or matching the open-day base, so floating-point scaling cannot manufacture tie breaks).
+  4. Top-N changes re-evaluate the entry-side `MIN_STOCKS` cash guard (`data_utils.entry_usable`) and price swaps
+     symbol-keyed against the leg's period returns: a leaving name removes its booked return (from `holdings_full`,
+     or reconstructed from window prices plus `ltp.fills` and rebuilt `hand` events when `holdings_full` is absent),
+     an entering name books its raw return from `prices_cache` (`data_utils.get_prices` and `data_utils.entry_usable`,
+     with no return cap, using exit offset 0 on a partial period; missing window prices drop the entering name rather
+     than running remote LTP fills), and CAGR/excess are recomputed through `factor_review._cagr_excess`.
+  5. The bar is `split_check.BAR` (0.15pp), compared at full precision before rounding for output. A confirmed arm
+     with `|d_excess| >= 0.15` puts the leg over the bar. A person reviews candidates that move a book and reruns
+     with `--not-artifact SYMBOL:DATE` for any called no change (resolved iteratively so newly revealed candidates
+     can also be excluded); the record keeps `every_candidate` beside the confirmed `arms`, and refuses a key
+     matching no moved-book candidate (exit 2).
 
 Usage:
     python3 scripts/lookback_split_scan.py RESULTS.json [RESULTS.json ...] --json OUT
@@ -56,6 +61,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from cli_utils import EXCHANGE_PRESETS   # noqa: E402
 from data_utils import (DATA_CHECKS_V1, LOCAL_INDEX_BENCHMARKS, RunWindow, entry_usable,   # noqa: E402
                         get_prices, utc_epoch)
 from factor_review import PPY, _cagr_excess, _rows   # noqa: E402
@@ -73,12 +79,14 @@ CLEAR_PF_LOG = 0.18     # |ln(pf)| from which step or close-vs-adjClose drift al
 STEP_TOL = 0.1          # log tolerance for close step, high-with-close, and flat adjClose
 ROUND_TOL = 0.06        # tolerance around split_check.ROUND ratios
 REVERSAL_TOL = 0.25     # log tolerance for reversal and partner matching
-OFF_DATE_BARS = 3       # bars either side of a large split row searched for an off-date step
+OFF_DATE_BARS = 3       # trading bars either side of a large split row searched for an off-date step
 
 ALL_ARMS = ("calendar_unabsorbed", "step_adj_flat", "step_adj_too")
 ARMS = ("calendar_unabsorbed", "calendar_ambiguous", "step_adj_flat", "step_adj_too", "all")
 _REQUIRED_TOPIC_ATTRS = ("fetch_data_via_api", "screen_stocks", "leg_rules", "MAX_STOCKS",
                          "MIN_STOCKS", "MIN_ENTRY_PRICE", "HIGH_WINDOW_FETCH", "SIGNAL_TOLERANCE_DAYS")
+_PRESET_BY_NAME = {v["name"].lower(): list(v["exchanges"]) for v in EXCHANGE_PRESETS.values()}
+_PRESET_BY_KEY = {k.lower(): list(v["exchanges"]) for k, v in EXCHANGE_PRESETS.items()}
 
 
 def day_iso(ts):
@@ -86,8 +94,20 @@ def day_iso(ts):
 
 
 def exchanges_for(res):
+    """Resolve exchange codes for `res`: prefer `lag_rule.markets`, then `cli_utils.EXCHANGE_PRESETS`,
+    then underscore-separated exchange codes."""
+    markets = (res.get("lag_rule") or {}).get("markets")
+    if isinstance(markets, dict) and markets:
+        return list(markets.keys())
     uni = res["universe"]
-    return ["NYSE", "NASDAQ", "AMEX"] if uni == "US_MAJOR" else uni.split("_")
+    if uni == "US_MAJOR":
+        return ["NYSE", "NASDAQ", "AMEX"]
+    low = uni.lower()
+    if low in _PRESET_BY_NAME:
+        return list(_PRESET_BY_NAME[low])
+    if low in _PRESET_BY_KEY:
+        return list(_PRESET_BY_KEY[low])
+    return uni.split("_")
 
 
 def bench_symbols(exchanges):
@@ -218,39 +238,20 @@ def daily_sequences(con, symbols, closed):
     return dict(out)
 
 
-def open_frame_highs(con, symbols, closed):
-    """`{symbol: [(trade_epoch, max_high)]}` on open days for `rebuilt_ratio`, sorted by `trade_epoch`."""
-    syms = sorted(set(symbols))
-    if not syms:
-        return {}
-    conds = ["symbol IN (SELECT UNNEST(?::VARCHAR[]))", "high > 0"]
-    params = [syms]
-    if closed:
-        conds.append("CAST(trade_epoch AS BIGINT) NOT IN (SELECT UNNEST(?::BIGINT[]))")
-        params.append(sorted(closed))
-    rows = con.execute(f"""
-        SELECT symbol, CAST(trade_epoch AS BIGINT) AS trade_epoch, MAX(high) AS max_high
-        FROM prices_cache
-        WHERE {" AND ".join(conds)}
-        GROUP BY symbol, trade_epoch
-        ORDER BY symbol, trade_epoch
-    """, params).fetchall()
-    out = collections.defaultdict(list)
-    for s, ts, h in rows:
-        out[s].append((int(ts), float(h)))
-    return dict(out)
-
-
 def split_side(c_step, a_step, pf):
     """`'clear'`, `'ambiguous'`, or `None`: whether close's step `c_step` at a split row's bar (with adjClose
-    step `a_step`) carries the row's price factor `pf = den / num`."""
+    step `a_step`) carries the row's price factor `pf = den / num`. Large ratios (`|ln(pf)| >= CLEAR_PF_LOG`)
+    are either `'clear'` or `None`; only small ratios (`MIN_PF_LOG < |ln(pf)| < CLEAR_PF_LOG`) can be
+    `'ambiguous'`."""
     lp = abs(math.log(pf))
     if c_step <= 0 or a_step <= 0 or lp <= MIN_PF_LOG:
         return None
     tol = STEP_TOL if lp >= CLEAR_PF_LOG else lp / 2
     step = abs(math.log(c_step / pf)) < tol
     drift = abs(math.log(c_step / a_step / pf)) < lp / 2 and abs(math.log(a_step)) < lp / 2
-    if (lp >= CLEAR_PF_LOG and (step or drift)) or (step and drift):
+    if lp >= CLEAR_PF_LOG:
+        return "clear" if (step or drift) else None
+    if step and drift:
         return "clear"
     if step or drift or abs(math.log(c_step / pf)) < abs(math.log(c_step)):
         return "ambiguous"
@@ -287,7 +288,7 @@ def test_split_rows(seqs, split_rows):
                     "close_step": c_st, "high_step": h_st, "adj_step": a_st,
                     "close_side": cs, "high_with_close": hwc})
         step_epoch = cur[0]
-        if cs is None and lp >= CLEAR_PF_LOG:
+        if lp >= CLEAR_PF_LOG and not (cs == "clear" and hwc):
             near = [
                 j for j in range(max(1, i - OFF_DATE_BARS), min(len(seq), i + OFF_DATE_BARS + 1))
                 if j != i
@@ -301,10 +302,12 @@ def test_split_rows(seqs, split_rows):
                             "off_high_step": seq[j][2] / seq[j - 1][2],
                             "off_adj_step": seq[j][3] / seq[j - 1][3]})
                 step_epoch = seq[j][0]
-        if cs == "clear":
-            rec["verdict"] = "unabsorbed" if hwc else "close only"
+        if cs == "clear" and hwc:
+            rec["verdict"] = "unabsorbed"
         elif "off_date_epoch" in rec:
             rec["verdict"] = "unabsorbed, off date"
+        elif cs == "clear":
+            rec["verdict"] = "close only"
         elif cs == "ambiguous":
             rec["verdict"] = "ambiguous" if hwc else "close only"
         else:
@@ -318,14 +321,16 @@ def test_split_rows(seqs, split_rows):
     return out
 
 
-def find_uncalendared_steps(seqs, split_rows):
+def find_uncalendared_steps(seqs, split_rows, matched_steps=()):
     """One-day close steps of `STEP` or more at a round ratio with high stepping the same, no calendar row
-    within `SPLIT_DAYS` days, and not netted by reversal within `REVERSAL_BARS` trading days (reversing steps
-    and their earliest opposite partner net out in pairs, as in `split_check.classify`)."""
+    within `SPLIT_DAYS` days, not in `matched_steps` (`(symbol, step_epoch)` pairs already claimed by a
+    calendar split), and not netted by reversal within `REVERSAL_BARS` trading days (reversing steps and
+    their earliest opposite partner net out in pairs, as in `split_check.classify`)."""
     cal = collections.defaultdict(list)
     for r in split_rows:
         if r.get("symbol") and r.get("date"):
             cal[r["symbol"]].append(epoch(str(r["date"])[:10]))
+    claimed = set(matched_steps)
     out = []
     for s, seq in sorted(seqs.items()):
         raw = []
@@ -359,6 +364,8 @@ def find_uncalendared_steps(seqs, split_rows):
             if idx in netted:
                 continue
             c_st, h_st, a_st, ts = c["close_step"], c["high_step"], c["adj_step"], c["bar_epoch"]
+            if (s, ts) in claimed:
+                continue
             kk = c_st if c_st >= 1 else 1 / c_st
             if not any(abs(kk / q - 1) < ROUND_TOL for q in ROUND):
                 continue
@@ -376,20 +383,26 @@ def find_uncalendared_steps(seqs, split_rows):
     return out
 
 
+def _dedup_events_by_step(events):
+    """Keep at most one event per `(symbol, step_epoch)` (first wins, preserving precedence)."""
+    seen, out = set(), []
+    for e in events:
+        k = (e["symbol"], e["step_epoch"])
+        if k not in seen:
+            seen.add(k)
+            out.append(e)
+    return out
+
+
 def in_lookback(ev, frame):
     return frame is not None and frame["frame_start"] < ev["step_epoch"] <= frame["signal_epoch"]
 
 
-def rebuilt_ratio(highs, frame, events):
-    """`close / max(high * factor)` over open-day bars in `[frame_start, signal_epoch]`, dividing each event's
-    step out of the bars before it (`high * pf_use` for bars with `trade_epoch < step_epoch`)."""
-    start, end = frame["frame_start"], frame["signal_epoch"]
+def rebuilt_ratio(frame, events):
+    """`close / max(high * factor)` over the open-day rows belonging to `frame`, dividing each event's step
+    out of the rows strictly before it (`high * pf_use` for rows with `trade_epoch < step_epoch`)."""
     hi = 0.0
-    for ts, h in highs:
-        if ts < start:
-            continue
-        if ts > end:
-            break
+    for ts, h in frame["bars"]:
         f = 1.0
         for ev in events:
             if ts < ev["step_epoch"]:
@@ -399,12 +412,15 @@ def rebuilt_ratio(highs, frame, events):
     return frame["close"] / hi if hi > 0 else None
 
 
-def lookback_frames(con, dates, symbols, bt, clips=None):
-    """`{(rebalance_iso, symbol): {frame_start, signal_epoch, close}}` matching the topic's 252-bar frame."""
+def lookback_frames(con, dates, symbols, bt, closed=(), clips=None):
+    """`{(rebalance_iso, symbol): {frame_start, signal_epoch, close, bars}}` matching the topic's exact
+    row-ordered 252-bar signal frame. `bars` holds only the open-day `(trade_epoch, high)` rows belonging to
+    that selected 252-row frame (excluding duplicate rows outside the frame's row bounds)."""
     syms = sorted(set(symbols))
     if not syms or not dates:
         return {}
     clip_sql = bt._frame_start_sql(clips) if clips and hasattr(bt, "_frame_start_sql") else "TRUE"
+    closed_set = set(closed)
     out = {}
     for r_str in dates:
         r_date = dt.date.fromisoformat(r_str)
@@ -412,13 +428,12 @@ def lookback_frames(con, dates, symbols, bt, clips=None):
         target = utc_epoch(r_date)
         floor = utc_epoch(r_date - dt.timedelta(days=bt.SIGNAL_TOLERANCE_DAYS))
         rows = con.execute(f"""
-            SELECT symbol, CAST(trade_epoch AS BIGINT) AS signal_epoch, close,
-                   CAST(frame_start AS BIGINT) AS frame_start
-            FROM (
-                SELECT symbol, trade_epoch, close, high, volume,
+            WITH ord AS (
+                SELECT symbol, CAST(trade_epoch AS BIGINT) AS trade_epoch, close, high, volume,
+                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST) AS rn,
                        MAX(high) OVER w AS high_52w,
                        COUNT(*) OVER w AS row_count,
-                       MIN(trade_epoch) OVER w AS frame_start
+                       CAST(MIN(trade_epoch) OVER w AS BIGINT) AS frame_start
                 FROM prices_cache
                 WHERE symbol IN (SELECT UNNEST(?::VARCHAR[]))
                   AND trade_epoch >= {start}
@@ -426,14 +441,28 @@ def lookback_frames(con, dates, symbols, bt, clips=None):
                   AND {clip_sql}
                 WINDOW w AS (PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST
                              ROWS BETWEEN 251 PRECEDING AND CURRENT ROW)
-            ) x
-            WHERE trade_epoch <= {target} AND trade_epoch >= {floor} AND volume > 0
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch DESC, close DESC NULLS LAST,
-                                       high_52w DESC NULLS LAST, row_count DESC) = 1
+            ),
+            sig AS (
+                SELECT symbol, trade_epoch AS signal_epoch, close, frame_start, rn AS sig_rn
+                FROM ord
+                WHERE trade_epoch <= {target} AND trade_epoch >= {floor} AND volume > 0
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch DESC, close DESC NULLS LAST,
+                                           high_52w DESC NULLS LAST, row_count DESC) = 1
+            )
+            SELECT s.symbol, s.signal_epoch, s.close, s.frame_start, o.trade_epoch, o.high
+            FROM sig s
+            JOIN ord o ON o.symbol = s.symbol AND o.rn BETWEEN s.sig_rn - 251 AND s.sig_rn
+            WHERE s.close IS NOT NULL AND s.close > 0
+            ORDER BY s.symbol, o.rn
         """, [syms]).fetchall()
-        for sym, se, cl, fs in rows:
-            if cl is not None and cl > 0:
-                out[(r_str, sym)] = {"signal_epoch": int(se), "close": float(cl), "frame_start": int(fs)}
+        for sym, se, cl, fs, b_ts, b_hi in rows:
+            key = (r_str, sym)
+            rec = out.get(key)
+            if rec is None:
+                rec = {"signal_epoch": int(se), "close": float(cl), "frame_start": int(fs), "bars": []}
+                out[key] = rec
+            if int(b_ts) not in closed_set and b_hi is not None and b_hi > 0:
+                rec["bars"].append((int(b_ts), float(b_hi)))
     return out
 
 
@@ -463,10 +492,73 @@ def _dedup_splits(split_rows, cache_syms, fetch_lo, fetch_hi):
     return out
 
 
-def _eval_arms(res, con, pdata, ranked_by_r, frames, highs_by, arms, bt, win, offset_days, exclude_keys=()):
-    """Evaluate every arm over `pdata`: returns `(arms_summary, quarters, repro, moved_keys)`."""
+def _reconstructed_maps(res):
+    """`(hand_rebuilt, ltp_fills)` keyed by `(symbol, rebalance_date_iso)` for reconstructing booked returns
+    when a results file omits `holdings_full`."""
+    hand = {}
+    for e in (res.get("data_checks") or {}).get("events", []):
+        if e.get("check") == "hand" and e.get("kind") == "rebuilt" and e.get("booked") is not None:
+            hand[(e["symbol"], str(e["rebalance_date"])[:10])] = float(e["booked"])
+    fills = {}
+    if res.get("exit_method") == "ltp":
+        for f in (res.get("ltp") or {}).get("fills", []):
+            ep, xp = f.get("entry_price"), f.get("ltp")
+            if ep and xp and ep > 0 and xp > 0 and f.get("entry_date"):
+                fills[(f["symbol"], str(f["entry_date"])[:10])] = float(xp) / float(ep) - 1.0
+    return hand, fills
+
+
+def _booked_returns(p, con, r_str, r_date, x_date, offset_days, x_off, min_entry_price, hand_map, ltp_map):
+    hf = p.get("holdings_full")
+    if hf:
+        return {h["symbol"]: h["return"] for h in hf if h.get("booked", True)}
+    if p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH"):
+        syms_b = sorted(held_symbols(p) - {""})
+        need = [s for s in syms_b if (s, r_str) not in hand_map and (s, r_str) not in ltp_map]
+        ep_b = get_prices(con, need, r_date, offset_days=offset_days) if need else {}
+        xp_b = get_prices(con, need, x_date, offset_days=x_off) if need else {}
+        out = {}
+        for s in syms_b:
+            if (s, r_str) in hand_map:
+                out[s] = hand_map[(s, r_str)]
+            elif (s, r_str) in ltp_map:
+                out[s] = ltp_map[(s, r_str)]
+            else:
+                v = price_entry(ep_b.get(s), xp_b.get(s), min_entry_price)
+                if v is not None:
+                    out[s] = v
+        return out
+    return {}
+
+
+def _scaled_ratio(ratio, base, reb):
+    """Apply the open-day rebuild ratio without introducing float drift on exact ties."""
+    if reb == base:
+        return ratio
+    if abs(ratio - base) <= 1e-12:
+        return reb
+    return ratio * (reb / base)
+
+
+def _export_event(e):
+    c_step = e["off_close_step"] if "off_close_step" in e else e.get("close_step")
+    rec = {
+        "key": e["key"], "day": e["day"], "pf": round(e["pf_use"], 4),
+        "close_step": round(c_step or 0, 4), "verdict": e.get("verdict"), "ratio": e.get("ratio"),
+    }
+    if "off_close_step" in e and e.get("date"):
+        rec["calendar_date"] = e["date"]
+    return rec
+
+
+def _eval_arms(res, con, pdata, ranked_by_r, frames, arms, bt, win, offset_days,
+               gate_bad_dates=(), exclude_keys=()):
+    """Evaluate every arm over `pdata`: returns `(arms_summary, raw_d_excess, quarters, repro, moved_keys)`."""
     top_n = bt.MAX_STOCKS
     excl = set(exclude_keys)
+    bad_dates = set(gate_bad_dates)
+    hand_map, ltp_map = _reconstructed_maps(res)
+
     by_arm = {}
     for arm, evs in arms.items():
         for e in evs:
@@ -491,37 +583,26 @@ def _eval_arms(res, con, pdata, ranked_by_r, frames, highs_by, arms, bt, win, of
             frame = frames.get((r_str, s))
             if frame is None:
                 continue
-            highs = highs_by.get(s, ())
             base = None
             for arm in ARMS:
                 use = [e for e in by_arm.get(arm, {}).get(s, ()) if in_lookback(e, frame)]
                 if not use:
                     continue
                 if base is None:
-                    base = rebuilt_ratio(highs, frame, ())
+                    base = rebuilt_ratio(frame, ())
                 if not base:
                     continue
-                reb = rebuilt_ratio(highs, frame, use)
+                reb = rebuilt_ratio(frame, use)
                 if reb is None:
                     continue
                 hits.append({
-                    "arm": arm, "symbol": s, "ratio": ratio, "new_ratio": ratio * reb / base,
-                    "events": [{"key": e["key"], "day": e["day"], "pf": round(e["pf_use"], 4),
-                                "close_step": round(e.get("close_step") or 0, 4),
-                                "verdict": e.get("verdict"), "ratio": e.get("ratio")} for e in use],
+                    "arm": arm, "symbol": s, "ratio": ratio,
+                    "new_ratio": _scaled_ratio(ratio, base, reb),
+                    "events": [_export_event(e) for e in use],
                 })
 
-        hf = p.get("holdings_full")
-        if hf:
-            booked = {h["symbol"]: h["return"] for h in hf if h.get("booked", True)}
-        elif p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH"):
-            syms_b = sorted(held_symbols(p) - {""})
-            ep_b = get_prices(con, syms_b, r_date, offset_days=offset_days)
-            xp_b = get_prices(con, syms_b, x_date, offset_days=x_off)
-            booked = {s: v for s in syms_b
-                      if (v := price_entry(ep_b.get(s), xp_b.get(s), bt.MIN_ENTRY_PRICE)) is not None}
-        else:
-            booked = {}
+        booked = _booked_returns(p, con, r_str, r_date, x_date, offset_days, x_off,
+                                 bt.MIN_ENTRY_PRICE, hand_map, ltp_map)
 
         q = {"rebalance": r_str, "ranked": len(ranked), "held": p.get("stocks_held"),
              "hits": len({h["symbol"] for h in hits})}
@@ -535,19 +616,45 @@ def _eval_arms(res, con, pdata, ranked_by_r, frames, highs_by, arms, bt, win, of
             enter = sorted(set(ntop) - set(top))
             leave = sorted(set(top) - set(ntop))
             r_new, priced = r0, None
-            if (enter or leave) and booked and r0 is not None:
-                ep = get_prices(con, enter, r_date, offset_days=offset_days) if enter else {}
-                xp = get_prices(con, enter, x_date, offset_days=x_off) if enter else {}
-                added = {s: price_entry(ep.get(s), xp.get(s), bt.MIN_ENTRY_PRICE) for s in enter}
-                kept = [v for s, v in booked.items() if s not in leave]
-                new_book = kept + [v for v in added.values() if v is not None]
-                if new_book:
-                    r_new = r0 + sum(new_book) / len(new_book) - sum(booked.values()) / len(booked)
-                priced = {
-                    "enter": {s: (None if v is None else round(v, 4)) for s, v in added.items()},
-                    "leave_booked": {s: round(booked[s], 4) for s in leave if s in booked},
-                    "d_return_pp": round(100 * (r_new - r0), 3),
-                }
+            if (enter or leave) and r0 is not None:
+                ep_ntop = get_prices(con, ntop, r_date, offset_days=offset_days) if ntop else {}
+                buyable_new = sum(1 for s in ntop if entry_usable(ep_ntop.get(s), bt.MIN_ENTRY_PRICE))
+                if len(ntop) < bt.MIN_STOCKS or buyable_new < bt.MIN_STOCKS:
+                    if booked:
+                        r_new = 0.0
+                        priced = {
+                            "transition": "to_cash", "buyable_new": buyable_new,
+                            "enter": {s: None for s in enter},
+                            "leave_booked": {s: round(booked[s], 4) for s in leave if s in booked},
+                            "d_return_pp": round(100 * (r_new - r0), 3),
+                        }
+                elif not booked:
+                    xp_ntop = get_prices(con, ntop, x_date, offset_days=x_off)
+                    new_map = {s: v for s in ntop
+                               if (v := price_entry(ep_ntop.get(s), xp_ntop.get(s), bt.MIN_ENTRY_PRICE)) is not None}
+                    r_new = sum(new_map.values()) / len(new_map) if new_map else 0.0
+                    priced = {
+                        "transition": "to_invested", "buyable_new": buyable_new,
+                        "enter": {s: (None if s not in new_map else round(new_map[s], 4)) for s in enter},
+                        "leave_booked": {},
+                        "d_return_pp": round(100 * (r_new - r0), 3),
+                    }
+                else:
+                    xp_ent = get_prices(con, enter, x_date, offset_days=x_off) if enter else {}
+                    added = {s: price_entry(ep_ntop.get(s), xp_ent.get(s), bt.MIN_ENTRY_PRICE) for s in enter}
+                    new_map = {s: v for s, v in booked.items() if s not in leave}
+                    for s, v in added.items():
+                        if s not in new_map and v is not None:
+                            new_map[s] = v
+                    if new_map and booked:
+                        r_new = r0 + sum(new_map.values()) / len(new_map) - sum(booked.values()) / len(booked)
+                    priced = {
+                        "enter": {s: (None if v is None else round(v, 4)) for s, v in added.items()},
+                        "leave_booked": {s: round(booked[s], 4) for s in leave if s in booked},
+                        "d_return_pp": round(100 * (r_new - r0), 3),
+                    }
+                if priced is not None and r_str in bad_dates:
+                    priced["baseline_mismatch"] = True
             if enter or leave:
                 arm_hits = [h for h in hits if h["arm"] == arm and (h["symbol"] in enter or h["symbol"] in leave)]
                 for h in arm_hits:
@@ -561,21 +668,24 @@ def _eval_arms(res, con, pdata, ranked_by_r, frames, highs_by, arms, bt, win, of
     at = {p["rebalance_date"]: i for i, p in enumerate(pdata)}
     if rows:
         c0, x0 = _cagr_excess(res, rows, [p["portfolio_return"] for p in rows])
-        arms_out = {}
+        arms_out, raw_dx = {}, {}
         for arm in ARMS:
             c, x = _cagr_excess(res, rows, [rets[arm][at[p["rebalance_date"]]] for p in rows])
+            dx = x - x0
+            raw_dx[arm] = dx
             arms_out[arm] = {
-                "cagr": round(c, 4), "excess": round(x, 4), "d_excess": round(x - x0, 4),
+                "cagr": round(c, 4), "excess": round(x, 4), "d_excess": round(dx, 4),
                 "quarters_moved": sum(1 for q in quarters if arm in q),
                 "names_in": sum(len(q[arm]["enter"]) for q in quarters if arm in q),
             }
         repro = {"cagr": round(c0, 4), "excess": round(x0, 4)}
     else:
         repro = {"cagr": None, "excess": None}
+        raw_dx = {arm: 0.0 for arm in ARMS}
         arms_out = {arm: {"cagr": None, "excess": None, "d_excess": 0.0,
                           "quarters_moved": sum(1 for q in quarters if arm in q),
                           "names_in": sum(len(q[arm]["enter"]) for q in quarters if arm in q)} for arm in ARMS}
-    return arms_out, quarters, repro, moved_keys
+    return arms_out, raw_dx, quarters, repro, moved_keys
 
 
 def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not_artifact=()):
@@ -605,21 +715,28 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
     cand_syms = {r["symbol"] for r in rows} | _step_symbols(con, closed, exclude_symbols=bench)
     seqs = daily_sequences(con, cand_syms, closed)
     tested = test_split_rows(seqs, rows)
-    steps = find_uncalendared_steps(seqs, rows)
+
+    cal_unabs = _dedup_events_by_step([dict(t, pf_use=t["fix_pf"]) for t in tested if t.get("fix_pf")])
+    cal_unabs_steps = {(e["symbol"], e["step_epoch"]) for e in cal_unabs}
+    cal_amb = _dedup_events_by_step([
+        dict(t, pf_use=t["amb_pf"]) for t in tested
+        if t.get("amb_pf") and (t["symbol"], t["step_epoch"]) not in cal_unabs_steps
+    ])
+    matched_cal_steps = cal_unabs_steps | {(e["symbol"], e["step_epoch"]) for e in cal_amb}
+    steps = find_uncalendared_steps(seqs, rows, matched_steps=matched_cal_steps)
 
     arms = {
-        "calendar_unabsorbed": [dict(t, pf_use=t["fix_pf"]) for t in tested if t.get("fix_pf")],
-        "calendar_ambiguous": [dict(t, pf_use=t["amb_pf"]) for t in tested if t.get("amb_pf")],
+        "calendar_unabsorbed": cal_unabs,
+        "calendar_ambiguous": cal_amb,
         "step_adj_flat": [dict(t, pf_use=t["fix_pf"]) for t in steps if t["adj_flat"]],
         "step_adj_too": [dict(t, pf_use=t["fix_pf"]) for t in steps if not t["adj_flat"]],
     }
-    arms["all"] = [e for k in ALL_ARMS for e in arms[k]]
+    arms["all"] = _dedup_events_by_step([e for k in ALL_ARMS for e in arms[k]])
 
     event_syms = {e["symbol"] for evs in arms.values() for e in evs}
     clips = {s: ur.starts[s][0] for s in ur.clips} if ur is not None else {}
     dates = [p["rebalance_date"][:10] for p in pdata]
-    frames = lookback_frames(con, dates, event_syms, bt, clips=clips)
-    highs_by = open_frame_highs(con, event_syms, closed)
+    frames = lookback_frames(con, dates, event_syms, bt, closed=closed, clips=clips)
 
     ranked_by_r, gate_bad = {}, []
     for p in pdata:
@@ -637,18 +754,24 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
             listed = set()
         if listed and not listed <= top_set:
             gate_bad.append({"rebalance": r_str, "missing": sorted(listed - top_set)})
+    bad_dates = {g["rebalance"] for g in gate_bad}
 
-    every_arms, quarters, repro, candidate_keys = _eval_arms(
-        res, con, pdata, ranked_by_r, frames, highs_by, arms, bt, win, offset_days)
-    matched = sorted(set(not_artifact) & candidate_keys)
-    if matched:
-        confirmed_arms, quarters, repro, _ = _eval_arms(
-            res, con, pdata, ranked_by_r, frames, highs_by, arms, bt, win, offset_days, exclude_keys=matched)
-    else:
-        confirmed_arms = every_arms
+    every_arms, cur_raw_dx, quarters, repro, cur_moved = _eval_arms(
+        res, con, pdata, ranked_by_r, frames, arms, bt, win, offset_days, gate_bad_dates=bad_dates)
+    requested = set(not_artifact)
+    matched = set()
+    confirmed_arms = every_arms
+    while True:
+        newly = (requested - matched) & cur_moved
+        if not newly:
+            break
+        matched |= newly
+        confirmed_arms, cur_raw_dx, quarters, repro, cur_moved = _eval_arms(
+            res, con, pdata, ranked_by_r, frames, arms, bt, win, offset_days,
+            gate_bad_dates=bad_dates, exclude_keys=matched)
 
-    over = [f"{arm} moves the leg's excess {confirmed_arms[arm]['d_excess']:+.3f}pp"
-            for arm in ARMS if abs(confirmed_arms[arm]["d_excess"]) >= BAR]
+    over = [f"{arm} moves the leg's excess {cur_raw_dx[arm]:+.3f}pp"
+            for arm in ARMS if abs(cur_raw_dx[arm]) >= BAR]
     verdicts = {v: sum(1 for t in tested if t["verdict"] == v) for v in sorted({t["verdict"] for t in tested})}
     return {
         "universe": res["universe"],
@@ -667,7 +790,7 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
         "bar": BAR,
         "verdict": "over the bar" if over else "under the bar",
         "over_bar": over,
-        "not_artifact": matched,
+        "not_artifact": sorted(matched),
         "arms": confirmed_arms,
         "every_candidate": every_arms,
         "gate_bad": gate_bad,
@@ -698,6 +821,8 @@ def report_lines(key, leg):
                        f"d_ret {dpp if dpp is not None else 'N/A'}pp keys={keys}")
     if leg["not_artifact"]:
         out.append(f"  no change, a person's call: {', '.join(leg['not_artifact'])}")
+    if leg["gate_bad"]:
+        out.append(f"  WARNING: {len(leg['gate_bad'])} quarters had booked names outside the recomputed top N")
     out += [f"  OVER THE BAR: {o}" for o in leg["over_bar"]]
     return out
 
