@@ -104,19 +104,24 @@ def build_fixture():
         skip = () if i <= 2 else CLOSED_OFFSETS
         b = _span_bars(normal_start, end_off, px=100.0, skip=skip)
         if 19 <= i <= 30:
-            b[0][1] = 95.0
-            b[r2_off][1] = 95.0
             if i == 30:
+                # Give K30 an unabsorbed 2:1 split at -100 followed by a smooth recovery (50 -> 75 -> 100 at -80/-79,
+                # each < 1.8x so no uncalendared step) so its post-split high (100) dominates and rebuilding leaves
+                # K30's ratio unchanged at 0.95 (tests that unchanged hits on a displaced name are excluded).
+                b = _apply_from(b, -100, 0.5, 0.5, 0.5, end_off=-81)
+                b = _apply_from(b, -80, 0.75, 0.75, 0.75, end_off=-80)
                 b = _apply_from(b, r2_off + 1, adj_mul=1.10)
                 b = _apply_from(b, p2_end_off, adj_mul=115.5 / 110.0)
                 b[p2_end_off + 1][0] = 140.0
+            b[0][1] = 95.0
+            b[r2_off][1] = 95.0
         elif i == 31:
             b[0][1] = 88.0
             b[r2_off][1] = 88.0
         cap = (100 - i) * 1e9 if i <= 18 else (80 - i) * 1e9
         uni[sym] = make_line(b, cap=cap)
 
-    splits = []
+    splits = [{"symbol": "K30", "date": (R1 + timedelta(days=-100)).isoformat(), "numerator": 2, "denominator": 1}]
     d_at = lambda off: (R1 + timedelta(days=off)).isoformat()
 
     # 1. CAL_UNABS: on-date 2:1 unabsorbed split at -30; enters P1 top 30; +250% return (no 200% cap)
@@ -463,12 +468,28 @@ def check_lookback_clip_and_duplicates(mod, bt):
     rows.append(("DUP_END", epoch(reb.isoformat()), 50.0, 50.0, 200.0, 0.0))           # after signal bar (vol=0, hi=200)
     rows.append(("DUP_END", epoch((reb - timedelta(days=251)).isoformat()), 99.0, 99.0, 300.0, 1e6))  # before 252nd row
 
+    # DUP_SPLIT: zero-volume duplicate inserted BEFORE traded bar on split day (reb-30), sharing (adjClose, close)=50
+    # with bogus high=100; _open_daily_sql must prefer volume DESC (traded bar, high=50 -> unabsorbed, not close only!)
+    split_d = (reb - timedelta(days=30)).isoformat()
+    for k in range(-40, -30):
+        ts = epoch((reb + timedelta(days=k)).isoformat())
+        rows.append(("DUP_SPLIT", ts, 100.0, 100.0, 100.0, 1e6))
+    rows.append(("DUP_SPLIT", epoch(split_d), 50.0, 50.0, 100.0, 0.0))   # bogus zero-volume twin inserted first!
+    for k in range(-30, 1):
+        ts = epoch((reb + timedelta(days=k)).isoformat())
+        rows.append(("DUP_SPLIT", ts, 50.0, 50.0, 50.0, 1e6))
+
     con.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?, ?)", rows)
     ur = du.UniverseRules(bt.UNIVERSE_RULES)
     ur.sector_rows([{"symbol": "GETY", "non_ordinary": None, "cik": None}])
     clips = {s: ur.starts[s][0] for s in ur.clips}
     frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END"], bt, clips=clips)
+    dup_seqs = mod.daily_sequences(con, ["DUP_SPLIT"], set())
+    dup_tested = mod.test_split_rows(dup_seqs, [{"symbol": "DUP_SPLIT", "date": split_d, "numerator": 2, "denominator": 1}])
     con.close()
+
+    if not dup_tested or dup_tested[0]["verdict"] != "unabsorbed":
+        out.append(f"DUP_SPLIT zero-volume tie-break gave {dup_tested}, want verdict='unabsorbed'")
 
     fr_g = frames.get((reb.isoformat(), "GETY"))
     if fr_g is None:
@@ -640,6 +661,27 @@ def check_cash_transitions(mod, bt, cached_cash=None):
         p_out = (leg_out["quarters"][3].get("calendar_unabsorbed") or {}).get("priced")
         if not p_out or p_out.get("transition") != "to_cash" or abs(p_out["d_return_pp"] - (-25.0)) > 1e-3:
             out.append(f"invested -> cash transition wrong: {p_out}")
+
+        # Cash baseline mismatch: saved cash quarter whose recomputed top AND ntop BOTH have >= MIN_STOCKS buyable
+        # (use con_in with bt9 where MIN_STOCKS=9, so buyable_old=9 >= 9 AND buyable_new=10 >= 9 -> old_invested=True
+        # and new_invested=True while res_in says CASH): must appear in gate_bad and must NOT fire to_invested!
+        bt9 = types.SimpleNamespace(**{k: getattr(bt10, k) for k in dir(bt10) if not k.startswith("__")})
+        bt9.MIN_STOCKS = 9
+        leg_cm = mod.scan_leg(res_in, con_in, sp_in, bt9, [EX], rules=r_in)
+        if not any(g.get("cash_mismatch") for g in leg_cm["gate_bad"]):
+            out.append(f"cash baseline mismatch omitted from gate_bad: {leg_cm['gate_bad']}")
+        p_cm = (leg_cm["quarters"][3].get("calendar_unabsorbed") or {}).get("priced")
+        if not p_cm or p_cm.get("transition") == "to_invested" or p_cm.get("d_return_pp") != 0.0 or not p_cm.get("baseline_mismatch"):
+            out.append(f"cash baseline mismatch wrongly fired to_invested: {p_cm}")
+
+        # Invested baseline mismatch: saved invested quarter where top ALREADY has < MIN_STOCKS (set MIN_STOCKS=11
+        # on con_out so buyable_old=10 < 11 and buyable_new=9 < 11): must NOT fire to_cash!
+        bt11 = types.SimpleNamespace(**{k: getattr(bt10, k) for k in dir(bt10) if not k.startswith("__")})
+        bt11.MIN_STOCKS = 11
+        leg_im = mod.scan_leg(res_out, con_out, sp_out, bt11, [EX], rules=r_out)
+        p_im = (leg_im["quarters"][3].get("calendar_unabsorbed") or {}).get("priced")
+        if not p_im or p_im.get("transition") == "to_cash" or p_im.get("d_return_pp") != 0.0 or not p_im.get("baseline_mismatch"):
+            out.append(f"invested baseline mismatch wrongly fired to_cash: {p_im}")
     finally:
         if own:
             for con, *_ in cases.values():
@@ -681,10 +723,8 @@ def check_iterative_not_artifact(mod, con, res, splits, bt, rules):
     return out
 
 
-def check_bar_boundary(mod, con, res, splits, bt, rules):
+def check_bar_boundary(mod, con, res, splits, bt, rules, full=True):
     """Finding 5: unrounded BAR comparison on both sides of zero, including values that round to BAR at 4dp."""
-    # Compute exact unrounded positive d_excess for step_adj_flat, and exact negative d_excess by giving STEP_FLAT
-    # a negative return via res copy (higher K30 return so replacing K30 moves excess negatively).
     base_rets = [p["portfolio_return"] for p in res["period_data"]]
     flat_rets = list(base_rets)
     flat_rets[3] += (0.40 - 0.10) / 30
@@ -694,40 +734,30 @@ def check_bar_boundary(mod, con, res, splits, bt, rules):
     if dx_pos <= 0:
         return ["bar boundary: step_adj_flat d_excess is not positive"]
 
-    # Negative d_excess case: set K30's booked return to +0.80 so STEP_FLAT (+0.40) lowers excess
-    res_neg = json.loads(json.dumps(res))
-    res_neg["period_data"][3]["holdings_full"][-1]["return"] = 0.80
-    r_neg0 = round(0.80 / 30, 6)
-    res_neg["period_data"][3]["portfolio_return"] = r_neg0
-    neg_base = [p["portfolio_return"] for p in res_neg["period_data"]]
-    neg_flat = list(neg_base)
-    neg_flat[3] += (0.40 - 0.80) / 30
-    _, nx0 = _cagr_excess(res_neg, _rows(res_neg), neg_base)
-    _, nx_flat = _cagr_excess(res_neg, _rows(res_neg), neg_flat)
-    dx_neg = nx_flat - nx0   # negative!
-
     out, keep = [], mod.BAR
     try:
-        # 1. Exact equal -> over the bar (positive & negative)
-        for label, r_use, dx in (("pos", res, dx_pos), ("neg", res_neg, dx_neg)):
+        pairs = [("pos", res, dx_pos)]
+        if full:
+            res_neg = json.loads(json.dumps(res))
+            res_neg["period_data"][3]["holdings_full"][-1]["return"] = 0.80
+            res_neg["period_data"][3]["portfolio_return"] = round(0.80 / 30, 6)
+            neg_base = [p["portfolio_return"] for p in res_neg["period_data"]]
+            neg_flat = list(neg_base)
+            neg_flat[3] += (0.40 - 0.80) / 30
+            _, nx0 = _cagr_excess(res_neg, _rows(res_neg), neg_base)
+            _, nx_flat = _cagr_excess(res_neg, _rows(res_neg), neg_flat)
+            pairs.append(("neg", res_neg, nx_flat - nx0))
+        for label, r_use, dx in pairs:
             adx = abs(dx)
             mod.BAR = adx
             at_bar = mod.scan_leg(r_use, con, splits, bt, [EX], rules=rules)
             if not any(o.startswith("step_adj_flat ") for o in at_bar["over_bar"]):
                 out.append(f"{label} |d_excess| == BAR ({adx}) not marked over the bar")
-            # 2. Value strictly below BAR that ROUNDS UP to round(BAR, 4) at 4dp!
-            #    Pick BAR = round(adx, 4) when adx < round(adx, 4), or BAR = adx + 1e-6 (both round to same 4dp?
-            #    Ensure round(adx, 4) >= bar_just_above: simply set BAR = round(adx, 4) if adx < round(adx, 4) else
-            #    check directly by picking BAR = adx + 1e-5 where round(adx, 4) == round(BAR, 4) when last digit rounds up).
-            #    Even simpler and deterministic: test BAR = adx + 1e-7 (strictly above adx, well within 4dp rounding!)
-            #    Wait: if round(adx, 4) > adx (half the time), BAR = round(adx, 4) catches rounding-before-compare!
-            #    And to guarantee round(adx, 4) >= BAR > adx regardless of digits, check BOTH:
-            mod.BAR = adx + 1e-7
-            under = mod.scan_leg(r_use, con, splits, bt, [EX], rules=rules)
-            if any(o.startswith("step_adj_flat ") for o in under["over_bar"]):
-                out.append(f"{label} |d_excess| < BAR ({adx} < {mod.BAR}) wrongly marked over the bar")
-        # Deterministic rounding-up test: pick res_r whose step_adj_flat d_excess is just below a 4dp boundary
-        # (e.g. K30 return tuned so round(dx, 4) > dx, then set BAR = round(dx, 4)):
+            if full:
+                mod.BAR = adx + 1e-7
+                under = mod.scan_leg(r_use, con, splits, bt, [EX], rules=rules)
+                if any(o.startswith("step_adj_flat ") for o in under["over_bar"]):
+                    out.append(f"{label} |d_excess| < BAR ({adx} < {mod.BAR}) wrongly marked over the bar")
         res_ru = json.loads(json.dumps(res))
         for k30_r in (0.10, 0.11, 0.12, 0.13, 0.14, 0.15):
             res_ru["period_data"][3]["holdings_full"][-1]["return"] = k30_r
@@ -899,18 +929,26 @@ def failures(src, cached_fixture=None, cached_con=None, cached_bt=None, cached_c
             if not bad_leg["gate_bad"] or "MISSING_SYM" not in bad_leg["gate_bad"][0]["missing"]:
                 out.append("gate_bad missed a booked symbol outside top N")
 
-            # 2. Calendar verdicts (CAL_LARGE_AMB -> absorbed; CAL_LARGE_OFF -> off date; CAL_WKND_DEDUP -> off date;
-            #    CAL_DUP_ROW -> 1 unabsorbed + 1 off date, deduped to 1 event; TIE_LOSE -> unabsorbed)
-            want_v = {"unabsorbed": 5, "unabsorbed, off date": 4, "absorbed": 3,
+            # 2. Calendar verdicts (K30 -> unabsorbed no-op; CAL_LARGE_AMB -> absorbed; CAL_LARGE_OFF -> off date;
+            #    CAL_WKND_DEDUP -> off date; CAL_DUP_ROW -> 1 unabsorbed + 1 off date, deduped to 1 event; TIE_LOSE -> unabsorbed)
+            want_v = {"unabsorbed": 6, "unabsorbed, off date": 4, "absorbed": 3,
                       "close only": 1, "untestable": 3, "ambiguous": 1}
             if leg["verdicts"] != want_v:
                 out.append(f"verdicts {leg['verdicts']}, want {want_v}")
-            # Deduplication: 2 repeated CAL_DUP_ROW rows collapse to 1 event -> 8 calendar_unabsorbed events (not 9!)
-            if leg["events"]["calendar_unabsorbed"] != 8:
-                out.append(f"calendar_unabsorbed event count {leg['events']['calendar_unabsorbed']}, want 8 (deduped)")
+            # Deduplication: 2 repeated CAL_DUP_ROW rows collapse to 1 event -> 9 calendar_unabsorbed events (not 10!)
+            if leg["events"]["calendar_unabsorbed"] != 9:
+                out.append(f"calendar_unabsorbed event count {leg['events']['calendar_unabsorbed']}, want 9 (deduped)")
 
             # 3. Quarter P1 and P2 entering sets per arm (TIE_LOSE and CAL_WKND_DEDUP must NOT enter!)
             q1, q2 = leg["quarters"][3], leg["quarters"][4]
+            # Verify K30's no-op split (rebuilt == base == 0.95) is NOT in P1 calendar_unabsorbed hits and NOT accepted
+            # as a --not-artifact candidate even though K30 is in `leave`!
+            k30_key = f"K30:{(R1 + timedelta(days=-100)).isoformat()}"
+            if any(h["symbol"] == "K30" for h in (q1.get("calendar_unabsorbed") or {}).get("hits", [])):
+                out.append("unchanged split on displaced K30 leaked into calendar_unabsorbed hits")
+            leg_k30_na = mod.scan_leg(res, con, splits, bt, [EX], rules=rules, not_artifact=[k30_key])
+            if leg_k30_na["not_artifact"]:
+                out.append(f"unchanged split on displaced K30 accepted by not_artifact: {leg_k30_na['not_artifact']}")
             want_q1 = {
                 "calendar_unabsorbed": ["CAL_OFF3", "CAL_SMALL_CLEAR", "CAL_UNABS", "TIE_ENTER"],
                 "calendar_ambiguous": ["CAL_AMB"],
@@ -990,7 +1028,7 @@ def failures(src, cached_fixture=None, cached_con=None, cached_bt=None, cached_c
 
             out += check_no_full_holdings_and_baseline_mismatch(mod, con, res, splits, bt, rules)
             out += check_iterative_not_artifact(mod, con, res, splits, bt, rules)
-            out += check_bar_boundary(mod, con, res, splits, bt, rules)
+            out += check_bar_boundary(mod, con, res, splits, bt, rules, full=run_cli_checks)
         finally:
             if own_con:
                 con.close()
@@ -1090,10 +1128,23 @@ MUTANTS = {
         ('elif (s, r_str) in ltp_map:', "elif False:")],
     "no-holdings_full ignores hand rebuilt events": [
         ('if (s, r_str) in hand_map:', "if False:")],
+    "open_daily_sql drops volume/high tie-break": [
+        ("ORDER BY adjClose DESC, close DESC, volume DESC NULLS LAST, high DESC",
+         "ORDER BY adjClose DESC, close DESC")],
+    "arm_hits includes unchanged split on displaced name": [
+        ('arm_hits = [h for h in hits if h["arm"] == arm and h["new_ratio"] != h["ratio"]',
+         'arm_hits = [h for h in hits if h["arm"] == arm')],
     "cash -> invested transition skipped": [
         ("elif not booked:", "elif False:")],
+    "cash mismatch fires to_invested": [
+        ("                    if not old_invested:", "                    if True:")],
     "invested -> cash transition skipped": [
-        ("if len(ntop) < bt.MIN_STOCKS or buyable_new < bt.MIN_STOCKS:", "if False:")],
+        ("if not new_invested:", "if False:")],
+    "invested mismatch fires to_cash": [
+        ("                    if booked and old_invested:", "                    if booked:")],
+    "cash mismatch omitted from gate_bad": [
+        ('elif not listed and p.get("stocks_held") == 0 and len(top) >= bt.MIN_STOCKS:',
+         "elif False:")],
     "partial period uses next-day exit": [
         ('x_off = 0 if p.get("partial") else win.exit_offset(x_date, offset_days)',
          "x_off = offset_days")],

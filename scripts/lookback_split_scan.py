@@ -193,7 +193,8 @@ def _open_daily_sql(where_sql):
         FROM prices_cache
         WHERE {where_sql}
           AND close > 0 AND high > 0 AND adjClose > 0
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, trade_epoch ORDER BY adjClose DESC, close DESC) = 1
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, trade_epoch
+                                   ORDER BY adjClose DESC, close DESC, volume DESC NULLS LAST, high DESC) = 1
     """
 
 
@@ -617,31 +618,47 @@ def _eval_arms(res, con, pdata, ranked_by_r, frames, arms, bt, win, offset_days,
             leave = sorted(set(top) - set(ntop))
             r_new, priced = r0, None
             if (enter or leave) and r0 is not None:
-                ep_ntop = get_prices(con, ntop, r_date, offset_days=offset_days) if ntop else {}
-                buyable_new = sum(1 for s in ntop if entry_usable(ep_ntop.get(s), bt.MIN_ENTRY_PRICE))
-                if len(ntop) < bt.MIN_STOCKS or buyable_new < bt.MIN_STOCKS:
-                    if booked:
+                ep_both = get_prices(con, sorted(set(top) | set(ntop)), r_date, offset_days=offset_days) if (top or ntop) else {}
+                buyable_old = sum(1 for s in top if entry_usable(ep_both.get(s), bt.MIN_ENTRY_PRICE))
+                buyable_new = sum(1 for s in ntop if entry_usable(ep_both.get(s), bt.MIN_ENTRY_PRICE))
+                old_invested = len(top) >= bt.MIN_STOCKS and buyable_old >= bt.MIN_STOCKS
+                new_invested = len(ntop) >= bt.MIN_STOCKS and buyable_new >= bt.MIN_STOCKS
+                if not new_invested:
+                    if booked and old_invested:
                         r_new = 0.0
                         priced = {
-                            "transition": "to_cash", "buyable_new": buyable_new,
+                            "transition": "to_cash", "buyable_old": buyable_old, "buyable_new": buyable_new,
                             "enter": {s: None for s in enter},
                             "leave_booked": {s: round(booked[s], 4) for s in leave if s in booked},
                             "d_return_pp": round(100 * (r_new - r0), 3),
                         }
+                    elif booked:
+                        priced = {
+                            "baseline_mismatch": True, "buyable_old": buyable_old, "buyable_new": buyable_new,
+                            "enter": {s: None for s in enter},
+                            "leave_booked": {s: round(booked[s], 4) for s in leave if s in booked},
+                            "d_return_pp": 0.0,
+                        }
                 elif not booked:
-                    xp_ntop = get_prices(con, ntop, x_date, offset_days=x_off)
-                    new_map = {s: v for s in ntop
-                               if (v := price_entry(ep_ntop.get(s), xp_ntop.get(s), bt.MIN_ENTRY_PRICE)) is not None}
-                    r_new = sum(new_map.values()) / len(new_map) if new_map else 0.0
-                    priced = {
-                        "transition": "to_invested", "buyable_new": buyable_new,
-                        "enter": {s: (None if s not in new_map else round(new_map[s], 4)) for s in enter},
-                        "leave_booked": {},
-                        "d_return_pp": round(100 * (r_new - r0), 3),
-                    }
+                    if not old_invested:
+                        xp_ntop = get_prices(con, ntop, x_date, offset_days=x_off)
+                        new_map = {s: v for s in ntop
+                                   if (v := price_entry(ep_both.get(s), xp_ntop.get(s), bt.MIN_ENTRY_PRICE)) is not None}
+                        r_new = sum(new_map.values()) / len(new_map) if new_map else 0.0
+                        priced = {
+                            "transition": "to_invested", "buyable_old": buyable_old, "buyable_new": buyable_new,
+                            "enter": {s: (None if s not in new_map else round(new_map[s], 4)) for s in enter},
+                            "leave_booked": {},
+                            "d_return_pp": round(100 * (r_new - r0), 3),
+                        }
+                    else:
+                        priced = {
+                            "baseline_mismatch": True, "buyable_old": buyable_old, "buyable_new": buyable_new,
+                            "enter": {}, "leave_booked": {}, "d_return_pp": 0.0,
+                        }
                 else:
                     xp_ent = get_prices(con, enter, x_date, offset_days=x_off) if enter else {}
-                    added = {s: price_entry(ep_ntop.get(s), xp_ent.get(s), bt.MIN_ENTRY_PRICE) for s in enter}
+                    added = {s: price_entry(ep_both.get(s), xp_ent.get(s), bt.MIN_ENTRY_PRICE) for s in enter}
                     new_map = {s: v for s, v in booked.items() if s not in leave}
                     for s, v in added.items():
                         if s not in new_map and v is not None:
@@ -656,7 +673,8 @@ def _eval_arms(res, con, pdata, ranked_by_r, frames, arms, bt, win, offset_days,
                 if priced is not None and r_str in bad_dates:
                     priced["baseline_mismatch"] = True
             if enter or leave:
-                arm_hits = [h for h in hits if h["arm"] == arm and (h["symbol"] in enter or h["symbol"] in leave)]
+                arm_hits = [h for h in hits if h["arm"] == arm and h["new_ratio"] != h["ratio"]
+                            and (h["symbol"] in enter or h["symbol"] in leave)]
                 for h in arm_hits:
                     for ev in h["events"]:
                         moved_keys.add(ev["key"])
@@ -744,7 +762,8 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
         r_date = dt.date.fromisoformat(r_str)
         ranked = bt.screen_stocks(con, r_date, floor, offset_days=offset_days, dc=dc, ur=ur, top_n=None)
         ranked_by_r[r_str] = ranked
-        top_set = {s for s, _, _ in ranked[:bt.MAX_STOCKS]}
+        top = [s for s, _, _ in ranked[:bt.MAX_STOCKS]]
+        top_set = set(top)
         hf = p.get("holdings_full")
         if hf:
             listed = {h["symbol"] for h in hf if h.get("booked", True)}
@@ -754,6 +773,12 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
             listed = set()
         if listed and not listed <= top_set:
             gate_bad.append({"rebalance": r_str, "missing": sorted(listed - top_set)})
+        elif not listed and p.get("stocks_held") == 0 and len(top) >= bt.MIN_STOCKS:
+            ep_top = get_prices(con, top, r_date, offset_days=offset_days)
+            buyable_old = sum(1 for s in top if entry_usable(ep_top.get(s), bt.MIN_ENTRY_PRICE))
+            if buyable_old >= bt.MIN_STOCKS:
+                gate_bad.append({"rebalance": r_str, "missing": [], "cash_mismatch": True,
+                                 "buyable_top": buyable_old})
     bad_dates = {g["rebalance"] for g in gate_bad}
 
     every_arms, cur_raw_dx, quarters, repro, cur_moved = _eval_arms(
