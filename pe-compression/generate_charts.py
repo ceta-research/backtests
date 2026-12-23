@@ -9,7 +9,7 @@ from pathlib import Path
 # This script runs as `python3 pe-compression/generate_charts.py` from the
 # backtests root, so sys.path[0] is the topic dir, not the repo root.
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
+from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
                          money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
@@ -220,7 +220,7 @@ def chart_comparison_cagr(filename):
     colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5)))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], cagrs, colors)
 
     ref_key = "NYSE_NASDAQ_AMEX" if "NYSE_NASDAQ_AMEX" in data else list(data.keys())[0]
     spy_cagr = data[ref_key]["spy"]["cagr"]
@@ -266,7 +266,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], drawdowns, colors)
 
     ref_key = "NYSE_NASDAQ_AMEX" if "NYSE_NASDAQ_AMEX" in data else list(data.keys())[0]
     spy_dd = data[ref_key]["spy"]["max_drawdown"]

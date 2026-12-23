@@ -15,7 +15,7 @@ import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (RESULT_KEY_TO_EXCHANGE, benchmark_label, benchmark_legend, benchmark_money,
-                         benchmark_tick, is_usd_benchmark_proxy, localize_money_title, money,
+                         benchmark_tick, hatch_unranked, proxy_keys, unranked_note, localize_money_title, money,
                          money_axis_label, money_formatter, own_index_handles, own_index_verdict,
                          period_end_years, style_own_index_bars)
 from data_utils import LOCAL_INDEX_BENCHMARKS
@@ -213,18 +213,17 @@ def generate_comparison_chart(all_results, output_dir):
     if len(valid) < 2:
         return
 
-    proxy = {k for k in valid if is_usd_benchmark_proxy(valid, k)}
+    proxy = set(proxy_keys(valid))
 
     def name(k):
         return COMPARISON_LABELS.get(k, REGIONS.get(k, k))
 
     proxy_note = ""
     if proxy:
-        names_ = ", ".join(name(k) for k in sorted(proxy))
-        proxy_note = f"{names_} has no local index: its marker is the S&P 500 in USD"
+        proxy_note = unranked_note(sorted(proxy))
         if "saudi" in proxy:  # USD/SAR 3.75 at both ends of Apr 2000-Apr 2025
-            proxy_note += " (the riyal held near 3.75 per dollar, Apr 2000-Apr 2025)"
-        proxy_note += ".\n"
+            proxy_note += " The riyal held near 3.75 per dollar, Apr 2000-Apr 2025."
+        proxy_note += "\n"
     thin_note = ""
     if thin:
         thin_note = ("Too thin to test, not ranked (in cash more than half the time): "
@@ -234,8 +233,7 @@ def generate_comparison_chart(all_results, output_dir):
         thin_note += ("Not ranked, benchmark covers only part of the window: "
                       + "; ".join(f"{name(k)}, measured {usable[k].get('window_label')}" for k in sorted(cut))
                       + ".\n")
-    legend_extra = [Patch(color="#9E9E9E", alpha=0.85,
-                          label="No local index (vs S&P 500, USD)")] if proxy else []
+    legend_extra = own_index_handles(["no_index"]) if proxy else []
 
     def bench_symbol(k):
         return "SPY" if k in proxy else LOCAL_INDEX_BENCHMARKS.get(RESULT_KEY_TO_EXCHANGE.get(k, k))
@@ -272,8 +270,10 @@ def generate_comparison_chart(all_results, output_dir):
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
     for i, (k, c, b, e) in enumerate(zip(keys, cagrs, benches, excesses)):
-        ax.text(max(c, b, 0) + 0.3, i, f"{c:.2f}% ({e:+.2f} vs {benchmark_legend(valid, k)})",
-                va="center", fontsize=9)
+        label = f"{c:.2f}%"
+        if k not in proxy:
+            label += f" ({e:+.2f} vs {benchmark_legend(valid, k)})"
+        ax.text(max(c, b, 0) + 0.3, i, label, va="center", fontsize=9)
     fig.text(0.5, -0.01,
              "Data: Ceta Research | FCF yield 8.78% to 50% on the latest annual filing, top 50, "
              "annual April rebalance, equal weight\n"
@@ -291,10 +291,10 @@ def generate_comparison_chart(all_results, output_dir):
     keys = [k for k, _ in rows]
     port_dd = [v["portfolio"]["max_drawdown"] for _, v in rows]
     bench_dd = [v["spy"]["max_drawdown"] for _, v in rows]
-    colors = ["#9E9E9E" if k in proxy else "#1f77b4" for k in keys]
 
     fig2, ax2 = plt.subplots(figsize=(12, max(6, n_rows * 0.6)))
-    ax2.barh(range(n_rows), port_dd, color=colors, alpha=0.85, height=0.6)
+    bars = ax2.barh(range(n_rows), port_dd, color="#1f77b4", alpha=0.85, height=0.6)
+    hatch_unranked(bars, valid, keys)
     ax2.scatter(bench_dd, range(n_rows), marker="|", s=500, linewidths=3, color="black", zorder=3)
     ax2.set_yticks(range(n_rows))
     ax2.set_yticklabels([name(k) for k in keys], fontsize=11)

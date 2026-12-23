@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
@@ -183,7 +183,7 @@ def chart_comparison_cagr(filename, eligible_exchanges):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(names) * 0.55)))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, names, cagrs, colors)
 
     spy_cagr = data["NYSE_NASDAQ_AMEX"]["spy"]["cagr"]
     ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",

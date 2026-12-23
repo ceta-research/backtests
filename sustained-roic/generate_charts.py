@@ -21,7 +21,8 @@ import numpy as np
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import benchmark_label, benchmark_legend, localize_money_title, money_axis_label, money_formatter
+from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
+                         money_formatter, hatch_unranked, proxy_keys, unranked_note)
 
 CHART_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 RESULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -60,15 +61,14 @@ TITLE_NAME = {'US_MAJOR': 'US'}
 COUNTRY = {'US_MAJOR': 'US', 'NSE': 'India', 'XETRA': 'Germany', 'LSE': 'UK', 'HKSE': 'Hong Kong',
            'SIX': 'Switzerland', 'KSC': 'Korea', 'STO': 'Sweden', 'SES': 'Singapore',
            'SAO': 'Brazil', 'JSE': 'South Africa', 'PAR': 'France'}
-USD_NOTE = '* No local index in the data: benchmark is the S&P 500 (USD)'
 # '{x:.0f}' printed a 7.5 tick as "8%"; 'g' keeps the half.
 PCT = mticker.FuncFormatter(lambda x, p: f'{x:g}%')
 
 
 def country_labels(all_data, keys):
     """Row labels; '*' marks a non-US market benchmarked to the S&P 500."""
-    usd = {k for k in keys if k != 'US_MAJOR' and all_data[k].get('benchmark_name') == 'S&P 500'}
-    return [COUNTRY.get(k, k) + ('*' if k in usd else '') for k in keys], bool(usd)
+    usd = proxy_keys(all_data)
+    return [COUNTRY.get(k, k) + ('*' if k in usd else '') for k in keys], usd
 
 
 def cumulative_growth(returns):
@@ -185,8 +185,9 @@ def plot_comparison_cagr(all_data):
     width = 0.35
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    ax.barh(x - width/2, sust_cagrs, width, color=COLORS['sustained'],
+    bars = ax.barh(x - width/2, sust_cagrs, width, color=COLORS['sustained'],
             label='Sustained ROIC', alpha=0.85)
+    hatch_unranked(bars, all_data, exchanges)
     ax.barh(x + width/2, spy_cagrs, width, color=COLORS['spy'],
             label='Local benchmark', alpha=0.85)
 
@@ -200,7 +201,7 @@ def plot_comparison_cagr(all_data):
     ax.axvline(x=0, color='black', linewidth=0.5)
     ax.xaxis.set_major_formatter(PCT)
     if usd:
-        fig.text(0.99, 0.01, USD_NOTE, ha='right', fontsize=9, color=COLORS['spy'])
+        fig.text(0.99, 0.01, '* ' + unranked_note(usd), ha='right', fontsize=9, color=COLORS['spy'])
 
     plt.tight_layout()
     fname = '1_comparison_cagr.png'
@@ -232,8 +233,9 @@ def plot_comparison_drawdown(all_data):
     width = 0.35
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    ax.barh(x - width/2, sust_dd, width, color=COLORS['sustained'],
+    bars = ax.barh(x - width/2, sust_dd, width, color=COLORS['sustained'],
             label='Sustained ROIC', alpha=0.85)
+    hatch_unranked(bars, all_data, exchanges)
     ax.barh(x + width/2, spy_dd, width, color=COLORS['spy'],
             label='Local benchmark', alpha=0.85)
 
@@ -246,7 +248,7 @@ def plot_comparison_drawdown(all_data):
     ax.legend(loc='lower left', fontsize=11)
     ax.xaxis.set_major_formatter(PCT)
     if usd:
-        fig.text(0.99, 0.01, USD_NOTE, ha='right', fontsize=9, color=COLORS['spy'])
+        fig.text(0.99, 0.01, '* ' + unranked_note(usd), ha='right', fontsize=9, color=COLORS['spy'])
 
     plt.tight_layout()
     fname = '2_comparison_drawdown.png'

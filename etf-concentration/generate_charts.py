@@ -27,7 +27,8 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (localize_money_title, money_axis_label, money_formatter,
+from chart_utils import (hatch_unranked, proxy_keys, unranked_note, add_footnotes,
+                         localize_money_title, money_axis_label, money_formatter,
                          benchmark_cagr, benchmark_legend,
                          benchmark_money, currency_code, money,
                          is_usd_benchmark_proxy, period_end_years, benchmark_tick, comparison_legend,
@@ -170,7 +171,8 @@ def comparison_cagr_chart(all_results, output_path):
     if not keys:
         return
     # Sorted by excess vs local index, as in the post's table
-    keys.sort(key=lambda k: leg_excess(all_results[k]), reverse=True)
+    proxies = proxy_keys(all_results)
+    keys.sort(key=lambda k: (k in proxies, -leg_excess(all_results[k])))
     names = [COMPARISON_UNIVERSES.get(k, k) for k in keys]
     cagrs = [all_results[k]["portfolio"]["cagr"] for k in keys]
     benches = [benchmark_cagr(all_results, k) for k in keys]
@@ -184,7 +186,9 @@ def comparison_cagr_chart(all_results, output_path):
                linewidths=3, color="black", zorder=3)
 
     for i, (key, cagr, bench, excess) in enumerate(zip(keys, cagrs, benches, excesses)):
-        label = f"{cagr:.2f}% ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
+        label = f"{cagr:.2f}%"
+        if verdicts[i] != "no_index":
+            label += f" ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
         ax.text(max(cagr, bench, 0) + 0.4, i, label, va="center", fontsize=8)
 
     ax.axvline(x=0, color="black", linewidth=0.5)
@@ -221,7 +225,9 @@ def comparison_drawdown_chart(all_results, output_path):
     drawdowns = [d[1] for d in data]
 
     fig, ax = plt.subplots(figsize=(12, 8))
-    ax.barh(range(len(names)), drawdowns, color="#E53935", alpha=0.75)
+    bars = ax.barh(range(len(names)), drawdowns, color="#E53935", alpha=0.75)
+    hatch_unranked(bars, all_results, [d[0] for d in data])
+    add_footnotes(fig, unranked_note(proxy_keys(all_results)))
     bench_rows = [(i, d[2]) for i, d in enumerate(data) if d[2] is not None]
     ax.scatter([b for _, b in bench_rows], [i for i, _ in bench_rows], marker="|", s=500,
                linewidths=3, color="black", zorder=3, label="Benchmark max drawdown (local index; S&P 500 for US, JNB)")

@@ -17,6 +17,10 @@ Usage:
 import json
 import os
 import argparse
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chart_utils import add_footnotes, comparable_markets
 
 import matplotlib
 matplotlib.use("Agg")
@@ -239,8 +243,9 @@ def chart_upgrade_vs_downgrade(data, output_dir, exchange_label="US",
 def chart_exchange_comparison(comparison_data, output_dir):
     """Horizontal bar chart: T+21 upgrade CAR by exchange, sorted."""
     rows = []
-    for ex_key, d in comparison_data.items():
-        if "error" in d or not d.get("car_metrics"):
+    markets, note = comparable_markets(comparison_data)
+    for ex_key, d in markets.items():
+        if not d.get("car_metrics"):
             continue
         label = EXCHANGE_LABELS.get(ex_key, ex_key)
         up = d["car_metrics"].get("upgrade_all", {})
@@ -296,6 +301,7 @@ def chart_exchange_comparison(comparison_data, output_dir):
              ha="right", va="bottom", fontsize=7, color="gray")
 
     fig.tight_layout()
+    add_footnotes(fig, note)
     return save(fig, output_dir, "3_exchange_comparison_t21.png")
 
 

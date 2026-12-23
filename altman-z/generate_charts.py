@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 
@@ -251,8 +251,7 @@ def chart_comparison_drawdown(filename):
     colors = [EXCHANGE_COLORS.get(i[0], "#95a5a6") for i in items]
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(items) * 0.45)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85,
-                   height=0.6)
+    bars = market_bars(ax, exchange_data, [i[0] for i in items], drawdowns, colors)
 
     # SPY reference line from US data
     spy_dd = exchange_data.get("US_MAJOR", {}).get("portfolios", {}).get(

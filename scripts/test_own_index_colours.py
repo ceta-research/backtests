@@ -4,8 +4,8 @@
 A market whose CAGR is within chart_utils.TIE_BAND (0.2 points) of its own index's is a tie, as the posts call
 it. Each comparison chart colours its verdict bars ahead, tie or behind through own_index_verdict() and the
 shared OWN_INDEX_STYLE, or, on a chart in SP500 (each market against the S&P 500 in USD), through
-sp500_verdict() and SP500_STYLE, and states no count of the markets that beat their index: the counts live in
-the posts. Each generator runs from a copy in a temp dir on its committed results, with savefig recorded
+sp500_comparison_verdict() and SP500_STYLE (non-USD rows are unranked). The posts carry the counts of
+markets that beat their index. Each generator runs from a copy in a temp dir on its committed results, with savefig recorded
 (scripts/chart_record.py), so nothing is written under a topic's folder:
 
   1 COUNT     no text of a chart in COMPARISONS or COUNT_ONLY (footers, titles, axes texts, legend, tick
@@ -20,7 +20,7 @@ the posts. Each generator runs from a copy in a temp dir on its committed result
               (nudge, which must change a leg of every topic), and every ranked verdict bar of every chart in
               COMPARISONS, drawdowns and USD_EST aside, must take the tie colour, and each row in NUDGED_ROWS
               its verdict's style: a sign test fails here even where no committed leg sits near the band
-  3 PINS      each chart's hatched verdict rows are UNRANKED's, in the no_index or thin style, and each row
+  3 PINS      hatched rows are UNRANKED's and non-USD legs compared directly with SPY, and each row
               in ROWS has its verdict's style (deleveraging's Taiwan, +0.01, a tie); a drawdown chart's bars
               that aren't hatched share one colour
   4 STYLE     every verdict bar takes a style from its chart's style map (a drawdown chart's ranked bars one
@@ -39,8 +39,8 @@ the posts. Each generator runs from a copy in a temp dir on its committed result
               palette passed as style=, and no generate_charts.py keeps a TIE_BAND or TIE_PP
   7 WINDOW    rising-yield on a run-window file (window: each leg stamped with an end date) draws its window
               chart against each leg's own index: checks 3 and 4 on WINDOW_CHARTS (Japan, +0.19, a tie)
-  8 ROE       roe-dupont's comparison draws its four series each in its own colour, as its legend names them,
-              and says in a footer that bar colours mark the portfolio, not a verdict
+  8 ROE       roe-dupont's comparison uses its legend colours except for hatched unranked portfolios.
+              Its footer explains what the colours mean.
   9 RUNS      every generator in scope runs to the end and draws its named charts
  10 MUTANTS   each check above fails on code that breaks it: each of MUTANTS runs its topics the way its
               checks read them (as committed, nudged, on the window file, truncated or with the US leg failed;
@@ -142,6 +142,7 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("owner-earnings", C1): {_SA: _NO, "Israel": _NO, "Saudi": _NO},
     ("price-momentum", C1): {_SA: _NO, "Italy": _NO, "Malaysia": _NO},
     ("price-to-book", "comparison_cagr.png"): {_SA: _NO, "Malaysia": _NO},
+    ("roe-dupont", C1): {_SA: _NO},
     ("small-cap", C1): {_SA: _NO},
     ("small-value", "comparison_cagr.png"): {_SA: _NO},
     ("tangible-book", C1): {_SA: _NO},
@@ -196,15 +197,15 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("income-quality", C1, "India", "behind"),             # -1.18
     ("income-quality", C1, "UK", "ahead"),                 # +6.30, its high-low spread 0.05
     ("income-quality", C1, "Taiwan", "ahead"),             # +2.63, its high-low spread -0.84
-    ("etf-underowned", C1, "XETRA", "behind"),             # -1.38 against the S&P 500
-    ("etf-crowding", C1, "SAO", "ahead"),                  # +1.02
-    ("etf-crowding", C1, "JNB", "ahead"),                  # +0.36
-    ("etf-crowding", C1, "OSL", "behind"),                 # -1.15, invested 18 of 20
+    ("etf-underowned", C1, "XETRA", "cross_currency"),
+    ("etf-crowding", C1, "SAO", "cross_currency"),
+    ("etf-crowding", C1, "JNB", "cross_currency"),
+    ("etf-crowding", C1, "OSL", "cross_currency"),
     ("quality-momentum", C1, "NYSE", "ahead"),             # +0.52
-    ("quality-momentum", C1, "XETRA", "behind"),           # -0.69
+    ("quality-momentum", C1, "XETRA", "cross_currency"),
     ("dcf-threshold", C1, "United States", "ahead"),       # +3.60
-    ("dcf-threshold", C1, "Sweden", "ahead"),              # +0.49, invested 13 of 25
-    ("dcf-threshold", C1, "Japan", "behind"),              # -0.88
+    ("dcf-threshold", C1, "Sweden", "cross_currency"),
+    ("dcf-threshold", C1, "Japan", "cross_currency"),
     ("dividend-coverage", C1, "Switzerland", "tie"),       # USD -0.19
     ("dividend-coverage", C1, "US", "ahead"),              # USD +3.71
     ("dividend-coverage", C1, "Hong Kong", "behind"),      # USD -0.57
@@ -273,7 +274,8 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      'ax.bar([i + width/2 for i in x], spy_cagrs, width, color="#27ae60", alpha=0.5)', ("low-debt",)),
     ((4,), "relative-strength/generate_charts.py", 'fontsize=8, color="#333333")',
      'fontsize=8, color="#27ae60" if exc >= 0 else "#c0392b")', ("relative-strength",)),
-    ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]", "colour, hatch, _ = OWN_INDEX_STYLE[verdict]", ()),
+    ((6,), "chart_utils.py", "colour, hatch, _ = style[verdict]",
+     "colour, hatch, _ = OWN_INDEX_STYLE.get(verdict, style[verdict])", ()),
     ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
      "return tie_verdict(excess)", ()),
     ((6,), "chart_utils.py", "if _on_sp500(data, key, spy):\n        return leg_excess", "if True:\n        return leg_excess",
@@ -554,6 +556,8 @@ def unranked(topic, name, label):
     for prefix, verdict in UNRANKED.get((topic, name), {}).items():
         if label and label.startswith(prefix):
             return verdict
+    if (topic, name) in SP500 and topic not in USD_EST and label and not label.startswith(("NYSE", "United States")):
+        return "cross_currency"
     return None
 
 
@@ -720,7 +724,7 @@ def window_failures(runs, st):
     return out + pin_failures(runs, st, WINDOW_CHARTS) + style_failures(runs, st, WINDOW_CHARTS)
 
 
-def roe_failures(runs):
+def roe_failures(runs, st):
     """Check 8."""
     topic, name, legend, note = ROE
     fig = figure(runs, topic, name)
@@ -731,11 +735,17 @@ def roe_failures(runs):
     got = [tuple(e[:2]) for e in ax["legend"] if e[1] is not None]
     if got != legend:
         out.append(f"{topic}/{name}: legend {got}, not {legend}")
-    n = len(ax["bars"]) // len(legend)
+    n = len(ax["yticks"])
+    if not n or len(ax["bars"]) != n * len(legend):
+        out.append(f"{topic}/{name}: expected {len(legend)} bars per market")
     for i, (label, colour) in enumerate(legend):
-        colours = {b["colour"] for b in ax["bars"][i * n:(i + 1) * n]}
-        if colours != {colour}:
-            out.append(f"{topic}/{name}: the {label!r} bars take {sorted(colours)}, not {colour}")
+        for bar in ax["bars"][i * n:(i + 1) * n]:
+            market = row_label(topic, fig, bar)
+            verdict = unranked(topic, name, market) if i < len(legend) - 1 else None
+            want = style(st, topic, name)[verdict][:2] if verdict else (colour, None)
+            got = (bar["colour"], bar["hatch"])
+            if got != want:
+                out.append(f"{topic}/{name}: {market!r} {label!r} draws {got}, expected {want}")
     if not any(note in f.replace("\n", " ") for f in fig["footers"]):
         out.append(f"{topic}/{name}: no footer says {note!r}")
     return out
@@ -882,10 +892,10 @@ def rule_failures(cu):
     if sps is None:
         out.append("chart_utils has no SP500_STYLE")
     else:
-        if list(sps) != ["ahead", "tie", "behind", "thin"]:
-            out.append(f"SP500_STYLE holds {list(sps)}, not ahead, tie, behind, thin")
+        if list(sps) != ["ahead", "tie", "behind", "cross_currency", "thin"]:
+            out.append(f"SP500_STYLE holds {list(sps)}, not ahead, tie, behind, cross_currency, thin")
         for v, (c, h, label) in sps.items():
-            if (c, h) != own.get(v, (None, None))[:2]:
+            if (c, h) != own.get("no_index" if v == "cross_currency" else v, (None, None))[:2]:
                 out.append(f"SP500_STYLE[{v!r}] is {c} hatch {h!r}, not OWN_INDEX_STYLE's")
             if v != "thin" and "S&P 500" not in label:
                 out.append(f"SP500_STYLE[{v!r}] label {label!r} names no S&P 500")
@@ -986,7 +996,7 @@ def main():
                                (5, "SP500 nudged", sp500_failures(nudged, st, cu)),
                                (6, "RULE", rule_failures(cu)),
                                (7, "WINDOW", window_failures(windowed, st) if window_topics else []),
-                               (8, "ROE", roe_failures(runs)),
+                               (8, "ROE", roe_failures(runs, st)),
                                (11, "SHORT", short_failures(truncated, False) if short else []),
                                (11, "SHORT failed US", short_failures(failed_us, True) if short else [])):
         for what in failures:

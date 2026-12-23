@@ -461,6 +461,7 @@ A topic on the run window runs to the latest data: defensive-quality, cyclical-t
 **Reading a market's result:**
 - A market invested in fewer than half of its rebalance periods is too thin to test. The count is `invested_periods` against `total_rebalances`, over the whole requested window. Its CAGR mostly measures which periods cleared the floor, so it must not be read or ranked as a normal result. The second-wave topics' charts label such a market "too thin to test".
 - A leg whose benchmark covers only part of the requested window (`window_truncated`: Norway, where the Oslo All-share index starts in March 2013) is counted over its measured periods instead, the rebalances on or after `measured_start`, since its CAGR covers only those. It is never ranked with full-window legs, testable or not.
+- A local-currency return can't earn a ranking against SPY in US dollars. When an exchange has no local index in the data, the run uses SPY as a reference. A results file can still contain a numeric `excess_cagr` for that market. Use `chart_utils.unranked_benchmark` before interpreting the gap. Comparison charts name these markets as unranked and hatch or omit their bars.
 - An excess return of less than about 0.2 percentage points a year against a benchmark, in either direction, is a tie.
 - Most local benchmarks are price indices and the portfolios include dividends, so an excess against one is overstated by roughly the index's dividend yield (see [Benchmark Limitations](#benchmark-limitations)).
 

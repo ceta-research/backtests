@@ -6,7 +6,8 @@ import textwrap
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_legend, benchmark_money, localize_money_title,
+from chart_utils import (proxy_keys, unranked_note,
+                         benchmark_cumulative, benchmark_legend, benchmark_money, localize_money_title,
                          money, money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
@@ -251,6 +252,7 @@ def chart_annual_bars(exchanges, filename, title, footer_universe):
 
 def comparison_legs(metric):
     """Markets fit to rank on a portfolio metric, plus a footer note naming the ones left out."""
+    proxies = proxy_keys(data)
     ranked, thin, other = [], [], []
     for k, v in data.items():
         if k not in EXCHANGE_LABELS:  # a stale or renamed results file, not a 16th market
@@ -261,9 +263,9 @@ def comparison_legs(metric):
             other.append(name)
         elif invested <= 0 or too_thin(k):
             thin.append(f"{name} {total - invested} of {total}")
-        else:
+        elif k not in proxies:
             ranked.append((k, v))
-    notes = []
+    notes = [unranked_note(proxies)] if proxies else []
     if thin:
         notes.append(f"Not ranked, too thin to test (years in cash): {', '.join(thin)}.")
     if other:

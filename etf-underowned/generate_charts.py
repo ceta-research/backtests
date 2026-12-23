@@ -29,7 +29,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter, period_end_years, sp500_keys, comparison_legend,
-                         style_sp500_comparison, sp500_cagr, sp500_excess)
+                         style_sp500_comparison, sp500_cagr, sp500_excess, currency_code)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -129,8 +129,9 @@ def comparison_cagr_chart(all_results, output_path):
 
     spy = sp500_cagr(all_results)
     for i, (name, cagr) in enumerate(zip(names, cagrs)):
-        excess = sp500_excess(all_results, name, spy)
-        label = f" {cagr:.1f}% (ex: {excess:+.2f}%)"
+        label = f" {cagr:.1f}%"
+        if currency_code(name) == "USD":
+            label += f" (ex: {sp500_excess(all_results, name, spy):+.2f}%)"
         ax.text(max(cagr + 0.3, 0.5), i, label, va="center", fontsize=8)
 
     comparison_legend(ax, handles)

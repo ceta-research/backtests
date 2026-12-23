@@ -13,7 +13,8 @@ import textwrap
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (proxy_keys, unranked_note, unranked_benchmark,
+                         benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter, leg_excess,
                          not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars)
 
@@ -293,13 +294,19 @@ def short_name(key):
 
 def bench_name(key):
     """Name of the index a market's "spy" fields hold: the local index, or the S&P 500 where there is none."""
-    name = benchmark_legend(data, key)
-    # France and SouthAfrica have no local index and no currency chart_utils can resolve from the key
-    return "S&P 500, USD" if name == "S&P 500" and key != "US_MAJOR" else name
+    return benchmark_legend(data, key)
 
 
 def comparison_legs():
     """(key, results) of the markets fit to rank, plus a footer note naming the ones left out."""
+    proxies = proxy_keys(data)
+    # The published comparison is a subset of the per-market runs.
+    for path in sorted(results_dir.glob("*_results.json")):
+        with path.open() as f:
+            entry = json.load(f)
+        key = entry.get("universe") or path.stem.removesuffix("_results")
+        if "error" not in entry and unranked_benchmark({key: entry}, key):
+            proxies.append(key)
     ranked, thin, other = [], [], []
     for k, v in data.items():
         invested, total = periods(k)
@@ -308,9 +315,9 @@ def comparison_legs():
             other.append(short_name(k))
         elif too_thin(k):  # never invested included
             thin.append(f"{short_name(k)} {total - invested} of {total}")
-        else:
+        elif k not in proxies:
             ranked.append((k, v))
-    notes = []
+    notes = [unranked_note(proxies)] if proxies else []
     if thin:
         notes.append(f"Not ranked, mostly cash and too thin to test (years in cash): {', '.join(thin)}.")
     if other:
@@ -384,8 +391,7 @@ def chart_comparison_excess(filename, legs, note):
     names = [leg_label(k) for k in keys]
     excesses = [leg_excess(data[k]) for k in keys]
     benches = [bench_name(k) for k in keys]
-    verdicts = ["no_index" if bench == "S&P 500, USD" else own_index_verdict(data, k)
-                for k, bench in zip(keys, benches)]
+    verdicts = [own_index_verdict(data, k) for k in keys]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.7)))
     bars = ax.barh(range(len(names)), excesses, alpha=0.85, height=0.6)

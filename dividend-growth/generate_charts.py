@@ -26,7 +26,7 @@ _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspa
 from chart_utils import (money_formatter, currency_prefix, benchmark_legend, annual_bars,
                          growth_series, hatch_partial, leg_window, partial_note, run_window, has_cagrs,
                          leg_invested, not_ranked_lines, own_index_handles, own_index_verdict,
-                         style_own_index_bars)
+                         proxy_keys, style_own_index_bars, unranked_note)
 import os
 import sys
 
@@ -205,8 +205,11 @@ def plot_annual(data, exchange_key, label, bench_name):
 def plot_cagr_comparison(legs, left_out, all_results):
     rows = []
     left_out = list(left_out)
+    proxies = proxy_keys(all_results)
 
     for key, data, label in legs:
+        if key in proxies:
+            continue
         missing = not has_cagrs(data)
         if missing or data.get("window_truncated"):
             why = "no CAGR" if missing else f"measured {data.get('window_label')} only"
@@ -248,8 +251,10 @@ def plot_cagr_comparison(legs, left_out, all_results):
 
     footer = "\n".join(["Returns in local currency, each market against its own index.",
                         *not_ranked_lines(all_results, keys, verdicts)])
+    if proxies:
+        footer += "\n" + unranked_note(proxies)
     if left_out:
-        footer += f"\nLeft out: {', '.join(left_out)}."
+        footer += f"\nNot ranked: {', '.join(left_out)}."
     fig.text(0.5, -0.04, footer, ha="center", va="top", fontsize=8, color="gray")
 
     os.makedirs(CHARTS_DIR, exist_ok=True)

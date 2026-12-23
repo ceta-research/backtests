@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          benchmark_tick, localize_money_title, market_name, money, money_axis_label,
                          money_formatter, own_index_handles, own_index_verdict, period_end_years,
                          style_own_index_bars, usd_proxy_note)
@@ -270,7 +270,7 @@ def chart_comparison_drawdown(filename):
     spy_dd = data[us_key].get("spy", {}).get("max_drawdown", -36.0)
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(names) * 0.6)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, drawdowns, colors)
 
     ax.axvline(x=spy_dd, color="#e74c3c", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_dd:.1f}%)")
@@ -322,7 +322,7 @@ def chart_comparison_sharpe(filename):
     spy_sharpe = data[us_key].get("spy", {}).get("sharpe_ratio")
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(names) * 0.6)))
-    bars = ax.barh(range(len(names)), sharpes, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, sharpes, colors)
 
     if spy_sharpe is not None:
         ax.axvline(x=spy_sharpe, color="#e74c3c", linewidth=1.5, linestyle="--",

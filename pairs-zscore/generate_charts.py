@@ -17,7 +17,7 @@ import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (money, money_axis_label, money_formatter, currency_prefix,
-                         localize_money_title, period_end_years)
+                         localize_money_title, period_end_years, comparable_markets, add_footnotes)
 import os
 import sys
 
@@ -68,10 +68,10 @@ UNRANKED = {"JNB": "South Africa"}
 UNRANKED_NOTE = "South Africa not ranked: unreliable price data"
 
 
-def add_unranked_note(fig, all_data):
+def add_unranked_note(fig, all_data, note):
     """Footer naming the set-aside markets present in the results. Call after tight_layout."""
-    if any(k in all_data for k in UNRANKED):
-        fig.text(0.5, -0.01, UNRANKED_NOTE, ha="center", va="top", fontsize=9, color="#555555")
+    price_note = UNRANKED_NOTE if any(k in all_data for k in UNRANKED) else ""
+    add_footnotes(fig, price_note, note, fontsize=9)
 
 
 def cumulative_growth(returns):
@@ -180,10 +180,9 @@ def plot_comparison_cagr(all_data, output_path):
 
     # Sort by CAGR descending (best to worst)
     ordered = []
+    markets, note = comparable_markets(all_data, UNRANKED)
     for exch_key, (_, label) in CONTENT_EXCHANGES.items():
-        if exch_key in UNRANKED:
-            continue
-        data = all_data.get(exch_key)
+        data = markets.get(exch_key)
         if not data or "error" in data or not data.get("portfolio"):
             continue
         cagr = data["portfolio"].get("cagr")
@@ -222,7 +221,7 @@ def plot_comparison_cagr(all_data, output_path):
     ax.invert_yaxis()
 
     plt.tight_layout()
-    add_unranked_note(fig, all_data)
+    add_unranked_note(fig, all_data, note)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {output_path}")
@@ -237,10 +236,9 @@ def plot_convergence_vs_profit(all_data, output_path):
     conv_rates = []
     avg_trades = []
 
+    markets, note = comparable_markets(all_data, UNRANKED)
     for exch_key, (_, label) in CONTENT_EXCHANGES.items():
-        if exch_key in UNRANKED:
-            continue
-        data = all_data.get(exch_key)
+        data = markets.get(exch_key)
         if not data or "error" in data or not data.get("trade_stats"):
             continue
         ts = data["trade_stats"]
@@ -282,7 +280,7 @@ def plot_convergence_vs_profit(all_data, output_path):
                       edgecolor="orange", alpha=0.9))
 
     plt.tight_layout()
-    add_unranked_note(fig, all_data)
+    add_unranked_note(fig, all_data, note)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {output_path}")

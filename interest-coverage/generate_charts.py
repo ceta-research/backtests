@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 
@@ -185,7 +185,7 @@ def chart_comparison_cagr(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.8)))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, cagrs, colors)
 
     spy_cagr = data["US_MAJOR"]["spy"]["cagr"]
     ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
@@ -225,7 +225,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.8)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, drawdowns, colors)
 
     spy_dd = data["US_MAJOR"]["spy"]["max_drawdown"]
     ax.axvline(x=spy_dd, color="#e74c3c", linewidth=1.5, linestyle="--",

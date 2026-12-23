@@ -2,7 +2,8 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
+from chart_utils import (proxy_keys, unranked_note,
+                         benchmark_legend, benchmark_money, localize_money_title, money,
                          money_axis_label, money_formatter, period_end_years)
 import matplotlib.ticker as mticker
 import json
@@ -179,7 +180,8 @@ def chart_comparison_cagr(filename):
 
     A market that is too thin to test isn't drawn: the footer names it.
     """
-    valid = [(k, data[k]) for k in VALID_EXCHANGES if not too_thin(data[k])]
+    proxies = proxy_keys(data)
+    valid = [(k, data[k]) for k in VALID_EXCHANGES if k not in proxies and not too_thin(data[k])]
     thin = [k for k in VALID_EXCHANGES if too_thin(data[k])]
     valid.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
 
@@ -231,6 +233,8 @@ def chart_comparison_cagr(filename):
     ax.set_xlim(left=min(0, min(cagrs)) - 1.2)
 
     footer = f"Data: Ceta Research | Same strategy parameters, annual rebalance, {len(valid)} exchanges"
+    if proxies:
+        footer += "\n" + unranked_note(proxies)
     if thin:
         footer += ("\nToo thin to test, not drawn (in cash more than half the years): "
                    + ", ".join(f"{label_map.get(k, k)}, cash {cash_count(data[k])[0]} of "

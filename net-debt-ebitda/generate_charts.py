@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, currency_prefix,
+from chart_utils import (hatch_unranked, unranked_note, proxy_keys,
+                         benchmark_cumulative, benchmark_label, benchmark_legend, currency_prefix,
                          localize_money_title, money, own_index_handles, own_index_verdict,
                          period_end_years, style_own_index_bars)
 from cli_utils import get_mktcap_threshold
@@ -117,7 +118,7 @@ def comparison_footer():
     eg = ", ".join(f"{mcap_floor(k)} {c}" for k, c in
                    (("NYSE_NASDAQ_AMEX", "US"), ("NSE", "India"), ("STO", "Sweden")))
     return (FOOTER.replace("MCap >$1B", f"MCap floor per exchange in local currency ({eg})")
-            + f"\nReturns in local currency. {OMITTED_NOTE}")
+            + f"\nReturns in local currency. {OMITTED_NOTE}\n" + unranked_note(proxy_keys(comparison)))
 
 
 def get_cumulative_growth(exchange_key, initial=10000):
@@ -266,7 +267,7 @@ def chart_comparison_cagr():
     ax.legend(handles=own_index_handles(verdicts) + handles, fontsize=10)
     ax.grid(axis="y", alpha=0.3, color="#cccccc")
     ax.spines[["top", "right"]].set_visible(False)
-    plt.figtext(0.5, -0.04, comparison_footer(), ha="center", fontsize=8, color="#666666")
+    plt.figtext(0.5, -0.01, comparison_footer(), ha="center", va="top", fontsize=8, color="#666666")
     plt.tight_layout()
     plt.savefig(charts_dir / "1_comparison_cagr.png", dpi=150, bbox_inches="tight")
     plt.close()
@@ -292,6 +293,7 @@ def chart_comparison_drawdown():
     ax.set_facecolor("#f8f9fa")
 
     bars = ax.bar(range(len(labels)), dds, color="#c0392b", alpha=0.75, edgecolor="white", linewidth=0.5)
+    hatch_unranked(bars, comparison, [e["key"] for e in exchange_data])
     ax.axhline(spy_dd, color="#1a5276", linewidth=2, linestyle="--",
                label=f"S&P 500 max drawdown in USD ({spy_dd:.2f}%), reference only")
     for bar, dd in zip(bars, dds):
@@ -307,7 +309,7 @@ def chart_comparison_drawdown():
     ax.legend(fontsize=10)
     ax.grid(axis="y", alpha=0.3, color="#cccccc")
     ax.spines[["top", "right"]].set_visible(False)
-    plt.figtext(0.5, -0.04, comparison_footer(), ha="center", fontsize=8, color="#666666")
+    plt.figtext(0.5, -0.01, comparison_footer(), ha="center", va="top", fontsize=8, color="#666666")
     plt.tight_layout()
     plt.savefig(charts_dir / "2_comparison_drawdown.png", dpi=150, bbox_inches="tight")
     plt.close()

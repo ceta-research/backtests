@@ -17,6 +17,10 @@ Usage:
 import json
 import os
 import argparse
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chart_utils import add_footnotes, comparable_markets
 
 import matplotlib
 matplotlib.use("Agg")
@@ -248,8 +252,9 @@ def chart_quintile_drift(us_data, output_dir):
 def chart_comparison_t1(comparison_data, output_dir):
     """Horizontal bar chart of beats CAR at T+1, sorted descending."""
     rows = []
-    for ex_key, d in comparison_data.items():
-        if "error" in d or not d.get("car_metrics"):
+    markets, note = comparable_markets(comparison_data)
+    for ex_key, d in markets.items():
+        if not d.get("car_metrics"):
             continue
         if ex_key in ("OSL", "SAO"):  # excluded from comparison (negative spread / data quality)
             continue
@@ -302,6 +307,7 @@ def chart_comparison_t1(comparison_data, output_dir):
              ha="right", va="bottom", fontsize=7, color="gray")
 
     fig.tight_layout()
+    add_footnotes(fig, note)
     return save(fig, output_dir, "1_comparison_car_t1.png")
 
 
@@ -311,8 +317,9 @@ def chart_comparison_t1(comparison_data, output_dir):
 def chart_comparison_t63(comparison_data, output_dir):
     """Horizontal bar chart of beats CAR at T+63, sorted descending."""
     rows = []
-    for ex_key, d in comparison_data.items():
-        if "error" in d or not d.get("car_metrics"):
+    markets, note = comparable_markets(comparison_data)
+    for ex_key, d in markets.items():
+        if not d.get("car_metrics"):
             continue
         if ex_key in ("OSL", "SAO"):  # excluded from comparison (negative spread / data quality)
             continue
@@ -365,6 +372,7 @@ def chart_comparison_t63(comparison_data, output_dir):
              ha="right", va="bottom", fontsize=7, color="gray")
 
     fig.tight_layout()
+    add_footnotes(fig, note)
     return save(fig, output_dir, "2_comparison_car_t63.png")
 
 

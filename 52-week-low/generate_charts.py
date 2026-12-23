@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
+from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
                          money, money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
@@ -206,7 +206,7 @@ def chart_comparison_cagr(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, names, cagrs, colors)
 
     spy_cagr = data["NYSE_NASDAQ_AMEX"]["spy"]["cagr"]
     ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
@@ -249,7 +249,7 @@ def chart_comparison_sharpe(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.barh(range(len(names)), sharpes, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, names, sharpes, colors)
 
     spy_sharpe = data["NYSE_NASDAQ_AMEX"]["spy"]["sharpe_ratio"]
     ax.axvline(x=spy_sharpe, color="#e74c3c", linewidth=1.5, linestyle="--",

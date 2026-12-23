@@ -1,0 +1,231 @@
+"""Offline regression checks for local returns measured against the S&P 500 in USD.
+
+Run from the root with python3 scripts/test_unranked_benchmarks.py. Render into
+the chart recorder so a test can't replace a published PNG.
+"""
+import json
+from pathlib import Path
+import runpy
+import tempfile
+from unittest.mock import patch
+
+from chart_record import ROOT, no_layout, recorded, run_topics
+import verify_floor_guard as guard
+import chart_utils as charts
+from matplotlib.colors import to_hex
+
+
+def check_rule():
+    leg = {"portfolio": {"cagr": 12}, "spy": {"cagr": 8}}
+    for key in ("SouthAfrica", "South Africa", "France", "Saudi Arabia", "Shenzhen", "NEW", "NEW_dom"):
+        assert charts.own_index_verdict({key: leg}, key) == "no_index", key
+    for key in ("JSE", "SHZ", "SAU", "MIL", "KLS", "PAR", "JKT", "TLV", "AMS", "BME", "WSE"):
+        # A stale label can't supply a missing index. This holds for either sign and for ties.
+        record = dict(leg, benchmark_name="Old local label")
+        for gap in (4, 0, -4):
+            assert charts.own_index_verdict({key: record}, key, excess=gap) == "no_index", key
+    for key in ("NYSE_NASDAQ_AMEX", "US_MAJOR", "SHZ_SHH", "SHH+SHZ", "NSE", "Japan", "LSE_dom"):
+        assert charts.own_index_verdict({key: leg}, key) == "ahead", key
+        expected = "ahead" if key in ("US_MAJOR", "NYSE_NASDAQ_AMEX") else "cross_currency"
+        assert charts.sp500_comparison_verdict({key: leg}, key, 8) == expected, key
+    for stamp in ({"benchmark": {"symbol": "SPY"}}, {"benchmark_name": "S&P 500, USD"},
+                  {"benchmark_symbol": "^GSPC"}, {"benchmark": "spy"}):
+        assert charts.own_index_verdict({"NSE": dict(leg, **stamp)}, "NSE") == "no_index", stamp
+    # Same-year series can override a stale local name on a mapped exchange.
+    annual = [{"year": year, "spy": year % 10} for year in range(2010, 2020)]
+    data = {"US": dict(leg, annual_returns=annual), "NSE": dict(leg, annual_returns=annual, benchmark_name="Sensex")}
+    assert charts.own_index_verdict(data, "NSE") == "no_index"
+    assert charts.own_index_verdict({"us": data["US"], "NSE": data["NSE"]}, "NSE") == "no_index"
+    with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"NEW": "LOCAL"}):
+        assert charts.own_index_verdict({"NEW": dict(leg, benchmark="SPY")}, "NEW") == "no_index"
+    assert charts.unranked_note(["jse", "JNB"]).count("South Africa") == 1
+    with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "SPY"}):
+        assert charts.own_index_verdict({"SHZ": leg}, "SHZ") == "no_index"
+    with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "LOCAL"}):
+        assert charts.own_index_verdict({"SHZ": leg}, "SHZ") == "ahead"
+        assert charts.own_index_verdict({"SHZ": dict(leg, benchmark="SPY")}, "SHZ") == "no_index"
+
+
+def check_guard():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        results = root / "example" / "results"
+        results.mkdir(parents=True)
+        returns = [{"year": year, "spy": 5} for year in range(2010, 2020)]
+        for name, record in {
+            "returns_NEW.json": {"portfolio": {}, "ranked": True},
+            "france_results.json": {"universe": "PAR", "comparison": {"ranked": True}, "excess_cagr": 2},
+            "exchange_comparison.json": {"JSE": {"rank": 1}, "SHZ_SHH": {"rank": 2},
+                                         "NYSE": {"rank": 3, "annual_returns": returns}},
+            "returns_TAI.json": {"annual_returns": returns, "ranked": True},
+            "other.json": {"exchanges": {"NSE": {"benchmark": "SPY", "comparison": {"verdict": "behind"}}}},
+        }.items():
+            (results / name).write_text(json.dumps(record))
+        checked, bad = guard.benchmark_rank_problems(root)
+        assert checked == 7 and len(bad) == 5, (checked, bad)
+        for key in ("NEW", "PAR", "JSE", "NSE", "TAI"):
+            assert any(f"[{key}]" in problem for problem in bad), (key, bad)
+        # References must never leak between topics.
+        other = root / "second" / "results"
+        other.mkdir(parents=True)
+        (other / "returns_TAI.json").write_text(json.dumps({"annual_returns": returns, "ranked": True}))
+        assert guard.benchmark_rank_problems(root) == (checked + 1, bad)
+        # Its US file sorts after the ranked market. File order mustn't affect the decision.
+        (other / "returns_US_MAJOR.json").write_text(json.dumps({"annual_returns": returns}))
+        count, problems = guard.benchmark_rank_problems(root)
+        assert count == checked + 2 and len(problems) == len(bad) + 1
+        assert "second/results/returns_TAI.json" in problems[-1], problems
+    data = {"NEW": {"ranked": False, "excess_cagr": 1.0}}
+    assert not guard.benchmark_rank_problem(data, "NEW")
+    for verdict in ("win", "loss", "tie", "Ahead"):
+        assert guard.benchmark_rank_problem({"NEW": {"verdict": verdict}}, "NEW"), verdict
+    assert not guard.benchmark_rank_problem({"NEW": {"verdict": "no_index"}}, "NEW")
+    assert guard.benchmark_style_problem() is None
+    with patch.object(charts, "hatch_unranked", return_value=None):
+        assert guard.benchmark_style_problem()
+    with patch.object(charts, "unranked_note", return_value=""):
+        assert guard.benchmark_style_problem()
+    for verdict in ("own_index_verdict", "sp500_comparison_verdict"):
+        with patch.object(charts, verdict, return_value="ahead"):
+            assert guard.benchmark_rank_problem(data, "NEW"), verdict
+
+
+def snapshot(fig):
+    ax = fig.axes[0]
+    vertical = any(getattr(container, "orientation", None) == "vertical" for container in ax.containers)
+    labels = [t.get_text() for t in (ax.get_xticklabels() if vertical else ax.get_yticklabels())]
+    bars = [(b.get_hatch(), to_hex(b.get_facecolor())) for b in ax.patches]
+    return labels, bars, " ".join(" ".join(t.get_text() for t in fig.texts).split())
+
+
+def check_charts():
+    no_layout()
+    excluded = {
+        "low-debt": ("1_comparison_cagr.png", "2_comparison_drawdown.png"),
+        "dividend-growth": ("3_comparison_cagr.png",),
+        "rising-yield": ("1_comparison_cagr.png", "2_comparison_drawdown.png"),
+        "graham-number": ("1_comparison_cagr.png", "2_comparison_excess.png"),
+    }
+    runs = run_topics([*excluded, "dogs-of-dow", "ev-ebitda", "margin-expansion",
+                       "small-value", "roe-dupont"], snapshot)
+    for topic, run in runs.items():
+        assert not run["error"], (topic, run["error"])
+    for topic, files in excluded.items():
+        for name in files:
+            labels, _, note = runs[topic]["figures"][name]
+            assert "Not ranked against the S&P 500 in USD" in note, (topic, name, note)
+            for market in (("France", "South Africa") if topic == "graham-number" else ("South Africa",)):
+                assert market in note and not any(market in label for label in labels), (topic, name, market)
+    for topic, files, markets in (
+        ("dogs-of-dow", [f"global_{metric}_comparison.png" for metric in ("cagr", "drawdown", "sharpe")],
+         ["Saudi Arabia", "South Africa", "Shenzhen"]),
+        ("ev-ebitda", ["comparison_cagr.png", "comparison_drawdown.png"], ["Italy", "South Africa", "Israel"]),
+        ("margin-expansion", ["1_comparison_cagr.png", "2_comparison_drawdown.png"], ["South Africa"]),
+        ("small-value", ["comparison_sharpe.png"], ["South Africa"]),
+    ):
+        for name in files:
+            labels, bars, note = runs[topic]["figures"][name]
+            assert "Not ranked" in note and "USD" in note, (topic, name, note)
+            assert len(labels) == len(bars) > len(markets)
+            for market in markets:
+                hits = [bar for label, bar in zip(labels, bars) if market in label]
+                assert market in note and hits == [("//", "#9e9e9e")], (topic, name, market, hits)
+            assert sum(bool(hatch) for hatch, _ in bars) == len(markets), (topic, name)
+            if topic == "dogs-of-dow":
+                assert all(hatch for hatch, _ in bars[-len(markets):]), name
+
+    # DuPont draws one container per portfolio, then a solid benchmark for every row.
+    for name, portfolios in (("1_comparison_cagr.png", 3), ("2_comparison_drawdown.png", 1)):
+        labels, bars, note = runs["roe-dupont"]["figures"][name]
+        assert "Not ranked against the S&P 500 in USD: South Africa." in note, (name, note)
+        assert len(bars) == (portfolios + 1) * len(labels), name
+        index = labels.index("South Africa (S&P 500*)")
+        row = bars[index::len(labels)]
+        assert row == [("//", "#9e9e9e")] * portfolios + [(None, "#9e9e9e")], (name, row)
+        assert sum(bool(hatch) for hatch, _ in bars) == portfolios, name
+
+
+def check_roe_legend():
+    # An unknown exchange comes first in both sort orders. The legend should still
+    # show the normal portfolio colours used for the US row.
+    charts_roe = runpy.run_path(str(Path(ROOT, "roe-dupont", "generate_charts.py")))
+
+    def leg(cagr):
+        metrics = {"cagr": cagr, "max_drawdown": -10}
+        return {"portfolios": dict.fromkeys(("quality_roe", "margin_driven", "leverage_driven", "sp500"), metrics)}
+
+    def with_legend(fig):
+        handles = fig.axes[0].get_legend().legend_handles
+        return snapshot(fig), [(h.get_hatch(), to_hex(h.get_facecolor())) for h in handles]
+
+    data = {"AAA": leg(-1), "US_MAJOR": leg(8)}
+    with recorded(with_legend) as figures:
+        charts_roe["chart_comparison_cagr"](data)
+        charts_roe["chart_comparison_drawdown"](data)
+    for name in ("1_comparison_cagr.png", "2_comparison_drawdown.png"):
+        (labels, bars, note), legend = figures[name]
+        assert labels[0].startswith("AAA ") and "AAA" in note, (name, labels, note)
+        assert bars[::2] == [("//", "#9e9e9e")] * (len(legend) - 1) + [(None, "#9e9e9e")], name
+        assert legend == bars[1::2], (name, legend, bars)
+
+
+def check_new_market():
+    # A new fallback outside the generator's curated list must be visible even
+    # when its return would have put it first in an ordinary sort.
+    omitted = {
+        "analyst-revision": ["3_exchange_comparison_t21.png"],
+        "beat-streaks": ["3_exchange_comparison.png"],
+        "earnings-surprise": ["1_comparison_car_t1.png", "2_comparison_car_t63.png"],
+        "post-earnings-dip": ["3_exchange_comparison.png"],
+        "pre-earnings": ["1_comparison_t10.png"],
+        "upgrade-cluster": ["3_exchange_comparison.png"],
+        "pairs-zscore": ["1_comparison_cagr.png"],
+        "pairs-multi-pair": ["4_exchange_comparison.png"],
+        "dividend-coverage": ["1_comparison_cagr.png"],
+    }
+    load = json.load
+
+    def add_market(file, *args, **kwargs):
+        data = load(file, *args, **kwargs)
+        if Path(file.name).name == "exchange_comparison.json":
+            us = data.get("US_MAJOR") or data["NYSE_NASDAQ_AMEX"]
+            data["NEW"] = dict(us, universe="NEW", portfolio={**us.get("portfolio", {}), "cagr": 99})
+        return data
+
+    with patch.object(json, "load", add_market):
+        runs = run_topics(["dogs-of-dow", *omitted], snapshot)
+    for topic, run in runs.items():
+        assert not run["error"], (topic, run["error"])
+        for name in omitted.get(topic, []):
+            labels, _, note = run["figures"][name]
+            assert labels and not any("NEW" in label for label in labels), (topic, name, labels)
+            assert "NEW" in note and "Not ranked" in note, (topic, name, note)
+            if topic.startswith("pairs-"):
+                assert "South Africa not ranked: unreliable price data" in note, (topic, note)
+    labels, bars, note = runs["dogs-of-dow"]["figures"]["global_cagr_comparison.png"]
+    assert "NEW" in note and "Not ranked" in note, note
+    index = labels.index("NEW")
+    assert index > 0 and bars[index] == ("//", "#9e9e9e"), (index, bars)
+
+
+def check_event_files():
+    # PEAD reads individual market files. Its comparison JSON is a superseded run.
+    with tempfile.TemporaryDirectory() as tmp:
+        chart = runpy.run_path(str(Path(ROOT, "pead", "generate_charts.py")))["chart_exchange_comparison"]
+        for key in ("NEW", "NYSE_NASDAQ_AMEX"):
+            record = {"car_metrics": {"positive": {"car_63d": {"mean": 1.0}}}}
+            Path(tmp, f"pead_{key}.json").write_text(json.dumps(record))
+        with patch.dict(chart.__globals__, RESULTS_DIR=tmp), recorded(snapshot) as figures:
+            chart({}, tmp)
+        labels, _, note = figures["3_global_exchange_comparison.png"]
+        assert labels == ["US"] and "NEW" in note and "Not ranked" in note, (labels, note)
+
+
+if __name__ == "__main__":
+    check_rule()
+    check_guard()
+    check_charts()
+    check_roe_legend()
+    check_new_market()
+    check_event_files()
+    print("PASS: benchmark eligibility, ranking guard and comparison charts")

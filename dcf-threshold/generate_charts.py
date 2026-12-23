@@ -17,7 +17,7 @@ import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (currency_code, localize_money_title, money, money_axis_label,
                          money_formatter, period_end_years, cagr_keys, sp500_keys, sp500_cagr, sp500_excess,
-                         style_sp500_comparison)
+                         style_sp500_comparison, hatch_unranked, add_footnotes, unranked_note)
 import json
 import os
 import sys
@@ -259,8 +259,10 @@ def drawdown_comparison_chart(plt, all_results, keys, output_dir):
     spy_dd = [all_results[k]["spy"]["max_drawdown"] for k in keys]
 
     fig2, ax2 = plt.subplots(figsize=(14, 5))
-    ax2.bar([i - width/2 for i in x], port_dd, width, label=STRATEGY_NAME,
-            color=colors, alpha=0.85)
+    bars = ax2.bar([i - width/2 for i in x], port_dd, width, label=STRATEGY_NAME,
+                   color=colors, alpha=0.85)
+    hatch_unranked(bars, all_results, keys, against_spy=True)
+    add_footnotes(fig2, unranked_note(k for k in keys if currency_code(k) != "USD"))
     ax2.bar([i + width/2 for i in x], spy_dd, width, label="SPY",
             color=SPY_COLOR, alpha=0.75)
 

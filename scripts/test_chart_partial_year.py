@@ -16,7 +16,8 @@ A run on the run window keeps full years in annual_returns and a short final yea
               rising-yield), its
               generate_charts.py draws every chart of its typed-year comparison file (pinned at the topic's
               legacy ref) as the base ref did (same files, titles, footers, lines and bars; 52-week-high's
-              with the port's one named change, wh52_legacy; each topic's comparison footers, legends and
+              with the port's change, wh52_legacy, and rising-yield's drawdown with its South Africa note,
+              ry_legacy; each topic's comparison footers, legends and
               hatches are test_own_index_colours.py's, own_index_legacy), draws a partial leg with the helpers' series
               and its own window text, and types no window in its source
   5 MUTANTS   each rule above, broken in a copy of chart_utils.py or a topic's generate_charts.py, fails a check
@@ -487,7 +488,22 @@ RY_BARS = ('    bars = ax.barh([y - 0.2 for y in ys], cagrs, 0.4, alpha=0.85)\n'
            '    style_own_index_bars(bars, verdicts)\n'
            '    benchmark = ax.barh([y + 0.2 for y in ys], benches, 0.4, color=COLORS["SPY"], alpha=0.85,\n')
 RY_LEGEND = "comparison_legend(ax, own_index_handles(verdicts) + [benchmark])"
+
+
+def ry_legacy(name, fig, _got):
+    """The typed-year drawdown keeps every old label and adds the reason South Africa can't rank."""
+    if name != "2_comparison_drawdown.png":
+        return fig
+    fig = copy.deepcopy(fig)
+    note = "Not ranked against the S&P 500 in USD: South Africa. Returns are in local currency.\n"
+    if not fig["footers"][-1].startswith(note):
+        fig["footers"][-1] = note + fig["footers"][-1]
+    return fig
+
+
 RY_GC_MUTANTS = [
+    ("drawdown without the South Africa note", "notes = [unranked_note(proxies)] if proxies else []",
+     "notes = []"),
     ("cumulative benchmark without the partial point", RY_SPY,
      RY_SPY.replace("growth_series(data[exchanges[0]],", 'growth_series({**data[exchanges[0]], "partial_year": None},')),
     ("cumulative series on the old axis", 'years, vals = growth_series(ex, "portfolio")',
@@ -558,7 +574,7 @@ CHART_TOPICS = {
     "rising-yield": {"legacy_ref": "ecbac25", "charts": 14, "slugs": RY_SLUGS, "slug_at": 1, "partial": "results",
                      "title_end": "({})", "leg_footer": False, "end_label": False, "bar_order": ("spy", "portfolio"),
                      "compared": ("Australia (ASX)", "Brazil (SAO)"), "ranked": "comparison_legs",
-                     "mutants": RY_GC_MUTANTS},
+                     "legacy": ry_legacy, "mutants": RY_GC_MUTANTS},
 }
 
 

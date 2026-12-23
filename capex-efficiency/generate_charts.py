@@ -2,7 +2,7 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
+from chart_utils import (market_bars, benchmark_legend, benchmark_money, localize_money_title, money,
                          money_axis_label, money_formatter, period_end_years)
 import matplotlib.ticker as mticker
 import json
@@ -169,7 +169,7 @@ def chart_comparison_cagr(filename):
         colors.append(COLORS.get(k, "#95a5a6"))
 
     fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, cagrs, colors)
 
     # SPY reference line (US benchmark only here for cross-market comparison)
     spy_cagr = data["US_MAJOR"]["spy"]["cagr"]
@@ -215,7 +215,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, drawdowns, colors)
 
     # SPY reference line
     spy_dd = data["US_MAJOR"]["spy"]["max_drawdown"]

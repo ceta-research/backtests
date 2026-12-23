@@ -16,6 +16,10 @@ import glob
 import json
 import os
 import argparse
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chart_utils import add_footnotes, comparable_markets
 
 import matplotlib
 matplotlib.use("Agg")
@@ -209,13 +213,19 @@ def chart_exchange_comparison(comparison_data, output_dir):
     # See docs/sessions/completed/2026-08-29/EVENT_STUDY_DIRECTION_SWEEP.md
     EXCLUDED = {"LSE", "XETRA", "ASX", "SAO"}
 
-    rows = []
+    results = {}
     for path in sorted(glob.glob(os.path.join(RESULTS_DIR, "pead_*.json"))):
         ex_key = os.path.basename(path)[len("pead_"):-len(".json")]
         if ex_key in EXCLUDED:
             continue
         with open(path) as fh:
-            d = json.load(fh)
+            results[ex_key] = json.load(fh)
+    markets, note = comparable_markets(results)
+    if not markets:
+        return
+
+    rows = []
+    for ex_key, d in markets.items():
         label = EXCHANGE_LABELS.get(ex_key, ex_key)
         val   = d["car_metrics"]["positive"]["car_63d"]["mean"]
         rows.append((label, val))
@@ -269,6 +279,7 @@ def chart_exchange_comparison(comparison_data, output_dir):
     fig.text(0.99, 0.01, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
              ha="right", va="bottom", fontsize=7, color="gray")
 
+    add_footnotes(fig, note)
     return save(fig, output_dir, "3_global_exchange_comparison.png")
 
 

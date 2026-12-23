@@ -17,7 +17,7 @@ import json
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_prefix,
-                         localize_money_title, is_usd_benchmark_proxy, period_end_years, cagr_keys,
+                         localize_money_title, hatch_unranked, unranked_note, proxy_keys, period_end_years, cagr_keys,
                          comparison_legend, leg_excess, own_index_handles, own_index_verdict, style_own_index_bars,
                          add_footnotes)
 import os
@@ -202,16 +202,6 @@ def full_window(legs):
 BENCH_LEGEND = "Benchmark (local index unless noted)"
 
 
-def usd_benchmark_note(all_data, legs):
-    """Footnote naming the ranked legs measured against the S&P 500 in USD (no local index)."""
-    names = [EXCHANGE_LABELS.get(k, (k, None))[0] for k in legs
-             if is_usd_benchmark_proxy(all_data, k)]
-    if not names:
-        return ""
-    names = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    return f"{names}: benchmark is the S&P 500 in USD, not a local index."
-
-
 def plot_cagr_comparison(all_data, output_path):
     """Horizontal bar chart comparing CAGR across all exchanges."""
     legs, cut_note = ranked_legs(all_data)
@@ -235,7 +225,9 @@ def plot_cagr_comparison(all_data, output_path):
     benchmark = ax.barh(y - height / 2, spy_cagrs, height,
                         color=BENCHMARK_COLOR, alpha=0.65, label=BENCH_LEGEND)
 
-    for bar, exc in zip(bars, excesses):
+    for bar, exc, verdict in zip(bars, excesses, verdicts):
+        if verdict == "no_index":
+            continue
         ax.text(bar.get_width() + 0.1, bar.get_y() + bar.get_height() / 2,
                 f"{exc:+.2f}%", va="center", ha="left", fontsize=8, color="#333333")
 
@@ -250,7 +242,7 @@ def plot_cagr_comparison(all_data, output_path):
     ax.axvline(x=0, color="black", linewidth=0.8)
 
     plt.tight_layout()
-    add_footnotes(fig, usd_benchmark_note(all_data, keys), cut_note, fontsize=9)
+    add_footnotes(fig, unranked_note(proxy_keys(all_data)), cut_note, fontsize=9)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {output_path}")
@@ -265,7 +257,7 @@ def plot_drawdown_comparison(all_data, output_path):
         maxdd = data["portfolio"].get("max_drawdown")
         spy_dd = data["spy"].get("max_drawdown")
         if maxdd is not None:
-            items.append((label, maxdd, spy_dd or 0))
+            items.append((label, maxdd, spy_dd or 0, key))
 
     if not items:
         print("  No data for drawdown comparison chart.")
@@ -280,8 +272,9 @@ def plot_drawdown_comparison(all_data, output_path):
     height = 0.35
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(labels) * 0.55)))
-    ax.barh(y + height / 2, strat_dds, height,
+    bars = ax.barh(y + height / 2, strat_dds, height,
             color=NEGATIVE_COLOR, alpha=0.75, label="Relative Strength")
+    hatch_unranked(bars, all_data, [i[3] for i in items])
     ax.barh(y - height / 2, spy_dds, height,
             color=BENCHMARK_COLOR, alpha=0.5, label=BENCH_LEGEND)
 
@@ -295,7 +288,7 @@ def plot_drawdown_comparison(all_data, output_path):
     ax.grid(True, alpha=0.3, linestyle=":", axis="x")
 
     plt.tight_layout()
-    add_footnotes(fig, usd_benchmark_note(all_data, legs), cut_note, fontsize=9)
+    add_footnotes(fig, unranked_note(proxy_keys(all_data)), cut_note, fontsize=9)
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {output_path}")

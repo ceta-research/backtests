@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, proxy_keys, unranked_note,
+                         benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 
@@ -184,7 +185,7 @@ def chart_comparison_cagr(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.8)))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, cagrs, colors)
 
     spy_cagr = data.get("US_MAJOR", {}).get("spy", {}).get("cagr")
     if spy_cagr:
@@ -226,7 +227,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.8)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, drawdowns, colors)
 
     spy_dd = data.get("US_MAJOR", {}).get("spy", {}).get("max_drawdown")
     if spy_dd:
@@ -273,7 +274,7 @@ def chart_comparison_sortino(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(names) * 0.8)))
-    bars = ax.barh(range(len(names)), sortinos, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, sortinos, colors)
 
     spy_sortino = data.get("US_MAJOR", {}).get("spy", {}).get("sortino_ratio")
     if spy_sortino is not None:
@@ -304,9 +305,10 @@ def chart_comparison_sortino(filename):
 
 def chart_comparison_capture(filename):
     """Scatter plot: Up capture (x) vs Down capture (y) by exchange."""
+    proxies = proxy_keys(data)
     exchanges_with_data = [
         (k, v) for k, v in data.items()
-        if v["invested_periods"] > 0 and not v.get("window_truncated", False)
+        if k not in proxies and v["invested_periods"] > 0 and not v.get("window_truncated", False)
         and v.get("comparison", {}).get("up_capture") is not None
         and v.get("comparison", {}).get("down_capture") is not None
     ]
@@ -340,6 +342,8 @@ def chart_comparison_capture(filename):
 
     fig.text(0.5, -0.02, FOOTER, ha="center", fontsize=8, color="#7f8c8d")
 
+    if proxies:
+        fig.text(0.5, -0.05, unranked_note(proxies), ha="center", va="top", fontsize=8)
     plt.tight_layout()
     out = charts_dir / filename
     plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")

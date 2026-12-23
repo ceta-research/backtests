@@ -14,9 +14,10 @@ import math
 import os
 import re
 import sys
+import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, LOCAL_CURRENCY
+from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, LOCAL_CURRENCY, get_local_benchmark
 
 # Results files key exchanges inconsistently across topics. Normalise to the
 # exchange codes used by LOCAL_INDEX_BENCHMARKS so a benchmark name can be
@@ -32,7 +33,8 @@ RESULT_KEY_TO_EXCHANGE = {
     "southafrica": "JNB", "south_africa": "JNB", "australia": "ASX",
     "norway": "OSL", "italy": "MIL", "malaysia": "KLS", "indonesia": "JKT",
     "singapore": "SGX", "netherlands": "AMS", "france": "PAR", "spain": "BME",
-    "israel": "TLV", "poland": "WSE", "saudi": "SAU",
+    "israel": "TLV", "poland": "WSE", "saudi": "SAU", "saudiarabia": "SAU",
+    "shenzhen": "SHZ", "shanghai": "SHH", "unitedstates": "NYSE",
 
     "US_MAJOR": "NYSE", "NYSE_NASDAQ_AMEX": "NYSE", "US": "NYSE",
     "NYSE_NASDAQ": "NYSE", "NYSE": "NYSE", "NASDAQ": "NASDAQ", "AMEX": "AMEX",
@@ -60,12 +62,16 @@ RESULT_KEY_TO_EXCHANGE = {
     "SHH_SHZ": "SHH", "SHH+SHZ": "SHH",
     "TSX+TSXV": "TSX",
     "AMEX+NASDAQ+NYSE": "NYSE",
-    # Deliberately NOT mapped, because these markets have no local index in
-    # LOCAL_INDEX_BENCHMARKS and their backtests genuinely ran against SPY
-    # (verified: MIL and KLS record benchmark_name "S&P 500"). Falling through
-    # to the default is the correct answer for them, not an oversight:
-    #   KLS MIL SAU JKT TLV WSE PAR AMS BME
 }
+
+
+def exchange_code(key):
+    """Resolve result keys, including country names and domicile variants, to exchange codes."""
+    key = str(key).strip().removesuffix("_dom")
+    if key in RESULT_KEY_TO_EXCHANGE:
+        return RESULT_KEY_TO_EXCHANGE[key]
+    slug = re.sub(r"[ _-]", "", key.lower())
+    return RESULT_KEY_TO_EXCHANGE.get(key.upper(), RESULT_KEY_TO_EXCHANGE.get(slug, key.upper()))
 
 
 def _clean_benchmark_name(name):
@@ -107,7 +113,7 @@ def benchmark_label(data, exchange_key, default="S&P 500"):
     names = _benchmark_names((data or {}).get(exchange_key))
     if names:
         return _clean_benchmark_name(names[0])
-    ex = RESULT_KEY_TO_EXCHANGE.get(exchange_key, exchange_key)
+    ex = exchange_code(exchange_key)
     symbol = LOCAL_INDEX_BENCHMARKS.get(ex)
     if symbol:
         return LOCAL_INDEX_NAMES.get(symbol, symbol)
@@ -334,7 +340,7 @@ def partial_note(entry):
 # a US$66K value. Use benchmark_money() / benchmark_legend() for the benchmark.
 # ---------------------------------------------------------------------------
 
-_US_RESULT_KEYS = ("US_MAJOR", "NYSE_NASDAQ_AMEX", "NYSE_NASDAQ", "US")
+_US_RESULT_KEYS = ("US_MAJOR", "NYSE_NASDAQ_AMEX", "NYSE_NASDAQ", "US", "us", "AMEX+NASDAQ+NYSE", "NYSE")
 
 
 def _benchmark_series(entry):
@@ -389,21 +395,15 @@ def _recorded_benchmark_is_spy(entry):
     names = [n for n in names if isinstance(n, str) and n.strip()]
     if not names:
         return None
-    return any(_clean_benchmark_name(n) == "S&P 500" for n in names)
+    return any(_clean_benchmark_name(n).upper() in ("SPY", "^GSPC", "S&P 500", "S&P 500, USD", "S&P 500 (USD)")
+               for n in names)
 
 
 def _has_local_index(exchange_key):
-    """Whether LOCAL_INDEX_BENCHMARKS maps the key (resolved like currency_code)."""
-    key = str(exchange_key)
-    if key.endswith("_dom"):
-        key = key[:-4]
-    ex = RESULT_KEY_TO_EXCHANGE.get(key)
-    if ex is not None:
-        return LOCAL_INDEX_BENCHMARKS.get(ex) is not None
-    parts = [p for p in key.replace("+", "_").split("_") if p]
-    return any(
-        LOCAL_INDEX_BENCHMARKS.get(RESULT_KEY_TO_EXCHANGE.get(p, p)) for p in parts
-    )
+    """Use the backtest's fallback for unknown exchanges and mixed markets."""
+    parts = exchange_code(exchange_key).replace("+", "_").split("_")
+    symbol, _ = get_local_benchmark([exchange_code(p) for p in parts])
+    return symbol != "SPY" or currency_code(exchange_key) == "USD"
 
 
 def is_usd_benchmark_proxy(data, exchange_key):
@@ -504,22 +504,9 @@ def currency_code(exchange_key):
     """
     if not exchange_key:
         return None
-    key = str(exchange_key)
-    if key.endswith("_dom"):
-        key = key[:-4]
-    ex = RESULT_KEY_TO_EXCHANGE.get(key)
-    if ex is None:
-        # composite like SHZ_SHH / TAI+TWO / TSX+TSXV: every leg should agree
-        parts = [p for p in key.replace("+", "_").split("_") if p]
-        codes = {
-            LOCAL_CURRENCY.get(RESULT_KEY_TO_EXCHANGE.get(p, p))
-            for p in parts
-        }
-        codes.discard(None)
-        if len(codes) == 1:
-            return codes.pop()
-        ex = key
-    return LOCAL_CURRENCY.get(ex)
+    parts = exchange_code(exchange_key).replace("+", "_").split("_")
+    codes = {LOCAL_CURRENCY.get(exchange_code(p)) for p in parts} - {None}
+    return codes.pop() if len(codes) == 1 else None
 
 
 def currency_prefix(exchange_key):
@@ -608,10 +595,10 @@ SP500_STYLE = {
     "ahead": (*OWN_INDEX_STYLE["ahead"][:2], "Ahead of the S&P 500 in USD"),
     "tie": (*OWN_INDEX_STYLE["tie"][:2], f"Within {TIE_BAND} pts of the S&P 500 (tie)"),
     "behind": (*OWN_INDEX_STYLE["behind"][:2], "Trailed the S&P 500 in USD"),
+    "cross_currency": (*OWN_INDEX_STYLE["no_index"][:2], "Local return vs S&P 500 in USD: not ranked"),
     "thin": OWN_INDEX_STYLE["thin"],
 }
-SP500_NOTE = ("Colours compare each market's local-currency CAGR with the S&P 500 in USD: "
-              "outside the US that gap is cross-currency, not an own-index verdict.")
+SP500_NOTE = "Only USD returns can be ranked against the S&P 500 in USD. A cross-currency gap is unranked."
 
 
 def has_cagrs(entry):
@@ -701,12 +688,25 @@ def sp500_excess(data, key, spy):
     return round(data[key]["portfolio"]["cagr"] - spy, 2)
 
 
+def unranked_benchmark(data, key):
+    """A missing index or an actual SPY stand-in rules out a local benchmark verdict.
+
+    Unlike a money label, a ranking needs positive evidence of an index.
+    A new exchange may have neither a currency nor an index in the registry yet.
+    """
+    if not _has_local_index(key):
+        return True
+    if currency_code(key) is None:
+        return bool(_recorded_benchmark_is_spy(data.get(key)) or _series_matches_us(data, key))
+    return is_usd_benchmark_proxy(data, key)
+
+
 def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=(),
                       excess=None, invested=None):
     """One leg's OWN_INDEX_STYLE key; the three sets carry the post's dividend calls. `excess` (CAGR points)
     and `invested` ((invested, total)) stand in for the file's where its shape differs."""
     entry = data[key]
-    if is_usd_benchmark_proxy(data, key):
+    if unranked_benchmark(data, key):
         return "no_index"
     if leg_is_too_thin(leg_invested(entry) if invested is None else invested):
         return "thin"
@@ -731,6 +731,9 @@ MARKET_NAMES = {  # results key -> (market, exchange label) for comparison chart
     "KLS": ("Malaysia", "KLS"), "OSL": ("Norway", "OSL"), "MIL": ("Italy", "MIL"),
     "JKT": ("Indonesia", "JKT"), "SAU": ("Saudi Arabia", "SAU"), "WSE": ("Poland", "WSE"),
     "SAO": ("Brazil", "SAO"),
+    "SHZ": ("Shenzhen", "SHZ"), "PAR": ("France", "PAR"), "TLV": ("Israel", "TLV"),
+    "AMS": ("Netherlands", "AMS"), "BME": ("Spain", "BME"), "ASX": ("Australia", "ASX"),
+    "BSE": ("India", "BSE"), "SGX": ("Singapore", "SGX"),
 }
 
 
@@ -742,6 +745,30 @@ def market_name(key, short=False):
 
 def _join_names(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def unranked_note(keys):
+    """Name the markets whose local returns can't be ranked against SPY."""
+    codes = list(dict.fromkeys(exchange_code(k) for k in keys))
+    both_indian_exchanges = {"NSE", "BSE"}.issubset(codes)
+    names = [market_name(code, short=not (both_indian_exchanges and code in ("NSE", "BSE"))) for code in codes]
+    if not names:
+        return ""
+    return textwrap.fill(f"Not ranked against the S&P 500 in USD: {_join_names(names)}. "
+                         "Returns are in local currency.", 120)
+
+
+def proxy_keys(data):
+    """Unranked legs, including those omitted from a chart for another reason."""
+    return [k for k, v in data.items() if isinstance(v, dict) and "error" not in v and unranked_benchmark(data, k)]
+
+
+def comparable_markets(data, excluded=()):
+    """Omit cross-currency gaps and name them separately from any existing exclusions."""
+    proxies = [k for k in proxy_keys(data) if k not in excluded]
+    markets = {k: v for k, v in data.items()
+               if isinstance(v, dict) and "error" not in v and k not in excluded and k not in proxies}
+    return markets, unranked_note(proxies)
 
 
 def own_index_cagr_lines(keys, verdicts):
@@ -777,10 +804,13 @@ def usd_proxy_note(names):
 
 def not_ranked_lines(data, keys, verdicts):
     """Footnote lines naming the unranked legs and why."""
-    stand_ins, thin = [], []
+    stand_ins, thin, stale = [], [], []
     for key, verdict in zip(keys, verdicts):
         if verdict == "no_index":
-            stand_ins.append(market_name(key, short=True))
+            if _has_local_index(key):
+                stale.append(key)
+            else:
+                stand_ins.append(market_name(exchange_code(key), short=True))
         elif verdict == "thin":
             name = market_name(key, short=True)
             counts = leg_invested(data[key])
@@ -790,6 +820,8 @@ def not_ranked_lines(data, keys, verdicts):
         lines.append(f"Not ranked: {_join_names(stand_ins)} {'has' if len(stand_ins) == 1 else 'have'} "
                      "no local index in the data, so the run used the S&P 500 in USD, "
                      "which isn't comparable with a local-currency return.")
+    if stale:
+        lines.append(unranked_note(stale))
     if thin:
         lines.append(f"Not ranked, too thin to test (invested in fewer than half its periods): "
                      f"{_join_names(thin)}.")
@@ -867,13 +899,41 @@ def add_footnotes(fig, *notes, fontsize=8):
         fig.text(0.5, -0.01, text, ha="center", va="top", fontsize=fontsize, color="#555555")
 
 
+def hatch_unranked(bars, data, keys, *, against_spy=False):
+    """Hatch the local bars measured against USD, keeping other bars' series colours."""
+    for bar, key in zip(bars, keys, strict=True):
+        unranked = currency_code(key) != "USD" if against_spy else unranked_benchmark(data, key)
+        if unranked:
+            style_own_index_bars([bar], ["no_index"])
+
+
+def market_bars(ax, data, keys, values, colors):
+    """Horizontal market bars with a US reference line. Name even the omitted proxies."""
+    bars = ax.barh(range(len(values)), values, color=colors, alpha=0.85, height=0.6)
+    hatch_unranked(bars, data, keys)
+    note = unranked_note(proxy_keys(data))
+    if note:
+        ax.figure.text(0.5, -0.065, note, ha="center", va="top", fontsize=8, color="#555555")
+    return bars
+
+
+def sp500_comparison_verdict(data, key, spy):
+    """Only a dollar return can earn a verdict against the US leg's SPY."""
+    if leg_is_too_thin(leg_invested(data[key])):
+        return "thin"
+    if currency_code(key) != "USD":
+        return "cross_currency"
+    return sp500_verdict(sp500_excess(data, key, spy))
+
+
 def style_sp500_comparison(ax, bars, data, keys):
     """Style local-currency returns compared with SPY and return their legend patches."""
     spy = sp500_cagr(data)
-    verdicts = [sp500_verdict(sp500_excess(data, k, spy), leg_invested(data[k])) for k in keys]
+    verdicts = [sp500_comparison_verdict(data, k, spy) for k in keys]
     style_own_index_bars(bars, verdicts, style=SP500_STYLE)
     left_out = [k for k in cagr_keys(data) if k not in keys]
-    add_footnotes(ax.figure, SP500_NOTE, *not_ranked_lines(data, keys, verdicts),
+    local = [k for k, v in zip(keys, verdicts) if v == "cross_currency"]
+    add_footnotes(ax.figure, SP500_NOTE, unranked_note(local), *not_ranked_lines(data, keys, verdicts),
                   *short_window_lines(data, left_out), *spy_mismatch_lines(data, left_out, spy))
     return own_index_handles(verdicts, style=SP500_STYLE)
 

@@ -6,7 +6,8 @@ import textwrap
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, growth_x,
+from chart_utils import (proxy_keys, unranked_note,
+                         benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money, growth_x,
                          is_usd_benchmark_proxy, localize_money_title, money, money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
@@ -302,6 +303,7 @@ def comparison_legs(metric):
     Left out: never invested, invested in fewer than half the periods (too thin to test), or a
     measured window the benchmark cut short (window_truncated).
     """
+    proxies = proxy_keys(data)
     legs, thin, cut = [], [], []
     for k, v in data.items():
         if (not isinstance(v, dict) or (v.get("portfolio") or {}).get(metric) is None
@@ -314,9 +316,9 @@ def comparison_legs(metric):
             thin.append(f"{name}, {note}")
         elif v.get("window_truncated", False):
             cut.append(name)
-        else:
+        elif k not in proxies:
             legs.append((k, v))
-    footer = []
+    footer = [unranked_note(proxies)] if proxies else []
     if thin:
         footer.append("Too thin to test, not ranked: " + "; ".join(thin) + ".")
     if cut:

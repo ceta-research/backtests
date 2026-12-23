@@ -21,7 +21,7 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          money_axis_label, money_formatter)
 
 results_dir = Path(__file__).parent / "results"
@@ -322,7 +322,7 @@ def chart_comparison_cagr(filename):
     colors = [THIN_FILL if thin else COLORS.get(k, "#95a5a6") for k, _, thin in legs]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5)))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _, _ in legs], cagrs, colors)
 
     spy_cagr = sp500_reference("cagr")
     if spy_cagr is not None:
@@ -369,7 +369,7 @@ def chart_comparison_drawdown(filename):
     colors = [THIN_FILL if thin else COLORS.get(k, "#95a5a6") for k, _, thin in legs]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _, _ in legs], drawdowns, colors)
 
     spy_dd = sp500_reference("max_drawdown")
     if spy_dd is not None:

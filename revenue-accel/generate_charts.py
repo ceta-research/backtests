@@ -23,7 +23,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import benchmark_legend
+from chart_utils import benchmark_legend, currency_code, hatch_unranked, unranked_note
 
 try:
     import matplotlib
@@ -255,7 +255,7 @@ def spy_series(data):
 
 
 def comparison_legs(all_data):
-    """({key: data} fit to rank against SPY, footer naming every market left out and why).
+    """({key: data} to plot alongside SPY, footer naming every unranked market).
 
     Left out: a market invested in fewer than half its periods (too thin to test), one with
     no result, one whose measured window was cut short (its CAGR would not span SPY's
@@ -277,6 +277,9 @@ def comparison_legs(all_data):
             ranked[key] = data
 
     note = "Strategy returns in local currency, not translated. S&P 500 is SPY in USD, total return."
+    local = [k for k in ranked if currency_code(k) != "USD"]
+    if local:
+        note += "\n" + unranked_note(local)
     if any(cash_counts(d)[0] for d in ranked.values()):
         note += ("\n\"cash\" after a market's name: periods with too few qualifying stocks to hold."
                  " A cash period earns 0% and counts in the CAGR and drawdown.")
@@ -310,17 +313,18 @@ def plot_comparison_cagr(all_data, filename="1_comparison_cagr.png"):
         print(f"  Skipping {filename}: no market fit to rank")
         return
 
-    sorted_pairs = sorted(zip(labels, port_cagrs, spy_cagrs), key=lambda x: x[1], reverse=True)
-    labels, port_cagrs, spy_cagrs = zip(*sorted_pairs)
+    sorted_pairs = sorted(zip(labels, port_cagrs, spy_cagrs, ranked), key=lambda x: x[1], reverse=True)
+    labels, port_cagrs, spy_cagrs, keys = zip(*sorted_pairs)
 
     x = range(len(labels))
     width = 0.38
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    ax.bar([i - width/2 for i in x], port_cagrs, width,
+    bars = ax.bar([i - width/2 for i in x], port_cagrs, width,
            color=[COLORS["positive"] if c > s else COLORS["negative"]
                   for c, s in zip(port_cagrs, spy_cagrs)],
            alpha=0.85, label=STRATEGY_NAME)
+    hatch_unranked(bars, all_data, keys, against_spy=True)
     ax.bar([i + width/2 for i in x], spy_cagrs, width,
            color=COLORS["spy"], alpha=0.5, label="S&P 500 (SPY, USD)")
 
@@ -360,15 +364,16 @@ def plot_comparison_drawdown(all_data, filename="2_comparison_drawdown.png"):
         print(f"  Skipping {filename}: no market fit to rank")
         return
 
-    sorted_pairs = sorted(zip(labels, port_mdd, spy_mdd), key=lambda x: x[1])
-    labels, port_mdd, spy_mdd = zip(*sorted_pairs)
+    sorted_pairs = sorted(zip(labels, port_mdd, spy_mdd, ranked), key=lambda x: x[1])
+    labels, port_mdd, spy_mdd, keys = zip(*sorted_pairs)
 
     x = range(len(labels))
     width = 0.38
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    ax.bar([i - width/2 for i in x], port_mdd, width, color=COLORS["negative"],
+    bars = ax.bar([i - width/2 for i in x], port_mdd, width, color=COLORS["negative"],
            alpha=0.8, label=STRATEGY_NAME)
+    hatch_unranked(bars, all_data, keys, against_spy=True)
     ax.bar([i + width/2 for i in x], spy_mdd, width, color=COLORS["spy"],
            alpha=0.5, label="S&P 500 (SPY, USD)")
 

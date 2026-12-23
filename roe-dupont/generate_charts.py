@@ -16,7 +16,8 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, money, money_axis_label, money_formatter,
+from chart_utils import (hatch_unranked, unranked_benchmark, unranked_note,
+                         benchmark_label, benchmark_legend, money, money_axis_label, money_formatter,
                          currency_prefix, localize_money_title)
 import json
 import os
@@ -47,28 +48,22 @@ DISPLAY_NAMES = {
     "SIX": "Switzerland", "LSE": "UK", "XETRA": "Germany", "STO": "Sweden",
     "KSC": "Korea", "HKSE": "Hong Kong",
 }
-US_KEYS = {"US", "US_MAJOR"}
 # Proxy rows compare a local-currency CAGR with SPY in USD; say how much is FX.
 PROXY_FX_NOTES = {"JSE": "ZAR fell 4.2%/yr vs USD over 2000-2025, so South Africa's gap is currency, not alpha."}
 
 
-def _is_proxy(all_results, name):
-    """Non-US market measured against SPY because no local index was available."""
-    return name not in US_KEYS and benchmark_label(all_results, name) == "S&P 500"
-
-
 def _row_label(all_results, name):
-    star = "*" if _is_proxy(all_results, name) else ""
+    star = "*" if unranked_benchmark(all_results, name) else ""
     return f"{DISPLAY_NAMES.get(name, name)} ({benchmark_label(all_results, name)}{star})"
 
 
 def _comparison_footnote(all_results, names, metric, fx_notes=True):
-    note = f"{metric} in local currency. Grey bar = each market's own index."
-    proxies = [n for n in names if _is_proxy(all_results, n)]
+    note = f"{metric} in local currency. Solid grey bars show the benchmark."
+    proxies = [n for n in names if unranked_benchmark(all_results, n)]
     if proxies:
-        note += "\n*No local index in the data; S&P 500 (USD) used as proxy. "
+        note += " Hatched bars are unranked.\n* " + unranked_note(proxies)
         if fx_notes:
-            note += " ".join(PROXY_FX_NOTES[n] for n in proxies if n in PROXY_FX_NOTES)
+            note += "\n" + " ".join(PROXY_FX_NOTES[n] for n in proxies if n in PROXY_FX_NOTES)
     return note.strip()
 
 
@@ -213,12 +208,12 @@ def chart_comparison_cagr(all_results, output_prefix=""):
 
     x = range(len(exchanges))
     width = 0.2
-    ax.barh([i - 1.5*width for i in x], quality_cagrs, width,
-            label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
-    ax.barh([i - 0.5*width for i in x], margin_cagrs, width,
-            label="Margin-Driven", color=COLORS["margin_driven"], alpha=0.8)
-    ax.barh([i + 0.5*width for i in x], leverage_cagrs, width,
-            label="Leverage-Driven", color=COLORS["leverage_driven"], alpha=0.8)
+    quality = ax.barh([i - 1.5*width for i in x], quality_cagrs, width,
+                      label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
+    margin = ax.barh([i - 0.5*width for i in x], margin_cagrs, width,
+                     label="Margin-Driven", color=COLORS["margin_driven"], alpha=0.8)
+    leverage = ax.barh([i + 0.5*width for i in x], leverage_cagrs, width,
+                       label="Leverage-Driven", color=COLORS["leverage_driven"], alpha=0.8)
     ax.barh([i + 1.5*width for i in x], spy_cagrs, width,
             label="Local benchmark", color=COLORS["spy"], alpha=0.8)
 
@@ -227,7 +222,13 @@ def chart_comparison_cagr(all_results, output_prefix=""):
     ax.set_xlabel("CAGR (%)")
     ax.set_title("DuPont ROE: CAGR Comparison Across Exchanges",
                  fontsize=14, fontweight="bold")
+    # The legend copies the first bar, which may belong to an unranked market.
     ax.legend(loc="lower right")
+    for bars in (quality, margin, leverage):
+        hatch_unranked(bars, all_results, exchanges)
+        for bar in bars:
+            if bar.get_hatch():
+                bar.set_linewidth(0.8)  # Separate adjacent portfolios with the same grey hatch.
     ax.grid(True, alpha=0.3, axis="x")
 
     note = _comparison_footnote(all_results, exchanges, "CAGRs")
@@ -262,8 +263,8 @@ def chart_comparison_drawdown(all_results, output_prefix=""):
 
     x = range(len(exchanges))
     width = 0.35
-    ax.barh([i - width/2 for i in x], quality_dd, width,
-            label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
+    bars = ax.barh([i - width/2 for i in x], quality_dd, width,
+                   label="Quality ROE", color=COLORS["quality_roe"], alpha=0.8)
     ax.barh([i + width/2 for i in x], spy_dd, width,
             label="Local benchmark", color=COLORS["spy"], alpha=0.8)
 
@@ -273,6 +274,7 @@ def chart_comparison_drawdown(all_results, output_prefix=""):
     ax.set_title("DuPont Quality ROE: Max Drawdown Comparison",
                  fontsize=14, fontweight="bold")
     ax.legend()
+    hatch_unranked(bars, all_results, exchanges)
     ax.grid(True, alpha=0.3, axis="x")
 
     fig.text(0.01, 0.01, _comparison_footnote(all_results, exchanges, "Drawdowns", fx_notes=False),

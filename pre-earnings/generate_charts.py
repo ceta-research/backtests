@@ -24,6 +24,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chart_utils import add_footnotes, comparable_markets
+
 try:
     import matplotlib
     matplotlib.use("Agg")
@@ -201,8 +204,9 @@ def chart_global_comparison(all_data, output_dir):
         return
 
     rows = []
-    for uni, d in all_data.items():
-        if "error" in d or not d.get("car_metrics"):
+    markets, note = comparable_markets(all_data)
+    for uni, d in markets.items():
+        if not d.get("car_metrics"):
             continue
         metrics = d["car_metrics"]
         overall = metrics.get("overall", {})
@@ -265,6 +269,7 @@ def chart_global_comparison(all_data, output_dir):
                     fontsize=10, color="black")
 
     plt.tight_layout()
+    add_footnotes(fig, note)
     fname = "1_comparison_t10.png"
     path = os.path.join(output_dir, fname)
     plt.savefig(path, dpi=150, bbox_inches="tight")

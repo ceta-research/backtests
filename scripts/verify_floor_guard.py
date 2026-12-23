@@ -45,8 +45,9 @@ Gates:
                name is stale; every backtest.py on the rule, a pairs topic's included, hands
                its run's rule to each fetch (lag=lag), and neither side swaps it (lag_swaps)
  17 BENCHZERO  no topic backtest fills a missing per-period benchmark return with 0.0
+ 18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
 
-Usage:  python scripts/verify_floor_guard.py
+Usage:  python3 scripts/verify_floor_guard.py
 """
 import ast
 import hashlib
@@ -58,9 +59,10 @@ import sys
 import tempfile
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parent.parent)]
+import chart_utils   # noqa: E402  (gate 18)
 import cost_conventions   # noqa: E402  (gate 15 on a results file that states its cost convention)
 import factor_review   # noqa: E402  (gate 15 on dc-3 results)
-from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule   # noqa: E402  (gate 15 on lag-rule results)
+from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLOOR_NAMES = ("MIN_STOCKS", "MIN_PORTFOLIO_STOCKS")
@@ -257,6 +259,22 @@ SCOPE_ALLOW = {
     "graham-number/README.md",
     # The shared chart helpers: the growth axis (period_end_years) and the benchmark series.
     "chart_utils.py",
+    # Regenerated comparison charts outside the rerun topics.
+    "fcf-growth/charts/comparison_cagr.png",
+    "low-pe/charts/comparison_cagr.png",
+    "low-pe/charts/comparison_drawdown.png",
+    "low-pe/charts/comparison_sortino.png",
+    "low-pe/charts/comparison_capture.png",
+    "net-debt-ebitda/charts/1_comparison_cagr.png",
+    "net-debt-ebitda/charts/2_comparison_drawdown.png",
+    "owner-earnings/charts/2_comparison_drawdown.png",
+    "owner-earnings/charts/3_comparison_sharpe.png",
+    "sustained-roic/charts/1_comparison_cagr.png",
+    "sustained-roic/charts/2_comparison_drawdown.png",
+    "volume-confirmed-momentum/charts/1_comparison_cagr.png",
+    "volume-confirmed-momentum/charts/2_comparison_drawdown.png",
+    "working-capital/charts/comparison_drawdown.png",
+    "working-capital/charts/comparison_sharpe.png",
     # pairs-cointegration reads and writes its own results/, which hold the published pairs file.
     "pairs-cointegration/screen.py",
     "pairs-cointegration/results/cointegrated_pairs.csv",
@@ -1325,6 +1343,93 @@ def dc_wiring(tree, n_floors):
         if not wired_sb:
             out.append((0, 'run_single does not wire dc.same_bars(..., ur=...) into output["same_bars"]'))
     return out
+
+
+def result_markets(path, record):
+    """Single-market files, comparison maps and the exchanges wrapper used by Magic Formula."""
+    if not isinstance(record, dict):
+        return {}
+    if isinstance(record.get("exchanges"), dict):
+        return record["exchanges"]
+    fields = {"portfolio", "portfolios", "benchmark", "benchmark_symbol", "benchmark_name", "annual_returns",
+              "car_metrics", "ranked", "rank", "verdict", "excess_cagr", "comparison"}
+    if path.name == "exchange_comparison.json":
+        return {k: v for k, v in record.items() if isinstance(v, dict)}
+    if fields.intersection(record):
+        key = record.get("universe") or record.get("exchange") or record.get("market")
+        if not isinstance(key, str):
+            key = path.stem.removeprefix("returns_").removesuffix("_results").split("_metrics_")[-1]
+        return {key: record}
+    return {k: v for k, v in record.items() if isinstance(v, dict) and fields.intersection(v)}
+
+
+def benchmark_rank_problem(data, key):
+    """Check the file's verdict and the chart rule independently of the size or sign of excess."""
+    codes = chart_utils.exchange_code(key).replace("+", "_").split("_")
+    symbol, _ = get_local_benchmark(codes)
+    if chart_utils.currency_code(key) == "USD":
+        return None
+    if chart_utils.sp500_comparison_verdict(data, key, 0) not in ("thin", "cross_currency"):
+        return "S&P 500 chart ranks a local return against USD"
+    if symbol != "SPY" and not chart_utils.unranked_benchmark(data, key):
+        return None
+    entry = data[key]
+    for node in (entry, entry.get("comparison")):
+        if not isinstance(node, dict):
+            continue
+        verdict = str(node.get("verdict", "")).strip().lower()
+        if (node.get("ranked") is True or node.get("rank") is not None
+                or verdict in (*chart_utils.RANKED_VERDICTS, "win", "loss")):
+            return "results rank a local return against SPY in USD"
+    # Supply an excess even for older formats with no portfolio/spy blocks.
+    if chart_utils.own_index_verdict(data, key, excess=1) != "no_index":
+        return "own-index chart ranks a leg without a comparable benchmark"
+    return None
+
+
+def benchmark_style_problem():
+    """Probe the shared bar renderer without running a generator or writing a figure."""
+    from matplotlib.colors import to_hex
+    from matplotlib.figure import Figure
+
+    data = {"NEW": {"portfolio": {"cagr": 99}}, "NYSE": {"portfolio": {"cagr": 5}}}
+    markets, note = chart_utils.comparable_markets(data)
+    if list(markets) != ["NYSE"] or "NEW" not in note:
+        return "a comparison must name a missing index when it omits the market"
+    fig = Figure()
+    bar, us_bar = chart_utils.market_bars(fig.subplots(), data, list(data), [99, 5], ["red", "blue"])
+    ranked = {chart_utils.OWN_INDEX_STYLE[v][0] for v in chart_utils.RANKED_VERDICTS}
+    if not bar.get_hatch() or to_hex(bar.get_facecolor()) in ranked or us_bar.get_hatch():
+        return "a missing index must produce a hatched bar without a verdict colour"
+    if not any("NEW" in text.get_text() for text in fig.texts):
+        return "a comparison must name the unranked market"
+
+
+def benchmark_rank_problems(root):
+    count, problems = 0, []
+    for folder in sorted(root.glob("*/results")):
+        # A standalone file may have no benchmark name. Keep the same topic's
+        # US series available for the year-by-year check used by the charts.
+        references, files = {}, []
+        for path in sorted(folder.glob("*.json")):
+            try:
+                data = result_markets(path, json.loads(path.read_text()))
+            except json.JSONDecodeError as exc:
+                problems.append(f"{path.relative_to(root)}: {exc}")
+                continue
+            data = {k: v for k, v in data.items() if isinstance(v, dict) and "error" not in v}
+            files.append((path, data))
+            for key, entry in data.items():
+                if chart_utils.currency_code(key) == "USD" and entry.get("annual_returns"):
+                    references[key] = entry
+        for path, data in files:
+            context = references | data
+            for key in data:
+                count += 1
+                problem = benchmark_rank_problem(context, key)
+                if problem:
+                    problems.append(f"{path.relative_to(root)} [{key}]: {problem}")
+    return count, problems
 
 
 def main():
@@ -2735,6 +2840,19 @@ def main():
         print(f"    SELF-TEST FAIL: gate 17 scanned only {scanned17} benchmark-reading topics; "
               "the benchmark anchor has probably stopped matching")
         fails.append(("gate 17 coverage", scanned17))
+
+    # ---- gate 18: a numeric excess can be retained without awarding it a rank
+    checked, bad18 = benchmark_rank_problems(ROOT)
+    if style_problem := benchmark_style_problem():
+        bad18.append(style_problem)
+    print(f"18 BENCHRANK  {checked} market records checked, {len(bad18)} failures")
+    for problem in bad18:
+        print("    BENCHRANK:", problem)
+        fails.append(("cross-currency ranking", problem))
+    probe = {"NEW": {"comparison": {"ranked": True}}}
+    if not checked or not benchmark_rank_problem(probe, "NEW") or benchmark_rank_problem({"NEW": {}}, "NEW"):
+        print("    SELF-TEST FAIL: gate 18 must distinguish an explicit rank from an unranked fallback")
+        fails.append(("gate 18 coverage", checked))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")
