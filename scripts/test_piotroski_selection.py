@@ -6,9 +6,10 @@ On a 90-day market in April 2020 the current-year window holds both FY2019 (read
 (readable 31 March 2019). The income rows set the two years: a line missing its FY2019 balance sheet, its FY2019
 cash flow or its FY2018 balance sheet is not scored, rather than scored against another year. The year before
 is the latest income row ending 300 to 430 days before the current one, never a second FY2019 row a day off. The year
-before's balance sheet ends 300 to 430 days before the current year's, so one sheet never stands for both years. Mutants
+before's balance sheet ends 300 to 430 days before the current year's, so one sheet never stands for both years; of two
+current sheets as near the income row, with the same figures, the later one counts, whatever order they load in. Mutants
 of data_utils.fiscal_year_pair_sql that break any of these must fail. 52-week-low's concentration sweep, which runs its
-topic's fetch itself, writes the same lag_rule block beside each size.
+topic's fetch itself, writes each of its sizes with the same lag_rule block beside it.
 """
 import contextlib
 import io
@@ -53,8 +54,12 @@ LINES = {
     # sheets 310 or 311 days apart, one of them over 180 days from its income year
     "NEW_SHEET_OFF": (before(430), (FY2019 - timedelta(days=190), FY2019 - timedelta(days=500)), YEARS),
     "OLD_SHEET_OFF": (before(300), (FY2019 - timedelta(days=170), FY2019 - timedelta(days=481)), YEARS),
+    # current sheets a day each side of an income year 10 days before FY2019's end: 299 or 301 days after the older one
+    **{f"TIED_{a}_FIRST": ((2017, FY2019 - timedelta(days=10), FY2019 - timedelta(days=310)),
+                           tuple(FY2019 - timedelta(days=d) for d in (a, 20 - a, 310)), YEARS) for a in (9, 11)},
 }
-SCORED = (["FULL", "GAP_300", "GAP_430", "PAIR", "SHEETS_300", "SHEETS_430"], ep(FY2019 - timedelta(days=301)))
+SCORED = (["FULL", "GAP_300", "GAP_430", "PAIR", "SHEETS_300", "SHEETS_430", "TIED_11_FIRST", "TIED_9_FIRST"],
+          ep(FY2019 - timedelta(days=301)))
 TABLES = {
     "income_cache": ("netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE", (1e8, 4e8, 1e9)),
     "balance_cache": ("totalAssets DOUBLE, totalCurrentAssets DOUBLE, totalCurrentLiabilities DOUBLE,"
@@ -95,6 +100,7 @@ CF = "FROM cashflow_cache JOIN years y USING (symbol)\n            "
 SHEETS = f"\n              AND filing_epoch BETWEEN b.bal_epoch - {430 * 86400} AND b.bal_epoch - {300 * 86400}"
 PREV = "inc_prev AS (\n            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,\n                " \
        "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch"
+TIE = ", filing_epoch DESC)"
 # The first three let a statement take any year up to the income row's, as the windows before the fix did.
 MUTANTS = {
     "the current balance sheet picks its own year": (BAL + CUT.format("curr"),
@@ -107,6 +113,8 @@ MUTANTS = {
        for old, new in ((300, 1), (300, 301), (430, 429), (430, 800))},
     "the oldest row in the window taken as the year before": (f"{PREV} DESC", f"{PREV} ASC"),
     "one balance sheet for both years": (SHEETS, ""),
+    "two current sheets as near, either one": (TIE, ")"),
+    "two current sheets as near, the earlier one": (TIE, ", filing_epoch ASC)"),
     **{f"the balance sheets' {old} days at {new}": (SHEETS, SHEETS.replace(str(old * 86400), str(new * 86400)))
        for old, new in ((300, 299), (300, 301), (430, 429), (430, 431))},
 }
@@ -190,12 +198,14 @@ def main():
         check(err is not None, "mutant missed: the error result printed as a summary")
     with open(os.path.join(ROOT, "52-week-low", "run_concentration.py")) as fh:
         src = fh.read()
-    entry = '"lag_rule": lag.block()'
+    entry, dump = '"lag_rule": lag.block()', "json.dump(summary, "
     check(src.count(entry) == 1, "the lag_rule block is not once in 52-week-low/run_concentration.py")
-    for text, want in ((src, True), (src.replace(entry, '"lag_rule": LagRule(bt.LAG_RULES).block()'), False)):
+    check(src.count(dump) == 1, "the summary is not written once in 52-week-low/run_concentration.py")
+    for text, want in ((src, True), (src.replace(entry, '"lag_rule": LagRule(bt.LAG_RULES).block()'), False),
+                       (src.replace(dump, "json.dump({30: summary[30]}, "), False)):
         sizes = concentration(text)
-        check(sizes and all(s.get("lag_rule") == block for s in sizes.values()) == want,
-              f"the concentration sweep's sizes carry their leg's lag_rule: {want} wanted, got {sizes}")
+        check(({n: s.get("lag_rule") for n, s in sizes.items()} == dict.fromkeys(("10", "15", "20", "30"), block)) == want,
+              f"the concentration sweep writes its four sizes, each with its leg's lag_rule: {want} wanted, got {sizes}")
     got = scored(load_topic("piotroski"))
     check(got == SCORED, f"only the lines with every statement for FY2019 and FY2018 are scored, and PAIR's year before is the later "
           f"row: {SCORED}, got {got}")
@@ -204,7 +214,7 @@ def main():
         check(pair.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in data_utils.fiscal_year_pair_sql")
         mod.fiscal_year_pair_sql = lambda epoch, sql=pair.replace(anchor, new): sql
         check(scored(mod) != SCORED, f"mutant missed: {label}")
-    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 5} mutants caught)")
+    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 6} mutants caught)")
 
 
 if __name__ == "__main__":

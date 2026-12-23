@@ -87,6 +87,9 @@ YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
 F_SCORES = {"52-week-low": {"metrics_cache": "\n            "}, "oversold-quality": {"metrics_cache": " "},
             "qarp": {"metrics_cache": " ", "ratios_cache": " "}}
 F_SCORE_YEARS = "fiscal_year_pair_sql(target_epoch)"
+# oversold-quality's old price filter: the lines with a year of profit, and with one of positive operating cash flow
+EARNED, CASH = (f"SELECT DISTINCT symbol FROM {t} WHERE period = 'FY' AND {c} > 0 AND {{sym_filter_sql}}"
+                for t, c in (("income_statement", "netIncome"), ("cash_flow_statement", "operatingCashFlow")))
 # How many days after its period end a US line's year is filed, where it isn't 50: late enough that the year before the us
 # scenario's probe is still in the topic's 400 days on D, so a late probe leaves its line in the book.
 FILED_AFTER = {**dict.fromkeys(YEAR_PAIRS, 80), **dict.fromkeys(F_SCORES, 90)}
@@ -125,9 +128,9 @@ MUTANTS = [
        f"FROM {table}{gap}WHERE filing_epoch <= ?")
       for topic, reads in F_SCORES.items() for table, gap in reads.items()],
     *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400") for topic in F_SCORES],
-    ("oversold-quality", "later_profit", "prices for the lines with a profitable year in the data alone",
-     "FROM income_statement WHERE period = 'FY' AND {sym_filter_sql})",
-     "FROM income_statement WHERE period = 'FY' AND netIncome > 0 AND {sym_filter_sql})"),
+    *[("oversold-quality", "later_profit", f"prices for the lines with a year of {label} in the data alone",
+       "SELECT DISTINCT symbol FROM income_statement WHERE period = 'FY' AND {sym_filter_sql})", f"{sql})")
+      for label, sql in (("profit", EARNED), ("cash", CASH), ("profit and one of cash", f"{EARNED} INTERSECT {CASH}"))],
     ("52-week-low", "age_bound", "the current year without the age bound", F_SCORE_YEARS,
      F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND 0 < ")'),
     ("52-week-low", "age_bound", "a 401-day age bound", F_SCORE_YEARS,
@@ -1010,23 +1013,26 @@ def prior_year(mod, topic):
 
 
 def later_profit(mod, topic):
-    """oversold-quality's whole screen, on a NYSE leg whose lines all lose money and score F 7 on the other tests: it
-    picks them whatever their RSI, and a profitable year after D changes nothing."""
+    """oversold-quality's whole screen, on a NYSE leg whose lines all lose money, burn cash and score F 7 on the other
+    tests: it picks them whatever their RSI, and a year after D with a profit and cash coming in changes nothing."""
     mod.RSI_MAX = 101
     rows, end = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year)
 
     def losing(table, r):
         cols = improving(table, r["symbol"], date.fromisoformat(r["date"]))
-        return {**r, **cols, **({"netIncome": -1e18 / cols["netIncome"]} if "netIncome" in cols else {})}
+        if table == "income_statement":
+            g = cols["netIncome"] / 1e9
+            cols.update(netIncome=-1e9 / g, revenue=1e10 * g, grossProfit=2e9 * g * g)
+        return {**r, **cols, **({"operatingCashFlow": -1e8} if table == "cash_flow_statement" else {})}
     rows.update({t: [losing(t, r) for r in rows[t]] for t in FY_TABLES})
     later = {**rows, **{t: list(rows[t]) for t in FY_TABLES}}
     for s in LINES:
         for t, rs in fy_rows(s, end, end + timedelta(days=50), "USD", improving).items():
             later[t] += rs
     got, after = (book(mod, topic, r, ["NYSE"], 0, whole=True) for r in (rows, later))
-    check(got, f"{topic}: a leg of lines that lose money and score F 7 gives an empty book")
+    check(got, f"{topic}: a leg of lines that lose money, burn cash and score F 7 gives an empty book")
     check(after == got, f"{topic}: with a profitable year after {D} the book is {after}, not {got}")
-    print(f"  {topic}: a line that has never made a profit is priced and picked, and a later profit changes nothing")
+    print(f"  {topic}: a line that has never made a profit or cash is priced and picked, and a later year of both changes nothing")
 
 
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
