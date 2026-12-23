@@ -354,6 +354,39 @@ def dc_same_bars_failures(du_mod, bar_file):
     if dc.same_bars(con, leg("OFF1", ["NEAR1", "NEAR2"])["period_data"], ur=None, offset_days=1,
                     isin_dedup=False) is not None:
         out.append("dc.same_bars offset_days=1 must not read the rebalance date's bar")
+    # Live sec_key table (after mark_nvdr_twins / mark_class_twins): unlinked NVDR or SAO lines with conflicting
+    # ISINs must NOT be exempted by ticker name, while genuinely linked twins and same-ISIN pairs are exempted.
+    con2 = duckdb.connect(":memory:")
+    con2.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
+                 "volume DOUBLE)")
+    con2.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
+    sec_rows = []
+    for w, d in enumerate(DATES[:4]):
+        ep_d = epoch(plus(d, 1))
+        for pair, base_px, base_vol in (
+                (("NVOK.BK", "NVOK-R.BK"), 20.0, 2000.0),         # valid NVDR twin: linked by mark_nvdr_twins
+                (("NVBAD.BK", "NVBAD-R.BK"), 30.0, 3000.0),       # conflicting ISIN: NOT linked by check N
+                (("BRAA3.SA", "BRAA4.SA"), 40.0, 4000.0),         # valid SAO class twin (NULL ISIN -> sec_key=BRAA3.SA)
+                (("BADD3.SA", "BADD4.SA"), 50.0, 5000.0)):        # conflicting SAO ISIN issuers: NOT linked
+            for s in pair:
+                sec_rows.append((s, ep_d, base_px + w, base_px + w, base_vol + w))
+    con2.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?)", sec_rows)
+    con2.executemany("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [
+        ("NVOK.BK", "TH0001010000"), ("NVOK-R.BK", "TH0001010R00"),
+        ("NVBAD.BK", "TH0002010000"), ("NVBAD-R.BK", "TH9999010R00"),
+        ("BRAA3.SA", None), ("BRAA4.SA", None),
+        ("BADD3.SA", "BRAAAAACNOR1"), ("BADD4.SA", "BRBBBBACNPR2"),
+    ])
+    du_mod.mark_nvdr_twins(con2)
+    du_mod.mark_class_twins(con2)
+    sec_leg = leg("SEC", ["NVOK.BK", "NVOK-R.BK", "NVBAD.BK", "NVBAD-R.BK",
+                          "BRAA3.SA", "BRAA4.SA", "BADD3.SA", "BADD4.SA"])["period_data"]
+    got_sec = dc.same_bars(con2, sec_leg, ur=ur, offset_days=1, isin_dedup=True)
+    pairs_sec = sorted(tuple(p["pair"]) for p in (got_sec or {}).get("pairs", []))
+    want_sec = [("BADD3.SA", "BADD4.SA"), ("NVBAD-R.BK", "NVBAD.BK")]
+    if pairs_sec != want_sec:
+        out.append(f"dc.same_bars with live sec_key: {pairs_sec}, want {want_sec}")
+    con2.close()
     con.close()
     return out
 
@@ -441,6 +474,7 @@ MUTANTS = {
     "dc.same_bars drops holdings_full": ("du", [('held |= {h.get("symbol") for h in p.get("holdings_full") or [] if h.get("symbol")}',
                                                  "pass")]),
     "dc.same_bars strips real CASH ticker": ("du", [('.startswith("CASH (")', '.startswith("CASH")')]),
+    "dc.same_bars ignores live sec_key": ("du", [('if "sec_key" in cols:', "if False:")]),
 }
 
 

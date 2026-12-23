@@ -3896,7 +3896,12 @@ def gate15_failures():
             for label, old, new in (
                 ("same_bars skipped", "    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)\n", ""),
                 ("same_bars drops ur", "dc.same_bars(con, results, ur=ur,", "dc.same_bars(con, results,"),
+                ("same_bars wrong receiver", "dc.same_bars(con, results, ur=ur,", "other.same_bars(con, results, ur=ur,"),
                 ("same_bars key omitted", '        **({"same_bars": same_bars_block} if same_bars_block else {}),\n', ""),
+                ("same_bars written to unused dict",
+                 '        **({"same_bars": same_bars_block} if same_bars_block else {}),\n    })',
+                 '    })\n    _unused = {"same_bars": same_bars_block}'),
+                ("same_bars value ignored", '"same_bars": same_bars_block', '"same_bars": None'),
             ):
                 m = src.replace(old, new, 1)
                 check(m != src, f"gate 15 dc-3 mutant {label} found nothing to change in {t}")
@@ -3996,6 +4001,27 @@ def committed_scan_failures(scan=dc_committed_problems):
             "lag_rule" not in why[nolag]:
         return [f"the walk over committed files counts {n} with a block and refuses {found}, want {len(files)} and "
                 f"{old} for its turnover, {nolag} for its lag_rule"]
+    # A flagged or malformed same_bars block inside exchange_comparison.json (no top-level data_checks, no
+    # sibling per-leg file) is refused with its exchange key, while a clean comparison passes.
+    comp_rel = "fcf-conversion/results/exchange_comparison.json"
+    bad_sb = {"min_windows": 3, "pairs": [{"pair": ["A00.BK", "COPY.BK"], "windows": ["2020-07-02"],
+                                           "own_windows": ["2020-07-02"]}]}
+    comp_cases = (
+        ("clean comparison", {"SET": {"data_checks": {"mode": "on"}}}, []),
+        ("flagged comparison leg", {"SET": {"data_checks": {"mode": "on"}, "same_bars": bad_sb}},
+         [f"{comp_rel}[SET]"]),
+        ("malformed same_bars comparison leg", {"SET": {"data_checks": {"mode": "on"}, "same_bars": None}},
+         [f"{comp_rel}[SET]"]),
+    )
+    for label, comp, want_found in comp_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "fcf-conversion", "results"))
+            shutil.copy(os.path.join(ROOT, "fcf-conversion", "backtest.py"), os.path.join(tmp, "fcf-conversion"))
+            with open(os.path.join(tmp, comp_rel), "w") as fh:
+                json.dump(comp, fh)
+            got = sorted(p for p, _ in scan(pathlib.Path(tmp))[1])
+        if got != want_found:
+            return [f"the walk over {label} refuses {got}, want {want_found}"]
     return []
 
 
@@ -4195,31 +4221,46 @@ GATE15_RESULTS_MUTANTS = {
     "a US leg's dated count not checked": ("count(dated) and dated <= rows if us", "True if us"),
     "a US leg with every row dated refused": ("count(dated) and dated <= rows if us", "count(dated) and dated < rows if us"),
     "a dated count off the US passed": ("if us else dated is None", "if us else True"),
-    "a same_bars block ignored": ('    if "same_bars" in res:\n', "    if False:\n"),
+    "a same_bars block ignored": ('    if not isinstance(res, dict) or "same_bars" not in res:\n', "    return None\n    if not isinstance(res, dict):\n"),
     "a malformed same_bars block passed": (
-        '        if not isinstance(sb, dict) or not isinstance(sb.get("pairs"), list):\n',
-        '        if not isinstance(sb, dict):\n'),
-    "a non-empty same_bars pair list passed": ('        if sb["pairs"]:\n', "        if False:\n"),
+        '    if not isinstance(sb, dict) or not isinstance(sb.get("pairs"), list):\n',
+        '    if not isinstance(sb, dict):\n'),
+    "a non-empty same_bars pair list passed": ('    if sb["pairs"]:\n', "    if False:\n"),
+    "a flagged comparison leg passed": (
+        '            elif isinstance(res, dict) and "data_checks" not in res:\n', "            elif False:\n"),
     "rows counted as True passed": ("count = lambda x: type(x) is int and x >= 0",
                                     "count = lambda x: isinstance(x, int) and x >= 0"),
 }
 
 
 def same_bars_e2e_failures(tmp):
-    """End-to-end dc-3 same_bars gate on fcf-conversion: adding COPY.BK with A00.BK's exact bars under another ISIN
-    causes a mode-on run to emit a non-empty same_bars block naming ['A00.BK', 'COPY.BK'] that gate 15 refuses,
-    while uncapped mode omits it; covering COPY.BK via line_starts, line_ends, or known removes same_bars and
-    passes gate 15."""
+    """End-to-end dc-3 same_bars gate on fcf-conversion: adding COPY.BK or an unlinked NVDR-named copy A00-R.BK
+    (conflicting ISIN) with A00.BK's exact bars causes a mode-on run to emit a non-empty same_bars block that
+    gate 15 refuses, while uncapped mode omits it; covering COPY.BK via line_starts, line_ends, or known removes
+    same_bars and passes gate 15."""
+    def clone_a00(src, sym, isin):
+        src.execute("INSERT INTO profile SELECT ?, exchange, country, ?, sector, marketCap, "
+                    "isActivelyTrading, currency, 'Copy Corp', cik, isFund, isEtf, isAdr "
+                    "FROM profile WHERE symbol = 'A00.BK'", [sym, isin])
+        for tbl in ("financial_ratios", "key_metrics", "income_statement", "cash_flow_statement", "stock_eod"):
+            cols = [r[0] for r in src.execute(f"DESCRIBE {tbl}").fetchall()]
+            sel = ", ".join(["?" if c == "symbol" else c for c in cols])
+            src.execute(f"INSERT INTO {tbl} SELECT {sel} FROM {tbl} WHERE symbol = 'A00.BK'", [sym])
+
+    f = []
+    # Unlinked NVDR-named copy with conflicting ISIN: check N does not link it, so both are held and must be refused.
+    src_nv = fcf_source()
+    clone_a00(src_nv, "A00-R.BK", "TH9999000R00")
+    res_nv, _ = run_topic("fcf-conversion", src_nv, "ltp", "on", tmp, tag=".sb_nvbad")
+    sb_nv = res_nv.get("same_bars")
+    if not sb_nv or [tuple(p["pair"]) for p in sb_nv.get("pairs", [])] != [("A00-R.BK", "A00.BK")]:
+        f.append(f"unlinked NVDR-named copy not reported in same_bars: {sb_nv}")
+    if not dc_results_problem(res_nv):
+        f.append("gate 15 did not refuse dc-3 results file with unlinked NVDR-named copy")
+
     src = fcf_source()
     copy_sym = "COPY.BK"
-    src.execute("INSERT INTO profile SELECT ?, exchange, country, 'TH0099999999', sector, marketCap, "
-                "isActivelyTrading, currency, 'Copy Corp', cik, isFund, isEtf, isAdr "
-                "FROM profile WHERE symbol = 'A00.BK'", [copy_sym])
-    for tbl in ("financial_ratios", "key_metrics", "income_statement", "cash_flow_statement", "stock_eod"):
-        cols = [r[0] for r in src.execute(f"DESCRIBE {tbl}").fetchall()]
-        sel = ", ".join(["?" if c == "symbol" else c for c in cols])
-        src.execute(f"INSERT INTO {tbl} SELECT {sel} FROM {tbl} WHERE symbol = 'A00.BK'", [copy_sym])
-    f = []
+    clone_a00(src, copy_sym, "TH0099999999")
     res_on, _ = run_topic("fcf-conversion", src, "ltp", "on", tmp, tag=".sb_on")
     sb = res_on.get("same_bars")
     if not sb or [tuple(p["pair"]) for p in sb.get("pairs", [])] != [("A00.BK", copy_sym)]:

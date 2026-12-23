@@ -2758,9 +2758,14 @@ def _sao_issuer(symbol):
     return symbol[:4] if symbol.endswith(".SA") else None
 
 
-def same_bars_twin(a, b, class_twins, isin):
-    """Why two held lines are one security the rules key already, or None. isin: each line's profile ISIN on a leg
-    whose ISIN dedup books one line of an ISIN a period, else empty."""
+def same_bars_twin(a, b, class_twins, isin, sec_keys=None):
+    """Why two held lines are one security the rules key already, or None. When `sec_keys` is provided (each
+    line's live security key from isin_map, COALESCE(sec_key, isin, symbol), as _twin_ranked_sql partitions by),
+    a pair is exempt if and only if both lines share one security key: conflicting ISINs that check N or
+    mark_class_twins left unlinked are never exempted by ticker name. Without `sec_keys` (an offline bars scan),
+    exempts check N NVDR names, SAO class-twin prefixes when `class_twins` is True, and equal non-empty ISINs."""
+    if sec_keys is not None:
+        return "same security key" if sec_keys.get(a) and sec_keys.get(a) == sec_keys.get(b) else None
     if any(x.endswith("-R.BK") and y == x[:-len("-R.BK")] + ".BK" for x, y in ((a, b), (b, a))):
         return "check N twin"
     if class_twins and _sao_issuer(a) is not None and _sao_issuer(a) == _sao_issuer(b):
@@ -2771,7 +2776,7 @@ def same_bars_twin(a, b, class_twins, isin):
 
 
 def same_bars_pairs(first_bars_by_date, starts=None, ends=None, class_twins=False, isin=None,
-                    min_windows=SAME_BARS_MIN_WINDOWS):
+                    min_windows=SAME_BARS_MIN_WINDOWS, sec_keys=None):
     """(listed, exempt): pairs of held lines whose first window bars match (close to the cent, volume) in
     min_windows or more rebalance windows. first_bars_by_date maps rebalance date to {symbol: (bar date, close in
     cents, volume)} for traded first bars. Each record holds {"pair", "windows"}; a listed pair adds "own_windows",
@@ -2791,7 +2796,7 @@ def same_bars_pairs(first_bars_by_date, starts=None, ends=None, class_twins=Fals
         if len(days) < min_windows:
             continue
         rec = {"pair": [a, b], "windows": [da for da, _ in days]}
-        why = same_bars_twin(a, b, class_twins, isin)
+        why = same_bars_twin(a, b, class_twins, isin, sec_keys=sec_keys)
         own = [da for da, db in days
                if all(starts.get(x, "") <= dx <= ends.get(x, "9999-12-31") for x, dx in ((a, da), (b, db)))]
         if why:
@@ -3197,15 +3202,24 @@ class DataChecks:
                 cf, vf = float(c), float(v)
                 if math.isfinite(cf) and math.isfinite(vf) and vf > 0:
                     first[rd][s] = (utc_date(ep).isoformat(), round(cf * 100), round(vf))
-        isin = {}
+        isin, sec_keys = {}, None
         if isin_dedup:
-            isin = {s: i for s, i in con.execute(
-                f"SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) FROM {isin_table} "
-                f"WHERE symbol IN ({syms}) GROUP BY symbol").fetchall() if i}
+            cols = {r[0] for r in con.execute(f"DESCRIBE {isin_table}").fetchall()}
+            if "sec_key" in cols:
+                sec_keys = {s: k for s, k in con.execute(
+                    f"SELECT symbol, COALESCE(MIN(sec_key), MIN(NULLIF(UPPER(TRIM(isin)), '')), symbol) "
+                    f"FROM {isin_table} WHERE symbol IN ({syms}) GROUP BY symbol").fetchall()}
+                for s in lines:
+                    sec_keys.setdefault(s, s)
+            else:
+                isin = {s: i for s, i in con.execute(
+                    f"SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) FROM {isin_table} "
+                    f"WHERE symbol IN ({syms}) GROUP BY symbol").fetchall() if i}
         starts = {s: d for s, (d, _) in ur.starts.items()} if ur is not None else {}
         ends = {s: d for s, (d, _) in ur.ends.items()} if ur is not None else {}
         class_twins = bool(ur.cfg.get("class_twins")) if ur is not None else False
-        listed, _ = same_bars_pairs(first, starts=starts, ends=ends, class_twins=class_twins, isin=isin)
+        listed, _ = same_bars_pairs(first, starts=starts, ends=ends, class_twins=class_twins, isin=isin,
+                                    sec_keys=sec_keys)
         return {"min_windows": SAME_BARS_MIN_WINDOWS, "pairs": listed} if listed else None
 
     def summary(self):

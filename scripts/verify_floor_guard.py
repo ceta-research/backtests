@@ -971,6 +971,23 @@ def lag_census(files):
     return out
 
 
+def same_bars_problem(res):
+    """Why a results node's same_bars block cannot be committed, or None. Absent same_bars passes (clean runs
+    omit the key); any malformed same_bars block or non-empty pairs list is refused fail-closed."""
+    if not isinstance(res, dict) or "same_bars" not in res:
+        return None
+    sb = res["same_bars"]
+    if not isinstance(sb, dict) or not isinstance(sb.get("pairs"), list):
+        return f"same_bars block malformed: {sb!r}"
+    if sb["pairs"]:
+        names = [f"{p['pair'][0]}/{p['pair'][1]}"
+                 if isinstance(p, dict) and isinstance(p.get("pair"), list) and len(p["pair"]) == 2
+                 else repr(p) for p in sb["pairs"]]
+        return (f"same_bars lists {len(names)} unexplained identical-bars pair(s): "
+                + ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else ""))
+    return None
+
+
 def dc_results_problem(res, stated=False, lagged=False):
     """Why a results file of an opted-in topic can't be committed, or None. A file with no data_checks
     block predates the opt-in; the uncapped attribution arm is never published; BCE-PY.TO is held only in
@@ -997,16 +1014,9 @@ def dc_results_problem(res, stated=False, lagged=False):
     stale = ((res.get("dividend_streak") or {}).get("one_off") or {}).get("stale")
     if stale:   # dividend-growth: a one-off entry whose vendor row moved or changed is a list to fix first
         return f"dividend_streak lists one-off entries no vendor row matches: {stale[:3]}"
-    if "same_bars" in res:
-        sb = res["same_bars"]
-        if not isinstance(sb, dict) or not isinstance(sb.get("pairs"), list):
-            return f"same_bars block malformed: {sb!r}"
-        if sb["pairs"]:
-            names = [f"{p['pair'][0]}/{p['pair'][1]}"
-                     if isinstance(p, dict) and isinstance(p.get("pair"), list) and len(p["pair"]) == 2
-                     else repr(p) for p in sb["pairs"]]
-            return (f"same_bars lists {len(names)} unexplained identical-bars pair(s): "
-                    + ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else ""))
+    why = same_bars_problem(res)
+    if why:
+        return why
     cm = res.get("cost_model")
     if stated and cm is not None and not (isinstance(cm, dict) and "turnover" in cm):
         return ("cost_model states no turnover convention, and the topic's backtest.py writes one: the file comes "
@@ -1045,6 +1055,12 @@ def dc_committed_problems(root):
             why = dc_results_problem(res, stated, lagged and rel not in pins)
             if why:
                 found.append((rel, why))
+            elif isinstance(res, dict) and "data_checks" not in res:
+                for leg, node in sorted(res.items()):
+                    if isinstance(node, dict) and "data_checks" in node:
+                        leg_why = same_bars_problem(node)
+                        if leg_why:
+                            found.append((f"{rel}[{leg}]", leg_why))
     found += [(rel, f"pinned in {LAG_PINS}, but no data-checks topic's results file") for rel in sorted(pins)
               if rel not in walked]
     return n, found
@@ -1099,14 +1115,41 @@ def dc_wiring(tree, n_floors):
                 or (isinstance(n, ast.alias) and n.name == "DATA_CHECKS_V3")
                 for n in ast.walk(tree))
     if is_v3:
-        sb_calls = [c for r in runs for c in ast.walk(r) if isinstance(c, ast.Call) and _callee(c) == "same_bars"]
-        if not sb_calls or not all(any(k.arg == "ur" for k in c.keywords) for c in sb_calls):
-            out.append((0, "run_single does not call dc.same_bars(..., ur=...): identical-bars copies would pass"))
-        writes_sb = any(isinstance(n, ast.Dict)
-                        and any(isinstance(k, ast.Constant) and k.value == "same_bars" for k in n.keys)
-                        for r in runs for n in ast.walk(r))
-        if not writes_sb:
-            out.append((0, 'run_single writes no "same_bars" block'))
+        is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                              and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
+                              and c.func.attr == "same_bars" and any(k.arg == "ur" for k in c.keywords))
+        sb_vars = set()
+        for r in runs:
+            for n in ast.walk(r):
+                if isinstance(n, ast.Assign) and is_dc_sb(n.value):
+                    sb_vars |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+                elif isinstance(n, ast.AnnAssign) and is_dc_sb(n.value) and isinstance(n.target, ast.Name):
+                    sb_vars.add(n.target.id)
+        uses_sb = lambda v: is_dc_sb(v) or (isinstance(v, ast.Name) and v.id in sb_vars)
+        dict_writes_sb = lambda node: any(
+            isinstance(d, ast.Dict) and any(
+                isinstance(k, ast.Constant) and k.value == "same_bars" and uses_sb(v)
+                for k, v in zip(d.keys, d.values))
+            for d in ast.walk(node))
+        wired_sb = False
+        for r in runs:
+            for n in ast.walk(r):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "update" \
+                        and isinstance(n.func.value, ast.Name) and n.func.value.id == "output" \
+                        and any(dict_writes_sb(a) for a in n.args):
+                    wired_sb = True
+                elif isinstance(n, ast.Assign) and any(
+                        isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id == "output"
+                        and isinstance(t.slice, ast.Constant) and t.slice.value == "same_bars"
+                        for t in n.targets) and uses_sb(n.value):
+                    wired_sb = True
+                elif isinstance(n, ast.Assign) and any(
+                        isinstance(t, ast.Name) and t.id == "output" for t in n.targets) and dict_writes_sb(n.value):
+                    wired_sb = True
+                elif isinstance(n, ast.Return) and n.value is not None and dict_writes_sb(n.value):
+                    wired_sb = True
+        if not wired_sb:
+            out.append((0, 'run_single does not wire dc.same_bars(..., ur=...) into output["same_bars"]'))
     return out
 
 
@@ -2153,10 +2196,16 @@ def main():
         fails.append(("gate 15 false positive", "wired probe"))
     ok15_v3 = (ok15.replace("from data_utils import ", "from data_utils import DATA_CHECKS_V3, ")
                .replace("\ndef fetch_data_via_api", "\nDATA_CHECKS = DATA_CHECKS_V3\ndef fetch_data_via_api")
-               + "    sb = dc.same_bars(con, results, ur=ur)\n    out = {**({'same_bars': sb} if sb else {})}\n")
-    for label, src in (("dc-3 same_bars skipped", ok15_v3.replace("    sb = dc.same_bars(con, results, ur=ur)\n", "")),
-                       ("dc-3 same_bars drops ur", ok15_v3.replace(", ur=ur", "")),
-                       ("dc-3 same_bars key omitted", ok15_v3.replace("'same_bars': sb", "'other': sb"))):
+               + "    sb = dc.same_bars(con, results, ur=ur)\n"
+               + "    output.update({**({'same_bars': sb} if sb else {})})\n")
+    for label, src in (
+            ("dc-3 same_bars skipped", ok15_v3.replace("    sb = dc.same_bars(con, results, ur=ur)\n", "")),
+            ("dc-3 same_bars drops ur", ok15_v3.replace(", ur=ur", "")),
+            ("dc-3 same_bars on wrong receiver", ok15_v3.replace("dc.same_bars(", "other.same_bars(")),
+            ("dc-3 same_bars key omitted", ok15_v3.replace("'same_bars': sb", "'other': sb")),
+            ("dc-3 same_bars written to unused dict",
+             ok15_v3.replace("output.update(", "unused = (")),
+            ("dc-3 same_bars value ignored", ok15_v3.replace("'same_bars': sb", "'same_bars': None"))):
         if not dc_wiring(ast.parse(src), 1):
             print(f"    SELF-TEST FAIL: gate 15 no longer flags {label}")
             fails.append(("gate 15 probe", label))
