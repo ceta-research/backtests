@@ -4,8 +4,9 @@ period writes its error file, and every run's file carries its leg's lag_rule bl
 
 On a 90-day market in April 2020 the current-year window holds both FY2019 (readable 30 March 2020) and FY2018
 (readable 31 March 2019). The income rows set the two years: a line missing its FY2019 balance sheet, its FY2019
-cash flow or its FY2018 balance sheet is not scored, rather than scored against another year. Mutants that let a
-statement pick its own year must fail.
+cash flow or its FY2018 balance sheet is not scored, rather than scored against another year. The year before
+is the latest income row ending 300 to 430 days before the current one, never a second FY2019 row a day off. Mutants of
+data_utils.fiscal_year_pair_sql that break either must fail.
 """
 import contextlib
 import io
@@ -19,19 +20,33 @@ import duckdb
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data_utils import utc_epoch as ep   # noqa: E402
+from data_utils import fiscal_year_pair_sql, utc_epoch as ep   # noqa: E402
 from test_data_checks import ROOT, check, load_topic, topic_from_text   # noqa: E402
 
 R = date(2020, 4, 1)
 LAG = timedelta(days=90)
 YEARS = (2017, 2018, 2019)
-# line: the years each statement has (income, balance, cash flow)
+FY2019 = date(2019, 12, 31)
+
+
+def before(*days):
+    """Income's years: FY2017, FY2019 and rows ending these days before FY2019's end."""
+    return (2017, 2019, *(FY2019 - timedelta(days=d) for d in days))
+
+
+# line: the years each statement has (income, balance, cash flow), or a row's period end where it isn't 31 December
 LINES = {
     "FULL": (YEARS, YEARS, YEARS),
     "NO_BAL_2019": (YEARS, (2017, 2018), YEARS),
     "NO_CF_2019": (YEARS, YEARS, (2017, 2018)),
     "NO_BAL_2018": (YEARS, (2017, 2019), YEARS),
+    "NO_INC_2018": (before(), YEARS, YEARS),
+    "TWO_INC_2019": (before(1), YEARS, YEARS),
+    **{f"GAP_{d}": (before(d), YEARS, YEARS) for d in (299, 300, 430, 431)},
+    # two rows in the window: only the later one, 301 days back, is within 180 days of the older balance sheet
+    "PAIR": (before(301, 429), (FY2019 - timedelta(days=130), 2019), YEARS),
 }
+SCORED = ["FULL", "GAP_300", "GAP_430", "PAIR"]
 TABLES = {
     "income_cache": ("netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE", (1e8, 4e8, 1e9)),
     "balance_cache": ("totalAssets DOUBLE, totalCurrentAssets DOUBLE, totalCurrentLiabilities DOUBLE,"
@@ -52,9 +67,9 @@ def db():
             vals = TABLES[t][1]
             marks = ", ".join("?" * (len(vals) + 4))
             for y in years:
-                end = date(y, 12, 31)
+                end = date(y, 12, 31) if isinstance(y, int) else y
                 con.execute(f"INSERT INTO {t} VALUES ({marks})",
-                            [s, *[v * (1 + 0.1 * (y - 2017)) for v in vals], ep(end), "FY", ep(end + LAG)])
+                            [s, *[v * (1 + 0.1 * (end.year - 2017)) for v in vals], ep(end), "FY", ep(end + LAG)])
     return con
 
 
@@ -62,17 +77,22 @@ def scored(mod):
     return sorted(mod.screen_and_score(db(), R, 0))
 
 
-CUT = "WHERE avail_epoch <= ? AND ABS(filing_epoch - y.{0}_epoch) < 180 * 86400"
+CUT = f"WHERE avail_epoch <= {ep(R)}" + " AND ABS(filing_epoch - y.{0}_epoch) < 180 * 86400"
 BAL = "FROM balance_cache JOIN years y USING (symbol)\n            "
 CF = "FROM cashflow_cache JOIN years y USING (symbol)\n            "
-# Each lets a statement take any readable year up to the income row's, as the windows before the fix did.
+PREV = "inc_prev AS (\n            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,\n                " \
+       "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch"
+# The first three let a statement take any year up to the income row's, as the windows before the fix did.
 MUTANTS = {
     "the current balance sheet picks its own year": (BAL + CUT.format("curr"),
-                                                     BAL + "WHERE avail_epoch <= ? AND filing_epoch <= y.curr_epoch"),
+                                                     BAL + "WHERE filing_epoch <= y.curr_epoch"),
     "the previous balance sheet picks its own year": (BAL + CUT.format("prev"),
-                                                      BAL + "WHERE avail_epoch <= ? AND filing_epoch <= y.prev_epoch"),
+                                                      BAL + "WHERE filing_epoch <= y.prev_epoch"),
     "the cash flow picks its own year": (CF + CUT.format("curr"),
-                                         CF + "WHERE avail_epoch <= ? AND filing_epoch <= y.curr_epoch"),
+                                         CF + "WHERE filing_epoch <= y.curr_epoch"),
+    **{f"the year-before window's {old} days at {new}": (f"ic.curr_epoch - {old * 86400}", f"ic.curr_epoch - {new * 86400}")
+       for old, new in ((300, 1), (300, 301), (430, 429), (430, 800))},
+    "the oldest row in the window taken as the year before": (f"{PREV} DESC", f"{PREV} ASC"),
 }
 
 
@@ -136,14 +156,12 @@ def main():
                                            tmp, "piotroski_noguard"), os.path.join(tmp, "out2.json"))
         check(err is not None, "mutant missed: the error result printed as a summary")
     got = scored(load_topic("piotroski"))
-    check(got == ["FULL"], f"only the line with every statement for FY2019 and FY2018 is scored, got {got}")
-    with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
-        src = fh.read()
-    with tempfile.TemporaryDirectory() as tmp:
-        for i, (label, (anchor, new)) in enumerate(MUTANTS.items()):
-            check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in piotroski/backtest.py")
-            got = scored(topic_from_text(src.replace(anchor, new), tmp, f"piotroski_years_{i}"))
-            check(got != ["FULL"], f"mutant missed: {label}")
+    check(got == SCORED, f"only the lines with every statement for FY2019 and FY2018 are scored, got {got}")
+    mod, pair = load_topic("piotroski"), fiscal_year_pair_sql(ep(R))
+    for label, (anchor, new) in MUTANTS.items():
+        check(pair.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in data_utils.fiscal_year_pair_sql")
+        mod.fiscal_year_pair_sql = lambda epoch, sql=pair.replace(anchor, new): sql
+        check(scored(mod) != SCORED, f"mutant missed: {label}")
     print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 4} mutants caught)")
 
 

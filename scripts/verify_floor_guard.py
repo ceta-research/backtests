@@ -245,6 +245,9 @@ SCOPE_ALLOW = {
     "margin-expansion/README.md",
     "pe-compression/README.md",
     "sustained-roic/README.md",
+    "52-week-low/README.md",
+    "oversold-quality/README.md",
+    "qarp/README.md",
     "fcf-growth/README.md",
     "industry-leader/README.md",
     "market-share/README.md",
@@ -945,12 +948,13 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "price-momentum", "relative-strength", "value-momentum", "volume-confirmed-momentum", "quality-momentum",
               "garp", "revenue-accel", "small-cap", "earnings-consistency", "cash-conversion",
               "fcf-compounders", "margin-expansion", "pe-compression", "sustained-roic",
-              "fcf-growth", "industry-leader", "market-share", "working-capital"}
+              "fcf-growth", "industry-leader", "market-share", "working-capital",
+              "52-week-low", "oversold-quality", "qarp"}
 LAG_PENDING = {
-    '52-week-low', 'analyst-revision', 'asset-growth', 'beat-streaks', 'cyclical-timing', 'defensive-quality',
+    'analyst-revision', 'asset-growth', 'beat-streaks', 'cyclical-timing', 'defensive-quality',
     'deleveraging', 'earnings-surprise', 'equity-growth', 'fcf-conversion',
     'high-yield-quality', 'ma-arbitrage', 'ocf-growth',
-    'oversold-quality', 'pead', 'post-earnings-dip', 'pre-earnings', 'qarp', 'revenue-surprise',
+    'pead', 'post-earnings-dip', 'pre-earnings', 'revenue-surprise',
     'sector-pe-compression', 'sp500-survivorship', 'stock-split', 'upgrade-cluster'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
