@@ -2560,6 +2560,10 @@ def main():
     if lag_handoffs(ok16 + ok16[ok16.index("    lag = LagRule"):]):   # capex-efficiency's main: a rule a leg, twice over
         print("    SELF-TEST FAIL: gate 16 faults a run that builds a rule for each of two legs")
         fails.append(("gate 16 false positive", "two legs"))
+    two_fetches = ok16.replace("lag=lag)\n", "lag=lag)\n    more = fetch_data_via_api(client, ex, lag=lag)\n")
+    if two_fetches == ok16 or lag_handoffs(two_fetches):
+        print("    SELF-TEST FAIL: gate 16 faults a run that hands one rule to two fetches")
+        fails.append(("gate 16 false positive", "two fetches"))
     if lag_census({**census, "a-pairs-topic": pairs16}):
         print("    SELF-TEST FAIL: gate 16 faults a pairs topic that hands its rule over")
         fails.append(("gate 16 false positive", "pairs hand-off"))
