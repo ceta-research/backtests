@@ -102,7 +102,7 @@ python3 working-capital/generate_charts.py
 | `stock_eod` | `adjClose` | Price returns |
 | `profile` | `exchange` | Universe filter |
 
-**Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. Each income year is paired with its own balance sheet, and the year counts once both are public. The year before is the company's own latest readable row with an earlier period end. A current year made public more than 400 days before the rebalance isn't used, so a company that stopped filing drops out, and so does one whose newest year has zero or negative working capital.
+**Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. Each income year is paired with its own balance sheet, and the year counts once both are public. The year before is the company's own latest row ending 300 to 430 days before the current one. A current year made public more than 400 days before the rebalance isn't used, so a company that stopped filing drops out, and so does one whose newest year has zero or negative working capital.
 
 ---
 

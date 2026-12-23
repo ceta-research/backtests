@@ -44,7 +44,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2,
+                        PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -194,7 +195,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
     Reads each FY row from the day lag rule lr-2 makes it public.
     The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
-    own latest readable row with an earlier period end.
+    own latest row ending 300 to 430 days before it (PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS).
 
     Computes YoY FCF and OCF growth from FY cash flow filings.
     Returns list of (symbol, market_cap) tuples sorted by FCF growth DESC.
@@ -216,7 +217,7 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST) AS rn
             FROM fcf_cache
             JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM cf_current WHERE rn = 1) c ON c.sym = symbol
-            WHERE avail_epoch <= ? AND filing_epoch < curr_epoch
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         km AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
@@ -246,8 +247,8 @@ def screen_stocks(con, target_date, mktcap_min):
           AND km.marketCap > ?
         ORDER BY fcf_growth DESC, cc.symbol
         LIMIT ?
-    """, [target_epoch, oldest_epoch, target_epoch, target_epoch, target_epoch,
-          FCF_GROWTH_MIN, OCF_GROWTH_MIN, ROE_MIN, DE_MAX,
+    """, [target_epoch, oldest_epoch, PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,
+          target_epoch, target_epoch, FCF_GROWTH_MIN, OCF_GROWTH_MIN, ROE_MIN, DE_MAX,
           mktcap_min, MAX_STOCKS]).fetchall()
 
     return [(r[0], r[1]) for r in rows]

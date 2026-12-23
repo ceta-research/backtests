@@ -88,6 +88,7 @@ FILED_AFTER = dict.fromkeys(YEAR_PAIRS, 80)
 # Each year-pair topic's read of its current year, bounded by age: the table's name.
 CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "market-share": "income_cache",
                 "working-capital": "inc_cache"}
+PRIOR_CUT = "WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?"   # their read of the year before
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -343,9 +344,11 @@ MUTANTS = [
        f"the {table.split('_')[0]} read cut on the period end",
        f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
       for topic, tables in YEAR_PAIRS.items() for table in tables],
-    *[(topic, "hkse_2009", "the year before anchored on the rebalance date",
-       "WHERE avail_epoch <= ? AND filing_epoch < curr_epoch", "WHERE filing_epoch <= ? - 410 * 86400")
-      for topic in YEAR_PAIRS],
+    *[(topic, "hkse_2009", "the year before anchored on the rebalance date", PRIOR_CUT,
+       f"WHERE filing_epoch <= {ep(date(2010, 4, 15) - timedelta(days=410))} AND ? > ?") for topic in YEAR_PAIRS],
+    *[(topic, "prior_year", f"a year before ending {label}", "PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400", new)
+      for topic in YEAR_PAIRS for label, new in (("a day or more before", "PRIOR_FY_MAX_DAYS * 86400, 86400"),
+                                                 ("up to 800 days before", "800 * 86400, PRIOR_FY_MIN_DAYS * 86400"))],
     *[(topic, "age_bound", "the current year read without the age bound",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND ? IS NOT NULL") for topic, table in CURRENT_YEAR.items()],
@@ -941,6 +944,20 @@ def negative_wc(mod, topic):
     print(f"  {topic}: a newest year of negative working capital takes the line out")
 
 
+def prior_year(mod, topic):
+    """A YEAR_PAIRS topic, on a NYSE leg: a second row of every line's newest year, dated a day before it, changes
+    nothing, and with the year before gone no line has a growth, since the year before that is too old."""
+    rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
+    before, second = fy_end("NYSE", D.year - 2).isoformat(), newest - timedelta(days=1)
+    twice = {**rows, **{t: rows[t] + [{**r, "date": second.isoformat(), "dateEpoch": ep(second)} for r in rows[t]
+                                      if r["date"] == newest.isoformat()] for t in FY_TABLES}}
+    skipped = {**rows, **{t: [r for r in rows[t] if r["date"] != before] for t in FY_TABLES}}
+    got, two, gap = (book(mod, topic, r, ["NYSE"], 0) for r in (rows, twice, skipped))
+    check(got and two == got, f"{topic}: with a second row a day before each newest year's the book is {two}, not {got}")
+    check(not gap, f"{topic}: with the year before {newest.year} missing the book is {gap}, not empty")
+    print(f"  {topic}: the year before ends 300 to 430 days before the newest, never the same year a day off")
+
+
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
@@ -975,7 +992,8 @@ def mutants(topics):
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
                 {"no_fy": no_fy, "age_bound": age_bound, "stale": stale,
-                 "split_year": split_year, "negative_wc": negative_wc}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                 "split_year": split_year, "negative_wc": negative_wc,
+                 "prior_year": prior_year}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -1003,6 +1021,8 @@ def main():
             stale(mod, topic)
         if topic in SPLIT_YEAR:
             split_year(mod, topic)
+        if topic in YEAR_PAIRS:
+            prior_year(mod, topic)
         if topic == "working-capital":
             negative_wc(mod, topic)
     if not args.no_mutants:
