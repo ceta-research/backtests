@@ -59,6 +59,7 @@ MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [6]  # June
 LAG_RULES = LAG_RULES_V2
+MAX_PUBLIC_AGE_DAYS = 400  # a current year made public longer ago is not used
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
@@ -105,7 +106,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 
     # 2. Balance sheet (compute WC from totalCurrentAssets - totalCurrentLiabilities)
     # Note: balance_sheet API table uses totalCurrentAssets/totalCurrentLiabilities,
-    # not a pre-computed workingCapital column.
+    # not a pre-computed workingCapital column. Years of zero or negative WC load too: the screen rejects a line by its
+    # newest year, and must not fall back on an older one.
     queries = [
         ("bs_cache", f"""
             SELECT symbol,
@@ -115,7 +117,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
             WHERE period = 'FY'
               AND totalCurrentAssets IS NOT NULL
               AND totalCurrentLiabilities IS NOT NULL
-              AND totalCurrentAssets > totalCurrentLiabilities
               AND {sym_filter_sql}
         """, "balance sheet (working capital = currentAssets - currentLiabilities)"),
         ("inc_cache", f"""
@@ -193,12 +194,14 @@ def screen_stocks(con, target_date, mktcap_min):
     """Screen for low WC/Revenue quality stocks.
 
     Reads each FY row from the day lag rule lr-2 makes it public.
-    The year before is the company's own latest readable row with an earlier period end.
+    The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
+    own latest readable row with an earlier period end.
 
     Returns list of (symbol, market_cap) tuples sorted by WC/Revenue ASC.
     Requires positive revenue growth (current vs prior FY) and quality filters.
     """
     target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     rows = con.execute("""
         WITH bs AS (
@@ -209,7 +212,7 @@ def screen_stocks(con, target_date, mktcap_min):
         inc AS (
             SELECT symbol, revenue, filing_epoch
             FROM inc_cache
-            WHERE avail_epoch <= ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         -- Each income year with its own balance sheet (the nearest within 180 days), newest first:
         -- the two can become public on different days, and a year counts once both have.
@@ -257,7 +260,7 @@ def screen_stocks(con, target_date, mktcap_min):
           AND km.marketCap > ?
         ORDER BY wc_ratio ASC, y.symbol
         LIMIT ?
-    """, [target_epoch, target_epoch, target_epoch, target_epoch, target_epoch,
+    """, [target_epoch, target_epoch, oldest_epoch, target_epoch, target_epoch, target_epoch,
           WC_RATIO_MAX, ROE_MIN, OPM_MIN, mktcap_min, MAX_STOCKS]).fetchall()
 
     return [(r[0], r[1]) for r in rows]

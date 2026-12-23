@@ -61,6 +61,7 @@ MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]   # July
 LAG_RULES = LAG_RULES_V2
+MAX_PUBLIC_AGE_DAYS = 400  # a current year made public longer ago is not used
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
@@ -192,19 +193,21 @@ def screen_stocks(con, target_date, mktcap_min):
     """Screen for high FCF growth quality stocks.
 
     Reads each FY row from the day lag rule lr-2 makes it public.
-    The year before is the company's own latest readable row with an earlier period end.
+    The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
+    own latest readable row with an earlier period end.
 
     Computes YoY FCF and OCF growth from FY cash flow filings.
     Returns list of (symbol, market_cap) tuples sorted by FCF growth DESC.
     """
     target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     rows = con.execute("""
         WITH cf_current AS (
             SELECT symbol, freeCashFlow, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST) AS rn
             FROM fcf_cache
-            WHERE avail_epoch <= ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         cf_prior AS (
             SELECT symbol,
@@ -243,7 +246,7 @@ def screen_stocks(con, target_date, mktcap_min):
           AND km.marketCap > ?
         ORDER BY fcf_growth DESC, cc.symbol
         LIMIT ?
-    """, [target_epoch, target_epoch, target_epoch, target_epoch,
+    """, [target_epoch, oldest_epoch, target_epoch, target_epoch, target_epoch,
           FCF_GROWTH_MIN, OCF_GROWTH_MIN, ROE_MIN, DE_MAX,
           mktcap_min, MAX_STOCKS]).fetchall()
 
