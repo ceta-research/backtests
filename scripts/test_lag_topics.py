@@ -122,7 +122,7 @@ CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "m
 # Their read of the year before: its cut, and the last column it selects before ranking the rows.
 PRIOR_CUT = "WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?"
 PRIOR_FIGURE = {"fcf-growth": "ocf_prior", "industry-leader": "prior_revenue", "market-share": "prior_revenue",
-                "working-capital": "revenue_prior", "deleveraging": "prior_epoch", "cyclical-timing": "rev_prior"}
+                "working-capital": "revenue_prior", "deleveraging": "de_prior", "cyclical-timing": "rev_prior"}
 RANKED = " " * 16 + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch"
 # The event topics, which keep an event by its line's newest FY cap public by then: the table of the events kept.
 EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events", "earnings-surprise": "unique_events",

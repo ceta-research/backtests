@@ -1911,8 +1911,9 @@ def shrinker(src, sym, ex, country, ccy):
 def cyc_source():
     """campaign_fixture's warehouse for cyclical-timing: JULY_LINES and CAPL (FY cap 20B) on NYSE, CAPM's and CAPL's
     check M evidence (cap_used 0.8B and 2B), shrinkers SHR01 to SHR17 on NYSE and SHK01.DE to SHK11.DE on XETRA,
-    SHR17's FY2014 rows public on D itself (105 days: no filing date) and its FY2013 ones 425 days older, every line trading the day before D and
-    PRIOR_JULY, BBB's NYSE entry bar on D + 1 with no volume (check T moves it), and BUMPS' lines' FY2014 ROE a step (0.01) higher."""
+    SHR17's FY2014 rows public on D itself (105 days: no filing date) and its FY2013 ones 425 days older, every line
+    trading the day before D and PRIOR_JULY, BBB's NYSE entry bar on D + 1 with no volume (check T moves it), and
+    BUMPS' lines' FY2014 ROE a step (0.01) higher."""
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES + (("CAPL", 20e9, "USD", True),):
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)

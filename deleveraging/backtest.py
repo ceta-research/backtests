@@ -245,7 +245,7 @@ def _candidates_sql(cap_test, events=False):
             WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         prior_fy AS (
-            SELECT symbol, debtToEquityRatio AS de_prior, filing_epoch AS prior_epoch,
+            SELECT symbol, debtToEquityRatio AS de_prior,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
             JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM current_fy WHERE rn = 1) c ON c.sym = symbol
