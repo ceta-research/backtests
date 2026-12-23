@@ -1134,7 +1134,7 @@ BAND_MUTANTS = {
     "the band widened to 20": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 20.0", ANSWER),
     "the band narrowed to 5": ("SCREEN_PB_BAND = 10.0", "SCREEN_PB_BAND = 5.0", ANSWER),
     "no period tie-break": (" period, totalStockholdersEquity", " totalStockholdersEquity", ANSWER),
-    "no equity tie-break": (" totalStockholdersEquity DESC NULLS LAST,", "", ANSWER),
+    "no equity tie-break": (" period, totalStockholdersEquity DESC NULLS LAST,", " period,", ANSWER),
     "no currency tie-break": (" DESC NULLS LAST,\"\n              \" reportedCurrency)",
                               " DESC NULLS LAST)\"\n              \"", ANSWER),
     "no slack on the tenth": ("_pb.equity * (1 + {SCREEN_PB_SLACK}) <", "_pb.equity <", ANSWER),
