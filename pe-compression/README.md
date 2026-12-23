@@ -34,7 +34,7 @@ De Bondt & Thaler (1985) documented mean reversion in stock prices after extreme
 | Portfolio size | Top 30, equal weight |
 | Cash trigger | < 10 qualifying stocks |
 | Transaction costs | Size-tiered (from costs.py) |
-| Data lag | 45 days (annual filing) |
+| Data lag | Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public |
 
 ## Usage
 
