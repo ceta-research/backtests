@@ -42,7 +42,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
-                         utc_epoch)
+                        utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -52,7 +52,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 EXPANSION_THRESHOLD = 0.01   # +1pp = "expanding"
 CONTRACTION_THRESHOLD = -0.01  # -1pp = "contracting"
-FILING_LAG_DAYS = 45
+LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ("Financial Services",)
 START_YEAR = 2000
 END_YEAR = 2025
@@ -67,8 +67,9 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch margin data and prices into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         sym_filter_sql = f"""
@@ -143,6 +144,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                           limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
     print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, ["income_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 10-day windows)
     print("  Fetching prices...")
@@ -188,6 +190,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def screen_stocks(con, target_date, mktcap_min):
     """Screen stocks by margin expansion at a rebalance date.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
+
     Computes OPM = operatingIncome/revenue for each FY filing,
     then expansion = current OPM - avg(prior 3 FY OPMs).
 
@@ -195,7 +199,7 @@ def screen_stocks(con, target_date, mktcap_min):
                              "avg_prior_3yr": float, "bucket": str,
                              "yoy_improving": bool, "mcap": float}}
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     # Same-epoch FY rows: rn fixes their order by value, and with_lags reuses rn in every window.
     rows = con.execute("""
@@ -206,7 +210,7 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     operatingIncome DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
               AND revenue > 0
         ),
         with_lags AS (
@@ -239,7 +243,7 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         )
         SELECT e.symbol, e.expansion, e.current_opm, e.avg_prior_3yr,
                e.yoy_improving, km.marketCap
@@ -248,7 +252,7 @@ def screen_stocks(con, target_date, mktcap_min):
         JOIN universe u ON e.symbol = u.symbol
         WHERE km.marketCap > ?
         ORDER BY e.symbol
-    """, [cutoff_epoch, cutoff_epoch, mktcap_min]).fetchall()
+    """, [target_epoch, target_epoch, mktcap_min]).fetchall()
 
     result = {}
     for sym, expansion, current_opm, avg_prior, yoy_improving, mcap in rows:
@@ -526,7 +530,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year):
         "weighting": "equal weight (top 30 expanders)",
         "transaction_costs": "0.1-0.5% per trade (size-tiered)",
         "sector_exclusions": "Financial Services",
-        "filing_lag": f"{FILING_LAG_DAYS} days",
         "signal": "OPM expansion = current FY OPM - avg(prior 3 FY OPMs)",
         "expansion_threshold": f"+/-{EXPANSION_THRESHOLD*100:.0f}pp",
         "portfolios": {
@@ -706,7 +709,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -723,6 +727,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     bt_time = time.time() - t1
 
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
+    output.update({"lag_rule": lag.block()})
     output["benchmark"] = f"{benchmark_name} ({benchmark_symbol})"
     output["execution"] = exec_model
     print_summary(output)

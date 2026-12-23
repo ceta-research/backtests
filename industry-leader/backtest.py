@@ -38,8 +38,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
-                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2,
+                        PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -53,21 +54,24 @@ LEADERS_PER_INDUSTRY = 3     # Pick top N companies by revenue per industry
 MIN_STOCKS = 10              # Hold cash if total portfolio < 10 stocks
 MAX_STOCKS = 300             # Cap to prevent excessive tracking to benchmark
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July (after most FY filings are available)
+DEFAULT_REBALANCE_MONTHS = [7]  # July
+LAG_RULES = LAG_RULES_V2
+MAX_PUBLIC_AGE_DAYS = 400  # a current year made public longer ago is not used
 MAX_SINGLE_RETURN = 2.0      # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0        # Skip stocks with entry price < $1
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, offset_days=1):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, offset_days=1, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
-        income_cache(symbol VARCHAR, industry VARCHAR, revenue DOUBLE, filing_epoch BIGINT)
-        metrics_cache(symbol VARCHAR, marketCap DOUBLE, filing_epoch BIGINT)
+        income_cache(symbol VARCHAR, industry VARCHAR, revenue DOUBLE, filing_epoch BIGINT, avail_epoch BIGINT)
+        metrics_cache(symbol VARCHAR, marketCap DOUBLE, filing_epoch BIGINT, avail_epoch BIGINT)
         prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE)
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE p.exchange IN ({ex_filter})"
@@ -126,6 +130,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, offset
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,
                           limit=5000000, timeout=600, memory_mb=4096, threads=2)
     print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, ["income_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (around rebalance dates only)
     print("  Fetching prices...")
@@ -168,30 +173,35 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, offset
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for industry leaders in growing industries.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
+    The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
+    own latest row ending 300 to 430 days before it (PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS).
+
     Returns list of (symbol, market_cap) tuples — top 3 by revenue
     per qualifying growing industry.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    prior_cutoff_epoch = utc_epoch(target_date - timedelta(days=410))
+    target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     rows = con.execute("""
         WITH rev_current AS (
             SELECT symbol, industry, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST, industry DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         rev_prior AS (
-            SELECT symbol, revenue AS prior_revenue, filing_epoch AS prior_epoch,
+            SELECT symbol, revenue AS prior_revenue,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ?
+            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM rev_current WHERE rn = 1) c ON c.sym = symbol
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         km AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         company_growth AS (
             SELECT c.symbol, c.industry, c.revenue, p.prior_revenue,
@@ -202,7 +212,6 @@ def screen_stocks(con, target_date, mktcap_min):
             JOIN km ON c.symbol = km.symbol AND km.rn = 1
             WHERE c.rn = 1
               AND p.prior_revenue > 0
-              AND c.filing_epoch != p.prior_epoch
               AND km.marketCap >= ?
         ),
         industry_agg AS (
@@ -225,7 +234,7 @@ def screen_stocks(con, target_date, mktcap_min):
         WHERE rev_rank <= ?
         ORDER BY industry, rev_rank
         LIMIT ?
-    """, [cutoff_epoch, prior_cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, oldest_epoch, PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400, target_epoch,
           mktcap_min,
           MIN_INDUSTRY_SIZE, INDUSTRY_GROWTH_MIN,
           LEADERS_PER_INDUSTRY, MAX_STOCKS]).fetchall()
@@ -453,7 +462,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2001, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, offset_days=offset_days)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, offset_days=offset_days, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -513,6 +523,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

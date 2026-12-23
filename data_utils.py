@@ -4854,6 +4854,11 @@ def without_lines_sql(candidates_sql, lines):
 
 
 PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
+# A growth screen's year before: the latest row ending this many days before the company's current one. 52/53-week years
+# and a moved year end fit; a skipped year, or a second row of the same year a few days off, doesn't. No lr-2 lag passes
+# 180 days, so such a row is public whenever the current one is.
+PRIOR_FY_MIN_DAYS = 300
+PRIOR_FY_MAX_DAYS = 430
 
 
 def prior_fy_sql(table, current, cols, order, min_days, max_days):
@@ -5265,8 +5270,10 @@ class LagRule:
                         f" lag_filed.symbol AND l.exchange IN ({_sql_list(us['exchanges'])}))")
         for t in tables:
             row_days = f"(SELECT {days} FROM lag_line l WHERE l.symbol = {t}.symbol)" if self.per_row else days
+            # the server's epochs are UINTEGER, where one less a later one is an error: a screen compares them freely
+            con.execute(f"ALTER TABLE {t} ALTER filing_epoch TYPE BIGINT")
             con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS avail_epoch BIGINT")
-            con.execute(f"UPDATE {t} SET avail_epoch = CAST(filing_epoch AS BIGINT) + {row_days} * {LAG_DAY}")
+            con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {row_days} * {LAG_DAY}")
             con.execute(f"UPDATE {t} SET avail_epoch = f.filed_epoch FROM lag_filed f"
                         f" WHERE f.symbol = {t}.symbol AND f.period_epoch = {t}.filing_epoch")
         keys = " UNION ALL ".join(f"SELECT symbol, filing_epoch FROM {t}" for t in tables)

@@ -6,7 +6,8 @@ For each topic folder in gate 16's LAG_TOPICS (or those named with --topic), the
 lines with four years of FY rows each and daily bars, on a rebalance day (D unless the scenario names another),
 plus the rows (EXTRA) and FY columns (SHAPE) a topic's book needs that lag_fixture's seeded numbers can't give it.
 A topic of NO_FY_NONE must also return None from its fetch on a leg with no FY rows, and one of STALE must read a row
-made public inside its window of years and none older.
+made public inside its window of years and none older; one of SPLIT_YEAR must count a year once its income and
+balance rows are both public.
 A leg of two markets takes their lines in turn. One line's latest FY rows are the probe. Each scenario builds the
 probe twice, once readable on the day and once a day later, and compares the book with the book without the
 probe's rows: the late probe must leave every row of the book as it was, and the readable probe must change the
@@ -69,6 +70,29 @@ INCOME_PAIR = {"garp": (("current", "\n        ),\n        -- Prior FY revenue")
                "small-cap": (("current", "\n        ),\n        -- Prior FY income"),
                              ("prior", "\n        ),\n        rev_growth AS"))}
 STALE_READS = ("income_cache", "ratios_cache")
+# The FY reads of a topic that ranks or averages a line's last few years: {cache: what stands before its cut}.
+YEAR_WINDOWS = {"fcf-compounders": dict.fromkeys(("cashflow_cache", "metrics_cache", "ratios_cache"), "\n            "),
+                "margin-expansion": dict.fromkeys(("income_cache", "metrics_cache"), "\n            "),
+                "pe-compression": {"ratios_cache": "\n                ", "metrics_cache": "\n            "},
+                "sustained-roic": dict.fromkeys(("income_cache", "balance_cache", "metrics_cache"), " ")}
+# A topic that pairs each income year with its own balance sheet: its two reads, each of which can become public first.
+SPLIT_YEAR = {"sustained-roic": ("income_cache", "balance_cache"), "working-capital": ("inc_cache", "bs_cache")}
+# The topics that compare a line's newest readable year with its own year before: the FY caches each reads.
+YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
+              "industry-leader": ("income_cache", "metrics_cache"),
+              "market-share": ("income_cache", "metrics_cache", "ratios_cache"),
+              "working-capital": ("bs_cache", "inc_cache", "metrics_cache", "ratios_cache")}
+# How many days after its period end a US line's year is filed, where it isn't 50: late enough that a year-pair topic's
+# year before is still in its 400 days on D, so a late probe leaves its line in the book.
+FILED_AFTER = dict.fromkeys(YEAR_PAIRS, 80)
+# Each year-pair topic's read of its current year, bounded by age: the table's name.
+CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "market-share": "income_cache",
+                "working-capital": "inc_cache"}
+# Their read of the year before: its cut, and the last column it selects before ranking the rows.
+PRIOR_CUT = "WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?"
+PRIOR_FIGURE = {"fcf-growth": "ocf_prior", "industry-leader": "prior_revenue", "market-share": "prior_revenue",
+                "working-capital": "revenue_prior"}
+RANKED = " " * 16 + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch"
 MUTANTS = [
     ("52-week-high", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ?", "WHERE m.filing_epoch <= ?"),
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
@@ -295,7 +319,20 @@ MUTANTS = [
        f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
       for topic, tables in MOMENTUM_READS.items() for table in tables],
     *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400")
-      for topic in (*MOMENTUM_READS, *INCOME_PAIR, "revenue-accel", "earnings-consistency", "cash-conversion")],
+      for topic in (*MOMENTUM_READS, *INCOME_PAIR, *YEAR_WINDOWS, *YEAR_PAIRS, "revenue-accel", "earnings-consistency",
+                    "cash-conversion")],
+    *[(topic, "split_year" if table in SPLIT_YEAR.get(topic, ()) else "us",
+       f"the {table.split('_')[0]} read cut on the period end", f"FROM {table}{gap}WHERE avail_epoch <= ?",
+       f"FROM {table}{gap}WHERE filing_epoch <= ?") for topic, reads in YEAR_WINDOWS.items() for table, gap in reads.items()],
+    *[(topic, "split_year", "an income year paired with another year's balance sheet",
+       f"\n{gap}AND ABS(bs.filing_epoch - inc.filing_epoch) < 180 * 86400", "")
+      for topic, gap in (("sustained-roic", " " * 20), ("working-capital", " " * 16))],
+    *[(topic, "split_year", f"the {which} balance sheet within 180 days taken",
+       f"{before}ABS(bs.filing_epoch - inc.filing_epoch), bs", f"{before}{order}, bs")
+      for topic, before in (("sustained-roic", "ORDER BY "), ("working-capital", " " * 20))
+      for which, order in (("farthest", "-ABS(bs.filing_epoch - inc.filing_epoch)"), ("newest", "bs.filing_epoch DESC"),
+                           ("oldest", "bs.filing_epoch"))],
+    ("sustained-roic", "split_year", "every balance sheet within 180 days taken", "WHERE near = 1", "WHERE near >= 1"),
     *[(topic, "us", f"the {label} income read cut on the period end", f"FROM income_cache WHERE avail_epoch <= ?{after}",
        f"FROM income_cache WHERE filing_epoch <= ?{after}")
       for topic, reads in INCOME_PAIR.items() for label, after in reads],
@@ -309,6 +346,24 @@ MUTANTS = [
        f"FROM {table}\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND filing_epoch > ?")
       for topic in ("revenue-accel", "earnings-consistency") for table in STALE_READS],
+    *[(topic, "split_year" if table in SPLIT_YEAR.get(topic, ()) else "us",
+       f"the {table.split('_')[0]} read cut on the period end",
+       f"FROM {table}\n            WHERE avail_epoch <= ?", f"FROM {table}\n            WHERE filing_epoch <= ?")
+      for topic, tables in YEAR_PAIRS.items() for table in tables],
+    *[(topic, "hkse_2009", "the year before anchored on the rebalance date", PRIOR_CUT,
+       f"WHERE filing_epoch <= {ep(date(2010, 4, 15) - timedelta(days=410))} AND ? > ?") for topic in YEAR_PAIRS],
+    *[(topic, "prior_year", f"the year-before window's {end} at {days} days", f"PRIOR_FY_{end}_DAYS * 86400",
+       f"{days} * 86400") for topic in YEAR_PAIRS for end, days in (("MIN", 1), ("MIN", 301), ("MAX", 429), ("MAX", 800))],
+    *[(topic, "prior_year", "the oldest row in the window taken as the year before", f"{figure},\n{RANKED} DESC",
+       f"{figure},\n{RANKED} ASC") for topic, figure in PRIOR_FIGURE.items()],
+    *[(topic, "age_bound", "the current year read without the age bound",
+       f"FROM {table}\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+       f"FROM {table}\n            WHERE avail_epoch <= ? AND ? IS NOT NULL") for topic, table in CURRENT_YEAR.items()],
+    *[(topic, "age_bound", f"a {days}-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", f"MAX_PUBLIC_AGE_DAYS = {days}")
+      for topic in CURRENT_YEAR for days in (365, 401)],
+    ("working-capital", "negative_wc", "years of negative working capital not loaded",
+     "              AND totalCurrentLiabilities IS NOT NULL\n",
+     "              AND totalCurrentLiabilities IS NOT NULL\n              AND totalCurrentAssets > totalCurrentLiabilities\n"),
 ]
 
 
@@ -546,7 +601,8 @@ F_SCORE_OFFS = {"income_statement": {"netIncome": -1e9},
 # The rows a topic's book needs beyond the leg's profile, FY rows and bars, the columns its FY rows need, and the
 # columns its profile lines need.
 EXTRA = {"dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx, **{t: etf_holders for t in ETF_TOPICS}}
-PROFILE = {t: {"sector": "Industrials"} for t in ("ev-ebitda-relative", "pe-mean-revert", "relative-strength")}
+PROFILE = {t: {"sector": "Industrials"} for t in ("ev-ebitda-relative", "pe-mean-revert", "relative-strength",
+                                                  "market-share")}
 SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-growth": cash_turning, "piotroski": cheap_by_line,
          "earnings-yield": alternating("financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0},
                                        {"key_metrics": {"earningsYield": 0.08, "returnOnEquity": 0.2},
@@ -646,18 +702,53 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
          "earnings-consistency": every_third(
              yearly(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement", "netIncome",
                     lambda k: 0.5 if k % 4 == 3 else 1.2),
-             "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0})}
+             "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
+         # Free cash flow up 30% a year and halved every third, offset by the line: five years in a row hold one fall
+         # (the line passes) or two (it fails).
+         "fcf-compounders": every_third(
+             yearly(held({"key_metrics": {"returnOnInvestedCapital": 0.2}}), "cash_flow_statement", "freeCashFlow",
+                    lambda k: 1.3 if k % 3 else 0.5),
+             "financial_ratios", {"operatingProfitMargin": 0.3}, {"operatingProfitMargin": 0.05}),
+         "margin-expansion": big_cap,
+         "pe-compression": alternating("financial_ratios", {"priceToEarningsRatio": 10.0}, {"priceToEarningsRatio": 20.0},
+                                       {"key_metrics": {"returnOnEquity": 0.2},
+                                        "financial_ratios": {"debtToEquityRatio": 0.5}}),
+         "sustained-roic": yearly(held({"balance_sheet": {"totalCurrentLiabilities": 1e8,
+                                                          "cashAndCashEquivalents": 1e8}}),
+                                  "balance_sheet", "totalAssets", lambda k: 1.1),
+         "fcf-growth": every_third(
+             yearly(yearly(held({"key_metrics": {"returnOnEquity": 0.2}}), "cash_flow_statement", "freeCashFlow",
+                           lambda k: 1.3 if k % 2 else 1.02), "cash_flow_statement", "operatingCashFlow", lambda k: 1.1),
+             "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}, phase=1),
+         # Revenue up by half every third year, offset by the line, and flat in the others: a line's rank in its
+         # industry moves by the year it reads.
+         "industry-leader": yearly(big_cap, "income_statement", "revenue", lambda k: 1.0 if k % 3 else 1.5),
+         # Revenue up by half every fourth year, offset by the line, and 2% in the others: the sector's median is
+         # 2% whichever year each line reads.
+         "market-share": every_third(
+             yearly(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement", "revenue",
+                    lambda k: 1.02 if k % 4 else 1.5),
+             "financial_ratios", {"operatingProfitMargin": 0.2}, {"operatingProfitMargin": 0.02}, phase=2),
+         "working-capital": every_third(every_third(
+             yearly(held({"key_metrics": {"returnOnEquity": 0.2}, "balance_sheet": {"totalCurrentLiabilities": 1e8}}),
+                    "income_statement", "revenue", lambda k: 1.3 if k % 2 else 0.9),
+             "financial_ratios", {"operatingProfitMargin": 0.2}, {"operatingProfitMargin": 0.02}, phase=1),
+             "balance_sheet", {"totalCurrentAssets": 2e8}, {"totalCurrentAssets": 1e11}, phase=2)}
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
-# Topics whose book on the leg's own rows must hold a line: piotroski's current year is 470 days old on HKSE in April 2010.
-NOT_EMPTY = {"piotroski"}
+# Topics whose book on the leg's own rows must hold a line: on HKSE in April 2010 the newest readable year is 470 days old,
+# past piotroski's 445 days and the 410 days that dated the YEAR_PAIRS topics' year before under the 45-day lag.
+# market-share's book holds a line only when the probe's row is read, on some seeds, so hkse_2009 asks for one such book in all.
+NOT_EMPTY = {"piotroski", *YEAR_PAIRS} - {"market-share"}
 # The topics whose fetch returns None on a leg with no FY rows.
 NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
 # Topics that read only FY rows made public in the 400 days to the rebalance.
-AGE_BOUND = {"graham-timing"}
+AGE_BOUND = {"graham-timing": ("income_statement", "balance_sheet", "key_metrics"),
+             "fcf-growth": ("cash_flow_statement",), "industry-leader": ("income_statement",),
+             "market-share": ("income_statement",), "working-capital": ("income_statement", "balance_sheet")}
 # Topics that read income and ratios rows made public in the 5 * 365 days to the rebalance: the income years each needs.
 STALE = {"revenue-accel": 3, "earnings-consistency": 4}
 # The leg's years of FY rows, where a topic needs more than four: a book without the probe's year too.
-YEARS = {"earnings-consistency": 5}
+YEARS = {"earnings-consistency": 5, "margin-expansion": 5, "pe-compression": 5, "fcf-compounders": 7}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
@@ -671,6 +762,7 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           "small-value": lambda mod, exchanges: (mod.screen_stocks, dict(zip(
               ("small_cap_min", "small_cap_max"), mod.get_small_cap_bounds(exchanges))))}
 SELECT["small-cap"] = SELECT["small-value"]
+SELECT["sustained-roic"] = SELECT["income-quality"]
 
 
 def market(markets, symbol):
@@ -695,12 +787,12 @@ def probe_rows(markets, day, probe, readable):
 
 def leg(topic, markets, day):
     """The leg's rows: LINES on their markets with FY rows at the four year ends (YEARS) before day's year (a US line's filed
-    50 days after, any other's on its period end), bars from four years before day to 60 days on, the topic's
+    50 days after, or FILED_AFTER's, any other's on its period end), bars from four years before day to 60 days on, the topic's
     PROFILE columns and its EXTRA rows."""
     rows = {}
     for exchange, currency, days in markets:
         lines = [s for s in LINES if market(markets, s)[0] == exchange]
-        filed = (lambda s, pe: pe + timedelta(days=50)) if days is None else (lambda s, pe: pe)
+        filed = (lambda s, pe: pe + timedelta(days=FILED_AFTER.get(topic, 50))) if days is None else (lambda s, pe: pe)
         ends = [fy_end(exchange, y) for y in range(day.year - YEARS.get(topic, 4), day.year)]
         for t, rs in universe(lines, exchange, ends, filed, date(day.year - 4, 1, 1), day + timedelta(days=60),
                               currency, SHAPE.get(topic)).items():
@@ -724,7 +816,7 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
     """Check one scenario: a leg of markets ((exchange, currency, days) each) run as exchanges (None: pooled) on day.
     Tries (seed, probe line) pairs in order, a late probe on each, until a readable probe on each of the leg's
     exchanges has changed the book and MIN_TRIES pairs are done. Returns {exchange: that pair}."""
-    seen, tried, full = {}, 0, leg(topic, markets, day)
+    seen, tried, held_one, full = {}, 0, False, leg(topic, markets, day)
     for seed, probe in ((s, p) for s in SEEDS for p in LINES):
         if len(seen) == len(markets) and tried >= MIN_TRIES:
             break
@@ -737,6 +829,7 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
             base[t] = [r for r in full[t] if (r["symbol"], r["date"]) != (probe, end)]
         without = book(mod, topic, base, exchanges, seed, day, verbose)
         check(without or topic not in NOT_EMPTY, f"{name}: the leg's own rows give an empty book (seed {seed})")
+        held_one = held_one or bool(without)
         late = book(mod, topic, with_probe(topic, base, probe, *probe_rows(markets, day, probe, False), currency),
                     exchanges, seed, day, verbose)
         check(late == without, f"{name}: {probe}'s FY rows, readable only the day after {day}, change the book on "
@@ -747,6 +840,8 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
                             verbose)
             if readable != without:
                 seen[exchange] = (seed, probe)
+    check(held_one or name != "hkse_2009" or topic not in YEAR_PAIRS,
+          f"{name}: no seed or probe line gives a book with a line in it before the probe's year is added")
     missing = [m[0] for m in markets if m[0] not in seen]
     check(not missing, f"{name}: no seed or probe line's readable FY rows on {', '.join(missing)} changed the book, "
                        "so the scenario can't see a late read there: give the topic rows it selects from")
@@ -771,7 +866,7 @@ def no_fy(mod, topic):
 def age_bound(mod, topic):
     """A topic of AGE_BOUND. On a NYSE leg whose year two before D was filed 80 days after it ended, with one FY
     table's rows of the year before D dropped, that table's newest row is the older year's: a day 399 days after its
-    filing reads it, so the book is not empty, and a day 400 days after leaves the book empty, for each of the three
+    filing reads it, so the book is not empty, and a day 400 days after leaves the book empty, for each of its
     tables in turn. Both days fall after the 105 days that date the year before's rows with no income row. On an
     XETRA leg (120 days) D can't read the year before yet, so it reads the year before that, made public 351 days
     before, and the book is not empty."""
@@ -781,7 +876,7 @@ def age_bound(mod, topic):
     for r in rows["income_statement"]:
         if r["date"] == older.isoformat():
             r.update(filingDate=public.isoformat(), acceptedDate=public.isoformat())
-    for table in ("income_statement", "balance_sheet", "key_metrics"):
+    for table in AGE_BOUND[topic]:
         stale = {**rows, table: [r for r in rows[table] if r["date"] != last]}
         for days, kept in ((399, True), (400, False)):
             day = public + timedelta(days=days)
@@ -812,6 +907,73 @@ def stale(mod, topic):
                   f"the book is {got or 'empty'}")
     print(f"  {topic}: its income and ratios reads take a row made public {5 * 365 - 1} days before the rebalance, "
           f"not {5 * 365}")
+
+
+def split_year(mod, topic):
+    """A topic of SPLIT_YEAR, on a NYSE leg whose newest balance rows end a day or two off the income rows, so no
+    filing date matches and the 105 days date them. While only one of the two is public on D the book is the one
+    without that year's income and balance rows, never an income year beside another year's balance sheet; once both
+    are, it is the one with them, and other balance sheets 60 days before and a day after each year's
+    change nothing: each income year keeps its nearest."""
+    full, last = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
+    for t in ("key_metrics", "financial_ratios"):   # the cap and the ratios stay the year before's
+        full[t] = [r for r in full[t] if r["date"] != last.isoformat()]
+    pair = ("income_statement", "balance_sheet")
+    without = {**full, **{t: [r for r in full[t] if r["date"] != last.isoformat()] for t in pair}}
+    late, early = D - timedelta(days=104), last - timedelta(days=1)
+    for what, end, filed, both in (("only the income rows", late, last + timedelta(days=50), False),
+                                   ("only the balance rows", early, D + timedelta(days=1), False),
+                                   ("both", early, last + timedelta(days=50), True)):
+        moved = {"income_statement": {"filingDate": filed.isoformat(), "acceptedDate": filed.isoformat()},
+                 "balance_sheet": {"date": end.isoformat(), "dateEpoch": ep(end)}}
+        rows = {**full, **{t: [{**r, **moved[t]} if r["date"] == last.isoformat() else r for r in full[t]] for t in pair}}
+        got, old = (book(mod, topic, r, ["NYSE"], 0) for r in (rows, without))
+        check((got != old) == both, f"{topic}: with {what} of {last.year} public on {D}, the book is {got}, "
+              f"and without that year's rows {old}")
+    own = {**rows, "balance_sheet": full["balance_sheet"]}   # each sheet on its year's end, so the one a day later is newer
+    more = [{**r, **{k: 1000 * v for k, v in r.items() if isinstance(v, float)}, "date": e.isoformat(), "dateEpoch": ep(e)}
+            for r in full["balance_sheet"] for d in (-60, 1) for e in [date.fromisoformat(r["date"]) + timedelta(days=d)]]
+    got, beside = (book(mod, topic, r, ["NYSE"], 0) for r in (own, {**own, "balance_sheet": own["balance_sheet"] + more}))
+    check(got and beside == got, f"{topic}: with balance sheets 60 days before and a day after each year's, the book is "
+          f"{beside}, not {got}")
+    print(f"  {topic}: a year counts once its income and balance rows are both public, each year on its own balance sheet")
+
+
+def negative_wc(mod, topic):
+    """working-capital, on a NYSE leg: with every line's newest balance sheet at negative working capital the book is
+    empty, and with that year's income and balance rows gone it isn't, so the newest year rejects a line and the screen
+    doesn't fall back on the year before."""
+    rows, last = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1).isoformat()
+    negative = {**rows, "balance_sheet": [{**r, "totalCurrentAssets": 5e7} if r["date"] == last else r
+                                          for r in rows["balance_sheet"]]}
+    gone = {**rows, **{t: [r for r in rows[t] if r["date"] != last] for t in ("income_statement", "balance_sheet")}}
+    got, older = (book(mod, topic, r, ["NYSE"], 0) for r in (negative, gone))
+    check(not got and older, f"{topic}: with the newest year's working capital negative the book is {got or 'empty'}, "
+          f"and without that year {older or 'empty'}")
+    print(f"  {topic}: a newest year of negative working capital takes the line out")
+
+
+def prior_year(mod, topic):
+    """A YEAR_PAIRS topic, on a NYSE leg. A second row of every line's newest year, dated a day before it, changes
+    nothing. The year before is read when it ends 300 or 430 days before the newest, and at 299 or 431 no line has a
+    growth, since the year before that is too old. Of two rows in the window the later one is read."""
+    rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
+    before = fy_end("NYSE", D.year - 2)
+
+    def with_rows(year, days, keep=False, times=1):
+        """The book with each line's rows of year ending `days` before its newest, beside the leg's own when keep."""
+        end = newest - timedelta(days=days)
+        moved = {t: [{**{k: v * times if isinstance(v, float) else v for k, v in r.items()}, "date": end.isoformat(),
+                      "dateEpoch": ep(end)} for r in rows[t] if r["date"] == year.isoformat()] for t in FY_TABLES}
+        return book(mod, topic, {**rows, **{t: [r for r in rows[t] if keep or r["date"] != year.isoformat()] + moved[t]
+                                            for t in FY_TABLES}}, ["NYSE"], 0)
+    got, two, older = book(mod, topic, rows, ["NYSE"], 0), with_rows(newest, 1, True), with_rows(before, 420, True, 1000)
+    check(got and two == got, f"{topic}: with a second row a day before each newest year's the book is {two}, not {got}")
+    check(older == got, f"{topic}: with an older row in the window too the book is {older}, not {got}")
+    for days, want in ((299, []), (300, got), (430, got), (431, [])):
+        at = with_rows(before, days)
+        check(at == want, f"{topic}: with the year before ending {days} days before the newest the book is {at}, not {want}")
+    print(f"  {topic}: the year before ends 300 to 430 days before the newest, never the same year a day off")
 
 
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
@@ -847,7 +1009,9 @@ def mutants(topics):
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
-                {"no_fy": no_fy, "age_bound": age_bound, "stale": stale}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                {"no_fy": no_fy, "age_bound": age_bound, "stale": stale,
+                 "split_year": split_year, "negative_wc": negative_wc,
+                 "prior_year": prior_year}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -873,6 +1037,12 @@ def main():
             age_bound(mod, topic)
         if topic in STALE:
             stale(mod, topic)
+        if topic in SPLIT_YEAR:
+            split_year(mod, topic)
+        if topic in YEAR_PAIRS:
+            prior_year(mod, topic)
+        if topic == "working-capital":
+            negative_wc(mod, topic)
     if not args.no_mutants:
         mutants(topics)
     print("PASS")

@@ -18,7 +18,7 @@ leg's block carries the era. Of two eras the earliest-dated one a period end is 
 leg that mixes markets of different days or eras, a US exchange beside another, an exchange with no entry (TSXV among
 them) or no exchange is refused; China's two exchanges share 120 days, every exchange lr-1 lists has the days and
 eras typed here (KLS, ASX and SES 60, JNB 90), and each source read against its rule's text names its rule number.
-lr-1 dates a leg again on a second load.
+lr-1 dates a leg again on a second load. Every load leaves the period ends signed, so a screen can take one from another.
 
 Lag rule lr-2 (LAG_RULES_V2) dates each row by its line's exchange in profile. A NYSE+TSX+TSXV leg reads its US rows
 by their filing dates or at 105 days, its TSX row at 90 whatever filing date it holds, and its TSXV row at 120; a
@@ -174,6 +174,10 @@ def dated(m, rows, filings, ex, client=tdc.FakeClient, cfg=None, tables=("metric
     got = {t: {s: None if a is None else (a - f) // DAY
                for s, a, f in con.execute(f"SELECT symbol, avail_epoch, filing_epoch FROM {t}").fetchall()}
            for t in tables}
+    for t in tables:   # a screen takes one epoch from another, which UINTEGER refuses below 0
+        kinds = [k for k, in con.execute(f"SELECT DISTINCT typeof(filing_epoch) FROM {t}").fetchall()]
+        if kinds != ["BIGINT"]:
+            got[t]["filing_epoch's type"] = kinds
     return got, lag.block(), c.sqls
 
 
@@ -353,6 +357,7 @@ MUTANTS = {   # text replacements on data_utils.py
     "rows counted with repeats": ("FROM (SELECT DISTINCT symbol,", "FROM (SELECT symbol,"),
     "the US source not the rule's": ('"source": us["source"]', '"source": "x"'),
     "the empty result read": ("            if n:\n", "            if True:\n"),
+    "the epochs left unsigned": ("ALTER filing_epoch TYPE BIGINT", "ALTER filing_epoch TYPE UINTEGER"),
     "the column added twice": ("ADD COLUMN IF NOT EXISTS avail_epoch", "ADD COLUMN avail_epoch"),
     "lr-2 reads a row with no profile line": ("WHERE l.symbol = {t}.symbol)\" if self.per_row else days",
                                               "WHERE l.symbol = {t}.symbol)\" if self.per_row else days\n"

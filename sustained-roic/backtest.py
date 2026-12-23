@@ -36,7 +36,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_prices, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch)
+                        remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch,
+                        LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -47,7 +48,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 ROIC_THRESHOLD = 0.12          # 12% ROIC threshold
 SUSTAINED_MIN_YEARS = 3        # Minimum years above threshold out of lookback window
 LOOKBACK_YEARS = 5             # Number of FY periods to look back
-FILING_LAG_DAYS = 45           # Point-in-time data lag
+LAG_RULES = LAG_RULES_V2
 START_YEAR = 2000
 END_YEAR = 2025
 
@@ -59,8 +60,9 @@ GLOBAL_PRESETS = [
 ]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch all historical financial data and load into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         sym_filter_sql = f"""
@@ -129,6 +131,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
                               limit=5000000, timeout=600,
                               memory_mb=4096, threads=2)
         print(f"    -> {count:,} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices (only at rebalance dates + 12-day windows, to cover offset_days=1)
     print("  Fetching prices...")
@@ -175,38 +178,38 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 def classify_stocks(con, target_date, mktcap_min):
     """Classify stocks by sustained ROIC at a rebalance date.
 
+    Reads each FY row from the day lag rule lr-2 makes it public.
+
     Returns dict: {symbol: (current_roic, years_above, group, market_cap)}
     where group is 'sustained', 'single_year', or 'low'
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH
-        -- Get most recent FY filings per symbol, up to 5 years back
+        -- One income and one balance row per symbol and period end
         inc AS (
             SELECT symbol, operatingIncome, incomeTaxExpense, incomeBeforeTax,
-                   filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
+                   filing_epoch
             FROM (
                 SELECT *, ROW_NUMBER() OVER (
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
                         operatingIncome DESC NULLS LAST, incomeTaxExpense DESC NULLS LAST,
                         incomeBeforeTax DESC NULLS LAST
                 ) AS dedup_rn
-                FROM income_cache WHERE filing_epoch <= ?
+                FROM income_cache WHERE avail_epoch <= ?
             ) WHERE dedup_rn = 1
         ),
         bs AS (
             SELECT symbol, totalAssets, totalCurrentLiabilities,
-                   cashAndCashEquivalents, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
+                   cashAndCashEquivalents, filing_epoch
             FROM (
                 SELECT *, ROW_NUMBER() OVER (
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
                         totalAssets DESC NULLS LAST, totalCurrentLiabilities DESC NULLS LAST,
                         cashAndCashEquivalents DESC NULLS LAST
                 ) AS dedup_rn
-                FROM balance_cache WHERE filing_epoch <= ?
+                FROM balance_cache WHERE avail_epoch <= ?
             ) WHERE dedup_rn = 1
         ),
         met AS (
@@ -217,27 +220,38 @@ def classify_stocks(con, target_date, mktcap_min):
                     PARTITION BY symbol, filing_epoch ORDER BY filing_epoch DESC,
                         marketCap DESC NULLS LAST
                 ) AS dedup_rn
-                FROM metrics_cache WHERE filing_epoch <= ?
+                FROM metrics_cache WHERE avail_epoch <= ?
             ) WHERE dedup_rn = 1
+        ),
+        -- Each income year with its own balance sheet (the nearest within 180 days), newest first:
+        -- the two can become public on different days, and a year counts once both have.
+        years AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
+            FROM (
+                SELECT inc.*, bs.totalAssets, bs.totalCurrentLiabilities, bs.cashAndCashEquivalents,
+                    ROW_NUMBER() OVER (PARTITION BY inc.symbol, inc.filing_epoch
+                        ORDER BY ABS(bs.filing_epoch - inc.filing_epoch), bs.filing_epoch DESC) AS near
+                FROM inc JOIN bs ON inc.symbol = bs.symbol
+                    AND ABS(bs.filing_epoch - inc.filing_epoch) < 180 * 86400
+            ) WHERE near = 1
         ),
         -- Compute ROIC for each of the last N years
         roic_by_year AS (
             SELECT
-                inc.symbol,
-                inc.yr_rank,
+                symbol,
+                yr_rank,
                 CASE
-                    WHEN bs.totalAssets - bs.totalCurrentLiabilities
-                         - COALESCE(bs.cashAndCashEquivalents, 0) > 0
-                    THEN (inc.operatingIncome * (1.0 - COALESCE(
-                            inc.incomeTaxExpense / NULLIF(inc.incomeBeforeTax, 0),
+                    WHEN totalAssets - totalCurrentLiabilities
+                         - COALESCE(cashAndCashEquivalents, 0) > 0
+                    THEN (operatingIncome * (1.0 - COALESCE(
+                            incomeTaxExpense / NULLIF(incomeBeforeTax, 0),
                             0.25)))
-                         / (bs.totalAssets - bs.totalCurrentLiabilities
-                            - COALESCE(bs.cashAndCashEquivalents, 0))
+                         / (totalAssets - totalCurrentLiabilities
+                            - COALESCE(cashAndCashEquivalents, 0))
                     ELSE NULL
                 END AS roic
-            FROM inc
-            JOIN bs ON inc.symbol = bs.symbol AND inc.yr_rank = bs.yr_rank
-            WHERE inc.yr_rank <= ?
+            FROM years
+            WHERE yr_rank <= ?
         ),
         -- Summarize ROIC history per symbol
         roic_summary AS (
@@ -262,7 +276,7 @@ def classify_stocks(con, target_date, mktcap_min):
         JOIN universe u ON rs.symbol = u.symbol
         WHERE m.marketCap > ?
         ORDER BY rs.symbol  -- fixed row order: track dicts and return sums follow it
-    """, [cutoff_epoch, cutoff_epoch, cutoff_epoch,
+    """, [target_epoch, target_epoch, target_epoch,
           LOOKBACK_YEARS, ROIC_THRESHOLD, mktcap_min]).fetchall()
 
     result = {}
@@ -700,7 +714,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         START_YEAR, END_YEAR, "annual", months=[4]
     )
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
         return {"universe": universe_name, "error": "No data"}
@@ -720,6 +735,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
                           benchmark_name=benchmark_name)
+    output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
         # Headline block = sustained track with run-wide counts; one sub-block per track with its own counts.
