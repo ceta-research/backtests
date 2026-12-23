@@ -90,12 +90,22 @@ Generated from our register of known defects in FMP's data. The register is kept
 
 ## ASX (Australian Securities Exchange)
 
-**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp. dividend-growth's ported code runs Australia as its 14th leg; the check runs on that leg at its rerun.
+**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun. `scripts/split_check.py` reads the leg's results file and confirms every split or consolidation that adjClose carries unadjusted; the check passes when no confirmed artifact moves the leg's excess by 0.15pp or more, alone or all rebuilt together. It can't see a split under 1.8x with no `splits_calendar` row (Root cause, below). asset-growth's check of 2026-11-11, on its November 2026 books, found none that large: every confirmed artifact rebuilt moves Australia -0.04pp. 52-week-high ranks Australia too: its check, on its November 2026 books, nets +0.1024pp over 7 rebuilds, under the bar, with no row passed as `--not-artifact` (`52-week-high/results/split_check/ASX.json`). A scan of those books for splits inside its 252-bar lookback moves Australia -0.01pp. dividend-growth's ported code runs Australia as its 14th leg, and rising-yield's ported code lists Australia in `PRESETS`; the check runs on those legs at their reruns. Outside those split-checked legs (`asset-growth` and `52-week-high`), ASX isn't excluded across the repo: `cli_utils.EXCHANGE_PRESETS` defines `australia` (`ASX`), 23 topics include ASX in their `--global` or `run_all_exchanges.py` market lists, 23 topics hold committed ASX JSON result files (17 `returns_ASX.json` plus 8 files under other names), and 17 `exchange_comparison.json` files include ASX. Those other committed and published figures aren't verified clean.
 **Issue:** FMP `adjClose` has incorrect stock split/consolidation adjustments
 **Severity:** Fatal (produces 58%+ CAGR artifacts)
 
+**Excluded in code (31 topics):**
+- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment (26): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
+
+**Price guards relied on by remaining topics:**
+- `data_utils.filter_returns()` (76 `backtest.py` files): drops entries below `min_entry_price=1.0` (local currency units) and caps single-period returns at `max_single_return=2.0` (200% default; 300% in `graham-net-net`, `small-cap`, `small-value` and `trending-value`; disabled via `None` in the eight `DataChecks` topics; unused in `qarp`, `low-pe`, `sector-correlation`, and event studies such as `beat-streaks`, `pead` and `upgrade-cluster`, which winsorize event returns instead). The cap is upside-only, so downward split artifacts pass through.
+- `data_utils.remove_price_oscillations()` (82 `backtest.py` files): deletes 1-to-2-day spikes that revert (tier 1 >= 2.0x; tier 2 >= 1.3x with >= 5 occurrences per symbol, restricted since 2026-08-21 to neighbours within 10 calendar days). It catches reverting spikes, not permanent one-way split steps.
+- `data_utils.DataChecks` (`dc-3` in 8 topics' code: `52-week-high`, `asset-growth`, `cyclical-timing`, `defensive-quality`, `deleveraging`, `dividend-growth`, `fcf-conversion`, `rising-yield`): replaces the 200% cap with holiday-row, zero-volume, market-cap, adjustment-factor drift, and large-move checks. When both `adjClose` and `close` step together by the split ratio, `adjClose / close` stays 1 so check F can't see it, which is why rerun legs run `scripts/split_check.py`.
+- `data_utils.validate_price_data()` (non-blocking warning when max/min `adjClose` exceeds 1,000x): defined in `data_utils.py`, currently called by zero `backtest.py` scripts.
+
 **Evidence:**
-- 314 stocks with max/min adjClose ratios exceeding 1,000x
+- 314 stocks with max/min adjClose ratios exceeding 1,000x (measured 2026-03-03)
 - IIQ.AX (INOVIQ Ltd): adjClose oscillates between ~25 and ~15,000
 - NCR.AX: 11.7 million x price ratio (0.0001 to 1,635.10)
 - Produces extreme annual returns: 2005 (+740%), 2008 (+698%)
@@ -122,31 +132,42 @@ HAVING price_ratio > 1000
 ORDER BY price_ratio DESC
 ```
 
-**Filed:** FMP bug report (2026-03-03) documenting 314 affected ASX symbols.
+**Vendor status (not re-tested):** FMP bug report filed 2026-03-03 documenting 314 affected ASX symbols. FMP replied with a partial fix for actively traded ASX symbols; many micro-caps in the original 314-symbol list were accepted as genuine value loss (false positives) on review. A 2026-03-23 follow-up check (drafted, not confirmed sent) still flagged `BLY.AX` (Boart Longyear): `adjClose` read A$116,224 in October 2007 against an April 2007 IPO around A$1.76 to A$2.10 and a profile price of A$2.91, consistent with applying a cumulative 60,000x consolidation factor (10x in 2010, 300x in 2019, 20x in 2021) across intervening dilutive equity raises. Neither FMP's partial ASX fix nor `BLY.AX` has been re-tested against the warehouse or FMP's live API since that draft.
 
 ---
 
 ## SAO (Sao Paulo Stock Exchange, Brazil)
 
-**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun, as for ASX above. asset-growth's check of 2026-11-11 found no artifact moving its Brazil leg by 0.15pp. It rests on one person's call: CEAB3.SA's -47.5% on 2026-10-26, which the check's round-ratio test flags as a candidate, is a real drop, the sell-off after Brazil's election. SBT News gives CEAB3 -41.7% from 23 October to 9 November, matching the vendor's 13.84 to 8.07, and no split is on record. A rerun of the check on that file passes `--not-artifact CEAB3.SA:2026-07-01:2026-10-26`. With it the leg nets +0.084pp: three bonus issues adjClose hadn't absorbed (CMIG3.SA's in 2010 and 2021, DEXP4.SA's in 2025), rebuilt with the bonus shares restored. 52-week-high ranks Brazil too: its check, on its November 2026 books, nets +0.0742pp over 10 rebuilds, under the bar, with 4 more spans booked by the hand list and no row passed as `--not-artifact` (`52-week-high/results/split_check/SAO.json`). A scan of those books for splits inside its 252-bar lookback moves Brazil +0.06pp.
-**Issue:** Same FMP `adjClose` issue as ASX
+**Status:** Ranked in a topic once the split check passes on the leg at that topic's rerun, as for ASX above. asset-growth's check of 2026-11-11 found no artifact moving its Brazil leg by 0.15pp. It rests on one person's call: CEAB3.SA's -47.5% on 2026-10-26, which the check's round-ratio test flags as a candidate, is a real drop, the sell-off after Brazil's election. SBT News gives CEAB3 -41.7% from 23 October to 9 November, matching the vendor's 13.84 to 8.07, and no split is on record. A rerun of the check on that file passes `--not-artifact CEAB3.SA:2026-07-01:2026-10-26`. With it the leg nets +0.084pp: three bonus issues adjClose hadn't absorbed (CMIG3.SA's in 2010 and 2021, DEXP4.SA's in 2025), rebuilt with the bonus shares restored. 52-week-high ranks Brazil too: its check, on its November 2026 books, nets +0.0742pp over 10 rebuilds, under the bar, with 4 more spans booked by the hand list and no row passed as `--not-artifact` (`52-week-high/results/split_check/SAO.json`). A scan of those books for splits inside its 252-bar lookback moves Brazil +0.06pp. rising-yield's ported code also lists Brazil in `PRESETS`; the check runs on that leg at its rerun. Outside those split-checked legs (`asset-growth` and `52-week-high`), SAO isn't excluded across the repo: `cli_utils.EXCHANGE_PRESETS` defines `brazil` (`SAO`), 30 topics include SAO in their `--global` or `run_all_exchanges.py` market lists, 23 topics hold committed SAO JSON result files (15 `returns_SAO.json` plus 12 files under other names, excluding archived pre-MOC `altman-z` output), and 22 `exchange_comparison.json` files include SAO. Those other committed and published figures aren't verified clean.
+**Issue:** Same FMP `adjClose` issue as ASX, plus B3 quotation-factor transitions (`FATCOT`) and cumulative reverse-split scaling on diluted shares
 **Severity:** Fatal (produces 3,250% single-year returns)
 
+**Excluded in code (31 topics):**
+- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment (26): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
+
+**Price guards relied on by remaining topics:** Same shared guards as ASX above: `data_utils.filter_returns()` (`min_entry_price=1.0`, upside-only `max_single_return=2.0` default; event studies such as `beat-streaks`, `pead`, `pre-earnings` and `upgrade-cluster` winsorize event returns instead), `data_utils.remove_price_oscillations()` (reverting spikes within 10 calendar days, not permanent one-way split steps), `data_utils.DataChecks` plus `scripts/split_check.py` on rerun legs, and `data_utils.validate_price_data()` (unused by `backtest.py` scripts).
+
 **Evidence:**
-- 20+ stocks with >1,000x price ratios in 2007 alone
+- 20+ stocks with >1,000x price ratios in 2007 alone (measured 2026-03-03)
 - CTNM3.SA: max adjClose 132,118,525 vs min 37.90 (3.5 million x ratio)
 - CEDO3.SA: 880,395x ratio
 - CGAS3.SA: 701,818x ratio
 - LUXM3.SA: 147,122x ratio
 
-**Root cause:** Same as ASX. Reverse splits and consolidations not applied retroactively to adjClose.
+**Root cause:** Same unadjusted reverse splits and consolidations as ASX, plus two Brazil-specific defects seen in the 2026-03-23 follow-up check: B3 per-lot (`FATCOT=1000`) to per-share (`FATCOT=1`) quotation-factor changes not applied during ingestion, and cumulative reverse-split factors applied retroactively across dilutive capital raisings.
 
 **Impact on backtests:**
 - Interest Coverage: 39.44% CAGR (artifact), 3,250% single-year return in 2013
 - QARP: Not tested
 - Low P/E: Not tested
 
-**Filed:** Included in FMP bug report (2026-03-03).
+**Vendor status (not re-tested):** Included in the 2026-03-03 FMP bug report. FMP replied that it had reset several SAO symbols, though a 2026-03-23 follow-up check (drafted, not confirmed sent) found three originally cited symbols still broken on FMP's API:
+- `CTNM3.SA`: 1,020x intraday drop on 2007-08-10 (`adjOpen` 50,867.40 to `adjClose` 49.87) from B3's `FATCOT=1000` to `FATCOT=1` quotation-factor transition, plus an empty `splits_calendar` despite three corporate actions (Sep 2002 15:1 bonus issue, Sep 2015 4:1 split, Aug 2024 5:1 reverse split).
+- `CEDO3.SA`: `adjClose` oscillates on consecutive trading days between R$3.2M+ and ~R$10K to R$13K (2007-02-08 3,238,320.75 to 2007-02-09 12,801.76 and back on 2007-02-12; 500x drop on 2007-10-24), consistent with inconsistent application of its November 2007 500:1 consolidation factor.
+- `PDGR3.SA`: `adjClose` of R$8.57 billion per share on 2010-01-04 (against ~R$8.50 to R$9.11 unadjusted), consistent with applying a cumulative reverse-split factor across 9 consolidations without accounting for intervening dilutive capital raisings.
+
+Neither FMP's SAO resets nor these three symbols (`CTNM3.SA`, `CEDO3.SA`, `PDGR3.SA`) have been re-tested against the warehouse or FMP's live API since that draft.
 
 ---
 
