@@ -421,6 +421,8 @@ MUTANTS = [
      "              AND netIncome IS NOT NULL\n              AND {sym_filter_sql}\n",
      "              AND netIncome IS NOT NULL\n              AND {sym_filter_sql}\n"
      "            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, fiscalYear ORDER BY dateEpoch DESC) = 1\n"),
+    ("ocf-growth", "split_year", "a fiscal year's oldest row taken", "fiscalYear ORDER BY filing_epoch DESC,",
+     "fiscalYear ORDER BY filing_epoch,"),
     ("revenue-surprise", "quarter_lag", "the quarterly read a day early", "timedelta(days=45)", "timedelta(days=44)"),
     ("revenue-surprise", "quarter_lag", "the quarterly read a day late", "timedelta(days=45)", "timedelta(days=46)"),
     ("sector-pe-compression", "nse", "every read a day late", "[as_of_epoch, window_start, as_of_epoch]",
@@ -1141,10 +1143,9 @@ def split_year(mod, topic):
     leg whose newest rows of the second end a day or two off the income rows, so no filing date matches and the 105
     days date them. While only one of the two is public on D the book is the one without that year's rows of both,
     never one table's year beside another year of the other; once both are, it is the one with them. A second row of
-    the second table 60 days before each year's then leaves the book as it is, and so does a balance
-    sheet a day after. ocf-growth works net income growth out
-    itself: an income row filed the day after D leaves the book as it is too, whether it repeats the newest fiscal year
-    or sits between that year and the one before."""
+    the second table 60 days before each year's then leaves the book as it is, and so does a balance sheet a day after.
+    ocf-growth works net income growth out itself: an income row filed the day after D leaves the book as it is too, and
+    one filed on D changes it, whether it repeats the newest fiscal year or sits between that year and the one before."""
     full, last = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     pair = first, other = SPLIT_TABLES.get(topic, ("income_statement", "balance_sheet"))
     for t in {"key_metrics", "financial_ratios"} - set(pair):   # the cap and the ratios stay the year before's
@@ -1172,14 +1173,14 @@ def split_year(mod, topic):
               for r in rows[matched] for d in days for e in [date.fromisoformat(r["date"]) + timedelta(days=d)]]
     two = book(mod, topic, {**rows, matched: rows[matched] + second}, ["NYSE"], 0)
     check(got and two == got, f"{topic}: with other {matched} rows {days} days from each year's, the book is {two}, and without {got}")
-    for repeats in (True, False) if topic == "ocf-growth" else ():
-        end, filed = last + timedelta(days=1), (D + timedelta(days=1)).isoformat()
-        unfiled = [{**r, "fiscalYear": r["fiscalYear"] if repeats else f"{int(r['fiscalYear']) - 1}a", "date": end.isoformat(),
+    for repeats, wait in ((True, 1), (True, 0), (False, 1), (False, 0)) if topic == "ocf-growth" else ():
+        end, filed = last + timedelta(days=1), (D + timedelta(days=wait)).isoformat()
+        extra = [{**r, "fiscalYear": r["fiscalYear"] if repeats else f"{int(r['fiscalYear']) - 1}a", "date": end.isoformat(),
                     "dateEpoch": ep(end), "netIncome": 1000 * r["netIncome"], "filingDate": filed, "acceptedDate": filed}
                    for r in rows[matched] if r["date"] == last.isoformat()]
-        late_row = book(mod, topic, {**rows, matched: rows[matched] + unfiled}, ["NYSE"], 0)
-        check(unfiled and late_row == got, f"{topic}: with an income row filed the day after {D} that "
-              f"{'repeats the newest fiscal year' if repeats else 'sits before it'}, the book is {late_row}, and without {got}")
+        at = book(mod, topic, {**rows, matched: rows[matched] + extra}, ["NYSE"], 0)
+        check((at == got) == bool(wait), f"{topic}: with an income row filed {wait} days after {D} that "
+              f"{'repeats the newest fiscal year' if repeats else 'sits before it'}, the book is {at}, and without {got}")
     print(f"  {topic}: a year counts once its {first} and {other} rows are both public, each on its own year's")
 
 
