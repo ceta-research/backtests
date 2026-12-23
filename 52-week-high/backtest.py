@@ -386,9 +386,14 @@ def _candidates_sql(target_date, cap_test, events=False, clips=None):
     """
 
 
-def screen_stocks(con, target_date, mktcap_min, verbose=False, offset_days=1, dc=None, ur=None, guard=None):
-    """Screen for 52-week high proximity stocks at target_date (_candidates_sql), the top MAX_STOCKS by
-    proximity ratio after the signal guard and the security dedup. Exact ties rank by larger cap_used, then symbol.
+_DEFAULT_TOP_N = object()
+
+
+def screen_stocks(con, target_date, mktcap_min, verbose=False, offset_days=1, dc=None, ur=None, guard=None,
+                  top_n=_DEFAULT_TOP_N):
+    """Screen for 52-week high proximity stocks at target_date (_candidates_sql), the top MAX_STOCKS (or `top_n`,
+    with `top_n=None` for the full ranking) by proximity ratio after the signal guard and the security dedup.
+    Exact ties rank by larger cap_used, then symbol.
 
     dc (data_utils.DataChecks): when on, NVDR twins share a security (check N); it also records the
     screen's twin and market-cap events. ur-4's class twins share a security in every mode, so an SAO
@@ -406,14 +411,15 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False, offset_days=1, dc
     candidates = without_lines_sql(sql("km.cap_used > ?"), left_out)
     pool = _signaled(candidates)
     params = [cutoff_epoch, mktcap_min]
+    limit = MAX_STOCKS if top_n is _DEFAULT_TOP_N else top_n
     # One row per security BEFORE the top-N cut, so a collapsed twin or an unranked line frees its slot.
     rows = con.execute(f"""
         SELECT symbol, marketCap, proximity_ratio
         FROM ({isin_dedup_sql(pool, target_date, offset_days, MIN_ENTRY_PRICE,
                               twin_key=(dc is not None and dc.on) or bool(UNIVERSE_RULES.get("class_twins")))})
         ORDER BY proximity_ratio DESC, marketCap DESC NULLS LAST, symbol
-        LIMIT ?
-    """, params + [MAX_STOCKS]).fetchall()
+        {"" if limit is None else "LIMIT ?"}
+    """, params if limit is None else params + [limit]).fetchall()
 
     picked = [(r[0], r[1], r[2]) for r in rows]
     if ur is not None:
