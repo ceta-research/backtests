@@ -5330,7 +5330,8 @@ def fiscal_year_pair_sql(target_epoch):
 
     The current income row is the latest that became readable in the 400 days up to the rebalance.
     The prior row is the latest ending 300 to 430 days before the current one. For each year, take
-    the nearest readable balance sheet within 180 days of its end. Match current cash flow the same way.
+    the nearest readable balance sheet within 180 days of its end, the prior one ending 300 to 430 days before the
+    current one, so one sheet never stands for both years. Match current cash flow as the current balance sheet.
     """
     target_epoch = int(target_epoch)
     return f"""inc_curr AS (
@@ -5370,7 +5371,9 @@ def fiscal_year_pair_sql(target_epoch):
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache JOIN years y USING (symbol)
+            JOIN (SELECT symbol, filing_epoch AS bal_epoch FROM bal_curr WHERE rn = 1) b USING (symbol)
             WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
+              AND filing_epoch BETWEEN b.bal_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND b.bal_epoch - {PRIOR_FY_MIN_DAYS * 86400}
         ),
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,

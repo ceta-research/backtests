@@ -125,6 +125,9 @@ MUTANTS = [
        f"FROM {table}{gap}WHERE filing_epoch <= ?")
       for topic, reads in F_SCORES.items() for table, gap in reads.items()],
     *[(topic, "nse", "every read a day late", DAY, DAY + " + 86400") for topic in F_SCORES],
+    ("oversold-quality", "later_profit", "prices for the lines with a profitable year in the data alone",
+     "FROM income_statement WHERE period = 'FY' AND {sym_filter_sql})",
+     "FROM income_statement WHERE period = 'FY' AND netIncome > 0 AND {sym_filter_sql})"),
     ("52-week-low", "age_bound", "the current year without the age bound", F_SCORE_YEARS,
      F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND 0 < ")'),
     ("52-week-low", "age_bound", "a 401-day age bound", F_SCORE_YEARS,
@@ -382,12 +385,13 @@ MUTANTS = [
 ]
 
 
-def book(mod, topic, rows, exchanges, seed, day=D, verbose=False):
-    """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places."""
+def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
+    """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places. whole
+    runs the topic's screen_stocks where SELECT names a part of it."""
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if hasattr(mod, "leg_rules"):
         rules.update(mod.leg_rules(exchanges, **screens._accepted_kwargs(mod.leg_rules,{"data_checks": "uncapped"})))
-    selector, extra = SELECT[topic](mod, exchanges) if topic in SELECT else (
+    selector, extra = SELECT[topic](mod, exchanges) if topic in SELECT and not whole else (
         getattr(mod, "select", None) or mod.screen_stocks, {})
     try:
         dates = screens.window_dates(mod, day, day + timedelta(days=60))
@@ -1005,6 +1009,26 @@ def prior_year(mod, topic):
     print(f"  {topic}: the year before ends 300 to 430 days before the newest, never the same year a day off")
 
 
+def later_profit(mod, topic):
+    """oversold-quality's whole screen, on a NYSE leg whose lines all lose money and score F 7 on the other tests: it
+    picks them whatever their RSI, and a profitable year after D changes nothing."""
+    mod.RSI_MAX = 101
+    rows, end = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year)
+
+    def losing(table, r):
+        cols = improving(table, r["symbol"], date.fromisoformat(r["date"]))
+        return {**r, **cols, **({"netIncome": -1e18 / cols["netIncome"]} if "netIncome" in cols else {})}
+    rows.update({t: [losing(t, r) for r in rows[t]] for t in FY_TABLES})
+    later = {**rows, **{t: list(rows[t]) for t in FY_TABLES}}
+    for s in LINES:
+        for t, rs in fy_rows(s, end, end + timedelta(days=50), "USD", improving).items():
+            later[t] += rs
+    got, after = (book(mod, topic, r, ["NYSE"], 0, whole=True) for r in (rows, later))
+    check(got, f"{topic}: a leg of lines that lose money and score F 7 gives an empty book")
+    check(after == got, f"{topic}: with a profitable year after {D} the book is {after}, not {got}")
+    print(f"  {topic}: a line that has never made a profit is priced and picked, and a later profit changes nothing")
+
+
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
@@ -1040,7 +1064,7 @@ def mutants(topics):
             try:
                 {"no_fy": no_fy, "age_bound": age_bound, "stale": stale,
                  "split_year": split_year, "negative_wc": negative_wc,
-                 "prior_year": prior_year}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                 "prior_year": prior_year, "later_profit": later_profit}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -1072,6 +1096,8 @@ def main():
             prior_year(mod, topic)
         if topic == "working-capital":
             negative_wc(mod, topic)
+        if topic == "oversold-quality":
+            later_profit(load_topic(topic), topic)
     if not args.no_mutants:
         mutants(topics)
     print("PASS")

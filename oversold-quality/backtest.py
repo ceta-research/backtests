@@ -69,7 +69,6 @@ DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
 LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
-MIN_PROFITABLE_YEARS = 2   # Symbol must have netIncome > 0 in at least N years (price pre-filter)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchmark_symbol="SPY", lag=None):
@@ -147,8 +146,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
 
     # 5. Prices — extended window: RSI lookback (22 cal days before) + entry price (11 days after)
     # 22 calendar days ≈ 14-16 trading days (enough for RSI-14 computation).
-    # Symbol filter: only symbols with at least one profitable FY (netIncome > 0 AND OCF > 0)
-    # This uses warehouse subqueries (not inline symbol lists) to keep the SQL compact.
     print("  Fetching prices (extended RSI window)...")
     date_conditions = []
     for d in rebalance_dates:
@@ -158,13 +155,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
             f"(date >= '{rsi_start.isoformat()}' AND date <= '{entry_end.isoformat()}')"
         )
     date_filter = " OR ".join(date_conditions)
-
-    # Use warehouse subquery to filter to ever-profitable symbols (reduces price volume ~50%)
-    # Avoids embedding a long symbol IN (...) list which hits query length limits.
-    if sym_filter_sql != "1=1":
-        exchange_fy_filter = f"AND {sym_filter_sql}"
-    else:
-        exchange_fy_filter = ""
 
     bench_symbols = {"'SPY'"}
     if exchanges:
@@ -176,6 +166,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
         bench_symbols.add(f"'{benchmark_symbol}'")
     bench_list = ", ".join(bench_symbols)
 
+    # Every symbol with an FY income row, whatever it earned: a filter on profit would read years not yet public.
+    # A subquery, since a long symbol IN (...) list hits query length limits.
     price_sql = f"""
         SELECT symbol, dateEpoch as trade_epoch, adjClose, volume
         FROM stock_eod
@@ -183,17 +175,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
           AND (
             symbol IN ({bench_list})
             OR symbol IN (
-                SELECT DISTINCT i.symbol FROM income_statement i
-                WHERE i.period = 'FY' AND i.netIncome > 0 {exchange_fy_filter}
-                INTERSECT
-                SELECT DISTINCT c.symbol FROM cash_flow_statement c
-                WHERE c.period = 'FY' AND c.operatingCashFlow > 0 {exchange_fy_filter}
-            )
+                SELECT DISTINCT symbol FROM income_statement WHERE period = 'FY' AND {sym_filter_sql})
           )
     """
     count = query_parquet(client, price_sql, con, "prices_cache",
-                          verbose=verbose, limit=10000000, timeout=600,
-                          memory_mb=4096, threads=2)
+                          verbose=verbose, limit=50000000, timeout=600,
+                          memory_mb=16384, threads=6)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows ({RSI_WINDOW_DAYS}-day RSI lookback per rebalance date)")
