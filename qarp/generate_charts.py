@@ -6,7 +6,8 @@ per-exchange *_results.json, which carry the local index in "spy" and match the 
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, proxy_keys, unranked_note,
+                         benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 import matplotlib.ticker as mticker
@@ -183,7 +184,7 @@ def chart_comparison_cagr(filename):
         colors.append(COLORS.get(k, "#95a5a6"))
 
     fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, cagrs, colors)
 
     # SPY reference line
     spy_cagr = data["US_MAJOR"]["spy"]["cagr"]
@@ -229,7 +230,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, drawdowns, colors)
 
     # SPY reference line
     spy_dd = data["US_MAJOR"]["spy"]["max_drawdown"]
@@ -278,7 +279,7 @@ def chart_comparison_sortino(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), sortinos, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, sortinos, colors)
 
     # SPY reference line (if available)
     spy_sortino = data.get("US_MAJOR", {}).get("spy", {}).get("sortino_ratio")
@@ -316,9 +317,10 @@ def chart_comparison_capture(filename):
     Ideal zone: upper-right for up capture, lower values for down capture.
     Points in bottom-right quadrant are best (high upside, low downside).
     """
+    proxies = proxy_keys(data)
     exchanges_with_data = [
         (k, v) for k, v in data.items()
-        if v["invested_periods"] > 0 and not v.get("window_truncated", False)
+        if k not in proxies and v["invested_periods"] > 0 and not v.get("window_truncated", False)
         and v.get("comparison", {}).get("up_capture") is not None
         and v.get("comparison", {}).get("down_capture") is not None
     ]
@@ -356,6 +358,8 @@ def chart_comparison_capture(filename):
              "Data: Ceta Research | Same 7-factor QARP screen, semi-annual rebalance, equal weight",
              ha="center", fontsize=8, color="#7f8c8d")
 
+    if proxies:
+        fig.text(0.5, -0.05, unranked_note(proxies), ha="center", va="top", fontsize=8)
     plt.tight_layout()
     out = charts_dir / filename
     plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")

@@ -16,7 +16,8 @@ Usage:
 import argparse
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, money, money_axis_label, money_formatter,
+from chart_utils import (unranked_benchmark, unranked_note,
+                         benchmark_label, benchmark_legend, money, money_axis_label, money_formatter,
                          currency_prefix, localize_money_title)
 import json
 import os
@@ -47,26 +48,20 @@ DISPLAY_NAMES = {
     "SIX": "Switzerland", "LSE": "UK", "XETRA": "Germany", "STO": "Sweden",
     "KSC": "Korea", "HKSE": "Hong Kong",
 }
-US_KEYS = {"US", "US_MAJOR"}
 # Proxy rows compare a local-currency CAGR with SPY in USD; say how much is FX.
 PROXY_FX_NOTES = {"JSE": "ZAR fell 4.2%/yr vs USD over 2000-2025, so South Africa's gap is currency, not alpha."}
 
 
-def _is_proxy(all_results, name):
-    """Non-US market measured against SPY because no local index was available."""
-    return name not in US_KEYS and benchmark_label(all_results, name) == "S&P 500"
-
-
 def _row_label(all_results, name):
-    star = "*" if _is_proxy(all_results, name) else ""
+    star = "*" if unranked_benchmark(all_results, name) else ""
     return f"{DISPLAY_NAMES.get(name, name)} ({benchmark_label(all_results, name)}{star})"
 
 
 def _comparison_footnote(all_results, names, metric, fx_notes=True):
     note = f"{metric} in local currency. Grey bar = each market's own index."
-    proxies = [n for n in names if _is_proxy(all_results, n)]
+    proxies = [n for n in names if unranked_benchmark(all_results, n)]
     if proxies:
-        note += "\n*No local index in the data; S&P 500 (USD) used as proxy. "
+        note += "\n* " + unranked_note(proxies) + " "
         if fx_notes:
             note += " ".join(PROXY_FX_NOTES[n] for n in proxies if n in PROXY_FX_NOTES)
     return note.strip()

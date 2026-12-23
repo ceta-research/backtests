@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
+from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
                          money, money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
@@ -238,7 +238,7 @@ def chart_comparison_cagr(data):
     fig, ax = plt.subplots(figsize=(12, max(7, len(items) * 0.6)))
 
     colors = [C_EXP if beats else "#94a3b8" for _, _, beats in items]
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [u for u, _, _ in items], cagrs, colors)
 
     ax.axvline(x=spy_cagr, color="#dc2626", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_cagr}% CAGR) — green beats its local benchmark")
@@ -287,7 +287,7 @@ def chart_comparison_drawdown(data):
     fig, ax = plt.subplots(figsize=(12, max(7, len(items) * 0.6)))
 
     colors = [C_EXP if shallower else "#94a3b8" for _, _, shallower in items]
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [u for u, _, _ in items], drawdowns, colors)
 
     ax.axvline(x=spy_dd, color="#dc2626", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_dd:.1f}%) — green is shallower than its local benchmark")

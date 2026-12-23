@@ -12,7 +12,8 @@ import textwrap
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
+from chart_utils import (proxy_keys, unranked_note,
+                         annual_bars, benchmark_label, benchmark_legend, benchmark_money, growth_series,
                          hatch_partial, localize_money_title, money, money_axis_label, money_formatter, partial_note,
                          estimated_usd_bars, window_end, window_text, windows_text,
                          comparison_legend, own_index_handles, own_index_verdict, style_own_index_bars)
@@ -273,6 +274,7 @@ def usd_cagr(exchange_key, local_cagr):
 
 def comparison_legs(metric):
     """Markets fit to rank on a portfolio metric, plus a footer note naming the ones left out."""
+    proxies = proxy_keys(data)
     ranked, thin, other = [], [], []
     known = [k for k in EXCHANGE_LABELS if on_window() or k not in NOT_COMPARED]
     for k in [k for k in data if k in known] + [k for k in known if k not in data]:
@@ -284,9 +286,9 @@ def comparison_legs(metric):
             other.append(name)
         elif invested <= 0 or too_thin(k):
             thin.append(f"{name} {total - invested} of {total}")
-        else:
+        elif k not in proxies:
             ranked.append((k, v))
-    notes = []
+    notes = [unranked_note(proxies)] if proxies else []
     if thin:
         notes.append(f"Not ranked, too thin to test (years in cash): {', '.join(thin)}.")
     if other:

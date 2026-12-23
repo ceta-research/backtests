@@ -2,7 +2,8 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_legend, benchmark_money,
+from chart_utils import (proxy_keys, unranked_note,
+                         benchmark_cagr, benchmark_cumulative, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 import matplotlib.ticker as mticker
@@ -209,12 +210,16 @@ def ranked(metric):
     Not drawn: a market too thin to test (its figures are mostly the cash line)
     and one whose benchmark could not price the full window.
     """
+    proxies = proxy_keys(data)
     legs, thin = [], []
     for k, v in data.items():
         if (not isinstance(v, dict) or v.get("window_truncated", False)
                 or v.get("portfolio", {}).get(metric) is None):
             continue
-        (thin if too_thin(v) else legs).append((k, v))
+        if too_thin(v):
+            thin.append((k, v))
+        elif k not in proxies:
+            legs.append((k, v))
     thin.sort(key=lambda kv: periods(kv[1])[1] - periods(kv[1])[0])
     thin_names = [f"{EXCHANGE_LABELS.get(k, k).replace('Defensive ', '')} "
                   f"({periods(v)[1] - periods(v)[0]} of {periods(v)[1]})" for k, v in thin]
@@ -227,6 +232,8 @@ def ranked(metric):
     if thin_names:
         footer += ("\nNot shown, too thin to test (in cash in more than half the years; years in cash): "
                    + ", ".join(thin_names) + ".")
+    if proxies:
+        footer += "\n" + unranked_note(proxies)
     return legs, footer
 
 

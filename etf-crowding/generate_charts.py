@@ -29,7 +29,8 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter, period_end_years, sp500_keys, comparison_legend,
-                         style_sp500_comparison, sp500_cagr)
+                         style_sp500_comparison, sp500_cagr, currency_code,
+                         hatch_unranked, unranked_note, add_footnotes)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -166,7 +167,9 @@ def comparison_drawdown_chart(all_results, output_path):
     drawdowns = [d[1] for d in data]
 
     fig, ax = plt.subplots(figsize=(12, 8))
-    ax.barh(range(len(names)), drawdowns, color="#E53935", alpha=0.75)
+    bars = ax.barh(range(len(names)), drawdowns, color="#E53935", alpha=0.75)
+    hatch_unranked(bars, all_results, names, against_spy=True)
+    add_footnotes(fig, unranked_note(k for k in names if currency_code(k) != "USD"))
     ax.axvline(x=-36.27, color=SPY_COLOR, linewidth=2, linestyle="--",
                label="SPY (-36.27%)")
 

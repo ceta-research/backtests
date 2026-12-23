@@ -7,7 +7,8 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (benchmark_cumulative, benchmark_legend, benchmark_money, localize_money_title,
-                         money, money_axis_label, money_formatter)
+                         hatch_unranked, market_name as benchmark_market, money, money_axis_label,
+                         money_formatter, proxy_keys, unranked_benchmark, unranked_note)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -57,8 +58,7 @@ EXCHANGE_LABELS = {
     "SHH": "High Yield Blue Chips (Shanghai)",
 }
 
-# Exchanges ranked in the comparison charts: the 13 the comparison blog reports
-# as tested. XETRA, SIX, LSE and SAU are in the results; the blog excludes them.
+# Keep the post's market selection and show any additional SPY proxies as unranked.
 COMPARISON_EXCHANGES = [
     "US_MAJOR", "BSE", "NSE", "JNB", "STO", "KSC",
     "TAI", "HKSE", "TSX", "JPX", "SET", "SHH", "SHZ",
@@ -258,18 +258,21 @@ def chart_annual_bars(exchanges, filename, title, footer_universe):
 
 def market_name(exchange_key):
     """Axis name for a market: its node key, or the exchange list of a preset universe."""
+    if unranked_benchmark(data, exchange_key):
+        return benchmark_market(exchange_key)
     return UNIVERSE_NAMES.get(data[exchange_key].get("universe"), exchange_key)
 
 
 def comparison_items(metric, filename):
-    """(key, node) pairs fit to rank on `metric`, plus footer lines naming the ones left out.
+    """(key, node) pairs to draw on `metric`, plus footer lines naming the ones left out.
 
     Left out: a market that never invested, one in cash for more than half its
     periods (too thin to test) and one whose window was cut short. None of them
     is a full-window result, so none may sit in a ranking as if it were.
     """
     items, left_out, missing = [], [], []
-    for k in COMPARISON_EXCHANGES:
+    proxies = proxy_keys(data)
+    for k in dict.fromkeys(COMPARISON_EXCHANGES + proxies):
         ex = data.get(k) or {}
         if not ex.get("portfolio"):
             missing.append(k)
@@ -291,6 +294,9 @@ def comparison_items(metric, filename):
     if any(v.get("cash_periods") for _, v in items):
         note += (f"\nCash years: fewer than {min_stocks(items[0][0])} names buyable at entry."
                  " A cash year earns 0% and counts in every figure.")
+    if proxies:
+        note += "\n" + unranked_note(proxies)
+    items.sort(key=lambda item: (item[0] in proxies, -item[1]["portfolio"][metric]))
     return items, note
 
 
@@ -305,133 +311,48 @@ def us_benchmark(metric):
     return ((data.get("US_MAJOR") or {}).get("spy") or {}).get(metric)
 
 
-def chart_comparison_cagr(filename):
-    """Horizontal bar chart: CAGR by exchange."""
-    items, left_out = comparison_items("cagr", filename)
+def chart_comparison(metric, title, filename):
+    """Show comparable markets first and hatched local returns below them."""
+    items, note = comparison_items(metric, filename)
     if not items:
         skip_chart(filename, "no market to rank")
         return
-    items.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
+    keys = [k for k, _ in items]
+    values = [v["portfolio"][metric] for _, v in items]
+    colors = [COLORS.get(k, "#95a5a6") for k in keys]
+    percent = metric != "sharpe_ratio"
+    fmt = "{:.1f}%" if percent else "{:.3f}"
 
-    names = [k for k, v in items]
-    cagrs = [v["portfolio"]["cagr"] for k, v in items]
-    colors = [COLORS.get(k, "#95a5a6") for k in names]
+    fig, ax = plt.subplots(figsize=(11, max(7, len(keys) * 0.5)))
+    bars = ax.barh(range(len(keys)), values, color=colors, alpha=0.85, height=0.6)
+    hatch_unranked(bars, data, keys)
+    ax.margins(x=0.15)
 
-    fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    spy = us_benchmark(metric)
+    if spy is not None:
+        reference = f"{spy}% CAGR" if metric == "cagr" else fmt.format(spy)
+        ax.axvline(x=spy, color="#e74c3c", linewidth=1.5, linestyle="--",
+                   label=f"{benchmark_name('US_MAJOR')}, USD ({reference})")
+        ax.legend(fontsize=10, loc="upper left" if metric == "max_drawdown" else "lower right")
 
-    spy_cagr = us_benchmark("cagr")
-    if spy_cagr is not None:
-        ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
-                   label=f"{benchmark_name('US_MAJOR')}, USD ({spy_cagr}% CAGR)")
-        ax.legend(fontsize=10)
-
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels([tick_label(k) for k in names], fontsize=11)
+    ax.set_yticks(range(len(keys)))
+    ax.set_yticklabels([tick_label(k) for k in keys], fontsize=10)
     ax.invert_yaxis()
-    ax.set_xlabel("CAGR (%, local currency)", fontsize=12, fontweight="bold")
-    ax.set_title("High Yield Blue Chips: CAGR by Exchange (2000-2025)",
+    ax.set_xlabel(title + (" (%, local currency)" if percent else ""), fontsize=12, fontweight="bold")
+    ax.set_title(f"High Yield Blue Chips: {title} by Exchange (2000-2025)",
                  fontsize=14, fontweight="bold", pad=15)
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    for i, (bar, cagr) in enumerate(zip(bars, cagrs)):
-        x_pos = max(cagr, 0) + 0.3
-        ax.text(x_pos, i, f"{cagr:.1f}%", va="center", fontsize=10, fontweight="bold")
+    for i, value in enumerate(values):
+        offset = -5 if value < 0 else 5
+        ax.annotate(fmt.format(value), (value, i), xytext=(offset, 0), textcoords="offset points",
+                    va="center", ha="right" if value < 0 else "left", fontsize=10, fontweight="bold",
+                    bbox=dict(facecolor="white", edgecolor="none", pad=1))
 
     fig.text(0.5, -0.02,
              "Data: Ceta Research | Top 30 by market cap, top 10 by yield, annual rebalance, equal weight"
-             + left_out, ha="center", va="top", fontsize=8, color="#7f8c8d")
-
-    plt.tight_layout()
-    out = charts_dir / filename
-    plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")
-    print(f"  Saved: {out}")
-    plt.close()
-
-
-def chart_comparison_drawdown(filename):
-    """Horizontal bar chart: Max drawdown by exchange."""
-    items, left_out = comparison_items("max_drawdown", filename)
-    if not items:
-        skip_chart(filename, "no market to rank")
-        return
-    items.sort(key=lambda x: x[1]["portfolio"]["max_drawdown"], reverse=True)
-
-    names = [k for k, v in items]
-    drawdowns = [v["portfolio"]["max_drawdown"] for k, v in items]
-    colors = [COLORS.get(k, "#95a5a6") for k in names]
-
-    fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
-
-    spy_dd = us_benchmark("max_drawdown")
-    if spy_dd is not None:
-        ax.axvline(x=spy_dd, color="#e74c3c", linewidth=1.5, linestyle="--",
-                   label=f"{benchmark_name('US_MAJOR')}, USD ({spy_dd:.1f}%)")
-        ax.legend(fontsize=10, loc="upper left")  # shallowest bars sit on top, so that corner is clear
-
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels([tick_label(k) for k in names], fontsize=11)
-    ax.invert_yaxis()
-    ax.set_xlabel("Max Drawdown (%, local currency)", fontsize=12, fontweight="bold")
-    ax.set_title("High Yield Blue Chips: Max Drawdown by Exchange (2000-2025)",
-                 fontsize=14, fontweight="bold", pad=15)
-    ax.grid(True, alpha=0.3, axis="x", linestyle="--")
-    ax.set_axisbelow(True)
-
-    for i, (bar, dd) in enumerate(zip(bars, drawdowns)):
-        x_pos = dd - 1.5
-        ax.text(x_pos, i, f"{dd:.1f}%", va="center", fontsize=10, fontweight="bold")
-
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Top 30 by market cap, top 10 by yield, annual rebalance, equal weight"
-             + left_out, ha="center", va="top", fontsize=8, color="#7f8c8d")
-
-    plt.tight_layout()
-    out = charts_dir / filename
-    plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")
-    print(f"  Saved: {out}")
-    plt.close()
-
-
-def chart_comparison_sharpe(filename):
-    """Horizontal bar chart: Sharpe ratio by exchange."""
-    items, left_out = comparison_items("sharpe_ratio", filename)
-    if not items:
-        skip_chart(filename, "no market to rank")
-        return
-    items.sort(key=lambda x: x[1]["portfolio"]["sharpe_ratio"], reverse=True)
-
-    names = [k for k, v in items]
-    sharpes = [v["portfolio"]["sharpe_ratio"] for k, v in items]
-    colors = [COLORS.get(k, "#95a5a6") for k in names]
-
-    fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), sharpes, color=colors, alpha=0.85, height=0.6)
-
-    spy_sharpe = us_benchmark("sharpe_ratio")
-    if spy_sharpe is not None:
-        ax.axvline(x=spy_sharpe, color="#e74c3c", linewidth=1.5, linestyle="--",
-                   label=f"{benchmark_name('US_MAJOR')}, USD ({spy_sharpe:.3f})")
-        ax.legend(fontsize=10)
-
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels([tick_label(k) for k in names], fontsize=11)
-    ax.invert_yaxis()
-    ax.set_xlabel("Sharpe Ratio", fontsize=12, fontweight="bold")
-    ax.set_title("High Yield Blue Chips: Sharpe Ratio by Exchange (2000-2025)",
-                 fontsize=14, fontweight="bold", pad=15)
-    ax.grid(True, alpha=0.3, axis="x", linestyle="--")
-    ax.set_axisbelow(True)
-
-    for i, (bar, val) in enumerate(zip(bars, sharpes)):
-        x_pos = max(val, 0) + 0.01
-        ax.text(x_pos, i, f"{val:.3f}", va="center", fontsize=10, fontweight="bold")
-
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Top 30 by market cap, top 10 by yield, annual rebalance, equal weight"
-             + left_out, ha="center", va="top", fontsize=8, color="#7f8c8d")
+             + note, ha="center", va="top", fontsize=8, color="#555555")
 
     plt.tight_layout()
     out = charts_dir / filename
@@ -479,8 +400,8 @@ for ex_key, slug, strategy_label, footer in REGIONAL_CHARTS:
     )
 
 print("Generating charts for blog_comparison.md...")
-chart_comparison_cagr("global_cagr_comparison.png")
-chart_comparison_drawdown("global_drawdown_comparison.png")
-chart_comparison_sharpe("global_sharpe_comparison.png")
+chart_comparison("cagr", "CAGR", "global_cagr_comparison.png")
+chart_comparison("max_drawdown", "Max Drawdown", "global_drawdown_comparison.png")
+chart_comparison("sharpe_ratio", "Sharpe Ratio", "global_sharpe_comparison.png")
 
 print(f"\nDone. Charts generated in {charts_dir}/")

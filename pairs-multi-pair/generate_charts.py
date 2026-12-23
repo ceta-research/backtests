@@ -32,7 +32,7 @@ import numpy as np
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import localize_money_title, money, money_formatter, period_end_years
+from chart_utils import comparable_markets, localize_money_title, money, money_formatter, period_end_years
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 _ROOT       = os.path.dirname(os.path.abspath(__file__))
@@ -375,15 +375,16 @@ def chart_exchange_comparison(all_data, output_path):
     }
 
     rows = []
-    for ex, v in all_data.items():
-        if ex in UNRANKED:
-            continue
+    markets, note = comparable_markets(all_data, UNRANKED)
+    for ex, v in markets.items():
         cagr = (v.get("portfolio") or {}).get("cagr")
         bench = (v.get("spy") or {}).get("cagr")
         if cagr is None or bench is None:
             continue
         rows.append((EXCHANGE_LABELS.get(ex, ex), cagr, bench))
 
+    if not rows:
+        return
     rows.sort(key=lambda x: x[1])  # ascending so best is at top in horizontal bar
 
     labels  = [r[0] for r in rows]
@@ -428,7 +429,9 @@ def chart_exchange_comparison(all_data, output_path):
     ax.spines["right"].set_visible(False)
 
     if any(ex in all_data for ex in UNRANKED):
-        fig.text(0.5, -0.02, UNRANKED_NOTE, ha="center", fontsize=9, color="#555555")
+        note = "\n".join(filter(None, [UNRANKED_NOTE, note]))
+    if note:
+        fig.text(0.5, -0.02, note, ha="center", fontsize=9, color="#555555")
         fig.text(0.5, -0.06, FOOTER_TEXT, ha="center", fontsize=8, color="#666666")
     else:
         fig.text(0.5, -0.02, FOOTER_TEXT, ha="center", fontsize=8, color="#666666")

@@ -12,7 +12,7 @@ as such on purpose.
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
+from chart_utils import (market_bars, benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
                          benchmark_money, localize_money_title, money_axis_label, money_formatter,
                          period_end_years)
 
@@ -193,7 +193,7 @@ def chart_comparison_cagr(filename):
     spy_cagr = data[ref_key]["spy"]["cagr"]
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(names) * 0.6)))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, names, cagrs, colors)
     ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_cagr}% CAGR)")
 
@@ -239,7 +239,7 @@ def chart_comparison_drawdown(filename):
     spy_dd = data[ref_key]["spy"]["max_drawdown"]
 
     fig, ax = plt.subplots(figsize=(10, max(6, len(names) * 0.6)))
-    ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, names, drawdowns, colors)
     ax.axvline(x=spy_dd, color="#e74c3c", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_dd:.1f}% max DD)")
 

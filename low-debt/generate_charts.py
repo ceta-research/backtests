@@ -20,8 +20,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import (benchmark_legend, currency_prefix, is_usd_benchmark_proxy,
-                         money_formatter, own_index_handles, own_index_verdict, style_own_index_bars)
+from chart_utils import (benchmark_legend, currency_prefix,
+                         money_formatter, own_index_handles, own_index_verdict, proxy_keys,
+                         style_own_index_bars, unranked_note)
 
 try:
     import matplotlib
@@ -244,6 +245,7 @@ def comparison_legs(all_data, metric):
     Not ranked: a market that is too thin to test (its CAGR and drawdown are mostly the
     cash line) and one whose benchmark could not price the full window.
     """
+    proxies = proxy_keys(all_data)
     legs, thin, cut = [], [], []
     for key, data in all_data.items():
         port = (data.get("portfolio") or {}).get(metric)
@@ -256,10 +258,10 @@ def comparison_legs(all_data, metric):
             thin.append(f"{label} (cash {cash} of {total} yrs)")
         elif data.get("window_truncated"):
             cut.append(f"{label}, measured {data.get('window_label')}")
-        else:
+        elif key not in proxies:
             legs.append((key, port, spy))
 
-    notes = []
+    notes = [unranked_note(proxies)] if proxies else []
     if any(cash_count(all_data[key])[0] for key, _, _ in legs):
         notes.append(f"\"yrs cash\": years with fewer than {MIN_STOCKS} stocks to buy. "
                      "A cash year earns 0% and counts in the CAGR and drawdown.")
@@ -272,13 +274,11 @@ def comparison_legs(all_data, metric):
 
 
 def leg_label(all_data, key):
-    """Tick label of a ranked market: names its cash years and a USD benchmark."""
+    """Tick label of a ranked market, including its cash years."""
     label = EXCHANGE_LABELS.get(key, key)
     cash = cash_count(all_data[key])[0]
     if cash:
         label += f", {cash} yr{'' if cash == 1 else 's'} cash"
-    if is_usd_benchmark_proxy(all_data, key):
-        label += " (vs S&P 500, USD)"
     return label
 
 

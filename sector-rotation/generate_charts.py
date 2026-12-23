@@ -12,7 +12,7 @@ import matplotlib.ticker as mticker
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
+from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
                          localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 
@@ -189,7 +189,7 @@ def chart_comparison_cagr(filename):
     spy_cagr = data.get("NYSE_NASDAQ_AMEX", {}).get("spy", {}).get("cagr", 10.84)
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(names) * 0.55)))
-    ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, [k for k, _ in valid], cagrs, colors)
     ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_cagr:.1f}% CAGR)")
 
@@ -229,7 +229,7 @@ def chart_comparison_drawdown(filename):
     spy_dd = data.get("NYSE_NASDAQ_AMEX", {}).get("spy", {}).get("max_drawdown", -50)
 
     fig, ax = plt.subplots(figsize=(11, max(6, len(names) * 0.55)))
-    ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    market_bars(ax, data, [k for k, _ in valid], drawdowns, colors)
     ax.axvline(x=spy_dd, color="#e74c3c", linewidth=1.5, linestyle="--",
                label=f"S&P 500 ({spy_dd:.1f}%)")
 

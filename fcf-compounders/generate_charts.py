@@ -2,7 +2,8 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_cumulative, benchmark_legend, benchmark_money, localize_money_title,
+from chart_utils import (proxy_keys, unranked_note, unranked_benchmark,
+                         benchmark_cumulative, benchmark_legend, benchmark_money, localize_money_title,
                          money, money_axis_label, money_formatter)
 import matplotlib.ticker as mticker
 import json
@@ -265,7 +266,7 @@ def chart_annual_bars(exchanges, filename, title, footer_universe, benchmark_fro
 def ranked(metric):
     """(key, node) per charted market, best first; mostly-cash markets follow the ranked ones."""
     legs = [(k, v) for k, v in data.items()
-            if not uncharted(k) and v["portfolio"].get(metric) is not None]
+            if not uncharted(k) and v["portfolio"].get(metric) is not None and not unranked_benchmark(data, k)]
     legs.sort(key=lambda x: (mostly_cash(x[0]), -x[1]["portfolio"][metric]))
     return legs
 
@@ -294,6 +295,8 @@ def comparison_footer(keys):
     left_out = [EXCHANGE_LABELS.get(k, k).replace("FCF Compounders ", "") for k in data if uncharted(k)]
     if left_out:
         note += f"\nLeft out (never invested, or benchmark window truncated): {', '.join(left_out)}."
+    if proxies := proxy_keys(data):
+        note += "\n" + unranked_note(proxies)
     return f"{FOOTER}\n{note}"
 
 

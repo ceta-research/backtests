@@ -27,7 +27,8 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
+from chart_utils import (hatch_unranked, proxy_keys, unranked_note,
+                         benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter, period_end_years, cagr_keys, comparison_legend, leg_excess,
                          not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars, add_footnotes)
 
@@ -163,7 +164,9 @@ def comparison_cagr_chart(all_results, output_path):
     bars = ax.barh(range(len(names)), cagrs, alpha=0.85)
     style_own_index_bars(bars, verdicts)
     for i, (key, cagr, excess) in enumerate(zip(names, cagrs, excesses)):
-        label = f"{cagr:.1f}% ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
+        label = f"{cagr:.1f}%"
+        if verdicts[i] != "no_index":
+            label += f" ({excess:+.2f} vs {benchmark_legend(all_results, key)})"
         ax.text(max(cagr, 0) + 0.3, i, label, va="center", fontsize=8)
 
     ax.set_xlim(right=max(cagrs) + 9)
@@ -196,7 +199,8 @@ def comparison_drawdown_chart(all_results, output_path):
     drawdowns = [d[1] for d in data]
 
     fig, ax = plt.subplots(figsize=(12, 8))
-    ax.barh(range(len(names)), drawdowns, color="#E53935", alpha=0.75)
+    bars = ax.barh(range(len(names)), drawdowns, color="#E53935", alpha=0.75)
+    hatch_unranked(bars, all_results, names)
     # Read from the US leg: the hard-coded -36.27% was stale (the US results say -38.01%).
     spy_dd = all_results[US_KEY]["spy"]["max_drawdown"]
     ax.axvline(x=spy_dd, color=SPY_COLOR, linewidth=2, linestyle="--",
@@ -215,8 +219,7 @@ def comparison_drawdown_chart(all_results, output_path):
     ax.legend(loc="lower left")
     ax.grid(True, alpha=0.3, axis="x")
     fig.tight_layout()
-    if cut_note:
-        fig.text(0.5, -0.01, cut_note, ha="center", va="top", fontsize=9, color="#555555")
+    add_footnotes(fig, unranked_note(proxy_keys(all_results)), cut_note, fontsize=9)
     fig.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {output_path}")

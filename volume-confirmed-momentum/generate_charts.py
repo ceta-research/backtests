@@ -7,7 +7,7 @@ Move charts (mv, not cp) to: ts-content-creator/content/_current/momentum-08-vol
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
+from chart_utils import (market_bars, benchmark_legend, benchmark_money, localize_money_title, money,
                          money_axis_label, money_formatter, period_end_years)
 import matplotlib.ticker as mticker
 import json
@@ -188,7 +188,7 @@ def chart_comparison_cagr(filename):
     colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5 + 2)))
-    bars = ax.barh(range(len(names)), cagrs, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], cagrs, colors)
 
     # Find US SPY CAGR for reference line
     us_key = next((k for k in data if "NYSE" in k or "AMEX" in k), None)
@@ -235,7 +235,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
 
     fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5 + 2)))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], drawdowns, colors)
 
     us_key = next((k for k in data if "NYSE" in k or "AMEX" in k), None)
     if us_key:

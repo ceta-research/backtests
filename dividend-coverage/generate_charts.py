@@ -2,9 +2,9 @@
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (benchmark_legend, benchmark_money, localize_money_title, money,
+from chart_utils import (market_bars, benchmark_legend, benchmark_money, localize_money_title, money,
                          money_axis_label, money_formatter, period_end_years, estimated_usd_bars,
-                         has_cagrs, benchmark_cagr)
+                         has_cagrs, benchmark_cagr, unranked_note)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -194,9 +194,11 @@ def chart_comparison_cagr(filename):
 
     Bar colour is the USD verdict: a local bar crossing the USD line is not a beat.
     """
+    # A new leg needs an FX estimate before it can enter this USD comparison.
+    missing_fx = [k for k, v in data.items() if "error" not in v and k not in FX_RISE_PCT]
     exchanges_with_data = [
         (k, v) for k, v in data.items()
-        if v.get("invested_periods", 0) > 0 and not v.get("window_truncated") and has_cagrs(v)
+        if k in FX_RISE_PCT and v.get("invested_periods", 0) > 0 and not v.get("window_truncated") and has_cagrs(v)
     ]
     spy_cagr = benchmark_cagr(data, "NYSE_NASDAQ_AMEX")
     if not exchanges_with_data or spy_cagr is None:
@@ -210,6 +212,8 @@ def chart_comparison_cagr(filename):
 
     fig, ax = plt.subplots(figsize=(11, 7))
     usd_footer = estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr, data)
+    if missing_fx:
+        usd_footer += "\n" + unranked_note(missing_fx)
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=11)
@@ -245,7 +249,7 @@ def chart_comparison_drawdown(filename):
     colors = [COLORS.get(k, "#95a5a6") for k in names]
 
     fig, ax = plt.subplots(figsize=(10, 7))
-    bars = ax.barh(range(len(names)), drawdowns, color=colors, alpha=0.85, height=0.6)
+    bars = market_bars(ax, data, names, drawdowns, colors)
 
     spy_dd = data["NYSE_NASDAQ_AMEX"]["spy"]["max_drawdown"]
     ax.axvline(x=spy_dd, color="#e74c3c", linewidth=1.5, linestyle="--",
