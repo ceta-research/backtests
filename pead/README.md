@@ -50,6 +50,8 @@ python3 pead/screen.py --preset india --min-mcap 10000000000
 python3 pead/generate_charts.py
 ```
 
+`--global` replaces the per-market files beside its `--output`. A market that fails or finds no events keeps its old file, so before you redraw the charts, check that the combined file holds all 16 markets with no `error` entry, and rerun any that's missing.
+
 The charts draw from the tracked `results/pead_{EXCHANGE}.json` files. `results/exchange_comparison.json` is a superseded run: the generator opens it but draws nothing from it.
 
 ## Key Metrics

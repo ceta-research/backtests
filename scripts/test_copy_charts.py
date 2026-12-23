@@ -344,25 +344,26 @@ def pead_global_run_rewrites_the_tracked_legs(mod, tmp):
 
 def beat_streaks_charts_name_their_events_years(mod, tmp):
     charts, titles = topic_module("beat-streaks", "generate_charts"), []
-    # Every tracked file ends in 2025, so made-up years show the last one is read too, and an empty year isn't.
-    rows = [{"year": y, "total": n} for y, n in ((2003, 0), (2007, 2), (2011, 1), (2012, 0))]
-    label = charts.coverage_label({"yearly_stats": rows}, "A_B")
-    need(label == "A+B, 2007–2011", f"events in 2007 and 2011 are labelled {label!r}")
 
     def save(fig, *a):
         ax = fig.axes[0]
         fig.canvas.draw()
         legend = ax.get_legend().get_window_extent()
         need(legend.y1 < ax.bbox.y0, f"the legend covers the plot: {ax.get_title()!r}")
-        need(not any(legend.overlaps(text.get_window_extent()) for text in fig.texts),
+        need([t.get_text()[:19] for t in fig.texts] == ["Data: Ceta Research"], f"no source line: {ax.get_title()!r}")
+        need(not legend.overlaps(fig.texts[0].get_window_extent()),
              f"the legend runs into the source line: {ax.get_title()!r}")
         titles.append(ax.get_title())
         charts.plt.close(fig)
 
     charts.save = save
-    for path in tracked("beat-streaks/results/beat_streaks_*.json"):
-        key = os.path.basename(path)[len("beat_streaks_"):-len(".json")]
-        data = charts.load_exchange_data(key)
+    paths = tracked("beat-streaks/results/beat_streaks_*.json")
+    keys = [os.path.basename(p)[len("beat_streaks_"):-len(".json")] for p in paths]
+    legs = {key: charts.load_exchange_data(key) for key in keys}
+    # Every tracked file ends in 2025, so made-up years show the last one is read too, and an empty year isn't.
+    rows = [{"year": y, "total": n} for y, n in ((2003, 0), (2007, 2), (2011, 1), (2012, 0))]
+    legs["A_B"] = {**legs[keys[0]], "yearly_stats": rows}
+    for key, data in legs.items():
         years = [row["year"] for row in data["yearly_stats"] if row["total"]]
         charts.chart_car_by_streak(data, tmp, key, key)
         charts.chart_car_progression(data, tmp, key, key)
