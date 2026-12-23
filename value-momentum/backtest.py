@@ -559,7 +559,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     print(f"\nPhase 2: Running {frequency} backtest (2000-2025)...")
     t1 = time.time()
-    # Jan/Jul cache windows [R-395, R+10] span every holding period, so LTP reads the local cache.
+    # Jan/Jul cache windows [R-395, R+11] span every holding period, so LTP reads the local cache.
     ltp = LtpExits(cr, con, local=True, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=verbose,

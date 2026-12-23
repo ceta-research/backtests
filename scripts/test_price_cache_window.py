@@ -2,10 +2,11 @@
 """Offline tests for the d+11 price-cache window across the 34 next-day backtests.
 
 Verifies:
-1. Static audit across every */backtest.py: `end = d + timedelta(days=10)` and
-   `entry_end = d + timedelta(days=10)` appear only in the two offset-0 topics
-   (`dcf-threshold` and `quality-momentum`), while all 34 next-day topics cache
-   to `d + timedelta(days=11)`.
+1. Static audit across every */backtest.py: every expected topic is present,
+   `end = d + timedelta(days=10)` and `entry_end = d + timedelta(days=10)`
+   appear only in the two offset-0 topics (`dcf-threshold` and `quality-momentum`),
+   and all 34 next-day topics cache to `d + timedelta(days=11)` with an inclusive
+   `<=` SQL upper bound.
 2. End-to-end synthetic warehouse checks (`fetch_data_via_api` + `run_backtest`
    with `offset_days=1`) on three topics covering every code pattern:
    - `ev-ebitda` (`end = d + timedelta(days=11)`, `data_utils.get_prices`)
@@ -51,6 +52,8 @@ OFFSET_ZERO_TOPICS = {"dcf-threshold", "quality-momentum"}
 CACHE_10_RE = re.compile(r"^\s*(end|entry_end)\s*=\s*d\s*\+\s*timedelta\(days=10\)", re.M)
 CACHE_11_END_RE = re.compile(r"^\s*end\s*=\s*d\s*\+\s*timedelta\(days=11\)", re.M)
 CACHE_11_ENTRY_RE = re.compile(r"^\s*entry_end\s*=\s*d\s*\+\s*timedelta\(days=11\)", re.M)
+INCLUSIVE_END_RE = re.compile(r"date\s*<=\s*'\{end\.isoformat\(\)\}'")
+INCLUSIVE_ENTRY_END_RE = re.compile(r"date\s*<=\s*'\{entry_end\.isoformat\(\)\}'")
 
 
 def check(cond, msg):
@@ -62,20 +65,68 @@ def _bar(sym, d, px, vol=100000.0):
     return (sym, d.isoformat(), utc_epoch(d), px, vol)
 
 
+def _boundary_bars(fillers, d0, d1, day11_exit_px):
+    """Benchmarks, filler bars on d+1, day-11 entry/exit names, and a day-12 outlier."""
+    bars = [
+        _bar("SPY", d0 + timedelta(days=1), 100.0),
+        _bar("SPY", d1 + timedelta(days=1), 110.0),
+        _bar("^GDAXI", d0 + timedelta(days=1), 100.0),
+        _bar("^GDAXI", d1 + timedelta(days=1), 110.0),
+    ]
+    for s in fillers:
+        bars.append(_bar(s, d0 + timedelta(days=1), 100.0))
+        bars.append(_bar(s, d1 + timedelta(days=1), 100.0))
+    # Only bar near entry is on d0+11; normal exit on d1+1
+    bars.append(_bar("DAY11_IN.DE", d0 + timedelta(days=11), 100.0))
+    bars.append(_bar("DAY11_IN.DE", d1 + timedelta(days=1), day11_exit_px))
+    # Normal entry on d0+1; only bar near exit is on d1+11
+    bars.append(_bar("DAY11_OUT.DE", d0 + timedelta(days=1), 100.0))
+    bars.append(_bar("DAY11_OUT.DE", d1 + timedelta(days=11), day11_exit_px))
+    # Outside [d0+1, d0+11]: must not enter
+    bars.append(_bar("DAY12.DE", d0 + timedelta(days=12), 100.0))
+    bars.append(_bar("DAY12.DE", d1 + timedelta(days=1), 200.0))
+    return bars
+
+
+def _run_get_prices_topic(mod, warehouse_fn, d0, d1):
+    src = warehouse_fn(d0, d1)
+    con = mod.fetch_data_via_api(FakeClient(src), ["XETRA"], [d0, d1], verbose=False)
+    try:
+        ep = get_prices(con, ["DAY11_IN.DE", "DAY12.DE"], d0, offset_days=1)
+        xp = get_prices(con, ["DAY11_OUT.DE"], d1, offset_days=1)
+        res = mod.run_backtest(con, [d0, d1], mktcap_min=1e8, use_costs=False, verbose=False,
+                               offset_days=1, benchmark_symbol="SPY", exit_method="drop")
+        return ep, xp, res[0]
+    finally:
+        con.close()
+        src.close()
+
+
 def test_static_audit():
+    expected = END_TOPICS | ENTRY_END_TOPICS | OFFSET_ZERO_TOPICS
+    check(len(END_TOPICS) == 30 and len(ENTRY_END_TOPICS) == 4 and not (END_TOPICS & ENTRY_END_TOPICS),
+          "expected 30 end + 4 disjoint entry_end topics")
+
+    seen = set()
     found_10 = set()
     for path in sorted(glob.glob(os.path.join(ROOT, "*", "backtest.py"))):
         topic = os.path.basename(os.path.dirname(path))
+        seen.add(topic)
         text = open(path).read()
         if CACHE_10_RE.search(text):
             found_10.add(topic)
         if topic in END_TOPICS:
             check(CACHE_11_END_RE.search(text), f"{topic}: missing `end = d + timedelta(days=11)`")
+            check(INCLUSIVE_END_RE.search(text), f"{topic}: missing inclusive `date <= '{{end.isoformat()}}'`")
         if topic in ENTRY_END_TOPICS:
             check(CACHE_11_ENTRY_RE.search(text), f"{topic}: missing `entry_end = d + timedelta(days=11)`")
+            check(INCLUSIVE_ENTRY_END_RE.search(text),
+                  f"{topic}: missing inclusive `date <= '{{entry_end.isoformat()}}'`")
         if topic in OFFSET_ZERO_TOPICS:
             check("offset_days" not in text, f"{topic}: expected offset-0 topic without offset_days")
 
+    missing = expected - seen
+    check(not missing, f"expected topics missing from repo: {sorted(missing)}")
     check(found_10 == OFFSET_ZERO_TOPICS,
           f"expected d+10 cache only in {sorted(OFFSET_ZERO_TOPICS)}, got {sorted(found_10)}")
 
@@ -97,48 +148,14 @@ def _ev_ebitda_warehouse(d0, d1):
         "INSERT INTO key_metrics VALUES (?, ?, ?, ?, ?, ?)",
         [(s, 5.0, 0.20, 5e9, filing, "FY") for s in all_syms],
     )
-
-    bars = [
-        _bar("SPY", d0 + timedelta(days=1), 100.0),
-        _bar("SPY", d1 + timedelta(days=1), 110.0),
-        _bar("^GDAXI", d0 + timedelta(days=1), 100.0),
-        _bar("^GDAXI", d1 + timedelta(days=1), 110.0),
-    ]
-    for s in fillers:
-        bars.append(_bar(s, d0 + timedelta(days=1), 100.0))
-        bars.append(_bar(s, d1 + timedelta(days=1), 100.0))
-    # Only bar near entry is on d0+11; normal exit on d1+1 -> +26%
-    bars.append(_bar("DAY11_IN.DE", d0 + timedelta(days=11), 100.0))
-    bars.append(_bar("DAY11_IN.DE", d1 + timedelta(days=1), 126.0))
-    # Normal entry on d0+1; only bar near exit is on d1+11 -> +26%
-    bars.append(_bar("DAY11_OUT.DE", d0 + timedelta(days=1), 100.0))
-    bars.append(_bar("DAY11_OUT.DE", d1 + timedelta(days=11), 126.0))
-    # Outside [d0+1, d0+11]: must not enter
-    bars.append(_bar("DAY12.DE", d0 + timedelta(days=12), 100.0))
-    bars.append(_bar("DAY12.DE", d1 + timedelta(days=1), 200.0))
-
-    con.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?)", bars)
+    con.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?)", _boundary_bars(fillers, d0, d1, 126.0))
     return con
-
-
-def _run_ev_ebitda(mod, d0, d1):
-    src = _ev_ebitda_warehouse(d0, d1)
-    con = mod.fetch_data_via_api(FakeClient(src), ["XETRA"], [d0, d1], verbose=False)
-    try:
-        ep = get_prices(con, ["DAY11_IN.DE", "DAY12.DE"], d0, offset_days=1)
-        xp = get_prices(con, ["DAY11_OUT.DE"], d1, offset_days=1)
-        res = mod.run_backtest(con, [d0, d1], mktcap_min=1e8, use_costs=False, verbose=False,
-                               offset_days=1, benchmark_symbol="SPY", exit_method="drop")
-        return ep, xp, res[0]
-    finally:
-        con.close()
-        src.close()
 
 
 def test_ev_ebitda():
     d0, d1 = date(2022, 1, 3), date(2023, 1, 2)
     mod = load_topic("ev-ebitda")
-    ep, xp, row = _run_ev_ebitda(mod, d0, d1)
+    ep, xp, row = _run_get_prices_topic(mod, _ev_ebitda_warehouse, d0, d1)
     check(ep.get("DAY11_IN.DE") == 100.0, f"ev-ebitda: DAY11_IN entry={ep.get('DAY11_IN.DE')}")
     check("DAY12.DE" not in ep, f"ev-ebitda: DAY12 unexpectedly priced: {ep}")
     check(xp.get("DAY11_OUT.DE") == 126.0, f"ev-ebitda: DAY11_OUT exit={xp.get('DAY11_OUT.DE')}")
@@ -153,7 +170,7 @@ def test_ev_ebitda():
     check(old in raw, "ev-ebitda mutant anchor missing")
     with tempfile.TemporaryDirectory() as tmp:
         mut = topic_from_text(raw.replace(old, "end = d + timedelta(days=10)", 1), tmp, "mut_ev_ebitda")
-        m_ep, m_xp, m_row = _run_ev_ebitda(mut, d0, d1)
+        m_ep, m_xp, m_row = _run_get_prices_topic(mut, _ev_ebitda_warehouse, d0, d1)
     check("DAY11_IN.DE" not in m_ep, f"ev-ebitda mutant still cached DAY11_IN: {m_ep}")
     check("DAY11_OUT.DE" not in m_xp, f"ev-ebitda mutant still cached DAY11_OUT: {m_xp}")
     check(m_row["stocks_held"] == 12 and abs(m_row["portfolio_return"]) < 1e-6,
@@ -174,49 +191,20 @@ def _price_momentum_warehouse(d0, d1):
     con.executemany("INSERT INTO profile VALUES (?, ?)", [(s, "XETRA") for s in all_syms])
     con.executemany("INSERT INTO key_metrics VALUES (?, ?, ?, ?)", [(s, 5e9, filing, "FY") for s in all_syms])
 
-    bars = [
-        _bar("SPY", d0 + timedelta(days=1), 100.0),
-        _bar("SPY", d1 + timedelta(days=1), 110.0),
-        _bar("^GDAXI", d0 + timedelta(days=1), 100.0),
-        _bar("^GDAXI", d1 + timedelta(days=1), 110.0),
-    ]
+    bars = _boundary_bars(fillers, d0, d1, 128.0)
     mom_start = d0 - timedelta(days=365)
     mom_end = d0 - timedelta(days=30)
     for s in all_syms:
         bars.append(_bar(s, mom_start, 100.0))
         bars.append(_bar(s, mom_end, 130.0))
-    for s in fillers:
-        bars.append(_bar(s, d0 + timedelta(days=1), 100.0))
-        bars.append(_bar(s, d1 + timedelta(days=1), 100.0))
-    bars.append(_bar("DAY11_IN.DE", d0 + timedelta(days=11), 100.0))
-    bars.append(_bar("DAY11_IN.DE", d1 + timedelta(days=1), 128.0))
-    bars.append(_bar("DAY11_OUT.DE", d0 + timedelta(days=1), 100.0))
-    bars.append(_bar("DAY11_OUT.DE", d1 + timedelta(days=11), 128.0))
-    bars.append(_bar("DAY12.DE", d0 + timedelta(days=12), 100.0))
-    bars.append(_bar("DAY12.DE", d1 + timedelta(days=1), 200.0))
-
     con.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?)", bars)
     return con
-
-
-def _run_price_momentum(mod, d0, d1):
-    src = _price_momentum_warehouse(d0, d1)
-    con = mod.fetch_data_via_api(FakeClient(src), ["XETRA"], [d0, d1], verbose=False)
-    try:
-        ep = get_prices(con, ["DAY11_IN.DE", "DAY12.DE"], d0, offset_days=1)
-        xp = get_prices(con, ["DAY11_OUT.DE"], d1, offset_days=1)
-        res = mod.run_backtest(con, [d0, d1], mktcap_min=1e8, use_costs=False, verbose=False,
-                               offset_days=1, benchmark_symbol="SPY", exit_method="drop")
-        return ep, xp, res[0]
-    finally:
-        con.close()
-        src.close()
 
 
 def test_price_momentum():
     d0, d1 = date(2022, 1, 3), date(2023, 1, 2)
     mod = load_topic("price-momentum")
-    ep, xp, row = _run_price_momentum(mod, d0, d1)
+    ep, xp, row = _run_get_prices_topic(mod, _price_momentum_warehouse, d0, d1)
     check(ep.get("DAY11_IN.DE") == 100.0, f"price-momentum: DAY11_IN entry={ep.get('DAY11_IN.DE')}")
     check("DAY12.DE" not in ep, f"price-momentum: DAY12 unexpectedly priced: {ep}")
     check(xp.get("DAY11_OUT.DE") == 128.0, f"price-momentum: DAY11_OUT exit={xp.get('DAY11_OUT.DE')}")
@@ -243,7 +231,7 @@ def test_price_momentum():
     check(old in raw, "price-momentum mutant anchor missing")
     with tempfile.TemporaryDirectory() as tmp:
         mut = topic_from_text(raw.replace(old, "entry_end = d + timedelta(days=10)", 1), tmp, "mut_pm")
-        _, m_xp, m_row = _run_price_momentum(mut, d0, d1)
+        _, m_xp, m_row = _run_get_prices_topic(mut, _price_momentum_warehouse, d0, d1)
         src_m = _price_momentum_warehouse(d0, d1)
         con_m = mut.fetch_data_via_api(FakeClient(src_m), ["XETRA"], [d0], verbose=False)
         try:
@@ -289,23 +277,8 @@ def _asset_light_warehouse(d0, d1):
         con.execute("INSERT INTO cash_flow_statement VALUES (?, -1e6, ?, 'FY')", [s, filing])
         con.execute("INSERT INTO key_metrics VALUES (?, 5e9, ?, 'FY')", [s, filing])
 
-    bars = [
-        _bar("SPY", d0 + timedelta(days=1), 100.0),
-        _bar("SPY", d1 + timedelta(days=1), 110.0),
-        _bar("^GDAXI", d0 + timedelta(days=1), 100.0),
-        _bar("^GDAXI", d1 + timedelta(days=1), 110.0),
-    ]
-    for s in heavy + ["L00.DE", "L01.DE"]:
-        bars.append(_bar(s, d0 + timedelta(days=1), 100.0))
-        bars.append(_bar(s, d1 + timedelta(days=1), 100.0))
-    bars.append(_bar("DAY11_IN.DE", d0 + timedelta(days=11), 100.0))
-    bars.append(_bar("DAY11_IN.DE", d1 + timedelta(days=1), 120.0))
-    bars.append(_bar("DAY11_OUT.DE", d0 + timedelta(days=1), 100.0))
-    bars.append(_bar("DAY11_OUT.DE", d1 + timedelta(days=11), 120.0))
-    bars.append(_bar("DAY12.DE", d0 + timedelta(days=12), 100.0))
-    bars.append(_bar("DAY12.DE", d1 + timedelta(days=1), 200.0))
-
-    con.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?)", bars)
+    con.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?)",
+                    _boundary_bars(heavy + ["L00.DE", "L01.DE"], d0, d1, 120.0))
     return con
 
 
