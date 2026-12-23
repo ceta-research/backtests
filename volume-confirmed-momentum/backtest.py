@@ -10,9 +10,11 @@ Signal:
     Skip-last-month avoids the well-documented short-term reversal in momentum stocks.
   - Volume confirmation: 3-month avg daily volume > 12-month avg daily volume (vol_ratio > 1.0)
     Practitioner rule: rising volume is taken to confirm the trend (untested here; no control arm).
-  - Minimal quality gate: netIncome > 0 AND operatingCashFlow > 0 (FY, 45-day lag)
+  - Minimal quality gate: netIncome > 0 AND operatingCashFlow > 0 (FY)
     Eliminates speculative momentum in money-losing stocks.
   - Market cap > exchange threshold (standard mid-to-large cap filter)
+
+The screen reads each FY row from the day lag rule lr-2 makes it public.
 
 Portfolio: Top 30 by momentum score, equal weight. Cash if < 10 qualify.
 Rebalancing: Semi-annual (Jan 1, Jul 1), 2001-2025.
@@ -47,7 +49,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         domicile_sql_condition,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -66,24 +68,26 @@ MAX_STOCKS = 30                 # Top N by momentum, equal weight
 MIN_STOCKS = 10                 # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "semi-annual"
 DEFAULT_REBALANCE_MONTHS = [1, 7]   # Jan / Jul
+LAG_RULES = LAG_RULES_V2
 MAX_SINGLE_RETURN = 2.0         # Cap at 200% per stock (data quality guard)
 MIN_ENTRY_PRICE = 1.0           # Skip sub-$1 entry prices (adjClose artifacts)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchmark_symbols=None,
-                       domicile=False):
+                       domicile=False, lag=None):
     """Fetch all data for volume-confirmed momentum backtest.
 
     Populates DuckDB tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, filing_epoch, period)
-        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period)
-        metrics_cache(symbol, marketCap, filing_epoch, period)
+        income_cache(symbol, netIncome, filing_epoch, period, avail_epoch)
+        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, volume)
             -- extended window: 12M momentum lookback + volume trend + entry/exit prices
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     # Opt-in domicile filter: restrict to companies HEADQUARTERED in the
     # exchange's country, not merely listed on it. Off by default. A screen run
     # on exchange listing admits foreign secondary lines, which outside the US
@@ -146,6 +150,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices + Volume — extended window per rebalance date
     # Window per date: [T - 400 days, T + 11 days]
@@ -208,12 +213,14 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchm
 def screen_quality(con, target_date, mktcap_min):
     """Apply minimal quality filter at target_date. Returns dict: {symbol: market_cap}.
 
-    Quality criteria (FY annual data, 45-day filing lag for point-in-time integrity):
+    Reads each FY row from the day lag rule lr-2 makes it public.
+
+    Quality criteria (FY annual data):
       - netIncome > 0          (profitable, prevents speculative momentum in money-losers)
       - operatingCashFlow > 0  (real cash generation, not just accounting earnings)
       - marketCap > threshold  (exchange-specific mid-to-large cap filter)
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
+    target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
         WITH
@@ -221,19 +228,19 @@ def screen_quality(con, target_date, mktcap_min):
             SELECT symbol, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         cf AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
             FROM cashflow_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         )
         SELECT met.symbol, met.marketCap
         FROM met
@@ -243,7 +250,7 @@ def screen_quality(con, target_date, mktcap_min):
           AND inc.netIncome > 0
           AND cf.operatingCashFlow > 0
           AND met.marketCap > ?
-    """, [cutoff_epoch, cutoff_epoch, cutoff_epoch, mktcap_min]).fetchall()
+    """, [target_epoch, target_epoch, target_epoch, mktcap_min]).fetchall()
 
     return {r[0]: r[1] for r in rows}
 
@@ -618,8 +625,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     bench_symbols = {benchmark_symbol, "SPY"}
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             benchmark_symbols=bench_symbols, domicile=domicile)
+                             benchmark_symbols=bench_symbols, domicile=domicile, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -680,6 +688,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                           frequency, periods_per_year, cash_periods, avg_stocks,
                           benchmark_name=benchmark_name, benchmark_symbol=benchmark_symbol,
                           domicile=domicile)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

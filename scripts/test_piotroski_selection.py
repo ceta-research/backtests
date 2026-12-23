@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""piotroski's screen_and_score compares the same two fiscal years across its statements, and a run with no valid
-period writes its error file.
+"""piotroski's screen_and_score compares the same two fiscal years across its statements, a run with no valid
+period writes its error file, and every run's file carries its leg's lag_rule block.
 
 On a 90-day market in April 2020 the current-year window holds both FY2019 (readable 30 March 2020) and FY2018
 (readable 31 March 2019). The income rows set the two years: a line missing its FY2019 balance sheet, its FY2019
@@ -81,7 +81,10 @@ GUARD = ("    if \"error\" in output:\n        print(f\"\\n{universe_name}: {out
 
 
 COUNTS = {"exchanges": ("NYSE",), "rows": 7, "us_dated": 5, "unread": {"OTC": 3}}
-ERROR_BLOCK = '"lag_rule": lag_rule, "error": "No valid periods"'
+BLOCK = '{"lag_rule": lag.block()}'
+PERIODS = [{"year": y, "high_return": r + 0.02, "low_return": r - 0.02, "all_return": r, "spy_return": r + 0.01,
+            "high_count": 20, "low_count": 20, "all_count": 60}
+           for y, r in ((2000, -0.1), (2001, 0.05), (2002, 0.12), (2003, 0.2))]
 
 
 def fetch(cr, exchanges, dates, verbose=False, lag=None):
@@ -91,11 +94,11 @@ def fetch(cr, exchanges, dates, verbose=False, lag=None):
     return duckdb.connect()
 
 
-def empty_run(mod, out):
-    """main's file and error, if any, for a US run whose backtest gives no period, through fakes of its client."""
+def run_main(mod, out, periods=()):
+    """main's file and error, if any, for a US run whose backtest gives these periods, through fakes of its client."""
     mod.CetaResearch = lambda **kw: None
     mod.fetch_data_via_api = fetch
-    mod.run_backtest = lambda *a, **kw: []
+    mod.run_backtest = lambda *a, **kw: list(periods)
     argv, sys.argv = sys.argv, ["backtest.py", "--preset", "us", "--exit-method", "drop", "--output", out]
     try:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -112,19 +115,24 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         mod = load_topic("piotroski")
         block = json.loads(json.dumps(mod.LagRule(mod.LAG_RULES, **COUNTS).block()))
-        got, err = empty_run(mod, os.path.join(tmp, "out.json"))
+        got, err = run_main(mod, os.path.join(tmp, "out.json"))
         check(err is None and got and "error" in got and got.get("lag_rule") == block,
               f"a run with no valid period writes its error and its leg's lag_rule {block}, got {got} ({err})")
         with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
             src = fh.read()
-        check(src.count(ERROR_BLOCK) == 1, "the error result is not once in piotroski/backtest.py")
-        for i, new in enumerate(('"lag_rule": None, "error": "No valid periods"',
-                                 '"lag_rule": LagRule(LAG_RULES).block(), "error": "No valid periods"')):
-            got, _ = empty_run(topic_from_text(src.replace(ERROR_BLOCK, new), tmp, f"piotroski_block_{i}"),
+        check(src.count(BLOCK) == 1, "the lag_rule block is not once in piotroski/backtest.py")
+        for i, new in enumerate(('{"lag_rule": None}', '{"lag_rule": LagRule(LAG_RULES).block()}')):
+            got, _ = run_main(topic_from_text(src.replace(BLOCK, new), tmp, f"piotroski_block_{i}"),
                                os.path.join(tmp, f"block{i}.json"))
             check(got is None or got.get("lag_rule") != block, f"mutant missed: the error file's lag_rule as {new}")
+        got, err = run_main(mod, os.path.join(tmp, "full.json"), PERIODS)
+        check(err is None and got and "portfolios" in got and got.get("lag_rule") == block,
+              f"a run with valid periods writes its results and its leg's lag_rule {block}, got {got} ({err})")
+        src_empty = src.replace(f"    output.update({BLOCK})", f'    if "error" in output:\n        output.update({BLOCK})')
+        got, err = run_main(topic_from_text(src_empty, tmp, "piotroski_block_empty"), os.path.join(tmp, "full2.json"), PERIODS)
+        check(err is None and "lag_rule" not in got, f"mutant missed: the lag_rule block on an error file alone ({err})")
         check(src.count(GUARD) == 1, "the error guard is not once in piotroski/backtest.py")
-        _, err = empty_run(topic_from_text(src.replace(GUARD, "    print_summary(output, benchmark_name=benchmark_name)\n"),
+        _, err = run_main(topic_from_text(src.replace(GUARD, "    print_summary(output, benchmark_name=benchmark_name)\n"),
                                            tmp, "piotroski_noguard"), os.path.join(tmp, "out2.json"))
         check(err is not None, "mutant missed: the error result printed as a summary")
     got = scored(load_topic("piotroski"))
@@ -136,7 +144,7 @@ def main():
             check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in piotroski/backtest.py")
             got = scored(topic_from_text(src.replace(anchor, new), tmp, f"piotroski_years_{i}"))
             check(got != ["FULL"], f"mutant missed: {label}")
-    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 3} mutants caught)")
+    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 4} mutants caught)")
 
 
 if __name__ == "__main__":

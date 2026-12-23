@@ -2,7 +2,8 @@
 """List the stocks below their Graham Number a rebalance would pick before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by lowest price to Graham Number, from the latest annual
-filing 45 to 540 days old. The Graham Number is restated in the price's unit (sub-unit quotes such
+figures lag rule lr-2 has made public (METHODOLOGY.md, Filing Lag), with a period end at most 540
+days old. The Graham Number is restated in the price's unit (sub-unit quotes such
 as pence x100, a USDxxx rate at most 7 days old across currencies; a line with no currency or no
 fresh rate, or a depositary receipt across currencies, drops out). The adjusted close must be
 positive and below the Graham Number, and market cap above the leg's floor. The listing rules and
