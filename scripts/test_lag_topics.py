@@ -713,7 +713,7 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
 # A topic's selection where it isn't `select` or `screen_stocks`: (function, its other arguments) for a leg.
 # Topics whose book on the leg's own rows must hold a line: on HKSE in April 2010 the newest readable year is 470 days old,
 # past piotroski's 445 days and the 410 days that dated the YEAR_PAIRS topics' year before under the 45-day lag.
-# market-share's book holds a line only when the probe's row is read, on some seeds.
+# market-share's book holds a line only when the probe's row is read, on some seeds, so hkse_2009 asks for one such book in all.
 NOT_EMPTY = {"piotroski", *YEAR_PAIRS} - {"market-share"}
 # The topics whose fetch returns None on a leg with no FY rows.
 NO_FY_NONE = {"ev-ebitda-relative", "low-vol-quality"}
@@ -790,7 +790,7 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
     """Check one scenario: a leg of markets ((exchange, currency, days) each) run as exchanges (None: pooled) on day.
     Tries (seed, probe line) pairs in order, a late probe on each, until a readable probe on each of the leg's
     exchanges has changed the book and MIN_TRIES pairs are done. Returns {exchange: that pair}."""
-    seen, tried, full = {}, 0, leg(topic, markets, day)
+    seen, tried, held_one, full = {}, 0, False, leg(topic, markets, day)
     for seed, probe in ((s, p) for s in SEEDS for p in LINES):
         if len(seen) == len(markets) and tried >= MIN_TRIES:
             break
@@ -803,6 +803,7 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
             base[t] = [r for r in full[t] if (r["symbol"], r["date"]) != (probe, end)]
         without = book(mod, topic, base, exchanges, seed, day, verbose)
         check(without or topic not in NOT_EMPTY, f"{name}: the leg's own rows give an empty book (seed {seed})")
+        held_one = held_one or bool(without)
         late = book(mod, topic, with_probe(topic, base, probe, *probe_rows(markets, day, probe, False), currency),
                     exchanges, seed, day, verbose)
         check(late == without, f"{name}: {probe}'s FY rows, readable only the day after {day}, change the book on "
@@ -813,6 +814,8 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
                             verbose)
             if readable != without:
                 seen[exchange] = (seed, probe)
+    check(held_one or name != "hkse_2009" or topic not in YEAR_PAIRS,
+          f"{name}: no seed or probe line gives a book with a line in it before the probe's year is added")
     missing = [m[0] for m in markets if m[0] not in seen]
     check(not missing, f"{name}: no seed or probe line's readable FY rows on {', '.join(missing)} changed the book, "
                        "so the scenario can't see a late read there: give the topic rows it selects from")

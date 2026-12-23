@@ -13,7 +13,7 @@ Annual rebalancing backtest using YoY FCF growth as the primary signal.
 
 **Selection:** Top 30 by FCF growth, equal weight. Cash if fewer than 10 qualify.
 
-**Rebalancing:** Annual (July). FY filings available by then with 45-day reporting lag.
+**Rebalancing:** Annual (July), when most December year ends are public.
 
 **Costs:** Size-tiered transaction cost model (costs.py).
 
@@ -62,7 +62,7 @@ python3 fcf-growth/backtest.py --no-costs
 | Portfolio size | Top 30, equal weight |
 | Min to invest | 10 stocks |
 | Rebalance | Annual (July) |
-| Data lag | 45 days |
+| Data lag | Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest readable row with an earlier period end |
 
 ## Excluded Exchanges
 
