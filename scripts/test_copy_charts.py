@@ -6,8 +6,9 @@ draws, no content topic targeted twice), the content topics whose images come fr
 a bulk run naming each content topic it doesn't know and counting it in --apply's exit, a mapped topic with
 no charts/ counted as unmatched, a single-topic run naming no other topic, roe-dupont's {key}_{N}_{key}_
 chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
-never a skipped region, the bare --apply refusal, and CONTENT_DIR. The script runs with ROOT and CONTENT
-pointed at temporary trees, so nothing of either repo is read or written. Needs the history (git show ac956ee).
+never a skipped region, the bare --apply refusal, CONTENT_DIR, and pead's and beat-streaks' generators drawing
+every image of their posts from the results files git tracks. The script runs with ROOT and CONTENT pointed at
+temporary trees, so nothing of either repo is written. Needs the history (git show ac956ee) and matplotlib.
 
 Usage:
     python scripts/test_copy_charts.py
@@ -38,6 +39,18 @@ NEW_PAIRS = {
 }
 OWN = {"dividend-01-high-yield", "index-02-additions", "index-03-removals", "ai-runbooks"}
 QARP_CHART = ("qarp", "factor-02-qarp", "us", "1_us_cumulative_growth.png")
+# topic: (generator flags, its posts' images)
+EVENT_POSTS = {
+    "pead": ([], [f"{r}/1_{r}_car_by_window.png" for r in ("us", "india", "japan", "taiwan", "canada", "china")]
+             + ["comparison/3_global_exchange_comparison.png"]),
+    "beat-streaks": (["--all-exchanges"],
+                     [f"{r}/{n}_{r}_{chart}.png" for r in ("us", "india", "japan", "taiwan", "canada", "brazil")
+                      for n, chart in ((1, "car_by_streak"), (2, "car_progression"))]
+                     + ["comparison/3_exchange_comparison.png"]),
+}
+# The markets pead's comparison chart draws: it skips one with no file and says nothing.
+PEAD_LEGS = {"NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET",
+             "SIX", "STO"}
 
 
 def need(cond, what):
@@ -280,6 +293,29 @@ def cli_refusals_and_content_dir(mod, tmp):
     need(r.returncode != 0 and "no content dir" in r.stderr, f"a missing CONTENT_DIR: {r.returncode} {r.stderr}")
 
 
+def tracked(*paths):
+    return subprocess.run(["git", "-C", ROOT, "ls-files", "--", *paths],
+                          capture_output=True, text=True, check=True).stdout.split()
+
+
+def event_study_posts_draw_from_tracked_results(mod, tmp):
+    legs = {os.path.basename(p)[len("pead_"):-len(".json")] for p in tracked("pead/results/pead_*.json")}
+    need(legs == PEAD_LEGS, f"pead's tracked legs: missing {sorted(PEAD_LEGS - legs)}, extra {sorted(legs - PEAD_LEGS)}")
+    t = Trees(mod, tmp)
+    for topic, (flags, images) in EVENT_POSTS.items():
+        # The files as staged, so an uncommitted file or edit in the checkout can't stand in for a missing one.
+        files = tracked(":(glob)*.py", topic, f":(exclude){topic}/charts", ":(exclude)*.csv")
+        subprocess.run(["git", "-C", ROOT, "checkout-index", f"--prefix={t.root}/", "--", *files], check=True)
+        r = subprocess.run([sys.executable, os.path.join(t.root, topic, "generate_charts.py"), *flags],
+                           capture_output=True, text=True, env={**os.environ, "MPLBACKEND": "Agg"})
+        need(r.returncode == 0, f"{topic}'s generator stopped on the tracked files: {(r.stdout + r.stderr)[-600:]}")
+        posts = [t.blog(mod.TOPIC_DIRS[topic], *image.split("/")) for image in images]
+        ret, out = t.run(apply=True, only=[topic])
+        need(ret == 0, f"{topic}: {ret} post images have no chart\n{out}")
+        old = [p for p in posts if not read(p).startswith(b"\x89PNG")]
+        need(not old, f"{topic}: not replaced by a chart: {old}")
+
+
 def run_without_content_raises_nothing(mod, tmp):
     Trees(mod, tmp)
     mod.CONTENT = os.path.join(tmp, "no-such-dir")
@@ -291,7 +327,8 @@ def run_without_content_raises_nothing(mod, tmp):
 CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bulk_run_names_unknown_topics,
           known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
           topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
-          apply_writes_only_the_named_topic, cli_refusals_and_content_dir, run_without_content_raises_nothing]
+          apply_writes_only_the_named_topic, cli_refusals_and_content_dir,
+          event_study_posts_draw_from_tracked_results, run_without_content_raises_nothing]
 
 
 def main():
