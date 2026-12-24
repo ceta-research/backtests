@@ -45,7 +45,8 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
+from data_utils import (LagRule, LAG_RULES_V2, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
+                        query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -65,7 +66,9 @@ ROE_MIN = 0.05               # Minimum ROE (5%) — quality filter within cyclic
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]   # July (FY data available by then via 45-day lag)
+DEFAULT_REBALANCE_MONTHS = [7]   # July
+LAG_RULES = LAG_RULES_V2
+MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2001          # Need 2 years of FY data, first valid signal at July 2001
 MIN_ENTRY_PRICE = 1.0          # Skip penny stocks (price data artifacts)
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at both floors) clean
@@ -100,20 +103,22 @@ def leg_rules(exchanges, data_checks="on", full_holdings=False):
     }
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, win=None, lag=None):
     """Fetch income statement, key metrics, and prices into DuckDB.
 
     Populates tables:
-        revenue_cache(symbol, revenue, filing_epoch, period)
-        metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, filing_epoch)
+        revenue_cache(symbol, revenue, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, filing_epoch, avail_epoch)
         profile_cache(symbol, sector, exchange, market_cap)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
 
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
+    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     checks = dc is not None and dc.on
     win = win if win is not None else RunWindow.typed()
     con = duckdb.connect(":memory:")
@@ -189,6 +194,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         con.close()
         return None
 
+    lag.load(client, con, exchanges, ["revenue_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
+
     # Check M (both floors read cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
         print("  Fetching market-cap check inputs and splits...")
@@ -234,31 +241,36 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     return con
 
 
+# The signal and the picks compare each line's newest public year with its own prior fiscal year.
+REVENUE_YEARS = f"""rev_current AS (
+            SELECT symbol, revenue AS rev_current, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
+            FROM revenue_cache
+            WHERE avail_epoch <= ? AND avail_epoch > ?
+        ),
+        rev_prior AS (
+            SELECT symbol, revenue AS rev_prior,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
+            FROM revenue_cache
+            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM rev_current WHERE rn = 1) c ON c.sym = symbol
+            WHERE filing_epoch BETWEEN curr_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND curr_epoch - {PRIOR_FY_MIN_DAYS * 86400}
+        )"""
+
+
 def _signal_sql(cap_test, events=False):
     """The expansion signal's SELECT. Its market-cap floor reads cap_used (check M); cap_test is
     "km.cap_used > ?", or CAP_FAIL_TEST for M's events (which also need km_epoch and raw_cap)."""
     cols = ("rc.symbol, km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else
             "rc.symbol,\n            (rc.rev_current - rp.rev_prior) / rp.rev_prior AS rev_growth_yoy")
     return f"""
-        WITH rev_current AS (
-            SELECT symbol, revenue AS rev_current, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            WHERE filing_epoch <= ?
-        ),
-        rev_prior AS (
-            SELECT symbol, revenue AS rev_prior, filing_epoch AS de_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            WHERE filing_epoch <= ?
-        ),
+        WITH {REVENUE_YEARS},
         km AS (
             SELECT m.symbol, m.marketCap, m.filing_epoch,
                 {cap_used_sql()} AS cap_used,
                 ROW_NUMBER() OVER (PARTITION BY m.symbol ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.filing_epoch <= ?
+            WHERE m.avail_epoch <= ?
         )
         SELECT
             {cols}
@@ -267,7 +279,6 @@ def _signal_sql(cap_test, events=False):
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
         JOIN profile_cache pc ON rc.symbol = pc.symbol
         WHERE rc.rn = 1
-          AND rc.filing_epoch != rp.de_prior
           AND {cap_test}
           AND (rc.rev_current - rp.rev_prior) / rp.rev_prior BETWEEN -0.99 AND 10.0
     """
@@ -280,11 +291,10 @@ def compute_expansion_signal(con, target_date, mktcap_min, dc=None):
     where expansion_ratio = fraction of stocks with positive YoY revenue growth.
     dc (data_utils.DataChecks) records the names check M took out of the signal (signal_cap).
     """
-    # 45-day lag for FY filings (July rebalance = act on filings through ~May 17)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    prior_cutoff_epoch = utc_epoch(target_date - timedelta(days=45 + 365))
+    target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    params = [cutoff_epoch, prior_cutoff_epoch, cutoff_epoch, mktcap_min]
+    params = [target_epoch, oldest_epoch, target_epoch, mktcap_min]
     rows = con.execute(_signal_sql("km.cap_used > ?"), params).fetchall()
     if dc is not None:
         dc.caps(con, _signal_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min,
@@ -307,25 +317,14 @@ def _candidates_sql(cap_test, events=False):
     raw_cap)."""
     extra = ", km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else ""
     return f"""
-        WITH rev_current AS (
-            SELECT symbol, revenue AS rev_current, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            WHERE filing_epoch <= ?
-        ),
-        rev_prior AS (
-            SELECT symbol, revenue AS rev_prior, filing_epoch AS de_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            WHERE filing_epoch <= ?
-        ),
+        WITH {REVENUE_YEARS},
         km AS (
             SELECT m.symbol, m.returnOnEquity, m.marketCap, m.filing_epoch,
                 {cap_used_sql()} AS cap_used,
                 ROW_NUMBER() OVER (PARTITION BY m.symbol ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST, m.returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.filing_epoch <= ?
+            WHERE m.avail_epoch <= ?
         )
         SELECT rc.symbol, km.cap_used AS marketCap, km.returnOnEquity{extra}
         FROM rev_current rc
@@ -333,7 +332,6 @@ def _candidates_sql(cap_test, events=False):
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
         JOIN profile_cache pc ON rc.symbol = pc.symbol
         WHERE rc.rn = 1
-          AND rc.filing_epoch != rp.de_prior
           AND {cap_test}
           AND (rc.rev_current - rp.rev_prior) / rp.rev_prior > 0
           AND km.returnOnEquity >= ?
@@ -350,11 +348,11 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     dc (data_utils.DataChecks): when on, NVDR twins share a security (check N); it also records
     the screen's twin and market-cap events.
     """
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    prior_cutoff_epoch = utc_epoch(target_date - timedelta(days=45 + 365))
+    target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     candidates = _candidates_sql("km.cap_used > ?")
-    params = [cutoff_epoch, prior_cutoff_epoch, cutoff_epoch, mktcap_min, ROE_MIN]
+    params = [target_epoch, oldest_epoch, target_epoch, mktcap_min, ROE_MIN]
     # One row per security BEFORE the top-N cut, so a collapsed twin (or a symbol the
     # profile_cache join fans out) frees its slot.
     rows = con.execute(f"""
@@ -369,7 +367,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     if dc is not None:
         dc.twins(con, candidates, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _, _ in picked])
         dc.caps(con, _candidates_sql(CAP_FAIL_TEST, events=True),
-                [cutoff_epoch, prior_cutoff_epoch, cutoff_epoch, mktcap_min, mktcap_min, ROE_MIN],
+                [target_epoch, oldest_epoch, target_epoch, mktcap_min, mktcap_min, ROE_MIN],
                 target_date, mktcap_min)
     return picked
 
@@ -671,8 +669,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             mktcap_min=mktcap_threshold, dc=dc, win=win)
+                             mktcap_min=mktcap_threshold, dc=dc, win=win, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -752,6 +751,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
                    "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both
+    output.update({"lag_rule": lag.block()})   # the screen's FY reads: equal in drop, ltp and both
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

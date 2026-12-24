@@ -36,7 +36,7 @@ parameters:
   min_stocks: 10
   max_stocks: 30
   weighting: "equal"
-  filing_lag_days: 45
+  filing_lag: "lr-2 (METHODOLOGY.md, Filing Lag); the committed results: 45 days after the fiscal year end"
   staleness_months: 18
   min_market_cap: "Exchange-specific via get_mktcap_threshold()"
   transaction_costs: true    # Size-tiered model from costs.py

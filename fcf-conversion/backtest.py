@@ -7,8 +7,8 @@ Fetches data via configurable provider, caches in DuckDB, runs locally.
 
 Signal: FCF/NI > 100%, FCF/NI < 300%, FCF margin > 10%, ROE > 10%, OPM > 10%,
         NI > 0, FCF > 0, Market Cap > local currency threshold
-Rows: the FY cash-flow, income, key-metrics and ratios rows with a period end in (T-410, T-45] days; the
-        income row pairs with the cash-flow row (the same reportedCurrency, period ends within 31 days either
+Rows: the FY cash-flow, income, key-metrics and ratios rows made public in the last 400 days under lag rule
+        lr-2. The income row pairs with the cash-flow row (the same reportedCurrency, period ends within 31 days either
         way), else the line is not ranked (statement_pair_guard in the results).
 Universe: ordinary shares only (data_utils universe rules ur-3, METHODOLOGY.md): preferreds, notes, units,
         funds, US ADRs, US trusts and LPs and the hand list's lines, depositary receipts listed abroad among
@@ -53,7 +53,7 @@ from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
+from data_utils import (LagRule, LAG_RULES_V2, query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch,
@@ -78,10 +78,10 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
+LAG_RULES = LAG_RULES_V2
+MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
-FILING_LAG_DAYS = 45          # an FY row counts from 45 days after its period end
-CURRENT_ROW_MAX_DAYS = 410    # the FY rows: a period end after T-410 days (45 + 365)
 PAIR_MAX_GAP_DAYS = 31        # the income row's period end within 31 days of the cash-flow row's, either way
 # No return cap: data checks dc-3 (traded bars, NVDR twins, market-cap check at the floor, the reviewed
 # hand list) clean the inputs, and every kept move over +100% or under -50% is listed in the results.
@@ -122,15 +122,15 @@ def leg_rules(exchanges, data_checks="on", full_holdings=False, exclude_sector=N
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
-                       win=None, sectors=None):
+                       win=None, sectors=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR): ordinary lines only
-        cashflow_cache(symbol, freeCashFlow, filing_epoch, period, reportedCurrency)
-        income_cache(symbol, netIncome, revenue, filing_epoch, period, reportedCurrency)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
-        ratios_cache(symbol, operatingProfitMargin, filing_epoch, period)
+        cashflow_cache(symbol, freeCashFlow, filing_epoch, period, reportedCurrency, avail_epoch)
+        income_cache(symbol, netIncome, revenue, filing_epoch, period, reportedCurrency, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
         sector_out, with sectors: the kept lines whose profile names an excluded sector
@@ -138,9 +138,11 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     ur: a data_utils.UniverseRules (UNIVERSE_RULES), which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
+    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
     sectors: the leg's SectorExclusion (--exclude-sector), or None.
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     checks = dc is not None and dc.on
     ur = ur if ur is not None else UniverseRules(UNIVERSE_RULES)
     win = win if win is not None else RunWindow.typed()
@@ -215,6 +217,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
 
+    lag.load(client, con, exchanges, ["cashflow_cache", "income_cache", "metrics_cache", "ratios_cache"],
+             sym_filter_sql, verbose=verbose)
+
     # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
         print("  Fetching market-cap check inputs and splits...")
@@ -271,8 +276,8 @@ class StatementPairGuard(RowGuard):
     """One leg's cash-flow and income pair record: per rebalance date, the screen's candidates left unranked
     because no income row pairs with the cash-flow row (screen inputs only: equal in drop, ltp and both)."""
 
-    RULE = (f"the FY cash-flow, income, key-metrics and ratios rows have a period end in "
-            f"(T-{CURRENT_ROW_MAX_DAYS}, T-{FILING_LAG_DAYS}] days; the income row is the latest in that window "
+    RULE = ("the FY cash-flow, income, key-metrics and ratios rows became public (lag_rule) in the "
+            f"{MAX_PUBLIC_AGE_DAYS} days to T. The income row is the latest in that window "
             f"whose period end is within {PAIR_MAX_GAP_DAYS} days of the cash-flow row's, either way, in the same "
             "reportedCurrency (NULL matches NULL); a line with none is not ranked: currency_mismatch when such "
             "rows exist only in another currency, no_income_in_window when there are none; counted per line "
@@ -327,15 +332,15 @@ def _candidates_sql(cap_test, events=False):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST,
                     reportedCurrency DESC NULLS LAST) AS rn
             FROM cashflow_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         inc_window AS (
             SELECT i.symbol, i.netIncome, i.revenue, i.filing_epoch, i.reportedCurrency, c.cf_ccy
             FROM income_cache i
             JOIN (SELECT symbol, filing_epoch AS cf_epoch, reportedCurrency AS cf_ccy FROM cf WHERE rn = 1) c
                 ON c.symbol = i.symbol
-            WHERE i.filing_epoch <= ? AND i.filing_epoch > ?
-              AND i.filing_epoch >= c.cf_epoch - ? AND i.filing_epoch <= c.cf_epoch + ?
+            WHERE i.avail_epoch <= ? AND i.avail_epoch > ?
+              AND i.filing_epoch BETWEEN c.cf_epoch - ? AND c.cf_epoch + ?
         ),
         inc AS (
             SELECT symbol, netIncome, revenue, filing_epoch,
@@ -351,13 +356,13 @@ def _candidates_sql(cap_test, events=False):
                     m.returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.filing_epoch <= ? AND m.filing_epoch > ?
+            WHERE m.avail_epoch <= ? AND m.avail_epoch > ?
         ),
         fr AS (
             SELECT symbol, operatingProfitMargin, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingProfitMargin DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         )
         SELECT cf.symbol, km.cap_used AS marketCap, {conv} AS fcf_conversion,
             CASE WHEN inc.symbol IS NOT NULL THEN NULL
@@ -398,20 +403,18 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     line_starts and line_ends here; it records the class twins each screen picks). guard (StatementPairGuard)
     records the unranked candidates. sectors (SectorExclusion) leaves its lines out and records them.
     """
-    # 45-day lag for point-in-time (July rebalance = filings through ~May 17)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
-    # Staleness: a period end within 410 days (45 + 365), else a delisted name's last rows keep a slot
-    stale_epoch = utc_epoch(target_date - timedelta(days=CURRENT_ROW_MAX_DAYS))
+    target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
     pair_gap = PAIR_MAX_GAP_DAYS * 86400
 
     late = ur.not_started(target_date) if ur is not None else []
     gone = ur.ended(target_date) if ur is not None else []
     left_out = late + gone
     candidates = without_lines_sql(_candidates_sql("km.cap_used > ?"), left_out)
-    params = [cutoff_epoch, stale_epoch,                       # cf
-              cutoff_epoch, stale_epoch, pair_gap, pair_gap,   # inc_window
-              cutoff_epoch, stale_epoch,                       # km
-              cutoff_epoch, stale_epoch,                       # fr
+    params = [target_epoch, oldest_epoch,                      # cf
+              target_epoch, oldest_epoch, pair_gap, pair_gap,  # inc_window
+              target_epoch, oldest_epoch,                      # km
+              target_epoch, oldest_epoch,                      # fr
               FCF_CONVERSION_MIN, FCF_CONVERSION_MAX, FCF_MARGIN_MIN, ROE_MIN, OPM_MIN, mktcap_min]
     paired = _paired(candidates)
     pool = sectors.keep(paired) if sectors is not None else paired
@@ -683,8 +686,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, sectors=sectors)
+                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, sectors=sectors, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -762,6 +766,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     output.update({
         "universe_rules": ub,            # the fetch's removals: equal in drop, ltp and both
         "statement_pair_guard": gb,      # the screen only: equal in drop, ltp and both
+        "lag_rule": lag.block(),         # the screen's FY reads: equal in drop, ltp and both
         "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx} if use_costs else None,
         **({"sector_exclusion": sectors.block()} if sectors is not None else {}),   # the screen only
         **({"same_bars": same_bars_block} if same_bars_block else {}),

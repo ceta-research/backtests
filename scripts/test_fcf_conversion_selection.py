@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline check of fcf-conversion's screen: its signal, its row window and the cash-flow and income pair (no network).
 
-screen_stocks takes the latest FY cash-flow, income, key-metrics and ratios rows whose period end is in
-(T-410, T-45] days, among the lines in `universe`. The income row must pair with the cash-flow row: the latest
+screen_stocks takes the latest FY cash-flow, income, key-metrics and ratios rows made public in the 400 days to
+the rebalance date (avail_epoch, which a stand-in for the lag rule sets 45 days after each period end here), among
+the lines in `universe`. The income row must pair with the cash-flow row: the latest
 one with a period end within 31 days of the cash-flow row's, either way, in the same reportedCurrency (NULL
 matches NULL). The old screen took each table's latest row on its own, so a stale row, a misaligned year or
 a currency mix still ranked. A line left without a pair is unranked, and the screen's statement_pair_guard
@@ -56,7 +57,8 @@ from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V3, empty_cap_
 from costs import apply_costs, get_fx_per_usd   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 # asset growth's selection test: its screen dates and floor, and the checks both topics' screens share
-from test_asset_growth_selection import D, D2, FLOOR, brazil_failures, diff, screen   # noqa: E402
+from lag_fixture import readable_after   # noqa: E402
+from test_asset_growth_selection import D, D2, FLOOR, PUBLIC_AFTER, brazil_failures, diff, screen   # noqa: E402
 
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)
 NI = 100.0
@@ -111,13 +113,14 @@ COMPANIES = {
     "SMALL": co(mcap=FLOOR), "SMALL_IN": co(mcap=FLOOR * 1.001),
     "CAP_DIV": co(rule="cap_over_k", cap_div=10.0), "CAP_DIV_IN": co(rule="cap_over_k", cap_div=2.0),
     "INELIG": co(rule="ineligible"),
-    # the row window (T-410, T-45], one statement at a time, the others where they pair
-    "CF_409": co(cf=(T(409),), inc=(T(404),), **ON_FY19), "CF_410": co(cf=(T(410),), inc=(T(404),), **ON_FY19),
+    # the rows public in the 400 days to D (period ends 45 to 444 days before it), one statement at a time, the
+    # others where they pair
+    "CF_444": co(cf=(T(444),), inc=(T(439),), **ON_FY19), "CF_445": co(cf=(T(445),), inc=(T(439),), **ON_FY19),
     "CF_45": co(cf=(T(45),), inc=(T(50),), **ON_FY19), "CF_44": co(cf=(T(44),), inc=(T(50),), **ON_FY19),
-    "INC_409": co(cf=(T(404),), inc=(T(409),), **ON_FY19), "INC_410": co(cf=(T(404),), inc=(T(410),), **ON_FY19),
+    "INC_444": co(cf=(T(439),), inc=(T(444),), **ON_FY19), "INC_445": co(cf=(T(439),), inc=(T(445),), **ON_FY19),
     "INC_45": co(cf=(T(50),), inc=(T(45),), **ON_FY19), "INC_44": co(cf=(T(50),), inc=(T(44),), **ON_FY19),
-    "KM_409": co(km=(T(409),)), "KM_410": co(km=(T(410),)), "KM_45": co(km=(T(45),)), "KM_44": co(km=(T(44),)),
-    "FR_409": co(fr=(T(409),)), "FR_410": co(fr=(T(410),)), "FR_45": co(fr=(T(45),)), "FR_44": co(fr=(T(44),)),
+    "KM_444": co(km=(T(444),)), "KM_445": co(km=(T(445),)), "KM_45": co(km=(T(45),)), "KM_44": co(km=(T(44),)),
+    "FR_444": co(fr=(T(444),)), "FR_445": co(fr=(T(445),)), "FR_45": co(fr=(T(45),)), "FR_44": co(fr=(T(44),)),
     # the pair: period ends within 31 days either way, inclusive
     "PAIR_P31": co(inc=(FY19 + timedelta(days=31),)), "PAIR_M31": co(inc=(FY19 - timedelta(days=31),)),
     "PAIR_P32": co(inc=(FY19 + timedelta(days=32),)), "PAIR_M32": co(inc=(FY19 - timedelta(days=32),)),
@@ -142,11 +145,11 @@ COMPANIES = {
     # FY2018 rows: only the D2 screen reads them, and finds no income row in the cash-flow row's currency
     "D2_ONLY": co(cf=(FY18,), inc_ccy="AUD"),
 }
-NO_INCOME = {"INC_410", "INC_44", "PAIR_P32", "PAIR_M32", "FAR_AUD"}
+NO_INCOME = {"INC_445", "INC_44", "PAIR_P32", "PAIR_M32", "FAR_AUD"}
 MISMATCH = {"NULL_AUD", "AUD_NULL", "USD_AUD"}
 OUT = NO_INCOME | MISMATCH | {
-    "CONV_1", "CONV_3", "NEG", "MARGIN", "ROE", "OPM", "SMALL", "CAP_DIV", "INELIG", "CF_410", "CF_44", "KM_410",
-    "KM_44", "FR_410", "FR_44", "NEG_UNPAIRED", "LOW_ROE_UNPAIRED", "LOW_OPM_UNPAIRED", "SMALL_UNPAIRED",
+    "CONV_1", "CONV_3", "NEG", "MARGIN", "ROE", "OPM", "SMALL", "CAP_DIV", "INELIG", "CF_445", "CF_44", "KM_445",
+    "KM_44", "FR_445", "FR_44", "NEG_UNPAIRED", "LOW_ROE_UNPAIRED", "LOW_OPM_UNPAIRED", "SMALL_UNPAIRED",
     "OUTSIDE_UNPAIRED", "OUTSIDE", "TWIN_A", "D2_ONLY"}
 REASONS = ("currency_mismatch", "no_income_in_window")
 
@@ -225,6 +228,7 @@ def db(companies, epoch_type="UINTEGER", on=(D,)):
         for d in on if c["px"] else ():
             con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, ?, 1e6)", [s, ep(d + timedelta(days=1)), c["px"], c["px"]])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, c["isin"]])
+    readable_after(con, ("cashflow_cache", "income_cache", "metrics_cache", "ratios_cache"), PUBLIC_AFTER)
     mark_nvdr_twins(con)     # the twin key's columns, as a data-checks run has them
     return con
 
@@ -391,18 +395,18 @@ def failures(src, epoch_types=("UINTEGER",)):
         return out + [f"error: {type(e).__name__}: {e}"]
 
 
-CF_WHERE = "FROM cashflow_cache\n            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
-INC_WHERE = "WHERE i.filing_epoch <= ? AND i.filing_epoch > ?\n"
-KM_WHERE = "WHERE m.filing_epoch <= ? AND m.filing_epoch > ?\n"
-FR_WHERE = "FROM ratios_cache\n            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
-GAP_WHERE = "AND i.filing_epoch >= c.cf_epoch - ? AND i.filing_epoch <= c.cf_epoch + ?\n"
+CF_WHERE = "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
+INC_WHERE = "WHERE i.avail_epoch <= ? AND i.avail_epoch > ?\n"
+KM_WHERE = "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?\n"
+FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
+GAP_WHERE = "AND i.filing_epoch BETWEEN c.cf_epoch - ? AND c.cf_epoch + ?\n"
 CCY_WHERE = "WHERE reportedCurrency IS NOT DISTINCT FROM cf_ccy\n"
 INC_ORDER = "ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST,"
 BAND = "{conv} > ? AND {conv} < ?"
 SIGNS = ("          AND cf.freeCashFlow > 0\n", "inc.netIncome > 0 AND inc.revenue > 0\n               AND ")
 ROE_OUTER = "inc.revenue > ?))\n          AND km.returnOnEquity > ?\n"
 SEMI = "          AND cf.symbol IN (SELECT symbol FROM universe)\n"
-LAG = "cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))"
+DAY = "target_epoch = utc_epoch(target_date)"
 CANDIDATES = 'candidates = without_lines_sql(_candidates_sql("km.cap_used > ?"), left_out)'
 CAP_LINES = "_paired(without_lines_sql(_candidates_sql(CAP_FAIL_TEST, events=True), left_out))"
 PICKED = "picked = [(r[0], r[1]) for r in rows]"
@@ -430,23 +434,24 @@ MUTANTS = {
     "the book carries the raw cap": [("SELECT cf.symbol, km.cap_used AS marketCap",
                                       "SELECT cf.symbol, km.marketCap AS marketCap")],
     # the row window
-    "no lag": [(LAG, "cutoff_epoch = utc_epoch(target_date)")],
-    "lag 44 days": [("FILING_LAG_DAYS = 45 ", "FILING_LAG_DAYS = 44 ")],
-    "lag 46 days": [("FILING_LAG_DAYS = 45 ", "FILING_LAG_DAYS = 46 ")],
-    "rows to 411 days": [("CURRENT_ROW_MAX_DAYS = 410 ", "CURRENT_ROW_MAX_DAYS = 411 ")],
-    "rows to 409 days": [("CURRENT_ROW_MAX_DAYS = 410 ", "CURRENT_ROW_MAX_DAYS = 409 ")],
-    "cash-flow bound closed": [(CF_WHERE, CF_WHERE.replace("filing_epoch > ?", "filing_epoch >= ?"))],
-    "no age bound on cash flow": [(CF_WHERE, CF_WHERE.replace("AND filing_epoch > ?", "AND ? IS NOT NULL"))],
-    "cash flow read in the lag": [(CF_WHERE, CF_WHERE.replace("filing_epoch <= ? AND", "? IS NOT NULL AND"))],
-    "income bound closed": [(INC_WHERE, INC_WHERE.replace("i.filing_epoch > ?", "i.filing_epoch >= ?"))],
-    "no age bound on income": [(INC_WHERE, "WHERE i.filing_epoch <= ? AND ? IS NOT NULL\n")],
-    "income read in the lag": [(INC_WHERE, "WHERE ? IS NOT NULL AND i.filing_epoch > ?\n")],
-    "key-metrics bound closed": [(KM_WHERE, KM_WHERE.replace("m.filing_epoch > ?", "m.filing_epoch >= ?"))],
-    "no age bound on key metrics": [(KM_WHERE, "WHERE m.filing_epoch <= ? AND ? IS NOT NULL\n")],
-    "key metrics read in the lag": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.filing_epoch > ?\n")],
-    "ratios bound closed": [(FR_WHERE, FR_WHERE.replace("filing_epoch > ?", "filing_epoch >= ?"))],
-    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND filing_epoch > ?", "AND ? IS NOT NULL"))],
-    "ratios read in the lag": [(FR_WHERE, FR_WHERE.replace("filing_epoch <= ? AND", "? IS NOT NULL AND"))],
+    "every read a day early": [(DAY, DAY + " + 86400")],
+    "every read a day late": [(DAY, DAY + " - 86400")],
+    "rows public for 401 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 401 ")],
+    "rows public for 399 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 399 ")],
+    "cash flow read by its period end": [(CF_WHERE, CF_WHERE.replace("avail_epoch <=", "filing_epoch <="))],
+    "income read by its period end": [(INC_WHERE, INC_WHERE.replace("i.avail_epoch <=", "i.filing_epoch <="))],
+    "cash-flow bound closed": [(CF_WHERE, CF_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
+    "no age bound on cash flow": [(CF_WHERE, CF_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "cash flow read before it is public": [(CF_WHERE, CF_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
+    "income bound closed": [(INC_WHERE, INC_WHERE.replace("i.avail_epoch > ?", "i.avail_epoch >= ?"))],
+    "no age bound on income": [(INC_WHERE, "WHERE i.avail_epoch <= ? AND ? IS NOT NULL\n")],
+    "income read before it is public": [(INC_WHERE, "WHERE ? IS NOT NULL AND i.avail_epoch > ?\n")],
+    "key-metrics bound closed": [(KM_WHERE, KM_WHERE.replace("m.avail_epoch > ?", "m.avail_epoch >= ?"))],
+    "no age bound on key metrics": [(KM_WHERE, "WHERE m.avail_epoch <= ? AND ? IS NOT NULL\n")],
+    "key metrics read before it is public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.avail_epoch > ?\n")],
+    "ratios bound closed": [(FR_WHERE, FR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
+    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "ratios read before it is public": [(FR_WHERE, FR_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
     # the pair
     "no pair window (the old screen)": [(GAP_WHERE, "AND ? IS NOT NULL AND ? IS NOT NULL\n")],
     "no lower pair bound": [(GAP_WHERE, "AND ? IS NOT NULL AND i.filing_epoch <= c.cf_epoch + ?\n")],
@@ -606,7 +611,7 @@ def results_failures(src):
     for name, res in runs.items():
         keys = list(res)
         tail = keys[keys.index("isin_dedup") + 1:] if "isin_dedup" in keys else keys
-        want = (["data_checks", "universe_rules", "statement_pair_guard", "cost_model"]
+        want = (["data_checks", "universe_rules", "statement_pair_guard", "lag_rule", "cost_model"]
                 + (["sector_exclusion"] if name in ("none", "fin") else [])
                 + (["exit_method", "ltp"] if name != "drop" else []))
         if tail != want:

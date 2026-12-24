@@ -7,9 +7,11 @@
              holdings through run_single, and ltp through main() (--exchange SET, CetaResearch patched to the fake
              client), 30 files. 52-week-high runs on its own copy of the leg with daily bars
              (test_data_checks.wh52_source). fcf-conversion's and 52-week-high's are compared with
-             data_checks.rules.factor_hand taken out (HAND_LIST_OUT),
-             since a topic's results PR grows the hand list; a grown hand list must compare equal, another
-             data-checks key changed must not, and each wrong removal in STRIP_MUTANTS must fail that. The base
+             data_checks.rules.factor_hand taken out (HAND_LIST_OUT), since a topic's results PR grows the
+             hand list, and a topic that gains its lag_rule block at HEAD without that block and its guard's
+             rule sentence (without_new_lag_block, held to its own cases in lag_strip_failures); a grown hand
+             list must compare equal, another data-checks key changed must not, and each wrong removal in
+             STRIP_MUTANTS must fail that. The base
              runs in a subprocess on its own tree (its .py files archived to a temp dir) and its own
              test_data_checks.py, with the shared modules checked to load from there
   2 WINDOW   with FY2025 rows and 2026 bars to 2026-11-10 added, each topic runs pinned to 2026-11-06
@@ -115,6 +117,9 @@ HAND_LIST = (("data_checks", "rules", "factor_hand"),)
 STRIP_MUTANTS = {"nothing taken out": (), "the whole rules block taken out": (("data_checks", "rules"),),
                  "all of data_checks taken out": (("data_checks",),)}
 
+# Guards whose rule sentence names the window FY rows are read in.
+LAG_WORDED = ("prior_year_guard", "statement_pair_guard")
+
 
 def comparable(name, data, out=HAND_LIST):
     """A results file's bytes as section 1 compares them: a HAND_LIST_OUT topic's re-dumped with each `out` path
@@ -128,6 +133,36 @@ def comparable(name, data, out=HAND_LIST):
             node = node.get(k, {})
         node.pop(path[-1], None)
     return json.dumps(obj, indent=2).encode()
+
+
+def without_new_lag_block(base, head):
+    """Both files re-dumped without what a move onto a lag rule rewrites, when only the head has a lag_rule block:
+    that block, and the sentence each guard states its window in (LAG_WORDED). Every other key must still match.
+    Otherwise both as given."""
+    b, h = json.loads(base), json.loads(head)
+    if "lag_rule" in b or "lag_rule" not in h:
+        return base, head
+    del h["lag_rule"]
+    for guard in LAG_WORDED:
+        for d in (b, h):
+            d.get(guard, {}).pop("rule", None)
+    return json.dumps(b, indent=2).encode(), json.dumps(h, indent=2).encode()
+
+
+def lag_strip_failures():
+    """without_new_lag_block on small files: a new block and a reworded guard compare equal, a changed count or a
+    changed result doesn't, and neither does a reworded guard in a topic with no new block."""
+    def same(head, base_lag=False):
+        base = {"cagr": 1, "prior_year_guard": {"rule": "old", "total": 2}, **({"lag_rule": 1} if base_lag else {})}
+        a, b = without_new_lag_block(json.dumps(base).encode(), json.dumps(head).encode())
+        return a == b
+    moved = {"cagr": 1, "prior_year_guard": {"rule": "new", "total": 2}, "lag_rule": 1}
+    cases = [("a new lag_rule block and a reworded guard", same(moved), True),
+             ("a guard's count changed", same({**moved, "prior_year_guard": {"rule": "new", "total": 3}}), False),
+             ("a result changed", same({**moved, "cagr": 2}), False),
+             ("a guard reworded with the block on both sides", same(moved, base_lag=True), False),
+             ("a guard reworded with no block", same({k: v for k, v in moved.items() if k != "lag_rule"}), False)]
+    return [f"{what} compares {'equal' if got else 'unequal'}" for what, got, want in cases if got != want]
 
 
 def strip_failures(name, data, out=HAND_LIST):
@@ -177,7 +212,8 @@ def bytes_failures(ref, tmp):
     if names != sorted(os.listdir(outs["head"])) or len(names) != 30:
         return [f"files differ: base {names}, head {sorted(os.listdir(outs['head']))}"]
     for n in names:
-        a, b = (comparable(n, open(os.path.join(outs[s], n), "rb").read()) for s in ("base", "head"))
+        a, b = without_new_lag_block(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
+                                       for s in ("base", "head")))
         if a != b:
             f.append(f"{n} differs: {first_diff(json.loads(a), json.loads(b))}")
     probe = "fcf-conversion.ltp.on.json"
@@ -447,7 +483,7 @@ def main():
     print(f"base {ref[:12]}")
     with tempfile.TemporaryDirectory() as tmp:
         print("1 BYTES")
-        for x in bytes_failures(ref, tmp):
+        for x in lag_strip_failures() + bytes_failures(ref, tmp):
             check(False, x)
         print("2 WINDOW")
         srcs = sources()

@@ -889,7 +889,7 @@ def writes_turnover(tree):
 
 
 def writes_lag_rule(tree):
-    """True for a backtest.py that writes a lag_rule key into a dict: its results carry lag rule lr-1's block
+    """True for a backtest.py that writes a lag_rule key into a dict: its results carry its lag rule's block
     (data_utils.LagRule)."""
     return any(isinstance(n, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == "lag_rule" for k in n.keys)
                for n in ast.walk(tree))
@@ -972,9 +972,9 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "analyst-revision", "beat-streaks", "earnings-surprise", "ma-arbitrage", "pead", "post-earnings-dip",
               "pre-earnings", "stock-split", "upgrade-cluster",
               "high-yield-quality", "equity-growth", "ocf-growth", "revenue-surprise", "sector-pe-compression",
-              "sp500-survivorship"}
-LAG_PENDING = {
-    'asset-growth', 'cyclical-timing', 'defensive-quality', 'deleveraging', 'fcf-conversion'}
+              "sp500-survivorship",
+              "asset-growth", "cyclical-timing", "defensive-quality", "deleveraging", "fcf-conversion"}
+LAG_PENDING = set()
 # A LAG_TOPICS file's read of quarterly rows, which no lag rule dates: its own cut, allowed once each.
 QUARTERLY_READS = {"revenue-surprise": ("quarter_epoch = utc_epoch(target_date - timedelta(days=45))",
                                         "FROM revenue_cache\n            WHERE filing_epoch <= ?")}
@@ -1232,7 +1232,7 @@ def dc_results_problem(res, stated=False, lagged=False):
     whose cost_model states its turnover convention carries holdings_full, and each row reproduces from it.
     stated: the topic's backtest.py writes that convention (writes_turnover), so a file of its with a cost_model
     must state one: a file that doesn't comes from older code. lagged: it writes lag_rule (writes_lag_rule), so a
-    file of its carries lr-1's block (lag_results_problem)."""
+    file of its carries its lag rule's block (lag_results_problem)."""
     if not isinstance(res, dict) or "data_checks" not in res:
         return None
     b = res["data_checks"]
@@ -2613,7 +2613,7 @@ def main():
         if bool(got) != want:
             print(f"    SELF-TEST FAIL: gate 15 reads {label} wrong")
             fails.append(("gate 15 convention probe", label))
-    # A topic whose backtest.py writes lag_rule: each data-checks file of its carries lr-1's block for its leg.
+    # A topic whose backtest.py writes lag_rule: each data-checks file of its carries its rule's block for its leg.
     on = {"data_checks": {"mode": "on"}}
     lags = lambda block: dc_results_problem({**on, "lag_rule": block}, lagged=True)
     us, nse = LAG_RULES_V1["us"]["exchanges"], lag_block(["NSE"], 3, None)

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""List the picks a defensive-quality rebalance would make on a day, before the entry test and cash rule.
+"""List the day's defensive-quality picks before the entry test and cash rule.
 
-The screen uses FY rows 45 to 540 days old to rank up to 30 ordinary shares in Consumer Defensive,
-Utilities and Healthcare by highest dividend yield. It requires ROE above 6%, operating margin
-above 8% and market cap above the leg's floor, and allows missing D/E or yield. When reported,
-D/E must be below 2.5 and yield must be above 0.5%, at most 25% and, for cross-currency yields,
-consistent with the company's dividends paid. Each security gets one line.
+The screen uses FY rows from the day lag rule lr-2 makes them public until their period end is
+540 days old. It ranks up to 30 ordinary shares in Consumer Defensive, Utilities and Healthcare by
+highest dividend yield. It requires ROE above 6%, operating margin above 8% and market cap above the
+leg's floor, and allows missing D/E or yield. When reported, D/E must be below 2.5 and yield must be
+above 0.5%, at most 25% and, for cross-currency yields, consistent with the company's dividends
+paid. Each security gets one line.
 
 The backtest rebalances only in July. On another day the screen shows what a rebalance would
 pick from that day's filings. The portfolio held since July can differ.

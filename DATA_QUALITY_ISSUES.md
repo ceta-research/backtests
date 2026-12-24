@@ -685,13 +685,14 @@ fetch and screen (December 2026), so it applies the same restatement; before, it
 filings with positive NCAV and applied the size floor before picking each company's latest
 filing, so a company whose NCAV had turned negative, or that had shrunk below the floor,
 kept qualifying on its last positive filing however old it was: PIF.TO on its FY2009 NCAV
-from the 2012 through the 2024 rebalance, Dorel on FY1994, Kinross on FY1997, Gilat on FY1999. It now takes the
-latest FY filing on or before the 45-day cutoff and no older than 540 days, then requires
+from the 2012 through the 2024 rebalance, Dorel on FY1994, Kinross on FY1997, Gilat on FY1999. The rerun
+took the latest FY filing on or before the 45-day cutoff and no older than 540 days, then required
 NCAV > 0 and the size floor. With the other October 2026 changes in place, this fix alone
 moved TSX from 12.83% to 5.72% a year (2001-2006 go to cash: only
 2-4 genuine net-nets a year), Hong Kong rose from -2.31% to 3.19%, the US from 4.62% to
-7.11% and India from 8.19% to 11.11%. The 45-day lag counts from the fiscal year end, not the
-filing date, so a filing can occasionally be used before it was public.
+7.11% and India from 8.19% to 11.11%. The rerun's 45-day lag counts from the fiscal year end, not
+the filing date, so these results can use a filing before it was public. The code now takes the
+latest row that is public under lag rule lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
@@ -715,10 +716,11 @@ made on the warehouse before the rerun. A replay is not a backtest.
 only passing rows and took the latest of those, so a company kept qualifying on its last
 filing with P/S under 1 and, separately, its last with ROE over 10%, however old. Between 45%
 and 87% of top-30 slot-periods were held by a name whose latest filing fails the screen (US
-62%, 1,927 of 3,090). It now takes the latest FY filing on or before the 45-day cutoff and
-no older than 540 days, then applies the six tests. The US leg went from 11.66% to 14.41% a
+62%, 1,927 of 3,090). The rerun took the latest FY filing on or before the 45-day cutoff and
+no older than 540 days, then applied the six tests. The US leg went from 11.66% to 14.41% a
 year with no cash quarter in either file, but the fix is one of six changes between the two
-files and no run isolates it.
+files and no run isolates it. The code now takes the latest row that is public under lag rule
+lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **graham-number: Graham number in the price's unit, and the latest filing (fixed 2026-10,
 #11; rerun).** The screen compared `adjClose` (the listing's quote currency) with
@@ -750,8 +752,9 @@ age limit, and dropped non-paying years before counting "consecutive" years. Bet
 held AJRD on its FY1989 row. The test must now hold on the latest FY row (within 540 days),
 over three consecutive fiscal years, and a zero or missing yield breaks the run. The old screen
 also read only fiscal years ending in the calendar year before the rebalance or earlier; the
-rerun reads the latest year end at least 45 days old, so a March year-end company is screened in
-July on the year that ended three months earlier, not fifteen. In the
+rerun read the latest year end at least 45 days old, so it screened a March year-end company in
+July on the year that ended three months earlier, not fifteen (the code now reads under lag rule
+lr-1: METHODOLOGY.md, Filing Lag). In the
 rerun cash years went from 65 to 227 of 425 market-years over 17 markets, 181 of them on
 the screen count and 46 on the entry-side guard, and CAGR fell in 15 markets (it rose in
 the US and China). Nine markets became too thin to test. Of the eight still invested in at
@@ -1159,10 +1162,10 @@ Not fixed yet:
   year's names (the US book averages 29.2) and no name's return, so what these lines add to
   or take from a CAGR isn't determined. The topic has no fund-exclusion flag, and no run
   has left them out.
-- The 45-day lag counts from the fiscal period end, not from a filing date, in every rerun
-  topic. The screens read statements by `dateEpoch` (the period end), and no backtest or
-  screen in this repository reads the date a financial statement was filed or accepted, so
-  a filing can be used before it was public.
+- The committed results of every rerun topic but 52-week-high read a fiscal-year row 45 days after
+  its period end, not from a filing date, so they can use a filing before it was public. The code
+  now reads each row from the day lag rule lr-1 or lr-2 makes it public, its US filing date or its
+  market's deadline elsewhere (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
   METHODOLOGY.md said the screens used a filing date until 2026-10-13.
 - The entry-price floor of 1.0 is in local quote units, so it's a different test in every
   market: it almost never binds on lines quoted in pence, South African cents, yen or won,
@@ -1642,9 +1645,10 @@ for unknown turnover cut real caps, and three kinds of data fact came to light.
 factor step and no inflated cap, and the data checks keep them.
 
 **Open, not fixed here.** Fund lines with volume 0 on every row stay in universes that hold them
-(`profile.isFund`). Market caps stay in the reporting currency. A fiscal year can be used before
-its filing date, because the 45-day lag runs from the period end (ZEST's FY2019, period end
-2019-03-31, filed 2019-08-19, entered the 2019-07-01 screen). The latest-filing tie-break prefers
+(`profile.isFund`). Market caps stay in the reporting currency. The committed results can use a
+fiscal year before its filing date, because their 45-day lag runs from the period end (ZEST's
+FY2019, period end 2019-03-31, filed 2019-08-19, entered the 2019-07-01 screen); the code now reads
+under lag rule lr-2 (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
 the larger of two rows for the same fiscal year. Preferred lines can be held beside their common
 line (TSX, US). LTP fills have no per-date holiday test. Twelve other topics with SET legs still
 hold NVDR lines beside their ordinary lines until their own reruns.
@@ -1997,8 +2001,10 @@ read for both faults:
 - **Rows in different currencies: 1 line-year.** BXB.AX 2011, its cash flow in US dollars and its
   income in Australian dollars.
 
-The code now reads all four rows from one window, a period end in (T-410, T-45] days, which drops
-the five, and pairs the income row with the cash-flow row: the latest income row in the window whose
+The November 2026 rerun read all four rows from one window, a period end in (T-410, T-45] days, which
+drops the five. The code now keeps one window for the four, counted from the day lag rule lr-2 makes
+each row public: the 400 days to T (METHODOLOGY.md, Filing Lag). Both pair the income row with the
+cash-flow row: the latest income row in the window whose
 period end is within 31 days of the cash-flow row's, in the same `reportedCurrency`. A company with
 none isn't ranked that year, which drops BXB.AX 2011, and `statement_pair_guard` counts those lines
 per rebalance date. Nothing is restated.

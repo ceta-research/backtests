@@ -26,12 +26,12 @@ from its holdings_full or the lists are missing: 52-week-high's plain synthetic 
 full-holdings one passes. Such a file is still read for its hand list: one that reproduces and carries a
 hand_stale event is refused. The gate reads from each topic's backtest.py whether it writes that convention
 (52-week-high does, the other five don't), and a costed file that states none is refused in a topic that does.
-The gate also reads whether a topic's backtest.py writes lag_rule (52-week-high does): each data-checks file of
-such a topic carries lag rule lr-1's block for its leg (version, rule, US settings, each market's days, source and
+The gate also reads whether a topic's backtest.py writes lag_rule (all eight do): each data-checks file of
+such a topic carries its lag rule's block for its leg (version, rule, US settings, each market's days, source and
 eras: ASX's era dropped, moved or at other days is refused), rows a whole number and the US dated count at most rows
 (every row dated passes), null off the US (lag_probes). The guard's walk over the
 committed files runs on a temp root: of five files there it refuses the one whose topic writes a convention the
-file doesn't state, and the one whose topic writes lag_rule and the file has none.
+file doesn't state, and the two whose topics write lag_rule and the files have none.
 
 dc-2's check S (stale repeats): in T's windows a run of 4 identical traded rows loses rows 2-4 while
 runs of 3, a new volume or a new close each day, a run split across two windows and the benchmark
@@ -695,6 +695,14 @@ def ag_cap_con(with_check=True):
     return mod, con
 
 
+def public_after_90_days(con):
+    """Dates each FY cache as LagRule.load does (avail_epoch), 90 days after its period end."""
+    from lag_fixture import readable_after   # lag_fixture imports this file
+    tables = con.execute("SELECT table_name FROM information_schema.tables WHERE table_name IN ('ratios_cache',"
+                         " 'metrics_cache', 'revenue_cache', 'balance_cache')").fetchall()
+    readable_after(con, [t for (t,) in tables], 90)
+
+
 def cap_screen_failures(with_check=True):
     """Check M at every floor: SOS (cap / 50 = 100M) and ZEST (ineligible) leave deleveraging's screen,
     cyclical-timing's signal and its screen, defensive-quality's screen and asset growth's. With cap_check
@@ -704,6 +712,7 @@ def cap_screen_failures(with_check=True):
                              ("defensive", def_cap_con, date(2020, 7, 1)),
                              ("asset growth", ag_cap_con, date(2020, 7, 1))):
         mod, con = con_of(with_check)
+        public_after_90_days(con)
         dc = DataChecks("on")
         got = {r[0] for r in mod.screen_stocks(con, d, 1e9, offset_days=1, dc=dc)}
         if got & {"SOS", "ZEST"} or len(got) != 12:
@@ -712,6 +721,7 @@ def cap_screen_failures(with_check=True):
         if caps != [("SOS", "cap_over_k"), ("ZEST", "cap_over_pf")]:
             f.append(f"{label} cap events {caps}")
     mod, con = cyc_cap_con(with_check)
+    public_after_90_days(con)
     dc = DataChecks("on")
     _, _, n_sig = mod.compute_expansion_signal(con, date(2020, 7, 1), 1e9, dc=dc)
     if n_sig != 12:
@@ -2544,8 +2554,6 @@ def run_topic(topic, src, run_mode, data_checks, tmp, full_holdings=False, win=N
 ITEM_KEYS = {"symbol", "entry_bar", "entry_price", "exit_bar", "exit_price", "exit", "return"}
 # each item also records its name's one-way cost tier (cost_rate); these topics charge trades (costs.trade_costs)
 COST_RATE_TOPICS = {"52-week-high", "dividend-growth", "rising-yield"}
-# their results carry lag rule lr-1's block (data_utils.LagRule)
-LAG_RULE_TOPICS = {"52-week-high", "dividend-growth", "rising-yield"}
 
 
 def holdings_full_failures(topic, src, tmp):
@@ -2898,14 +2906,14 @@ def fcf_source():
 
 def fcf_rules_failures(src, tmp, mod=None, tag=""):
     """fcf-conversion's universe rules ur-3 and statement pair guard end to end on fcf_source(): the blocks follow
-    data_checks in order (universe_rules, statement_pair_guard, cost_model), equal across exit methods
+    data_checks in order (universe_rules, statement_pair_guard, lag_rule, cost_model), equal across exit methods
     (universe_rules in the uncapped arm too); universe_rules is ur-3's with ORDINARY_RULES_V3 and the sent
     profile query carries ur-3's CASE, not ur-2's; FCF_RECEIPT, on ur-3's hand list only, leaves at the fetch and
     every book; AG_BR_PREF stands in for AG_BR_ORD in every invested book and class_stand_ins lists it at each
     (stand_in_failures); the guard counts FCF_SWITCH at 2011-07-01 only, not held then; each priced period lists
     its unpriced names. mod: the topic module to run (a mutant), tag names its files apart."""
     f, drop = rules_guard_failures(
-        "fcf-conversion", src, tmp, mod, tag, ["universe_rules", "statement_pair_guard", "cost_model"],
+        "fcf-conversion", src, tmp, mod, tag, ["universe_rules", "statement_pair_guard", "lag_rule", "cost_model"],
         du.UNIVERSE_RULES_V3, du.UNIVERSE_RULES_V2, [(FCF_RECEIPT[0], "known", FCF_RECEIPT[1])],
         "statement_pair_guard", lambda d: {"currency_mismatch": int(d == "2011-07-01"), "no_income_in_window": 0},
         {"currency_mismatch": 1, "no_income_in_window": 0})
@@ -3891,14 +3899,13 @@ def gate15_failures():
             check(m != src, f"gate 15's turnover mutant found nothing to change in {t}")
             if writes_turnover(ast.parse(m)):
                 f.append(f"gate 15 reads {t} without its turnover key as still writing the convention")
-        # and whether they carry lag rule lr-1's block
-        if writes_lag_rule(ast.parse(src)) != (t in LAG_RULE_TOPICS):
-            f.append(f"gate 15 reads {t} as {'writing' if t not in LAG_RULE_TOPICS else 'not writing'} lag_rule")
-        if t in LAG_RULE_TOPICS:
-            m = src.replace('"lag_rule": lag.block(),', "", 1)
-            check(m != src, f"gate 15's lag_rule mutant found nothing to change in {t}")
-            if writes_lag_rule(ast.parse(m)):
-                f.append(f"gate 15 reads {t} without its lag_rule key as still writing it")
+        # and whether they carry a lag rule's block: every data-checks topic's do
+        if not writes_lag_rule(ast.parse(src)):
+            f.append(f"gate 15 reads {t} as not writing lag_rule")
+        m = src.replace('"lag_rule": lag.block()', '"other": lag.block()', 1)
+        check(m != src, f"gate 15's lag_rule mutant found nothing to change in {t}")
+        if writes_lag_rule(ast.parse(m)):
+            f.append(f"gate 15 reads {t} without its lag_rule key as still writing it")
         if DC_VERSIONS[t] == "dc-3":
             for label, old, new in (
                 ("same_bars skipped", "    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)\n", ""),
@@ -3980,14 +3987,16 @@ def committed_scan_failures(scan=dc_committed_problems):
     backtest.py, which writes its turnover convention and lag rule lr-1's block, sits beside three results files
     with a data_checks block and the lag block: one that states the trades convention and reproduces, and one with
     a two-key cost_model and round-trip rows, as the code before the convention wrote; and a third that reproduces
-    and has no lag block. fcf-conversion's backtest.py, which writes neither, sits beside that same two-key file
-    with no lag block, and so does a source typed here, under asset-growth's name, that holds a turnover key outside
-    its cost_model. All five are counted, and only 52-week-high's two are refused: the two-key file for the
-    convention it doesn't state, and the third for its missing lag block."""
+    and has no lag block. fcf-conversion's backtest.py, which writes the lag block and no convention, sits beside
+    that same two-key file with no lag block, and so does a source typed here, under asset-growth's name, that writes
+    neither and holds a turnover key outside its cost_model. All five are counted, and three are refused: the two-key
+    file for the convention it doesn't state, and 52-week-high's third and fcf-conversion's for the missing lag
+    block."""
     old, nolag = "52-week-high/results/returns_OLD.json", "52-week-high/results/returns_NOLAG.json"
+    fcf = "fcf-conversion/results/returns_OLD.json"
     files = {"52-week-high/results/returns_GOOD.json": trades_file(), old: trades_file(stored=0.09, turnover=None),
              nolag: trades_file(lag=False),
-             "fcf-conversion/results/returns_OLD.json": trades_file(stored=0.09, turnover=None, lag=False),
+             fcf: trades_file(stored=0.09, turnover=None, lag=False),
              "asset-growth/results/returns_OLD.json": trades_file(stored=0.09, turnover=None, lag=False)}
     with tempfile.TemporaryDirectory() as tmp:
         for t in ("52-week-high", "fcf-conversion", "asset-growth"):
@@ -4004,10 +4013,10 @@ def committed_scan_failures(scan=dc_committed_problems):
         except Exception as e:   # the guard calls it: a raise stops every gate after it
             return [f"the walk over committed files raises {type(e).__name__}: {e}"]
     why = dict(found)
-    if n != len(files) or sorted(why) != sorted([old, nolag]) or "turnover" not in why[old] or \
-            "lag_rule" not in why[nolag]:
+    if n != len(files) or sorted(why) != sorted([old, nolag, fcf]) or "turnover" not in why[old] or \
+            "lag_rule" not in why[nolag] or "lag_rule" not in why[fcf]:
         return [f"the walk over committed files counts {n} with a block and refuses {found}, want {len(files)} and "
-                f"{old} for its turnover, {nolag} for its lag_rule"]
+                f"{old} for its turnover, {nolag} and {fcf} for their lag_rule"]
     # A flagged or malformed same_bars block inside exchange_comparison.json (no top-level data_checks, no
     # sibling per-leg file) is refused with its exchange key, while a clean comparison passes.
     comp_rel = "fcf-conversion/results/exchange_comparison.json"

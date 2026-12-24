@@ -40,7 +40,8 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
+from data_utils import (LagRule, LAG_RULES_V2, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
+                        query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations,
@@ -58,11 +59,12 @@ DE_CHANGE_THRESHOLD = -0.10   # D/E must drop at least 10% YoY
 DE_PRIOR_MIN = 0.1            # Prior D/E must be meaningful (had actual debt)
 DE_CURRENT_MIN = 0.01         # Excludes zero D/E (FMP FY2012 data errors)
 ROE_MIN = 0.08                # Return on equity > 8% (profitable deleveraging)
-PRIOR_LOOKBACK_DAYS = 410     # ~13.5 months back for prior FY filing
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
+LAG_RULES = LAG_RULES_V2
+MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2000         # the grid's first year
 MIN_ENTRY_PRICE = 1.0         # Skip stocks with entry price < $1 (price artifact)
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at the floor) clean
@@ -99,20 +101,22 @@ def leg_rules(exchanges, data_checks="on", full_holdings=False):
     }
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, win=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, win=None, lag=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period)
+        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
 
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
+    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     checks = dc is not None and dc.on
     win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
@@ -173,6 +177,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+
+    lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
 
     # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -236,13 +242,14 @@ def _candidates_sql(cap_test, events=False):
             SELECT symbol, debtToEquityRatio AS de_current, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ? AND avail_epoch > ?
         ),
         prior_fy AS (
-            SELECT symbol, debtToEquityRatio AS de_prior, filing_epoch AS prior_epoch,
+            SELECT symbol, debtToEquityRatio AS de_prior,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM current_fy WHERE rn = 1) c ON c.sym = symbol
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         km AS (
             SELECT m.symbol, m.returnOnEquity, m.marketCap, m.filing_epoch,
@@ -251,7 +258,7 @@ def _candidates_sql(cap_test, events=False):
                     m.returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.filing_epoch <= ?
+            WHERE m.avail_epoch <= ?
         )
         SELECT cf.symbol, km.cap_used AS marketCap,
             (cf.de_current - pf.de_prior) / pf.de_prior AS de_change{extra}
@@ -259,7 +266,6 @@ def _candidates_sql(cap_test, events=False):
         JOIN prior_fy pf ON cf.symbol = pf.symbol AND pf.rn = 1
         JOIN km ON cf.symbol = km.symbol AND km.rn = 1
         WHERE cf.rn = 1
-          AND cf.filing_epoch != pf.prior_epoch
           AND pf.de_prior > ?
           AND cf.de_current >= ?
           AND (cf.de_current - pf.de_prior) / pf.de_prior < ?
@@ -279,13 +285,11 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
     Returns (symbol, market_cap) tuples in order of largest D/E reduction first.
     With figures=True each tuple also includes the fractional change in D/E.
     """
-    # 45-day lag for point-in-time (annual filings typically published 45+ days after FY end)
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=45))
-    # Prior year: ~410 days back (45 + 365) ensures we get the PREVIOUS fiscal year
-    prior_cutoff_epoch = utc_epoch(target_date - timedelta(days=PRIOR_LOOKBACK_DAYS))
+    target_epoch = utc_epoch(target_date)
+    oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     candidates = _candidates_sql("km.cap_used > ?")
-    params = [cutoff_epoch, prior_cutoff_epoch, cutoff_epoch,
+    params = [target_epoch, oldest_epoch, PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400, target_epoch,
               DE_PRIOR_MIN, DE_CURRENT_MIN, DE_CHANGE_THRESHOLD, ROE_MIN, mktcap_min]
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
@@ -538,8 +542,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     # Start from 2000 so we have prior-year data for 2001 rebalances
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
+    lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             mktcap_min=mktcap_threshold, dc=dc, win=win)
+                             mktcap_min=mktcap_threshold, dc=dc, win=win, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -608,6 +613,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
                    "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both
+    output.update({"lag_rule": lag.block()})   # the screen's FY reads: equal in drop, ltp and both
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 
