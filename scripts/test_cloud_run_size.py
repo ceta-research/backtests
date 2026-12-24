@@ -2,9 +2,10 @@
 """Offline tests that the repo's cloud runs ask for a size the free plan allows.
 
 Uses a fake client (no key, no network). Verifies:
-- run_backtest_cloud() with no size, and examples/projects_example.py, fit the free plan.
+- run_backtest_cloud() and run_screen_cloud() with no size, and examples/projects_example.py, fit the free plan.
 - run_backtest_cloud() sends its time limit, and passes a caller's cpu_count and ram_mb on.
-- The example's entry script gives the backtest the caller's API key, and is deleted after the run.
+- The example's entry script gives the backtest the caller's API key, and is deleted after the run
+  or a failed upload. A delete that fails keeps the run's outcome and exits non-zero.
 - Every other call that starts a cloud run with a size fits the free plan too.
 - Mutants of each are caught.
 
@@ -50,7 +51,7 @@ class FakeClient:
     runs = []
     files = {}
     deleted = []
-    run_error = None
+    run_error = upload_error = delete_error = None
 
     def __init__(self, *args, **kwargs):
         self.api_key = "test-key"
@@ -63,12 +64,15 @@ class FakeClient:
 
     def upsert_file(self, project_id, path, content):
         FakeClient.files[path] = content
+        if FakeClient.upload_error and path == "run.py":
+            raise FakeClient.upload_error
         return {}
 
     def delete_file(self, project_id, path):
-        assert FakeClient.runs, f"{path} deleted before the run"
+        assert FakeClient.runs or FakeClient.upload_error, f"{path} deleted before the run"
         FakeClient.deleted.append(path)
-        return {}
+        if FakeClient.delete_error:
+            raise FakeClient.delete_error
 
     def get_run_files(self, *args):
         return []
@@ -117,14 +121,38 @@ def example_run(module):
     module["main"]()
 
 
-def failing_example_run(module):
-    FakeClient.run_error = RuntimeError("the run failed")
+def screen_run(module):
+    module["run_screen_cloud"]("qarp")
+
+
+def example_with(swap=None, **errors):
+    """What the example raised, printed and warned, with the client failing as errors says."""
+    FakeClient.runs, FakeClient.files, FakeClient.deleted = [], {}, []
+    module = load(EXAMPLE, swap)
+    out, err, raised = io.StringIO(), io.StringIO(), None
+    for name, text in errors.items():
+        setattr(FakeClient, name, RuntimeError(text))
     try:
-        module["main"]()
-    except RuntimeError:
-        pass
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            module["main"]()
+    except (Exception, SystemExit) as e:
+        raised = e
     finally:
-        FakeClient.run_error = None
+        FakeClient.run_error = FakeClient.upload_error = FakeClient.delete_error = None
+    return raised, out.getvalue(), err.getvalue()
+
+
+def upload_cleaned_up(swap=None):
+    raised, _, _ = example_with(swap, upload_error="no reply to the upload")
+    return str(raised) == "no reply to the upload" and FakeClient.deleted == ["run.py"]
+
+
+def failed_delete_told(swap=None):
+    """A delete that fails keeps the run's result or error, names the project and exits non-zero."""
+    raised, out, err = example_with(swap, delete_error="no reply to the delete")
+    kept_result = isinstance(raised, SystemExit) and raised.code == 1 and "Status: completed" in out and "p-1" in err
+    raised, _, err = example_with(swap, delete_error="no reply to the delete", run_error="the run failed")
+    return kept_result and str(raised) == "the run failed" and "p-1" in err
 
 
 def key_reaches_backtest():
@@ -180,8 +208,12 @@ def check_repo():
     check(not over_free(size_sent(EXAMPLE, example_run)), f"{EXAMPLE} is over the free plan")
     check(key_reaches_backtest(), f"{EXAMPLE} gives its cloud run no API key")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project")
-    size_sent(EXAMPLE, failing_example_run)
+    example_with(run_error="the run failed")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project when the run fails")
+    check(upload_cleaned_up(), f"{EXAMPLE} leaves the API key in the project when the upload gets no reply")
+    check(failed_delete_told(), f"{EXAMPLE} hides the run's outcome or the key left behind when the delete fails")
+    sizes = size_sent(RUNNER, screen_run)
+    check(sizes.get("timeout_seconds") and not over_free(sizes), "run_screen_cloud's default is over the free plan")
 
     files = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, check=True,
                            capture_output=True, text=True).stdout.split("\n")
@@ -206,6 +238,14 @@ def check_mutants():
     check(not key_reaches_backtest(), "mutant lived: example without a key")
     size_sent(EXAMPLE, example_run, ('cr.delete_file(project_id, "run.py")', "pass"))
     check(not key_removed(), "mutant lived: example keeps the key in the project")
+    upload = '        cr.upsert_file(project_id, "run.py", run_script)\n'
+    early = ("    try:\n        # 3. Create entry script\n" + upload, upload[4:] + "    try:\n")
+    check(not upload_cleaned_up(early), "mutant lived: example uploads its key outside the cleanup")
+    check(not failed_delete_told(("            key_left = True", "            raise")),
+          "mutant lived: a failed delete hides the run's outcome")
+    check(not failed_delete_told(("        sys.exit(1)", "        pass")), "mutant lived: a key left behind exits 0")
+    check(over_free(size_sent(RUNNER, screen_run, ("timeout_seconds=120", "timeout_seconds=601"))),
+          "mutant lived: a screen's default over the time limit")
 
     for bad in ("cr.run_project(p, ram_mb=8192)", "cr.run_project(p, disk_mb=20480)",
                 "cr.execute_from_repo(u, cpu_count=2)", "cr.execute_code(c, cpu_count=n)",

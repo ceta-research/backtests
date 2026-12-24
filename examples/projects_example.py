@@ -58,14 +58,15 @@ def main():
         cr.upsert_file(project_id, f, content)
         print(f"  Uploaded: {f}")
 
-    # 3. Create entry script
     run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key)
-    cr.upsert_file(project_id, "run.py", run_script)
-    print("  Uploaded: run.py (entry point)")
-
-    # 4. Run on cloud
-    print("\nRunning backtest on cloud...")
+    key_left = False
     try:
+        # 3. Create entry script
+        cr.upsert_file(project_id, "run.py", run_script)
+        print("  Uploaded: run.py (entry point)")
+
+        # 4. Run on cloud
+        print("\nRunning backtest on cloud...")
         result = cr.run_project(
             project_id,
             entry_path="run.py",
@@ -76,7 +77,12 @@ def main():
         )
     finally:
         # Remove the entry script because it contains the caller's API key.
-        cr.delete_file(project_id, "run.py")
+        try:
+            cr.delete_file(project_id, "run.py")
+        except Exception as e:
+            key_left = True
+            print(f"\nCouldn't delete run.py, which holds your API key, from project {project_id}: {e}",
+                  file=sys.stderr)
 
     # 5. Print results
     print("\n" + "=" * 60)
@@ -108,6 +114,8 @@ def main():
     projects = cr.list_projects()
     print(f"\nYou now have {projects.get('totalCount', '?')} projects")
     print(f"Delete with: cr.delete_project('{project_id}')")
+    if key_left:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
