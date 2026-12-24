@@ -29,7 +29,7 @@ from math import isnan, sqrt
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, generate_rebalance_dates, utc_epoch
+from data_utils import (query_parquet, generate_rebalance_dates, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from cli_utils import get_risk_free_rate
@@ -37,7 +37,7 @@ from cli_utils import get_risk_free_rate
 # --- Signal parameters ---
 Z_THRESHOLD = -1.0          # Buy sectors with z-score below this
 LOOKBACK_YEARS = 5          # Years of history to compute avg / std
-DATA_LAG_DAYS = 45          # Days after period end before data is available
+LAG_RULES = LAG_RULES_V2
 START_YEAR = 2000           # Backtest start (note: 5yr lookback means first signal in 2005)
 END_YEAR = 2025             # Backtest end
 ETF_TRANSACTION_COST = 0.001  # 0.1% per trade (buy + sell = 0.2% round trip)
@@ -77,14 +77,15 @@ ETF_INCEPTION = {
 ALL_ETFS = list(SECTOR_TO_ETF.values()) + ["SPY"]
 
 
-def fetch_data_via_api(client, rebalance_dates, start_year, verbose=False):
+def fetch_data_via_api(client, rebalance_dates, start_year, verbose=False, lag=None):
     """Fetch all required data and load into DuckDB.
 
     Populates tables:
         sp500_sectors(symbol, sector)
-        ratios_cache(symbol, sector, priceToEarningsRatio, marketCap, filing_epoch)
+        ratios_cache(sector, symbol, priceToEarningsRatio, marketCap, filing_epoch, avail_epoch)
         etf_prices(symbol, trade_epoch, adjClose)
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
 
@@ -133,9 +134,9 @@ def fetch_data_via_api(client, rebalance_dates, start_year, verbose=False):
     count = query_parquet(client, mcap_sql, con, "mcap_raw", verbose=verbose,
                           memory_mb=4096, threads=2)
     print(f"    -> {count} market cap rows")
+    lag.load(client, con, None, ["ratios_raw", "mcap_raw"], f"symbol IN ({sym_filter})", verbose=verbose)
 
-    # Join P/E and market cap on symbol + filing date (within 60 days)
-    # Cast to BIGINT to avoid UINT32 overflow in subtraction
+    # Match period ends within 60 days. The pair is available once both rows are public.
     con.execute("""
         CREATE TABLE ratios_cache AS
         SELECT
@@ -143,10 +144,11 @@ def fetch_data_via_api(client, rebalance_dates, start_year, verbose=False):
             r.symbol,
             r.priceToEarningsRatio,
             m.marketCap,
-            r.filing_epoch
+            r.filing_epoch,
+            GREATEST(r.avail_epoch, m.avail_epoch) AS avail_epoch
         FROM ratios_raw r
         JOIN mcap_raw m ON r.symbol = m.symbol
-            AND ABS(CAST(r.filing_epoch AS BIGINT) - CAST(m.filing_epoch AS BIGINT)) < 86400 * 60
+            AND ABS(r.filing_epoch - m.filing_epoch) < 86400 * 60
         JOIN sp500_sectors s ON r.symbol = s.symbol
         WHERE m.marketCap > 0
           AND r.priceToEarningsRatio > 0
@@ -195,29 +197,26 @@ def get_etf_price(con, symbol, target_date, offset_days=0):
     return row[0] if row else None
 
 
-def compute_sector_pe(con, as_of_epoch, lookback_years=5, data_lag_days=45):
+def compute_sector_pe(con, as_of_epoch, lookback_years=5):
     """Compute market-cap weighted sector P/E and z-scores as of a given epoch.
 
-    Uses FY filings available with a data_lag_days cutoff.
+    Reads each FY row from the day lag rule lr-2 makes it public.
     5-year rolling average and std computed from prior years' annual P/E.
 
     Returns dict: {sector: {'current_pe': float, 'avg_pe': float, 'std_pe': float,
                              'z_score': float, 'n_prior': int, 'n_stocks': int}}
     """
-    # Cutoff: data must be filed at least data_lag_days before the rebalance date
-    cutoff = as_of_epoch - data_lag_days * 86400
-    # Window for 5-year lookback: 5yr * 365.25 days * 86400 sec
-    window_start = cutoff - int(lookback_years * 365.25 * 86400)
+    window_start = as_of_epoch - int(lookback_years * 365.25 * 86400)
 
     rows = con.execute("""
         WITH latest_by_symbol AS (
-            -- Most recent FY filing per symbol, before cutoff
+            -- Latest FY per symbol with both P/E and market cap public by the rebalance date
             SELECT
                 sector, symbol, priceToEarningsRatio, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     priceToEarningsRatio DESC NULLS LAST, marketCap DESC NULLS LAST, sector DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         current_pe_inputs AS (
             SELECT sector, symbol, priceToEarningsRatio, marketCap
@@ -245,7 +244,7 @@ def compute_sector_pe(con, as_of_epoch, lookback_years=5, data_lag_days=45):
                                        ORDER BY filing_epoch DESC,
                                        priceToEarningsRatio DESC NULLS LAST, marketCap DESC NULLS LAST, sector DESC NULLS LAST) AS rn_yr
                 FROM ratios_cache
-                WHERE filing_epoch > ? AND filing_epoch < ?
+                WHERE avail_epoch > ? AND avail_epoch < ?
                   AND priceToEarningsRatio > 0
             ) yearly
             WHERE rn_yr = 1
@@ -276,7 +275,7 @@ def compute_sector_pe(con, as_of_epoch, lookback_years=5, data_lag_days=45):
         FROM current_sector_pe c
         JOIN sector_stats s ON c.sector = s.sector
         ORDER BY c.sector
-    """, [cutoff, window_start, cutoff]).fetchall()
+    """, [as_of_epoch, window_start, as_of_epoch]).fetchall()
 
     result = {}
     for row in rows:
@@ -471,7 +470,8 @@ def main():
     print("\nPhase 1: Fetching data...")
     t0 = time.time()
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-    con = fetch_data_via_api(cr, rebalance_dates, args.start_year, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, rebalance_dates, args.start_year, verbose=args.verbose, lag=lag)
     if con is None:
         print("ERROR: Failed to fetch data.")
         return
@@ -532,6 +532,7 @@ def main():
 
     output = build_output(metrics, annual, valid, results, periods_per_year,
                           cash_periods, avg_sectors)
+    output.update({"lag_rule": lag.block()})
 
     if args.output:
         os.makedirs(os.path.dirname(args.output) if os.path.dirname(args.output) else ".", exist_ok=True)

@@ -23,7 +23,7 @@ The signal is simple: find companies that have been compounding their own value 
 
 ## Parameters
 
-- **Rebalancing:** Annual (July). Annual FY filings are available by then with 45-day filing lag.
+- **Rebalancing:** Annual (July). Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag).
 - **Equity CAGR window:** 3.5 to 7.0 years (target: 5 years, tolerance: ±1.5 years for data availability)
 - **Universe:** Full exchange universe (NYSE + NASDAQ + AMEX for US), not index-constrained
 - **Transaction costs:** Size-tiered model from `costs.py`
@@ -70,7 +70,7 @@ python3 equity-growth/generate_charts.py
 ## Data Notes
 
 - `totalStockholdersEquity` from FMP `balance_sheet` table (FY period only)
-- 45-day filing lag applied for point-in-time correctness
+- The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 - CAGR capped at 100% to filter inflation-distorted results (e.g., hyperinflationary markets)
 - Exchanges excluded: ASX, SAO (adjClose price artifacts affect return calculation)
 - Both equity endpoints must be positive (avoids CAGR on negative or zero equity)

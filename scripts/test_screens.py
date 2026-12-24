@@ -13,7 +13,8 @@ stand-in cr_client, sends the same SQL and prints the row.
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
 On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
 0, D/E from 0 to under 2.0, payout over 0 and under 80% and market cap over the floor, each table's latest
-non-null FY row dated 45 days or more before the day; a quarterly row and a line on another exchange don't count.
+non-null FY row public by the day (a US row's filing date, or 105 days without one); a quarterly row and a line on
+another exchange don't count.
 On AMEX, 32 passing lines give the top 30 by yield, ties to the symbol whatever the insertion order (AMEX_WANT).
 An exchange with no lines gives none. main() prints AMEX_WANT ranked, yields in percent and caps in billions, with
 the fetch's progress on stderr; --global runs too.
@@ -341,22 +342,25 @@ NYSE_LINES = {
     "CAPF": [(180, {"cap": FLOOR})],
     "LATE": [(30, {"y": 0.30}), (400, {"y": 0.07})],    # its newest rows aren't readable yet; its older ones rank
     "NEW": [(30, {"y": 0.09})],                         # no row readable on the day
-    "EDGE45": [(45, {"y": 0.08})],                      # dated 45 days before: readable
-    "EDGE44": [(44, {"y": 0.085})],                     # 44 days before: not yet
-    "NULLY": [(90, {"y": None}), (400, {"y": 0.075, "cap": 2e9})],   # yield from its older row, cap from its newer
+    "FILED": [(60, {"y": 0.078, "filed": 0})],          # filed on the day: readable, 60 days after its period end
+    "FILEL": [(60, {"y": 0.079, "filed": -1})],         # filed the day after: not yet
+    "EDGE105": [(105, {"y": 0.08})],                    # a US row with no filing date, 105 days old: readable
+    "EDGE104": [(104, {"y": 0.085})],                   # 104 days old: not yet
+    "NULLY": [(120, {"y": None}), (400, {"y": 0.075, "cap": 2e9})],   # yield from its older row, cap from its newer
 }
 QUARTERLY = "QTR"           # a passing NYSE line whose only financial_ratios row is a Q4
 OTHER = "OTH"               # a passing NASDAQ line
 AMEX_Y = [round(0.10 - 0.001 * i, 3) if i < 29 else 0.05 for i in range(32)]   # A29, A30 and A31 tie at 30th
 AMEX_LINES = {f"A{i:02d}": [(180, {"y": y})] for i, y in enumerate(AMEX_Y)}
-NYSE_WANT = [("Y15", 0.15, 5e9), ("EDGE45", 0.08, 5e9), ("NULLY", 0.075, 5e9), ("LATE", 0.07, 5e9),
-             ("DE0", 0.065, 5e9), ("Y04", 0.04, 5e9)]
+NYSE_WANT = [("Y15", 0.15, 5e9), ("EDGE105", 0.08, 5e9), ("FILED", 0.078, 5e9), ("NULLY", 0.075, 5e9),
+             ("LATE", 0.07, 5e9), ("DE0", 0.065, 5e9), ("Y04", 0.04, 5e9)]
 AMEX_WANT = [(f"A{i:02d}", y, 5e9) for i, y in enumerate(AMEX_Y[:30])]
 
 
 @functools.cache
 def warehouse(day):
-    """profile, the three FY tables and one stock_eod bar a line, the rows dated back from day."""
+    """profile, the three FY tables, an income row a period with its filing date (none unless "filed" gives its days
+    back from day), and one stock_eod bar a line, the rows dated back from day."""
     con = duckdb.connect()
     con.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR)")
     con.execute("CREATE TABLE financial_ratios(symbol VARCHAR, dividendYield DOUBLE, dividendPayoutRatio DOUBLE, "
@@ -364,6 +368,8 @@ def warehouse(day):
     con.execute("CREATE TABLE key_metrics(symbol VARCHAR, marketCap DOUBLE, returnOnEquity DOUBLE, "
                 "dateEpoch INTEGER, period VARCHAR)")
     con.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, freeCashFlow DOUBLE, dateEpoch INTEGER, "
+                "period VARCHAR)")
+    con.execute("CREATE TABLE income_statement(symbol VARCHAR, date VARCHAR, dateEpoch INTEGER, filingDate VARCHAR, "
                 "period VARCHAR)")
     create(con, "stock_eod")
     # AMEX in reverse, so its tie at places 30 and 31 doesn't fall to insertion order
@@ -379,6 +385,9 @@ def warehouse(day):
                         [s, v["y"], v["pay"], v["de"], e, period])
             con.execute("INSERT INTO key_metrics VALUES (?, ?, ?, ?, 'FY')", [s, v["cap"], v["roe"], e])
             con.execute("INSERT INTO cash_flow_statement VALUES (?, ?, ?, 'FY')", [s, v["fcf"], e])
+            filed = str(day - timedelta(days=v["filed"])) if "filed" in v else None
+            con.execute("INSERT INTO income_statement VALUES (?, ?, ?, ?, 'FY')",
+                        [s, str(day - timedelta(days=back)), e, filed])
         con.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 1e6)", [s, str(day), utc_epoch(day)])
     return con
 
@@ -457,9 +466,9 @@ HYQ_BT_MUTANTS = {
     "payout of 0 passes": ("AND r.dividendPayoutRatio > 0", "AND r.dividendPayoutRatio >= 0"),
     "payout of 80% passes": ("AND r.dividendPayoutRatio < ?", "AND r.dividendPayoutRatio <= ?"),
     "cap at the floor passes": ("AND m.marketCap > ?", "AND m.marketCap >= ?"),
-    "no filing lag": ("timedelta(days=45)", "timedelta(days=0)"),
-    "a row dated on the cutoff not read": ("FROM ratios_cache WHERE filing_epoch <= ?",
-                                           "FROM ratios_cache WHERE filing_epoch < ?"),
+    "no filing lag": ("FROM ratios_cache WHERE avail_epoch <= ?", "FROM ratios_cache WHERE filing_epoch <= ?"),
+    "a row public on the day not read": ("FROM ratios_cache WHERE avail_epoch <= ?",
+                                         "FROM ratios_cache WHERE avail_epoch < ?"),
     "quarterly ratios read": ("WHERE period = 'FY' AND dividendYield IS NOT NULL", "WHERE dividendYield IS NOT NULL"),
     "null yields read": ("WHERE period = 'FY' AND dividendYield IS NOT NULL", "WHERE period = 'FY'"),
     "every exchange's rows read": (

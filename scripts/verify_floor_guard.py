@@ -248,6 +248,11 @@ SCOPE_ALLOW = {
     "52-week-low/README.md",
     "oversold-quality/README.md",
     "qarp/README.md",
+    "equity-growth/README.md",
+    "ocf-growth/README.md",
+    "revenue-surprise/README.md",
+    "sector-pe-compression/README.md",
+    "sp500-survivorship/README.md",
     "analyst-revision/README.md",
     "beat-streaks/README.md",
     "earnings-surprise/README.md",
@@ -317,8 +322,6 @@ SCOPE_ALLOW = {
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",
         "STO")),
     "beat-streaks/results/beat_streaks_NSE.json",
-    "pead/README.md",
-    "beat-streaks/README.md",
     # B006: hosts the shared period_accounting/warn_if_truncated helper. Root
     # .py files match none of the allow rules below, so without this entry the
     # scope gate rejects its own dependency.
@@ -967,10 +970,14 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "fcf-growth", "industry-leader", "market-share", "working-capital",
               "52-week-low", "oversold-quality", "qarp",
               "analyst-revision", "beat-streaks", "earnings-surprise", "ma-arbitrage", "pead", "post-earnings-dip",
-              "pre-earnings", "stock-split", "upgrade-cluster"}
+              "pre-earnings", "stock-split", "upgrade-cluster",
+              "high-yield-quality", "equity-growth", "ocf-growth", "revenue-surprise", "sector-pe-compression",
+              "sp500-survivorship"}
 LAG_PENDING = {
-    'asset-growth', 'cyclical-timing', 'defensive-quality', 'deleveraging', 'equity-growth', 'fcf-conversion',
-    'high-yield-quality', 'ocf-growth', 'revenue-surprise', 'sector-pe-compression', 'sp500-survivorship'}
+    'asset-growth', 'cyclical-timing', 'defensive-quality', 'deleveraging', 'fcf-conversion'}
+# A LAG_TOPICS file's read of quarterly rows, which no lag rule dates: its own cut, allowed once each.
+QUARTERLY_READS = {"revenue-surprise": ("quarter_epoch = utc_epoch(target_date - timedelta(days=45))",
+                                        "FROM revenue_cache\n            WHERE filing_epoch <= ?")}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter
@@ -990,6 +997,13 @@ def cache_loads(tree):
     """A source's <rule>.load(client, con, ...) calls: each dates its FY caches through LagRule.load."""
     return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
             and n.func.attr == "load" and [getattr(a, "id", None) for a in n.args[:2]] == ["client", "con"]]
+
+
+def fy_reads(name, src):
+    """A file's source without its QUARTERLY_READS, each taken out once and its line kept."""
+    for read in QUARTERLY_READS.get(name, ()):
+        src = src.replace(read, "\n" * read.count("\n"), 1)
+    return src
 
 
 def lag_wiring(src):
@@ -1086,8 +1100,8 @@ def lag_census(files):
         elif not fy and (topic or pending):
             out.append((name, "listed, but reads no FY rows"))
         elif topic:
-            out += [(name, w) for w in lag_wiring(src)]
-        elif pending and not lag_wiring(src):
+            out += [(name, w) for w in lag_wiring(fy_reads(name, src))]
+        elif pending and not lag_wiring(fy_reads(name, src)):
             out.append((name, "wired to the lag rule: move it from LAG_PENDING to LAG_TOPICS"))
         elif pending and LAG_MARKER.search(src):
             out.append((name, "partly wired to the lag rule: finish it (gate 16's wiring) and move it to LAG_TOPICS"))
@@ -2739,7 +2753,9 @@ def main():
         fails.append(("gate 16 false positive", "450 days"))
     fy, plain = "q = \"WHERE period = 'FY'\"\ncut = timedelta(days=45)\n", "x = 1\n"
     some_topic, some_pending = min(LAG_TOPICS), min(LAG_PENDING, default=None)   # LAG_PENDING ends empty
-    census = {**{n: ok16 for n in LAG_TOPICS}, **{n: fy for n in LAG_PENDING}}
+    # a topic with quarterly reads carries them here, so the clean census shows they pass
+    quarterly = {n: "".join(f'q = """{r}"""\n' for r in reads) for n, reads in QUARTERLY_READS.items()}
+    census = {**{n: ok16 + quarterly.get(n, "") for n in LAG_TOPICS}, **{n: fy for n in LAG_PENDING}}
     if clean16 := lag_census(census):
         print(f"    SELF-TEST FAIL: gate 16 faults a clean census: {clean16}")
         fails.append(("gate 16 census false positive", "clean"))
@@ -2748,6 +2764,9 @@ def main():
             ("a listed file that is gone", {k: v for k, v in census.items() if k != some_topic}),
             ("a listed file that reads no FY rows", {**census, some_topic: plain}),
             ("a LAG_TOPICS file back on 45 days", {**census, some_topic: fy}),
+            *[(f"{n}'s quarterly read used twice ({r[:30]!r})", {**census, n: census[n] + f'q = """{r}"""\n'})
+              for n, reads in QUARTERLY_READS.items() for r in reads],
+            *[("another topic's quarterly read", {**census, some_topic: ok16 + q}) for q in quarterly.values()],
             *((("a pending file already wired", {**census, some_pending: ok16}),
                ("a pending file partly wired", {**census, some_pending: fy + "LAG_RULES = LAG_RULES_V2\n"}))
               if some_pending else ())):

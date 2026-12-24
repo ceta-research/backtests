@@ -59,7 +59,7 @@ python3 ocf-growth/backtest.py --no-costs
 
 - **Universe**: Full exchange (NYSE+NASDAQ+AMEX for US). Not index-constrained.
 - **Data**: FMP financial data via Ceta Research warehouse
-- **Rebalancing**: Annual, July. FY growth data with 45-day lag.
+- **Rebalancing**: Annual, July. OCF growth and net income growth are read for the same fiscal year, and each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 - **Costs**: Size-tiered transaction costs (0.05-0.15% per trade, varies by market cap)
 - **Min holding**: 10 stocks required. Cash position if fewer qualify.
 - **Period**: 2000-2025 (25 annual periods)
