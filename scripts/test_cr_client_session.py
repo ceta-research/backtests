@@ -665,7 +665,8 @@ def test_happy_paths():
 
 
 def test_deletes():
-    replies = {"/api/v1/projects/proj-1": (204, {}, ""), "/api/v1/projects/proj-1/files/run.py": (204, {}, "")}
+    replies = {"/api/v1/projects/proj-1": (204, {}, ""), "/api/v1/projects/proj-1/files/run.py": (204, {}, ""),
+               "/api/v1/projects/proj-1/runs/7": (204, {}, "")}
 
     def api_handler(rec):
         if rec["method"] == "DELETE":
@@ -675,10 +676,13 @@ def test_deletes():
     with LocalServer(api_handler) as api:
         cr = make_client(f"{api.url}/api/v1")
         cr.delete_file("proj-1", "run.py")
+        cr.cancel_run("proj-1", 7)
         cr.delete_project("proj-1")
         sent = [r["path"] for r in api.requests if r["method"] == "DELETE"]
-        check(sent == ["/api/v1/projects/proj-1/files/run.py", "/api/v1/projects/proj-1"], f"deletes sent {sent!r}")
+        check(sent == ["/api/v1/projects/proj-1/files/run.py", "/api/v1/projects/proj-1/runs/7",
+                       "/api/v1/projects/proj-1"], f"deletes sent {sent!r}")
         for label, call in (("delete_file", lambda: cr.delete_file("proj-1", "gone.py")),
+                            ("cancel_run", lambda: cr.cancel_run("proj-1", 8)),
                             ("delete_project", lambda: cr.delete_project("gone"))):
             try:
                 call()

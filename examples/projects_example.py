@@ -6,6 +6,7 @@ This demonstrates the full Projects API workflow:
   2. Upload multiple files
   3. Run the project on cloud compute
   4. Poll for results
+  5. Delete the project, which holds a copy of your API key
 
 Usage:
     export CR_API_KEY="your_key"
@@ -42,7 +43,6 @@ def main():
     project_id = project["id"]
     print(f"  Project created: {project['name']} ({project_id})")
 
-    # 2. Upload files
     files = [
         "cr_client.py",
         "data_utils.py",
@@ -51,21 +51,18 @@ def main():
         "cli_utils.py",
         "qarp/backtest.py",
     ]
-
-    print("Uploading files...")
-    for f in files:
-        content = read_file(f)
-        cr.upsert_file(project_id, f, content)
-        print(f"  Uploaded: {f}")
-
     run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key)
     key_left = False
     try:
-        # 3. Create entry script
+        # 2. Upload files
+        print("Uploading files...")
+        for f in files:
+            cr.upsert_file(project_id, f, read_file(f))
+            print(f"  Uploaded: {f}")
         cr.upsert_file(project_id, "run.py", run_script)
         print("  Uploaded: run.py (entry point)")
 
-        # 4. Run on cloud
+        # 3. Run on cloud
         print("\nRunning backtest on cloud...")
         result = cr.run_project(
             project_id,
@@ -75,45 +72,37 @@ def main():
             timeout_seconds=600,
             verbose=True,
         )
+
+        # 4. Print results
+        print("\n" + "=" * 60)
+        print("RESULTS")
+        print("=" * 60)
+        if result.get("stdout"):
+            print(result["stdout"])
+        if result.get("stderr"):
+            print("\nSTDERR:", result["stderr"])
+
+        status = result.get("status", "unknown")
+        print(f"\nStatus: {status}")
+        if result.get("executionTimeMs"):
+            print(f"Execution time: {result['executionTimeMs'] / 1000:.1f}s")
+
+        run_id = result.get("id") or result.get("taskId")
+        if run_id and status == "completed":
+            outputs = cr.get_run_files(project_id, run_id)["files"]
+            if outputs:
+                print(f"\nOutput files: {len(outputs)}")
+                for f in outputs:
+                    print(f"  {f['name']}")
     finally:
-        # Remove the entry script because it contains the caller's API key.
+        # 5. Delete the project: run.py holds the API key, and each run's snapshot keeps a copy of it.
         try:
-            cr.delete_file(project_id, "run.py")
+            cr.delete_project(project_id)
+            print(f"\nDeleted project {project_id}")
         except Exception as e:
             key_left = True
-            print(f"\nCouldn't delete run.py, which holds your API key, from project {project_id}: {e}",
+            print(f"\nCouldn't delete project {project_id}, whose run.py may hold your API key: {e}",
                   file=sys.stderr)
-
-    # 5. Print results
-    print("\n" + "=" * 60)
-    print("RESULTS")
-    print("=" * 60)
-    if result.get("stdout"):
-        print(result["stdout"])
-    if result.get("stderr"):
-        print("\nSTDERR:", result["stderr"])
-
-    status = result.get("status", "unknown")
-    print(f"\nStatus: {status}")
-    if result.get("executionTimeMs"):
-        print(f"Execution time: {result['executionTimeMs'] / 1000:.1f}s")
-
-    # 6. Check for output files
-    run_id = result.get("id") or result.get("taskId")
-    if run_id and status == "completed":
-        try:
-            files = cr.get_run_files(project_id, run_id)
-            if files:
-                print(f"\nOutput files: {len(files)}")
-                for f in files:
-                    print(f"  {f.get('name', f.get('path', '?'))}")
-        except Exception:
-            pass
-
-    # Cleanup: list projects to confirm
-    projects = cr.list_projects()
-    print(f"\nYou now have {projects.get('totalCount', '?')} projects")
-    print(f"Delete with: cr.delete_project('{project_id}')")
     if key_left:
         sys.exit(1)
 

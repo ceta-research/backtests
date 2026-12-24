@@ -4,8 +4,9 @@
 Uses a fake client (no key, no network). Verifies:
 - run_backtest_cloud() and run_screen_cloud() with no size, and examples/projects_example.py, fit the free plan.
 - run_backtest_cloud() sends its time limit, and passes a caller's cpu_count and ram_mb on.
-- The example's entry script gives the backtest the caller's API key, and is deleted after the run
-  or a failed upload. A delete that fails keeps the run's outcome and exits non-zero.
+- The example's entry script gives the backtest the caller's API key, and the example deletes its project
+  after the run or a failed upload. A delete that fails keeps the run's outcome and exits non-zero.
+- The example lists the run's output files before the delete.
 - Every other call that starts a cloud run with a size fits the free plan too.
 - Mutants of each are caught.
 
@@ -51,6 +52,7 @@ class FakeClient:
     runs = []
     files = {}
     deleted = []
+    outputs = []
     run_error = upload_error = delete_error = None
 
     def __init__(self, *args, **kwargs):
@@ -68,14 +70,15 @@ class FakeClient:
             raise FakeClient.upload_error
         return {}
 
-    def delete_file(self, project_id, path):
-        assert FakeClient.runs or FakeClient.upload_error, f"{path} deleted before the run"
-        FakeClient.deleted.append(path)
+    def delete_project(self, project_id):
+        assert FakeClient.runs or FakeClient.upload_error, "project deleted before the run"
+        FakeClient.deleted.append(project_id)
         if FakeClient.delete_error:
             raise FakeClient.delete_error
 
-    def get_run_files(self, *args):
-        return []
+    def get_run_files(self, project_id, run_id):
+        assert project_id not in FakeClient.deleted, "output files read after the project's delete"
+        return {"files": FakeClient.outputs}
 
     def run_project(self, project_id, **kwargs):
         FakeClient.runs.append(kwargs)
@@ -144,7 +147,15 @@ def example_with(swap=None, **errors):
 
 def upload_cleaned_up(swap=None):
     raised, _, _ = example_with(swap, upload_error="no reply to the upload")
-    return str(raised) == "no reply to the upload" and FakeClient.deleted == ["run.py"]
+    return str(raised) == "no reply to the upload" and key_removed()
+
+
+def outputs_listed(swap=None):
+    FakeClient.outputs = [{"name": "book.csv", "sizeBytes": 9}, {"name": "legs.csv", "sizeBytes": 9}]
+    _, some, _ = example_with(swap)
+    FakeClient.outputs = []
+    raised, none, _ = example_with(swap)
+    return "Output files: 2\n  book.csv\n  legs.csv" in some and raised is None and "Output files" not in none
 
 
 def failed_delete_told(swap=None):
@@ -168,7 +179,7 @@ def key_reaches_backtest():
 
 
 def key_removed():
-    return FakeClient.deleted == [FakeClient.runs[0]["entry_path"]]
+    return FakeClient.deleted == ["p-1"]
 
 
 def passed_on(sizes):
@@ -211,6 +222,7 @@ def check_repo():
     example_with(run_error="the run failed")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project when the run fails")
     check(upload_cleaned_up(), f"{EXAMPLE} leaves the API key in the project when the upload gets no reply")
+    check(outputs_listed(), f"{EXAMPLE} miscounts the run's output files")
     check(failed_delete_told(), f"{EXAMPLE} hides the run's outcome or the key left behind when the delete fails")
     sizes = size_sent(RUNNER, screen_run)
     check(sizes.get("timeout_seconds") and not over_free(sizes), "run_screen_cloud's default is over the free plan")
@@ -236,11 +248,12 @@ def check_mutants():
           "mutant lived: example on 2 CPUs")
     size_sent(EXAMPLE, example_run, ("cr.api_key", "None"))
     check(not key_reaches_backtest(), "mutant lived: example without a key")
-    size_sent(EXAMPLE, example_run, ('cr.delete_file(project_id, "run.py")', "pass"))
+    size_sent(EXAMPLE, example_run, ("cr.delete_project(project_id)", "pass"))
     check(not key_removed(), "mutant lived: example keeps the key in the project")
-    upload = '        cr.upsert_file(project_id, "run.py", run_script)\n'
-    early = ("    try:\n        # 3. Create entry script\n" + upload, upload[4:] + "    try:\n")
-    check(not upload_cleaned_up(early), "mutant lived: example uploads its key outside the cleanup")
+    late = ("    finally:\n", "    except ValueError:\n        pass\n    else:\n")
+    check(not upload_cleaned_up(late), "mutant lived: example keeps the key after a failed upload")
+    check(not outputs_listed(('(project_id, run_id)["files"]', "(project_id, run_id)")),
+          "mutant lived: example counts the reply, not its files")
     check(not failed_delete_told(("            key_left = True", "            raise")),
           "mutant lived: a failed delete hides the run's outcome")
     check(not failed_delete_told(("        sys.exit(1)", "        pass")), "mutant lived: a key left behind exits 0")
