@@ -692,7 +692,7 @@ moved TSX from 12.83% to 5.72% a year (2001-2006 go to cash: only
 2-4 genuine net-nets a year), Hong Kong rose from -2.31% to 3.19%, the US from 4.62% to
 7.11% and India from 8.19% to 11.11%. The rerun's 45-day lag counts from the fiscal year end, not
 the filing date, so these results can use a filing before it was public. The code now takes the
-latest row that is public under lag rule lr-2 (METHODOLOGY.md, Filing Lag).
+latest row that is public under lag rule lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
@@ -720,7 +720,7 @@ and 87% of top-30 slot-periods were held by a name whose latest filing fails the
 no older than 540 days, then applied the six tests. The US leg went from 11.66% to 14.41% a
 year with no cash quarter in either file, but the fix is one of six changes between the two
 files and no run isolates it. The code now takes the latest row that is public under lag rule
-lr-2 (METHODOLOGY.md, Filing Lag).
+lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **graham-number: Graham number in the price's unit, and the latest filing (fixed 2026-10,
 #11; rerun).** The screen compared `adjClose` (the listing's quote currency) with
