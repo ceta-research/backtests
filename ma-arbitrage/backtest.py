@@ -52,10 +52,12 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, get_benchmark_return,
-                        remove_price_oscillations, filter_returns)
+                        remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import get_mktcap_threshold
 
 # --- Parameters ---
+LAG_RULES = LAG_RULES_V2
 STRATEGY_NAME = "M&A Announcement Return Patterns"
 BENCHMARK = "SPY"
 WINDOWS = [1, 5, 21, 63]          # Post-announcement windows (trading days)
@@ -68,8 +70,9 @@ DEFAULT_END_YEAR = 2025
 DEFAULT_MKTCAP_MIN = 1_000_000_000  # $1B USD (US-only strategy)
 
 
-def fetch_data(client, args, verbose=False):
+def fetch_data(client, args, verbose=False, lag=None):
     """Fetch M&A events, market cap data, and prices into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
     con.execute("SET threads TO 2")
@@ -144,7 +147,7 @@ def fetch_data(client, args, verbose=False):
     # 2. Fetch market cap data for filtering (most recent FY before event)
     print("  Fetching market cap data...")
     mcap_sql = """
-        SELECT symbol, CAST(date AS DATE) AS filing_date, marketCap
+        SELECT symbol, dateEpoch AS filing_epoch, marketCap
         FROM key_metrics
         WHERE period = 'FY'
           AND marketCap IS NOT NULL AND marketCap > 0
@@ -152,6 +155,8 @@ def fetch_data(client, args, verbose=False):
     n_mcap = query_parquet(client, mcap_sql, con, "mcap_cache",
                            verbose=verbose, limit=5000000, timeout=300,
                            memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", n_mcap, EVENT_CAP_COLUMNS)
+    lag.load(client, con, None, ["mcap_cache"], "1=1", verbose=verbose)
     print(f"    -> {n_mcap} market cap rows")
 
     # 3. Apply market cap filter
@@ -162,16 +167,17 @@ def fetch_data(client, args, verbose=False):
         WITH matched AS (
             SELECT e.symbol, e.deal_date, e.role, m.marketCap,
                 ROW_NUMBER() OVER (PARTITION BY e.symbol, e.deal_date
-                                   ORDER BY m.filing_date DESC, m.marketCap DESC NULLS LAST,
+                                   ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST,
                                             e.role DESC NULLS LAST) AS rn
             FROM all_events e
             LEFT JOIN mcap_cache m ON e.symbol = m.symbol
-                AND m.filing_date <= e.deal_date
+                AND m.avail_epoch <= EPOCH(e.deal_date)
         )
         SELECT symbol, deal_date, role
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(deal_date)")}
     """)
     con.execute("DROP TABLE all_events")
 
@@ -509,7 +515,8 @@ def run(args):
 
     print("\nPhase 1: Fetching data...")
     t0 = time.time()
-    con = fetch_data(cr, args, verbose=args.verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, args, verbose=args.verbose, lag=lag)
     if con is None:
         return None
     print(f"\nData fetched in {time.time() - t0:.0f}s")
@@ -545,6 +552,7 @@ def run(args):
     print(f"\n  Total time: {total_time:.0f}s")
 
     output = build_output(metrics, yearly, results, args)
+    output.update({"lag_rule": lag.block()})
 
     if args.output:
         os.makedirs(args.output, exist_ok=True)

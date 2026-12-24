@@ -5325,6 +5325,17 @@ class LagRule:
                 "markets": markets, "counts": counts}
 
 
+EVENT_CAP_COLUMNS = "symbol VARCHAR, filing_epoch BIGINT, marketCap DOUBLE"   # an event study's cap cache
+
+
+def undated_cap_sql(caps, symbol, day_epoch):
+    """SQL, true when an event can't be sized: its line has a cap in `caps` that lr-2 can't date (no entry for the
+    line's exchange, or no profile row) and that ended at least lr-2's longest wait, a US filing's window, before the
+    event. A later cap says nothing about the event, and a row with no period end is no cap."""
+    return (f"EXISTS (SELECT 1 FROM {caps} u WHERE u.symbol = {symbol} AND u.avail_epoch IS NULL"
+            f" AND u.filing_epoch + {LAG_RULES_V2['us']['window_days']} * {LAG_DAY} <= {day_epoch})")
+
+
 def fiscal_year_pair_sql(target_epoch):
     """Return the CTEs that select two fiscal years for the Piotroski F-Score.
 

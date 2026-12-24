@@ -47,11 +47,13 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_local_benchmark, remove_price_oscillations
+from data_utils import (query_parquet, get_local_benchmark, remove_price_oscillations, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
+LAG_RULES = LAG_RULES_V2
 MIN_ESTIMATE = 0.01       # |epsEstimated| > $0.01 (avoid extreme ratios)
 MIN_DIP = 0.05            # Minimum dip: 5% drop from T-1 to T+1 (default)
 WINSORIZE_PCT = 1.0       # Winsorize at 1st/99th percentile
@@ -62,8 +64,9 @@ MIN_ENTRY_PRICE = 1.0     # skip events with T+1 entry price < 1.0 (bad adjClose
 MAX_SINGLE_RETURN = 2.0   # skip window returns > 200% (price artifacts, symbol reassignments)
 
 
-def fetch_data(client, exchanges, mktcap_min, min_dip=MIN_DIP, verbose=False):
+def fetch_data(client, exchanges, mktcap_min, min_dip=MIN_DIP, verbose=False, lag=None):
     """Fetch earnings, prices, and compute dip events into DuckDB."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
     con.execute("SET threads TO 2")
@@ -118,9 +121,11 @@ def fetch_data(client, exchanges, mktcap_min, min_dip=MIN_DIP, verbose=False):
           AND marketCap IS NOT NULL
           AND {sym_filter}
     """
-    query_parquet(client, mcap_sql, con, "mcap_cache",
-                  verbose=verbose, limit=5000000, timeout=600,
-                  memory_mb=4096, threads=2)
+    mcap_count = query_parquet(client, mcap_sql, con, "mcap_cache",
+                               verbose=verbose, limit=5000000, timeout=600,
+                               memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", mcap_count, EVENT_CAP_COLUMNS)
+    lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
 
     # Filter beats by market cap
     con.execute(f"""
@@ -132,12 +137,13 @@ def fetch_data(client, exchanges, mktcap_min, min_dip=MIN_DIP, verbose=False):
                                    ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST) AS rn
             FROM beats b
             LEFT JOIN mcap_cache m ON b.symbol = m.symbol
-                AND m.filing_epoch <= EPOCH(b.event_date)
+                AND m.avail_epoch <= EPOCH(b.event_date)
         )
         SELECT symbol, event_date, surprise_pct
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(event_date)")}
     """)
 
     n_filtered = con.execute("SELECT COUNT(*) FROM beats_mcap").fetchone()[0]
@@ -522,7 +528,8 @@ def run_single(cr, exchanges, universe_name, mktcap_min, min_dip=MIN_DIP,
 
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
-    con = fetch_data(cr, exchanges, mktcap_min, min_dip=min_dip, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, exchanges, mktcap_min, min_dip=min_dip, verbose=verbose, lag=lag)
     if con is None:
         return None
     fetch_time = time.time() - t0
@@ -582,6 +589,7 @@ def run_single(cr, exchanges, universe_name, mktcap_min, min_dip=MIN_DIP,
         "n_total_events": len(results),
     }
 
+    output.update({"lag_rule": lag.block()})
     if output_path:
         os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".",
                     exist_ok=True)

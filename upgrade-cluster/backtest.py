@@ -56,11 +56,13 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS
+from data_utils import (query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
+LAG_RULES = LAG_RULES_V2
 MIN_DELTA = 2                 # Minimum bullish count increase to flag as cluster
 WINSORIZE_PCT = 1.0           # Winsorize at 1st/99th percentile
 WINDOWS = [1, 5, 21, 63]     # Trading day windows post-event
@@ -71,8 +73,9 @@ MAX_GAP_DAYS = 30             # Maximum days (skip stale observations)
 MIN_EVENTS = 50               # Minimum events to proceed with analysis
 
 
-def fetch_data(client, exchanges, mktcap_min, verbose=False):
+def fetch_data(client, exchanges, mktcap_min, verbose=False, lag=None):
     """Fetch upgrade cluster events, market caps, and prices via API."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
     con.execute("SET threads TO 2")
@@ -187,6 +190,8 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False):
     mcap_count = query_parquet(client, mcap_sql, con, "mcap_cache",
                                verbose=verbose, limit=5000000, timeout=600,
                                memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", mcap_count, EVENT_CAP_COLUMNS)
+    lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
     print(f"    -> {mcap_count} market cap rows")
 
     # 3. Filter by market cap (most recent FY before event)
@@ -200,12 +205,13 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False):
                                    ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST) AS rn
             FROM cluster_events c
             LEFT JOIN mcap_cache m ON c.symbol = m.symbol
-                AND m.filing_epoch <= EPOCH(c.event_date)
+                AND m.avail_epoch <= EPOCH(c.event_date)
         )
         SELECT symbol, event_date, upgrade_delta, downgrade_delta, gap_days, category
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(event_date)")}
     """)
 
     # Deduplicate: one event per symbol/date (keep highest upgrade delta)
@@ -570,7 +576,8 @@ def run_single(cr, exchanges, universe_name, mktcap_min, offset_days=1,
 
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
-    con = fetch_data(cr, exchanges, mktcap_min, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, exchanges, mktcap_min, verbose=verbose, lag=lag)
     if con is None:
         return None
     fetch_time = time.time() - t0
@@ -630,6 +637,7 @@ def run_single(cr, exchanges, universe_name, mktcap_min, offset_days=1,
         "n_total_downgrade_events": len([r for r in results if r.get("category") == "downgrade_cluster"]),
     }
 
+    output.update({"lag_rule": lag.block()})
     if output_path:
         os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
         with open(output_path, "w") as f:
