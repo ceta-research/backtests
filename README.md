@@ -101,7 +101,8 @@ fractional seconds up. If the timeout exceeds your plan's limit, the client prin
 a warning to stderr and retries once at the limit. The server refuses requests
 for more memory (in MB) or threads than your plan allows.
 
-`query_saved()` accepts the same three arguments.
+`query_saved()` accepts and sends the same three arguments, but the API doesn't apply
+them to saved queries yet: those run at your plan's defaults.
 
 ## Data sources
 
