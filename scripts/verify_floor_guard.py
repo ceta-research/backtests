@@ -331,6 +331,16 @@ SCOPE_ALLOW = {
     # The API client gains the data catalog methods, and the README's API table lists them.
     "cr_client.py",
     "README.md",
+    # These passed the client a limit argument the API never applied.
+    "beat-streaks/screen.py",
+    "earnings-surprise/screen.py",
+    "ma-arbitrage/screen.py",
+    "post-earnings-dip/screen.py",
+    "upgrade-cluster/screen.py",
+    "earnings-yield/generate_share_links.py",
+    "market-share/generate_share_links.py",
+    "pairs-fundamentals/generate_share_links.py",
+    "examples/code_execution_example.py",
     # Wave 3 rerun: each rerun topic's README restates its results.
     "52-week-high/README.md",
     "dcf-discount/README.md",
