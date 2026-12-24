@@ -689,6 +689,7 @@ SUBPROCESS_FNS = ("run", "Popen", "call", "check_call", "check_output")
 # default, so a flip reaches them unedited. Void once the file names it.
 FORWARD_EXEMPT = {
     "scripts/batch_rerun_diff.py": "takes no --exit-method; children run the data_utils default",
+    "scripts/test_cloud_run_size.py": "its child is a stub backtest.py that prints its arguments",
 }
 
 
