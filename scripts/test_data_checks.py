@@ -1760,7 +1760,8 @@ CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
 # query_parquet's new timeout default, the limit it no longer passes on, and their docstring lines: the only
 # edits it may carry
-QUERY_PARQUET_EDITS = (("limit=1000000, timeout=300,", "limit=None, timeout=None,"),
+QUERY_PARQUET_EDITS = (("limit=1000000, timeout=", "limit=None, timeout="),
+                       ("limit=None, timeout=300,", "limit=None, timeout=None,"),
                        ("limit=limit, timeout=timeout,", "timeout=timeout,"),
                        ("limit: int - max rows",
                         "limit: ignored - use LIMIT in the SQL. A result your plan's row cap cut loads as it is,\n"

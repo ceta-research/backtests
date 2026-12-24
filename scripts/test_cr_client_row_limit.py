@@ -34,7 +34,7 @@ QUERY = ROUTES[0][1]
 DONE = {"status": "completed", "artifactId": "art-1"}
 CUT = {**DONE, "rowLimitApplied": True, "rowCount": 100000}
 PARQUET = b"PAR1" + b"\0" * 8 + b"PAR1"
-CLIENT_CALLS = {"query", "query_saved", "_submit", "_query"}
+CLIENT_CALLS = {"query": 2, "_submit": 2, "query_saved": 3, "_query": None}   # limit's place among the positionals
 
 
 def check(ok, msg):
@@ -215,7 +215,8 @@ def limit_calls(src):
     found = []
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.Call) and getattr(node.func, "attr", None) in CLIENT_CALLS:
-            if any(k.arg == "limit" for k in node.keywords):
+            place = CLIENT_CALLS[node.func.attr]
+            if any(k.arg == "limit" for k in node.keywords) or (place is not None and len(node.args) > place):
                 found.append(node.lineno)
         elif isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values):
@@ -229,8 +230,10 @@ def limit_calls(src):
 
 
 def test_no_call_in_the_repo_passes_a_limit():
-    sample = 'c.query(q, limit=5)\nx = {"options": {"limit": 5}}\ny = """import requests\nc._submit(q, limit=5)"""\n'
-    check(sorted(limit_calls(sample)) == [1, 2, 4], f"the scan of its sample found {limit_calls(sample)}")
+    sample = ('c.query(q, limit=5)\nx = {"options": {"limit": 5}}\ny = """import requests\nc._submit(q, limit=5)"""\n'
+              'c.query(q, 45, 5)\nc._submit(q, 45, 5)\nc.query_saved(7, {}, 45, 5)\n'
+              'c.query(q, 45)\nc._submit(q, 45)\nc.query_saved(7, {}, 45)\n')
+    check(sorted(limit_calls(sample)) == [1, 2, 4, 5, 6, 7], f"the scan of its sample found {limit_calls(sample)}")
     root = Path(cr_client.__file__).resolve().parent
     files = [p for p in sorted(root.rglob("*.py"))
              if not p.name.startswith("test_") and not any(part.startswith(".") for part in p.relative_to(root).parts)]
