@@ -4,6 +4,7 @@
 Uses a fake client (no key, no network). Verifies:
 - run_backtest_cloud() with no size, and examples/projects_example.py, fit the free plan.
 - run_backtest_cloud() passes a caller's cpu_count and ram_mb on.
+- The example gives its cloud run the caller's API key.
 - Every other call that starts a cloud run with a size fits the free plan too.
 - Mutants of each are caught.
 
@@ -42,9 +43,10 @@ def check(ok, msg):
 
 
 class FakeClient:
-    """Takes any project call and records the size of each run."""
+    """Takes any project call and records the uploads and the size of each run."""
 
     runs = []
+    files = {}
 
     def __init__(self, *args, **kwargs):
         self.api_key = "test-key"
@@ -55,7 +57,8 @@ class FakeClient:
     def create_project(self, name, **kwargs):
         return {"id": "p-1", "name": name}
 
-    def upsert_file(self, *args):
+    def upsert_file(self, project_id, path, content):
+        FakeClient.files[path] = content
         return {}
 
     def get_run_files(self, *args):
@@ -79,7 +82,7 @@ def load(path, swap=None):
 
 
 def size_sent(path, call, swap=None):
-    FakeClient.runs = []
+    FakeClient.runs, FakeClient.files = [], {}
     module = load(path, swap)
     with contextlib.redirect_stdout(io.StringIO()):
         call(module)
@@ -101,6 +104,12 @@ def bigger_run(module):
 
 def example_run(module):
     module["main"]()
+
+
+def key_uploaded():
+    """Whether the last run's entry script gives the backtest the caller's key."""
+    script = FakeClient.files[FakeClient.runs[0]["entry_path"]]
+    return "os.environ[\"CR_API_KEY\"] = 'test-key'" in script
 
 
 def passed_on(sizes):
@@ -135,6 +144,7 @@ def check_repo():
     check(not over_free(size_sent(RUNNER, default_run)), "run_backtest_cloud's default is over the free plan")
     check(passed_on(size_sent(RUNNER, bigger_run)), "run_backtest_cloud drops the caller's size")
     check(not over_free(size_sent(EXAMPLE, example_run)), f"{EXAMPLE} is over the free plan")
+    check(key_uploaded(), f"{EXAMPLE} gives its cloud run no API key")
 
     files = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, check=True,
                            capture_output=True, text=True).stdout.split("\n")
@@ -153,6 +163,8 @@ def check_mutants():
           "mutant lived: caller's ram_mb dropped")
     check(over_free(size_sent(EXAMPLE, example_run, ("cpu_count=1", "cpu_count=2"))),
           "mutant lived: example on 2 CPUs")
+    size_sent(EXAMPLE, example_run, ("cr.api_key", "None"))
+    check(not key_uploaded(), "mutant lived: example without a key")
     for bad in ("cr.run_project(p, ram_mb=8192)", "cr.execute_code(c, cpu_count=n)",
                 "cr.execute_code(c, **size)", "cr.run_project(p, 'run.py', 2)"):
         check(scan("made_up.py", bad), f"mutant lived: {bad}")
