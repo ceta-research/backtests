@@ -1748,13 +1748,20 @@ def load_base(tmp, ref, name="data_utils.py"):
 
 CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return"}
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
+# query_parquet's new timeout default and its docstring line: the only edits it may carry
+QUERY_PARQUET_EDITS = (("limit=1000000, timeout=300,", "limit=1000000, timeout=None,"),
+                       ("timeout: int - query timeout in seconds",
+                        "timeout: int, float or None - query timeout in seconds (None uses the plan default)"))
 
 
 def ast_failures(base_src):
     """Every function, class and constant of BASE's data_utils is unchanged, except the four that
     gained a default-off kwarg (and in LtpExits only the methods that carry it). get_benchmark_return's
     exit_offset_days and LtpExits' end_date and results_block fractions come from the run window
-    (scripts/test_run_window.py checks them off)."""
+    (scripts/test_run_window.py checks them off). query_parquet's timeout now defaults to None
+    (scripts/test_cr_client_resources.py checks it) and nothing else in it may differ."""
+    for was, now in QUERY_PARQUET_EDITS:
+        base_src = base_src.replace(was, now)
     old, new = ast.parse(base_src), ast.parse(open(os.path.join(ROOT, "data_utils.py")).read())
 
     def names(tree):
@@ -4408,6 +4415,8 @@ def main():
                                ("filter_returns default identity (10,000 random books)", filter_identity_failures(base)),
                                ("LtpExits(traded_only=False) identity", ltp_identity_failures(base))):
             expect(name, failures + ([stale] if failures else []))
+        retries = ast_failures(base_src.replace("max_retries=3):", "max_retries=1):"))
+        check("query_parquet changed" in retries, f"another query_parquet edit fails ast identity: {retries}")
     # every opted-in topic end to end, and gate 15
     srcs = {"defensive-quality": defensive_source(), "asset-growth": asset_growth_source(),
             "fcf-conversion": fcf_source(), "52-week-high": wh52_source(), "dividend-growth": dg_source(),

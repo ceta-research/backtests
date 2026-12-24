@@ -95,6 +95,15 @@ The `cr_client.py` client provides four API groups:
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
+`query()` uses your plan's defaults when you omit `timeout`, `memory_mb` and `threads`.
+The server stops the query when it reaches the timeout in seconds. The client rounds
+fractional seconds up. If the timeout exceeds your plan's limit, the client prints
+a warning to stderr and retries once at the limit. The server refuses requests
+for more memory (in MB) or threads than your plan allows.
+
+`query_saved()` accepts and sends the same three arguments, but the API doesn't apply
+them to saved queries yet: those run at your plan's defaults.
+
 ## Data sources
 
 ### Ceta Research (default)
