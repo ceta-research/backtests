@@ -52,7 +52,7 @@ CAR (Cumulative Abnormal Return) = stock return minus benchmark return over the 
 ## Filters
 
 - `ABS(epsEstimated) > 0.01` — avoids extreme ratios from near-zero estimates
-- Market cap > exchange-specific threshold (see `cli_utils.py:MKTCAP_THRESHOLD_MAP`)
+- Market cap > exchange-specific threshold (see `cli_utils.py:MKTCAP_THRESHOLD_MAP`). The cap is the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 - Deduplicate: one event per symbol/date (FMP has duplicate records)
 - Surprise cap: 500% maximum to reduce outlier noise
 

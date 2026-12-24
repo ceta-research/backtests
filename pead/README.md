@@ -63,7 +63,7 @@ This is an **event study**, not a portfolio backtest. The key metrics are:
 
 - **Earnings surprises:** FMP `earnings_surprises` table (epsActual, epsEstimated)
 - **Prices:** FMP `stock_eod` (adjClose)
-- **Market cap:** FMP `key_metrics` (FY period, historical)
+- **Market cap:** FMP `key_metrics` (FY period, historical), the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 - **Exchange membership:** FMP `profile`
 
 ## Academic References

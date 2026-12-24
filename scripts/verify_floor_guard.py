@@ -248,6 +248,15 @@ SCOPE_ALLOW = {
     "52-week-low/README.md",
     "oversold-quality/README.md",
     "qarp/README.md",
+    "analyst-revision/README.md",
+    "beat-streaks/README.md",
+    "earnings-surprise/README.md",
+    "ma-arbitrage/README.md",
+    "pead/README.md",
+    "post-earnings-dip/README.md",
+    "pre-earnings/README.md",
+    "stock-split/README.md",
+    "upgrade-cluster/README.md",
     "fcf-growth/README.md",
     "industry-leader/README.md",
     "market-share/README.md",
@@ -949,13 +958,12 @@ LAG_TOPICS = {"52-week-high", "dividend-growth", "rising-yield", "low-pe", "piot
               "garp", "revenue-accel", "small-cap", "earnings-consistency", "cash-conversion",
               "fcf-compounders", "margin-expansion", "pe-compression", "sustained-roic",
               "fcf-growth", "industry-leader", "market-share", "working-capital",
-              "52-week-low", "oversold-quality", "qarp"}
+              "52-week-low", "oversold-quality", "qarp",
+              "analyst-revision", "beat-streaks", "earnings-surprise", "ma-arbitrage", "pead", "post-earnings-dip",
+              "pre-earnings", "stock-split", "upgrade-cluster"}
 LAG_PENDING = {
-    'analyst-revision', 'asset-growth', 'beat-streaks', 'cyclical-timing', 'defensive-quality',
-    'deleveraging', 'earnings-surprise', 'equity-growth', 'fcf-conversion',
-    'high-yield-quality', 'ma-arbitrage', 'ocf-growth',
-    'pead', 'post-earnings-dip', 'pre-earnings', 'revenue-surprise',
-    'sector-pe-compression', 'sp500-survivorship', 'stock-split', 'upgrade-cluster'}
+    'asset-growth', 'cyclical-timing', 'defensive-quality', 'deleveraging', 'equity-growth', 'fcf-conversion',
+    'high-yield-quality', 'ocf-growth', 'revenue-surprise', 'sector-pe-compression', 'sp500-survivorship'}
 READS_FY = re.compile(r"""period\s*=\s*['"]FY['"]|['"]FY['"]""")
 FIXED_LAG = re.compile(r"\bdays\s*=\s*45\b|\b\w*LAG\w*\s*=\s*45\b|\b45\s*\*\s*86400\b")
 FILING_CUT = re.compile(r"\bfiling_(?:epoch|date)\s*(?:<=|<\s*\?)")   # a read cut on the period end: <= anything, or < a bound parameter
@@ -993,7 +1001,8 @@ def lag_wiring(src):
     return why
 
 
-LAG_FETCHES = {"fetch_data_via_api", "fetch_universe"}   # each takes lag=None and builds a rule of its own without one
+# Each takes lag=None and builds a rule of its own without one.
+LAG_FETCHES = {"fetch_data_via_api", "fetch_universe", "fetch_data", "fetch_splits_and_prices"}
 
 
 LAG_RUN_BINDS = ("LagRule(LAG_RULES)", "rules['lag']")   # rules is what the topic's leg_rules gives

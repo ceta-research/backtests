@@ -15,7 +15,7 @@ Measures abnormal stock returns following consecutive earnings beats. A "beat st
 - `streak_4` — 4th consecutive beat
 - `streak_5plus` — 5th or longer beat (market may have priced in the pattern)
 
-**Universe:** Stocks with market cap > exchange-specific threshold (local currency)
+**Universe:** Stocks with market cap > exchange-specific threshold (local currency). The cap is the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 
 **Windows:** T+1, T+5, T+21, T+63 trading days after the streak-extending announcement
 

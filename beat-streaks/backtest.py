@@ -51,11 +51,13 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_local_benchmark
+from data_utils import (query_parquet, get_local_benchmark, LagRule, LAG_RULES_V2,
+                        EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
+LAG_RULES = LAG_RULES_V2
 MIN_ESTIMATE = 0.01           # |epsEstimated| > $0.01 (avoid extreme ratios)
 MIN_STREAK = 2                # Minimum streak length to include as event
 MAX_RETURN = 2.0              # Cap individual event returns at 200%
@@ -140,8 +142,9 @@ def build_streak_sql(leg):
     return streak_sql
 
 
-def fetch_data(client, exchanges, mktcap_min, leg="beat", verbose=False):
+def fetch_data(client, exchanges, mktcap_min, leg="beat", verbose=False, lag=None):
     """Fetch earnings surprises with streak computation, prices, and market cap."""
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
     con.execute("SET threads TO 2")
@@ -237,6 +240,8 @@ def fetch_data(client, exchanges, mktcap_min, leg="beat", verbose=False):
     mcap_count = query_parquet(client, mcap_sql, con, "mcap_cache",
                                verbose=verbose, limit=5000000, timeout=600,
                                memory_mb=4096, threads=2)
+    typed_if_empty(con, "mcap_cache", mcap_count, EVENT_CAP_COLUMNS)
+    lag.load(client, con, exchanges, ["mcap_cache"], sym_filter, verbose=verbose)
     print(f"    -> {mcap_count} market cap rows")
 
     # 3. Filter by market cap (most recent FY before event)
@@ -250,12 +255,13 @@ def fetch_data(client, exchanges, mktcap_min, leg="beat", verbose=False):
                                    ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST) AS rn
             FROM streak_events s
             LEFT JOIN mcap_cache m ON s.symbol = m.symbol
-                AND m.filing_epoch <= EPOCH(s.event_date)
+                AND m.avail_epoch <= EPOCH(s.event_date)
         )
         SELECT symbol, event_date, streak_length, category
         FROM matched
         WHERE rn = 1
           AND (marketCap IS NULL OR marketCap > {mktcap_min})
+          AND NOT {undated_cap_sql("mcap_cache", "matched.symbol", "EPOCH(event_date)")}
     """)
     # Deduplicate (one event per symbol per date - take highest streak)
     con.execute("""
@@ -574,7 +580,8 @@ def run_single(cr, exchanges, universe_name, mktcap_min, leg="beat",
 
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
-    con = fetch_data(cr, exchanges, mktcap_min, leg=leg, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data(cr, exchanges, mktcap_min, leg=leg, verbose=verbose, lag=lag)
     if con is None:
         return None
     fetch_time = time.time() - t0
@@ -629,6 +636,7 @@ def run_single(cr, exchanges, universe_name, mktcap_min, leg="beat",
         "n_total_events": len(results),
     }
 
+    output.update({"lag_rule": lag.block()})
     if output_path:
         os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
         with open(output_path, "w") as f:
