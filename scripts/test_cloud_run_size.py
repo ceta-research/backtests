@@ -46,6 +46,19 @@ def check(ok, msg):
         FAILS.append(msg)
 
 
+class ClosedAt(io.StringIO):
+    """Output that closes at the print holding text."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.text = text
+
+    def write(self, s):
+        if self.text in s:
+            raise BrokenPipeError("output closed")
+        return super().write(s)
+
+
 class FakeClient:
     """Takes any project call and records the uploads, the deletes and the size of each run."""
 
@@ -71,7 +84,6 @@ class FakeClient:
         return {}
 
     def delete_project(self, project_id):
-        assert FakeClient.runs or FakeClient.upload_error, "project deleted before the run"
         FakeClient.deleted.append(project_id)
         if FakeClient.delete_error:
             raise FakeClient.delete_error
@@ -81,6 +93,7 @@ class FakeClient:
         return {"files": FakeClient.outputs}
 
     def run_project(self, project_id, **kwargs):
+        assert project_id not in FakeClient.deleted, "project deleted before the run"
         FakeClient.runs.append(kwargs)
         if FakeClient.run_error:
             raise FakeClient.run_error
@@ -128,11 +141,11 @@ def screen_run(module):
     module["run_screen_cloud"]("qarp")
 
 
-def example_with(swap=None, **errors):
+def example_with(swap=None, out=None, **errors):
     """What the example raised, printed and warned, with the client failing as errors says."""
     FakeClient.runs, FakeClient.files, FakeClient.deleted = [], {}, []
     module = load(EXAMPLE, swap)
-    out, err, raised = io.StringIO(), io.StringIO(), None
+    out, err, raised = out or io.StringIO(), io.StringIO(), None
     for name, text in errors.items():
         setattr(FakeClient, name, RuntimeError(text))
     try:
@@ -156,6 +169,12 @@ def outputs_listed(swap=None):
     FakeClient.outputs = []
     raised, none, _ = example_with(swap)
     return "Output files: 2\n  book.csv\n  legs.csv" in some and raised is None and "Output files" not in none
+
+
+def closed_output_cleaned_up(text, swap=None):
+    """Output that closes at the print holding text still ends in one delete, with no word of a failed one."""
+    raised, _, err = example_with(swap, out=ClosedAt(text))
+    return isinstance(raised, BrokenPipeError) and key_removed() and not err
 
 
 def failed_delete_told(swap=None):
@@ -222,6 +241,8 @@ def check_repo():
     example_with(run_error="the run failed")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project when the run fails")
     check(upload_cleaned_up(), f"{EXAMPLE} leaves the API key in the project when the upload gets no reply")
+    check(closed_output_cleaned_up("Project created"), f"{EXAMPLE} leaves its project when the first print fails")
+    check(closed_output_cleaned_up("Deleted project"), f"{EXAMPLE} calls a delete that worked a failed one")
     check(outputs_listed(), f"{EXAMPLE} miscounts the run's output files")
     check(failed_delete_told(), f"{EXAMPLE} hides the run's outcome or the key left behind when the delete fails")
     sizes = size_sent(RUNNER, screen_run)
@@ -252,6 +273,11 @@ def check_mutants():
     check(not key_removed(), "mutant lived: example keeps the key in the project")
     late = ("    finally:\n", "    except ValueError:\n        pass\n    else:\n")
     check(not upload_cleaned_up(late), "mutant lived: example keeps the key after a failed upload")
+    created = '        print(f"  Project created: {project[\'name\']} ({project_id})")\n'
+    check(not closed_output_cleaned_up("Project created", ("    try:\n" + created, created[4:] + "    try:\n")),
+          "mutant lived: example prints before its cleanup starts")
+    check(not closed_output_cleaned_up("Deleted project", ("        else:\n            print", "            print")),
+          "mutant lived: example takes a failed print for a failed delete")
     check(not outputs_listed(('(project_id, run_id)["files"]', "(project_id, run_id)")),
           "mutant lived: example counts the reply, not its files")
     check(not failed_delete_told(("            key_left = True", "            raise")),

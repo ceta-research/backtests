@@ -31,6 +31,16 @@ def read_file(path):
 def main():
     cr = CetaResearch()
 
+    files = [
+        "cr_client.py",
+        "data_utils.py",
+        "metrics.py",
+        "costs.py",
+        "cli_utils.py",
+        "qarp/backtest.py",
+    ]
+    run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key)
+
     # 1. Create project
     print("Creating project...")
     project = cr.create_project(
@@ -41,19 +51,10 @@ def main():
         description="QARP backtest example via Projects API",
     )
     project_id = project["id"]
-    print(f"  Project created: {project['name']} ({project_id})")
-
-    files = [
-        "cr_client.py",
-        "data_utils.py",
-        "metrics.py",
-        "costs.py",
-        "cli_utils.py",
-        "qarp/backtest.py",
-    ]
-    run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key)
     key_left = False
     try:
+        print(f"  Project created: {project['name']} ({project_id})")
+
         # 2. Upload files
         print("Uploading files...")
         for f in files:
@@ -98,11 +99,12 @@ def main():
         # 5. Delete the project: run.py holds the API key, and each run's snapshot keeps a copy of it.
         try:
             cr.delete_project(project_id)
-            print(f"\nDeleted project {project_id}")
         except Exception as e:
             key_left = True
             print(f"\nCouldn't delete project {project_id}, whose run.py may hold your API key: {e}",
                   file=sys.stderr)
+        else:
+            print(f"\nDeleted project {project_id}")
     if key_left:
         sys.exit(1)
 
