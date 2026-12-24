@@ -56,7 +56,7 @@ python3 qarp/backtest.py --global --output results_global.json
 
 1. **Fetch** (30-60s): 7 SQL queries pull historical financials and prices for the target exchange
 2. **Cache**: All data loaded into in-memory DuckDB
-3. **Screen**: At each semi-annual rebalance date, compute Piotroski scores and apply all 7 filters
+3. **Screen**: At each semi-annual rebalance date, compute Piotroski scores and apply all 7 filters. Each statement is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year is the latest readable in the 400 days to the rebalance, scored against the year ending 300 to 430 days before it. The balance sheet is read for those same two years and the cash flow for the current one. The committed results predate the rule and read each statement 45 days after its fiscal year end, which can be before it was public.
 4. **Returns**: Equal-weight portfolio return for each period, compared to SPY
 
 ## Exchange presets

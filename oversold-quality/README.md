@@ -58,7 +58,7 @@ python3 oversold-quality/generate_charts.py
 
 - **Cash periods expected**: RSI < 30 is a restrictive filter. In strong bull markets, few quality stocks are oversold. Cash periods reflect market conditions, not a bug.
 - **Concentrated positions**: When few stocks qualify, the portfolio holds a small concentrated set. This increases volatility but also potential alpha.
-- **Annual Piotroski + quarterly RSI**: The quality filter uses annual filings with a 45-day lag. RSI is computed from the 14 trading days before each quarterly rebalance.
+- **Annual Piotroski + quarterly RSI**: The quality filter uses annual filings. Each statement is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year is the latest readable in the 400 days to the rebalance, scored against the year ending 300 to 430 days before it. The balance sheet is read for those same two years and the cash flow for the current one. The committed results predate the rule and read each statement 45 days after its fiscal year end, which can be before it was public. They also priced only stocks with a year of positive net income and a year of positive operating cash flow, not always the same year, anywhere in the data, later years included; the backtest now prices every stock with an annual income statement. RSI is computed from the 14 trading days before each quarterly rebalance.
 
 ## Academic References
 

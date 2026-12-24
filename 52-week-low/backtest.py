@@ -45,7 +45,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                         remove_price_oscillations, utc_epoch)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2, fiscal_year_pair_sql)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -61,20 +61,20 @@ DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan, Apr, Jul, Oct
 MAX_SINGLE_RETURN = 2.0      # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0        # Skip stocks with entry price < $1 (price data artifact)
-FILING_LAG_DAYS = 45         # Days to lag annual filings (point-in-time safety)
+LAG_RULES = LAG_RULES_V2
 LOOKBACK_DAYS = 365          # 52-week lookback for price low
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
     """Fetch financial data and full price history, load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period)
+        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                      longTermDebt, totalStockholdersEquity, filing_epoch, period)
-        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period)
-        metrics_cache(symbol, marketCap, filing_epoch, period)
+                      longTermDebt, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+        cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Note: Full price history (not just at rebalance dates) is fetched to support
@@ -82,6 +82,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
 
     Returns DuckDB connection or None.
     """
+    lag = lag if lag is not None else LagRule(LAG_RULES)
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_where = f"WHERE exchange IN ({ex_filter})"
@@ -147,6 +148,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=16384, threads=6)
         print(f"    -> {count} rows")
+    lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 3. Full price history for 52-week low computation
     # Need: (first rebalance - LOOKBACK_DAYS) to (last rebalance + 10 days)
@@ -185,7 +187,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False):
     return con
 
 
-def compute_piotroski_scores(con, cutoff_epoch, prev_year_epoch):
+def compute_piotroski_scores(con, target_date):
     """Compute Piotroski F-scores for all symbols with data.
 
     Returns dict: {symbol: (score, market_cap)}
@@ -200,58 +202,20 @@ def compute_piotroski_scores(con, cutoff_epoch, prev_year_epoch):
     F7: No dilution (equity not shrinking - proxy for no new shares issued)
     F8: Asset turnover improving
     F9: Gross margin improving
+
+    Reads each FY row from the day lag rule lr-2 makes it public.
     """
-    rows = con.execute("""
+    target_epoch = utc_epoch(target_date)
+
+    rows = con.execute(f"""
         WITH
-        inc_curr AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST,
-                    revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
-        ),
-        inc_prev AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST,
-                    revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            WHERE filing_epoch <= ?
-        ),
-        bal_curr AS (
-            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                longTermDebt, totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
-        ),
-        bal_prev AS (
-            SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets,
-                totalCurrentLiabilities, totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache
-            WHERE filing_epoch <= ?
-        ),
-        cf_curr AS (
-            SELECT symbol, operatingCashFlow, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cashflow_cache
-            WHERE filing_epoch <= ? AND filing_epoch > ?
-        ),
+        {fiscal_year_pair_sql(target_epoch)},
         met AS (
             SELECT symbol, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE filing_epoch <= ?
+            WHERE avail_epoch <= ?
         ),
         scored AS (
             SELECT ic.symbol,
@@ -297,14 +261,7 @@ def compute_piotroski_scores(con, cutoff_epoch, prev_year_epoch):
              + f7_no_dilution + f8_turnover + f9_margin) AS f_score,
             marketCap
         FROM scored
-    """, [
-        cutoff_epoch, prev_year_epoch,   # inc_curr window
-        prev_year_epoch,                  # inc_prev upper bound
-        cutoff_epoch, prev_year_epoch,   # bal_curr window
-        prev_year_epoch,                  # bal_prev upper bound
-        cutoff_epoch, prev_year_epoch,   # cf_curr window
-        cutoff_epoch,                     # met upper bound
-    ]).fetchall()
+    """, [target_epoch]).fetchall()
 
     return {r[0]: (r[1], r[2]) for r in rows}
 
@@ -321,10 +278,6 @@ def screen_stocks(con, target_date, mktcap_min):
 
     Returns list of (symbol, market_cap, pct_above_low) sorted by pct_above_low ASC.
     """
-    # 45-day filing lag for annual data
-    cutoff_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS))
-    prev_year_epoch = utc_epoch(target_date - timedelta(days=FILING_LAG_DAYS + 400))
-
     # Entry date range: first available price at/near target_date
     entry_epoch = utc_epoch(target_date)
     entry_end_epoch = utc_epoch(target_date + timedelta(days=10))
@@ -334,7 +287,7 @@ def screen_stocks(con, target_date, mktcap_min):
     lookback_end_epoch = utc_epoch(target_date - timedelta(days=1))
 
     # 1. Compute Piotroski scores for all symbols with data
-    piotroski = compute_piotroski_scores(con, cutoff_epoch, prev_year_epoch)
+    piotroski = compute_piotroski_scores(con, target_date)
 
     # 2. Get high-quality symbols (F-score >= threshold, market cap filter)
     quality_syms = {
@@ -617,7 +570,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = generate_rebalance_dates(2002, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
-    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
+    lag = LagRule(LAG_RULES)
+    con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
         return None
@@ -690,6 +644,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

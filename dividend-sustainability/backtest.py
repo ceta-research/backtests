@@ -44,7 +44,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V2, PRIOR_FY_MAX_DAYS, PRIOR_FY_MIN_DAYS)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -282,7 +282,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
             FROM income_cache
             JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE avail_epoch <= ? AND filing_epoch < curr_epoch
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         -- Current-year balance sheet (for Piotroski)
         bal_curr AS (
@@ -304,7 +304,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache
             JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE avail_epoch <= ? AND filing_epoch < curr_epoch
+            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
         ),
         -- Piotroski F-Score computed from historical financial statements (0-9)
         piotroski AS (
@@ -404,9 +404,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         target_epoch, fresh_since_epoch,  # cf_curr
         target_epoch,                     # km
         target_epoch, fresh_since_epoch,  # inc_curr
-        target_epoch,                     # inc_prev
+        PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,  # inc_prev
         target_epoch, fresh_since_epoch,  # bal_curr
-        target_epoch,                     # bal_prev
+        PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,  # bal_prev
         YIELD_MIN,                        # scored WHERE: dividendYield > ?
         mktcap_min,                       # scored WHERE: marketCap > ?
         MIN_SCORE,                        # final WHERE: score >= ?

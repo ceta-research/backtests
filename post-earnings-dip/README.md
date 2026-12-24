@@ -29,7 +29,7 @@ Event windows measured from T+1 (dip bottom): T+5, T+10, T+21, T+63 trading days
 - **Metric:** Cumulative Abnormal Return (CAR) = stock return minus benchmark return
 - **Benchmark:** SPY (US), or regional ETF (EWJ, EPI, EWG, etc.)
 - **Winsorization:** 1st/99th percentile to reduce outlier noise
-- **Market cap filter:** Exchange-specific thresholds (₹20B for India, $1B for US, etc.)
+- **Market cap filter:** Exchange-specific thresholds (₹20B for India, $1B for US, etc.). The cap is the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 - **Data:** FMP earnings surprises, daily adjusted prices
 
 See `backtests/METHODOLOGY.md` for full methodology details.

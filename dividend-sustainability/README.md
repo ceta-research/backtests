@@ -22,7 +22,7 @@ Each component scores 0, 1 or 2. The total runs from 0 to 10.
 
 On each rebalance date, for every company on the market's exchanges:
 
-1. Take the latest fiscal-year row of each table that is public on the rebalance date (lag rule lr-2, below). For the F-Score's current year, the income, balance sheet and cash flow rows must also have become public in the 400 days to the rebalance date. Its year before is the company's own latest public row with an earlier period end.
+1. Take the latest fiscal-year row of each table that is public on the rebalance date (lag rule lr-2, below). For the F-Score's current year, the income, balance sheet and cash flow rows must also have become public in the 400 days to the rebalance date. Its year before is the company's own latest row ending 300 to 430 days before that one.
 2. Keep the company if it paid a dividend (payout ratio above 0, dividends paid in the cash flow statement), its dividend yield is above 2% and its market cap is above the market's floor in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, ₹20B on NSE, ¥100B on JPX, €500M on XETRA.
 3. Score it. The F-Score is computed from the income statement, balance sheet and cash flow statement of that year and the year before (9 yes/no signals), not read from a snapshot table.
 4. Keep scores of 7 or more, and one line per ISIN.

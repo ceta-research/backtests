@@ -33,7 +33,7 @@ necessary but not sufficient.
 
 **Abnormal return:** stock return minus benchmark return over the same window.
 
-**Market cap filter:** exchange-specific threshold, see `cli_utils.MKTCAP_THRESHOLD_MAP`.
+**Market cap filter:** exchange-specific threshold, see `cli_utils.MKTCAP_THRESHOLD_MAP`. It reads the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 
 **Deduplication:** FMP re-fetches create duplicate rows. Keep the most recent record per
 (symbol, date, gradingCompany).

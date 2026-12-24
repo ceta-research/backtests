@@ -5325,6 +5325,76 @@ class LagRule:
                 "markets": markets, "counts": counts}
 
 
+EVENT_CAP_COLUMNS = "symbol VARCHAR, filing_epoch BIGINT, marketCap DOUBLE"   # an event study's cap cache
+
+
+def undated_cap_sql(caps, symbol, day_epoch):
+    """SQL, true when an event can't be sized: its line has a cap in `caps` that lr-2 can't date (no entry for the
+    line's exchange, or no profile row) and that ended at least lr-2's longest wait, a US filing's window, before the
+    event. A later cap says nothing about the event, and a row with no period end is no cap."""
+    return (f"EXISTS (SELECT 1 FROM {caps} u WHERE u.symbol = {symbol} AND u.avail_epoch IS NULL"
+            f" AND u.filing_epoch + {LAG_RULES_V2['us']['window_days']} * {LAG_DAY} <= {day_epoch})")
+
+
+def fiscal_year_pair_sql(target_epoch):
+    """Return the CTEs that select two fiscal years for the Piotroski F-Score.
+
+    The current income row is the latest that became readable in the 400 days up to the rebalance.
+    The prior row is the latest ending 300 to 430 days before the current one. For each year, take
+    the nearest readable balance sheet within 180 days of its end, the prior one ending 300 to 430 days before the
+    current one, so one sheet never stands for both years. Match current cash flow as the current balance sheet: the
+    F-Score reads no prior cash flow.
+    """
+    target_epoch = int(target_epoch)
+    return f"""inc_curr AS (
+            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+            FROM income_cache WHERE avail_epoch <= {target_epoch} AND avail_epoch > {target_epoch - 400 * 86400}
+        ),
+        inc_prev AS (
+            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+            FROM income_cache
+            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) ic USING (symbol)
+            WHERE filing_epoch BETWEEN ic.curr_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND ic.curr_epoch - {PRIOR_FY_MIN_DAYS * 86400}
+        ),
+        years AS (
+            SELECT c.symbol, c.filing_epoch AS curr_epoch, p.filing_epoch AS prev_epoch
+            FROM inc_curr c JOIN inc_prev p ON p.symbol = c.symbol AND p.rn = 1
+            WHERE c.rn = 1
+        ),
+        bal_curr AS (
+            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
+                longTermDebt, totalStockholdersEquity, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch),
+                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
+                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
+                    totalStockholdersEquity DESC NULLS LAST, filing_epoch DESC) AS rn
+            FROM balance_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+        ),
+        bal_prev AS (
+            SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets, totalCurrentLiabilities,
+                totalStockholdersEquity, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.prev_epoch),
+                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
+                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
+                    totalStockholdersEquity DESC NULLS LAST) AS rn
+            FROM balance_cache JOIN years y USING (symbol)
+            JOIN (SELECT symbol, filing_epoch AS bal_epoch FROM bal_curr WHERE rn = 1) b USING (symbol)
+            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
+              AND filing_epoch BETWEEN b.bal_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND b.bal_epoch - {PRIOR_FY_MIN_DAYS * 86400}
+        ),
+        cf_curr AS (
+            SELECT symbol, operatingCashFlow, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch), operatingCashFlow DESC NULLS LAST) AS rn
+            FROM cashflow_cache JOIN years y USING (symbol)
+            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+        )"""
+
+
 def reusable(result, exit_method, lag_rules):
     """A saved leg result a resumed run may keep: written with this exit method (none recorded is a drop run)
     under lag rules' version, so one comparison never mixes a 45-day leg with an lr-2 one."""

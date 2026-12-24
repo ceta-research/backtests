@@ -19,7 +19,7 @@ Measures abnormal stock returns after analyst rating upgrade clusters. An "upgra
 - `upgrade_large` — delta >= 5 (strongest consensus shift)
 - `downgrade_cluster` — bearish delta >= 2 (Sell + StrongSell increase)
 
-**Universe:** Stocks with market cap > exchange-specific threshold (local currency)
+**Universe:** Stocks with market cap > exchange-specific threshold (local currency). The cap is the latest fiscal-year cap that was public on the event date under lag rule lr-2: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each cap from its fiscal year end, before it was public.
 
 **Gap filter:** 14–30 days between consecutive observations. This is critical: FMP recorded daily updates for many symbols in 2022, producing a 10–100x spike in detected clusters vs other years. The minimum 14-day gap normalizes observation frequency across years.
 
