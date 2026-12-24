@@ -472,7 +472,7 @@ def filter_by_liquidity(con, symbols, target_date, lookback_days=90,
     return passed, filtered
 
 
-def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, timeout=300,
+def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, timeout=None,
                   memory_mb=None, threads=None, max_retries=3):
     """Query API as parquet, load directly into DuckDB. Returns row count.
 
@@ -483,7 +483,7 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, ti
         table_name: str - DuckDB table name to create
         verbose: bool - print debug info
         limit: int - max rows
-        timeout: int - query timeout in seconds
+        timeout: int, float or None - query timeout in seconds (None uses the plan default)
         memory_mb: int or None - server-side memory (e.g. 16384 for backtests)
         threads: int or None - server-side threads (e.g. 6 for backtests)
         max_retries: int - max retries on corrupted parquet (default 3)

@@ -39,6 +39,8 @@ Usage:
 
 import math
 import os
+import re
+import sys
 import time
 import json
 import base64
@@ -65,6 +67,52 @@ def _validate_timeout(timeout):
         if isinstance(part, bool) or not isinstance(part, (int, float)) or not math.isfinite(part) or part <= 0:
             raise ValueError(f"request_timeout must be positive and finite, got {timeout!r}")
     return timeout
+
+
+def _query_body(timeout, limit, memory_mb, threads, format=None):
+    """Build query options and include only explicitly requested resources."""
+    options = {"timeout": DEFAULT_TIMEOUT, "limit": limit}
+    if format is not None:
+        options["format"] = format
+    resources = {}
+    if timeout is not None:
+        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                or not 0 < timeout <= 2147483647):
+            raise ValueError("timeout must be a positive number of seconds up to 2147483647")
+        options["timeout"] = resources["executionTimeoutSeconds"] = math.ceil(timeout)
+    if memory_mb is not None:
+        resources["memoryMb"] = memory_mb
+    if threads is not None:
+        resources["threads"] = threads
+    body = {"options": options}
+    if resources:
+        body["resources"] = resources
+    return body
+
+
+def _timeout_limit(resp, sent):
+    """Return a lower limit only for a rejection of the submitted timeout."""
+    if resp.status_code != 400 or sent is None:
+        return None
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("error") != "BAD_REQUEST":
+        return None
+    message = data.get("message")
+    if not isinstance(message, str):
+        return None
+    match = re.fullmatch(
+        rf"Resource limit validation failed: execution timeout {sent} seconds "
+        r"exceeds tier limit of ([0-9]{1,10}) seconds for [a-z]+ tier",
+        message,
+    )
+    if match:
+        limit = int(match.group(1))
+        if 0 < limit < sent:
+            return limit
+    return None
 
 
 class _APISession(requests.Session):
@@ -181,13 +229,15 @@ class CetaResearch:
     # SQL / Data Explorer API
     # ------------------------------------------------------------------ #
 
-    def query(self, sql, timeout=DEFAULT_TIMEOUT, limit=100000, format="json",
+    def query(self, sql, timeout=None, limit=100000, format="json",
               verbose=False, memory_mb=None, threads=None):
         """Execute SQL and return results.
 
         Args:
             sql: SQL query string.
-            timeout: Max execution time in seconds.
+            timeout: Positive seconds, rounded up for execution. None uses the
+                     plan default and polls with DEFAULT_TIMEOUT. A request over
+                     the plan limit retries once at that limit without shortening polling.
             limit: Max rows to return.
             format: Output format (json, csv, parquet).
             verbose: Print progress messages.
@@ -206,6 +256,7 @@ class CetaResearch:
         if verbose:
             print(f"  Query submitted (task: {task_id[:8]}...)")
 
+        timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         task = self._poll(task_id, timeout=timeout, verbose=verbose)
 
         if task["status"] == "completed":
@@ -216,31 +267,37 @@ class CetaResearch:
         else:
             raise QueryTimeoutError(f"Query timed out after {timeout}s (status: {task['status']})")
 
-    def _submit(self, sql, timeout=300, limit=100000, format="json",
+    def _submit(self, sql, timeout=None, limit=100000, format="json",
                 memory_mb=None, threads=None):
-        """Submit a query and return the task ID."""
-        body = {
-            "query": sql,
-            "options": {
-                "timeout": timeout,
-                "limit": limit,
-                "format": format,
-            },
-        }
-        if memory_mb is not None or threads is not None:
-            resources = {}
-            if memory_mb is not None:
-                resources["memoryMb"] = memory_mb
-            if threads is not None:
-                resources["threads"] = threads
-            body["resources"] = resources
-        resp = self.session.post(f"{self.base_url}/data-explorer/execute", json=body)
+        """Submit SQL with optional resource requests and return the task ID."""
+        body = _query_body(timeout, limit, memory_mb, threads, format)
+        body["query"] = sql
+        return self._post_query("execute", body)
+
+    def _post_query(self, path, body):
+        """Return the task ID, retrying once if the plan rejects the timeout."""
+        url = f"{self.base_url}/data-explorer/{path}"
+        resp = self.session.post(url, json=body)
+        sent = body.get("resources", {}).get("executionTimeoutSeconds")
+        limit = _timeout_limit(resp, sent)
+        if limit is not None:
+            print(f"Query timeout of {sent}s exceeds the plan limit. Retrying at {limit}s.", file=sys.stderr)
+            body["options"]["timeout"] = body["resources"]["executionTimeoutSeconds"] = limit
+            resp = self.session.post(url, json=body)
+
         if resp.status_code == 429:
             raise CetaResearchError(f"Rate limited. Retry after {resp.headers.get('Retry-After', '60')}s")
         if resp.status_code not in (200, 201, 202):
             raise CetaResearchError(f"Submit failed ({resp.status_code}): {resp.text[:500]}")
-        data = resp.json()
-        return data.get("taskId") or resp.headers.get("X-Task-ID")
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
+        task_id = data.get("taskId") if isinstance(data, dict) else None
+        task_id = task_id or resp.headers.get("X-Task-ID")
+        if not task_id:
+            raise CetaResearchError("No task ID in query submission response")
+        return task_id
 
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
@@ -365,31 +422,27 @@ class CetaResearch:
         else:
             return resp.content
 
-    def query_saved(self, query_id, parameters=None, timeout=300, limit=100000):
+    def query_saved(self, query_id, parameters=None, timeout=None, limit=100000,
+                    memory_mb=None, threads=None):
         """Execute a saved query by ID.
 
         Args:
             query_id: The saved query ID (e.g., from a shared URL).
             parameters: Optional dict of parameter overrides.
-            timeout: Max execution time.
+            timeout: Requested seconds, rounded up for submission. Polling uses
+                     the original value or DEFAULT_TIMEOUT if None.
             limit: Max rows.
+            memory_mb: Optional memory request in MB.
+            threads: Optional thread count.
 
         Returns:
             List of dicts.
         """
-        body = {"options": {"timeout": timeout, "limit": limit}}
+        body = _query_body(timeout, limit, memory_mb, threads)
         if parameters:
             body["parameters"] = parameters
-
-        resp = self.session.post(
-            f"{self.base_url}/data-explorer/queries/{query_id}/execute",
-            json=body,
-        )
-        if resp.status_code not in (200, 201, 202):
-            raise CetaResearchError(f"Submit failed ({resp.status_code}): {resp.text[:500]}")
-        task_id = resp.json().get("taskId") or resp.headers.get("X-Task-ID")
-
-        task = self._poll(task_id, timeout=timeout)
+        task_id = self._post_query(f"queries/{query_id}/execute", body)
+        task = self._poll(task_id, timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
         if task["status"] == "completed":
             return self._download(task)
         raise QueryFailedError(f"Saved query failed: {task.get('error', task['status'])}")
