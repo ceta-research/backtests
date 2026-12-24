@@ -133,7 +133,7 @@ What each check changes, before the detail below:
 - T moves rows a holding could not have traded on out of each price window (closed days, zero-volume rows, flat lines with no volume, non-positive prices, a thin class's bar off its sibling's scale), and an LTP fill on a flipping adjClose basis books the close's move.
 - N holds a Thai NVDR line and its ordinary line once.
 - M tests a fiscal-year market cap that later reverse splits may have inflated against the line's turnover, and lowers it, keeps it as `unchecked`, or makes the row ineligible before any floor reads it.
-- F flags adjustment-factor steps and splits during a holding, and changes no price. Under dc-3 and dc-4, a flagged holding that moves its leg books a return reviewed by hand.
+- F flags adjustment-factor steps and splits during a holding, and changes no price. From dc-3 on, a flagged holding that moves its leg books a return reviewed by hand.
 - L lists every return above +100% or below -50%, and changes nothing.
 - S (dc-2 on) treats a feed's copies of a line's last real bar as untraded, in the windows and in LTP fills.
 
@@ -157,11 +157,14 @@ What each check changes, before the detail below:
     Each entry records the adjClose return it was checked against and one line of evidence. The list books before costs. A holding whose adjClose return has moved more than 0.005 in log from the listed one books adjClose and is listed as `hand_stale`. The results carry each match as a `hand` event, the booked return with the adjClose return beside it (`return_adj`, also in `holdings_full`), and the list itself under `data_checks.rules.factor_hand` with its `entries_sha256`.
   - **dc-4: the flags left off the list, bounded together.** Under dc-3, flags that each move a leg by less than 0.1pp can add up to more than the 0.15pp a topic's review allows. Version `dc-4` adds a second bar: swapped to the close basis all at once, a leg's unlisted band flags must move its excess by less than 0.15pp (`joint_max_pp`). When they move it by more, the largest are reviewed and listed until the rest sit under the bar. Flags of opposite sign offset each other in that sum, so the 0.1pp bar on each single flag stays. dc-4 books dc-3's list plus the entries only it needs (`FACTOR_HAND_V4`), so a dc-3 file keeps its own list. Its rule also names what an entry without a band flag rests on: a large-move listing (check L) or the leg's `scripts/split_check.py` record. LTP fills sit outside the bound.
   - **Why by hand.** On the four topics' 245 band flags, about a quarter of the small ones and 16 of the 24 that move a leg are feed errors (two adjustment bases, a dividend row copied or over-applied, a capital return booked as a dividend). The rest are real payouts: large specials, and the share-structure reform's bonus shares. The best automatic repair tested matched the hand rebuilds on the cases it was built from, but on seven fresh cases it did no better than leaving the flags alone and cut both high-confidence real payouts among them: a special paid beside adjustment noise in the same holding, and a special that went ex on a rising day.
-  - **Onboarding and reruns.** `scripts/factor_review.py` prints a leg's joint swap and lists the band flags to review next: each at 0.1pp or more that isn't on the list, then the largest of the rest until the joint swap is under dc-4's bar. The order is: run every leg, review every leg, add all the entries at once, then rerun every leg, so a topic's files carry one list. Gate 15 of `scripts/verify_floor_guard.py` refuses a committed dc-3 or dc-4 file with any of these:
+  - **Onboarding and reruns.** `scripts/factor_review.py` prints a leg's joint swap and lists the band flags to review next: each at 0.1pp or more that isn't on the list, then the largest of the rest until the joint swap is under dc-4's bar. The order is: run every leg, review every leg, add all the entries at once, then rerun every leg, so a topic's files carry one list. Gate 15 of `scripts/verify_floor_guard.py` refuses a committed file on dc-3 or later with any of these:
+    - an unknown version, or a hand list missing;
+    - a recorded rule or threshold that isn't the code's;
     - an unreviewed flag at 0.1pp or more;
-    - on dc-4, a joint swap of 0.15pp or more, or a recorded rule or threshold that isn't the code's;
+    - on dc-4, a joint swap of 0.15pp or more;
     - a `hand_stale` event;
     - a list entry its span holds that wasn't booked as listed (so a new entry forces a rerun);
+    - a return booked by hand whose entry has left the list (so does a removed one);
     - a CAGR that doesn't come back from its period returns.
 - **L, large moves.** Every held name whose return on the window bars is above +100% or below -50% is listed with both bars. Nothing is changed. The losses are listed too, because a bad bar at a window start is the exit of one period and the entry of the next. An exit filled at the last traded price gets the same test: these topics book a fill of any size, and the `ltp` block lists each fill above +100% or below -50% (`ltp.large_moves`) and flags it on the fill.
 

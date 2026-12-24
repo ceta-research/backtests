@@ -28,9 +28,8 @@ Gates:
                data_utils names), each of them has
                dropped MAX_SINGLE_RETURN only with check M at every market-cap floor, passes its
                DataChecks cfg (cfg=dc.cfg) to LtpExits, calls dc.hand after each filter_returns, and
-               their committed results hold no data_checks block but mode "on" (on dc-3 or later, also no
-               unreviewed factor flag, stale hand entry or joint swap over dc-4's bar:
-               scripts/factor_review.py, and no
+               their committed results hold no data_checks block but mode "on" (on dc-3 or later, also
+               nothing scripts/factor_review.py's problems() refuses, and no
                unexplained identical-bars pair in same_bars), none holds
                BCE-PY.TO in a period exiting on or after BCE_PY_FROM or a stale one-off entry in its
                dividend_streak block, and one whose cost_model
@@ -62,6 +61,7 @@ import tempfile
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parent.parent)]
 import chart_utils   # noqa: E402  (gate 18)
 import cost_conventions   # noqa: E402  (gate 15 on a results file that states its cost convention)
+import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
 import factor_review   # noqa: E402  (gate 15 on results with a hand list)
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 
@@ -830,8 +830,9 @@ DATA_CHECKS_TOPICS = {"deleveraging": 1, "cyclical-timing": 2, "defensive-qualit
 # committed data-checks file may not hold it in a period that exits on or after this day.
 BCE_PY_FROM = "2026-01-01"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
-DC_SAME_BARS = ("DATA_CHECKS_V3", "DATA_CHECKS_V4", "DATA_CHECKS_BY_VERSION")
-DC_NAMES = ("DATA_CHECKS_V1", "DATA_CHECKS_V2", *DC_SAME_BARS, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
+DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
+DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
+DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
             "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
             "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
             "SAME_BARS_MIN_WINDOWS", "same_bars_twin", "same_bars_pairs")
@@ -1349,10 +1350,7 @@ def dc_wiring(tree, n_floors):
         inner = [c for r in runs for c in ast.walk(r) if isinstance(c, ast.Call) and _callee(c) == fn]
         if not inner or not all(any(k.arg == "dc" for k in c.keywords) for c in inner):
             out.append((0, f"run_single does not pass dc= to {fn}: the checks would default off"))
-    if any((isinstance(n, ast.Name) and n.id in DC_SAME_BARS)
-           or (isinstance(n, ast.Attribute) and n.attr in DC_SAME_BARS)
-           or (isinstance(n, ast.alias) and n.name in DC_SAME_BARS)
-           for n in ast.walk(tree)):
+    if any(what.removeprefix("import ") in DC_SAME_BARS for _, what in dc_uses(tree)):
         is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                               and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
                               and c.func.attr == "same_bars" and any(k.arg == "ur" for k in c.keywords))
@@ -2561,22 +2559,21 @@ def main():
         {"rebalance_date": "2025-01-01", "exit_date": "2025-04-01", "portfolio_return": stored, "stocks_held": 1,
          **({"holdings_full": [{"symbol": "A", "return": 0.1, "cost_rate": 0.005}]} if full else {})}]}
 
-    def held(events, rules=None):
-        # that name held three quarters, on a file with a hand list (dc-3, or `rules`): 0.095, then 0.1 twice, since
-        # a name held alone has no drift to trade. The rows reproduce, so only the factor review can fault its events.
+    def held(events, version="dc-3"):
+        # that name held three quarters, on a file with `version`'s hand terms and an empty list: 0.095, then 0.1
+        # twice, since a name held alone has no drift to trade. The rows reproduce, so only the factor review can
+        # fault its events.
         rows = [{"rebalance_date": d, "exit_date": x, "portfolio_return": p, "spy_return": 0.02, "stocks_held": 1,
                  "holdings_full": [{"symbol": "A", "return": 0.1, "cost_rate": 0.005}]}
                 for d, x, p in (("2024-07-01", "2024-10-01", 0.095), ("2024-10-01", "2025-01-01", 0.1),
                                 ("2025-01-01", "2025-04-01", 0.1))]
         res = {"frequency": "quarterly", "period_data": rows, "cost_model": {"turnover": "trades"},
-               "data_checks": {"mode": "on", "events": events, **({"version": rules["version"]} if rules else {}),
-                               "rules": {"factor_hand": {**(rules or {}).get("factor_hand", {}), "entries": [],
-                                                         "review_min_pp": 0.1}}}}
+               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {"factor_hand": {
+                   **data_utils.DATA_CHECKS_BY_VERSION[version]["factor_hand"], "entries": []}}}}
         c, x = factor_review._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
         return {**res, "portfolio": {"cagr": round(c, 2)}, "comparison": {"excess_cagr": round(x, 2)}}
 
     # on dc-4, unlisted flags that each move that leg by about 0.09pp: one is under its 0.15pp joint bar, two aren't
-    dc4 = factor_review.DATA_CHECKS_BY_VERSION["dc-4"]
     small = [{"rebalance_date": d, "symbol": "A", "check": "factor_flag", "reasons": ["band"], "r_adj": 0.1,
               "r_close": 0.1005} for d in ("2024-07-01", "2024-10-01")]
 
@@ -2585,7 +2582,7 @@ def main():
                      (trades(0.095), False), (trades(0.09), True), (trades(0.095, full=False), True),
                      (trades(0.0, full=False), True), (held([]), False),
                      (held([{"rebalance_date": "2024-10-01", "symbol": "A", "check": "hand_stale"}]), True),
-                     (held(small[:1], dc4), False), (held(small, dc4), True), (held(small), False),
+                     (held(small[:1], "dc-4"), False), (held(small, "dc-4"), True), (held(small), False),
                      ({"data_checks": {"mode": "uncapped"}}, True), ({"data_checks": {}}, True),
                      (bce("2025-07-01", "2026-07-01"), True), (bce("2026-07-01", "2026-11-06"), True),
                      (bce("2024-07-01", "2025-07-01"), False), (bce("2025-10-01", "2026-01-01"), True),
