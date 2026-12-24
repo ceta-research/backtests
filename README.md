@@ -101,12 +101,12 @@ fractional seconds up. If the timeout exceeds your plan's limit, the client prin
 a warning to stderr and retries once at the limit. The server refuses requests
 for more memory (in MB) or threads than your plan allows.
 
-When your plan's row cap cuts a result, `query()` and `query_saved()` print a warning
-with the row count to stderr. With `strict=True`, they raise `RowLimitError` instead.
-The `limit` argument does nothing and will be removed. Use `LIMIT` in the SQL.
-
 `query_saved()` accepts and sends the same three arguments, but the API doesn't apply
 them to saved queries yet: those run at your plan's defaults.
+
+When your plan's row cap cuts a result, both print a warning with the row count to
+stderr. With `strict=True`, they raise `RowLimitError` instead. The `limit` argument
+does nothing and will be removed. Use `LIMIT` in the SQL.
 
 ## Data sources
 
