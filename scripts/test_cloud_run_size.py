@@ -177,6 +177,12 @@ def closed_output_cleaned_up(text, swap=None):
     return isinstance(raised, BrokenPipeError) and key_removed() and not err
 
 
+def run_error_kept(swap=None):
+    """A run that fails while the output closes still raises the run's own error, after one delete."""
+    raised, _, err = example_with(swap, out=ClosedAt("Deleted project"), run_error="the run failed")
+    return str(raised) == "the run failed" and key_removed() and not err
+
+
 def failed_delete_told(swap=None):
     """A delete that fails keeps the run's result or error, names the project and exits non-zero."""
     raised, out, err = example_with(swap, delete_error="no reply to the delete")
@@ -243,6 +249,7 @@ def check_repo():
     check(upload_cleaned_up(), f"{EXAMPLE} leaves the API key in the project when the upload gets no reply")
     check(closed_output_cleaned_up("Project created"), f"{EXAMPLE} leaves its project when the first print fails")
     check(closed_output_cleaned_up("Deleted project"), f"{EXAMPLE} calls a delete that worked a failed one")
+    check(run_error_kept(), f"{EXAMPLE} hides the run's error behind a failed print")
     check(outputs_listed(), f"{EXAMPLE} miscounts the run's output files")
     check(failed_delete_told(), f"{EXAMPLE} hides the run's outcome or the key left behind when the delete fails")
     sizes = size_sent(RUNNER, screen_run)
@@ -276,8 +283,11 @@ def check_mutants():
     created = '        print(f"  Project created: {project[\'name\']} ({project_id})")\n'
     check(not closed_output_cleaned_up("Project created", ("    try:\n" + created, created[4:] + "    try:\n")),
           "mutant lived: example prints before its cleanup starts")
-    check(not closed_output_cleaned_up("Deleted project", ("        else:\n            print", "            print")),
+    delete, told = "            cr.delete_project(project_id)\n", '            print(f"\\nDeleted project {project_id}")\n'
+    check(not closed_output_cleaned_up("Deleted project", (delete, delete + told)),
           "mutant lived: example takes a failed print for a failed delete")
+    warned = "                  file=sys.stderr)\n"
+    check(not run_error_kept((warned, warned + "        else:\n" + told)), "mutant lived: a failed print hides the run's error")
     check(not outputs_listed(('(project_id, run_id)["files"]', "(project_id, run_id)")),
           "mutant lived: example counts the reply, not its files")
     check(not failed_delete_told(("            key_left = True", "            raise")),

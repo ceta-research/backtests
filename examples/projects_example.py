@@ -103,10 +103,9 @@ def main():
             key_left = True
             print(f"\nCouldn't delete project {project_id}, whose run.py may hold your API key: {e}",
                   file=sys.stderr)
-        else:
-            print(f"\nDeleted project {project_id}")
     if key_left:
         sys.exit(1)
+    print(f"\nDeleted project {project_id}")
 
 
 if __name__ == "__main__":
