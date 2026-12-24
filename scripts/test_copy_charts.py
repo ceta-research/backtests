@@ -6,8 +6,10 @@ draws, no content topic targeted twice), the content topics whose images come fr
 a bulk run naming each content topic it doesn't know and counting it in --apply's exit, a mapped topic with
 no charts/ counted as unmatched, a single-topic run naming no other topic, roe-dupont's {key}_{N}_{key}_
 chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
-never a skipped region, the bare --apply refusal, and CONTENT_DIR. The script runs with ROOT and CONTENT
-pointed at temporary trees, so nothing of either repo is read or written. Needs the history (git show ac956ee).
+never a skipped region, the bare --apply refusal, CONTENT_DIR, pead's and beat-streaks' generators drawing
+every image of their posts from the results files git tracks, pead --global rewriting those files, and
+beat-streaks' charts naming the years their events fall in, with the legend clear of the plot. The script runs with ROOT and CONTENT pointed at
+temporary trees, so nothing of either repo is written. Needs the history (git show ac956ee) and matplotlib.
 
 Usage:
     python scripts/test_copy_charts.py
@@ -38,6 +40,18 @@ NEW_PAIRS = {
 }
 OWN = {"dividend-01-high-yield", "index-02-additions", "index-03-removals", "ai-runbooks"}
 QARP_CHART = ("qarp", "factor-02-qarp", "us", "1_us_cumulative_growth.png")
+# topic: (generator flags, its posts' images)
+EVENT_POSTS = {
+    "pead": ([], [f"{r}/1_{r}_car_by_window.png" for r in ("us", "india", "japan", "taiwan", "canada", "china")]
+             + ["comparison/3_global_exchange_comparison.png"]),
+    "beat-streaks": (["--all-exchanges"],
+                     [f"{r}/{n}_{r}_{chart}.png" for r in ("us", "india", "japan", "taiwan", "canada", "brazil")
+                      for n, chart in ((1, "car_by_streak"), (2, "car_progression"))]
+                     + ["comparison/3_exchange_comparison.png"]),
+}
+# The markets pead's comparison chart draws: it skips one with no file and says nothing.
+PEAD_LEGS = {"NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET",
+             "SIX", "STO"}
 
 
 def need(cond, what):
@@ -280,6 +294,84 @@ def cli_refusals_and_content_dir(mod, tmp):
     need(r.returncode != 0 and "no content dir" in r.stderr, f"a missing CONTENT_DIR: {r.returncode} {r.stderr}")
 
 
+def tracked(*paths):
+    return subprocess.run(["git", "-C", ROOT, "ls-files", "--", *paths],
+                          capture_output=True, text=True, check=True).stdout.split()
+
+
+def event_study_posts_draw_from_tracked_results(mod, tmp):
+    legs = {os.path.basename(p)[len("pead_"):-len(".json")] for p in tracked("pead/results/pead_*.json")}
+    need(legs == PEAD_LEGS, f"pead's tracked legs: missing {sorted(PEAD_LEGS - legs)}, extra {sorted(legs - PEAD_LEGS)}")
+    t = Trees(mod, tmp)
+    # The files as staged, so an uncommitted file or edit in the checkout can't stand in for a missing one.
+    files = tracked(":(glob)*.py", *EVENT_POSTS, ":(exclude)*/charts/*", ":(exclude)*.csv")
+    subprocess.run(["git", "-C", ROOT, "checkout-index", f"--prefix={t.root}/", "--", *files], check=True)
+    for topic, (flags, images) in EVENT_POSTS.items():
+        r = subprocess.run([sys.executable, os.path.join(t.root, topic, "generate_charts.py"), *flags],
+                           capture_output=True, text=True, env={**os.environ, "MPLBACKEND": "Agg"})
+        said = "its generator said:\n" + "\n".join(
+            line.replace(t.root + os.sep, "") for line in (r.stderr + r.stdout).splitlines() if "Saved: " not in line)
+        need(r.returncode == 0, f"{topic} stopped on the tracked files; {said[-1200:]}")
+        posts = [t.blog(mod.TOPIC_DIRS[topic], *image.split("/")) for image in images]
+        ret, out = t.run(apply=True, only=[topic])
+        need(ret == 0, f"{topic}: {ret} post images have no chart; {said}\n{out}")
+        old = [p for p in posts if not read(p).startswith(b"\x89PNG")]
+        need(not old, f"{topic}: not replaced by a chart: {old}")
+
+
+def topic_module(topic, name):
+    spec = importlib.util.spec_from_file_location(f"{topic}_{name}".replace("-", "_"),
+                                                  os.path.join(ROOT, topic, f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def pead_global_run_rewrites_the_tracked_legs(mod, tmp):
+    """Under another name, a rerun leaves the old file beside the new one and the comparison draws both."""
+    pead, written, argv = topic_module("pead", "backtest"), set(), sys.argv
+    pead.CetaResearch = lambda **k: None
+    pead.run_single = lambda *a, output_path=None, **k: written.add(os.path.basename(output_path))
+    sys.argv = ["pead", "--global", "--output", os.path.join(tmp, "exchange_comparison.json")]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            pead.main()
+    finally:
+        sys.argv = argv
+    stale = sorted({f"pead_{leg}.json" for leg in PEAD_LEGS} - written)
+    need(not stale, f"pead --global leaves {stale} as they were; it writes {sorted(written)}")
+
+
+def beat_streaks_charts_name_their_events_years(mod, tmp):
+    charts, titles = topic_module("beat-streaks", "generate_charts"), []
+
+    def save(fig, *a):
+        ax = fig.axes[0]
+        fig.canvas.draw()
+        legend = ax.get_legend().get_window_extent()
+        need(legend.y1 < ax.bbox.y0, f"the legend covers the plot: {ax.get_title()!r}")
+        need([t.get_text()[:19] for t in fig.texts] == ["Data: Ceta Research"], f"no source line: {ax.get_title()!r}")
+        need(not legend.overlaps(fig.texts[0].get_window_extent()),
+             f"the legend runs into the source line: {ax.get_title()!r}")
+        titles.append(ax.get_title())
+        charts.plt.close(fig)
+
+    charts.save = save
+    paths = tracked("beat-streaks/results/beat_streaks_*.json")
+    keys = [os.path.basename(p)[len("beat_streaks_"):-len(".json")] for p in paths]
+    legs = {key: charts.load_exchange_data(key) for key in keys}
+    # Every tracked file ends in 2025, so made-up years show the last one is read too, and an empty year isn't.
+    rows = [{"year": y, "total": n} for y, n in ((2003, 0), (2007, 2), (2011, 1), (2012, 0))]
+    legs["A_B"] = {**legs[keys[0]], "yearly_stats": rows}
+    for key, data in legs.items():
+        years = [row["year"] for row in data["yearly_stats"] if row["total"]]
+        charts.chart_car_by_streak(data, tmp, key, key)
+        charts.chart_car_progression(data, tmp, key, key)
+        want = f"({key.replace('_', '+')}, {min(years)}–{max(years)}, N="
+        need(len(titles) == 2 and all(want in t for t in titles), f"{key}: {want!r} not in {titles}")
+        titles.clear()
+
+
 def run_without_content_raises_nothing(mod, tmp):
     Trees(mod, tmp)
     mod.CONTENT = os.path.join(tmp, "no-such-dir")
@@ -291,7 +383,9 @@ def run_without_content_raises_nothing(mod, tmp):
 CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bulk_run_names_unknown_topics,
           known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
           topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
-          apply_writes_only_the_named_topic, cli_refusals_and_content_dir, run_without_content_raises_nothing]
+          apply_writes_only_the_named_topic, cli_refusals_and_content_dir,
+          event_study_posts_draw_from_tracked_results, pead_global_run_rewrites_the_tracked_legs,
+          beat_streaks_charts_name_their_events_years, run_without_content_raises_nothing]
 
 
 def main():

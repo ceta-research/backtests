@@ -77,30 +77,15 @@ STREAK_LABELS = {
 }
 
 
-# Coverage period labels per exchange (for chart subtitles)
-EXCHANGE_COVERAGE = {
-    "NYSE_NASDAQ_AMEX": "NYSE+NASDAQ+AMEX, 2000–2025",
-    "TSX": "TSX, 2000–2025",
-    "JPX": "JPX, 2009–2025",
-    "TAI_TWO": "TAI+TWO, 2012–2025",
-    "NSE": "NSE, 2020–2025",
-    "SAO": "SAO, 2015–2025",
-    "LSE": "LSE, 2020–2025",
-    "XETRA": "XETRA, 2020–2025",
-    "SHZ_SHH": "SHZ+SHH, 2015–2025",
-    "KSC": "KSC, 2016–2025",
-    "HKSE": "HKSE, 2020–2025",
-    "SET": "SET, 2017–2025",
-    "STO": "STO, 2015–2025",
-    "ASX": "ASX, 2020–2025",
-    "OSL": "OSL, 2021–2025",
-    "SIX": "SIX, 2021–2025",
-}
-
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+def coverage_label(data, exchange_key):
+    """The exchanges and the years the charted events fall in."""
+    years = [row["year"] for row in data["yearly_stats"] if row["total"]]
+    return f"{exchange_key.replace('_', '+')}, {min(years)}–{max(years)}"
+
+
 def load_exchange_data(exchange_key="NYSE_NASDAQ_AMEX"):
     path = os.path.join(RESULTS_DIR, f"beat_streaks_{exchange_key}.json")
     if not os.path.exists(path) and exchange_key == "NYSE_NASDAQ_AMEX":
@@ -127,6 +112,14 @@ def ensure_output(output_dir):
     os.makedirs(output_dir, exist_ok=True)
 
 
+def legend_and_source(fig, ax):
+    """The legend goes under the axis, since each corner of the plot holds data in some market."""
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=len(ax.get_legend_handles_labels()[0]),
+              fontsize=8, frameon=False)
+    fig.text(0.99, -0.04, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
+             ha="right", va="bottom", fontsize=7, color="gray")
+
+
 def save(fig, output_dir, filename):
     path = os.path.join(output_dir, filename)
     fig.savefig(path, dpi=150, bbox_inches="tight")
@@ -147,7 +140,7 @@ def chart_car_by_streak(data, output_dir, exchange_label="US",
 
     metrics = data.get("car_metrics", {})
     n_total = metrics.get("overall", {}).get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
+    coverage = coverage_label(data, exchange_key)
 
     # Get CAR for each streak at each window
     car_data = {}
@@ -181,13 +174,10 @@ def chart_car_by_streak(data, output_dir, exchange_label="US",
     ax.set_title(f"Beat Streaks: CAR by Streak Length — {exchange_label}\n"
                  f"({coverage}, N={n_total:,} streak events)",
                  fontsize=11, fontweight="bold")
-    ax.legend(loc="upper right", fontsize=8)
     ax.grid(axis="y", alpha=0.3)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-
-    fig.text(0.99, 0.01, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
-             ha="right", va="bottom", fontsize=7, color="gray")
+    legend_and_source(fig, ax)
 
     prefix = exchange_label.lower().replace(" ", "_")
     return save(fig, output_dir, f"1_{prefix}_car_by_streak.png")
@@ -206,7 +196,7 @@ def chart_car_progression(data, output_dir, exchange_label="US",
     metrics = data.get("car_metrics", {})
     overall = metrics.get("overall", {})
     n_total = overall.get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
+    coverage = coverage_label(data, exchange_key)
 
     fig, ax = plt.subplots(figsize=(9, 5))
 
@@ -228,13 +218,10 @@ def chart_car_progression(data, output_dir, exchange_label="US",
     ax.set_title(f"Beat Streak CAR Progression: {exchange_label}\n"
                  f"({coverage}, N={n_total:,} total streak events, winsorized mean)",
                  fontsize=11, fontweight="bold")
-    ax.legend(fontsize=8, loc="upper right")
     ax.grid(alpha=0.3)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-
-    fig.text(0.99, 0.01, "Data: Ceta Research (FMP warehouse) · cetaresearch.com",
-             ha="right", va="bottom", fontsize=7, color="gray")
+    legend_and_source(fig, ax)
 
     prefix = exchange_label.lower().replace(" ", "_")
     return save(fig, output_dir, f"2_{prefix}_car_progression.png")
