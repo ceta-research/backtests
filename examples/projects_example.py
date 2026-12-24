@@ -16,6 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from cloud_runner import _make_wrapper
 from cr_client import CetaResearch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,26 +59,24 @@ def main():
         print(f"  Uploaded: {f}")
 
     # 3. Create entry script
-    run_script = """import sys
-sys.argv = ["backtest.py", "--preset", "us"]
-
-import os
-sys.path.insert(0, os.getcwd())
-exec(open("qarp/backtest.py").read())
-"""
+    run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key)
     cr.upsert_file(project_id, "run.py", run_script)
     print("  Uploaded: run.py (entry point)")
 
     # 4. Run on cloud
     print("\nRunning backtest on cloud...")
-    result = cr.run_project(
-        project_id,
-        entry_path="run.py",
-        cpu_count=2,
-        ram_mb=4096,
-        timeout_seconds=600,
-        verbose=True,
-    )
+    try:
+        result = cr.run_project(
+            project_id,
+            entry_path="run.py",
+            cpu_count=1,
+            ram_mb=4096,
+            timeout_seconds=600,
+            verbose=True,
+        )
+    finally:
+        # Remove the entry script because it contains the caller's API key.
+        cr.delete_file(project_id, "run.py")
 
     # 5. Print results
     print("\n" + "=" * 60)
