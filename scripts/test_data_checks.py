@@ -4075,8 +4075,8 @@ DC4_DU_MUTANTS = {
     "dc-4 on dc-3's rule": ("FACTOR_HAND_V4, FACTOR_HAND_RULE_V4,", "FACTOR_HAND_V4, FACTOR_HAND_RULE,"),
     "a dc-4 row on dc-3's list": ('"dc-3", "factor_hand": _hand_config(FACTOR_HAND)}',
                                   '"dc-3", "factor_hand": _hand_config(FACTOR_HAND + FACTOR_HAND_V4)}'),
-    "dc-4 without the shared list": ("_hand_config(FACTOR_HAND + FACTOR_HAND_V4,", "_hand_config(FACTOR_HAND_V4,"),
-    "dc-4 without its own rows": ("_hand_config(FACTOR_HAND + FACTOR_HAND_V4,", "_hand_config(FACTOR_HAND,"),
+    "dc-4 without the shared list": ("FACTOR_HAND + FACTOR_HAND_V4,", "FACTOR_HAND_V4,"),
+    "dc-4 without its own rows": ("FACTOR_HAND + FACTOR_HAND_V4,", "FACTOR_HAND,"),
 }
 JOINT_FR_MUTANTS = {
     "the joint check removed": ("if not abs(move) < bar:", "if False:"),

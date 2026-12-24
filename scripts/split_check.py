@@ -32,7 +32,7 @@ with --not-artifact and the key its rebuild prints (SYMBOL:REBALANCE:DATE, the s
 bar): it then leaves the rebuilds, the net and the verdict, and the leg's not_artifact lists it. The record keeps
 the every-candidate net beside the confirmed one. A key that matches no candidate is refused. A leg over the bar
 lists why in over_bar; the script exits 0 either way.
-A span the file books through a hand event (data_checks.events: dc-3's hand list reviewed it) has its rebuilds
+A span the file books through a hand event (data_checks.events: check F's hand list reviewed it) has its rebuilds
 listed in the leg's hand_booked, each with its key, its returns (r_booked stays the bars' adjClose return) and its
 entry's kind, hand_kind. A rebuilt entry booked a corrected return (a range books its midpoint), so a rebuild
 would correct it twice: its span's rebuilds leave the rebuilds, both nets and the verdict. A real entry booked
