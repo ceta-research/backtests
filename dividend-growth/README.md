@@ -15,7 +15,7 @@ Companies that have raised their dividend every year for at least five years, pa
 
 **The streak.** Dividends are summed per calendar year. A year counts as an increase only if its total is above the total of the calendar year immediately before it. The run of increases must be at least 5 years long and must end in the last complete calendar year before the rebalance (2020 for the July 2021 rebalance). A year with no dividend, a cut, a flat year or a missing year breaks it.
 
-The payout ratio, free cash flow and market cap each come from the company's latest fiscal-year row whose period ended at least 45 days before the rebalance date.
+The payout ratio, free cash flow and market cap each come from the company's latest fiscal-year row that is public on the rebalance date under lag rule lr-1 (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row from 45 days after its period end.
 
 ## Parameters
 
