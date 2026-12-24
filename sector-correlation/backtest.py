@@ -75,7 +75,7 @@ def fetch_prices(cr, verbose=False):
         ORDER BY symbol, trade_date, adjClose DESC NULLS LAST
     """
 
-    rows = cr.query(price_sql, format="json", limit=200_000, timeout=120,
+    rows = cr.query(price_sql, format="json", timeout=120,
                     verbose=verbose, memory_mb=4096, threads=2)
 
     if not rows:

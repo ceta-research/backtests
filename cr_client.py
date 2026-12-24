@@ -44,6 +44,7 @@ import sys
 import time
 import json
 import base64
+import warnings
 from urllib.parse import quote, urlparse
 
 import requests
@@ -69,9 +70,34 @@ def _validate_timeout(timeout):
     return timeout
 
 
-def _query_body(timeout, limit, memory_mb, threads, format=None):
+def _warn_limit(limit):
+    if limit is not None:
+        warnings.warn(
+            "limit does nothing and will be removed: the server never applied it. Use LIMIT in the SQL.",
+            FutureWarning, stacklevel=3,
+        )
+
+
+def _check_row_limit(task, strict):
+    if task.get("rowLimitApplied") is not True:
+        return
+    count = task.get("rowCount")
+    if type(count) is int and count >= 0:
+        rows = f"{count:,} {'row' if count == 1 else 'rows'}"
+    else:
+        rows = "an unknown number of rows"
+    message = (
+        f"Your plan's row cap cut this result to {rows}; the rest are missing. "
+        "Add LIMIT or a filter to the SQL, or use a plan with a higher cap."
+    )
+    if strict:
+        raise RowLimitError(message)
+    print(message, file=sys.stderr)
+
+
+def _query_body(timeout, memory_mb, threads, format=None):
     """Build query options and include only explicitly requested resources."""
-    options = {"timeout": DEFAULT_TIMEOUT, "limit": limit}
+    options = {"timeout": DEFAULT_TIMEOUT}
     if format is not None:
         options["format"] = format
     resources = {}
@@ -182,6 +208,10 @@ class QueryFailedError(CetaResearchError):
     pass
 
 
+class RowLimitError(CetaResearchError):
+    """The plan's row cap cut the query result."""
+
+
 class ExecutionError(CetaResearchError):
     """Error from Code Execution or Projects API."""
     pass
@@ -229,8 +259,8 @@ class CetaResearch:
     # SQL / Data Explorer API
     # ------------------------------------------------------------------ #
 
-    def query(self, sql, timeout=None, limit=100000, format="json",
-              verbose=False, memory_mb=None, threads=None):
+    def query(self, sql, timeout=None, limit=None, format="json",
+              verbose=False, memory_mb=None, threads=None, strict=False):
         """Execute SQL and return results.
 
         Args:
@@ -238,20 +268,23 @@ class CetaResearch:
             timeout: Positive seconds, rounded up for execution. None uses the
                      plan default and polls with DEFAULT_TIMEOUT. A request over
                      the plan limit retries once at that limit without shortening polling.
-            limit: Max rows to return.
+            limit: Ignored. Use LIMIT in the SQL to bound the number of rows.
             format: Output format (json, csv, parquet).
             verbose: Print progress messages.
             memory_mb: Server-side memory allocation in MB (default: server decides).
                        Use 16384 for large backtests, None for simple queries.
             threads: Server-side thread count (default: server decides).
                      Use 6 for large backtests, None for simple queries.
+            strict: If the plan's row cap cuts the result, raise RowLimitError
+                    instead of warning on stderr and returning the partial result.
 
         Returns:
             List of dicts (one per row) for JSON format.
             Raw text for CSV format.
             Raw bytes for parquet format.
         """
-        task_id = self._submit(sql, timeout=timeout, limit=limit, format=format,
+        _warn_limit(limit)
+        task_id = self._submit(sql, timeout=timeout, format=format,
                                memory_mb=memory_mb, threads=threads)
         if verbose:
             print(f"  Query submitted (task: {task_id[:8]}...)")
@@ -260,6 +293,7 @@ class CetaResearch:
         task = self._poll(task_id, timeout=timeout, verbose=verbose)
 
         if task["status"] == "completed":
+            _check_row_limit(task, strict)
             return self._download(task, format=format)
         elif task["status"] in ("failed", "execution_timed_out", "wait_timed_out", "cancelled"):
             error_msg = task.get("error", task["status"])
@@ -267,10 +301,14 @@ class CetaResearch:
         else:
             raise QueryTimeoutError(f"Query timed out after {timeout}s (status: {task['status']})")
 
-    def _submit(self, sql, timeout=None, limit=100000, format="json",
+    def _submit(self, sql, timeout=None, limit=None, format="json",
                 memory_mb=None, threads=None):
-        """Submit SQL with optional resource requests and return the task ID."""
-        body = _query_body(timeout, limit, memory_mb, threads, format)
+        """Submit SQL with optional resource requests and return the task ID.
+
+        The limit argument does nothing. Use LIMIT in the SQL to bound the number of rows.
+        """
+        _warn_limit(limit)
+        body = _query_body(timeout, memory_mb, threads, format)
         body["query"] = sql
         return self._post_query("execute", body)
 
@@ -422,8 +460,8 @@ class CetaResearch:
         else:
             return resp.content
 
-    def query_saved(self, query_id, parameters=None, timeout=None, limit=100000,
-                    memory_mb=None, threads=None):
+    def query_saved(self, query_id, parameters=None, timeout=None, limit=None,
+                    memory_mb=None, threads=None, strict=False):
         """Execute a saved query by ID.
 
         Args:
@@ -431,19 +469,23 @@ class CetaResearch:
             parameters: Optional dict of parameter overrides.
             timeout: Requested seconds, rounded up for submission. Polling uses
                      the original value or DEFAULT_TIMEOUT if None.
-            limit: Max rows.
+            limit: Ignored. Use LIMIT in the SQL to bound the number of rows.
             memory_mb: Optional memory request in MB.
             threads: Optional thread count.
+            strict: If the plan's row cap cuts the result, raise RowLimitError
+                    instead of warning on stderr and returning the partial result.
 
         Returns:
             List of dicts.
         """
-        body = _query_body(timeout, limit, memory_mb, threads)
+        _warn_limit(limit)
+        body = _query_body(timeout, memory_mb, threads)
         if parameters:
             body["parameters"] = parameters
         task_id = self._post_query(f"queries/{query_id}/execute", body)
         task = self._poll(task_id, timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
         if task["status"] == "completed":
+            _check_row_limit(task, strict)
             return self._download(task)
         raise QueryFailedError(f"Saved query failed: {task.get('error', task['status'])}")
 

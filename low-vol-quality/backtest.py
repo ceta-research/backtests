@@ -196,7 +196,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         if verbose:
             print(f"    Fetching {chunk_label}...")
 
-        parquet_bytes = client.query(price_sql, format="parquet", limit=10000000,
+        parquet_bytes = client.query(price_sql, format="parquet",
                                      timeout=600, verbose=verbose,
                                      memory_mb=16384, threads=6)
         if not parquet_bytes:

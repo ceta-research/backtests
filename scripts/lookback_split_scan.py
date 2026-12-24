@@ -900,7 +900,7 @@ def main(argv=None):
             ).fetchall()]
             split_rows = []
             for sql in splits_queries(syms) or ():
-                split_rows += cr.query(sql, verbose=False, limit=1000000, timeout=600) or []
+                split_rows += cr.query(sql, verbose=False, timeout=600) or []
             leg = scan_leg(res, con, split_rows, bt, exchanges, rules=rules,
                            offset_days=offset_days, not_artifact=args.not_artifact)
         finally:

@@ -122,7 +122,6 @@ def fetch_price_batch(cr, symbols, lookback_date, verbose=False):
             parquet_bytes = cr.query(
                 sql,
                 format="parquet",
-                limit=2_000_000,
                 timeout=300,
                 verbose=verbose,
                 memory_mb=RESOURCES["memoryMb"],

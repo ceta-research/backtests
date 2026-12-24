@@ -472,7 +472,7 @@ def filter_by_liquidity(con, symbols, target_date, lookback_days=90,
     return passed, filtered
 
 
-def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, timeout=None,
+def query_parquet(client, sql, con, table_name, verbose=False, limit=None, timeout=None,
                   memory_mb=None, threads=None, max_retries=3):
     """Query API as parquet, load directly into DuckDB. Returns row count.
 
@@ -482,7 +482,8 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, ti
         con: duckdb.Connection
         table_name: str - DuckDB table name to create
         verbose: bool - print debug info
-        limit: int - max rows
+        limit: ignored - use LIMIT in the SQL. A result your plan's row cap cut loads as it is,
+            with a line on stderr
         timeout: int, float or None - query timeout in seconds (None uses the plan default)
         memory_mb: int or None - server-side memory (e.g. 16384 for backtests)
         threads: int or None - server-side threads (e.g. 6 for backtests)
@@ -494,7 +495,7 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=1000000, ti
     # Retry loop for handling corrupted parquet downloads (transient FMP download errors)
     for attempt in range(max_retries):
         try:
-            parquet_bytes = client.query(sql, format="parquet", limit=limit, timeout=timeout,
+            parquet_bytes = client.query(sql, format="parquet", timeout=timeout,
                                          verbose=verbose, memory_mb=memory_mb, threads=threads)
         except Exception as e:
             # cr_client rejects a truncated download ("Corrupted parquet file: ...") before DuckDB sees it
@@ -876,7 +877,7 @@ class LtpExits:
         # One row per symbol (9,900 rows / 9,900 symbols, checked 2026-10-09).
         # Ordered so a symbol with two rows always keeps its latest delisting (the dict keeps the last row).
         rows = self._query("SELECT symbol, delistedDate FROM delisted_companies WHERE delistedDate IS NOT NULL"
-                           " ORDER BY symbol, delistedDate", limit=100000)
+                           " ORDER BY symbol, delistedDate")
         self.delisted = {r["symbol"]: date.fromisoformat(str(r["delistedDate"])[:10]) for r in rows or []}
         self.missing = self.filled = self.closed = 0
         self.fills = []
@@ -990,7 +991,7 @@ class LtpExits:
                 SELECT {cols} FROM stock_eod e JOIN m ON e.symbol = m.symbol
                 WHERE e.date >= '{first}' AND e.date < '{after}'
                   AND e.dateEpoch >= m.a AND e.dateEpoch < m.b AND e.adjClose > 0
-            """, limit=1000000, timeout=600, memory_mb=16384, threads=6) or []
+            """, timeout=600, memory_mb=16384, threads=6) or []
             if rows:
                 import duckdb
                 tmp = duckdb.connect()   # never the topic's con: its prices_cache stays as it was

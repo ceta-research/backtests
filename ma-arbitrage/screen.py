@@ -122,7 +122,7 @@ LIMIT 50
     if verbose:
         print(f"Running screen: last {days} days")
 
-    result = client.query(sql, format="json", timeout=120, limit=100,
+    result = client.query(sql, format="json", timeout=120,
                           memory_mb=4096, threads=2)
 
     if isinstance(result, dict) and "error" in result:
