@@ -1746,7 +1746,7 @@ def load_base(tmp, ref, name="data_utils.py"):
     return mod, src
 
 
-CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return"}
+CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return", "query_parquet"}
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
 
 
@@ -1754,7 +1754,8 @@ def ast_failures(base_src):
     """Every function, class and constant of BASE's data_utils is unchanged, except the four that
     gained a default-off kwarg (and in LtpExits only the methods that carry it). get_benchmark_return's
     exit_offset_days and LtpExits' end_date and results_block fractions come from the run window
-    (scripts/test_run_window.py checks them off)."""
+    (scripts/test_run_window.py checks them off). query_parquet's timeout now defaults to None
+    (scripts/test_cr_client_resources.py checks it)."""
     old, new = ast.parse(base_src), ast.parse(open(os.path.join(ROOT, "data_utils.py")).read())
 
     def names(tree):
