@@ -908,9 +908,8 @@ class CetaResearch:
             project_id: UUID string.
         """
         resp = self._delete_with_csrf(f"{self.base_url}/projects/{project_id}")
-        if resp.status_code != 200:
+        if resp.status_code != 204:
             raise ExecutionError(f"Delete project failed ({resp.status_code}): {resp.text[:500]}")
-        return resp.json()
 
     def upsert_file(self, project_id, path, content, content_encoding=None):
         """Create or update a file in a project.
@@ -956,9 +955,8 @@ class CetaResearch:
             file_path: File path within the project.
         """
         resp = self._delete_with_csrf(f"{self.base_url}/projects/{project_id}/files/{file_path}")
-        if resp.status_code != 200:
+        if resp.status_code != 204:
             raise ExecutionError(f"Delete file failed ({resp.status_code}): {resp.text[:500]}")
-        return resp.json()
 
     def run_project(self, project_id, entry_path=None, cpu_count=None,
                     ram_mb=None, disk_mb=None, timeout_seconds=None,

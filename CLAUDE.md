@@ -3,7 +3,7 @@
 ## Before you change anything
 
 - `results/` and `charts/` are in `.gitignore` but tracked (force-added), and published numbers depend on them. Superseded files are kept on purpose (see a `RESULTS_PROVENANCE.md`). Never `git add -A`, `git clean`, or `git rm --cached` there. Add a results file by path with `git add -f`.
-- `cloud_runner` writes the caller's API key into the uploaded `_run.py` or `_run_screen.py` wrapper.
+- `cloud_runner` writes the caller's API key into the uploaded `_run.py` or `_run_screen.py` wrapper. `examples/projects_example.py` does the same in its `run.py`, and deletes that file after the run.
 
 <!-- shared:public-rules v3. Every public repo of ours carries this block word for word; change it in all of them at once, never in one repo alone. -->
 ## Rules for every change
