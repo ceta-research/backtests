@@ -154,6 +154,10 @@ def test_submit_and_positional_calls():
         check(second["resources"] == {"executionTimeoutSeconds": 45, "memoryMb": 4096, "threads": 2},
               f"_submit positional: {second!r}")
     with Api([ACCEPTED]) as api:
+        api.client._submit("SELECT 1")
+        body = api.bodies[0]
+        check("resources" not in body and body["options"]["timeout"] == 300, f"_submit with no timeout: {body!r}")
+    with Api([ACCEPTED]) as api:
         api.client.query_saved(7, {"a": 1}, 60, 10)
         body = api.bodies[0]
         check(body["parameters"] == {"a": 1}, f"query_saved positional: {body!r}")
