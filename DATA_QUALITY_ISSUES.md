@@ -1730,7 +1730,7 @@ of 10.
 
 `commonDividendsPaid` can be right where the net field isn't. On 4,582 of the 22,310 `paid_basis` rows it is within 1.25
 times the calendar: 601668.SS 2010 and 2012 yield on the dividends-and-interest line while the common field holds the
-dividends. The audit's `paid_excess` (net over common) is above 1.25 on such rows.
+dividends. The audit's `paid_excess` (net over common) is above 1.25 on 4,500 of them.
 
 **What it can't see: a price restated for a demerger or rights issue.** The close and the cap then share the wrong price, and
 the calendar yield is wrong with them (REM.JO, ICG.L and NMDC.NS hold 5 of the 11 wrong `agrees` rows). On the NSE
