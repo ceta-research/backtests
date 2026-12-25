@@ -2026,8 +2026,9 @@ CAM, two reused tickers, accepted.
   `fund_flag` removes it under ur-1, ur-2 and ur-3, and Cameron's 2015 line-year leaves the book.
 
 `scripts/instrument_scan.py` looks for more of these in every line a results file held. Run over the
-lines the eight data-checks topics held in December 2026, it and a hand check of the names around its
-findings give these, with ur-7's handling:
+lines the eight data-checks topics' files listed in December 2026, it and a hand check of the names
+around its findings give these, with ur-7's handling. cyclical-timing's files list at most 10 names a
+period, so its other names wait for its rerun, whose files the scan refuses unless they list every one:
 
 | Line | What changed | Handling in ur-7 |
 |---|---|---|

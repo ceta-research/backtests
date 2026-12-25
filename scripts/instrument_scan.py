@@ -14,8 +14,9 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from same_bars_scan import held_lines, rules   # noqa: E402
-from split_check import MAX_SQL, grouped, spans, sql_list   # noqa: E402
+from same_bars_scan import rules   # noqa: E402
+from split_check import MAX_SQL, grouped, invested, spans, sql_list   # noqa: E402
+from verify_floor_guard import held_symbols   # noqa: E402
 
 
 def _same_cik(symbol, day, company, detail=" The bars run on."):
@@ -45,13 +46,25 @@ REVIEWED = (
 
 
 def holds(res):
-    """List each held symbol, rebalance day and actual exit bar or last possible pricing day."""
-    out = []
+    """List each held symbol, rebalance day and recorded exit bar or last possible pricing day. A line sold at its
+    last traded price exits on that bar, and in a file of both exit methods it is held even if its row leaves it out.
+    A row that lists fewer names than it held is refused."""
+    fills = {(f["symbol"], f["entry_date"][:10]): f["last_bar"][:10] for f in (res.get("ltp") or {}).get("fills") or []}
+    out = dict(fills) if res.get("exit_method") == "both" else {}
     for row in res["period_data"]:
+        names = held_symbols(row) - {""}
+        if invested(row) and len(names) < row["stocks_held"]:
+            raise ValueError(f"{res.get('universe')} lists {len(names)} of the {row['stocks_held']} names held on "
+                             f"{row['rebalance_date'][:10]}: rerun its backtest with --full-holdings")
         exits = {h["symbol"]: h["exit_bar"][:10] for h in row.get("holdings_full") or [] if h.get("exit_bar")}
         for symbol, reb, _, _, end in spans({"period_data": [row]}):
-            out.append((symbol, reb, exits.get(symbol, end)))
-    return sorted(out)
+            out[symbol, reb] = exits.get(symbol) or fills.get((symbol, reb), end)
+    return sorted((*line, day) for line, day in out.items())
+
+
+def held_lines(res):
+    """Every symbol holds() lists."""
+    return {symbol for symbol, *_ in holds(res)}
 
 
 COLUMNS = ("signal", "symbol", "last_old", "first_new", "note")
@@ -62,7 +75,7 @@ WITH held AS (
     SELECT symbol, exchange, UPPER(TRIM(companyName)) AS company, TRY_CAST(ipoDate AS DATE) AS ipo
     FROM profile
 ), pairs AS (
-    SELECT a.symbol, b.symbol AS twin
+    SELECT DISTINCT a.symbol, b.symbol AS twin
     FROM profiles a JOIN held USING (symbol)
     JOIN profiles b ON a.exchange = b.exchange AND a.company = b.company AND a.symbol <> b.symbol
     WHERE a.company <> ''
@@ -213,7 +226,8 @@ def _report(leg):
 
 
 def _write_record(path, legs):
-    """Replace the record atomically once all legs have been judged."""
+    """Replace the record atomically once all legs have been judged. A topic's first record makes its folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False)
     try:
         with tmp:
@@ -232,7 +246,8 @@ def main(argv=None, client=None):
     if client is None:
         from cr_client import CetaResearch
         client = CetaResearch()
-    books = [_read(path) for path in args.results]
+    # one entry for the same bytes: gate 15 refuses a sha256 with two
+    books = list({book[1]: book for book in map(_read, args.results)}.values())
     rows = findings(client, {s for *_, res in books for s in held_lines(res)})
     legs = [_leg(*book, rows) for book in books]
     for leg in legs:

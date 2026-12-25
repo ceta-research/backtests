@@ -164,7 +164,8 @@ class Client(Warehouse):
         for i, (s, t) in enumerate(TWIN.items()):
             for sym, side, name, ex in zip((s, s + "-B"), ("line", "twin"), t["names"], t["exchanges"]):
                 bars += [(sym, *x) for x in t[side]]
-                profile.append((sym, ex, f"{name} {i}" if name == "Twin Co" else name, None))
+                row = (sym, ex, f"{name} {i}" if name == "Twin Co" else name, None)
+                profile += [row] * (2 if s in ("TW59", "TWAFTER19") else 1)   # a second profile row adds no shared day
         bars += [("PLAIN", i, 10.0, 100.0) for i in range(200)] + [("PLAIN", 201, 0.0, 100.0), ("PLAIN", 202, None, None)]
         income += [("PLAIN", *FY(y, "0000000123")) for y in (2018, 2019, 2020)]
         self.load("stock_eod", (("symbol", "VARCHAR"), ("date", "VARCHAR"), ("close", "DOUBLE"),
@@ -225,8 +226,9 @@ def find_failures(mod):
 NEW = "2020-06-01"
 
 
-def leg(*rows, starts=None, ends=None):
-    """A results dict: rows (rebalance, exit, holdings, {symbol: exit bar}); starts and ends {symbol: day}."""
+def leg(*rows, starts=None, ends=None, fills=(), method="ltp"):
+    """A results dict: rows (rebalance, exit, holdings, {symbol: exit bar}); starts and ends {symbol: day}; fills
+    (symbol, rebalance, last bar)."""
     lines = lambda day, d: {"lines": [{"symbol": s, day: x, "evidence": "e"} for s, x in d.items()]}
     period = []
     for reb, ext, held, bars in rows:
@@ -240,7 +242,8 @@ def leg(*rows, starts=None, ends=None):
         ur["line_starts"] = lines("first_day", starts)
     if ends:
         ur["line_ends"] = lines("last_day", ends)
-    return {"universe": "LEG", "period_data": period, "universe_rules": ur}
+    return {"universe": "LEG", "period_data": period, "universe_rules": ur, "exit_method": method,
+            "ltp": {"fills": [dict(zip(("symbol", "entry_date", "last_bar"), x)) for x in fills]}}
 
 
 def finding(signal="reuse", symbol="A", first_new=NEW):
@@ -270,6 +273,16 @@ JUDGE = [   # what, the leg, the findings, reviews, then the (signal, symbol) le
      [("reuse", "A")]),
     ("the other name of that row, still held", leg(CLOSED, ends={"B": "2020-03-02"}), [finding(symbol="B")], (),
      [("reuse", "B")], []),
+    ("sold at its last price before the switch", leg(ACROSS, fills=[("A", "2020-01-01", "2020-03-02")]), [finding()],
+     (("A", "reuse", NEW, "reused", "e"),), [], [("reuse", "A")]),
+    ("another period's last price", leg(BEFORE, ACROSS, fills=[("A", "2019-07-01", "2019-09-02")]), [finding()],
+     (("A", "reuse", NEW, "reused", "e"),), [("reuse", "A")], []),
+    ("another line's last price", leg(ACROSS, fills=[("B", "2020-01-01", "2020-03-02")]), [finding()],
+     (("A", "reuse", NEW, "reused", "e"),), [("reuse", "A")], []),
+    ("a last price for a line its row leaves out", leg(ACROSS, fills=[("C", "2020-01-01", "2020-07-02")]),
+     [finding(symbol="C")], (), [], []),
+    ("the same in a file of both exit methods", leg(ACROSS, fills=[("C", "2020-01-01", "2020-07-02")], method="both"),
+     [finding(symbol="C")], (), [("reuse", "C")], []),
     ("an exit window that reaches the day", leg(("2019-11-22", "2020-05-22", "A", {}), ends={"A": "2020-01-01"}),
      [finding()], (), [("reuse", "A")], []),
     ("one hold before and one across", leg(BEFORE, ACROSS, ends={"A": "2020-01-01"}), [finding()], (),
@@ -320,6 +333,9 @@ def judge_failures(mod):
         f.append(f"holds: {mod.holds(cash)}, {mod.holds(leg(CLOSED))}")
     if mod.holds(leg(BEFORE)) != [("A", "2019-07-01", "2020-01-12"), ("B", "2019-07-01", "2020-01-12")]:
         f.append(f"holds with no exit bar: {mod.holds(leg(BEFORE))}")
+    if mod.holds({k: v for k, v in leg(BEFORE).items() if k not in ("ltp", "exit_method")}) != mod.holds(leg(BEFORE)) or \
+            mod.holds({**leg(BEFORE), "ltp": None}) != mod.holds(leg(BEFORE)):
+        f.append("holds of a file with no ltp block")
     return f
 
 
@@ -352,15 +368,16 @@ def main_failures(mod):
     f = []
     held = lambda *names: leg(("2019-01-01", "2019-03-01", ",".join(names), {}))
     legs = {"clean.json": held("PLAIN"), "found.json": held("RE1", "PLAIN"), "other.json": held(*HELD),
-            "cash.json": leg()}
+            "cash.json": leg(), "short.json": held("PLAIN", "PLAIN2")}
+    legs["short.json"]["period_data"][0]["holdings"] = "PLAIN"   # one of the two names held
     with tempfile.TemporaryDirectory() as tmp:
         path = lambda n: os.path.join(tmp, n)
         for name, res in legs.items():
             with open(path(name), "w") as fh:
                 json.dump(res, fh, indent=1)
-        out = path("legs.json")
-        code, text = run(mod, [path("clean.json"), path("found.json"), path("cash.json"), "--json", out],
-                         client := Client())
+        out = path("instrument_scan/legs.json")   # in a folder no earlier scan made
+        code, text = run(mod, [path("clean.json"), path("found.json"), path("cash.json"), path("clean.json"), "--json",
+                               out], client := Client())
         if len(client.sent) != 1:
             f.append(f"main on three legs whose lines fit one query sends {len(client.sent)}")
         rec = json.load(open(out)) if os.path.exists(out) else {}
@@ -368,7 +385,8 @@ def main_failures(mod):
                for x in rec.get("legs", [])]
         want = [("clean.json", "LEG", 1, [], []), ("found.json", "LEG", 2, ["RE1"], []), ("cash.json", "LEG", 0, [], [])]
         if code != 1 or got != want or "RE1" not in text:
-            f.append(f"main on three legs exits {code!r} and records {got}")
+            f.append(f"main on three legs, one named twice, exits {code!r} and records {got}")
+            return f
         shas = [hashlib.sha256(open(path(x["file"]), "rb").read()).hexdigest() for x in rec.get("legs", [])]
         if [x["sha256"] for x in rec.get("legs", [])] != shas or tmp in json.dumps(rec):
             f.append("the record's sha256s aren't the files', or it names their folder")
@@ -376,13 +394,18 @@ def main_failures(mod):
             code, _ = run(mod, [path(n) for n in names], client := Client())
             if code != 0 or len(client.sent) != ("clean.json" in names):
                 f.append(f"main on {names} exits {code!r} after {len(client.sent)} queries")
+        listing = lambda: sorted(os.listdir(os.path.dirname(out)))
+        before, limit, listed = open(out).read(), mod.MAX_SQL, listing()
+        code, _ = run(mod, [path("clean.json"), path("short.json"), "--json", out], client := Client())
+        if not isinstance(code, ValueError) or "--full-holdings" not in str(code) or client.sent or \
+                open(out).read() != before:
+            f.append(f"a leg that lists one of its two names: main gives {code!r} after {len(client.sent)} queries")
         # a later query fails: the record on disk stays as it was, with nothing left beside it
-        before, limit, listing = open(out).read(), mod.MAX_SQL, sorted(os.listdir(tmp))
         try:
             mod.MAX_SQL = max(len(mod.fetch_sql([s])[0]) for s in HELD) + 200
             code, _ = run(mod, [path("other.json"), "--json", out], failing := Client(fail_at=2))
             if not isinstance(code, RuntimeError) or len(failing.sent) != 2 or open(out).read() != before or \
-                    sorted(os.listdir(tmp)) != listing:
+                    listing() != listed:
                 f.append(f"a failed second query: main gives {code!r}, the record or the folder changed")
         finally:
             mod.MAX_SQL = limit
@@ -523,11 +546,21 @@ MUTANTS = {   # name: [(text in instrument_scan.py, its replacement), ...]
     "the other move ignored": [(" AND own_move > twin_move", "")],
     "a fall ignored": [("ABS(LN(a.price / LAG(a.price) OVER days))", "LN(a.price / LAG(a.price) OVER days)")],
     "later switches counted too": [("QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, twin ORDER BY d) = 1", "")],
-    "the actual exit bar ignored": [("exits.get(symbol, end)", "end")],
-    "the scheduled exit used for the window": [("exits.get(symbol, end)", 'exits.get(symbol, row["exit_date"])')],
+    "the actual exit bar ignored": [("exits.get(symbol) or fills", "fills")],
+    "the scheduled exit used for the window": [("(symbol, reb), end)", '(symbol, reb), row["exit_date"])')],
+    "the last price's bar ignored": [("fills.get((symbol, reb), end)", "end")],
+    "a last price read in any period": [
+        ("fills.get((symbol, reb), end)", "{s: d for (s, _), d in fills.items()}.get(symbol, end)")],
+    "the other book of both exit methods ignored": [('dict(fills) if res.get("exit_method") == "both" else {}', "{}")],
+    "a line its row leaves out always held": [('dict(fills) if res.get("exit_method") == "both" else {}', "dict(fills)")],
+    "a row that lists fewer names accepted": [('len(names) < row["stocks_held"]', "False")],
+    "a second profile row adds shared days": [("SELECT DISTINCT a.symbol", "SELECT a.symbol")],
+    "the record's folder not made": [("path.parent.mkdir(parents=True, exist_ok=True)", "pass")],
+    "a file named twice recorded twice": [
+        ("list({book[1]: book for book in map(_read, args.results)}.values())", "list(map(_read, args.results))")],
     "names in the full list alone ignored": [('spans({"period_data": [row]})',
                                               'spans({"period_data": [dict(row, holdings_full=[])]})')],
-    "the ticker CASH ignored": [("return sorted(out)", 'return sorted(x for x in out if x[0] != "CASH")')],
+    "the ticker CASH ignored": [("for line, day in out.items()", 'for line, day in out.items() if line[0] != "CASH"')],
     "line starts ignored": [("if symbol in starts and reb < starts[symbol]:", "if False:")],
     "line ends ignored at entry": [("if symbol in ends and reb > ends[symbol]:", "if False:")],
     "a purchase on the first day refused": [("reb < starts[symbol]", "reb <= starts[symbol]")],
