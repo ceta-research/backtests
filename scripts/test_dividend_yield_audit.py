@@ -79,7 +79,6 @@ LINES = {
     "NOCAP": ({"y": 0.15, "cap": 0.0}, "unexplained"),
     "NODIV": ({"divs": []}, "unchecked"),
     "ZERODIV": ({"divs": [(100, 0.0)]}, "unchecked"),
-    "OLDDIV": ({"divs": [(485, 0.5)]}, "unchecked"),          # outside both windows
     "HALF": ({"y": 0.025, "cap": 2000.0, "shares": 200.0}, "reads_low"),
     "STRADDLE": ({"divs": [(400, 0.7), (100, 0.17)], "y": 0.05}, "unexplained"),   # 0.71 and 2.9
     "NOPROFILE": ({"exchange": None}, "agrees"),
@@ -89,6 +88,12 @@ LINES = {
     "NEGPX": ({"px": -4.0, "y": 0.15, "paid": -150.0, "net_paid": -150.0}, "share_basis"),
     "O.QUIET": ({"y": 0.0}, None), "NEGYIELD": ({"y": -0.05}, None), "NULLYIELD": ({"y": None}, None),
 }
+# A dividend this many days before the period end: the year's and the lag window's sums. (365, 0] days back is the
+# year, (485, 120] the lag.
+WINDOWS = {0: (1.0, None), 119: (1.0, None), 120: (1.0, 1.0), 364: (1.0, 1.0), 365: (None, 1.0), 484: (None, 1.0),
+           485: (None, None)}
+LINES.update({f"DIV{d}": ({"y": 0.1, "cap": 500.0, "shares": 50.0, "divs": [(d, 1.0)]},
+                          "agrees" if any(w) else "unchecked") for d, w in WINDOWS.items()})
 FX = {"GBP": 0.8, "GEL": 3.2, "HKD": 8.0, "CNY": 6.4}   # currency units per dollar: GEL/GBP 4, CNY/HKD 0.8
 TYPES = {"symbol": "VARCHAR", "dateEpoch": "UINTEGER", "period": "VARCHAR", "reportedCurrency": "VARCHAR",
          "exchange": "VARCHAR", "currency": "VARCHAR"}
@@ -110,7 +115,32 @@ HAND = (("FIFTH", "2020-12-31", "X", "scale", 0.25, 200.0, "e"),
 CONSTANTS = [("BAND", (0.8, 9.0)), ("BAND", (0.1, 1.25)), ("BAND", (0.8, 1.2)), ("BAR_DAYS", 400), ("BAR_DAYS", 11),
              ("BAR_DAYS", 13), ("YEAR_DAYS", 460), ("LAG_DAYS", 0), ("LAG_DAYS", 100), ("PRICE_TOL", 0.0),
              ("FX_GAP", 2.0), ("NCI_MIN", 0.5), ("NCI_MIN", 0.05), ("NSE_OFFSET", 0), ("NSE_TOL", 0.5)]
-MUTANTS = []   # (label, text in dividend_yield_audit.py, its replacement)
+MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
+    ("pence closes read as pounds", "bar / units AS close", "bar AS close"),
+    ("pence dividends read as pounds", "current_div / units AS dps", "current_div AS dps"),
+    ("a day's lowest bar", "adjClose DESC, close DESC) AS bar", "adjClose, close) AS bar"),
+    ("frozen on the year before only", "px = lag(px) OVER w OR px = lead(px) OVER w", "px = lag(px) OVER w"),
+    ("a currency cause without the cap's own price", " AND cap_ratio {band}", ""),
+    ("a currency cause that moves the yield away", "abs(ln(x) - ln(fx)) < abs(ln(x))", "TRUE"),
+    ("a price cause that moves the yield away", "abs(ln(x) + ln(px_ratio)) < abs(ln(x))", "TRUE"),
+    ("a price cause on a pound price", " AND NOT unconverted", ""),
+    ("a cause with no dividends paid", " OR paid_ratio IS NULL", ""),
+    ("interest in dividends paid, another reporter", "report = 'CNY'", "report = 'USD'"),
+    ("no class cap from two caps", "paid_ratio NOT {band} OR nci", "nci"),
+    ("common dividends of 0 kept", "nullif(commonDividendsPaid, 0)", "commonDividendsPaid"),
+    ("lines without a profile dropped", "LEFT JOIN profiles", "JOIN profiles"),
+    ("the year window's far edge", "> f.epoch - {year})", ">= f.epoch - {year})"),
+    ("the lag window's far edge", "> f.epoch - {year + lag}", ">= f.epoch - {year + lag}"),
+    ("quarterly ratios", "period = 'FY' AND dividendYield > 0", "dividendYield > 0"),
+    ("quarterly prices", "period = 'annual'", "period <> 'x'"),
+    ("the smallest of two dividends paid", "ORDER BY paid DESC", "ORDER BY paid"),
+    ("the rate upside down", "'rep_rate / trade_rate'", "'trade_rate / rep_rate'"),
+    ("a split on the bar's own day", "> m.session_day", ">= m.session_day"),
+    ("a split with no denominator", " AND s.denominator > 0", ""),
+    ("bond series", "r.series IN ('EQ', 'BE') AND ", ""),
+    ("the yield floor left out", "vendor_yield >= ", "vendor_yield > "),
+    ("a cut result taken", "strict=True", "strict=False"),
+]
 
 
 def back(days, end=FY):
@@ -118,12 +148,11 @@ def back(days, end=FY):
 
 
 class YieldWarehouse(Warehouse):
-    """The tables the audit reads, filled from LINES and NSE, with a second, lower copy of PLAIN's rows. fail_on:
-    the number of the query from which every one raises."""
+    """The tables the audit reads, filled from LINES and NSE, with a second, lower copy of PLAIN's rows. Built
+    once (WAREHOUSE): the checks only read it."""
 
-    def __init__(self, fail_on=None):
+    def __init__(self):
         super().__init__([])
-        self.fail_on, self.kwargs = fail_on, []
         fr, km, cf, inc, bs, ev, pr, dv, eod, sp, raw = ([] for _ in range(11))
         fy = utc_epoch(FY)
         for s, (change, _) in LINES.items():
@@ -178,11 +207,21 @@ class YieldWarehouse(Warehouse):
     def table(self, name, columns, rows):
         self.load(name, [(c, TYPES.get(c, "DOUBLE")) for c in columns.split()], rows)
 
+
+class Client:
+    """What CetaResearch() hands main(): WAREHOUSE's rows, the options each query came with, or a failure."""
+
+    def __init__(self, fail=False):
+        self.fail, self.kwargs = fail, []
+
     def query(self, sql, **kw):
         self.kwargs.append(kw)
-        if self.fail_on and len(self.kwargs) >= self.fail_on:
+        if self.fail:
             raise RuntimeError("the query failed")
-        return super().query(sql)
+        return WAREHOUSE.query(sql)
+
+
+WAREHOUSE = YieldWarehouse()
 
 
 def load(text=None):
@@ -205,7 +244,7 @@ def close_to(got, want):
 
 def row_failures(mod):
     """fy_sql(): one row per positive yield, its cause, and the ratios on the lines that pin a unit."""
-    rows = YieldWarehouse().query(mod.fy_sql())
+    rows = WAREHOUSE.query(mod.fy_sql())
     got = {r["symbol"]: r for r in rows}
     out = [f"{s}: {got[s]['cause'] if s in got else None}, want {want}" for s, (_, want) in LINES.items()
            if (got[s]["cause"] if s in got else None) != want]
@@ -228,25 +267,15 @@ def row_failures(mod):
         out.append(f"NOPROFILE: exchange {got['NOPROFILE']['exchange']!r}")
     if got["LAGGED"]["dps"] != 0.5 or got["LAGGED"]["dps_lag"] != 2.0:
         out.append("LAGGED: the two dividend windows aren't 0.5 and 2.0")
-    return out
-
-
-def window_failures(mod):
-    """The dividend windows' edges: (365, 0] days back is the year, [120, 485) days back the lag."""
-    out = []
-    for days, want in ((0, (1.0, None)), (119, (1.0, None)), (120, (1.0, 1.0)), (364, (1.0, 1.0)),
-                       (365, (None, 1.0)), (484, (None, 1.0)), (485, (None, None))):
-        wh = YieldWarehouse()
-        wh.con.execute("DELETE FROM dividend_calendar WHERE symbol = 'PLAIN'")
-        wh.con.execute("INSERT INTO dividend_calendar VALUES ('PLAIN', ?, 1.0)", [back(days)])
-        r = wh.query(mod.fy_sql(["PLAIN"]))[0]
+    for d, want in WINDOWS.items():
+        r = got[f"DIV{d}"]
         if (r["dps"], r["dps_lag"]) != want:
-            out.append(f"a dividend {days} days back: windows {(r['dps'], r['dps_lag'])}, want {want}")
+            out.append(f"a dividend {d} days back: windows {(r['dps'], r['dps_lag'])}, want {want}")
     return out
 
 
 def nse_failures(mod):
-    got = {r["symbol"]: r for r in YieldWarehouse().query(mod.nse_sql())}
+    got = {r["symbol"]: r for r in WAREHOUSE.query(mod.nse_sql())}
     out = []
     if sorted(got) != sorted(NSE):
         out.append(f"nse lines {sorted(got)}")
@@ -257,9 +286,9 @@ def nse_failures(mod):
     return out
 
 
-def run_main(mod, *args, fail_on=None):
-    """main(args + --json): (the warehouse, the record or None when no file was written, the error or None)."""
-    wh = YieldWarehouse(fail_on)
+def run_main(mod, *args, fail=False):
+    """main(args + --json): (the client, the record or None when no file was written, the error or None)."""
+    wh = Client(fail)
     with fake_cr_client(wh), tempfile.TemporaryDirectory() as tmp:
         out, err = os.path.join(tmp, "out.json"), None
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -308,13 +337,13 @@ def main_failures(mod):
         out.append(f"--reviewed by kind: {rev.get('by_kind')} ({err!r})")
     if rev.get("missing") != [["GHOST", "2020-12-31"]] or rev.get("changed") != [["CNYPAID", "2020-12-31"]]:
         out.append(f"--reviewed missing {rev.get('missing')}, changed {rev.get('changed')}")
-    _, rec, err = run_main(mod, "--nse", fail_on=1)
+    _, rec, err = run_main(mod, "--nse", fail=True)
     if err is None or rec is not None:
         out.append("a failed query left a --json file, or raised nothing")
     return out
 
 
-CHECKS = (row_failures, window_failures, nse_failures, main_failures)
+CHECKS = (row_failures, nse_failures, main_failures)
 
 
 def failures(mod):

@@ -156,7 +156,7 @@ def fy_sql(symbols=None):
              WHEN paid_ratio NOT {band} OR nci > {NCI_MIN} THEN 'class_cap'
              ELSE 'share_basis' END AS cause,
         frozen, x_year, x_lag, px_ratio, fx, paid_ratio, close, dps, dps_lag
-    FROM evidence"""
+    FROM evidence ORDER BY symbol, epoch"""
     if len(sql) >= MAX_SQL:
         raise ValueError("Too many symbols for one query")
     return sql
@@ -185,7 +185,7 @@ def nse_sql():
     SELECT symbol, fy, CASE WHEN k IS NULL THEN 'no_match'
                            WHEN k BETWEEN 1 - {NSE_TOL} AND 1 + {NSE_TOL} THEN 'same'
                            ELSE 'restated' END AS status, k
-    FROM years LEFT JOIN comparison USING (symbol, epoch)"""
+    FROM years LEFT JOIN comparison USING (symbol, epoch) ORDER BY symbol, epoch"""
 
 
 def hand_rows():
@@ -199,7 +199,7 @@ def _reviewed(hand, rows):
         row = current.get((symbol, fy))
         if row is None:
             missing.append([symbol, fy])
-        elif not math.isclose(row["vendor_yield"], vendor):
+        elif not math.isclose(row["vendor_yield"], vendor, rel_tol=0.01):
             changed.append([symbol, fy])
         else:
             kinds[kind][row["cause"]] += 1
