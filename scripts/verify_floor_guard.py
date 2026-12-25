@@ -46,6 +46,8 @@ Gates:
                its run's rule to each fetch (lag=lag), and neither side swaps it (lag_swaps)
  17 BENCHZERO  no topic backtest fills a missing per-period benchmark return with 0.0
  18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
+ 19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
+               yield SQL in its live screen, or is listed in YIELD_PENDING
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -112,6 +114,8 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    # The audit and topic backtests share the cause and handling of a wrong vendor dividend yield.
+    "dividend_yield.py",
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
     # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
@@ -1487,6 +1491,77 @@ def benchmark_rank_problems(root):
                 if problem:
                     problems.append(f"{path.relative_to(root)} [{key}]: {problem}")
     return count, problems
+
+
+# ---------------------------------------------------------------------------
+# Dividend yield handling (gate 19).
+YIELD_TOPICS = set()
+YIELD_PENDING = {
+    "defensive-quality": "The screen admits missing yields and must exclude flagged drops.",
+    "dividend-coverage": "The coverage calculation and live screen still use the original inputs.",
+    "dividend-sustainability": "The sustainability score still uses the vendor payout ratio and yield.",
+    "dogs-of-dow": "Both ranking queries still use vendor yields.",
+    "high-yield": "The backtest and the live screen's separate SQL still rank vendor yields.",
+    "high-yield-quality": "The quality filter still reads the vendor payout ratio and yield.",
+    "rising-yield": "All three fiscal years still use the vendor yield and its existing checks.",
+}
+YIELD_FIELD = re.compile(r"\bdividendYield\b", re.I)
+YIELD_SQL = re.compile(r"\b(?:SELECT|FROM|WHERE|ORDER BY|HAVING)\b|\.dividendYield\b|"
+                       r"\bdividendYield\s*(?:[<>=*/+-]|IS\b|BETWEEN\b|AS\b|DESC\b|ASC\b)", re.I)
+
+
+def screen_reads_yield(screen):
+    tree = ast.parse(screen)
+    strings = _sql_strings(tree)
+    strings.extend(ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr))
+    return any(YIELD_FIELD.search(s) and YIELD_SQL.search(s) for s in strings)
+
+
+def yield_wiring(src, screen):
+    """Check that the handler built by the backtest fetches, applies, records and supplies the results block."""
+    nodes = list(ast.walk(ast.parse(src)))
+    handlers = {ast.unparse(t) for n in nodes if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+                and _callee(n.value) == "YieldHandling" for t in n.targets}
+    calls = {(ast.unparse(n.func.value), n.func.attr) for n in nodes
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    blocks = {ast.unparse(v) for n in nodes if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values)
+              if getattr(k, "value", None) == "yield_handling"}
+    why = []
+    if not handlers:
+        why.append("builds no YieldHandling")
+    elif not any(f"{h}.block()" in blocks for h in handlers):
+        why.append('writes no "yield_handling" block from its handler')
+    else:
+        handlers = {h for h in handlers if f"{h}.block()" in blocks}
+        for method in ("fetch", "apply", "record"):
+            handlers = {h for h in handlers if (h, method) in calls}
+            if not handlers:
+                why.append(f"missing YieldHandling.{method} call on the same handler")
+                break
+    if screen_reads_yield(screen):
+        why.append("screen.py reads dividendYield in its own SQL")
+    return why
+
+
+def yield_census(files, screens, opted, pending):
+    """Gate 19's problems as (topic, reason) pairs, including stale entries in either list."""
+    out = []
+    listed = opted | set(pending)
+    for name in sorted(listed - set(files)):
+        out.append((name, "listed, but no such backtest"))
+    for name in sorted(opted.intersection(pending)):
+        out.append((name, "in both YIELD_TOPICS and YIELD_PENDING"))
+    for name, src in sorted(files.items()):
+        if not YIELD_FIELD.search(src):
+            if name in listed:
+                out.append((name, "listed, but names no dividendYield"))
+        elif name not in listed:
+            out.append((name, "names dividendYield, but is in neither YIELD_TOPICS nor YIELD_PENDING"))
+        elif name in opted:
+            out += [(name, why) for why in yield_wiring(src, screens.get(name, ""))]
+        elif re.search(r"\bYieldHandling\b", src):
+            out.append((name, "names YieldHandling, move it from YIELD_PENDING to YIELD_TOPICS"))
+    return out
 
 
 def main():
@@ -2923,6 +2998,59 @@ def main():
     if not checked or not benchmark_rank_problem(probe, "NEW") or benchmark_rank_problem({"NEW": {}}, "NEW"):
         print("    SELF-TEST FAIL: gate 18 must distinguish an explicit rank from an unranked fallback")
         fails.append(("gate 18 coverage", checked))
+
+    # ---- gate 19: each backtest that names dividendYield handles it or is listed as pending
+    files19 = {t: files16[t] for t in all_topics}
+    screens19 = {t: p.read_text() for t in YIELD_TOPICS if (p := ROOT / t / "screen.py").exists()}
+    bad19 = yield_census(files19, screens19, YIELD_TOPICS, YIELD_PENDING)
+    print(f"19 YIELD      {len(YIELD_TOPICS)} topics on yield handling, {len(YIELD_PENDING)} pending, "
+          f"{len(bad19)} problems")
+    for b in bad19:
+        print("    YIELD:", b)
+    fails += [("yield handling", b) for b in bad19]
+
+    # SELF-TESTS. The same backtest passes both gates. Only its lag rule dates caches.
+    ok19 = ok16.replace("SELECT symbol FROM key_metrics", "SELECT symbol, dividendYield FROM financial_ratios")
+    ok19 = ok19.replace('    return {"lag_rule": lag.block()}',
+                        '    yh = YieldHandling()\n'
+                        '    yh.fetch(client, con, sym_filter_sql)\n'
+                        '    yh.apply(con)\n'
+                        '    yh.record(con, rows, day)\n'
+                        '    return {"lag_rule": lag.block(), "yield_handling": yh.block()}')
+    pending19 = 'q = "SELECT dividendYield FROM financial_ratios"\n'
+    clean19 = {"ready": ok19, "waiting": pending19, "unrelated": plain}
+    screen19 = ('"""Uses dividendYield from the backtest."""\nrows = bt.screen_stocks(con, day)\n'
+                'print(rows[0]["dividendYield"])\n')
+
+    def probe19(files, screen=screen19, opted=None):
+        return yield_census(files, {"ready": screen}, {"ready"} if opted is None else opted, {"waiting": "pending"})
+
+    for gate, problems in ((16, lag_census({**census, some_topic: ok19})), (19, probe19(clean19))):
+        if problems:
+            print(f"    SELF-TEST FAIL: gate {gate} faults a wired yield topic: {problems}")
+            fails.append((f"gate {gate} yield false positive", problems))
+    for label, src in (
+            ("no handler", ok19.replace("YieldHandling()", "None")),
+            *((f"no {m}", ok19.replace(f"yh.{m}(", f"# yh.{m}(")) for m in ("fetch", "apply", "record")),
+            ("unrelated apply", ok19.replace("yh.apply(", "other.apply(")),
+            ("no block", ok19.replace('"yield_handling"', '"other"')),
+            ("empty block", ok19.replace("yh.block()", "None")),
+            ("another handler's block", ok19.replace("yh.block()", "other.block()"))):
+        if not probe19({**clean19, "ready": src}):
+            print(f"    SELF-TEST FAIL: gate 19 misses {label}")
+            fails.append(("gate 19 wiring probe", label))
+    for label, found in (
+            ("unlisted reader", probe19({**clean19, "new": pending19})),
+            ("missing backtest", probe19({"ready": ok19})),
+            ("stale entry", probe19({**clean19, "ready": plain})),
+            ("listed twice", probe19({**clean19, "waiting": ok19}, opted={"ready", "waiting"})),
+            ("pending import", probe19({**clean19, "waiting": pending19 + "from dividend_yield import YieldHandling"})),
+            ("pending wired topic", probe19({**clean19, "waiting": ok19})),
+            ("live SQL", probe19(clean19, 'q = f"SELECT {cols}, dividendYield {source}"')),
+            ("live SQL condition", probe19(clean19, 'where = "dividendYield > 0"'))):
+        if not found:
+            print(f"    SELF-TEST FAIL: gate 19 misses {label}")
+            fails.append(("gate 19 census probe", label))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")

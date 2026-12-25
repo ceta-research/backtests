@@ -85,7 +85,47 @@ HANDLING_SETTINGS = [("HANDLING", cause, other) for cause, other in (
     ("class_cap", KEEP))]
 SETTINGS = HANDLING_SETTINGS + [("CALENDAR_MAX", None, 0.3), ("CALENDAR_MAX", None, 0.2), ("USUAL_MIN_ROWS", None, 2),
                                 ("USUAL_MIN_ROWS", None, 4)]
-MUTANTS = []   # (label, text in dividend_yield.py, its replacement)
+MUTANTS = [   # (label, text in dividend_yield.py, its replacement)
+    ("lag yield replaces the vendor's", "round(year_yield, 12)", "round(lag_yield, 12)"),
+    ("wrong guard for a missing year", "THEN 'no_calendar'", "THEN 'few_payments'"),
+    ("a guard drops the row", "policy, 'guarded'", "policy, 'drop'"),
+    ("no payment count guard", "WHEN pays < usual_pays THEN 'few_payments'", ""),
+    ("usual count guarded", "pays < usual_pays", "pays <= usual_pays"),
+    ("all causes set the usual count", "if(cause = 'agrees', pays, NULL)", "pays"),
+    ("minimum payment count", "median(agreed_pays)", "min(agreed_pays)"),
+    ("earlier years only", "FROM windows WINDOW w AS (PARTITION BY symbol)",
+     "FROM windows WINDOW w AS (PARTITION BY symbol ORDER BY epoch ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)"),
+    ("ceiling guarded", "year_yield > {CALENDAR_MAX}", "year_yield >= {CALENDAR_MAX}"),
+    ("common limit off", "{YIELD_AGREE[1]} * cap *", "cap *"),
+    ("common at the limit removed", "abs(c.commonDividendsPaid) >", "abs(c.commonDividendsPaid) >="),
+    ("common tested on the year alone", "greatest(year_yield, lag_yield)", "year_yield"),
+    ("payout kept", "cause <> 'paid_basis' AS payout_ok", "TRUE AS payout_ok"),
+    ("guarded payout kept", "cause <> 'paid_basis' AS payout_ok",
+     "cause <> 'paid_basis' OR guard IS NOT NULL AS payout_ok"),
+    ("nonpositive yields audited", "AND dividendYield > 0 {where}", "{where}"),
+    ("nonpositive yields checked", "r.dividendYield > 0 AND r.dividendYield", "r.dividendYield"),
+    ("a second apply allowed", 'raise ValueError(f"{ratios} already has yield_action")',
+     'return "dividendpayoutratio" in columns'),
+    ("a changed or second yield accepted", "r.dividendYield IS DISTINCT FROM h.vendor_yield", "h.vendor_yield IS NULL"),
+    ("missing year accepted", "IS DISTINCT FROM h.vendor_yield", "<> h.vendor_yield"),
+    ("missing cash column ignored", "if cash is not None:",
+     'if cash is not None and "commonDividendsPaid" in [c[0] for c in con.execute(f"DESCRIBE {cash}").fetchall()]:'),
+    ("ratios committed before cash",
+     'if cash is not None:\n                _apply_cash(con, cash)\n            con.execute("COMMIT")',
+     'con.execute("COMMIT")\n            if cash is not None:\n                _apply_cash(con, cash)'),
+    ("cut result accepted", "if client.last_query_cut:", "if False:"),
+    ("empty result left untyped", "typed_if_empty(con, \"yield_handling\", count, HANDLING_COLUMNS)", ""),
+    ("dropped rows deleted", "AND r.dividendYield > 0\n",
+     "AND r.dividendYield > 0 WHERE h.action IS DISTINCT FROM 'drop'\n"),
+    ("vendor yield ranked", "r.dividendYield, h.used_yield", "r.dividendYield, h.vendor_yield"),
+    ("rule on every vendor yield", "CASE WHEN {t}.yield_action IN ('keep', 'guarded') THEN {t}.vendor_yield END",
+     "{t}.vendor_yield"),
+    ("rule on every used yield", "CASE WHEN {t}.yield_action IN ('keep', 'guarded') THEN {t}.vendor_yield END",
+     "{t}.dividendYield"),
+    ("current reads_low reviewed", ' and back > 0', ""),
+    ("a repeated date appended", "self.periods[day] =", "self.periods[(day, len(self.periods))] ="),
+    ("guarded counted as replace", "counts[action] += n", "counts['replace' if action == 'guarded' else action] += n"),
+]
 
 
 class Client:
