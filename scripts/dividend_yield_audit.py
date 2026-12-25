@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Audit positive fiscal-year dividend yields and count the causes by exchange.
 
-The vendor yield agrees if either dividend window supports it. Missing prices give no_price.
+The vendor yield agrees if either dividend window supports it, or reads calendar_only when it does and the cash flow
+holds no dividends paid to test it on. Missing prices give no_price.
 The cap_currency and price_basis checks look for a currency or price correction that improves
 the match. A yield without calendar evidence is unchecked. Other yields can be reads_low,
 paid_basis, class_cap, share_basis or unexplained.
@@ -23,10 +24,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for path in (ROOT, os.path.join(ROOT, "scripts")):
     if path not in sys.path:
         sys.path.insert(0, path)
-from data_utils import DATA_CHECKS_V1, SUBUNIT_CURRENCY, _ccy_sql   # noqa: E402
+from data_utils import DATA_CHECKS_V1, SUBUNIT_CURRENCY, YIELD_AGREE, _ccy_sql   # noqa: E402
 from split_check import MAX_SQL, sql_list   # noqa: E402
 
-BAND = (0.8, 1.25)
+BAND = YIELD_AGREE
 BAR_DAYS = 12
 YEAR_DAYS = 365
 LAG_DAYS = 120
@@ -83,7 +84,8 @@ def _inputs():
         SELECT symbol, dateEpoch AS epoch, max(marketCap) AS cap FROM key_metrics WHERE period = 'FY' GROUP BY ALL
     ), cash AS (
         SELECT symbol, dateEpoch AS epoch, reportedCurrency,
-               abs(coalesce(nullif(commonDividendsPaid, 0), netDividendsPaid)) AS paid
+               abs(coalesce(nullif(netDividendsPaid, 0), commonDividendsPaid)) AS paid,
+               abs(commonDividendsPaid) AS common
         FROM cash_flow_statement WHERE period = 'FY'
         QUALIFY row_number() OVER (PARTITION BY symbol, dateEpoch ORDER BY paid DESC NULLS LAST, reportedCurrency) = 1
     ), equity AS (
@@ -107,7 +109,7 @@ def _inputs():
         FROM {_once("dividend_calendar", "adjDividend", DIV_REPEAT_DAYS)} d JOIN years f ON d.symbol = f.symbol
           AND d.epoch > f.epoch - {year + lag} AND d.epoch <= f.epoch GROUP BY ALL
     ), inputs AS (
-        SELECT f.*, {_ccy_sql('coalesce(reportedCurrency, ratio_ccy)')} AS report, cap, paid, nci, px, n,
+        SELECT f.*, {_ccy_sql('coalesce(reportedCurrency, ratio_ccy)')} AS report, cap, paid, common, nci, px, n,
                bar IS NULL AND coalesce(repeated, false) AS frozen,
                bar / units AS close, current_div / units AS dps, lag_div / units AS dps_lag
         FROM years f LEFT JOIN caps USING (symbol, epoch) LEFT JOIN cash USING (symbol, epoch)
@@ -136,6 +138,7 @@ def _ratios():
                {_ratio('y * close / dps', 'y close dps')} AS x_year,
                {_ratio('y * close / dps_lag', 'y close dps_lag')} AS x_lag,
                {_ratio('y / (paid / cap)', 'y paid cap')} AS paid_ratio,
+               {_ratio('paid / common', 'paid common')} AS paid_excess,
                {_ratio('cap / (px * n)', 'cap px n')} AS cap_ratio,
                {_ratio('px / close', 'px close')} AS raw_ratio
         FROM converted
@@ -152,7 +155,7 @@ def fy_sql(symbols=None):
     band = f"BETWEEN {lo} AND {hi}"
     sql = f"""{_base(symbols)}, {_inputs()}, {_ratios()}
     SELECT symbol, exchange, fy, y AS vendor_yield,
-        CASE WHEN x_year {band} OR x_lag {band} THEN 'agrees'
+        CASE WHEN x_year {band} OR x_lag {band} THEN if(paid_ratio IS NULL, 'calendar_only', 'agrees')
              WHEN close IS NULL THEN 'no_price'
              WHEN unconverted AND abs(ln(fx)) > {FX_GAP} AND cap_ratio {band}
                   AND (miss IS NULL OR least(abs(ln(x_year / fx)), abs(ln(x_lag / fx))) < miss) THEN 'cap_currency'
@@ -162,10 +165,12 @@ def fy_sql(symbols=None):
              WHEN miss IS NULL THEN 'unchecked'
              WHEN greatest(x_year, x_lag) < {lo} THEN 'reads_low'
              WHEN least(x_year, x_lag) < {lo} OR paid_ratio IS NULL THEN 'unexplained'
-             WHEN report = 'CNY' THEN 'paid_basis'
-             WHEN paid_ratio NOT {band} OR nci > {NCI_MIN} THEN 'class_cap'
+             WHEN paid_ratio NOT {band} THEN 'class_cap'
+             WHEN report = 'CNY' OR paid_excess > {hi} AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})
+             THEN 'paid_basis'
+             WHEN nci > {NCI_MIN} THEN 'class_cap'
              ELSE 'share_basis' END AS cause,
-        frozen, x_year, x_lag, px_ratio, fx, paid_ratio, cap, close, dps, dps_lag
+        frozen, x_year, x_lag, px_ratio, fx, paid_ratio, paid_excess, cap, close, dps, dps_lag
     FROM evidence ORDER BY symbol, epoch"""
     if len(sql) >= MAX_SQL:
         raise ValueError("Too many symbols for one query")

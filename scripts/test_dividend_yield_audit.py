@@ -31,7 +31,7 @@ from test_split_check import EOD_COLUMNS, Warehouse, fake_cr_client   # noqa: E4
 FY = date(2020, 12, 31)
 PLAIN = {"y": 0.05, "cap": 1000.0, "paid": -50.0, "net_paid": -50.0, "shares": 100.0, "px": 10.0, "nci": 0.0,
          "ccy": "USD", "quote": "USD", "exchange": "NYSE", "bars": [(0, 10.0)], "divs": [(100, 0.5)], "splits": [],
-         "px_next": None}
+         "px_next": None, "px_prev": None}
 # line: (its changes from PLAIN, the cause it must get). bars and divs are (days before the period end, value).
 LINES = {
     "PLAIN": ({}, "agrees"),
@@ -67,24 +67,33 @@ LINES = {
                      "divs": [(400, 50.0), (100, 130.0)], "y": 0.20, "paid": -200.0, "net_paid": -200.0},
                     "cap_currency"),   # 1.54 on the year, and 4, the rate, on the lag
     "PRICELOWLAG": ({"px": 4.0, "cap": 400.0, "y": 0.125, "divs": [(400, 0.5), (100, 0.9)]}, "price_basis"),
+    "POUNDPRICE": ({"quote": "GBp", "ccy": "GEL", "exchange": "LSE", "bars": [(0, 1000.0)], "divs": [(100, 50.0)],
+                    "y": 0.20, "cap": 2000.0, "paid": -400.0, "net_paid": -400.0}, "share_basis"),   # px unconverted
     "OTHERPRICE": ({"px": 4.0, "y": 0.125, "paid": -125.0, "net_paid": -125.0},
                    "share_basis"),   # the cap is on the close, not on this price
     "SPLITPRICE": ({"px": 2.0, "cap": 200.0, "shares": 500.0, "y": 0.24}, "price_basis"),   # the count split since
     "PRICENOCAP": ({"px": 4.0, "cap": 0.0, "y": 0.125}, "price_basis"),
     "REPEATDIV": ({"divs": [(100, 0.5), (97, 0.5)]}, "agrees"),        # one payment on two dates
+    "SPECIAL": ({"divs": [(100, 0.5), (99, 0.3)], "y": 0.08, "cap": 625.0, "shares": 62.5}, "agrees"),
     "TWODIVS": ({"divs": [(100, 0.5), (96, 0.5)]}, "reads_low"),
     "LATERSPLIT": ({"px": 2.5, "shares": 400.0}, "agrees"),   # both sides on the later split's basis
     "FROZEN": ({"bars": [(20, 10.0)], "px_next": 10.0}, "no_price"),
+    "FROZENBEFORE": ({"bars": [(20, 10.0)], "px_prev": 10.0}, "no_price"),
     "GONE": ({"bars": [(13, 10.0)], "px_next": 11.0}, "no_price"),
     "DAY12": ({"bars": [(12, 10.0), (30, 99.0)]}, "agrees"),
     "FUTUREBAR": ({"bars": [(-1, 10.0)]}, "no_price"),        # the day after the period end
     "TWOBARS": ({"bars": [(1, 99.0), (0, 10.0)]}, "agrees"),  # the last one is the close
     "CNYPAID": ({"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "y": 0.15, "paid": -150.0, "net_paid": -150.0},
                 "paid_basis"),
+    "PREFERRED": ({"y": 0.15, "net_paid": -150.0}, "paid_basis"),   # the yield counts more than the common 50
+    "PREFERREDPART": ({"y": 0.24, "paid": -185.0, "net_paid": -240.0}, "share_basis"),   # 1.3 of the 4.8
+    "PREFERREDAGREES": ({"net_paid": -50.0, "paid": -30.0}, "agrees"),
+    "CNYTWOCAPS": ({"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "y": 0.15}, "class_cap"),
     "TWOCAPS": ({"y": 0.125, "cap": 1000.0}, "class_cap"),    # the yield's own cap is 400
     "MINORITY": ({"y": 0.15, "paid": -150.0, "net_paid": -150.0, "nci": 0.3}, "class_cap"),
     "SMALLMINORITY": ({"y": 0.15, "paid": -150.0, "net_paid": -150.0, "nci": 0.1}, "share_basis"),
     "NETONLY": ({"y": 0.15, "paid": 0.0, "net_paid": -150.0}, "share_basis"),   # common 0: the net field stands in
+    "COMMONONLY": ({"y": 0.15, "paid": -150.0, "net_paid": 0.0}, "share_basis"),   # and the other way round
     "NOPAID": ({"y": 0.15, "paid": 0.0, "net_paid": 0.0}, "unexplained"),
     "NOCAP": ({"y": 0.15, "cap": 0.0}, "unexplained"),
     "NODIV": ({"divs": []}, "unchecked"),
@@ -92,7 +101,8 @@ LINES = {
     "HALF": ({"y": 0.025, "cap": 2000.0, "shares": 200.0}, "reads_low"),
     "STRADDLE": ({"divs": [(400, 0.7), (100, 0.17)], "y": 0.05}, "unexplained"),   # 0.71 and 2.9
     "NOPROFILE": ({"exchange": None}, "agrees"),
-    "NOSTATEMENTS": ({"cap": None}, "agrees"),                # only the ratios row, a bar and a dividend
+    "NOSTATEMENTS": ({"cap": None}, "calendar_only"),         # only the ratios row, a bar and a dividend
+    "NOPAIDAGREES": ({"paid": 0.0, "net_paid": 0.0}, "calendar_only"),
     "NOFX": ({"quote": "XXX", "ccy": "YYY", "exchange": "OTC", "y": 0.15, "paid": -150.0, "net_paid": -150.0},
              "share_basis"),                                  # no rate: no currency or price cause
     "NEGPX": ({"px": -4.0, "y": 0.15, "paid": -150.0, "net_paid": -150.0}, "share_basis"),
@@ -135,7 +145,18 @@ MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
     ("pence closes read as pounds", "bar / units AS close", "bar AS close"),
     ("pence dividends read as pounds", "current_div / units AS dps", "current_div AS dps"),
     ("a day's lowest bar", "adjClose DESC, close DESC) AS bar", "adjClose, close) AS bar"),
-    ("frozen on the year before only", "px = lag(px) OVER w OR px = lead(px) OVER w", "px = lag(px) OVER w"),
+    ("frozen on the year before only", " OR px = lead(px) OVER w", ""),
+    ("frozen on the year after only", "px = lag(px) OVER w OR ", ""),
+    ("a second amount within days dropped", "PARTITION BY symbol, {values} ORDER", "PARTITION BY symbol ORDER"),
+    ("quarterly caps", "FROM key_metrics WHERE period = 'FY'", "FROM key_metrics"),
+    ("quarterly dividends paid", "FROM cash_flow_statement WHERE period = 'FY'", "FROM cash_flow_statement"),
+    ("quarterly equity", "FROM balance_sheet WHERE period = 'FY'", "FROM balance_sheet"),
+    ("a yield with no dividends paid agrees", "if(paid_ratio IS NULL, 'calendar_only', 'agrees')", "'agrees'"),
+    ("the yield tested on common dividends", "nullif(netDividendsPaid, 0), commonDividendsPaid",
+     "nullif(commonDividendsPaid, 0), netDividendsPaid"),
+    ("preferred dividends unseen",
+     " OR paid_excess > {hi} AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})", ""),
+    ("any preferred dividends blamed", " AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})", ""),
     ("a currency cause without the cap's own price", " AND cap_ratio {band}\n", "\n"),
     ("a currency cause that moves the yield away", "least(abs(ln(x_year / fx)), abs(ln(x_lag / fx))) < miss", "TRUE"),
     ("a price cause that moves the yield away",
@@ -152,8 +173,8 @@ MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
     ("a hand entry's cap unread", ' and _near(row["cap"], cap, tolerance)', ""),
     ("a cause with no dividends paid", " OR paid_ratio IS NULL", ""),
     ("interest in dividends paid, another reporter", "report = 'CNY'", "report = 'USD'"),
-    ("no class cap from two caps", "paid_ratio NOT {band} OR nci", "nci"),
-    ("common dividends of 0 kept", "nullif(commonDividendsPaid, 0)", "commonDividendsPaid"),
+    ("no class cap from two caps", "WHEN paid_ratio NOT {band} THEN 'class_cap'", ""),
+    ("net dividends of 0 kept", "nullif(netDividendsPaid, 0)", "netDividendsPaid"),
     ("lines without a profile dropped", "LEFT JOIN profiles", "JOIN profiles"),
     ("the year window's far edge", "> f.epoch - {year})", ">= f.epoch - {year})"),
     ("the lag window's far edge", "> f.epoch - {year + lag}", ">= f.epoch - {year + lag}"),
@@ -179,7 +200,7 @@ class YieldWarehouse(Warehouse):
 
     def __init__(self):
         super().__init__([])
-        fr, km, cf, inc, bs, ev, pr, dv, eod, sp, raw = ([] for _ in range(11))
+        fr, km, cf, bs, ev, pr, dv, eod, sp, raw = ([] for _ in range(10))
         fy = utc_epoch(FY)
         for s, (change, _) in LINES.items():
             x = {**PLAIN, **change}
@@ -187,19 +208,19 @@ class YieldWarehouse(Warehouse):
             if s != "NOSTATEMENTS":
                 km.append((s, fy, "FY", x["cap"]))
                 cf.append((s, fy, "FY", x["paid"], x["net_paid"], x["ccy"]))
-                inc.append((s, fy, "FY", x["shares"]))
                 bs.append((s, fy, "FY", x["nci"] * 100, 100.0))
                 ev.append((s, fy, "annual", x["px"], x["shares"]))
                 ev.append((s, fy, "quarter", 77.0, 1.0))
-            if x["px_next"] is not None:
-                ev.append((s, utc_epoch(date(2021, 12, 31)), "annual", x["px_next"], x["shares"]))
+            ev += [(s, utc_epoch(date(y, 12, 31)), "annual", x[k], x["shares"])
+                   for y, k in ((2019, "px_prev"), (2021, "px_next")) if x[k] is not None]
             if x["exchange"]:
                 pr.append((s, x["exchange"], x["quote"]))
             eod += [(s, back(d), c) for d, c in x["bars"]]
             dv += [(s, back(d), a) for d, a in x["divs"]]
         fr += [("PLAIN", fy, "FY", 0.01, "USD"), ("PLAIN", fy, "Q4", 0.9, "USD")]
-        km.append(("PLAIN", fy, "FY", 1.0))
-        cf.append(("PLAIN", fy, "FY", -1.0, -1.0, "EUR"))
+        km += [("PLAIN", fy, "FY", 1.0), ("PLAIN", fy, "Q4", 9999.0)]
+        cf += [("PLAIN", fy, "FY", -1.0, -1.0, "EUR"), ("PLAIN", fy, "Q4", -900.0, -900.0, "USD")]
+        bs.append(("SMALLMINORITY", fy, "Q4", 90.0, 100.0))
         pr.append(("PLAIN", "ZZZ", "ZZZ"))
         eod.append(("PLAIN", back(0), 3.0))   # a second bar on the day, its adjClose and close lower
         for s, ((end, close, printed, days, splits), _) in NSE.items():
@@ -216,7 +237,6 @@ class YieldWarehouse(Warehouse):
         self.table("key_metrics", "symbol dateEpoch period marketCap", km)
         self.table("cash_flow_statement", "symbol dateEpoch period commonDividendsPaid netDividendsPaid "
                    "reportedCurrency", cf)
-        self.table("income_statement", "symbol dateEpoch period weightedAverageShsOut", inc)
         self.table("balance_sheet", "symbol dateEpoch period minorityInterest totalEquity", bs)
         self.table("enterprise_values", "symbol dateEpoch period stockPrice numberOfShares", ev)
         self.table("profile", "symbol exchange currency", pr)
@@ -261,6 +281,7 @@ def load(text=None):
         spec = importlib.util.spec_from_file_location("dya", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        mod.ROOT = ROOT   # a mutant's own path is the temp folder's
     return mod
 
 
@@ -278,13 +299,14 @@ def row_failures(mod):
         out.append("a line-year has two rows")
     if out:
         return out
-    if [s for s in ("FROZEN", "GONE") if got[s]["frozen"]] != ["FROZEN"] or got["DAY12"]["frozen"]:
-        out.append("frozen isn't FROZEN alone")
+    if [s for s in got if got[s]["frozen"]] != ["FROZEN", "FROZENBEFORE"]:
+        out.append("frozen isn't FROZEN and FROZENBEFORE alone")
     for s, field, want in (("PLAIN", "vendor_yield", 0.05), ("PLAIN", "x_year", 1.0), ("PLAIN", "paid_ratio", 1.0),
                            ("LAGGED", "x_lag", 1.0), ("LAGGED", "x_year", 4.0), ("PENCE", "close", 10.0),
                            ("PENCE", "dps", 0.5), ("POUNDCAP", "fx", 4.0), ("POUNDCAP", "px_ratio", 0.25),
                            ("CONVERTED", "fx", 0.8), ("CONVERTED", "px_ratio", 1.0), ("PRICELOW", "px_ratio", 0.4),
-                           ("TWOCAPS", "paid_ratio", 2.5), ("STRADDLE", "x_year", 0.05 * 10 / 0.17)):
+                           ("TWOCAPS", "paid_ratio", 2.5), ("PREFERRED", "paid_excess", 3.0),
+                           ("STRADDLE", "x_year", 0.05 * 10 / 0.17)):
         if not close_to(got[s][field], want):
             out.append(f"{s}: {field} {got[s][field]}, want {want}")
     if got["PLAIN"]["fy"] != "2020-12-31" or got["PLAIN"]["exchange"] != "NYSE":
@@ -395,6 +417,7 @@ def main():
     bad = hand_list_failures(load()) + failures(load())
     with open(PATH) as fh:
         text = fh.read()
+    bad += [f"the unchanged text: {f}" for f in failures(load(text))]
     for name, value in CONSTANTS:
         mod = load()
         if not hasattr(mod, name):
