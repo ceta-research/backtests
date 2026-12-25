@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Audit positive fiscal-year dividend yields and count the causes by exchange.
 
-The vendor yield agrees if either dividend window supports it, or reads calendar_only when it does and the cash flow
-holds no dividends paid to test it on. Missing prices give no_price.
+The vendor yield agrees if either dividend window supports it, or reads calendar_only when it does and there are no
+dividends paid or no cap to test it on. Missing prices give no_price.
 The cap_currency and price_basis checks look for a currency or price correction that improves
 the match. A yield without calendar evidence is unchecked. Other yields can be reads_low,
 paid_basis, class_cap, share_basis or unexplained.
@@ -85,9 +85,10 @@ def _inputs():
     ), cash AS (
         SELECT symbol, dateEpoch AS epoch, reportedCurrency,
                abs(coalesce(nullif(netDividendsPaid, 0), commonDividendsPaid)) AS paid,
-               abs(commonDividendsPaid) AS common
+               abs(netDividendsPaid) AS net, abs(commonDividendsPaid) AS common
         FROM cash_flow_statement WHERE period = 'FY'
-        QUALIFY row_number() OVER (PARTITION BY symbol, dateEpoch ORDER BY paid DESC NULLS LAST, reportedCurrency) = 1
+        QUALIFY row_number() OVER (PARTITION BY symbol, dateEpoch ORDER BY paid DESC NULLS LAST, reportedCurrency,
+                                   common DESC NULLS LAST, net DESC NULLS LAST) = 1
     ), equity AS (
         SELECT symbol, dateEpoch AS epoch,
                max({_ratio('minorityInterest / totalEquity', 'minorityInterest totalEquity')}) AS nci
@@ -109,7 +110,7 @@ def _inputs():
         FROM {_once("dividend_calendar", "adjDividend", DIV_REPEAT_DAYS)} d JOIN years f ON d.symbol = f.symbol
           AND d.epoch > f.epoch - {year + lag} AND d.epoch <= f.epoch GROUP BY ALL
     ), inputs AS (
-        SELECT f.*, {_ccy_sql('coalesce(reportedCurrency, ratio_ccy)')} AS report, cap, paid, common, nci, px, n,
+        SELECT f.*, {_ccy_sql('coalesce(reportedCurrency, ratio_ccy)')} AS report, cap, paid, net, common, nci, px, n,
                bar IS NULL AND coalesce(repeated, false) AS frozen,
                bar / units AS close, current_div / units AS dps, lag_div / units AS dps_lag
         FROM years f LEFT JOIN caps USING (symbol, epoch) LEFT JOIN cash USING (symbol, epoch)
@@ -138,7 +139,7 @@ def _ratios():
                {_ratio('y * close / dps', 'y close dps')} AS x_year,
                {_ratio('y * close / dps_lag', 'y close dps_lag')} AS x_lag,
                {_ratio('y / (paid / cap)', 'y paid cap')} AS paid_ratio,
-               {_ratio('paid / common', 'paid common')} AS paid_excess,
+               {_ratio('net / common', 'net common')} AS paid_excess,
                {_ratio('cap / (px * n)', 'cap px n')} AS cap_ratio,
                {_ratio('px / close', 'px close')} AS raw_ratio
         FROM converted

@@ -87,6 +87,10 @@ LINES = {
                 "paid_basis"),
     "PREFERRED": ({"y": 0.15, "net_paid": -150.0}, "paid_basis"),   # the yield counts more than the common 50
     "PREFERREDPART": ({"y": 0.24, "paid": -185.0, "net_paid": -240.0}, "share_basis"),   # 1.3 of the 4.8
+    "PREFERREDLAG": ({"y": 0.15, "net_paid": -150.0, "divs": [(400, 0.5), (100, 0.2)]}, "paid_basis"),   # 7.5 and 3
+    "EXCESSEDGE": ({"y": 0.075, "paid": -60.0, "net_paid": -75.0}, "share_basis"),   # net 1.25 times common, not over
+    "TIEDLOW": ({"y": 0.15, "net_paid": -150.0}, "share_basis"),   # a second row ties on net, its common 150
+    "TIEDHIGH": ({"y": 0.15, "paid": -150.0, "net_paid": -150.0}, "share_basis"),   # and one with a common of 50
     "PREFERREDAGREES": ({"net_paid": -50.0, "paid": -30.0}, "agrees"),
     "CNYTWOCAPS": ({"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "y": 0.15}, "class_cap"),
     "TWOCAPS": ({"y": 0.125, "cap": 1000.0}, "class_cap"),    # the yield's own cap is 400
@@ -94,6 +98,7 @@ LINES = {
     "SMALLMINORITY": ({"y": 0.15, "paid": -150.0, "net_paid": -150.0, "nci": 0.1}, "share_basis"),
     "NETONLY": ({"y": 0.15, "paid": 0.0, "net_paid": -150.0}, "share_basis"),   # common 0: the net field stands in
     "COMMONONLY": ({"y": 0.15, "paid": -150.0, "net_paid": 0.0}, "share_basis"),   # and the other way round
+    "COMMONNULL": ({"y": 0.15, "paid": -150.0, "net_paid": None}, "share_basis"),
     "NOPAID": ({"y": 0.15, "paid": 0.0, "net_paid": 0.0}, "unexplained"),
     "NOCAP": ({"y": 0.15, "cap": 0.0}, "unexplained"),
     "NODIV": ({"divs": []}, "unchecked"),
@@ -102,6 +107,7 @@ LINES = {
     "STRADDLE": ({"divs": [(400, 0.7), (100, 0.17)], "y": 0.05}, "unexplained"),   # 0.71 and 2.9
     "NOPROFILE": ({"exchange": None}, "agrees"),
     "NOSTATEMENTS": ({"cap": None}, "calendar_only"),         # only the ratios row, a bar and a dividend
+    "NOCAPAGREES": ({"cap": 0.0}, "calendar_only"),
     "NOPAIDAGREES": ({"paid": 0.0, "net_paid": 0.0}, "calendar_only"),
     "NOFX": ({"quote": "XXX", "ccy": "YYY", "exchange": "OTC", "y": 0.15, "paid": -150.0, "net_paid": -150.0},
              "share_basis"),                                  # no rate: no currency or price cause
@@ -157,6 +163,11 @@ MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
     ("preferred dividends unseen",
      " OR paid_excess > {hi} AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})", ""),
     ("any preferred dividends blamed", " AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})", ""),
+    ("preferred dividends at the edge", "paid_excess > {hi}", "paid_excess >= {hi}"),
+    ("preferred dividends on the year alone", " OR x_lag / paid_excess {band}", ""),
+    ("the lower common of two tied rows", "common DESC NULLS LAST", "common"),
+    ("an excess with no net dividends", "'net / common', 'net common'", "'paid / common', 'paid common'"),
+    ("a yield with no cap agrees", "if(paid_ratio IS NULL,", "if(paid IS NULL OR paid = 0,"),
     ("a currency cause without the cap's own price", " AND cap_ratio {band}\n", "\n"),
     ("a currency cause that moves the yield away", "least(abs(ln(x_year / fx)), abs(ln(x_lag / fx))) < miss", "TRUE"),
     ("a price cause that moves the yield away",
@@ -219,7 +230,8 @@ class YieldWarehouse(Warehouse):
             dv += [(s, back(d), a) for d, a in x["divs"]]
         fr += [("PLAIN", fy, "FY", 0.01, "USD"), ("PLAIN", fy, "Q4", 0.9, "USD")]
         km += [("PLAIN", fy, "FY", 1.0), ("PLAIN", fy, "Q4", 9999.0)]
-        cf += [("PLAIN", fy, "FY", -1.0, -1.0, "EUR"), ("PLAIN", fy, "Q4", -900.0, -900.0, "USD")]
+        cf += [("PLAIN", fy, "FY", -1.0, -1.0, "EUR"), ("PLAIN", fy, "Q4", -900.0, -900.0, "USD"),
+               ("TIEDLOW", fy, "FY", -150.0, -150.0, "USD"), ("TIEDHIGH", fy, "FY", -50.0, -150.0, "USD")]
         bs.append(("SMALLMINORITY", fy, "Q4", 90.0, 100.0))
         pr.append(("PLAIN", "ZZZ", "ZZZ"))
         eod.append(("PLAIN", back(0), 3.0))   # a second bar on the day, its adjClose and close lower
@@ -309,6 +321,8 @@ def row_failures(mod):
                            ("STRADDLE", "x_year", 0.05 * 10 / 0.17)):
         if not close_to(got[s][field], want):
             out.append(f"{s}: {field} {got[s][field]}, want {want}")
+    if got["COMMONONLY"]["paid_excess"] is not None or got["COMMONNULL"]["paid_excess"] is not None:
+        out.append("paid_excess without net dividends isn't NULL")
     if got["PLAIN"]["fy"] != "2020-12-31" or got["PLAIN"]["exchange"] != "NYSE":
         out.append(f"PLAIN: fy {got['PLAIN']['fy']!r}, exchange {got['PLAIN']['exchange']!r}")
     if got["NOPROFILE"]["exchange"] != "(none)":

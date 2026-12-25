@@ -1711,15 +1711,15 @@ that fits, in this order:
 
 | Cause | What the row shows | Example | Proposed handling at a rerun |
 |---|---|---|---|
-| `calendar_only` | agrees, but the cash flow holds no dividends paid to test; on 16,492 of 20,230 the vendor's own dividend per share is the calendar's sum | TATE.L to 2004, BVT.JO 2011 | keep it and disclose the count |
+| `calendar_only` | agrees, but there are no dividends paid (19,991 rows) or no cap (239) to test it on; on 16,492 the vendor's own dividend per share is the calendar's sum | TATE.L to 2004, BVT.JO 2011 | keep it and disclose the count |
 | `no_price` | no close in the 12 days to the period end, so the cap rests on a price from another date; 53,136 of 81,770 repeat a neighbouring year's price | CCL.AX, on a repeated price in every row to 2024 | drop the row |
 | `cap_currency` | the cap is in the trading currency, labelled as the reporting one | BGEO.L and TBCG.L, pounds filed as lari | drop the row |
 | `price_basis` | the price in the cap isn't the close: restated, or another class's | TRTN, SBSP3.SA before its 2026 split | use the calendar yield |
 | `unchecked` | a close, but no calendar dividend | 601668.SS 2009 | disclose the count |
 | `reads_low` | under 0.8 times the calendar yield | BARC.L 2000 to 2002, on too many shares | can't top a yield ranking, but as an earlier year it fakes a rise: review the picks |
 | `unexplained` | the two windows disagree, or there is no paid or cap to compare | GGBR4.SA 2020 | disclose the count |
-| `paid_basis` | the net dividends paid count more than the ordinary dividend: interest and profits paid for a yuan reporter, preferred or minority dividends elsewhere | 601390.SS, 3698.HK, WFC 2021 | use the calendar yield and no payout ratio; no coverage either where `commonDividendsPaid` is too high |
-| `class_cap` | the yield isn't its own dividends paid over the `key_metrics` cap, or minority holders own over a fifth of the equity | VIRT 2020 | use the calendar yield |
+| `class_cap` | the yield isn't its own dividends paid over the `key_metrics` cap, or, checked after `paid_basis`, minority holders own over a fifth of the equity | VIRT 2020 | use the calendar yield |
+| `paid_basis` | the net dividends paid count more than the ordinary dividend. A yuan reporter: the PRC line counts interest and profits paid. Elsewhere: preferred or minority dividends put net over 1.25 times common, and dividing by that brings the yield within the band | 601390.SS, 3698.HK, WFC 2021 | use the calendar yield and no payout ratio; no coverage either where `commonDividendsPaid` is too high |
 | `share_basis` | what is left above 1.25: a share count or a predecessor's figures on another basis | TATE.L 2005 to 2012, DD 2016, CUZ 2003 | use the calendar yield, and review the picks |
 
 A cause says where to look first; it isn't a verdict. Against 220 line-years that rising-yield's review sourced from company
