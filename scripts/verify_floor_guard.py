@@ -28,8 +28,8 @@ Gates:
                data_utils names), each of them has
                dropped MAX_SINGLE_RETURN only with check M at every market-cap floor, passes its
                DataChecks cfg (cfg=dc.cfg) to LtpExits, calls dc.hand after each filter_returns, and
-               their committed results hold no data_checks block but mode "on" (on dc-3, also no
-               unreviewed factor flag or stale hand entry: scripts/factor_review.py, and no
+               their committed results hold no data_checks block but mode "on" (on dc-3 or later, also
+               nothing scripts/factor_review.py's problems() refuses, and no
                unexplained identical-bars pair in same_bars), none holds
                BCE-PY.TO in a period exiting on or after BCE_PY_FROM or a stale one-off entry in its
                dividend_streak block, and one whose cost_model
@@ -61,7 +61,8 @@ import tempfile
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parent.parent)]
 import chart_utils   # noqa: E402  (gate 18)
 import cost_conventions   # noqa: E402  (gate 15 on a results file that states its cost convention)
-import factor_review   # noqa: E402  (gate 15 on dc-3 results)
+import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
+import factor_review   # noqa: E402  (gate 15 on results with a hand list)
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -832,7 +833,7 @@ def forward_hits(tree):
 
 
 # ---------------------------------------------------------------------------
-# Data checks dc-1 to dc-3 (gate 15). They replace filter_returns' 200% return cap one topic at a time,
+# Data checks dc-1 to dc-4 (gate 15). They replace filter_returns' 200% return cap one topic at a time,
 # each at its own rerun: a topic opts in by joining DATA_CHECKS_TOPICS with its number of
 # market-cap floors. The cap may go only where check M reads every floor (cap_used): without M an
 # inflated market cap lets a name into the book whose return only the cap used to drop (SOS, ZEST).
@@ -841,9 +842,12 @@ DATA_CHECKS_TOPICS = {"deleveraging": 1, "cyclical-timing": 2, "defensive-qualit
 # BCE-PY.TO stands in for BCE's common line (ur-2's keep list), but from 2026 its series is a preferred's price: a
 # committed data-checks file may not hold it in a period that exits on or after this day.
 BCE_PY_FROM = "2026-01-01"
-DC_NAMES = ("DATA_CHECKS_V1", "DATA_CHECKS_V2", "DATA_CHECKS_V3", "FACTOR_HAND", "DataChecks", "clean_price_cache",
-            "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check", "cap_used_sql", "CAP_FAIL_TEST",
-            "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
+# The names a topic can take dc-3 or a later version from: its run writes the same_bars block
+DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
+DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
+DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
+            "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
+            "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
             "SAME_BARS_MIN_WINDOWS", "same_bars_twin", "same_bars_pairs")
 DC_KWARGS = ("twin_key", "traded_only")
 RAW_FLOOR = re.compile(r"\bmarketCap\s*>\s*\?")
@@ -1274,7 +1278,7 @@ def dc_results_problem(res, stated=False, lagged=False):
         why = cost_conventions.problem(res)
         if why:
             return why
-    probs = factor_review.problems(res)   # dc-3: every material factor flag reviewed, none stale
+    probs = factor_review.problems(res)   # by its version: every flag that needs review has it, none stale
     return "; ".join(probs[:3]) + (f" (+{len(probs) - 3} more)" if len(probs) > 3 else "") if probs else None
 
 
@@ -1359,11 +1363,7 @@ def dc_wiring(tree, n_floors):
         inner = [c for r in runs for c in ast.walk(r) if isinstance(c, ast.Call) and _callee(c) == fn]
         if not inner or not all(any(k.arg == "dc" for k in c.keywords) for c in inner):
             out.append((0, f"run_single does not pass dc= to {fn}: the checks would default off"))
-    is_v3 = any((isinstance(n, ast.Name) and n.id == "DATA_CHECKS_V3")
-                or (isinstance(n, ast.Attribute) and n.attr == "DATA_CHECKS_V3")
-                or (isinstance(n, ast.alias) and n.name == "DATA_CHECKS_V3")
-                for n in ast.walk(tree))
-    if is_v3:
+    if any(what.removeprefix("import ") in DC_SAME_BARS for _, what in dc_uses(tree)):
         is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                               and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
                               and c.func.attr == "same_bars" and any(k.arg == "ur" for k in c.keywords))
@@ -2541,7 +2541,9 @@ def main():
             ("dc-3 same_bars key omitted", ok15_v3.replace("'same_bars': sb", "'other': sb")),
             ("dc-3 same_bars written to unused dict",
              ok15_v3.replace("output.update(", "unused = (")),
-            ("dc-3 same_bars value ignored", ok15_v3.replace("'same_bars': sb", "'same_bars': None"))):
+            ("dc-3 same_bars value ignored", ok15_v3.replace("'same_bars': sb", "'same_bars': None")),
+            *((f"same_bars skipped by a topic on {name}", ok15_v3.replace("DATA_CHECKS_V3", name)
+               .replace("    sb = dc.same_bars(con, results, ur=ur)\n", "")) for name in DC_SAME_BARS[1:])):
         if not dc_wiring(ast.parse(src), 1):
             print(f"    SELF-TEST FAIL: gate 15 no longer flags {label}")
             fails.append(("gate 15 probe", label))
@@ -2570,24 +2572,30 @@ def main():
         {"rebalance_date": "2025-01-01", "exit_date": "2025-04-01", "portfolio_return": stored, "stocks_held": 1,
          **({"holdings_full": [{"symbol": "A", "return": 0.1, "cost_rate": 0.005}]} if full else {})}]}
 
-    def held(events):
-        # that name held three quarters, on a file with a hand list (dc-3): 0.095, then 0.1 twice, since a name
-        # held alone has no drift to trade. The rows reproduce, so only the factor review can fault its events.
+    def held(events, version="dc-3"):
+        # that name held three quarters, on a file with `version`'s hand terms and an empty list: 0.095, then 0.1
+        # twice, since a name held alone has no drift to trade. The rows reproduce, so only the factor review can
+        # fault its events.
         rows = [{"rebalance_date": d, "exit_date": x, "portfolio_return": p, "spy_return": 0.02, "stocks_held": 1,
                  "holdings_full": [{"symbol": "A", "return": 0.1, "cost_rate": 0.005}]}
                 for d, x, p in (("2024-07-01", "2024-10-01", 0.095), ("2024-10-01", "2025-01-01", 0.1),
                                 ("2025-01-01", "2025-04-01", 0.1))]
         res = {"frequency": "quarterly", "period_data": rows, "cost_model": {"turnover": "trades"},
-               "data_checks": {"mode": "on", "events": events,
-                               "rules": {"factor_hand": {"entries": [], "review_min_pp": 0.1}}}}
+               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {"factor_hand": {
+                   **data_utils.DATA_CHECKS_BY_VERSION[version]["factor_hand"], "entries": []}}}}
         c, x = factor_review._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
         return {**res, "portfolio": {"cagr": round(c, 2)}, "comparison": {"excess_cagr": round(x, 2)}}
+
+    # on dc-4, unlisted flags that each move that leg by about 0.09pp: one is under its 0.15pp joint bar, two aren't
+    small = [{"rebalance_date": d, "symbol": "A", "check": "factor_flag", "reasons": ["band"], "r_adj": 0.1,
+              "r_close": 0.1005} for d in ("2024-07-01", "2024-10-01")]
 
     # a file without its lists is refused whatever its row stores: 0.0 would pass a check that read the row as cash
     for res, bad in (({}, False), ({"data_checks": {"mode": "on"}}, False),
                      (trades(0.095), False), (trades(0.09), True), (trades(0.095, full=False), True),
                      (trades(0.0, full=False), True), (held([]), False),
                      (held([{"rebalance_date": "2024-10-01", "symbol": "A", "check": "hand_stale"}]), True),
+                     (held(small[:1], "dc-4"), False), (held(small, "dc-4"), True), (held(small), False),
                      ({"data_checks": {"mode": "uncapped"}}, True), ({"data_checks": {}}, True),
                      (bce("2025-07-01", "2026-07-01"), True), (bce("2026-07-01", "2026-11-06"), True),
                      (bce("2024-07-01", "2025-07-01"), False), (bce("2025-10-01", "2026-01-01"), True),

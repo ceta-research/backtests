@@ -32,7 +32,7 @@ with --not-artifact and the key its rebuild prints (SYMBOL:REBALANCE:DATE, the s
 bar): it then leaves the rebuilds, the net and the verdict, and the leg's not_artifact lists it. The record keeps
 the every-candidate net beside the confirmed one. A key that matches no candidate is refused. A leg over the bar
 lists why in over_bar; the script exits 0 either way.
-A span the file books through a hand event (data_checks.events: dc-3's hand list reviewed it) has its rebuilds
+A span the file books through a hand event (data_checks.events: check F's hand list reviewed it) has its rebuilds
 listed in the leg's hand_booked, each with its key, its returns (r_booked stays the bars' adjClose return) and its
 entry's kind, hand_kind. A rebuilt entry booked a corrected return (a range books its midpoint), so a rebuild
 would correct it twice: its span's rebuilds leave the rebuilds, both nets and the verdict. A real entry booked
@@ -60,7 +60,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from data_utils import _sql_list, utc_epoch   # noqa: E402
-from factor_review import PPY, _cagr_excess, _rows   # noqa: E402
+from factor_review import PPY, _rows, moved   # noqa: E402
 from verify_floor_guard import held_symbols   # noqa: E402
 
 WINDOW_DAYS = 11        # past a rebalance date: the backtests' next-day entry plus get_prices' 10-day window
@@ -289,17 +289,16 @@ def score(res, held, rebuilt):
     """(effects, recompounded, all rebuilt): each rebuild with its booked and rebuilt return and its own move of
     the leg's excess, and the leg's (CAGR, excess) from its period returns, as stored and with every rebuild."""
     rows = _rows(res)
-    base = [r["portfolio_return"] for r in rows]
     at = {r["rebalance_date"][:10]: i for i, r in enumerate(rows)}
-    x0 = _cagr_excess(res, rows, base)
 
-    def moved(corrections):
-        rets = list(base)
+    def corrected(corrections):
+        deltas = []
         for (s, reb), f in corrections.items():
             r_b, n = held[(s, reb)]
-            rets[at[reb]] += (1 + r_b) * (f - 1) / n
-        return _cagr_excess(res, rows, rets)
+            deltas.append((at[reb], (1 + r_b) * (f - 1) / n))
+        return moved(res, rows, deltas)
 
+    x0 = corrected({})
     effects, total = [], collections.defaultdict(lambda: 1.0)
     for item, f in rebuilt:
         key = (item["symbol"], item["rebalance"])
@@ -308,8 +307,8 @@ def score(res, held, rebuilt):
         r_b, _ = held[key]
         total[key] *= f
         effects.append({**item, "r_booked": r_b, "r_rebuilt": (1 + r_b) * f - 1,
-                        "leg_excess_move": moved({key: f})[1] - x0[1]})
-    return effects, x0, moved(dict(total))
+                        "leg_excess_move": corrected({key: f})[1] - x0[1]})
+    return effects, x0, corrected(total)
 
 
 def _rounded(x, nd=6):

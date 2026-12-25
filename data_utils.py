@@ -1736,12 +1736,13 @@ def validate_price_data(con, max_price_ratio=1000, verbose=True):
 #   N NVDR twins    mark_nvdr_twins() and isin_dedup_sql(twin_key=True).
 #   M market cap    load_cap_check() and cap_used_sql() at every market-cap floor.
 #   F factor flags  DataChecks records stage-1 drift and split events; it changes no price. dc-3 adds a hand
-#                   list (FACTOR_HAND, DataChecks.hand): reviewed returns for the flags that move a leg.
+#                   list (FACTOR_HAND, DataChecks.hand): reviewed returns for the flags that move a leg. dc-4
+#                   bounds the flags left off it together (FACTOR_HAND_V4 holds the entries only it books).
 #   L large moves   DataChecks lists every kept window-bar holding with |ln(1+r)| >= ln 2.
-#   S stale repeats dc-2 and dc-3 (DATA_CHECKS_V2, V3): a run of identical traded rows keeps its first row, in
+#   S stale repeats dc-2 on (DATA_CHECKS_V2): a run of identical traded rows keeps its first row, in
 #                   clean_price_cache() and in LtpExits(traded_only=True, cfg=...) fills.
-# All thresholds live in DATA_CHECKS_V1 (dc-1), DATA_CHECKS_V2 (dc-2) or DATA_CHECKS_V3 (dc-3), which every
-# results file carries.
+# All thresholds live in DATA_CHECKS_V1 to DATA_CHECKS_V4 (dc-1 to dc-4, DATA_CHECKS_BY_VERSION); every results
+# file carries its own version's.
 # ---------------------------------------------------------------------------
 
 DATA_CHECKS_V1 = {
@@ -2123,13 +2124,25 @@ FACTOR_HAND = (
      "printed them), the split not applied; per original share 79.10 on 2026-07-02 to 4 x 17.85 on 2026-10-02, no cash "
      "going ex in the window by B3's marks"),
 )
+# Entries only dc-4 books, in FACTOR_HAND's form: flags under review_min_pp reviewed to bring a leg's joint swap
+# under joint_max_pp. In FACTOR_HAND they would fault every committed dc-3 file that holds their span. A span sits
+# in one of the two lists.
+FACTOR_HAND_V4 = ()
+_HAND_BOOKING = ("reviewed by hand and listed by holding span (symbol, rebalance date, exit date): rebuilt (book "
+                 "the traded close plus the cash paid, on the close's basis, reinvested at the ex-date close; a "
+                 "range books its midpoint), real (the adjClose return stands) or kept (reviewed, can't be "
+                 "rebuilt: adjClose stands); an entry applies only while its holding's adjClose return is within "
+                 "log_tolerance of the one it was checked against (ln(1 + r)), else the holding books adjClose "
+                 "and is listed as hand_stale; ")
 FACTOR_HAND_RULE = ("each band flag whose close-basis swap moves its leg's excess by review_min_pp or more is "
-                    "reviewed by hand and listed by holding span (symbol, rebalance date, exit date): rebuilt (book "
-                    "the traded close plus the cash paid, on the close's basis, reinvested at the ex-date close; a "
-                    "range books its midpoint), real (the adjClose return stands) or kept (reviewed, can't be "
-                    "rebuilt: adjClose stands); an entry applies only while its holding's adjClose return is within "
-                    "log_tolerance of the one it was checked against (ln(1 + r)), else the holding books adjClose "
-                    "and is listed as hand_stale; flags under review_min_pp, and flags on LTP fills, book adjClose")
+                    + _HAND_BOOKING +
+                    "flags under review_min_pp, and flags on LTP fills, book adjClose")
+FACTOR_HAND_RULE_V4 = ("each band flag on window bars whose close-basis swap moves its leg's excess by review_min_pp "
+                       "or more, and enough of the rest that the flags left off the list, all swapped together, move "
+                       "it by less than joint_max_pp, is " + _HAND_BOOKING +
+                       "an entry with no band flag rests on a large_moves listing (check L) or on the leg's "
+                       "split_check record (scripts/split_check.py); flags left off the list book adjClose; LTP "
+                       "fills sit outside this bound, each on the basis its fill records")
 
 
 def _hand_entries(rows):
@@ -2142,14 +2155,18 @@ def _hand_entries(rows):
     return out
 
 
-def _hand_config(rows):
+def _hand_config(rows, rule=FACTOR_HAND_RULE, **bounds):
     import hashlib
     entries = _hand_entries(rows)
-    return {"rule": FACTOR_HAND_RULE, "review_min_pp": 0.1, "log_tolerance": 0.005, "entries": entries,
+    return {"rule": rule, "review_min_pp": 0.1, **bounds, "log_tolerance": 0.005, "entries": entries,
             "entries_sha256": hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()}
 
 
 DATA_CHECKS_V3 = {**DATA_CHECKS_V2, "version": "dc-3", "factor_hand": _hand_config(FACTOR_HAND)}
+# dc-4: dc-3 with the flags left off the hand list bounded together (scripts/factor_review.py)
+DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "version": "dc-4", "factor_hand": _hand_config(
+    FACTOR_HAND + FACTOR_HAND_V4, FACTOR_HAND_RULE_V4, joint_max_pp=0.15)}
+DATA_CHECKS_BY_VERSION = {c["version"]: c for c in (DATA_CHECKS_V1, DATA_CHECKS_V2, DATA_CHECKS_V3, DATA_CHECKS_V4)}
 
 
 def _sig(x, digits=6):
@@ -2816,7 +2833,7 @@ def _event_key(e):
 
 
 class DataChecks:
-    """One leg's data checks (dc-1, dc-2 or dc-3 by cfg): collects what T, N, M, F and L did, for the results file.
+    """One leg's data checks (dc-1 to dc-4 by cfg): collects what T, N, M, F and L did, for the results file.
 
     mode "on" runs every check. mode "uncapped" runs none: it exists for the same-day attribution
     arm, issues no query and leaves every count at 0. Both modes book with max_single_return=None.
@@ -2956,7 +2973,7 @@ class DataChecks:
         return out
 
     def hand(self, clean, entry_date, exit_date, filled=(), record=True):
-        """Check F's hand list (dc-3) on filter_returns' (symbol, raw return, mcap) list, before costs: a listed
+        """Check F's hand list (dc-3 on) on filter_returns' (symbol, raw return, mcap) list, before costs: a listed
         holding of this span books its entry's return when the entry is "rebuilt", and every match logs a
         `hand` event (the booked return, the adjClose return beside it); a match whose adjClose return is more
         than log_tolerance from the listed one logs `hand_stale` and books as given. Names in `filled` (an LTP
@@ -3122,7 +3139,7 @@ class DataChecks:
             if cost_rates is not None:
                 out[-1]["cost_rate"] = cost_rates.get(s)
             adj = self._hand_booked.get((entry_date.isoformat(), s))
-            if adj is not None:   # a dc-3 rebuilt holding: the booked return, its adjClose return beside it
+            if adj is not None:   # a rebuilt holding: the booked return, its adjClose return beside it
                 out[-1]["return_adj"] = adj
         return {"holdings_full": out}
 
@@ -3155,7 +3172,7 @@ class DataChecks:
             "factor_checked": self.factor_checked, "factor_flags": n("factor_flag"),
             "large_moves": len(self.large_moves),
         }
-        if self._hand is not None:   # dc-3 only, so a dc-1 or dc-2 block stays as it was
+        if self._hand is not None:   # dc-3 on, so a dc-1 or dc-2 block stays as it was
             kinds = Counter(e["kind"] for e in ev if e["check"] == "hand")
             counts.update({f"hand_{k}": kinds.get(k, 0) for k in ("rebuilt", "real", "kept")},
                           hand_stale=n("hand_stale"))
