@@ -91,7 +91,7 @@ exec(open({entry_script!r}).read())
 
 
 def run_backtest_cloud(strategy, args_str="", api_key=None, base_url=None,
-                       cpu_count=2, ram_mb=4096, timeout_seconds=600,
+                       cpu_count=1, ram_mb=4096, timeout_seconds=600,
                        verbose=False):
     """Run a backtest on the cloud via the Projects API.
 
@@ -100,8 +100,8 @@ def run_backtest_cloud(strategy, args_str="", api_key=None, base_url=None,
         args_str: CLI arguments as a string (e.g. "--preset us --verbose").
         api_key: API key (falls back to CR_API_KEY env var).
         base_url: API base URL.
-        cpu_count: CPU cores for execution.
-        ram_mb: RAM in MB.
+        cpu_count: CPU cores. The default fits the free plan. Pass more on a paid plan.
+        ram_mb: RAM in MB. The default fits the free plan. Pass more on a paid plan.
         timeout_seconds: Max execution time.
         verbose: Print progress.
 
