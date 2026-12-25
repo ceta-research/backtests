@@ -1,5 +1,7 @@
-"""Diagnose and handle a vendor's positive fiscal-year dividend yields."""
+"""Why a vendor's fiscal-year dividend yield is wrong (fy_sql), and what a screen reads in its place (YieldHandling).
 
+DATA_QUALITY_ISSUES.md has the causes, METHODOLOGY.md ("Dividend Yield Handling") the rule and how a topic opts in.
+"""
 from data_utils import (SUBUNIT_CURRENCY, YIELD_AGREE, YIELD_CEILING, _ccy_sql, _sig, _sql_list, query_parquet,
                         typed_if_empty, utc_date)
 
@@ -157,11 +159,12 @@ CALENDAR_MAX = YIELD_CEILING
 USUAL_MIN_ROWS = 3
 VERSION = "yh-1"
 RULE = (
-    "Apply handling by cause to positive FY yields. Drop clears the yield and flags the row. Replace uses the fiscal "
-    "year's dividends over its closing price, rounded to 12 places. Keep the vendor yield if the calendar yield is "
-    "missing, payments fall below the line's median across all agrees years (including later years, at least "
-    "usual_min_rows), or the calendar yield exceeds calendar_max. On every paid_basis row clear the payout ratio "
-    f"and clear common dividends above {YIELD_AGREE[1]} times cap times the larger of the year and lag yields."
+    "each positive FY dividendYield is handled by its cause: keep reads the vendor's; drop leaves the row with no "
+    "yield; replace reads the calendar's, the fiscal year's dividends over the close at its end, unless that year has "
+    "no dividend, holds fewer payments than the line's median over its agrees years (all of them, at least "
+    "usual_min_rows), or comes to over calendar_max, where the vendor's stays (guarded); a paid_basis row has no "
+    f"payout ratio, and no common dividends paid where they are over {YIELD_AGREE[1]} times cap times the larger of the "
+    "year's calendar yield and the one ending 120 days earlier"
 )
 HANDLING_COLUMNS = ("symbol VARCHAR, filing_epoch BIGINT, cause VARCHAR, action VARCHAR, guard VARCHAR, "
                     "vendor_yield DOUBLE, used_yield DOUBLE, payout_ok BOOLEAN, common_max DOUBLE")
@@ -261,6 +264,7 @@ class YieldHandling:
         self.periods = {}
 
     def fetch(self, client, con, where, verbose=False):
+        """The decisions on the lines of `where`, a condition on symbol, into con's yield_handling."""
         con.execute("DROP TABLE IF EXISTS yield_handling")
         count = query_parquet(client, handling_sql(where), con, "yield_handling", verbose=verbose,
                               memory_mb=16384, threads=6, timeout=900)
@@ -269,6 +273,8 @@ class YieldHandling:
         typed_if_empty(con, "yield_handling", count, HANDLING_COLUMNS)
 
     def apply(self, con, ratios="ratios_cache", cash=None):
+        """Put the used yields in `ratios`, beside vendor_yield and yield_action, and clear the payout ratios and, in
+        `cash`, the common dividends paid that can't be used. Both tables change or neither does."""
         con.execute("BEGIN TRANSACTION")
         try:
             payout = _check_ratios(con, ratios)
