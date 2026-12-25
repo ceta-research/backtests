@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Offline check of scripts/dividend_yield_audit.py on a made-up warehouse (no network).
+"""Offline check of scripts/dividend_yield_audit.py, and the cause SQL it takes from dividend_yield.py, on a made-up
+warehouse (no network).
 
 One line per case, each on one 2020 fiscal-year row unless it says otherwise. The plain line has a price of 10 on
 100 shares, a cap of 1,000, dividends paid of 50 and a calendar dividend of 0.5, so its 5% yield agrees with its
 calendar. LINES holds each other line's changes from that and the cause it must get; the comments say what each one
 is there to catch. The NSE lines carry raw exchange closes beside stock_eod's. main() runs on the same warehouse:
 the counts, --min-yield, --symbols, --reviewed on a made-up hand list, --nse, and --json, which must not be written
-when a query fails. Every changed constant in CONSTANTS and every text replacement in MUTANTS must trip a check.
+when a query fails. Every changed constant in CONSTANTS and every text replacement in MUTANTS must trip a check, in
+whichever of the two files holds it.
 
 Usage:
     python scripts/test_dividend_yield_audit.py [repo root]
@@ -23,13 +25,14 @@ from datetime import date, timedelta
 
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PATH = os.path.join(ROOT, "scripts", "dividend_yield_audit.py")
+PATHS = {"dividend_yield": os.path.join(ROOT, "dividend_yield.py"),
+         "dividend_yield_audit": os.path.join(ROOT, "scripts", "dividend_yield_audit.py")}
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from data_utils import utc_epoch   # noqa: E402
 from test_split_check import EOD_COLUMNS, Warehouse, fake_cr_client   # noqa: E402
 
 FY = date(2020, 12, 31)
-PLAIN = {"y": 0.05, "cap": 1000.0, "paid": -50.0, "net_paid": -50.0, "shares": 100.0, "px": 10.0, "nci": 0.0,
+PLAIN = {"symbol": None, "end": FY, "y": 0.05, "cap": 1000.0, "paid": -50.0, "net_paid": -50.0, "shares": 100.0, "px": 10.0, "nci": 0.0,
          "ccy": "USD", "quote": "USD", "exchange": "NYSE", "bars": [(0, 10.0)], "divs": [(100, 0.5)], "splits": [],
          "px_next": None, "px_prev": None}
 # line: (its changes from PLAIN, the cause it must get). bars and divs are (days before the period end, value).
@@ -151,7 +154,7 @@ CONSTANTS = [("BAND", (0.8, 9.0)), ("BAND", (0.1, 1.25)), ("BAND", (0.8, 1.2)), 
              ("BAR_DAYS", 13), ("YEAR_DAYS", 460), ("LAG_DAYS", 0), ("LAG_DAYS", 100), ("PRICE_TOL", 0.0),
              ("FX_GAP", 2.0), ("NCI_MIN", 0.5), ("NCI_MIN", 0.05), ("NSE_OFFSET", 0), ("NSE_TOL", 0.5),
              ("DIV_REPEAT_DAYS", 2), ("DIV_REPEAT_DAYS", 4), ("SPLIT_REPEAT_DAYS", 4), ("SPLIT_REPEAT_DAYS", 210)]
-MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
+MUTANTS = [   # (label, text in one of PATHS' files, its replacement)
     ("pence closes read as pounds", "bar / units AS close", "bar AS close"),
     ("pence dividends read as pounds", "current_div / units AS dps", "current_div AS dps"),
     ("a day's lowest bar", "adjClose DESC, close DESC) AS bar", "adjClose, close) AS bar"),
@@ -213,15 +216,17 @@ def back(days, end=FY):
 
 
 class YieldWarehouse(Warehouse):
-    """The tables the audit reads, filled from LINES and NSE, with a second, lower copy of PLAIN's rows. Built
-    once (WAREHOUSE): the checks only read it."""
+    """The tables the audit reads, filled from lines (LINES, and with it a second, lower copy of PLAIN's rows) and nse
+    (NSE). A line's own `symbol` and `end` put several years on one symbol. Built once (WAREHOUSE): the checks only
+    read it."""
 
-    def __init__(self):
+    def __init__(self, lines=LINES, nse=NSE):
         super().__init__([])
         fr, km, cf, bs, ev, pr, dv, eod, sp, raw = ([] for _ in range(10))
-        fy = utc_epoch(FY)
-        for s, (change, _) in LINES.items():
+        for name, (change, _) in lines.items():
             x = {**PLAIN, **change}
+            s, end = x["symbol"] or name, x["end"]
+            fy = utc_epoch(end)
             fr.append((s, fy, "FY", x["y"], x["ccy"]))
             if s != "NOSTATEMENTS":
                 km.append((s, fy, "FY", x["cap"]))
@@ -233,16 +238,12 @@ class YieldWarehouse(Warehouse):
                    for y, k in ((2019, "px_prev"), (2021, "px_next")) if x[k] is not None]
             if x["exchange"]:
                 pr.append((s, x["exchange"], x["quote"]))
-            eod += [(s, back(d), c) for d, c in x["bars"]]
-            dv += [(s, back(d), a) for d, a in x["divs"]]
-        fr += [("PLAIN", fy, "FY", 0.01, "USD"), ("PLAIN", fy, "Q4", 0.9, "USD")]
-        km += [("PLAIN", fy, "FY", 1.0), ("PLAIN", fy, "Q4", 9999.0)]
-        cf += [("PLAIN", fy, "FY", -1.0, -1.0, "EUR"), ("PLAIN", fy, "Q4", -900.0, -900.0, "USD"),
-               ("TIEDLOW", fy, "FY", -150.0, -150.0, "USD"), ("TIEDHIGH", fy, "FY", -50.0, -150.0, "USD")]
-        bs.append(("SMALLMINORITY", fy, "Q4", 90.0, 100.0))
-        pr.append(("PLAIN", "ZZZ", "ZZZ"))
-        eod.append(("PLAIN", back(0), 3.0))   # a second bar on the day, its adjClose and close lower
-        for s, ((end, close, printed, days, splits), _) in NSE.items():
+            eod += [(s, back(d, end), c) for d, c in x["bars"]]
+            dv += [(s, back(d, end), a) for d, a in x["divs"]]
+        fy = utc_epoch(FY)
+        if lines is LINES:
+            self.extras(fy, fr, km, cf, bs, pr, eod)
+        for s, ((end, close, printed, days, splits), _) in nse.items():
             fr.append((s, utc_epoch(end), "FY", 0.05, "INR"))
             pr.append((s, "NSE", "INR"))
             eod.append((s, back(days, end), close))
@@ -269,6 +270,16 @@ class YieldWarehouse(Warehouse):
         self.load("stock_eod", EOD_COLUMNS, [(s, date(1970, 1, 1) + timedelta(seconds=e), e, c, c, 1.0)
                                              for s, e, c in eod])
 
+    def extras(self, fy, fr, km, cf, bs, pr, eod):
+        """Second rows the audit must not read, or must rank below the first."""
+        fr += [("PLAIN", fy, "FY", 0.01, "USD"), ("PLAIN", fy, "Q4", 0.9, "USD")]
+        km += [("PLAIN", fy, "FY", 1.0), ("PLAIN", fy, "Q4", 9999.0)]
+        cf += [("PLAIN", fy, "FY", -1.0, -1.0, "EUR"), ("PLAIN", fy, "Q4", -900.0, -900.0, "USD"),
+               ("TIEDLOW", fy, "FY", -150.0, -150.0, "USD"), ("TIEDHIGH", fy, "FY", -50.0, -150.0, "USD")]
+        bs.append(("SMALLMINORITY", fy, "Q4", 90.0, 100.0))
+        pr.append(("PLAIN", "ZZZ", "ZZZ"))
+        eod.append(("PLAIN", back(0), 3.0))   # a second bar on the day, its adjClose and close lower
+
     def table(self, name, columns, rows):
         self.load(name, [(c, TYPES.get(c, "DOUBLE")) for c in columns.split()], rows)
 
@@ -289,18 +300,21 @@ class Client:
 WAREHOUSE = YieldWarehouse()
 
 
-def load(text=None):
-    """dividend_yield_audit from its file, or from a mutant's text."""
+def load(**texts):
+    """dividend_yield_audit on a dividend_yield of its own (its `causes`), each from its file or from a mutant's text."""
+    mods = {}
     with tempfile.TemporaryDirectory() as tmp:
-        path = PATH
-        if text is not None:
-            path = os.path.join(tmp, "dividend_yield_audit.py")
-            with open(path, "w") as fh:
-                fh.write(text)
-        spec = importlib.util.spec_from_file_location("dya", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        mod.ROOT = ROOT   # a mutant's own path is the temp folder's
+        for name, path in PATHS.items():
+            if name in texts:
+                path = os.path.join(tmp, f"{name}.py")
+                with open(path, "w") as fh:
+                    fh.write(texts[name])
+            spec = importlib.util.spec_from_file_location(name, path)
+            mods[name] = sys.modules[name] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mods[name])
+    mod = mods["dividend_yield_audit"]
+    mod.ROOT = ROOT   # a mutant's own path is the temp folder's
+    mod.causes = mods["dividend_yield"]
     return mod
 
 
@@ -436,21 +450,26 @@ def hand_list_failures(mod):
 
 def main():
     bad = hand_list_failures(load()) + failures(load())
-    with open(PATH) as fh:
-        text = fh.read()
-    bad += [f"the unchanged text: {f}" for f in failures(load(text))]
+    texts = {}
+    for name, path in PATHS.items():
+        with open(path) as fh:
+            texts[name] = fh.read()
+    bad += [f"the unchanged text: {f}" for f in failures(load(**texts))]
     for name, value in CONSTANTS:
         mod = load()
-        if not hasattr(mod, name):
+        owners = [m for m in (mod, mod.causes) if hasattr(m, name)]
+        if not owners:
             bad.append(f"no constant {name}")
             continue
-        setattr(mod, name, value)
+        for m in owners:
+            setattr(m, name, value)
         if not failures(mod):
             bad.append(f"mutant survived: {name} = {value}")
     for label, old, new in MUTANTS:
-        if text.count(old) != 1:
-            bad.append(f"mutant {label}: its anchor occurs {text.count(old)} times")
-        elif not failures(load(text.replace(old, new))):
+        found = {name: text.count(old) for name, text in texts.items() if old in text}
+        if sum(found.values()) != 1:
+            bad.append(f"mutant {label}: its anchor occurs {sum(found.values())} times")
+        elif not failures(load(**{name: texts[name].replace(old, new) for name in found})):
             bad.append(f"mutant survived: {label}")
     for b in bad:
         print("FAIL", b)
