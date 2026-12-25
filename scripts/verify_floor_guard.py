@@ -1506,38 +1506,27 @@ YIELD_PENDING = {
     "rising-yield": "All three fiscal years still use the vendor yield and its existing checks.",
 }
 YIELD_FIELD = re.compile(r"\bdividendYield\b", re.I)
-YIELD_SQL = re.compile(r"\b(?:SELECT|FROM|WHERE|ORDER BY|HAVING)\b|\.dividendYield\b|"
-                       r"\bdividendYield\s*(?:[<>=*/+-]|IS\b|BETWEEN\b|AS\b|DESC\b|ASC\b)", re.I)
 
 
 def screen_reads_yield(screen):
-    tree = ast.parse(screen)
-    strings = _sql_strings(tree)
-    strings.extend(ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr))
-    return any(YIELD_FIELD.search(s) and YIELD_SQL.search(s) for s in strings)
+    """Whether a live screen's strings name the field, a docstring or a row's key ("dividendYield" alone) aside."""
+    return any(YIELD_FIELD.search(s) and s != "dividendYield" for s in _sql_strings(ast.parse(screen)))
 
 
 def yield_wiring(src, screen):
-    """Check that the handler built by the backtest fetches, applies, records and supplies the results block."""
+    """Why an opted-in topic isn't wired, as a list: its backtest builds one YieldHandling, so none can report another's
+    decisions, and fetches, applies, records and writes its block by one name."""
     nodes = list(ast.walk(ast.parse(src)))
-    handlers = {ast.unparse(t) for n in nodes if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
-                and _callee(n.value) == "YieldHandling" for t in n.targets}
+    built = sum(isinstance(n, ast.Call) and _callee(n) == "YieldHandling" for n in nodes)
     calls = {(ast.unparse(n.func.value), n.func.attr) for n in nodes
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     blocks = {ast.unparse(v) for n in nodes if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values)
               if getattr(k, "value", None) == "yield_handling"}
-    why = []
+    handlers = {h for h, method in calls if method == "block" and blocks == {f"{h}.block()"}}
+    why = [] if built == 1 else [f"builds {built} YieldHandling, not one"]
     if not handlers:
-        why.append("builds no YieldHandling")
-    elif not any(f"{h}.block()" in blocks for h in handlers):
-        why.append('writes no "yield_handling" block from its handler')
-    else:
-        handlers = {h for h in handlers if f"{h}.block()" in blocks}
-        for method in ("fetch", "apply", "record"):
-            handlers = {h for h in handlers if (h, method) in calls}
-            if not handlers:
-                why.append(f"missing YieldHandling.{method} call on the same handler")
-                break
+        why.append('writes no "yield_handling" block of its handler')
+    why += [f"never calls {h}.{m}" for h in handlers for m in ("fetch", "apply", "record") if (h, m) not in calls]
     if screen_reads_yield(screen):
         why.append("screen.py reads dividendYield in its own SQL")
     return why
@@ -3032,6 +3021,8 @@ def main():
     for label, src in (
             ("no handler", ok19.replace("YieldHandling()", "None")),
             *((f"no {m}", ok19.replace(f"yh.{m}(", f"# yh.{m}(")) for m in ("fetch", "apply", "record")),
+            ("a second handler in another function",
+             ok19 + "def fetch2(client, con, s):\n    yh = YieldHandling()\n    yh.fetch(client, con, s)\n"),
             ("unrelated apply", ok19.replace("yh.apply(", "other.apply(")),
             ("no block", ok19.replace('"yield_handling"', '"other"')),
             ("empty block", ok19.replace("yh.block()", "None")),
@@ -3047,6 +3038,8 @@ def main():
             ("pending import", probe19({**clean19, "waiting": pending19 + "from dividend_yield import YieldHandling"})),
             ("pending wired topic", probe19({**clean19, "waiting": ok19})),
             ("live SQL", probe19(clean19, 'q = f"SELECT {cols}, dividendYield {source}"')),
+            ("live SQL from a list of columns",
+             probe19(clean19, 'cols = "symbol, dividendYield"\nq = f"SELECT {cols} FROM financial_ratios"')),
             ("live SQL condition", probe19(clean19, 'where = "dividendYield > 0"'))):
         if not found:
             print(f"    SELF-TEST FAIL: gate 19 misses {label}")

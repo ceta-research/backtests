@@ -49,9 +49,13 @@ EXTRA = {
     "LATER": ({**FIFTH, "divs": TWO}, None), **years("LATER", (2021, 2022, 2023), {"divs": FOUR}),
     "CEILAT": ({"y": 1.25, "cap": 40.0, "shares": 4.0, "divs": [(100, 2.5)]}, None),       # 25% on the calendar
     "CEILOVER": ({"y": 1.25, "cap": 40.0, "shares": 4.0, "divs": [(100, 2.51)]}, None),    # and 25.1%
+    "CEILEXACT": ({"y": 1.25, "cap": 40.0, "shares": 40 / 1.2, "px": 1.2, "bars": [(0, 1.2)],
+                   "divs": [(100, 0.1), (200, 0.2)]}, None),   # 25%, which floating point puts a hair over
     "COMMONOK": ({**CNY, "paid": -50.0}, None),          # the ordinary dividend, beside 150 with interest
     "COMMONEDGE": ({**CNY, "paid": -62.5}, None),        # 1.25 times the calendar's 50
     "COMMONOVER": ({**CNY, "paid": -62.6}, None),
+    "COMMONEXACT": ({**CNY, "cap": 490.0, "px": 4.9, "bars": [(0, 4.9)], "divs": [(100, 0.1)], "paid": -12.5,
+                     "net_paid": -73.5}, None),   # at its limit, which floating point puts a hair under
     "COMMONLAG": ({**CNY, "paid": -120.0, "divs": [(400, 1.0), (100, 0.5)]}, None),   # 1.2 times the lag window's 100
     "CNYGUARDED": ({**CNY, "divs": TWO}, None), **years("CNYGUARDED", (2017, 2018, 2019),
                                                        {"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "divs": FOUR}),
@@ -72,6 +76,7 @@ WANT = {   # line: cause, action, guard, used yield
     "MEDIAN": ("share_basis", GUARDED, "few_payments", 0.25),
     "LATER": ("share_basis", GUARDED, "few_payments", 0.25),
     "CEILAT": ("share_basis", REPLACE, None, 0.25), "CEILOVER": ("share_basis", GUARDED, "above_ceiling", 1.25),
+    "CEILEXACT": ("share_basis", REPLACE, None, 0.25), "COMMONEXACT": ("paid_basis", REPLACE, None, 0.1 / 4.9),
     "COMMONOK": ("paid_basis", REPLACE, None, 0.05), "COMMONEDGE": ("paid_basis", REPLACE, None, 0.05),
     "COMMONOVER": ("paid_basis", REPLACE, None, 0.05), "COMMONLAG": ("paid_basis", REPLACE, None, 0.05),
     "CNYGUARDED": ("paid_basis", GUARDED, "few_payments", 0.15),
@@ -86,7 +91,7 @@ HANDLING_SETTINGS = [("HANDLING", cause, other) for cause, other in (
 SETTINGS = HANDLING_SETTINGS + [("CALENDAR_MAX", None, 0.3), ("CALENDAR_MAX", None, 0.2), ("USUAL_MIN_ROWS", None, 2),
                                 ("USUAL_MIN_ROWS", None, 4)]
 MUTANTS = [   # (label, text in dividend_yield.py, its replacement)
-    ("lag yield replaces the vendor's", "round(year_yield, 12)", "round(lag_yield, 12)"),
+    ("lag yield replaces the vendor's", "THEN year_yield", "THEN lag_yield"),
     ("wrong guard for a missing year", "THEN 'no_calendar'", "THEN 'few_payments'"),
     ("a guard drops the row", "policy, 'guarded'", "policy, 'drop'"),
     ("no payment count guard", "WHEN pays < usual_pays THEN 'few_payments'", ""),
@@ -96,14 +101,18 @@ MUTANTS = [   # (label, text in dividend_yield.py, its replacement)
     ("earlier years only", "FROM windows WINDOW w AS (PARTITION BY symbol)",
      "FROM windows WINDOW w AS (PARTITION BY symbol ORDER BY epoch ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)"),
     ("ceiling guarded", "year_yield > {CALENDAR_MAX}", "year_yield >= {CALENDAR_MAX}"),
+    ("ceiling tested on an unrounded yield", "round({_ratio('dps / close', 'dps close')}, 12)",
+     "{_ratio('dps / close', 'dps close')}"),
+    ("common limit with no tolerance", " * {1 + LIMIT_TOL}", ""),
+    ("a yield gone since the fetch accepted", "(r.dividendYield > 0 OR h.symbol IS NOT NULL)", "r.dividendYield > 0"),
     ("common limit off", "{YIELD_AGREE[1]} * cap *", "cap *"),
-    ("common at the limit removed", "abs(c.commonDividendsPaid) >", "abs(c.commonDividendsPaid) >="),
+    ("common at the limit removed", "h.common_max * {1 + LIMIT_TOL}", "h.common_max * {1 - LIMIT_TOL}"),
     ("common tested on the year alone", "greatest(year_yield, lag_yield)", "year_yield"),
     ("payout kept", "cause <> 'paid_basis' AS payout_ok", "TRUE AS payout_ok"),
     ("guarded payout kept", "cause <> 'paid_basis' AS payout_ok",
      "cause <> 'paid_basis' OR guard IS NOT NULL AS payout_ok"),
     ("nonpositive yields audited", "AND dividendYield > 0 {where}", "{where}"),
-    ("nonpositive yields checked", "r.dividendYield > 0 AND r.dividendYield", "r.dividendYield"),
+    ("nonpositive yields checked", "(r.dividendYield > 0 OR h.symbol IS NOT NULL) AND ", ""),
     ("a second apply allowed", 'raise ValueError(f"{ratios} already has yield_action")',
      'return "dividendpayoutratio" in columns'),
     ("a changed or second yield accepted", "r.dividendYield IS DISTINCT FROM h.vendor_yield", "h.vendor_yield IS NULL"),
@@ -243,6 +252,8 @@ def refusal_failures(mod):
              "ratios_cache WHERE symbol = 'PLAIN'", {}),
             ("a year with no handling row", "INSERT INTO ratios_cache SELECT * REPLACE ('NEW' AS symbol) FROM "
              "ratios_cache WHERE symbol = 'PLAIN'", {}),
+            ("a yield that is gone since", "UPDATE ratios_cache SET dividendYield = NULL WHERE symbol = 'PLAIN'", {}),
+            ("a yield that is 0 since", "UPDATE ratios_cache SET dividendYield = 0 WHERE symbol = 'PLAIN'", {}),
             ("an infinite yield", "UPDATE ratios_cache SET dividendYield = 'inf' WHERE symbol = 'PLAIN'", {}),
             ("a cash table without the column", "ALTER TABLE cashflow_cache RENAME commonDividendsPaid TO paid",
              {"cash": "cashflow_cache"})):

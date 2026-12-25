@@ -157,6 +157,7 @@ HANDLING = {
 }
 CALENDAR_MAX = YIELD_CEILING
 USUAL_MIN_ROWS = 3
+LIMIT_TOL = 1e-6   # a payment at the limit stays, whatever the last digits of the division
 VERSION = "yh-1"
 RULE = (
     "each positive FY dividendYield is handled by its cause: keep reads the vendor's; drop leaves the row with no "
@@ -177,8 +178,8 @@ def handling_sql(where=""):
     return f"""WITH audited AS ({fy_sql(finite)}), windows AS (
         SELECT symbol, epoch, cause, vendor_yield, cap, pays, CASE cause {actions} END AS policy,
                if(cause = 'agrees', pays, NULL) AS agreed_pays,
-               {_ratio('dps / close', 'dps close')} AS year_yield,
-               {_ratio('dps_lag / close', 'dps_lag close')} AS lag_yield
+               round({_ratio('dps / close', 'dps close')}, 12) AS year_yield,
+               round({_ratio('dps_lag / close', 'dps_lag close')}, 12) AS lag_yield
         FROM audited
     ), usual AS (
         SELECT *, CASE WHEN count(agreed_pays) OVER w >= {USUAL_MIN_ROWS}
@@ -195,7 +196,7 @@ def handling_sql(where=""):
         SELECT *, if(guard IS NULL, policy, 'guarded') AS action FROM checked
     )
     SELECT symbol, epoch AS filing_epoch, cause, action, guard, vendor_yield,
-           CASE WHEN action = 'replace' THEN round(year_yield, 12)
+           CASE WHEN action = 'replace' THEN year_yield
                 WHEN action <> 'drop' THEN vendor_yield END AS used_yield,
            cause <> 'paid_basis' AS payout_ok,
            CASE WHEN cause = 'paid_basis'
@@ -225,7 +226,7 @@ def _check_ratios(con, ratios):
     stale = con.execute(f"""
         SELECT r.symbol, r.filing_epoch FROM {ratios} r
         LEFT JOIN yield_handling h ON r.symbol = h.symbol AND r.filing_epoch::BIGINT = h.filing_epoch
-        WHERE r.dividendYield > 0 AND r.dividendYield IS DISTINCT FROM h.vendor_yield LIMIT 1
+        WHERE (r.dividendYield > 0 OR h.symbol IS NOT NULL) AND r.dividendYield IS DISTINCT FROM h.vendor_yield LIMIT 1
     """).fetchone()
     if stale:
         raise ValueError(f"Missing or stale dividend yield handling for {stale}")
@@ -252,7 +253,7 @@ def _apply_cash(con, cash):
     con.execute(f"""
         UPDATE {cash} AS c SET commonDividendsPaid = NULL FROM yield_handling h
         WHERE c.symbol = h.symbol AND c.filing_epoch::BIGINT = h.filing_epoch
-          AND abs(c.commonDividendsPaid) > h.common_max
+          AND abs(c.commonDividendsPaid) > h.common_max * {1 + LIMIT_TOL}
     """)
 
 
