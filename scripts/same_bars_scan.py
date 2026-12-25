@@ -140,7 +140,7 @@ def main(argv=None):
         from cr_client import CetaResearch
         cr, rows = CetaResearch(), []
         for sql in fetch_sql([res for _, res in legs]):
-            rows += cr.query(sql, verbose=False, limit=1000000, timeout=600) or []
+            rows += cr.query(sql, verbose=False, timeout=600) or []
         with open(args.bars, "w") as fh:
             json.dump(bars_file(rows), fh)
     with open(args.bars) as fh:

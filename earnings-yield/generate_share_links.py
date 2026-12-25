@@ -57,7 +57,7 @@ def execute_and_share(label, sql):
 
     cr = CetaResearch()
     print(f"  Submitting...")
-    task_id = cr._submit(sql, timeout=180, limit=10000, memory_mb=8192, threads=4)
+    task_id = cr._submit(sql, timeout=180, memory_mb=8192, threads=4)
     print(f"  task_id: {task_id}")
 
     print(f"  Polling...")

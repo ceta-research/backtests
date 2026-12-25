@@ -177,7 +177,7 @@ def execute_and_share(label, sql):
     # Step 1: Submit via api.cetaresearch.com + CR_API_KEY
     cr = CetaResearch()
     print(f"  Submitting query...")
-    task_id = cr._submit(sql, timeout=300, limit=10000, memory_mb=16384, threads=6)
+    task_id = cr._submit(sql, timeout=300, memory_mb=16384, threads=6)
     print(f"  task_id: {task_id}")
 
     # Step 2: Poll until complete

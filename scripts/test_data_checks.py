@@ -1758,8 +1758,14 @@ def load_base(tmp, ref, name="data_utils.py"):
 
 CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return"}
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
-# query_parquet's new timeout default and its docstring line: the only edits it may carry
-QUERY_PARQUET_EDITS = (("limit=1000000, timeout=300,", "limit=1000000, timeout=None,"),
+# query_parquet's new timeout default, the limit it no longer passes on, and their docstring lines: the only
+# edits it may carry
+QUERY_PARQUET_EDITS = (("limit=1000000, timeout=", "limit=None, timeout="),
+                       ("limit=None, timeout=300,", "limit=None, timeout=None,"),
+                       ("limit=limit, timeout=timeout,", "timeout=timeout,"),
+                       ("limit: int - max rows",
+                        "limit: ignored - use LIMIT in the SQL. A result your plan's row cap cut loads as it is,\n"
+                        "            with a line on stderr"),
                        ("timeout: int - query timeout in seconds",
                         "timeout: int, float or None - query timeout in seconds (None uses the plan default)"))
 
@@ -1769,7 +1775,8 @@ def ast_failures(base_src):
     gained a default-off kwarg (and in LtpExits only the methods that carry it). get_benchmark_return's
     exit_offset_days and LtpExits' end_date and results_block fractions come from the run window
     (scripts/test_run_window.py checks them off). query_parquet's timeout now defaults to None
-    (scripts/test_cr_client_resources.py checks it) and nothing else in it may differ."""
+    (scripts/test_cr_client_resources.py checks it), its limit is ignored (scripts/test_cr_client_row_limit.py
+    checks it), and nothing else in it may differ."""
     for was, now in QUERY_PARQUET_EDITS:
         base_src = base_src.replace(was, now)
     old, new = ast.parse(base_src), ast.parse(open(os.path.join(ROOT, "data_utils.py")).read())

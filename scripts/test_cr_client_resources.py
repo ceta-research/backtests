@@ -18,6 +18,7 @@ import contextlib
 import io
 import json
 import sys
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -52,11 +53,16 @@ def over_plan(sent, limit, code="BAD_REQUEST", tail=""):
 
 
 class Api:
-    """A loopback API that answers each submit from a list, then completes the task."""
+    """A loopback API that answers each submit from a list, then completes the task.
 
-    def __init__(self, answers, task=None):
+    task is the polled task, or a list of them, and files the downloads' bodies. Each list is served in
+    order, its last entry from then on.
+    """
+
+    def __init__(self, answers, task=None, files=None):
         self.answers = list(answers)
-        self.task = task or {"status": "completed", "artifactId": "art-1"}
+        self.tasks = list(task) if isinstance(task, list) else [task or {"status": "completed", "artifactId": "art-1"}]
+        self.files = list(files or [ROWS])
         self.server = LocalServer(self._answer)
 
     def _answer(self, rec):
@@ -65,12 +71,16 @@ class Api:
             # A submit past the list is one too many: 599 fails the call at once.
             return self.answers.pop(0) if self.answers else (599, {}, {"error": "extra submit"})
         if path.startswith("/api/v1/data-explorer/tasks/"):
-            return 200, {}, self.task
+            return 200, {}, self._next(self.tasks)
         if path.startswith("/api/v1/data-explorer/artifacts/"):
             return 200, {}, {"available": True, "url": f"{self.server.url}/result.json"}
         if path == "/result.json":
-            return 200, {}, ROWS
+            return 200, {}, self._next(self.files)
         return 404, {}, {"error": f"unexpected {path}"}
+
+    @staticmethod
+    def _next(items):
+        return items.pop(0) if len(items) > 1 else items[0]
 
     def __enter__(self):
         self.server.__enter__()
@@ -145,12 +155,19 @@ def test_explicit_settings_are_sent():
 
 
 def test_submit_and_positional_calls():
+    # The positional limit warns that it does nothing: test_cr_client_row_limit.py checks that warning.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        submit_and_positional_calls()
+
+
+def submit_and_positional_calls():
     with Api([ACCEPTED, ACCEPTED]) as api:
         check(api.client._submit("SELECT 1", timeout=180) == "task-12345678", "_submit: task ID")
         api.client._submit("SELECT 1", 45, 10, "parquet", 4096, 2)
         first, second = api.bodies
         check(first["resources"] == {"executionTimeoutSeconds": 180}, f"_submit: {first!r}")
-        check(second["options"] == {"timeout": 45, "limit": 10, "format": "parquet"}, f"_submit positional: {second!r}")
+        check(second["options"] == {"timeout": 45, "format": "parquet"}, f"_submit positional: {second!r}")
         check(second["resources"] == {"executionTimeoutSeconds": 45, "memoryMb": 4096, "threads": 2},
               f"_submit positional: {second!r}")
     with Api([ACCEPTED]) as api:
@@ -161,7 +178,7 @@ def test_submit_and_positional_calls():
         api.client.query_saved(7, {"a": 1}, 60, 10)
         body = api.bodies[0]
         check(body["parameters"] == {"a": 1}, f"query_saved positional: {body!r}")
-        check(body["options"] == {"timeout": 60, "limit": 10}, f"query_saved positional: {body!r}")
+        check(body["options"] == {"timeout": 60}, f"query_saved positional: {body!r}")
         check(body["resources"] == {"executionTimeoutSeconds": 60}, f"query_saved positional: {body!r}")
 
 
@@ -176,7 +193,7 @@ def test_bad_timeouts_send_nothing():
 
 def test_over_plan_resubmits_once():
     for name, call in ROUTES:
-        kw = {"timeout": 600, "memory_mb": 2048, "threads": 1, "limit": 5}
+        kw = {"timeout": 600, "memory_mb": 2048, "threads": 1}
         out, bodies, _, err = run([(400, {}, over_plan(600, 120)), ACCEPTED], call, **kw)
         check(out == ROWS, f"{name} over the plan: gave {out!r}")
         check(len(bodies) == 2, f"{name} over the plan: {len(bodies)} submits")

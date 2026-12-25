@@ -60,7 +60,7 @@ import time, json
 # Submit query
 resp = session.post(f"{BASE_URL}/data-explorer/execute", json={
     "query": sql,
-    "options": {"timeout": 60, "limit": 100, "format": "json"},
+    "options": {"timeout": 60, "format": "json"},
 })
 task_id = resp.json().get("taskId")
 
