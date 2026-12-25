@@ -105,8 +105,11 @@ for more memory (in MB) or threads than your plan allows.
 them to saved queries yet: those run at your plan's defaults.
 
 When your plan's row cap cuts a result, both print a warning with the row count to
-stderr. With `strict=True`, they raise `RowLimitError` instead. The `limit` argument
-does nothing and will be removed. Use `LIMIT` in the SQL.
+stderr. With `strict=True`, they raise `RowLimitError` instead. Use one client per
+thread and read `client.last_query_cut` right after the call to see whether the
+cap cut the last result. It is `None` before the first query or if the latest
+query did not complete. The `limit` argument does nothing and will be removed.
+Use `LIMIT` in the SQL.
 
 ## Data sources
 
