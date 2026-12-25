@@ -64,6 +64,8 @@ EXTRA = {
                                                        {"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "divs": FOUR}),
     "CNYSCALED": ({**CNY, "paid": -120.0, "divs": TWO}, None),   # under 1.25 times four payments' 100, over two's 50
     **years("CNYSCALED", (2017, 2018, 2019), {"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "divs": FOUR}),
+    "CNYMORE": ({**CNY, "paid": -60.0, "divs": [(d, 0.125) for d in (10, 40, 70, 100)]}, None),   # 4, where 2 is usual
+    **years("CNYMORE", (2017, 2018, 2019), {"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "divs": TWO}),
 }
 CASES = {**{s: LINES[s] for s in AUDITED}, **EXTRA}
 WANT = {   # line: cause, action, guard, used yield
@@ -86,6 +88,7 @@ WANT = {   # line: cause, action, guard, used yield
     "COMMONOVER": ("paid_basis", REPLACE, None, 0.05), "COMMONLAG": ("paid_basis", REPLACE, None, 0.05),
     "CNYGUARDED": ("paid_basis", GUARDED, "few_payments", 0.15),
     "CNYSCALED": ("paid_basis", GUARDED, "few_payments", 0.15),
+    "CNYMORE": ("paid_basis", REPLACE, None, 0.05),
     "WINDOW": ("share_basis", GUARDED, "few_payments", 0.25),
 }
 COMMON_GONE = {"CNYPAID", "COMMONOVER", "CNYGUARDED"}   # paid_basis lines whose common dividends are too high as well
@@ -108,6 +111,8 @@ MUTANTS = [   # (label, text in dividend_yield.py, its replacement)
     ("infinite yields handled", '"isfinite(dividendYield)"', '"TRUE"'),
     ("an empty screen refused", " if rows else ([], [], [])", ""),
     ("common limit from an incomplete year", "if(guard = 'few_payments', usual_pays / pays, 1)", "1"),
+    ("common limit scaled down on a fuller year", "if(guard = 'few_payments', usual_pays / pays, 1)",
+     "coalesce(usual_pays / pays, 1)"),
     ("all causes set the usual count", "if(cause = 'agrees', pays, NULL)", "pays"),
     ("minimum payment count", "median(agreed_pays)", "min(agreed_pays)"),
     ("earlier years only", "FROM windows WINDOW w AS (PARTITION BY symbol)",
