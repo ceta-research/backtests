@@ -4677,21 +4677,11 @@ LOOKBACK_CLIP_V7 = UNIVERSE_RULES_V6["lookback_clip"] + ("1186.HK", "3636.HK", "
 LINE_END_RULE_V7 = LINE_END_RULE + (
     ". A line also ends at its last bar before another company uses the ticker, or on the day before another "
     "company's fiscal-year row is filed under it.")
-
-
-def _ordinary_order_v7():
-    """Insert the KOSDAQ test after the Korean preferred test in the recorded order."""
-    order = {}
-    for reason, text in ORDINARY_RULES_V6["order"].items():
-        order[reason] = text
-        if reason == "korean_preferred":
-            order["kosdaq_line"] = ("Inactive KSC line with a six-character code and .KS suffix whose code trades "
-                                    "on KOE with the .KQ suffix")
-    order["known"] = "NON_ORDINARY_KNOWN_V7, the hand list below"
-    return order
-
-
-ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6, "order": _ordinary_order_v7(),
+ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
+                     "order": {**{k: ORDINARY_RULES_V6["order"][k] for k in ("fund_flag", "known", "korean_preferred")},
+                               "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
+                                              "trades on KOE with the .KQ suffix",
+                               **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below"},
                      "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
                      "keep": [{"symbol": s, "evidence": e} for s, e in ORDINARY_KNOWN_V7]}
 UNIVERSE_RULES_V7 = {**UNIVERSE_RULES_V6, "version": "ur-7", "ordinary": ORDINARY_RULES_V7,

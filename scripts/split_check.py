@@ -92,13 +92,18 @@ def leg_key(legs, universe, path):
     return universe if universe not in legs else f"{universe} ({path})"
 
 
+def invested(p):
+    """Whether a period_data row holds names. A row in cash reads "CASH (why)"; CASH alone is a ticker."""
+    return bool(p.get("stocks_held")) and not str(p.get("holdings") or "").startswith("CASH (")
+
+
 def spans(res):
     """[(symbol, rebalance date, exit date, names held, window end)]: every held line-period of res's invested
     rows. The window ends WINDOW_DAYS past the exit date, or on it for the partial period, whose exit the backtest
     prices at the close on the end date."""
     out = []
     for p in res["period_data"]:
-        if p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH ("):
+        if invested(p):
             xd = p["exit_date"][:10]
             end = xd if p.get("partial") else plus(xd, WINDOW_DAYS)
             out += [(s, p["rebalance_date"][:10], xd, p["stocks_held"], end) for s in sorted(held_symbols(p) - {""})]

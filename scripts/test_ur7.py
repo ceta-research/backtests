@@ -23,8 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 from test_data_checks import load_base   # noqa: E402
-from test_universe_rules import (REFS, check, du_with, hand_list_failures, leg_row, line_end_mutants,   # noqa: E402
-                                 line_start_mutants, listed_for, without)
+from test_universe_rules import (REFS, added_mutants, check, du_with, hand_list_failures, leg_row,   # noqa: E402
+                                 line_end_mutants, line_start_mutants, listed_for, without)
 
 BASE = "87508d6"   # the commit ur-7 was added on
 NEW_KNOWN = {"085370.KS": "kosdaq duplicate", "183490.KS": "kosdaq duplicate", "BNY": "reused ticker"}
@@ -157,14 +157,14 @@ def shape_failures(m=du):
     known, starts, ends = m.NON_ORDINARY_KNOWN_V7, m.LINE_STARTS_V7, m.LINE_ENDS_V7
     if known[:len(v6["known"])] != v6["known"] or [e[:2] for e in known[len(v6["known"]):]] != list(NEW_KNOWN.items()):
         f.append(f"the hand list adds {[e[:2] for e in known[len(v6['known']):]]}")
-    keep = tuple(e for e in m.ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO")
+    keep = without("BCE-PY.TO")(m.ORDINARY_KNOWN_V2)
     if m.ORDINARY_KNOWN_V7 != keep or v7["keep"] != keep:
         f.append("the keep list isn't ur-2's without BCE-PY.TO")
     f += hand_list_failures("ur-7", known, keep)
     if starts[:len(v6["line_starts"])] != v6["line_starts"] or \
             [e[:2] for e in starts[len(v6["line_starts"]):]] != list(NEW_STARTS.items()):
         f.append(f"the line starts add {[e[:2] for e in starts[len(v6['line_starts']):]]}")
-    old = tuple(e for e in v6["line_ends"] if e[0] != "BCE-PY.TO")
+    old = without("BCE-PY.TO")(v6["line_ends"])
     if ends[:len(old)] != old or [e[:2] for e in ends[len(old):]] != list(NEW_ENDS.items()):
         f.append(f"the line ends are {[e[:2] for e in ends]}")
     listed = {s for s, _, _ in known} | {s for s, _ in keep}
@@ -229,24 +229,17 @@ def config_mutants():
     """name: (data_utils with ur-7's config changed, the checks that must fail)."""
     v7, r7 = du.UNIVERSE_RULES_V7, du.ORDINARY_RULES_V7
 
-    def known(fn):
-        new = fn(du.NON_ORDINARY_KNOWN_V7)
-        rules = dict(r7, known=[{"symbol": s, "kind": k, "evidence": e} for s, k, e in new])
-        return du_with(NON_ORDINARY_KNOWN_V7=new, ORDINARY_RULES_V7=rules,
-                       UNIVERSE_RULES_V7=dict(v7, known=new, ordinary=rules))
-
     def lines(key, name, fn):
         new = tuple(fn(v7[key]))
         return du_with(**{name: new, "UNIVERSE_RULES_V7": dict(v7, **{key: new})})
 
-    drop = lambda s: lambda es: (e for e in es if e[0] != s)
     move = lambda s, n: lambda es: ((s, (date.fromisoformat(d) + timedelta(days=n)).isoformat(), e) if x == s
                                     else (x, d, e) for x, d, e in es)
-    out = {f"{s} off the hand list": (known(without(s)), (reason_failures, shape_failures)) for s in NEW_KNOWN}
-    out["BK listed for BNY"] = (known(listed_for("BNY", "BK")), (reason_failures, shape_failures))
+    out = added_mutants(7, (shape_failures,), (reason_failures,), {
+        **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK")})
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:
-            out[f"{s} off the {key}"] = (lines(key, name, drop(s)), (shape_failures, day_failures))
+            out[f"{s} off the {key}"] = (lines(key, name, without(s)),(shape_failures, day_failures))
             for n in (-1, 1):
                 out[f"{s}'s day in {key} moved {n:+d}"] = (lines(key, name, move(s, n)), (shape_failures, day_failures))
     bce = next(e for e in du.LINE_ENDS_V6 if e[0] == "BCE-PY.TO")
@@ -302,7 +295,6 @@ def main():
         check(bool(failures) == fail, f"must-fail mutant passed: {name}" if fail else f"{name}: {failures}")
         ran += 1
 
-    check(hasattr(du, "UNIVERSE_RULES_V7"), "data_utils has no UNIVERSE_RULES_V7")
     expect("ur-7's reasons, and ur-6's on the same rows", reason_failures())
     expect("the listing rule as this file writes it", reason_failures(edit=with_clause(clause())))
     for label, edit in CLAUSE_MUTANTS.items():

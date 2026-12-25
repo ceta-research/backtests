@@ -1316,13 +1316,18 @@ def instrument_problem(node, cleared, why):
     return None if int(m[1]) < UR_SCAN_FROM or cleared else f"on {v}, and {why}"
 
 
-def instrument_problems(results):
-    """[(path, why)] over a topic's results folder: each file with a universe_rules block by its own bytes, and each
-    node of a comparison file by the cleared file it equals (its holdings_full lists left out)."""
+def json_files(folder):
+    """The folder's .json files at any depth, sorted. A folder with such a name is no file."""
+    return sorted(p for p in folder.rglob("*.json") if p.is_file())
+
+
+def instrument_problems(results, root):
+    """[(path from root, why)] over a topic's results folder: each file with a universe_rules block by its own bytes,
+    and each node of a comparison file by the cleared file it equals (its holdings_full lists left out)."""
     shas, broken = scanned_files(results)
     out, nodes, cleared = [], [], []
-    for p in sorted(p for p in results.rglob("*.json") if p.is_file()):
-        raw = p.read_bytes()
+    for p in json_files(results):
+        raw, rel = p.read_bytes(), p.relative_to(root).as_posix()
         try:
             res = json.loads(raw)
         except ValueError:
@@ -1330,13 +1335,13 @@ def instrument_problems(results):
         if not isinstance(res, dict):
             continue
         if "universe_rules" not in res:
-            nodes += [(f"{p}[{leg}]", node) for leg, node in sorted(res.items())]
+            nodes += [(f"{rel}[{leg}]", node) for leg, node in sorted(res.items())]
             continue
         ok = hashlib.sha256(raw).hexdigest() in shas
         if ok:
             cleared.append(lean(res))
-        out.append((str(p), instrument_problem(res, ok, broken or f"{INSTRUMENT_RECORD} doesn't clear these bytes: "
-                                                                  "run scripts/instrument_scan.py on the topic's legs")))
+        out.append((rel, instrument_problem(res, ok, broken or f"{INSTRUMENT_RECORD} doesn't clear these bytes: "
+                                                               "run scripts/instrument_scan.py on the topic's legs")))
     out += [(name, instrument_problem(node, node in cleared, broken or "no cleared file of the topic equals it"))
             for name, node in nodes]
     return [(name, why) for name, why in out if why]
@@ -1352,12 +1357,11 @@ def dc_committed_problems(root):
     n, found, walked = 0, [], set()
     pins = lag_pins(root)
     for t in DATA_CHECKS_TOPICS:
-        found += [(pathlib.Path(p).relative_to(root).as_posix(), why)
-                  for p, why in instrument_problems(root / t / "results")]
+        found += instrument_problems(root / t / "results", root)
         src = root / t / "backtest.py"
         stated = src.exists() and writes_turnover(ast.parse(src.read_text()))
         lagged = src.exists() and writes_lag_rule(ast.parse(src.read_text()))
-        for p in sorted(p for p in (root / t / "results").rglob("*.json") if p.is_file()):
+        for p in json_files(root / t / "results"):
             rel = p.relative_to(root).as_posix()
             walked.add(rel)
             if rel in pins and hashlib.sha256(p.read_bytes()).hexdigest() != pins[rel]:

@@ -31,6 +31,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, "scripts", "instrument_scan.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import verify_floor_guard as guard   # noqa: E402
+from test_low_debt_selection import mutant_results   # noqa: E402
+from test_split_check import Warehouse   # noqa: E402
 
 DAY0 = date(2019, 1, 1)
 COLUMNS = ("signal", "symbol", "last_old", "first_new", "note")
@@ -85,14 +87,15 @@ CIK_FOUND = [("CK1", "2019-12-31", "2021-02-20"), ("CKNOFILE", "2019-12-31", "20
              ("CKBACK", "2018-12-31", "2019-12-31"), ("CKBACK", "2019-12-31", "2020-12-31")]
 
 
-def twin(before, after, other=None, names=("Twin Co", "Twin Co"), exchanges=("X", "X"), own=(), rows=1):
+def twin(before, after, other=None, names=("Twin Co", "Twin Co"), exchanges=("X", "X"), missing=(), rows=1):
     """A line and its namesake. before and after: the line's close over the namesake's on each day; other: the
-    namesake's own close on each day (10 throughout); own: bars of the line alone; rows: bar rows a day."""
+    namesake's own close on each day (10 throughout); missing: days without a namesake's bar; rows: bar rows a day."""
     ratios = list(before) + list(after)
     base = other or [10.0] * len(ratios)
     pair = [(i, c * r, c) for i, (c, r) in enumerate(zip(base, ratios))]
-    return {"line": [(i, a, 100.0) for i, a, _ in pair for _ in range(rows)] + list(own),
-            "twin": [(i, b, 100.0) for i, _, b in pair for _ in range(rows)], "names": names, "exchanges": exchanges}
+    return {"line": [(i, a, 100.0) for i, a, _ in pair for _ in range(rows)],
+            "twin": [(i, b, 100.0) for i, _, b in pair if i not in missing for _ in range(rows)], "names": names,
+            "exchanges": exchanges}
 
 
 SAME, JUMP = [1.0] * 100, [2.0] * 100
@@ -114,7 +117,7 @@ TWIN = {   # line: its bars and its namesake's (LINE + "-B"); TWIN_FOUND gives t
     "TWMOVE14": twin(SAME, [1.15] * 100),   # log 0.140
     "TWFALL": twin(SAME, [0.5] * 100),
     "TWSMALLER": twin(SAME, [0.5] * 100, other=[10.0] * 100 + [30.0] * 100),   # up 50% as its namesake trebles
-    "TWALONE": twin(SAME[:99], [2.0] * 100, own=[(98.5, 20.0, 100.0)]),   # a bar of its own at the new price first
+    "TWALONE": twin(SAME[:99], [2.0] * 101, missing=(99,)),   # a bar of its own at the new price first
     "TWTWICE": twin(SAME[:35], JUMP, rows=2),
     "TWPADDED": twin(SAME, JUMP, names=(" twin padded ", "TWIN PADDED")),
     "TWEXCHANGE": twin(SAME, JUMP, exchanges=("X", "Y")),
@@ -123,7 +126,7 @@ TWIN = {   # line: its bars and its namesake's (LINE + "-B"); TWIN_FOUND gives t
     "TWNULL": twin(SAME, JUMP, names=(None, None)),
 }
 TWIN_FOUND = {"TW1": 100, "TWFLIP": 100, "TW60": 60, "TWAFTER20": 100, "TWMATCH90": 100, "TWBACK50": 100, "TWLONG": 350,
-              "TWNEAR": 100, "TWMOVE16": 100, "TWFALL": 100, "TWALONE": 99, "TWPADDED": 100}
+              "TWNEAR": 100, "TWMOVE16": 100, "TWFALL": 100, "TWALONE": 100, "TWPADDED": 100}
 PLAIN = ["PLAIN"]   # a line with bars and rows and nothing to find
 HELD = sorted([*REUSE, *CIK, *TWIN, "TW1-B", *PLAIN])
 
@@ -131,16 +134,26 @@ HELD = sorted([*REUSE, *CIK, *TWIN, "TW1-B", *PLAIN])
 def want_rows():
     rows = [("reuse", s, on(9), on(d)) for s, d in REUSE_FOUND.items()]
     rows += [("cik", *r) for r in CIK_FOUND]
-    rows += [("twin", s, on(d - 1), on(d)) for s, d in TWIN_FOUND.items()]
+    rows += [("twin", s, on(98 if s == "TWALONE" else d - 1), on(d)) for s, d in TWIN_FOUND.items()]
     return sorted(rows)
 
 
-class Client:
+WANT = want_rows()
+
+
+class Client(Warehouse):
     """Stands in for CetaResearch: the tables in DuckDB, and what each query was sent with. fail_at: the query that
     raises, counted from 1; answer: what every query gives back."""
+    built = None   # every client's tables, built once: the scan only reads them
 
     def __init__(self, fail_at=None, answer=None):
-        self.con, self.sent, self.fail_at, self.answer = duckdb.connect(), [], fail_at, answer
+        self.sqls, self.sent, self.fail_at, self.answer = [], [], fail_at, answer
+        if Client.built is None:
+            self.con = Client.built = duckdb.connect()
+            self.build()
+        self.con = Client.built
+
+    def build(self):
         bars, profile, income = [], [], []
         for s, (b, ipo) in REUSE.items():
             bars += [(s, *x) for x in b]
@@ -154,17 +167,13 @@ class Client:
                 profile.append((sym, ex, f"{name} {i}" if name == "Twin Co" else name, None))
         bars += [("PLAIN", i, 10.0, 100.0) for i in range(200)] + [("PLAIN", 201, 0.0, 100.0), ("PLAIN", 202, None, None)]
         income += [("PLAIN", *FY(y, "0000000123")) for y in (2018, 2019, 2020)]
-        # a bar at n + 0.5 is a day of its own: every day number doubles, and the days are read back halved
-        load = lambda table, cols, rows: (
-            self.con.execute(f"CREATE TABLE {table}({', '.join(f'{c} {t}' for c, t in cols)})"),
-            self.con.execute(f"INSERT INTO {table} SELECT {', '.join(f'unnest(?::{t}[])' for _, t in cols)}",
-                             [list(c) for c in zip(*rows)]))
-        load("stock_eod", (("symbol", "VARCHAR"), ("date", "VARCHAR"), ("close", "DOUBLE"), ("adjClose", "DOUBLE"),
-                           ("volume", "DOUBLE")), [(s, bar_day(s, n), c, c, v) for s, n, c, v in bars])
-        load("profile", (("symbol", "VARCHAR"), ("exchange", "VARCHAR"), ("companyName", "VARCHAR"),
-                         ("ipoDate", "VARCHAR")), profile)
-        load("income_statement", (("symbol", "VARCHAR"), ("period", "VARCHAR"), ("date", "VARCHAR"),
-                                  ("filingDate", "VARCHAR"), ("cik", "VARCHAR")), income)
+        self.load("stock_eod", (("symbol", "VARCHAR"), ("date", "VARCHAR"), ("close", "DOUBLE"),
+                                ("adjClose", "DOUBLE"), ("volume", "DOUBLE")),
+                  [(s, on(n), c, c, v) for s, n, c, v in bars])
+        self.load("profile", (("symbol", "VARCHAR"), ("exchange", "VARCHAR"), ("companyName", "VARCHAR"),
+                              ("ipoDate", "VARCHAR")), profile)
+        self.load("income_statement", (("symbol", "VARCHAR"), ("period", "VARCHAR"), ("date", "VARCHAR"),
+                                       ("filingDate", "VARCHAR"), ("cik", "VARCHAR")), income)
 
     def query(self, sql, **kw):
         self.sent.append((sql, kw))
@@ -172,19 +181,7 @@ class Client:
             raise RuntimeError("query failed")
         if self.answer is not None:
             return self.answer
-        cur = self.con.execute(sql)
-        cols = [c[0] for c in cur.description]
-        return [dict(zip(cols, r)) for r in cur.fetchall()]
-
-
-def bar_day(symbol, n):
-    """A bar's day. TWALONE's days after its own bar (98.5) shift by one, so that bar has a day of its own."""
-    if symbol.startswith("TWALONE") and n > 98:
-        return on(99 if n == 98.5 else int(n) + 1)
-    return on(int(n))
-
-
-WANT = [("twin", s, on(98), on(100)) if s == "TWALONE" else (k, s, a, b) for k, s, a, b in want_rows()]
+        return super().query(sql)
 
 
 def find_failures(mod):
@@ -228,7 +225,7 @@ def find_failures(mod):
 NEW = "2020-06-01"
 
 
-def leg(*rows, starts=None, ends=None, version="ur-7"):
+def leg(*rows, starts=None, ends=None):
     """A results dict: rows (rebalance, exit, holdings, {symbol: exit bar}); starts and ends {symbol: day}."""
     lines = lambda day, d: {"lines": [{"symbol": s, day: x, "evidence": "e"} for s, x in d.items()]}
     period = []
@@ -238,7 +235,7 @@ def leg(*rows, starts=None, ends=None, version="ur-7"):
         if bars:
             row["holdings_full"] = [{"symbol": s, "entry_bar": reb, "exit_bar": b} for s, b in bars.items()]
         period.append(row)
-    ur = {"version": version}
+    ur = {"version": "ur-7"}
     if starts:
         ur["line_starts"] = lines("first_day", starts)
     if ends:
@@ -362,7 +359,10 @@ def main_failures(mod):
             with open(path(name), "w") as fh:
                 json.dump(res, fh, indent=1)
         out = path("legs.json")
-        code, text = run(mod, [path("clean.json"), path("found.json"), path("cash.json"), "--json", out], Client())
+        code, text = run(mod, [path("clean.json"), path("found.json"), path("cash.json"), "--json", out],
+                         client := Client())
+        if len(client.sent) != 1:
+            f.append(f"main on three legs whose lines fit one query sends {len(client.sent)}")
         rec = json.load(open(out)) if os.path.exists(out) else {}
         got = [(x["file"], x["universe"], x["held_lines"], [y["symbol"] for y in x["left"]], x["covered"])
                for x in rec.get("legs", [])]
@@ -401,15 +401,15 @@ def main_failures(mod):
 
 
 # ---------------------------------------------------------------- gate 15
-def gate_failures(walk=guard.dc_committed_problems):
+def gate_failures(walk):
     """The walk over a temp repo's rising-yield folder: which files each record clears."""
-    def node(version="ur-7", **more):
+    def node(version="ur-7"):
         return {"universe": "LEG", "data_checks": {"mode": "on"}, "universe_rules": {"version": version},
-                "period_data": [{"rebalance_date": "2020-07-01", "holdings_full": [{"symbol": "A"}]}], **more}
+                "period_data": [{"rebalance_date": "2020-07-01", "holdings_full": [{"symbol": "A"}]}]}
 
-    def entry(body, left=(), **more):
+    def entry(body, left=()):
         return {"file": "returns_LEG.json", "sha256": hashlib.sha256(body.encode()).hexdigest(), "left": list(left),
-                "covered": [], "held_lines": 1, **more}
+                "covered": [], "held_lines": 1}
 
     body = json.dumps(node())
     bare = {**node(), "period_data": [{"rebalance_date": "2020-07-01"}]}   # the node a comparison holds
@@ -555,9 +555,13 @@ MUTANTS = {   # name: [(text in instrument_scan.py, its replacement), ...]
     "the last query group skipped": [("for sql in fetch_sql(symbols):", "for sql in fetch_sql(symbols)[:-1]:")],
     "always exits zero": [('return int(any(leg["left"] for leg in legs))', "return 0")],
     "the record written before the queries finish": [
-        ("leg = _scan(path, client)", "if args.json:\n            _write_record(args.json, legs)\n"
-                                      "        leg = _scan(path, client)")],
-    "the digest of a second read": [("hashlib.sha256(raw)", "hashlib.sha256(path.read_bytes())")],
+        ("rows = findings(client, {", "if args.json:\n        _write_record(args.json, [])\n"
+                                      "    rows = findings(client, {")],
+    "a query for each file": [
+        ("rows = findings(client, {", "[findings(client, held_lines(book[2])) for book in books]\n"
+                                      "    rows = findings(client, {")],
+    "the digest of a second read": [("hashlib.sha256(raw).hexdigest(), json", "path, json"),
+                                    ("sha256=sha,", "sha256=hashlib.sha256(sha.read_bytes()).hexdigest(),")],
 }
 CHECKS = (find_failures, judge_failures, reviewed_failures, main_failures)
 
@@ -570,37 +574,30 @@ def from_text(text, path, name):
     return mod
 
 
-def edited(text, edits, name):
-    for old, new in edits:
-        if text.count(old) != 1:
-            raise SystemExit(f"test_instrument_scan: FAIL (mutant anchor found {text.count(old)} times: {name})")
-        text = text.replace(old, new)
-    return text
+def scan_failures(src):
+    """CHECKS' failures on the scan's source, or the errors the checks raised when none of them fails."""
+    mod, failed, raised = from_text(src, PATH, "scan_source"), [], []
+    for fn in CHECKS:
+        try:
+            failed += [f"{fn.__name__}: {x}" for x in fn(mod)]
+        except Exception as e:   # an error isn't a check that failed
+            raised.append(f"error: {fn.__name__}: {type(e).__name__}: {e}")
+    return failed or raised
+
+
+def guard_failures(src):
+    return gate_failures(from_text(src, guard.__file__, "guard_source").dc_committed_problems)
 
 
 def main():
-    bad = [f"gate: {x}" for x in gate_failures()]
-    with open(guard.__file__) as fh:
-        src = fh.read()
-    for name, edits in GATE_MUTANTS.items():
-        if not gate_failures(from_text(edited(src, edits, name), guard.__file__, "guard_mutant").dc_committed_problems):
-            bad.append(f"gate mutant survived: {name}")
-    if not os.path.exists(PATH):
-        bad.append(f"{PATH} does not exist")
-    else:
-        with open(PATH) as fh:
-            src = fh.read()
-        mod = from_text(src, PATH, "instrument_scan")
-        bad += [f"{fn.__name__}: {x}" for fn in CHECKS for x in fn(mod)]
-        for name, edits in {} if bad else MUTANTS.items():
-            mutant, tripped = from_text(edited(src, edits, name), PATH, "scan_mutant"), []
-            for fn in CHECKS:
-                try:
-                    tripped += fn(mutant)
-                except Exception as e:   # an error isn't a check that failed
-                    tripped += [] if tripped else [f"error: {type(e).__name__}: {e}"]
-            if not tripped or all(x.startswith("error: ") for x in tripped):
-                bad.append(f"mutant survived or only raised: {name} {tripped[:1]}")
+    bad = []
+    for path, mutants, fails in ((guard.__file__, GATE_MUTANTS, guard_failures), (PATH, MUTANTS, scan_failures)):
+        src = pathlib.Path(path).read_text()
+        found = fails(src)
+        bad += found
+        if not found:
+            survived, raised = mutant_results(src, mutants, fails, "test_instrument_scan")
+            bad += [f"mutant survived: {x}" for x in survived] + [f"mutant only raised: {x}" for x in raised]
     if bad:
         print("test_instrument_scan: FAIL")
         print("\n".join("   " + x for x in bad))

@@ -189,14 +189,17 @@ def judge(res, rows):
     return left, covered
 
 
-def _scan(path, client):
-    """Judge one file and hash the same bytes used to read its holdings and rules."""
+def _read(path):
+    """Read a file once: its name, the sha256 of its bytes and the results they hold."""
     raw = path.read_bytes()
-    res = json.loads(raw)
-    symbols = held_lines(res)
-    left, covered = judge(res, findings(client, symbols))
-    return dict(file=path.name, universe=res["universe"], sha256=hashlib.sha256(raw).hexdigest(),
-                held_lines=len(symbols), left=left, covered=covered)
+    return path.name, hashlib.sha256(raw).hexdigest(), json.loads(raw)
+
+
+def _leg(name, sha, res, rows):
+    """Judge one file's results for the record."""
+    left, covered = judge(res, rows)
+    return dict(file=name, universe=res["universe"], sha256=sha, held_lines=len(held_lines(res)), left=left,
+                covered=covered)
 
 
 def _report(leg):
@@ -229,10 +232,10 @@ def main(argv=None, client=None):
     if client is None:
         from cr_client import CetaResearch
         client = CetaResearch()
-    legs = []
-    for path in args.results:
-        leg = _scan(path, client)
-        legs.append(leg)
+    books = [_read(path) for path in args.results]
+    rows = findings(client, {s for *_, res in books for s in held_lines(res)})
+    legs = [_leg(*book, rows) for book in books]
+    for leg in legs:
         _report(leg)
     if args.json:
         _write_record(args.json, legs)
