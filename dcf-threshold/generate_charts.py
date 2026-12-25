@@ -3,8 +3,11 @@
 Generate charts for DCF Threshold backtest results.
 
 Generates PNG charts from backtests/dcf-threshold/results/exchange_comparison.json.
-A single-market rerun reaches the charts through scripts/rebuild_comparison.py.
 The generator reads returns_*.json files only when there is no comparison file.
+To redraw one market, write its rerun to results/returns_<KEY>.json, <KEY> as in the
+comparison file, then fold in that market alone (a full rebuild would also add the
+older files kept under country names, such as returns_uk.json beside LSE):
+    python3 scripts/rebuild_comparison.py dcf-threshold --only LSE
 
 Usage:
     python3 dcf-threshold/generate_charts.py

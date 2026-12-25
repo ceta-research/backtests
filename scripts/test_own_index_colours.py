@@ -179,8 +179,10 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("sustained-roic", C1): {_SA: _NO},
     ("revenue-surprise", C1): {"China": _TH, "Japan": _TH, "Taiwan": _TH},
 }
-DCF_MARKETS = {"United States", "India", "Japan", "United Kingdom", "China", "Hong Kong", "Taiwan", "Thailand",
-               "Germany", "South Korea", "Canada", "Sweden", "Switzerland", "Singapore", _SA}
+DCF_MARKETS = {   # dcf-threshold's comparison file key -> its row label
+    "NYSE_NASDAQ_AMEX": "United States", "BSE_NSE": "India", "JPX": "Japan", "LSE": "United Kingdom",
+    "SHZ_SHH": "China", "HKSE": "Hong Kong", "TAI_TWO": "Taiwan", "SET": "Thailand", "XETRA": "Germany",
+    "KSC": "South Korea", "TSX": "Canada", "STO": "Sweden", "SIX": "Switzerland", "SES": "Singapore", "JNB": _SA}
 ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names, each band edge in the data, and
     # an ahead and a behind row where a chart has both
     ("deleveraging", C1, "Taiwan", "tie"),                 # +0.01
@@ -346,6 +348,8 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      ("dcf-threshold",)),
     ((11,), "dcf-threshold/generate_charts.py", 'spy_dd = [all_results[k]["spy"]["max_drawdown"] for k in keys]',
      'spy_dd = [all_results[keys[0]]["spy"]["max_drawdown"] for k in keys]', ("dcf-threshold",)),
+    ((12,), "dcf-threshold/generate_charts.py", "[EXCHANGE_LABELS.get(k, k) for k in keys]",
+     "[EXCHANGE_LABELS.get(k, k) for k in sorted(keys)]", ("dcf-threshold",)),
     ((12, "12s"), "dcf-threshold/generate_charts.py", "            return json.load(f)\n",
      "            results.update(json.load(f))\n", ("dcf-threshold",)),
     (("12s",), "dcf-threshold/generate_charts.py", "            return json.load(f)\n",
@@ -1027,20 +1031,19 @@ def short_failures(runs, fail_us):
 
 
 def market_failures(runs):
-    """Check 12, on the committed results or the stale ones: one bar for each complete entry of the comparison file,
-    in descending CAGR, with that entry's figure."""
+    """Check 12, on the committed results or the stale ones: one row for each complete entry of the comparison file,
+    in descending CAGR, its own label over its own figure."""
     data, out = comparison_file("dcf-threshold"), []
-    legs_in = sorted((v for v in data.values() if "error" not in v), key=lambda v: v["portfolio"]["cagr"], reverse=True)
+    keys = sorted((k for k, v in data.items() if "error" not in v), key=lambda k: data[k]["portfolio"]["cagr"],
+                  reverse=True)
     for name, metric in ((C1, "cagr"), ("2_comparison_drawdown.png", "max_drawdown")):
         fig = figure(runs, "dcf-threshold", name)
         if fig is None:
             out.append(f"dcf-threshold drew no {name}")
             continue
         labels = [label for _, label in fig["axes"][0]["xticks"]]
-        if sorted(labels) != sorted(DCF_MARKETS):
-            out.append(f"dcf-threshold/{name}: rows {labels}, not each of its {len(DCF_MARKETS)} markets once")
-        want = [round(v["portfolio"][metric], 2) for v in legs_in]
-        got = [round(b["h"], 2) for b in fig["axes"][0]["bars"][:len(labels)]]
+        want = [(DCF_MARKETS[k], round(data[k]["portfolio"][metric], 2)) for k in keys]
+        got = [(label, round(b["h"], 2)) for label, b in zip(labels, fig["axes"][0]["bars"])]
         if got != want:
             out.append(f"dcf-threshold/{name}: draws {got}, not the comparison file's {want}")
     return out
