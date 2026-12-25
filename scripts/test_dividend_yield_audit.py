@@ -61,8 +61,18 @@ LINES = {
     "PRICELOW": ({"px": 4.0, "cap": 400.0, "y": 0.125}, "price_basis"),
     "PRICELOWNODIV": ({"px": 4.0, "cap": 400.0, "y": 0.125, "divs": []}, "price_basis"),
     "PRICEHIGH": ({"px": 25.0, "cap": 2500.0, "y": 0.02}, "price_basis"),   # it reads low for the same reason
-    "PRICEWRONGWAY": ({"px": 25.0, "cap": 1000.0, "y": 0.15, "paid": -150.0, "net_paid": -150.0},
+    "PRICEWRONGWAY": ({"px": 25.0, "cap": 2500.0, "y": 0.15, "paid": -375.0, "net_paid": -375.0},
                       "share_basis"),   # a high price can't lift a yield
+    "POUNDCAPLAG": ({"quote": "GBp", "ccy": "GEL", "exchange": "LSE", "bars": [(0, 1000.0)],
+                     "divs": [(400, 50.0), (100, 130.0)], "y": 0.20, "paid": -200.0, "net_paid": -200.0},
+                    "cap_currency"),   # 1.54 on the year, and 4, the rate, on the lag
+    "PRICELOWLAG": ({"px": 4.0, "cap": 400.0, "y": 0.125, "divs": [(400, 0.5), (100, 0.9)]}, "price_basis"),
+    "OTHERPRICE": ({"px": 4.0, "y": 0.125, "paid": -125.0, "net_paid": -125.0},
+                   "share_basis"),   # the cap is on the close, not on this price
+    "SPLITPRICE": ({"px": 2.0, "cap": 200.0, "shares": 500.0, "y": 0.24}, "price_basis"),   # the count split since
+    "PRICENOCAP": ({"px": 4.0, "cap": 0.0, "y": 0.125}, "price_basis"),
+    "REPEATDIV": ({"divs": [(100, 0.5), (97, 0.5)]}, "agrees"),        # one payment on two dates
+    "TWODIVS": ({"divs": [(100, 0.5), (96, 0.5)]}, "reads_low"),
     "LATERSPLIT": ({"px": 2.5, "shares": 400.0}, "agrees"),   # both sides on the later split's basis
     "FROZEN": ({"bars": [(20, 10.0)], "px_next": 10.0}, "no_price"),
     "GONE": ({"bars": [(13, 10.0)], "px_next": 11.0}, "no_price"),
@@ -107,23 +117,39 @@ NSE = {
     "SPLITBEFORE.NS": ((FY, 100.0, 100.0, 2, [(0, 10.0, 1.0)]), ("same", 1.0)),   # in force on the bar's day
     "SPLITBETWEEN.NS": ((FY, 10.0, 100.0, 2, [(1, 10.0, 1.0)]), ("same", 1.0)),   # after the bar, before the FY end
     "HUGESPLIT.NS": ((FY, 100.0, 100.0, 0, [(40, 3.125e21, 0.0)]), ("same", 1.0)),   # no denominator: no split
+    "REPEATSPLIT.NS": ((FY, 10.0, 100.0, 0, [(40, 10.0, 1.0), (45, 10.0, 1.0)]), ("same", 1.0)),
+    "TWOSPLITS.NS": ((FY, 1.0, 100.0, 0, [(40, 10.0, 1.0), (240, 10.0, 1.0)]), ("same", 1.0)),
     "NORAW.NS": ((FY, 100.0, None, 0, []), ("no_match", None)),
 }
 HAND = (("FIFTH", "2020-12-31", "X", "scale", 0.25, 200.0, "e"),
         ("CNYPAID", "2020-12-31", "X", "paid_basis", 0.10, 1000.0, "e"),   # the vendor has changed this yield
+        ("OVER", "2020-12-31", "X", "scale", 0.064, 790.0, "e"),           # its cap, by 1.1%
+        ("HALF", "2020-12-31", "X", "scale", 0.0252, 2000.0, "e"),         # its yield, by 0.8%
+        ("NOCAP", "2020-12-31", "X", "scale", 0.15, 900.0, "e"),           # no cap any more
         ("GHOST", "2020-12-31", "X", "scale", 0.10, 1000.0, "e"))
 CONSTANTS = [("BAND", (0.8, 9.0)), ("BAND", (0.1, 1.25)), ("BAND", (0.8, 1.2)), ("BAR_DAYS", 400), ("BAR_DAYS", 11),
              ("BAR_DAYS", 13), ("YEAR_DAYS", 460), ("LAG_DAYS", 0), ("LAG_DAYS", 100), ("PRICE_TOL", 0.0),
-             ("FX_GAP", 2.0), ("NCI_MIN", 0.5), ("NCI_MIN", 0.05), ("NSE_OFFSET", 0), ("NSE_TOL", 0.5)]
+             ("FX_GAP", 2.0), ("NCI_MIN", 0.5), ("NCI_MIN", 0.05), ("NSE_OFFSET", 0), ("NSE_TOL", 0.5),
+             ("DIV_REPEAT_DAYS", 2), ("DIV_REPEAT_DAYS", 4), ("SPLIT_REPEAT_DAYS", 4), ("SPLIT_REPEAT_DAYS", 210)]
 MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
     ("pence closes read as pounds", "bar / units AS close", "bar AS close"),
     ("pence dividends read as pounds", "current_div / units AS dps", "current_div AS dps"),
     ("a day's lowest bar", "adjClose DESC, close DESC) AS bar", "adjClose, close) AS bar"),
     ("frozen on the year before only", "px = lag(px) OVER w OR px = lead(px) OVER w", "px = lag(px) OVER w"),
-    ("a currency cause without the cap's own price", " AND cap_ratio {band}", ""),
-    ("a currency cause that moves the yield away", "abs(ln(x) - ln(fx)) < abs(ln(x))", "TRUE"),
-    ("a price cause that moves the yield away", "abs(ln(x) + ln(px_ratio)) < abs(ln(x))", "TRUE"),
+    ("a currency cause without the cap's own price", " AND cap_ratio {band}\n", "\n"),
+    ("a currency cause that moves the yield away", "least(abs(ln(x_year / fx)), abs(ln(x_lag / fx))) < miss", "TRUE"),
+    ("a price cause that moves the yield away",
+     "least(abs(ln(x_year * px_ratio)), abs(ln(x_lag * px_ratio))) < miss", "TRUE"),
+    ("the currency weighed on one window", "least(abs(ln(x_year / fx)), abs(ln(x_lag / fx)))",
+     "abs(ln(coalesce(x_year, x_lag) / fx))"),
+    ("the price weighed on one window", "least(abs(ln(x_year * px_ratio)), abs(ln(x_lag * px_ratio)))",
+     "abs(ln(coalesce(x_year, x_lag) * px_ratio))"),
+    ("a price beside a cap on the close", " AND NOT coalesce(cap_ratio * px_ratio {band}, FALSE)", ""),
+    ("a price cause that needs a cap", "coalesce(cap_ratio * px_ratio {band}, FALSE)", "(cap_ratio * px_ratio {band})"),
+    ("a price cause that needs today's share count", "NOT coalesce(cap_ratio * px_ratio {band}, FALSE)",
+     "coalesce(cap_ratio {band}, TRUE)"),
     ("a price cause on a pound price", " AND NOT unconverted", ""),
+    ("a hand entry's cap unread", ' and _near(row["cap"], cap, tolerance)', ""),
     ("a cause with no dividends paid", " OR paid_ratio IS NULL", ""),
     ("interest in dividends paid, another reporter", "report = 'CNY'", "report = 'USD'"),
     ("no class cap from two caps", "paid_ratio NOT {band} OR nci", "nci"),
@@ -136,7 +162,7 @@ MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
     ("the smallest of two dividends paid", "ORDER BY paid DESC", "ORDER BY paid"),
     ("the rate upside down", "'rep_rate / trade_rate'", "'trade_rate / rep_rate'"),
     ("a split on the bar's own day", "> m.session_day", ">= m.session_day"),
-    ("a split with no denominator", " AND s.denominator > 0", ""),
+    ("a split with no denominator", "for v in values.split(\", \"))", "for v in values.split(\", \")[:1])"),
     ("bond series", "r.series IN ('EQ', 'BE') AND ", ""),
     ("the yield floor left out", "vendor_yield >= ", "vendor_yield > "),
     ("a cut result taken", "strict=True", "strict=False"),
@@ -328,14 +354,15 @@ def main_failures(mod):
         if err is None or rec is not None or wh.kwargs:
             out.append(f"--symbols {bad!r} wasn't refused before a query")
     _, rec, _ = run_main(mod, "--nse")
-    if (rec or {}).get("nse", {}).get("by_status") != {"same": 5, "restated": 2, "no_match": 1}:
+    if (rec or {}).get("nse", {}).get("by_status") != {"same": 7, "restated": 2, "no_match": 1}:
         out.append(f"--nse's counts: {(rec or {}).get('nse')}")
     mod.hand_rows = lambda: HAND
     _, rec, err = run_main(mod, "--reviewed")
     rev = (rec or {}).get("reviewed", {})
     if rev.get("by_kind") != {"scale": {"share_basis": 1}}:
         out.append(f"--reviewed by kind: {rev.get('by_kind')} ({err!r})")
-    if rev.get("missing") != [["GHOST", "2020-12-31"]] or rev.get("changed") != [["CNYPAID", "2020-12-31"]]:
+    if rev.get("missing") != [["GHOST", "2020-12-31"]] or \
+            rev.get("changed") != [[s, "2020-12-31"] for s in ("CNYPAID", "OVER", "HALF", "NOCAP")]:
         out.append(f"--reviewed missing {rev.get('missing')}, changed {rev.get('changed')}")
     _, rec, err = run_main(mod, "--nse", fail=True)
     if err is None or rec is not None:

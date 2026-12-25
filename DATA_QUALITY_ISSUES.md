@@ -1706,7 +1706,8 @@ The vendor's fiscal-year `financial_ratios.dividendYield` is its dividends paid 
 sit on the wrong basis at any yield. The audit sets it against a yield built from the calendar's per-share dividends and
 the close at the period end (`dividend_calendar.adjDividend`, `stock_eod.close`), over the fiscal year and over the year
 ending 120 days earlier, since a dividend can go ex in one year and be paid in the next. A vendor yield within 0.8 to 1.25
-times either one agrees. For the rest it names the first cause that fits, in this order:
+times either one agrees. A payment the calendar repeats within 3 days counts once. For the rest it names the first cause
+that fits, in this order:
 
 | Cause | What the row shows | Example | Proposed handling at a rerun |
 |---|---|---|---|
@@ -1722,19 +1723,23 @@ times either one agrees. For the rest it names the first cause that fits, in thi
 
 A cause says where to look first; it isn't a verdict. Against 220 line-years that rising-yield's review sourced from company
 filings (picked for high yields, so these aren't warehouse rates), the vendor yield was wrong on 24 of 24 `paid_basis`
-rows, 12 of 12 `cap_currency`, 7 of 8 `price_basis`, 3 of 3 `class_cap`, 28 of 33 `share_basis` and 17 of 19 `no_price`. It
+rows, 12 of 12 `cap_currency`, 8 of 9 `price_basis`, 2 of 2 `class_cap`, 28 of 33 `share_basis` and 17 of 19 `no_price`. It
 was right on 76 of 89 `agrees` rows. `reads_low` was wrong on 6 of 19 and `unchecked` on 6 of 10.
+
+`paid_basis` takes two forms. In most of its rows the cash-flow field itself runs above the calendar. In 3,172 of the 21,010
+only the yield does: 601668.SS 2010 and 2012 yield on the dividends-and-interest line while the cash-flow field holds the
+dividends. `paid_ratio` (the yield over paid / cap) sits outside 0.8 to 1.25 on those rows.
 
 **What it can't see: a price restated for a demerger or rights issue.** The close and the cap then share the wrong price, and
 the calendar yield is wrong with them (REM.JO, BVT.JO, ICG.L and NMDC.NS hold 7 of the 13 wrong `agrees` rows). On the NSE
-the exchange's own closes show it (`--nse`): of 24,283 rows, 17,428 have a matching session, and on 2,206 (305 lines) the
-vendor's close differs by over 3% from the exchange's close adjusted for the later calendar splits. 1,322 of those read
+the exchange's own closes show it (`--nse`): of 24,283 rows, 17,428 have a matching session, and on 2,175 (301 lines) the
+vendor's close differs by over 3% from the exchange's close adjusted for the later calendar splits. 1,308 of those read
 `agrees`. NMDC.NS's factor is 0.77 in every year from 2008 to 2022, and its filings put the vendor yield 1.3 times too high
 in 2009, 2011 and 2012. Such a row can also be a split the calendar lacks, so the count is an upper bound. The warehouse
 holds no unadjusted exchange close for the other markets, so there this stays a disclosed limit.
 
 **The calendar can be the wrong side.** Its own dividends hold errors ("dividend-growth: errors in the vendor's dividend
-rows" above). On 3,110 of the 28,847 `reads_low` rows they add up to over 25% of the close within a year. Some of those are
+rows" above). On 3,120 of the 28,859 `reads_low` rows they add up to over 25% of the close within a year. Some of those are
 real specials, but don't put a calendar yield in the vendor's place above 25%.
 
 Counts by exchange, every line with a positive yield (funds, notes and second lines included, since no universe rule is
@@ -1742,31 +1747,31 @@ applied):
 
 | Exchange | Rows | `agrees` | `no_price` | `cap_currency` | `price_basis` | `unchecked` | `reads_low` | `unexplained` | `paid_basis` | `class_cap` | `share_basis` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| JPX | 60,447 | 47,356 | 2,970 | 5 | 331 | 2,757 | 3,387 | 653 | 0 | 82 | 2,906 |
-| NYSE | 47,640 | 31,695 | 6,036 | 5 | 573 | 2,542 | 2,331 | 827 | 33 | 1,073 | 2,525 |
-| SHZ | 44,280 | 12,169 | 8,702 | 0 | 726 | 11,612 | 1,048 | 76 | 9,940 | 2 | 5 |
-| LSE | 42,558 | 19,148 | 15,872 | 62 | 434 | 2,008 | 1,669 | 223 | 0 | 280 | 2,862 |
-| SHH | 36,786 | 9,866 | 7,369 | 0 | 203 | 9,196 | 869 | 54 | 9,229 | 0 | 0 |
-| BSE | 29,001 | 13,806 | 4,035 | 0 | 1,784 | 3,409 | 4,580 | 127 | 0 | 278 | 982 |
-| NASDAQ | 26,132 | 15,797 | 3,798 | 0 | 315 | 2,915 | 1,186 | 462 | 10 | 351 | 1,298 |
-| NSE | 24,283 | 13,773 | 4,376 | 0 | 643 | 2,397 | 1,383 | 117 | 0 | 330 | 1,264 |
-| HKSE | 23,165 | 13,036 | 3,449 | 9 | 108 | 2,384 | 1,447 | 63 | 1,707 | 200 | 762 |
-| XETRA | 14,817 | 7,507 | 4,011 | 1 | 103 | 1,366 | 860 | 45 | 5 | 156 | 763 |
-| TAI | 13,895 | 11,731 | 721 | 0 | 34 | 469 | 380 | 21 | 19 | 112 | 408 |
-| KSC | 13,725 | 8,985 | 625 | 0 | 1,214 | 641 | 578 | 136 | 0 | 903 | 643 |
-| SET | 13,128 | 8,736 | 2,148 | 0 | 178 | 1,104 | 357 | 15 | 0 | 113 | 477 |
-| TSX | 12,961 | 6,309 | 3,815 | 34 | 204 | 511 | 992 | 111 | 0 | 444 | 541 |
-| ASX | 12,549 | 6,084 | 1,762 | 49 | 118 | 1,531 | 2,201 | 148 | 0 | 82 | 574 |
-| SIX | 7,002 | 3,413 | 2,430 | 11 | 60 | 354 | 313 | 6 | 0 | 44 | 371 |
-| SAO | 6,469 | 2,151 | 887 | 9 | 997 | 938 | 695 | 103 | 0 | 185 | 504 |
-| STO | 5,896 | 3,723 | 781 | 0 | 133 | 419 | 461 | 9 | 0 | 52 | 318 |
-| JKT | 4,805 | 3,575 | 353 | 0 | 23 | 377 | 169 | 9 | 0 | 55 | 244 |
-| SES | 3,842 | 2,297 | 383 | 0 | 18 | 372 | 422 | 12 | 11 | 72 | 255 |
+| JPX | 60,447 | 47,362 | 2,970 | 5 | 353 | 2,762 | 3,381 | 640 | 0 | 83 | 2,891 |
+| NYSE | 47,640 | 31,697 | 6,036 | 5 | 550 | 2,544 | 2,342 | 826 | 33 | 1,073 | 2,534 |
+| SHZ | 44,280 | 12,169 | 8,702 | 0 | 691 | 11,638 | 1,049 | 77 | 9,947 | 2 | 5 |
+| LSE | 42,558 | 19,152 | 15,872 | 62 | 403 | 2,023 | 1,676 | 228 | 0 | 280 | 2,862 |
+| SHH | 36,786 | 9,866 | 7,369 | 0 | 195 | 9,200 | 869 | 54 | 9,233 | 0 | 0 |
+| BSE | 29,001 | 13,830 | 4,035 | 0 | 1,778 | 3,412 | 4,573 | 106 | 0 | 282 | 985 |
+| NASDAQ | 26,132 | 15,799 | 3,798 | 0 | 310 | 2,920 | 1,183 | 463 | 10 | 351 | 1,298 |
+| NSE | 24,283 | 13,800 | 4,376 | 0 | 632 | 2,400 | 1,376 | 96 | 0 | 336 | 1,267 |
+| HKSE | 23,165 | 13,037 | 3,449 | 9 | 95 | 2,392 | 1,450 | 63 | 1,707 | 201 | 762 |
+| XETRA | 14,817 | 7,509 | 4,011 | 1 | 90 | 1,377 | 862 | 43 | 5 | 156 | 763 |
+| TAI | 13,895 | 11,731 | 721 | 0 | 33 | 470 | 380 | 21 | 19 | 112 | 408 |
+| KSC | 13,725 | 8,985 | 625 | 0 | 1,255 | 641 | 576 | 103 | 0 | 904 | 636 |
+| SET | 13,128 | 8,737 | 2,148 | 0 | 173 | 1,108 | 356 | 15 | 0 | 113 | 478 |
+| TSX | 12,961 | 6,310 | 3,815 | 34 | 202 | 513 | 991 | 111 | 0 | 444 | 541 |
+| ASX | 12,549 | 6,085 | 1,762 | 49 | 119 | 1,531 | 2,200 | 148 | 0 | 82 | 573 |
+| SIX | 7,002 | 3,413 | 2,430 | 11 | 58 | 354 | 315 | 6 | 0 | 44 | 371 |
+| SAO | 6,469 | 2,151 | 887 | 9 | 991 | 944 | 698 | 100 | 0 | 185 | 504 |
+| STO | 5,896 | 3,723 | 781 | 0 | 130 | 420 | 462 | 9 | 0 | 53 | 318 |
+| JKT | 4,805 | 3,575 | 353 | 0 | 14 | 378 | 169 | 9 | 0 | 55 | 252 |
+| SES | 3,842 | 2,296 | 383 | 0 | 17 | 372 | 423 | 12 | 12 | 72 | 255 |
 | JNB | 3,538 | 2,293 | 535 | 0 | 18 | 212 | 186 | 28 | 0 | 62 | 204 |
-| KLS | 3,527 | 2,540 | 165 | 0 | 5 | 134 | 405 | 43 | 0 | 45 | 190 |
-| TLV | 3,487 | 2,358 | 456 | 8 | 11 | 314 | 161 | 22 | 0 | 24 | 133 |
-| 29 others | 34,758 | 18,354 | 6,091 | 51 | 411 | 4,207 | 2,767 | 150 | 44 | 485 | 2,198 |
-| All | 488,691 | 266,702 | 81,770 | 244 | 8,644 | 52,169 | 28,847 | 3,460 | 20,998 | 5,430 | 20,427 |
+| KLS | 3,527 | 2,541 | 165 | 0 | 5 | 134 | 404 | 43 | 0 | 45 | 190 |
+| TLV | 3,487 | 2,358 | 456 | 8 | 8 | 315 | 161 | 22 | 0 | 25 | 134 |
+| 29 others | 34,758 | 18,357 | 6,091 | 50 | 390 | 4,211 | 2,777 | 149 | 44 | 489 | 2,200 |
+| All | 488,691 | 266,776 | 81,770 | 243 | 8,510 | 52,271 | 28,859 | 3,372 | 21,010 | 5,449 | 20,431 |
 
 Among the 7,793 rows with a yield of 15% to 25%, 36% read `agrees`; at 4% and above, 57%; over all rows, 55%.
 

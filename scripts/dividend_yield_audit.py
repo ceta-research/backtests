@@ -14,7 +14,6 @@ Usage:
 """
 import argparse
 import json
-import math
 import os
 import runpy
 import sys
@@ -24,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for path in (ROOT, os.path.join(ROOT, "scripts")):
     if path not in sys.path:
         sys.path.insert(0, path)
-from data_utils import SUBUNIT_CURRENCY, _ccy_sql   # noqa: E402
+from data_utils import DATA_CHECKS_V1, SUBUNIT_CURRENCY, _ccy_sql   # noqa: E402
 from split_check import MAX_SQL, sql_list   # noqa: E402
 
 BAND = (0.8, 1.25)
@@ -36,6 +35,8 @@ FX_GAP = 0.10
 NCI_MIN = 0.2
 NSE_OFFSET = 19800
 NSE_TOL = 0.03
+DIV_REPEAT_DAYS = 3   # one payment booked on two dates
+SPLIT_REPEAT_DAYS = DATA_CHECKS_V1["cap"]["split_dup_days"]
 
 
 def _base(symbols=None, nse=False):
@@ -61,6 +62,14 @@ def _base(symbols=None, nse=False):
           AND b.dateEpoch::BIGINT BETWEEN f.epoch - {BAR_DAYS * 86400} AND f.epoch
         WHERE b.close > 0
     )"""
+
+
+def _once(table, values, days):
+    """table's rows with positive values, less each that repeats its line's row of the same values within days."""
+    positive = " AND ".join(f"{v} > 0" for v in values.split(", "))
+    return f"""(SELECT symbol, dateEpoch::BIGINT AS epoch, {values} FROM {table} WHERE {positive}
+        QUALIFY coalesce(dateEpoch::BIGINT - lag(dateEpoch::BIGINT) OVER (
+            PARTITION BY symbol, {values} ORDER BY dateEpoch) > {days * 86400}, TRUE))"""
 
 
 def _ratio(expr, inputs):
@@ -93,11 +102,10 @@ def _inputs():
         FROM bars GROUP BY ALL
     ), dividends AS (
         SELECT f.symbol, f.epoch,
-               sum(adjDividend) FILTER (WHERE d.dateEpoch::BIGINT > f.epoch - {year}) AS current_div,
-               sum(adjDividend) FILTER (WHERE d.dateEpoch::BIGINT <= f.epoch - {lag}) AS lag_div
-        FROM dividend_calendar d JOIN years f ON d.symbol = f.symbol
-          AND d.dateEpoch::BIGINT > f.epoch - {year + lag} AND d.dateEpoch::BIGINT <= f.epoch
-        WHERE adjDividend > 0 GROUP BY ALL
+               sum(adjDividend) FILTER (WHERE d.epoch > f.epoch - {year}) AS current_div,
+               sum(adjDividend) FILTER (WHERE d.epoch <= f.epoch - {lag}) AS lag_div
+        FROM {_once("dividend_calendar", "adjDividend", DIV_REPEAT_DAYS)} d JOIN years f ON d.symbol = f.symbol
+          AND d.epoch > f.epoch - {year + lag} AND d.epoch <= f.epoch GROUP BY ALL
     ), inputs AS (
         SELECT f.*, {_ccy_sql('coalesce(reportedCurrency, ratio_ccy)')} AS report, cap, paid, nci, px, n,
                bar IS NULL AND coalesce(repeated, false) AS frozen,
@@ -132,7 +140,8 @@ def _ratios():
                {_ratio('px / close', 'px close')} AS raw_ratio
         FROM converted
     ), evidence AS (
-        SELECT *, coalesce(x_year, x_lag) AS x, {_ratio('px / (close * fx)', 'px close fx')} AS px_ratio,
+        SELECT *, least(abs(ln(x_year)), abs(ln(x_lag))) AS miss,
+               {_ratio('px / (close * fx)', 'px close fx')} AS px_ratio,
                report <> trade AND abs(ln(raw_ratio)) < {PRICE_TOL} AS unconverted
         FROM ratios
     )"""
@@ -146,16 +155,17 @@ def fy_sql(symbols=None):
         CASE WHEN x_year {band} OR x_lag {band} THEN 'agrees'
              WHEN close IS NULL THEN 'no_price'
              WHEN unconverted AND abs(ln(fx)) > {FX_GAP} AND cap_ratio {band}
-                  AND (x IS NULL OR abs(ln(x) - ln(fx)) < abs(ln(x))) THEN 'cap_currency'
-             WHEN px_ratio NOT {band} AND NOT unconverted
-                  AND (x IS NULL OR abs(ln(x) + ln(px_ratio)) < abs(ln(x))) THEN 'price_basis'
-             WHEN x IS NULL THEN 'unchecked'
+                  AND (miss IS NULL OR least(abs(ln(x_year / fx)), abs(ln(x_lag / fx))) < miss) THEN 'cap_currency'
+             WHEN px_ratio NOT {band} AND NOT unconverted AND NOT coalesce(cap_ratio * px_ratio {band}, FALSE)
+                  AND (miss IS NULL OR least(abs(ln(x_year * px_ratio)), abs(ln(x_lag * px_ratio))) < miss)
+             THEN 'price_basis'
+             WHEN miss IS NULL THEN 'unchecked'
              WHEN greatest(x_year, x_lag) < {lo} THEN 'reads_low'
              WHEN least(x_year, x_lag) < {lo} OR paid_ratio IS NULL THEN 'unexplained'
              WHEN report = 'CNY' THEN 'paid_basis'
              WHEN paid_ratio NOT {band} OR nci > {NCI_MIN} THEN 'class_cap'
              ELSE 'share_basis' END AS cause,
-        frozen, x_year, x_lag, px_ratio, fx, paid_ratio, close, dps, dps_lag
+        frozen, x_year, x_lag, px_ratio, fx, paid_ratio, cap, close, dps, dps_lag
     FROM evidence ORDER BY symbol, epoch"""
     if len(sql) >= MAX_SQL:
         raise ValueError("Too many symbols for one query")
@@ -177,8 +187,8 @@ def nse_sql():
     ), adjusted AS (
         SELECT m.symbol, m.epoch, m.close, m.raw_close,
                coalesce(product(s.denominator::DOUBLE / s.numerator::DOUBLE), 1) AS factor
-        FROM matched m LEFT JOIN splits_calendar s ON s.symbol = m.symbol AND s.dateEpoch::BIGINT > m.session_day
-          AND s.numerator > 0 AND s.denominator > 0 GROUP BY ALL
+        FROM matched m LEFT JOIN {_once("splits_calendar", "numerator, denominator", SPLIT_REPEAT_DAYS)} s
+          ON s.symbol = m.symbol AND s.epoch > m.session_day GROUP BY ALL
     ), comparison AS (
         SELECT symbol, epoch, {_ratio('close / (raw_close * factor)', 'close raw_close factor')} AS k FROM adjusted
     )
@@ -188,18 +198,26 @@ def nse_sql():
     FROM years LEFT JOIN comparison USING (symbol, epoch) ORDER BY symbol, epoch"""
 
 
+def _rising_yield(name):
+    return runpy.run_path(os.path.join(ROOT, "rising-yield", "backtest.py"))[name]
+
+
 def hand_rows():
-    return runpy.run_path(os.path.join(ROOT, "rising-yield", "backtest.py"))["YIELD_HAND"]
+    return _rising_yield("YIELD_HAND")
 
 
-def _reviewed(hand, rows):
+def _near(value, sourced, tolerance):
+    return value is not None and abs(value / sourced - 1) <= tolerance
+
+
+def _reviewed(hand, rows, tolerance):
     current = {(r["symbol"], r["fy"]): r for r in rows}
     kinds, missing, changed = defaultdict(Counter), [], []
-    for symbol, fy, _, kind, vendor, _, _ in hand:
+    for symbol, fy, _, kind, vendor, cap, _ in hand:
         row = current.get((symbol, fy))
         if row is None:
             missing.append([symbol, fy])
-        elif not math.isclose(row["vendor_yield"], vendor, rel_tol=0.01):
+        elif not (_near(row["vendor_yield"], vendor, tolerance) and _near(row["cap"], cap, tolerance)):
             changed.append([symbol, fy])
         else:
             kinds[kind][row["cause"]] += 1
@@ -235,7 +253,7 @@ def main(argv=None):
     from cr_client import CetaResearch
     rows = CetaResearch().query(sql, strict=True, memory_mb=16384, threads=6, timeout=900)
     if args.reviewed:
-        record = {"reviewed": _reviewed(hand, rows)}
+        record = {"reviewed": _reviewed(hand, rows, _rising_yield("HAND_TOLERANCE"))}
     elif args.nse:
         counts = Counter(r["status"] for r in rows)
         rows = [r for r in rows if r["status"] == "restated"]
