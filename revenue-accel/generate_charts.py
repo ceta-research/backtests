@@ -23,7 +23,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import benchmark_legend, currency_code, hatch_unranked, unranked_note
+from chart_utils import (benchmark_legend, currency_code, hatch_unranked, unranked_note, own_index_handles,
+                         sp500_comparison_verdict, SP500_NOTE, SP500_STYLE, style_own_index_bars)
 
 try:
     import matplotlib
@@ -315,18 +316,16 @@ def plot_comparison_cagr(all_data, filename="1_comparison_cagr.png"):
 
     sorted_pairs = sorted(zip(labels, port_cagrs, spy_cagrs, ranked), key=lambda x: x[1], reverse=True)
     labels, port_cagrs, spy_cagrs, keys = zip(*sorted_pairs)
+    verdicts = [sp500_comparison_verdict(all_data, key, spy) for key, spy in zip(keys, spy_cagrs)]
 
     x = range(len(labels))
     width = 0.38
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    bars = ax.bar([i - width/2 for i in x], port_cagrs, width,
-           color=[COLORS["positive"] if c > s else COLORS["negative"]
-                  for c, s in zip(port_cagrs, spy_cagrs)],
-           alpha=0.85, label=STRATEGY_NAME)
-    hatch_unranked(bars, all_data, keys, against_spy=True)
-    ax.bar([i + width/2 for i in x], spy_cagrs, width,
-           color=COLORS["spy"], alpha=0.5, label="S&P 500 (SPY, USD)")
+    bars = ax.bar([i - width/2 for i in x], port_cagrs, width, alpha=0.85)
+    style_own_index_bars(bars, verdicts, style=SP500_STYLE)
+    benchmark = ax.bar([i + width/2 for i in x], spy_cagrs, width,
+                       color=COLORS["spy"], alpha=0.5, label="S&P 500 (SPY, USD)")
 
     ax.set_title(f"{STRATEGY_NAME} CAGR vs S&P 500 by exchange (2000-2025)",
                  fontsize=13, fontweight="bold", pad=12)
@@ -335,9 +334,9 @@ def plot_comparison_cagr(all_data, filename="1_comparison_cagr.png"):
     ax.set_xticklabels(labels, rotation=35, ha="right", fontsize=10)
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{x:.1f}%"))
     ax.margins(y=0.15)  # headroom: the legend covered the SPY bars when no market beat SPY
-    ax.legend(fontsize=10)
+    ax.legend(handles=own_index_handles(verdicts, style=SP500_STYLE) + [benchmark], fontsize=10)
     ax.grid(True, axis="y", alpha=0.3)
-    fig.text(0.5, -0.01, note, ha="center", va="top", fontsize=8, color="#555555")
+    fig.text(0.5, -0.01, SP500_NOTE + "\n" + note, ha="center", va="top", fontsize=8, color="#555555")
 
     plt.tight_layout()
     os.makedirs(CHARTS_DIR, exist_ok=True)
