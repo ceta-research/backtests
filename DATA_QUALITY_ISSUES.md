@@ -2,7 +2,7 @@
 
 Known data quality issues affecting backtests. All strategies in this repo are affected unless noted otherwise.
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ---
 
@@ -1694,6 +1694,107 @@ currency disagreements and 12 cross-currency lines whose cash flow shows no divi
 
 **Open:** the hand list holds what one probe of the universe found, and outside the US nothing
 reports a new plain-named second line. Other topics keep these lines until a shared rule lands.
+
+---
+
+## Why a vendor dividend yield is wrong, row by row (measured 2026-12-25)
+
+**Status:** open in the data. `scripts/dividend_yield_audit.py` names a cause for every fiscal-year row; no topic reads
+it yet, and each topic's results stay as they are until its own rerun opts in.
+
+The vendor's fiscal-year `financial_ratios.dividendYield` is its net dividends paid (`netDividendsPaid`, preferred
+and minority dividends included) over its market cap, and either side can sit on the wrong basis at any yield. The audit sets it against a yield built from the calendar's per-share dividends and
+the close at the period end (`dividend_calendar.adjDividend`, `stock_eod.close`), over the fiscal year and over the year
+ending 120 days earlier, since a dividend can go ex in one year and be paid in the next. A vendor yield within 0.8 to 1.25
+times either one agrees. A payment the calendar repeats within 3 days counts once. For the rest it names the first cause
+that fits, in this order:
+
+| Cause | What the row shows | Example | Proposed handling at a rerun |
+|---|---|---|---|
+| `calendar_only` | agrees, but there are no dividends paid (19,991 rows) or no cap (239) to test it on; on 16,492 the vendor's own dividend per share is the calendar's sum | TATE.L to 2004, BVT.JO 2011 | keep it and disclose the count |
+| `no_price` | no close in the 12 days to the period end, so the cap rests on a price from another date; 53,136 of 81,770 repeat a neighbouring year's price | CCL.AX, on a repeated price in every row to 2024 | drop the row |
+| `cap_currency` | the cap is in the trading currency, labelled as the reporting one | BGEO.L and TBCG.L, pounds filed as lari | drop the row |
+| `price_basis` | the price in the cap isn't the close: restated, or another class's | TRTN, SBSP3.SA before its 2026 split | use the calendar yield |
+| `unchecked` | a close, but no calendar dividend | 601668.SS 2009 | disclose the count |
+| `reads_low` | under 0.8 times the calendar yield | BARC.L 2000 to 2002, on too many shares | can't top a yield ranking, but as an earlier year it fakes a rise: review the picks |
+| `unexplained` | the two windows disagree, or there is no paid or cap to compare | GGBR4.SA 2020 | disclose the count |
+| `class_cap` | the yield isn't its own dividends paid over the `key_metrics` cap, or, checked after `paid_basis`, minority holders own over a fifth of the equity | VIRT 2020 | use the calendar yield |
+| `paid_basis` | the net dividends paid count more than the ordinary dividend. A yuan reporter: the PRC line counts interest and profits paid. Elsewhere: preferred or minority dividends put net over 1.25 times common, and dividing by that brings the yield within the band | 601390.SS, 3698.HK, WFC 2021 | use the calendar yield and no payout ratio; no coverage either where `commonDividendsPaid` is too high |
+| `share_basis` | what is left above 1.25: a share count or a predecessor's figures on another basis | TATE.L 2005 to 2012, DD 2016, CUZ 2003 | use the calendar yield, and review the picks |
+
+A cause says where to look first; it isn't a verdict. Against 220 line-years that rising-yield's review sourced from company
+filings (picked for high yields, so these aren't warehouse rates), the vendor yield was wrong on 24 of 24 `paid_basis`
+rows, 12 of 12 `cap_currency`, 8 of 9 `price_basis`, 2 of 2 `class_cap`, 28 of 33 `share_basis` and 17 of 19 `no_price`. It
+was right on 74 of 85 `agrees` rows, and on 2 of 4 `calendar_only`. `reads_low` was wrong on 6 of 19 and `unchecked` on 6
+of 10.
+
+`commonDividendsPaid` can be right where the net field isn't. On 4,582 of the 22,310 `paid_basis` rows it is within 1.25
+times the calendar: 601668.SS 2010 and 2012 yield on the dividends-and-interest line while the common field holds the
+dividends. The audit's `paid_excess` (net over common) is above 1.25 on 4,500 of them.
+
+**What it can't see: a price restated for a demerger or rights issue.** The close and the cap then share the wrong price, and
+the calendar yield is wrong with them (REM.JO, ICG.L and NMDC.NS hold 5 of the 11 wrong `agrees` rows). On the NSE
+the exchange's own closes show it (`--nse`): of 24,283 rows, 17,428 have a matching session, and on 2,175 (301 lines) the
+vendor's close differs by over 3% from the exchange's close adjusted for the later calendar splits. 1,283 of those read
+`agrees`. NMDC.NS's factor is 0.77 in every year from 2008 to 2022, and its filings put the vendor yield 1.3 times too high
+in 2009, 2011 and 2012. Such a row can also be a split the calendar lacks, so the count is an upper bound. The warehouse
+holds no unadjusted exchange close for the other markets, so there this stays a disclosed limit.
+
+**The calendar can be the wrong side.** Its own dividends hold errors ("dividend-growth: errors in the vendor's dividend
+rows" above). On 3,120 of the 28,859 `reads_low` rows they add up to over 25% of the close within a year. Some of those are
+real specials, but don't put a calendar yield in the vendor's place above 25%. The calendar can also miss payments. Take a
+line's usual number as the median count in the fiscal-year window over its `agrees` rows, for lines with 3 or more of them:
+2,807 of the 15,781 `share_basis` rows on such lines hold fewer in both windows, and scaling a window up to the usual number
+brings 1,287 into the band. So count a line's payments before a calendar yield replaces the vendor's.
+
+Counts by exchange, every line with a positive yield (funds, notes and second lines included, since no universe rule is
+applied):
+
+| Exchange | Rows | `agrees` | `calendar_only` | `no_price` | `cap_currency` | `price_basis` | `unchecked` | `reads_low` | `unexplained` | `paid_basis` | `class_cap` | `share_basis` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| JPX | 60,447 | 45,815 | 1,547 | 2,970 | 5 | 353 | 2,762 | 3,381 | 640 | 17 | 62 | 2,895 |
+| NYSE | 47,640 | 25,270 | 6,427 | 6,036 | 5 | 550 | 2,544 | 2,342 | 826 | 487 | 541 | 2,612 |
+| SHZ | 44,280 | 11,884 | 285 | 8,702 | 0 | 691 | 11,638 | 1,049 | 77 | 9,867 | 82 | 5 |
+| LSE | 42,558 | 15,995 | 3,157 | 15,872 | 62 | 403 | 2,023 | 1,676 | 228 | 68 | 170 | 2,904 |
+| SHH | 36,786 | 9,517 | 349 | 7,369 | 0 | 195 | 9,200 | 869 | 54 | 9,191 | 42 | 0 |
+| BSE | 29,001 | 12,977 | 853 | 4,035 | 0 | 1,778 | 3,412 | 4,573 | 106 | 45 | 225 | 997 |
+| NASDAQ | 26,132 | 13,506 | 2,293 | 3,798 | 0 | 310 | 2,920 | 1,183 | 463 | 226 | 117 | 1,316 |
+| NSE | 24,283 | 13,351 | 449 | 4,376 | 0 | 632 | 2,400 | 1,376 | 96 | 60 | 259 | 1,284 |
+| HKSE | 23,165 | 12,674 | 363 | 3,449 | 9 | 95 | 2,392 | 1,450 | 63 | 1,784 | 100 | 786 |
+| XETRA | 14,817 | 7,020 | 489 | 4,011 | 1 | 90 | 1,377 | 862 | 43 | 32 | 116 | 776 |
+| TAI | 13,895 | 11,617 | 114 | 721 | 0 | 33 | 470 | 380 | 21 | 49 | 78 | 412 |
+| KSC | 13,725 | 8,426 | 559 | 625 | 0 | 1,255 | 641 | 576 | 103 | 68 | 829 | 643 |
+| SET | 13,128 | 8,629 | 108 | 2,148 | 0 | 173 | 1,108 | 356 | 15 | 33 | 75 | 483 |
+| TSX | 12,961 | 6,002 | 308 | 3,815 | 34 | 202 | 513 | 991 | 111 | 171 | 236 | 578 |
+| ASX | 12,549 | 5,714 | 371 | 1,762 | 49 | 119 | 1,531 | 2,200 | 148 | 9 | 70 | 576 |
+| SIX | 7,002 | 3,186 | 227 | 2,430 | 11 | 58 | 354 | 315 | 6 | 15 | 20 | 380 |
+| SAO | 6,469 | 1,970 | 181 | 887 | 9 | 991 | 944 | 698 | 100 | 2 | 173 | 514 |
+| STO | 5,896 | 3,608 | 115 | 781 | 0 | 130 | 420 | 462 | 9 | 14 | 37 | 320 |
+| JKT | 4,805 | 3,531 | 44 | 353 | 0 | 14 | 378 | 169 | 9 | 10 | 43 | 254 |
+| SES | 3,842 | 2,238 | 58 | 383 | 0 | 17 | 372 | 423 | 12 | 24 | 49 | 266 |
+| JNB | 3,538 | 1,801 | 492 | 535 | 0 | 18 | 212 | 186 | 28 | 25 | 31 | 210 |
+| KLS | 3,527 | 2,469 | 72 | 165 | 0 | 5 | 134 | 404 | 43 | 13 | 26 | 196 |
+| TLV | 3,487 | 2,305 | 53 | 456 | 8 | 8 | 315 | 161 | 22 | 3 | 17 | 139 |
+| 29 others | 34,758 | 17,041 | 1,316 | 6,091 | 50 | 390 | 4,211 | 2,777 | 149 | 97 | 404 | 2,232 |
+| All | 488,691 | 246,546 | 20,230 | 81,770 | 243 | 8,510 | 52,271 | 28,859 | 3,372 | 22,310 | 3,802 | 20,778 |
+
+Among the 7,793 rows with a yield of 15% to 25%, 30% read `agrees`; at 4% and above, 51%; over all rows, 50%.
+
+**Which topics the causes reach.** Every cause reaches a topic that reads `dividendYield`. `paid_basis`, and the minority part
+of `class_cap`, also reach `dividendPayoutRatio`, the year's net dividends paid over net income (1,387 of 1,486 rows
+checked). They reach `commonDividendsPaid`, which the coverage topics and the yield rule read, where that field is too high.
+
+| Topic | Reads | Reached by |
+|---|---|---|
+| defensive-quality | yield (ranks); dividends paid in the yield rule | every cause; the yield rule drops yields above 25% and most cross-currency errors, but not `cap_currency`, whose yield agrees with its own inputs |
+| dividend-coverage | yield (floor), dividends paid (FCF coverage) | every cause; `paid_basis` also understates coverage |
+| dividend-sustainability | yield (floor, tie order), dividends paid (coverage), payout | every cause; `paid_basis` also lowers the score |
+| dogs-of-dow | yield (ranks); its screen reads `dividendYieldTTM` | every cause; the trailing field isn't measured here |
+| high-yield, high-yield-quality | yield (ranks, with a cap), payout | every cause; `paid_basis` also overstates payout |
+| rising-yield | yield in three years, dividend per share, payout; dividends paid in the yield rule | every cause, and `reads_low` through the earlier years; its hand list covers the reviewed rows |
+| dividend-growth | payout; calendar dividends for the streak | `paid_basis` and minority dividends, through payout only |
+
+Rerun check: `python3 scripts/dividend_yield_audit.py --symbols <the picks>` lists each pick's rows with their cause.
 
 ---
 
