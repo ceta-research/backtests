@@ -22,7 +22,8 @@ import numpy as np
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
-                         money_formatter, hatch_unranked, proxy_keys, unranked_note)
+                         money_formatter, hatch_unranked, proxy_keys, unranked_note, comparison_legend,
+                         own_index_handles, portfolio_verdict, style_own_index_bars)
 
 CHART_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 RESULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -180,16 +181,16 @@ def plot_comparison_cagr(all_data):
     exchanges = [exchanges[i] for i in sorted_idx]
     sust_cagrs = [sust_cagrs[i] for i in sorted_idx]
     spy_cagrs = [spy_cagrs[i] for i in sorted_idx]
+    verdicts = [portfolio_verdict(all_data, k, "sustained", "sustained_excess_cagr") for k in exchanges]
 
     x = np.arange(len(exchanges))
     width = 0.35
 
     fig, ax = plt.subplots(figsize=(14, 7))
-    bars = ax.barh(x - width/2, sust_cagrs, width, color=COLORS['sustained'],
-            label='Sustained ROIC', alpha=0.85)
-    hatch_unranked(bars, all_data, exchanges)
-    ax.barh(x + width/2, spy_cagrs, width, color=COLORS['spy'],
-            label='Local benchmark', alpha=0.85)
+    bars = ax.barh(x - width/2, sust_cagrs, width, alpha=0.85)
+    style_own_index_bars(bars, verdicts)
+    benchmark = ax.barh(x + width/2, spy_cagrs, width, color=COLORS['spy'],
+                        label='Local benchmark', alpha=0.85)
 
     ax.set_title('Sustained ROIC CAGR by Exchange',
                  fontsize=14, fontweight='bold')
@@ -197,11 +198,11 @@ def plot_comparison_cagr(all_data):
     ax.set_yticks(x)
     labels, usd = country_labels(all_data, exchanges)
     ax.set_yticklabels(labels, fontsize=11)
-    ax.legend(loc='upper right', fontsize=11)  # lower right covered the longest bar
+    comparison_legend(ax, own_index_handles(verdicts) + [benchmark])
     ax.axvline(x=0, color='black', linewidth=0.5)
     ax.xaxis.set_major_formatter(PCT)
     if usd:
-        fig.text(0.99, 0.01, '* ' + unranked_note(usd), ha='right', fontsize=9, color=COLORS['spy'])
+        fig.text(0.99, -0.01, '* ' + unranked_note(usd), ha='right', va='top', fontsize=9, color=COLORS['spy'])
 
     plt.tight_layout()
     fname = '1_comparison_cagr.png'

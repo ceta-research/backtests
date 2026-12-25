@@ -30,11 +30,14 @@ markets that beat their index. Each generator runs from a copy in a temp dir on 
               the patches it lists (a paired chart's benchmark, in the colour it had before the tie band), and
               no other chart has another patch; each chart in ONE_TEXT_COLOUR draws its texts in one colour
   5 SP500     each SP500 chart's footer carries chart_utils.SP500_NOTE, or for a USD_EST chart its own rough
-              USD wording; the USD_EST chart's "In USD, ... clear(s) it." sentence names the rows drawn ahead,
+              USD wording; every bar of its SPY series (SPY_SERIES) is the US leg's benchmark CAGR; the USD_EST
+              chart's "In USD, ... clear(s) it." sentence names the rows drawn ahead,
               on the committed results and nudged (where the US row is a tie and so not named)
   6 RULE      chart_utils.tie_verdict() splits at TIE_BAND either way on the excess as its 2dp label prints it
               (0.196 is ahead, 0.194 a tie), own_index_verdict() takes an excess and invested counts in place of
-              the file's, sp500_verdict() splits the same way and calls a leg invested under half its periods
+              the file's, portfolio_verdict() gives one portfolio of a multi-portfolio entry its verdict on that
+              portfolio's recorded excess and cash count, sp500_verdict() splits the same way and calls a leg
+              invested under half its periods
               thin, SP500_STYLE keeps OWN_INDEX_STYLE's colours under S&P 500 labels, both style helpers draw a
               palette passed as style=, and no generate_charts.py keeps a TIE_BAND or TIE_PP
   7 WINDOW    rising-yield on a run-window file (window: each leg stamped with an end date) draws its window
@@ -48,6 +51,9 @@ markets that beat their index. Each generator runs from a copy in a temp dir on 
  11 SHORT     dcf-threshold with only its US leg full-window (truncate), and with its US leg failed as well
               (fail-us), draws no S&P 500 ranking and still draws each complete leg's strategy and benchmark
               drawdowns, in order, each non-US benchmark a drawdown of its own (bench_dd)
+ 12 MARKETS   dcf-threshold's two comparison charts draw each complete entry of exchange_comparison.json once, under
+              its market name and with its figures, whatever the returns files beside it hold (stale); with no
+              exchange_comparison.json, load_results() reads the returns files
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -101,17 +107,23 @@ COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     "dcf-threshold": {C1: EXCESS},
     "dividend-coverage": {C1: PLAIN},
     "rising-yield": {C1: PLAIN},
+    "margin-expansion": {C1: PLAIN},
+    "sustained-roic": {C1: PLAIN},
+    "revenue-accel": {C1: PLAIN},
+    "revenue-surprise": {C1: CAGR},
 }
 WINDOW_CHARTS = {"rising-yield@window": {C1: PLAIN}}   # rising-yield drawn from a run-window file (check 7)
 COUNT_ONLY = {"roe-dupont": (C1,)}
 SP500 = {(t, C1) for t in ("etf-underowned", "etf-crowding", "quality-momentum", "dcf-threshold",
-                           "dividend-coverage", "rising-yield")}   # against the S&P 500 in USD: SP500_STYLE
+                           "dividend-coverage", "rising-yield", "revenue-accel")}   # against the S&P 500 in USD: SP500_STYLE
 USD_EST = {"dividend-coverage", "rising-yield"}   # rough USD CAGRs against the S&P 500: own footer, no SP500_NOTE
-VERTICAL = {"low-debt", "net-debt-ebitda", "52-week-high", "dcf-threshold"}   # rows are x tick labels
+VERTICAL = {"low-debt", "net-debt-ebitda", "52-week-high", "dcf-threshold", "revenue-accel"}   # rows are x tick labels
 SERIES = {   # (topic, chart) -> (series drawn one after another, the one that carries the verdict); else (1, 0)
     ("low-debt", C1): (2, 0), ("relative-strength", C1): (2, 0), ("52-week-high", C1): (2, 0),
     ("income-quality", C1): (2, 0), ("rising-yield@window", C1): (2, 0), ("dcf-threshold", C1): (3, 2),
+    ("sustained-roic", C1): (2, 0), ("revenue-accel", C1): (2, 0),
 }
+SPY_SERIES = {"revenue-accel": 1, "dcf-threshold": 1}   # topic -> which of its C1 chart's series is SPY
 OTHER_PATCHES = {   # (topic, chart) -> the legend's patches besides its style map's: (label, colour)
     ("low-debt", C1): [("Local Benchmark", "#e8711a")],
     ("relative-strength", C1): [("Benchmark (local index unless noted)", "#9e9e9e")],
@@ -119,6 +131,8 @@ OTHER_PATCHES = {   # (topic, chart) -> the legend's patches besides its style m
     ("income-quality", C1): [("Local benchmark", "#6b7280")],
     ("rising-yield@window", C1): [("Its local benchmark", "#aab7b8")],
     ("dcf-threshold", C1): [("DCF Threshold", "#1a6faf"), ("SPY", "#ff7f0e")],
+    ("sustained-roic", C1): [("Local benchmark", "#6b7280")],
+    ("revenue-accel", C1): [("S&P 500 (SPY, USD)", "#e8711a")],
 }
 ONE_TEXT_COLOUR = {("relative-strength", C1)}   # its excess annotations: no sign colour beside the bar's verdict
 ROE = ("roe-dupont", C1, [("Quality ROE", "#2196f3"), ("Margin-Driven", "#4caf50"), ("Leverage-Driven", "#f44336"),
@@ -160,8 +174,15 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("income-quality", C1): {_SA: _NO},
     ("etf-underowned", C1): {"JPX": _TH, "KSC": _TH, "STO": _TH, "SES": _TH, "JNB": _TH},
     ("quality-momentum", C1): {"OSL": _TH},
-    ("dcf-threshold", C1): {"Singapore": _TH, _SA: _TH, "southafrica": _TH},
+    ("dcf-threshold", C1): {"Singapore": _TH, _SA: _TH},
+    ("margin-expansion", C1): {_SA: _NO},
+    ("sustained-roic", C1): {_SA: _NO},
+    ("revenue-surprise", C1): {"China": _TH, "Japan": _TH, "Taiwan": _TH},
 }
+DCF_MARKETS = {   # dcf-threshold's comparison file key -> its row label
+    "NYSE_NASDAQ_AMEX": "United States", "BSE_NSE": "India", "JPX": "Japan", "LSE": "United Kingdom",
+    "SHZ_SHH": "China", "HKSE": "Hong Kong", "TAI_TWO": "Taiwan", "SET": "Thailand", "XETRA": "Germany",
+    "KSC": "South Korea", "TSX": "Canada", "STO": "Sweden", "SIX": "Switzerland", "SES": "Singapore", "JNB": _SA}
 ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names, each band edge in the data, and
     # an ahead and a behind row where a chart has both
     ("deleveraging", C1, "Taiwan", "tie"),                 # +0.01
@@ -214,6 +235,17 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("rising-yield@window", C1, "Japan", "tie"),           # +0.19 against its own index
     ("rising-yield@window", C1, "US", "ahead"),            # +2.21
     ("rising-yield@window", C1, "India", "behind"),        # -3.80
+    ("margin-expansion", C1, "US (", "tie"),               # -0.16
+    ("margin-expansion", C1, "Singapore", "behind"),       # -0.30
+    ("margin-expansion", C1, "UK", "ahead"),               # +6.66
+    ("sustained-roic", C1, "US", "ahead"),                 # +1.96
+    ("sustained-roic", C1, "Hong Kong", "behind"),         # -0.38
+    ("revenue-accel", C1, "United States", "behind"),      # -3.78
+    ("revenue-accel", C1, "India", "cross_currency"),
+    ("revenue-surprise", C1, "US (", "ahead"),             # +3.54
+    ("revenue-surprise", C1, "UK", "dividend"),            # +2.38
+    ("revenue-surprise", C1, "Canada", "tie"),             # 0.00
+    ("revenue-surprise", C1, "Germany", "behind"),         # -3.80
 ]
 NUDGED_ROWS = [("dividend-coverage", C1, "US", "tie"), ("rising-yield", C1, "US", "tie")]   # USD +0.1
 CLEARS = re.compile(r"In USD, (.+?) clears? it\.", re.S)
@@ -256,11 +288,21 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((3,), "etf-rebalancing/generate_charts.py",
      "verdicts = [own_index_verdict(all_results, k) for k in names]",
      'verdicts = ["tie" for k in names]', ("etf-rebalancing",)),
-    ((3,), "income-quality/generate_charts.py", "verdict = own_index_verdict(all_data, key, excess=leg_excess(leg))",
-     'verdict = {"ahead": "behind", "behind": "ahead"}.get(v := own_index_verdict(all_data, key, '
-     'excess=leg_excess(leg)), v)', ("income-quality",)),
-    ((3,), "income-quality/generate_charts.py", "'excess_cagr': data.get('high_excess_cagr')",
-     "'excess_cagr': data.get('high_low_spread')", ("income-quality",)),
+    ((3,), "income-quality/generate_charts.py", "portfolio_verdict(all_data, key, 'high', 'high_excess_cagr')",
+     '{"ahead": "behind", "behind": "ahead"}.get(v := portfolio_verdict(all_data, key, "high", '
+     '"high_excess_cagr"), v)', ("income-quality",)),
+    ((3,), "income-quality/generate_charts.py", "portfolio_verdict(all_data, key, 'high', 'high_excess_cagr')",
+     "portfolio_verdict(all_data, key, 'high', 'high_low_spread')", ("income-quality",)),
+    ((3, "2n"), "margin-expansion/generate_charts.py", "style_own_index_bars(bars, verdicts)",
+     'style_own_index_bars(bars, ["ahead" if data[u]["portfolios"]["expanding"]["cagr"] > '
+     'data[u]["portfolios"]["sp500"]["cagr"] else "behind" for u in keys])', ("margin-expansion",)),
+    ((3, "2n"), "sustained-roic/generate_charts.py", "style_own_index_bars(bars, verdicts)",
+     'style_own_index_bars(bars, ["ahead"] * len(verdicts))', ("sustained-roic",)),
+    (("2n",), "revenue-accel/generate_charts.py", "style_own_index_bars(bars, verdicts, style=SP500_STYLE)",
+     'style_own_index_bars(bars, ["ahead" if v == "tie" else v for v in verdicts], style=SP500_STYLE)',
+     ("revenue-accel",)),
+    ((5,), "revenue-accel/generate_charts.py", 'spy_cagrs.append(spy_series(data)["cagr"])',
+     'spy_cagrs.append(data["spy"]["cagr"])', ("revenue-accel",)),
     (("2n",), "quality-momentum/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_data, keys)",
      'handles = style_sp500_comparison(ax, bars, all_data, keys); [b.set_facecolor("#27ae60" if c >= spy_cagr '
      'else "#c0392b") for b, c in zip(bars, cagrs)]', ("quality-momentum",)),
@@ -278,6 +320,8 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      "colour, hatch, _ = OWN_INDEX_STYLE.get(verdict, style[verdict])", ()),
     ((6,), "chart_utils.py", 'return "thin" if leg_is_too_thin(invested) else tie_verdict(excess)',
      "return tie_verdict(excess)", ()),
+    ((6,), "chart_utils.py", "invested = None if cash is None else (total - cash, total)", "invested = None", ()),
+    ((6,), "chart_utils.py", '"excess_cagr": entry.get(excess_key)}', '"excess_cagr": None}', ()),
     ((6,), "chart_utils.py", "if _on_sp500(data, key, spy):\n        return leg_excess", "if True:\n        return leg_excess",
      ()),
     ((6,), "chart_utils.py", "on_spy = recorded or _series_matches_us(data, key)", "on_spy = _series_matches_us(data, key)", ()),
@@ -304,6 +348,15 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      ("dcf-threshold",)),
     ((11,), "dcf-threshold/generate_charts.py", 'spy_dd = [all_results[k]["spy"]["max_drawdown"] for k in keys]',
      'spy_dd = [all_results[keys[0]]["spy"]["max_drawdown"] for k in keys]', ("dcf-threshold",)),
+    ((12,), "dcf-threshold/generate_charts.py", "[EXCHANGE_LABELS.get(k, k) for k in keys]",
+     "[EXCHANGE_LABELS.get(k, k) for k in sorted(keys)]", ("dcf-threshold",)),
+    ((12, "12s"), "dcf-threshold/generate_charts.py", "            return json.load(f)\n",
+     "            results.update(json.load(f))\n", ("dcf-threshold",)),
+    (("12s",), "dcf-threshold/generate_charts.py", "            return json.load(f)\n",
+     "            results = json.load(f)\n        for k in results:\n"
+     "            path = os.path.join(results_dir, f\"returns_{k}.json\")\n"
+     "            results[k] = json.load(open(path)) if os.path.exists(path) else results[k]\n"
+     "        return results\n", ("dcf-threshold",)),
     ((6,), "chart_utils.py", "style_own_index_bars(bars, verdicts, style=SP500_STYLE)\n    fx_rows",
      "[b.set_color(SP500_STYLE[v][0]) for b, v in zip(bars, verdicts)]\n    fx_rows", ()),
     ((6,), "chart_utils.py", "leg_invested(data[k]) if data else None) for k, u", "None) for k, u", ()),
@@ -369,10 +422,10 @@ def nudge(obj):
     """Each leg the loaded file holds beats its own index by half the tie band: its CAGR its benchmark's plus
     0.1, or plus 0.001 where CAGRs are fractions (under 1 in size), and its recorded excess that much.
     cash-conversion's legs keep theirs under portfolios.low_ccc, .sp500 and low_vs_spy, income-quality's under
-    portfolios.high, .sp500 and high_excess_cagr."""
+    portfolios.high, .sp500 and high_excess_cagr, margin-expansion's and sustained-roic's likewise."""
     for leg in legs(obj):
         port, bench = leg.get("portfolio"), leg.get("spy")
-        for mine in ("low_ccc", "high"):
+        for mine in ("low_ccc", "high", "expanding", "sustained"):
             if isinstance(leg.get("portfolios"), dict) and {mine, "sp500"} <= set(leg["portfolios"]):
                 port, bench = leg["portfolios"][mine], leg["portfolios"]["sp500"]
         if not (isinstance(port, dict) and isinstance(bench, dict)
@@ -384,7 +437,7 @@ def nudge(obj):
         for holder in (leg, leg.get("comparison")):
             if isinstance(holder, dict) and "excess_cagr" in holder:
                 holder["excess_cagr"] = step
-        for key in ("low_vs_spy", "high_excess_cagr"):
+        for key in ("low_vs_spy", "high_excess_cagr", "expanding_vs_spy", "sustained_excess_cagr"):
             if key in leg:
                 leg[key] = step
     return obj
@@ -426,7 +479,15 @@ def shorten(obj, fail_us):
     return obj
 
 
-HOOKS = {"nudge": nudge, "window": window, "truncate": lambda obj: shorten(obj, False),
+def stale(obj):
+    """A returns file (one leg at its top level) holds another run's CAGR, 50 points up; exchange_comparison.json is
+    left as it is."""
+    if isinstance(obj, dict) and isinstance(obj.get("portfolio"), dict) and "cagr" in obj["portfolio"]:
+        obj["portfolio"]["cagr"] += 50
+    return obj
+
+
+HOOKS = {"nudge": nudge, "window": window, "stale": stale, "truncate": lambda obj: shorten(obj, False),
          "fail-us": lambda obj: shorten(obj, True)}
 
 
@@ -519,6 +580,12 @@ def tallies(text):
                 out.append(sentence)
                 break
     return out
+
+
+def comparison_file(topic):
+    import json
+    with open(os.path.join(ROOT, topic, "results", "exchange_comparison.json")) as fh:
+        return json.load(fh)
 
 
 def count_failures(runs):
@@ -713,6 +780,12 @@ def sp500_failures(runs, st, cu):
                 out.append(f"{topic}/{name}: its USD sentence names {names}, not the rows drawn ahead {ahead}")
         elif not note or note.replace("\n", " ") not in footer:
             out.append(f"{topic}/{name}: no footer carries SP500_NOTE")
+        if topic in SPY_SERIES:
+            n = len(fig["axes"][0]["bars"]) // SERIES[topic, name][0]
+            drawn = {round(b["h"], 2) for b in fig["axes"][0]["bars"][SPY_SERIES[topic] * n:][:n]}
+            spy = comparison_file(topic)[US]["spy"]["cagr"]
+            if drawn != {spy}:
+                out.append(f"{topic}/{name}: its SPY bars draw {sorted(drawn)}, not the US leg's {spy}")
     return out
 
 
@@ -862,6 +935,31 @@ def sp500_helper_failures(cu):
     return out
 
 
+def portfolio_failures(cu):
+    """portfolio_verdict(): the recorded excess before the CAGR difference, and thin on that portfolio's own cash."""
+    if not hasattr(cu, "portfolio_verdict"):
+        return ["chart_utils has no portfolio_verdict"]
+
+    def verdict(cagr, recorded=None, cash=None, key="XETRA", bench="DAX"):
+        entry = {"portfolios": {"high": {"cagr": cagr}, "sp500": {"cagr": 5.0}}, "benchmark_name": bench,
+                 "annual_returns": [{"year": y, "spy": 1.0} for y in range(2000, 2025)]}
+        if recorded is not None:
+            entry["high_excess"] = recorded
+        if cash is not None:
+            entry["cash_periods"] = cash
+        return cu.portfolio_verdict({key: entry}, key, "high", "high_excess")
+
+    out = []
+    for args, want in (((9.0, 0.1), "tie"), ((9.0, 0.0), "tie"), ((9.0, -4.0), "behind"), ((9.0,), "ahead"),
+                       ((5.1,), "tie"), ((9.0, 4.0, {"high": 13}), "thin"), ((9.0, 4.0, {"high": 12}), "ahead"),
+                       ((9.0, 4.0, {"low": 25}), "ahead"), ((9.0, 4.0, {"high": 0}), "ahead"),
+                       ((9.0, 4.0, None, "JSE", "S&P 500"), "no_index")):
+        got = verdict(*args)
+        if got != want:
+            out.append(f"portfolio_verdict on {args} is {got!r}, not {want!r}")
+    return out
+
+
 def rule_failures(cu):
     """Check 6, on the chart_utils module `cu`."""
     out = []
@@ -879,6 +977,7 @@ def rule_failures(cu):
         got = cu.own_index_verdict(leg, us, **kw)
         if got != want:
             out.append(f"own_index_verdict({kw}) is {got!r}, not {want!r}")
+    out += portfolio_failures(cu)
     sp = getattr(cu, "sp500_verdict", None)
     if sp is None:
         out.append("chart_utils has no sp500_verdict")
@@ -914,12 +1013,7 @@ def rule_failures(cu):
 def short_failures(runs, fail_us):
     """Check 11 (truncate) and 11f (fail-us): dcf-threshold with only its US leg full-window, or with it failed too,
     draws no S&P 500 ranking but still draws each complete leg's strategy then benchmark drawdowns, in order."""
-    import glob
-    import json
-    results = os.path.join(ROOT, "dcf-threshold", "results")
-    data = json.load(open(os.path.join(results, "exchange_comparison.json")))
-    for path in glob.glob(os.path.join(results, "returns_*.json")):   # the generator's load_results
-        data[os.path.basename(path)[len("returns_"):-len(".json")]] = json.load(open(path))
+    data = comparison_file("dcf-threshold")
     keys = [k for k in use_chart_utils(CHART_UTILS).cagr_keys(data) if not (fail_us and data[k].get("universe") == US)]
     want = [round(data[k]["portfolio"]["max_drawdown"], 2) for k in keys]
     want += [round(data[k]["spy"]["max_drawdown"], 2) if data[k].get("universe") == US else bench_dd(data[k])
@@ -936,6 +1030,39 @@ def short_failures(runs, fail_us):
     return out
 
 
+def market_failures(runs):
+    """Check 12, on the committed results or the stale ones: one row for each complete entry of the comparison file,
+    in descending CAGR, its own label over its own figure."""
+    data, out = comparison_file("dcf-threshold"), []
+    keys = sorted((k for k, v in data.items() if "error" not in v), key=lambda k: data[k]["portfolio"]["cagr"],
+                  reverse=True)
+    for name, metric in ((C1, "cagr"), ("2_comparison_drawdown.png", "max_drawdown")):
+        fig = figure(runs, "dcf-threshold", name)
+        if fig is None:
+            out.append(f"dcf-threshold drew no {name}")
+            continue
+        labels = [label for _, label in fig["axes"][0]["xticks"]]
+        want = [(DCF_MARKETS[k], round(data[k]["portfolio"][metric], 2)) for k in keys]
+        got = [(label, round(b["h"], 2)) for label, b in zip(labels, fig["axes"][0]["bars"])]
+        if got != want:
+            out.append(f"dcf-threshold/{name}: draws {got}, not the comparison file's {want}")
+    return out
+
+
+def fallback_failures():
+    """Check 12: with no exchange_comparison.json, load_results() reads each returns file."""
+    import json
+    import runpy
+    import tempfile
+    load = runpy.run_path(os.path.join(ROOT, "dcf-threshold", "generate_charts.py"))["load_results"]
+    with tempfile.TemporaryDirectory() as tmp:
+        for key in ("TSX", "LSE"):
+            with open(os.path.join(tmp, f"returns_{key}.json"), "w") as fh:
+                json.dump({"universe": key}, fh)
+        got = load(tmp)
+    return [] if got == {k: {"universe": k} for k in ("LSE", "TSX")} else [f"load_results without a comparison file: {got}"]
+
+
 CHECKS = {   # check -> (results mode, failures(runs, st, cu)); 6 reads only the mutant's chart_utils
     1: ("", lambda r, st, cu: count_failures(r)), 2: ("", lambda r, st, cu: colour_failures(r, st)),
     "2n": ("nudge", lambda r, st, cu: nudged_failures(r, st)), 3: ("", lambda r, st, cu: pin_failures(r, st)),
@@ -943,6 +1070,7 @@ CHECKS = {   # check -> (results mode, failures(runs, st, cu)); 6 reads only the
     6: (None, lambda r, st, cu: rule_failures(cu)), 7: ("window", lambda r, st, cu: window_failures(r, st)),
     11: ("truncate", lambda r, st, cu: short_failures(r, False)),
     "11f": ("fail-us", lambda r, st, cu: short_failures(r, True)),
+    12: ("", lambda r, st, cu: market_failures(r)), "12s": ("stale", lambda r, st, cu: market_failures(r)),
 }
 
 
@@ -986,6 +1114,7 @@ def main():
     short = "dcf-threshold" in topics
     truncated = run(["dcf-threshold"], mode="truncate") if short else {}
     failed_us = run(["dcf-threshold"], mode="fail-us") if short else {}
+    staled = run(["dcf-threshold"], mode="stale") if short else {}
     for n, label, failures in ((9, "RUNS", run_failures(runs, topics)),
                                (9, "RUNS nudged", run_failures(nudged, nudged_topics)),
                                (9, "RUNS window", run_failures(windowed, window_topics)),
@@ -998,7 +1127,9 @@ def main():
                                (7, "WINDOW", window_failures(windowed, st) if window_topics else []),
                                (8, "ROE", roe_failures(runs, st)),
                                (11, "SHORT", short_failures(truncated, False) if short else []),
-                               (11, "SHORT failed US", short_failures(failed_us, True) if short else [])):
+                               (11, "SHORT failed US", short_failures(failed_us, True) if short else []),
+                               (12, "MARKETS", market_failures(runs) + fallback_failures() if short else []),
+                               (12, "MARKETS stale", market_failures(staled) if short else [])):
         for what in failures:
             check(False, f"{n} {label} {what}")
     if not only:

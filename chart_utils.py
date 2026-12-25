@@ -720,6 +720,18 @@ def own_index_verdict(data, key, not_clear_win=(), dividend_ties=(), not_called=
     return "dividend" if key in not_clear_win else "ahead"
 
 
+def portfolio_verdict(data, key, name, excess_key):
+    """Return the own-index verdict for one portfolio of a multi-portfolio entry."""
+    entry = data[key]
+    portfolios = entry["portfolios"]
+    leg = {"portfolio": portfolios[name], "spy": portfolios["sp500"],
+           "excess_cagr": entry.get(excess_key)}
+    cash = (entry.get("cash_periods") or {}).get(name)
+    total = len(entry.get("annual_returns") or [])
+    invested = None if cash is None else (total - cash, total)
+    return own_index_verdict(data, key, excess=leg_excess(leg), invested=invested)
+
+
 MARKET_NAMES = {  # results key -> (market, exchange label) for comparison charts
     "NYSE_NASDAQ_AMEX": ("US", "NYSE+NASDAQ+AMEX"), "US_MAJOR": ("US", "NYSE+NASDAQ+AMEX"),
     "SHH": ("China", "SHH"), "NSE": ("India", "NSE"),

@@ -24,7 +24,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (hatch_unranked, unranked_benchmark, unranked_note,
                          benchmark_label, benchmark_legend, currency_code, is_usd_benchmark_proxy,
                          localize_money_title, money_axis_label, money_formatter, comparison_legend,
-                         has_cagrs, leg_excess, own_index_handles, own_index_verdict, style_own_index_bars)
+                         has_cagrs, own_index_handles, portfolio_verdict, style_own_index_bars)
 
 CHART_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
 RESULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -185,10 +185,9 @@ def plot_comparison_cagr(all_data):
         if 'error' in data:
             continue
         portfolios = data.get('portfolios') or {}
-        leg = {'portfolio': portfolios.get('high'), 'spy': portfolios.get('sp500'),
-               'excess_cagr': data.get('high_excess_cagr')}
+        leg = {'portfolio': portfolios.get('high'), 'spy': portfolios.get('sp500')}
         if has_cagrs(leg):
-            verdict = own_index_verdict(all_data, key, excess=leg_excess(leg))
+            verdict = portfolio_verdict(all_data, key, 'high', 'high_excess_cagr')
             rows.append((key, leg['portfolio']['cagr'], leg['spy']['cagr'], verdict))
     if not rows:
         return
