@@ -47,6 +47,9 @@ EXTRA = {
     "MEDIAN": ({**FIFTH, "divs": TWO}, None), **years("MEDIAN", (2016, 2017), {"divs": TWO}),
     **years("MEDIAN", (2018, 2019), {"divs": THREE}),
     "LATER": ({**FIFTH, "divs": TWO}, None), **years("LATER", (2021, 2022, 2023), {"divs": FOUR}),
+    "WINDOW": ({**FIFTH, "divs": TWO + [(400, 0.01), (470, 0.01)]}, None),   # 2 in the year, 4 with the lag's
+    **years("WINDOW", (2017, 2018, 2019), {"divs": FOUR}),
+    "INFINITE": ({"y": float("inf")}, None),
     "CEILAT": ({"y": 1.25, "cap": 40.0, "shares": 4.0, "divs": [(100, 2.5)]}, None),       # 25% on the calendar
     "CEILOVER": ({"y": 1.25, "cap": 40.0, "shares": 4.0, "divs": [(100, 2.51)]}, None),    # and 25.1%
     "CEILEXACT": ({"y": 1.25, "cap": 40.0, "shares": 40 / 1.2, "px": 1.2, "bars": [(0, 1.2)],
@@ -59,6 +62,8 @@ EXTRA = {
     "COMMONLAG": ({**CNY, "paid": -120.0, "divs": [(400, 1.0), (100, 0.5)]}, None),   # 1.2 times the lag window's 100
     "CNYGUARDED": ({**CNY, "divs": TWO}, None), **years("CNYGUARDED", (2017, 2018, 2019),
                                                        {"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "divs": FOUR}),
+    "CNYSCALED": ({**CNY, "paid": -120.0, "divs": TWO}, None),   # under 1.25 times four payments' 100, over two's 50
+    **years("CNYSCALED", (2017, 2018, 2019), {"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "divs": FOUR}),
 }
 CASES = {**{s: LINES[s] for s in AUDITED}, **EXTRA}
 WANT = {   # line: cause, action, guard, used yield
@@ -80,6 +85,8 @@ WANT = {   # line: cause, action, guard, used yield
     "COMMONOK": ("paid_basis", REPLACE, None, 0.05), "COMMONEDGE": ("paid_basis", REPLACE, None, 0.05),
     "COMMONOVER": ("paid_basis", REPLACE, None, 0.05), "COMMONLAG": ("paid_basis", REPLACE, None, 0.05),
     "CNYGUARDED": ("paid_basis", GUARDED, "few_payments", 0.15),
+    "CNYSCALED": ("paid_basis", GUARDED, "few_payments", 0.15),
+    "WINDOW": ("share_basis", GUARDED, "few_payments", 0.25),
 }
 COMMON_GONE = {"CNYPAID", "COMMONOVER", "CNYGUARDED"}   # paid_basis lines whose common dividends are too high as well
 WAREHOUSE = YieldWarehouse(CASES, {})
@@ -96,6 +103,11 @@ MUTANTS = [   # (label, text in dividend_yield.py, its replacement)
     ("a guard drops the row", "policy, 'guarded'", "policy, 'drop'"),
     ("no payment count guard", "WHEN pays < usual_pays THEN 'few_payments'", ""),
     ("usual count guarded", "pays < usual_pays", "pays <= usual_pays"),
+    ("payments counted on the lag window", "FILTER (WHERE in_year) AS pays", "FILTER (WHERE in_lag) AS pays"),
+    ("payments counted on both windows", "FILTER (WHERE in_year) AS pays", "AS pays"),
+    ("infinite yields handled", '"isfinite(dividendYield)"', '"TRUE"'),
+    ("an empty screen refused", " if rows else ([], [], [])", ""),
+    ("common limit from an incomplete year", "if(guard = 'few_payments', usual_pays / pays, 1)", "1"),
     ("all causes set the usual count", "if(cause = 'agrees', pays, NULL)", "pays"),
     ("minimum payment count", "median(agreed_pays)", "min(agreed_pays)"),
     ("earlier years only", "FROM windows WINDOW w AS (PARTITION BY symbol)",
@@ -107,7 +119,7 @@ MUTANTS = [   # (label, text in dividend_yield.py, its replacement)
     ("a yield gone since the fetch accepted", "(r.dividendYield > 0 OR h.symbol IS NOT NULL)", "r.dividendYield > 0"),
     ("common limit off", "{YIELD_AGREE[1]} * cap *", "cap *"),
     ("common at the limit removed", "h.common_max * {1 + LIMIT_TOL}", "h.common_max * {1 - LIMIT_TOL}"),
-    ("common tested on the year alone", "greatest(year_yield, lag_yield)", "year_yield"),
+    ("common tested on the year alone", "pays, 1), lag_yield)", "pays, 1))"),
     ("payout kept", "cause <> 'paid_basis' AS payout_ok", "TRUE AS payout_ok"),
     ("guarded payout kept", "cause <> 'paid_basis' AS payout_ok",
      "cause <> 'paid_basis' OR guard IS NOT NULL AS payout_ok"),
@@ -160,7 +172,7 @@ def leg(payout=True, shuffled=False):
     """A topic's own connection: the ratios and cash rows of every line, as its fetch would cache them."""
     own, wh = audit.Warehouse([]), WAREHOUSE.con
     order = "ORDER BY hash(symbol || dateEpoch)" if shuffled else "ORDER BY symbol, dateEpoch"
-    ratios = wh.execute(f"SELECT symbol, dividendYield, dateEpoch FROM financial_ratios {order}").fetchall()
+    ratios = wh.execute(f"SELECT symbol, dividendYield, dateEpoch FROM financial_ratios WHERE symbol <> 'INFINITE' {order}").fetchall()
     own.load("ratios_cache", [("symbol", "VARCHAR"), ("dividendYield", "DOUBLE"),
                               *([("dividendPayoutRatio", "DOUBLE")] if payout else []), ("filing_epoch", "UINTEGER"),
                               ("period", "VARCHAR"), ("avail_epoch", "BIGINT")],
@@ -254,7 +266,8 @@ def refusal_failures(mod):
              "ratios_cache WHERE symbol = 'PLAIN'", {}),
             ("a yield that is gone since", "UPDATE ratios_cache SET dividendYield = NULL WHERE symbol = 'PLAIN'", {}),
             ("a yield that is 0 since", "UPDATE ratios_cache SET dividendYield = 0 WHERE symbol = 'PLAIN'", {}),
-            ("an infinite yield", "UPDATE ratios_cache SET dividendYield = 'inf' WHERE symbol = 'PLAIN'", {}),
+            ("an infinite yield", "INSERT INTO ratios_cache SELECT * REPLACE ('INFINITE' AS symbol, "
+             "'inf'::DOUBLE AS dividendYield) FROM ratios_cache WHERE symbol = 'PLAIN'", {}),
             ("a cash table without the column", "ALTER TABLE cashflow_cache RENAME commonDividendsPaid TO paid",
              {"cash": "cashflow_cache"})):
         con = leg()
@@ -352,6 +365,7 @@ def record_failures(mod):
     h.record(con, [("PLAIN", EPOCH, 0)], second)   # the same date again, with fewer picks
     h.record(con, [("HALF", EPOCH, 0), ("HALF", EPOCH, 2), ("O.QUIET", EPOCH, 0), ("SHORT", EPOCH, 0),
                    ("PRICELOWNODIV", EPOCH, 1), ("FIFTH", EPOCH, 0), ("CNYPAID", EPOCH, 0)], first)
+    h.record(con, [], date(2023, 7, 1))   # a screen with no picks
     b = h.block()
     count = lambda rows=0, keep=0, replace=0, guarded=0, drop=0: {"rows": rows, "keep": keep, "replace": replace,
                                                                   "guarded": guarded, "drop": drop}

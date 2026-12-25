@@ -411,7 +411,7 @@ The vendor's fiscal-year `dividendYield` is wrong on many rows, for causes DATA_
 |---|---|
 | `agrees`, `calendar_only`, `unchecked`, `reads_low`, `unexplained` | the vendor's yield, its count disclosed |
 | `price_basis`, `share_basis`, `class_cap` | the calendar yield: the fiscal year's dividends over the close at the period end |
-| `paid_basis` | the calendar yield and no payout ratio; no common dividends paid either where they are over 1.25 times the calendar's |
+| `paid_basis` | the calendar yield and no payout ratio; no common dividends paid either where they are over 1.25 times the calendar's, scaled up to the usual number of payments when the year holds fewer |
 | `no_price`, `cap_currency` | no yield: the row is dropped |
 
 - **When the vendor's yield stays anyway.** The calendar has errors too, so it doesn't replace the vendor's yield when the year holds no dividend (`no_calendar`), when it holds fewer payments than the line usually makes (`few_payments`), or when it comes to over 25% (`above_ceiling`). Such a row is counted as `guarded`, and its yield is still suspect.
@@ -420,7 +420,7 @@ The vendor's fiscal-year `dividendYield` is wrong on many rows, for causes DATA_
 - **Record.** The results file's `yield_handling` block holds the rule, the counts per cause for the leg's rows and for the picks, and a `review` list of picks to check by hand: every `share_basis` and guarded row, and a `reads_low` row read as an earlier year, since it can fake a rise.
 - **What it can't fix.** A price restated for a demerger still reads `agrees`, and an `unchecked` yield has nothing to test it.
 
-To opt in, a topic's fetch calls `fetch` and `apply` on one `YieldHandling`, its screen passes each pick's fiscal-year rows to `record`, and its results carry `block()`. A topic that runs the yield rule hands it `rule_vendor_sql`, since a calendar yield disagrees with the vendor's dividends paid by design. `apply` stops the run when a yield has changed since `fetch`. What each topic needs besides:
+To opt in, a topic's fetch takes one `YieldHandling`, with no default so that a caller without one stops, and calls `fetch` and `apply` on it, its screen passes each pick's fiscal-year rows to `record`, and its results carry `block()`. A topic that runs the yield rule hands it `rule_vendor_sql`, since a calendar yield disagrees with the vendor's dividends paid by design. `apply` stops the run when a yield has changed since `fetch`. What each topic needs besides:
 
 | Topic | At its opt-in |
 |---|---|
@@ -429,7 +429,7 @@ To opt in, a topic's fetch calls `fetch` and `apply` on one `YieldHandling`, its
 | dividend-sustainability | `cash="cashflow_cache"`; a line with no payout ratio or no common dividends paid leaves the screen before scoring |
 | dogs-of-dow | its live screen reads `dividendYieldTTM`, which the causes don't cover |
 | high-yield, high-yield-quality | a line with no payout ratio leaves the screen; high-yield's live screen has SQL of its own |
-| rising-yield | both earlier years carry `vendor_yield` and `yield_action`; the hand list is compared with `vendor_yield`; the yield rule |
+| rising-yield | a line with no payout ratio leaves the screen; both earlier years carry `vendor_yield` and `yield_action`; the hand list is compared with `vendor_yield`; the yield rule |
 
 ## Rebalancing Frequencies
 

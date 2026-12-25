@@ -164,8 +164,9 @@ RULE = (
     "yield; replace reads the calendar's, the fiscal year's dividends over the close at its end, unless that year has "
     "no dividend, holds fewer payments than the line's median over its agrees years (all of them, at least "
     "usual_min_rows), or comes to over calendar_max, where the vendor's stays (guarded); a paid_basis row has no "
-    f"payout ratio, and no common dividends paid where they are over {YIELD_AGREE[1]} times cap times the larger of the "
-    "year's calendar yield and the one ending 120 days earlier"
+    f"payout ratio, and no common dividends paid where they are over {YIELD_AGREE[1]} times cap times the larger of "
+    "the year's calendar yield, scaled up to the usual number of payments where it holds fewer, and the one ending "
+    "120 days earlier"
 )
 HANDLING_COLUMNS = ("symbol VARCHAR, filing_epoch BIGINT, cause VARCHAR, action VARCHAR, guard VARCHAR, "
                     "vendor_yield DOUBLE, used_yield DOUBLE, payout_ok BOOLEAN, common_max DOUBLE")
@@ -200,7 +201,8 @@ def handling_sql(where=""):
                 WHEN action <> 'drop' THEN vendor_yield END AS used_yield,
            cause <> 'paid_basis' AS payout_ok,
            CASE WHEN cause = 'paid_basis'
-                THEN {YIELD_AGREE[1]} * cap * greatest(year_yield, lag_yield) END AS common_max
+                THEN {YIELD_AGREE[1]} * cap * greatest(
+                    year_yield * if(guard = 'few_payments', usual_pays / pays, 1), lag_yield) END AS common_max
     FROM decisions"""
 
 

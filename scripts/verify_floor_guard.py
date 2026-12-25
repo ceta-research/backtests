@@ -1513,6 +1513,13 @@ def screen_reads_yield(screen):
     return any(YIELD_FIELD.search(s) and s != "dividendYield" for s in _sql_strings(ast.parse(screen)))
 
 
+def _defaulted(args):
+    """The names of a function's arguments that have a default."""
+    named = args.posonlyargs + args.args
+    return {a.arg for a in named[len(named) - len(args.defaults):]} | {
+        a.arg for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None}
+
+
 def yield_wiring(src, screen):
     """Why an opted-in topic isn't wired, as a list: its backtest builds one YieldHandling, so none can report another's
     decisions, and fetches, applies, records and writes its block by one name."""
@@ -1527,6 +1534,8 @@ def yield_wiring(src, screen):
     if not handlers:
         why.append('writes no "yield_handling" block of its handler')
     why += [f"never calls {h}.{m}" for h in handlers for m in ("fetch", "apply", "record") if (h, m) not in calls]
+    why += [f"{n.name} gives {h} a default, so a caller can leave it out" for h in handlers for n in nodes
+            if isinstance(n, ast.FunctionDef) and h in _defaulted(n.args)]
     if screen_reads_yield(screen):
         why.append("screen.py reads dividendYield in its own SQL")
     return why
@@ -3014,7 +3023,9 @@ def main():
     def probe19(files, screen=screen19, opted=None):
         return yield_census(files, {"ready": screen}, {"ready"} if opted is None else opted, {"waiting": "pending"})
 
-    for gate, problems in ((16, lag_census({**census, some_topic: ok19})), (19, probe19(clean19))):
+    handed19 = ok19 + "def fetch2(con, yh, s=None, *, k):\n    yh.apply(con)\n"
+    for gate, problems in ((16, lag_census({**census, some_topic: ok19})),
+                           (19, probe19(clean19) + probe19({**clean19, "ready": handed19}))):
         if problems:
             print(f"    SELF-TEST FAIL: gate {gate} faults a wired yield topic: {problems}")
             fails.append((f"gate {gate} yield false positive", problems))
@@ -3023,6 +3034,8 @@ def main():
             *((f"no {m}", ok19.replace(f"yh.{m}(", f"# yh.{m}(")) for m in ("fetch", "apply", "record")),
             ("a second handler in another function",
              ok19 + "def fetch2(client, con, s):\n    yh = YieldHandling()\n    yh.fetch(client, con, s)\n"),
+            ("a handler a caller can leave out", ok19 + "def fetch2(con, s, yh=None):\n    yh.apply(con)\n"),
+            ("a keyword handler a caller can leave out", ok19 + "def fetch2(con, *, yh=None):\n    yh.apply(con)\n"),
             ("unrelated apply", ok19.replace("yh.apply(", "other.apply(")),
             ("no block", ok19.replace('"yield_handling"', '"other"')),
             ("empty block", ok19.replace("yh.block()", "None")),
