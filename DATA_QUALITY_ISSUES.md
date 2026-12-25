@@ -1710,7 +1710,7 @@ times either one agrees. For the rest it names the first cause that fits, in thi
 
 | Cause | What the row shows | Example | Proposed handling at a rerun |
 |---|---|---|---|
-| `no_price` | no close in the 12 days to the period end, so the cap rests on a price from another date; 53,136 of 81,770 repeat a neighbouring year's price | CCL.AX at 2.31 in every row from 1997 | drop the row |
+| `no_price` | no close in the 12 days to the period end, so the cap rests on a price from another date; 53,136 of 81,770 repeat a neighbouring year's price | CCL.AX, on a repeated price in every row to 2024 | drop the row |
 | `cap_currency` | the cap is in the trading currency, labelled as the reporting one | BGEO.L and TBCG.L, pounds filed as lari | drop the row |
 | `price_basis` | the price in the cap isn't the close: restated, or another class's | TRTN, SBSP3.SA before its 2026 split | use the calendar yield |
 | `unchecked` | a close, but no calendar dividend | 601668.SS 2009 | disclose the count |
@@ -1718,7 +1718,7 @@ times either one agrees. For the rest it names the first cause that fits, in thi
 | `unexplained` | the two windows disagree, or there is no paid or cap to compare | GGBR4.SA 2020 | disclose the count |
 | `paid_basis` | a yuan reporter whose dividends paid run above its per-share dividends: the PRC line counts interest and profits paid | 601390.SS, 601229.SS, 3698.HK | use the calendar yield, and no coverage or payout built on dividends paid |
 | `class_cap` | the yield rests on another cap than `key_metrics`, or minority holders own over a fifth of the equity | VIRT 2020 | use the calendar yield |
-| `share_basis` | what is left above 1.25: a share count or a predecessor's figures on another basis | TATE.L to 2012, DD to 2016, CUZ | use the calendar yield, and review the picks |
+| `share_basis` | what is left above 1.25: a share count or a predecessor's figures on another basis | TATE.L 2005 to 2012, DD 2016, CUZ 2003 | use the calendar yield, and review the picks |
 
 A cause says where to look first; it isn't a verdict. Against 220 line-years that rising-yield's review sourced from company
 filings (picked for high yields, so these aren't warehouse rates), the vendor yield was wrong on 24 of 24 `paid_basis`
@@ -1726,12 +1726,16 @@ rows, 12 of 12 `cap_currency`, 7 of 8 `price_basis`, 3 of 3 `class_cap`, 28 of 3
 was right on 76 of 89 `agrees` rows. `reads_low` was wrong on 6 of 19 and `unchecked` on 6 of 10.
 
 **What it can't see: a price restated for a demerger or rights issue.** The close and the cap then share the wrong price, and
-the calendar yield is wrong with them (REM.JO, BVT.JO, NMDC.NS: most of the 13 wrong
-`agrees` rows). On the NSE the exchange's own closes show it (`--nse`): of 24,283 rows, 17,428 have a matching session, and on
-2,206 (305 lines) the vendor's close differs by over 3% from the exchange's close adjusted for the later calendar splits.
-1,322 of those read `agrees`. NMDC's factor is 0.77 in every year to 2022, as its filings give. Such a row can also
-be a split the calendar lacks, so the count is an upper bound. The warehouse holds no unadjusted
-exchange close for the other markets, so there this stays a disclosed limit.
+the calendar yield is wrong with them (REM.JO, BVT.JO, ICG.L and NMDC.NS hold 7 of the 13 wrong `agrees` rows). On the NSE
+the exchange's own closes show it (`--nse`): of 24,283 rows, 17,428 have a matching session, and on 2,206 (305 lines) the
+vendor's close differs by over 3% from the exchange's close adjusted for the later calendar splits. 1,322 of those read
+`agrees`. NMDC.NS's factor is 0.77 in every year from 2008 to 2022, and its filings put the vendor yield 1.3 times too high
+in 2009, 2011 and 2012. Such a row can also be a split the calendar lacks, so the count is an upper bound. The warehouse
+holds no unadjusted exchange close for the other markets, so there this stays a disclosed limit.
+
+**The calendar can be the wrong side.** Its own dividends hold errors ("dividend-growth: errors in the vendor's dividend
+rows" above). On 3,110 of the 28,847 `reads_low` rows they add up to over 25% of the close within a year. Some of those are
+real specials, but don't put a calendar yield in the vendor's place above 25%.
 
 Counts by exchange, every line with a positive yield (funds, notes and second lines included, since no universe rule is
 applied):
