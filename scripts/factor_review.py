@@ -22,6 +22,7 @@ from data_utils import DATA_CHECKS_BY_VERSION, _sig  # noqa: E402
 from metrics import compute_metrics   # noqa: E402
 
 PPY = {"annual": 1, "semi-annual": 2, "quarterly": 4, "monthly": 12}
+FLOAT_PP = 1e-9   # a move this close to a bar is at it
 
 
 def _rows(res):
@@ -52,7 +53,8 @@ def moved(res, rows, deltas):
 
 def _swap_move(res, rows, events):
     """The move in the leg's excess (pp) when every event in `events` books the close basis at once: each moves its
-    period by r_close minus r_adj over the names held."""
+    period by r_close minus r_adj over the names held. Costs stay as booked: a swap would resize later trades on a
+    leg charged by trade, by under 0.001pp on every committed one."""
     at = {r["rebalance_date"]: i for i, r in enumerate(rows)}
     deltas = [(at[e["rebalance_date"]], (e["r_close"] - e["r_adj"]) / rows[at[e["rebalance_date"]]]["stocks_held"])
               for e in events]
@@ -73,9 +75,9 @@ def _keys(entries):
     return {(e["symbol"], e["rebalance_date"], e["exit_date"]) for e in entries}
 
 
-def unlisted(res, entries):
-    """effects() whose span isn't among `entries`."""
-    listed = _keys(entries)
+def unlisted(res, *lists):
+    """effects() whose span isn't on every one of `lists`."""
+    listed = set.intersection(*map(_keys, lists))
     return [t for t in effects(res) if t[0] not in listed]
 
 
@@ -84,12 +86,16 @@ def joint_move(res, flags):
     return _swap_move(res, _rows(res), [e for _, e, _ in flags])
 
 
+def _under(move, bar):
+    return abs(move) < bar - FLOAT_PP
+
+
 def next_reviews(res, flags, min_pp, max_pp):
     """The flags to review next, largest first: each at min_pp or more, then as many of the rest as leave the joint
     move of what remains under max_pp. Enough to pass, not always the fewest."""
     order = sorted(flags, key=lambda t: -abs(t[2]))
-    n = sum(abs(t[2]) >= min_pp for t in order)
-    while n < len(order) and not abs(joint_move(res, order[n:])) < max_pp:
+    n = sum(not _under(t[2], min_pp) for t in order)
+    while n < len(order) and not _under(joint_move(res, order[n:]), max_pp):
         n += 1
     return order[:n]
 
@@ -103,14 +109,14 @@ def problems(res):
     """Why a committed file can't stand on its hand list, [] when it can. The file's version picks the rules; a file
     with no version is read as dc-3, or as nothing to review when it has no hand list either. Refused: an unknown
     version, or one whose rules and the file disagree on having a list; a leg that doesn't reproduce; recorded terms
-    that aren't the code's; a band flag at review_min_pp or more off the file's own list; from dc-4, a joint move of
-    the unlisted flags at joint_max_pp or more; a hand_stale event; an entry of the code's list whose span the file
-    holds with no matching hand event (so adding an entry forces the leg's rerun); and a hand event whose span the
-    code's list no longer holds (so does removing one)."""
+    that aren't the code's; a band flag at review_min_pp or more off the file's own list, or on it but off the
+    code's; from dc-4, a joint move of such flags at joint_max_pp or more; a hand_stale event; an entry of the code's
+    list whose span the file holds with no matching hand event (so adding an entry forces the leg's rerun); and a
+    hand event whose span the code's list no longer holds (so does removing one)."""
     dcb = res.get("data_checks") or {}
     fh = (dcb.get("rules") or {}).get("factor_hand")
     version = dcb.get("version", "dc-1" if fh is None else "dc-3")
-    if version not in DATA_CHECKS_BY_VERSION:
+    if not isinstance(version, str) or version not in DATA_CHECKS_BY_VERSION:
         return [f"unknown data checks version {version}"]
     code = DATA_CHECKS_BY_VERSION[version].get("factor_hand")
     if (fh is None) != (code is None):
@@ -120,13 +126,13 @@ def problems(res):
     if not reproduces(res):
         return ["the leg's CAGR and excess don't reproduce from period_data"]
     out = [] if terms(fh) == terms(code) else ["the recorded hand-list terms aren't the code's: rerun the leg"]
-    flags = unlisted(res, fh["entries"])
+    flags = unlisted(res, fh["entries"], code["entries"])
     out += [f"unreviewed band flag {s} {r} (excess {eff:+.3f}pp)"
-            for (s, r, _), _, eff in flags if abs(eff) >= fh["review_min_pp"]]
+            for (s, r, _), _, eff in flags if not _under(eff, fh["review_min_pp"])]
     bar = code.get("joint_max_pp")
     if bar is not None:
         move = joint_move(res, flags)
-        if not abs(move) < bar:
+        if not _under(move, bar):
             out.append(f"joint swap of {len(flags)} unlisted band flags at or over {bar}pp (excess {move:+.3f}pp)")
     out += [f"hand_stale {e['symbol']} {e['rebalance_date']}" for e in dcb["events"] if e["check"] == "hand_stale"]
     exits = {r["rebalance_date"]: r["exit_date"] for r in res["period_data"]}
@@ -155,7 +161,7 @@ def main():
         res = json.load(open(path))
         listed = (res["data_checks"]["rules"].get("factor_hand") or {}).get("entries", [])
         print(f"{path}: data checks {res['data_checks']['version']}")
-        flags = unlisted(res, listed)
+        flags = unlisted(res, listed, fh["entries"])
         print(f"  joint swap of {len(flags)} unlisted band flags: excess {joint_move(res, flags):+.3f}pp "
               f"({cfg['version']}'s bar: under {fh['joint_max_pp']}pp)")
         for (s, r, x), _, eff in next_reviews(res, flags, fh["review_min_pp"], fh["joint_max_pp"]):

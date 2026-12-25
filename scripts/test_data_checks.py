@@ -3824,8 +3824,9 @@ def swapped_move(moves):
 def joint_failures(fr=None):
     """factor_review's joint bound. On asset growth Sweden's file, whose six unlisted band flags each move the leg
     by under 0.1pp and together by -0.257pp: dc-4 refuses it and dc-3 doesn't, and listing the three flags
-    next_reviews names clears it. On typed legs: the joint move is every swap at once, two in one period and large
-    ones included; offsetting flags net; a move equal to the bar is refused, one under it isn't; next_reviews
+    next_reviews names clears it, but not on the file's list alone. On typed legs: the joint move is every swap at
+    once, two in one period and large ones included; offsetting flags net; a move equal to a bar is refused, a hair
+    under it in floats too, and one under it isn't; next_reviews
     takes the largest first, carries on where taking one raises the rest, and names a flag at the threshold that
     offsetting signs hide. A dc-4 file whose recorded terms aren't the code's is refused."""
     import factor_review
@@ -3852,10 +3853,15 @@ def joint_failures(fr=None):
             probs = fr.problems(m)
             if not any("recorded" in p for p in probs) or not joint(probs):
                 f.append(f"Sweden on dc-4 with its recorded {k} changed: {probs}")
+        m = copy.deepcopy(res)
+        m["data_checks"]["rules"]["factor_hand"]["entries"] += du._hand_entries([real_row(s, e) for s, e, _ in named])
+        probs = fr.problems(m)
+        if not joint(probs):
+            f.append(f"Sweden on dc-4 with its next reviews on the file's list alone: {probs}")
     probs = fr.problems(dc3_file(sto))
     if probs:
         f.append(f"Sweden on dc-3: {probs}")
-    full = dc4_config(real_row(s, e) for s, e, _ in named)
+    full =dc4_config(real_row(s, e) for s, e, _ in named)
     with rules_as(fr, full):
         probs = fr.problems(dc3_file(sto, cfg=full))
     if probs:
@@ -3879,6 +3885,14 @@ def joint_failures(fr=None):
             probs = fr.problems(flags_file(moves, own))
         if bool(joint(probs)) != bad:
             f.append(f"a bar {label} the joint move: {probs}")
+    # moves that are the bars in exact arithmetic and a hair under them in floats
+    at_joint, at_single = [(i, 0.015) for i in range(10)], [(3, (1.101 ** 10 / 1.1 ** 9 - 1.1) * 10)]
+    with rules_as(fr, cfg):
+        for label, moves, want in (("0.15pp joint", at_joint, "joint swap"), ("0.1pp single", at_single, "unreviewed")):
+            leg = flags_file(moves, terms)
+            probs = fr.problems(leg)
+            if not any(want in p for p in probs) or not fr.next_reviews(leg, fr.unlisted(leg, []), 0.1, 0.15):
+                f.append(f"a {label} move passes: {probs}")
     for label, moves, want in (
             ("nothing over", [(1, 0.07), (2, 0.07)], []),
             ("one is enough", [(1, 0.05), (2, 0.09), (3, 0.06)], ["F1"]),
@@ -3894,8 +3908,8 @@ def joint_failures(fr=None):
 
 def version_failures(fr=None):
     """factor_review.problems by the file's version, on asset growth Sweden's file: a dc-1 or dc-2 file has no hand
-    list and a dc-3 or dc-4 file has one, or it is refused; an unknown version, null included, is refused; a file
-    with no version and a list is read as dc-3. A row only dc-4 books faults a dc-4 file that holds its span unbooked, never a
+    list and a dc-3 or dc-4 file has one, or it is refused; an unknown version, null or not a string included, is
+    refused; a file with no version and a list is read as dc-3. A row only dc-4 books faults a dc-4 file that holds its span unbooked, never a
     dc-3 file. main prints each file's joint swap with dc-4's bar, and the flags to review next."""
     import factor_review
     fr = fr or factor_review
@@ -3918,6 +3932,7 @@ def version_failures(fr=None):
         for version, res, want in (("none", sto, None), ("dc-1", sto, None), ("dc-2", sto, None),
                                    ("dc-3", sto, "without its hand list"), ("dc-4", sto, "without its hand list"),
                                    ("dc-5", sto, "unknown"), (None, sto, "unknown"), ("none", listed3, None),
+                                   ([], sto, "unknown"), ({}, listed4, "unknown"),
                                    ("none", dc3_file(sto, stale=True), "hand_stale"),
                                    ("dc-1", listed3, "with a hand list"), ("dc-2", listed3, "with a hand list"),
                                    ("dc-3", listed3, None), ("dc-4", listed4, None),
@@ -4062,8 +4077,8 @@ HAND_DU_MUTANTS = {
                                     "for s, check, fields, ret in pend:"),
 }
 HAND_FR_MUTANTS = {
-    "the threshold > not >=": ('if abs(eff) >= fh["review_min_pp"]]', 'if abs(eff) > fh["review_min_pp"]]'),
-    "the review reads the code's list": ('unlisted(res, fh["entries"])', 'unlisted(res, code["entries"])'),
+    "the threshold > not >=": ('if not _under(eff, fh["review_min_pp"])]', 'if abs(eff) > fh["review_min_pp"]]'),
+    "the review reads the code's list": ('unlisted(res, fh["entries"], code["entries"])', 'unlisted(res, code["entries"])'),
     "the recorded terms checked from dc-4 only": ("[] if terms(fh) == terms(code) else",
                                                   '[] if "joint_max_pp" not in code or terms(fh) == terms(code) else'),
     "an entry taken off the list passes": ("for s, r in sorted(hands) if (s, r, exits.get(r)) not in listed]",
@@ -4085,8 +4100,11 @@ DC4_DU_MUTANTS = {
     "dc-4 without its own rows": ("FACTOR_HAND + FACTOR_HAND_V4,", "FACTOR_HAND,"),
 }
 JOINT_FR_MUTANTS = {
-    "the joint check removed": ("if not abs(move) < bar:", "if False:"),
-    "a joint move at the bar passed": ("if not abs(move) < bar:", "if abs(move) > bar:"),
+    "the joint check removed": ("if not _under(move, bar):", "if False:"),
+    "a joint move at the bar passed": ("if not _under(move, bar):", "if abs(move) > bar:"),
+    "no room for a float's error": ("abs(move) < bar - FLOAT_PP", "abs(move) < bar"),
+    "an entry only the file lists sets its flag aside": ('unlisted(res, fh["entries"], code["entries"])',
+                                                         'unlisted(res, fh["entries"])'),
     "the recorded terms not checked": ("[] if terms(fh) == terms(code) else", "[] if True else"),
     "a period's second flag overwrites its first": ("rets[i] += d", 'rets[i] = rows[i]["portfolio_return"] + d'),
     "single effects summed": ("return _swap_move(res, _rows(res), [e for _, e, _ in flags])",
@@ -4096,7 +4114,7 @@ JOINT_FR_MUTANTS = {
     "the smallest flag first": ("order = sorted(flags, key=lambda t: -abs(t[2]))",
                                 "order = sorted(flags, key=lambda t: abs(t[2]))"),
     "the review list one short": ("return order[:n]", "return order[:max(n - 1, 0)]"),
-    "flags at the threshold not taken first": ("n = sum(abs(t[2]) >= min_pp for t in order)", "n = 0"),
+    "flags at the threshold not taken first": ("n = sum(not _under(t[2], min_pp) for t in order)", "n = 0"),
 }
 VERSION_FR_MUTANTS = {
     "an unknown version passed": ('return [f"unknown data checks version {version}"]', "return []"),
