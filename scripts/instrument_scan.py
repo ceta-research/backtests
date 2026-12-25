@@ -30,7 +30,6 @@ REVIEWED = (
     _same_cik("CLB", "2026-03-23", "Core Laboratories"),
     _same_cik("CLMT", "2026-02-27", "Calumet"),
     _same_cik("CODI", "2026-02-27", "Compass Diversified"),
-    _same_cik("CUK", "2026-01-27", "Carnival"),
     _same_cik("HHH", "2026-02-19", "Howard Hughes"),
     _same_cik("LGF", "2026-05-07", "Lionsgate", " The bars end on 2016-12-08."),
     _same_cik("NVRI", "2026-02-24", "Enviri"),

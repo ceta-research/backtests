@@ -2042,7 +2042,7 @@ findings give these, with ur-7's handling:
 | 2698.HK, 3308.HK, ALU.AX, SMDS.L, PMZ-UN.TO | a second company under the ticker after a gap | reviewed: each company has its own bars and rows |
 
 A new CIK on the latest fiscal year alone is usually one company under a new filer (AU, BBU-UN.TO,
-CLB, CLMT, CODI, CUK, HHH, LGF and NVRI). The scan's reviewed list names each.
+CLB, CLMT, CODI, HHH, LGF and NVRI). The scan's reviewed list names each.
   Accepted as SATS was: that year's screen keeps its top 30, so the next-ranked name takes the slot.
 
 ### US ADRs the profile doesn't flag, and converted trusts
