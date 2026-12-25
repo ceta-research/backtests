@@ -34,7 +34,8 @@ REVIEWED = (
     _same_cik("HHH", "2026-02-19", "Howard Hughes"),
     _same_cik("LGF", "2026-05-07", "Lionsgate", " The bars end on 2016-12-08."),
     _same_cik("NVRI", "2026-02-24", "Enviri"),
-    _same_cik("TEN", "2025-12-31", "Tsakos", " The rows from FY2016 to FY2024 carry Tenneco's CIK."),
+    _same_cik("TEN", "2025-12-31", "Tsakos", " The rows from FY2016 to FY2024 carry Tenneco's CIK, and three of them "
+                                             "its share counts, before the line's first own day."),
     *((s, "reuse", day, "same", f"After a gap, the same company's bars resume on {day}.")
       for s, day in (("GATEWAY.NS", "2022-03-22"), ("INS.DE", "2023-06-06"), ("MINT-R.BK", "2007-12-28"))),
     *((s, "reuse", day, "reused", f"Two companies used {s}, each with its own bars and rows. The new bars start {day}.")
@@ -126,7 +127,7 @@ WITH held AS (
     WHERE NOT agrees AND own_move >= 0.15 AND own_move > twin_move
       AND n_before >= 60 AND rate_before >= 0.90
       AND n_after >= 20 AND rate_after <= 0.50
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, twin ORDER BY d) = 1
+    QUALIFY COALESCE(d - LAG(d) OVER (PARTITION BY symbol, twin ORDER BY d) > 60, TRUE)
 )
 SELECT signal, symbol, last_old::VARCHAR AS last_old, first_new::VARCHAR AS first_new, note FROM signals
 """

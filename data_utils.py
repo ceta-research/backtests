@@ -3353,7 +3353,7 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
         whens.append(
             f"WHEN {ksc} AND {p}.isActivelyTrading IS FALSE"
             f" AND EXISTS (SELECT 1 FROM {profile} _k WHERE _k.exchange = 'KOE'"
-            f" AND _k.symbol = SUBSTR({p}.symbol, 1, 6) || '.KQ' AND _k.isActivelyTrading IS TRUE) THEN 'kosdaq_line'")
+            f" AND _k.symbol = SUBSTR({p}.symbol, 1, 6) || '.KQ') THEN 'kosdaq_line'")
     whens += [
         f"WHEN {p}.exchange = 'XETRA' AND regexp_full_match({p}.symbol, '[A-Z0-9]+3[.]DE')"
         f" AND EXISTS (SELECT 1 FROM {profile} _o WHERE _o.exchange = 'XETRA' AND _o.symbol <> {p}.symbol"
@@ -4647,11 +4647,14 @@ UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINAR
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
 # Universe rules ur-7. BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
-# price and the preferred's from 2025-11-28.
-ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO")
+# price and the preferred's from 2025-11-28. The six Korean lines would read kosdaq_line once they stop trading.
+ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") + tuple(
+    (code + ".KS", f"{name} moved from KOSDAQ to KOSPI. On 2026-12-25 {code}.KS trades and {code}.KQ's last bar is "
+                   f"{day}")
+    for code, name, day in (("022100", "Posco DX", "2024-01-25"), ("030190", "NICE Information Service", "2023-09-01"),
+                            ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
+                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
 NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
-    *((code + ".KS", "kosdaq duplicate", f"The company was on KOSDAQ. Both {code}.KS and {code}.KQ read "
-                                         "isActivelyTrading FALSE on 2026-12-25.") for code in ("085370", "183490")),
     ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
                              "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
                              "2026-05-21. BK holds the bank to 2026-06-25."),
@@ -4661,10 +4664,12 @@ LINE_STARTS_V7 = LINE_STARTS_V6 + (
                               "line's, at 19.60 on about 10 shares a day."),
     ("3636.HK", "2026-01-09", "Jinxun Resource listed on 2026-01-09. The bars to 2023-11-06 are another company's."),
     ("MIND.L", "2018-06-28", "Mind Gym listed on 2018-06-28. Another line's bars to 2017-06-08 have no volume."),
-    ("B", "2024-02-26", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's. FY2023, filed "
-                        "on 2024-02-26, is Barrick's third year of its own, the most a topic reads."),
-    ("TEN", "2019-03-18", "The bars are Tsakos's throughout. The rows to FY2015 are Tenneco's. FY2018, filed on "
-                          "2019-03-18, is Tsakos's third year of its own, the most a topic reads."),
+    ("B", "2024-03-15", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's, and those to "
+                        "FY2023 carry its filing dates. Barrick filed FY2023, its third year of its own and the most "
+                        "a topic reads, on 2024-03-15."),
+    ("TEN", "2025-03-11", "TNP holds Tsakos to its last bar on 2025-03-10, with its own rows. TEN has the same bars, "
+                          "but its rows to FY2015 are Tenneco's and those of FY2016, FY2017 and FY2020 carry "
+                          "Tenneco's share counts."),
     ("GOLD", "2025-12-08", "Gold.com's first bar is 2025-12-08. The bars to 2025-07-10 and their dividends "
                            "are Barrick's."),
 )
@@ -4680,7 +4685,7 @@ LINE_END_RULE_V7 = LINE_END_RULE + (
 ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
                      "order": {**{k: ORDINARY_RULES_V6["order"][k] for k in ("fund_flag", "known", "korean_preferred")},
                                "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
-                                              "trades on KOE with the .KQ suffix",
+                                              "has a KOE line with the .KQ suffix, trading or not",
                                **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below"},
                      "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
                      "keep": [{"symbol": s, "evidence": e} for s, e in ORDINARY_KNOWN_V7]}

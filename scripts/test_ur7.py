@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Offline tests for the universe rules ur-7 (UNIVERSE_RULES_V7), on test_universe_rules.py's helpers.
 
-ur-7 is ur-6 with a KOSDAQ listing rule (kosdaq_line: a KSC line that no longer trades and whose code trades on
-KOSDAQ), three more hand-list lines, BCE-PY.TO off the keep list and off the line ends (BCE.TO holds BCE's history
-now), six line starts, two line ends, four lookback clips and its own line-end text. PROFILE_V7 holds rows for each
-reason and for the lines beside them that stay: companies that moved to KOSPI, lines with a flag missing, a code on a
-third exchange. ur-1 to ur-6 and sr-1 are compared with data_utils.py at BASE, the commit ur-7 was added on: their
+ur-7 is ur-6 with a KOSDAQ listing rule (kosdaq_line: a KSC line that no longer trades and whose code has a KOSDAQ
+line, trading or not), one more hand-list line, the six companies that moved to KOSPI on the keep list, BCE-PY.TO off
+it and off the line ends (BCE.TO holds BCE's history now), six line starts, two line ends, four lookback clips and its
+own line-end text. PROFILE_V7 holds rows for each reason and for the lines beside them that stay: companies that moved
+to KOSPI, still trading or stopped, a line with its flag missing, a code on a third exchange. ur-1 to ur-6 and sr-1 are compared with data_utils.py at BASE, the commit ur-7 was added on: their
 configs and their SQL text. Each check also runs on mutants and has to fail.
 
 Usage: python scripts/test_ur7.py
@@ -27,9 +27,10 @@ from test_universe_rules import (REFS, added_mutants, check, du_with, hand_list_
                                  line_end_mutants, line_start_mutants, listed_for, without)
 
 BASE = "87508d6"   # the commit ur-7 was added on
-NEW_KNOWN = {"085370.KS": "kosdaq duplicate", "183490.KS": "kosdaq duplicate", "BNY": "reused ticker"}
-NEW_STARTS = {"1186.HK": "2008-03-13", "3636.HK": "2026-01-09", "MIND.L": "2018-06-28", "B": "2024-02-26",
-              "TEN": "2019-03-18", "GOLD": "2025-12-08"}
+NEW_KNOWN = {"BNY": "reused ticker"}
+NEW_KEEP = ("022100.KS", "030190.KS", "034230.KS", "066970.KS", "090460.KS", "108320.KS")   # moved to KOSPI
+NEW_STARTS = {"1186.HK": "2008-03-13", "3636.HK": "2026-01-09", "MIND.L": "2018-06-28", "B": "2024-03-15",
+              "TEN": "2025-03-11", "GOLD": "2025-12-08"}
 NEW_ENDS = {"PARA": "2025-08-08", "SUPN": "2026-02-25"}
 NEW_CLIPS = ("1186.HK", "3636.HK", "MIND.L", "GOLD")
 T, F, N = True, False, None
@@ -48,18 +49,21 @@ PROFILE_V7 = [
     ("111110.KS", "KSC", "Example Co. Preferred Stock", F, "kosdaq_line", "name_term"),
     ("111110.KQ", "KOE", "Example Co.", T, None, None),
     # moved to KOSPI: the KSC line trades and the old KOSDAQ line doesn't
-    ("066970.KS", "KSC", "L&F Co., Ltd.", T, None, None),
-    ("066970.KQ", "KOE", "L&F Co., Ltd.", F, None, None),
+    ("121210.KS", "KSC", "Later Move Co.", T, None, None),
+    ("121210.KQ", "KOE", "Later Move Co.", F, None, None),
+    # the listed moves stay after their KSC lines stop too
+    *((code, "KSC", "Moved Co.", F, None, None) for code in NEW_KEEP),
+    *((code[:6] + ".KQ", "KOE", "Moved Co.", F, None, None) for code in NEW_KEEP),
     # both trade
     ("222220.KS", "KSC", "Both Trade Co.", T, None, None),
     ("222220.KQ", "KOE", "Both Trade Co.", T, None, None),
-    # neither trades, and the hand list doesn't name it
-    ("333330.KS", "KSC", "Neither Trades Co.", F, None, None),
+    # neither trades: a KOSDAQ company that has delisted since
+    ("333330.KS", "KSC", "Neither Trades Co.", F, "kosdaq_line", None),
     ("333330.KQ", "KOE", "Neither Trades Co.", F, None, None),
     # a flag missing on either side
     ("444440.KS", "KSC", "Flag Missing Co.", N, None, None),
     ("444440.KQ", "KOE", "Flag Missing Co.", T, None, None),
-    ("555550.KS", "KSC", "Other Flag Missing Co.", F, None, None),
+    ("555550.KS", "KSC", "Other Flag Missing Co.", F, "kosdaq_line", None),
     ("555550.KQ", "KOE", "Other Flag Missing Co.", N, None, None),
     # a delisted KOSPI company with no KOSDAQ line
     ("666660.KS", "KSC", "Delisted Co.", F, None, None),
@@ -72,10 +76,6 @@ PROFILE_V7 = [
     ("999990.KS", "OTC", "Not On KSC Co.", F, None, None),
     ("999990.KQ", "KOE", "Not On KSC Co.", T, None, None),
     # the hand list's lines, each beside the line that carries its company
-    ("085370.KS", "KSC", "Lutronic Corp", F, "known", None),
-    ("085370.KQ", "KOE", "Lutronic Corporation", F, None, None),
-    ("183490.KS", "KSC", "Enzychem Lifesciences Corp", F, "known", None),
-    ("183490.KQ", "KOE", "Enzychem Lifesciences Corporation", F, None, None),
     ("029960.KS", "KSC", "Komelon Corp", F, "known", "known"),
     ("BNY", "NYSE", "Bank of New York Mellon Corp", T, "known", None),
     ("BK", "NYSE", "The Bank of New York Mellon Corporation", T, None, None),
@@ -119,7 +119,7 @@ WHEN = re.compile(r"WHEN (?:(?!WHEN ).)*? THEN 'kosdaq_line' ?")
 
 
 def clause(ksc="p.exchange = 'KSC'", inactive="p.isActivelyTrading IS FALSE", koe="k.exchange = 'KOE'",
-           code="k.symbol = SUBSTR(p.symbol, 1, 6) || '.KQ'", active="k.isActivelyTrading IS TRUE"):
+           code="k.symbol = SUBSTR(p.symbol, 1, 6) || '.KQ'", active="TRUE"):
     """The listing rule written out here, any of its terms replaced."""
     return (f"WHEN {ksc} AND regexp_full_match(p.symbol, '[0-9A-Z]{{6}}[.]KS') AND {inactive} AND EXISTS (SELECT 1 "
             f"FROM profile k WHERE {koe} AND {code} AND {active}) THEN 'kosdaq_line' ")
@@ -140,8 +140,8 @@ CLAUSE_MUTANTS = {
     "the KSC exchange not read": with_clause(clause(ksc="TRUE")),
     "a trading KSC line removed": with_clause(clause(inactive="TRUE")),
     "a KSC line with no flag removed": with_clause(clause(inactive="p.isActivelyTrading IS NOT TRUE")),
-    "a KOSDAQ line that no longer trades counted": with_clause(clause(active="TRUE")),
-    "a KOSDAQ line with no flag counted": with_clause(clause(active="k.isActivelyTrading IS NOT FALSE")),
+    "a KOSDAQ line that no longer trades ignored": with_clause(clause(active="k.isActivelyTrading IS NOT FALSE")),
+    "a KOSDAQ line with no flag ignored": with_clause(clause(active="k.isActivelyTrading IS NOT NULL")),
     "the KOSDAQ exchange not read": with_clause(clause(koe="TRUE")),
     "any KOSDAQ line counted": with_clause(clause(code="TRUE")),
     "a KOSDAQ symbol that only starts with the code": with_clause(
@@ -157,9 +157,10 @@ def shape_failures(m=du):
     known, starts, ends = m.NON_ORDINARY_KNOWN_V7, m.LINE_STARTS_V7, m.LINE_ENDS_V7
     if known[:len(v6["known"])] != v6["known"] or [e[:2] for e in known[len(v6["known"]):]] != list(NEW_KNOWN.items()):
         f.append(f"the hand list adds {[e[:2] for e in known[len(v6['known']):]]}")
-    keep = without("BCE-PY.TO")(m.ORDINARY_KNOWN_V2)
-    if m.ORDINARY_KNOWN_V7 != keep or v7["keep"] != keep:
-        f.append("the keep list isn't ur-2's without BCE-PY.TO")
+    keep, old_keep = m.ORDINARY_KNOWN_V7, without("BCE-PY.TO")(m.ORDINARY_KNOWN_V2)
+    if keep[:len(old_keep)] != old_keep or tuple(s for s, _ in keep[len(old_keep):]) != NEW_KEEP or v7["keep"] != keep \
+            or not all(e.strip() for _, e in keep):
+        f.append("the keep list isn't ur-2's without BCE-PY.TO and with the six moves")
     f += hand_list_failures("ur-7", known, keep)
     if starts[:len(v6["line_starts"])] != v6["line_starts"] or \
             [e[:2] for e in starts[len(v6["line_starts"]):]] != list(NEW_STARTS.items()):
@@ -239,12 +240,15 @@ def config_mutants():
         **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK")})
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:
-            out[f"{s} off the {key}"] = (lines(key, name, without(s)),(shape_failures, day_failures))
+            out[f"{s} off the {key}"] = (lines(key, name, without(s)), (shape_failures, day_failures))
             for n in (-1, 1):
                 out[f"{s}'s day in {key} moved {n:+d}"] = (lines(key, name, move(s, n)), (shape_failures, day_failures))
     bce = next(e for e in du.LINE_ENDS_V6 if e[0] == "BCE-PY.TO")
     out["BCE-PY.TO's line end kept"] = (lines("line_ends", "LINE_ENDS_V7", lambda es: (*es, bce)),
                                         (shape_failures, day_failures))
+    for s in NEW_KEEP:
+        out[f"{s} off the keep list"] = (lines("keep", "ORDINARY_KNOWN_V7", without(s)),
+                                         (reason_failures, shape_failures))
     out["ur-6's keep list"] = (du_with(ORDINARY_KNOWN_V7=du.ORDINARY_KNOWN_V2,
                                        UNIVERSE_RULES_V7=dict(v7, keep=du.ORDINARY_KNOWN_V2)),
                                (reason_failures, shape_failures))

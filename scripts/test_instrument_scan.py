@@ -111,6 +111,7 @@ TWIN = {   # line: its bars and its namesake's (LINE + "-B"); TWIN_FOUND gives t
     "TWBACK50": twin(SAME, JUMP[:50] + SAME[:50]),
     "TWBACK51": twin(SAME, JUMP[:49] + SAME[:51]),
     "TWLONG": twin([1.5] * 100 + SAME + SAME + SAME[:50], JUMP + JUMP[:20] + SAME + SAME),
+    "TWAGAIN": twin(SAME, JUMP + SAME + SAME + SAME[:50] + JUMP),   # leaves its namesake twice
     "TWNEAR": twin([1.0019] * 100, JUMP),
     "TWOFF": twin([1.003] * 100, JUMP),
     "TWMOVE16": twin(SAME, [1.17] * 100),   # log 0.157
@@ -126,7 +127,7 @@ TWIN = {   # line: its bars and its namesake's (LINE + "-B"); TWIN_FOUND gives t
     "TWNULL": twin(SAME, JUMP, names=(None, None)),
 }
 TWIN_FOUND = {"TW1": 100, "TWFLIP": 100, "TW60": 60, "TWAFTER20": 100, "TWMATCH90": 100, "TWBACK50": 100, "TWLONG": 350,
-              "TWNEAR": 100, "TWMOVE16": 100, "TWFALL": 100, "TWALONE": 100, "TWPADDED": 100}
+              "TWAGAIN": 100, "TWNEAR": 100, "TWMOVE16": 100, "TWFALL": 100, "TWALONE": 100, "TWPADDED": 100}
 PLAIN = ["PLAIN"]   # a line with bars and rows and nothing to find
 HELD = sorted([*REUSE, *CIK, *TWIN, "TW1-B", *PLAIN])
 
@@ -135,7 +136,7 @@ def want_rows():
     rows = [("reuse", s, on(9), on(d)) for s, d in REUSE_FOUND.items()]
     rows += [("cik", *r) for r in CIK_FOUND]
     rows += [("twin", s, on(98 if s == "TWALONE" else d - 1), on(d)) for s, d in TWIN_FOUND.items()]
-    return sorted(rows)
+    return sorted([*rows, ("twin", "TWAGAIN", on(449), on(450))])
 
 
 WANT = want_rows()
@@ -545,7 +546,11 @@ MUTANTS = {   # name: [(text in instrument_scan.py, its replacement), ...]
     "the smaller move": [("own_move > twin_move", "own_move < twin_move")],
     "the other move ignored": [(" AND own_move > twin_move", "")],
     "a fall ignored": [("ABS(LN(a.price / LAG(a.price) OVER days))", "LN(a.price / LAG(a.price) OVER days)")],
-    "later switches counted too": [("QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, twin ORDER BY d) = 1", "")],
+    "each day of one switch counted": [
+        ("QUALIFY COALESCE(d - LAG(d) OVER (PARTITION BY symbol, twin ORDER BY d) > 60, TRUE)", "")],
+    "a pair's first switch alone counted": [
+        ("QUALIFY COALESCE(d - LAG(d) OVER (PARTITION BY symbol, twin ORDER BY d) > 60, TRUE)",
+         "QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, twin ORDER BY d) = 1")],
     "the actual exit bar ignored": [("exits.get(symbol) or fills", "fills")],
     "the scheduled exit used for the window": [("(symbol, reb), end)", '(symbol, reb), row["exit_date"])')],
     "the last price's bar ignored": [("fills.get((symbol, reb), end)", "end")],

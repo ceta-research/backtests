@@ -1851,9 +1851,10 @@ fcf-conversion (ur-3 holds the same five). ur-7 removes the rest by a listing ru
 rerun.
 
 Read again on 2026-12-25: 73 of the 82 KSC lines are not marked actively trading while their KOE
-line is, and ur-7 removes them. In 3 neither line trades (029960, 085370 and 183490), and all three
-are on ur-7's hand list. The other 6 are real moves to KOSPI, where the KSC line trades and the KOE
-line doesn't, and they stay: 022100, 030190, 034230, 066970, 090460 and 108320.KS. A KOSPI leg
+line is. In 3 neither line trades (029960, 085370 and 183490). ur-7 removes all 76, and its rule
+doesn't ask whether the KOE line still trades, so a later delisting there brings none back. The other
+6 are real moves to KOSPI, where the KSC line trades and the KOE line doesn't, and ur-7's keep list
+holds them: 022100, 030190, 034230, 066970, 090460 and 108320.KS. A KOSPI leg
 doesn't hold a KOSDAQ company, in any year, so the `.KS`-only histories below leave too.
 
 82 KSC (KOSPI) lines share their six-digit code with a KOSDAQ (KOE) line. By their bars, 20 are
@@ -1888,7 +1889,7 @@ listing rule reads the two exchanges and no closes.
 
 **Status:** fixed in ur-7, for each topic's next rerun, and refused at publication before that. The
 vendor has filled BCE.TO's bars back to 1996-04-09: they equal BCE-PY.TO's on every shared day from
-1999 to 2025-12-15 (before 1998-10-13 they are 64 times as high, and no topic reads bars that old),
+1999 to 2025-11-27 (before 1998-10-13 they are 64 times as high, and no topic reads bars that old),
 and the two lines' fiscal-year market caps are equal. BCE-PY.TO flips between the common's price and
 the preferred's from 2025-11-28. So ur-7 takes BCE-PY.TO off the keep list, and BCE.TO holds the
 company in every year. What follows is the state under ur-1 to ur-6, read before the backfill.
@@ -2024,6 +2025,7 @@ CAM, two reused tickers, accepted.
 - **CAM.** fcf-conversion's 2015 US book held CAM, then Cameron International (July 2015 bar 51.50
   on about 1.9 million shares). Today's profile files the reused ticker as a municipal ETF, so
   `fund_flag` removes it under ur-1, ur-2 and ur-3, and Cameron's 2015 line-year leaves the book.
+  Accepted as SATS was: that year's screen keeps its top 30, so the next-ranked name takes the slot.
 
 `scripts/instrument_scan.py` looks for more of these in every line a results file held. Run over the
 lines the eight data-checks topics' files listed in December 2026, it and a hand check of the names
@@ -2034,8 +2036,8 @@ period, so its other names wait for its rerun, whose files the scan refuses unle
 |---|---|---|
 | 1186.HK, 3636.HK, MIND.L | another company's bars before the listing | line start on the listing day, lookback cut there |
 | GOLD | Barrick's bars to 2025-07-10, Gold.com's from 2025-12-08; every row is Gold.com's | line start 2025-12-08, lookback cut there |
-| B | Barrick's bars throughout; rows to FY2020 are Barnes Group's | line start 2024-02-26 |
-| TEN | Tsakos's bars throughout; rows to FY2015 are Tenneco's | line start 2019-03-18 |
+| B | Barrick's bars throughout; rows to FY2020 are Barnes Group's, and those to FY2023 carry its filing dates | line start 2024-03-15, when Barrick filed FY2023 |
+| TEN | Tsakos's bars throughout; rows to FY2015 are Tenneco's, and FY2016, FY2017 and FY2020 carry its share counts | line start 2025-03-11, after the last bar of TNP, which holds Tsakos until then |
 | BNY | a BlackRock fund to 2026-02-09, Bank of New York Mellon from 2026-05-21 | hand list; BK holds the bank to 2026-06-25 |
 | PARA | Paramount to 2025-08-08, Parabolic Technologies from 2026-08-11 | line end 2025-08-08 |
 | SUPN | the FY2025 row, filed 2026-02-26, is Indivior's | line end 2026-02-25 |
@@ -2044,7 +2046,6 @@ period, so its other names wait for its rerun, whose files the scan refuses unle
 
 A new CIK on the latest fiscal year alone is usually one company under a new filer (AU, BBU-UN.TO,
 CLB, CLMT, CODI, HHH, LGF and NVRI). The scan's reviewed list names each.
-  Accepted as SATS was: that year's screen keeps its top 30, so the next-ranked name takes the slot.
 
 ### US ADRs the profile doesn't flag, and converted trusts
 
