@@ -2,8 +2,12 @@
 """
 Generate charts for DCF Threshold backtest results.
 
-Reads exchange_comparison.json (or individual returns_*.json files) from
-backtests/dcf-threshold/results/ and generates PNG charts.
+Generates PNG charts from backtests/dcf-threshold/results/exchange_comparison.json.
+The generator reads returns_*.json files only when there is no comparison file.
+To redraw one market, write its rerun to dcf-threshold/results/returns_<KEY>.json, <KEY>
+as in the comparison file, then fold in that market alone (a full rebuild would also add the
+older files kept under country names, such as returns_uk.json beside LSE):
+    python3 scripts/rebuild_comparison.py dcf-threshold --only LSE
 
 Usage:
     python3 dcf-threshold/generate_charts.py
@@ -66,17 +70,14 @@ EXCHANGE_COLORS = {
 
 
 def load_results(results_dir):
-    """Load all result JSON files from results dir."""
+    """Load the comparison or fall back to individual market results."""
     results = {}
-
-    # First try exchange_comparison.json
     comp_path = os.path.join(results_dir, "exchange_comparison.json")
     if os.path.exists(comp_path):
         with open(comp_path) as f:
-            results.update(json.load(f))
+            return json.load(f)
 
-    # Also load individual returns_*.json files (overrides comparison if present)
-    for fname in os.listdir(results_dir):
+    for fname in sorted(os.listdir(results_dir)):
         if fname.startswith("returns_") and fname.endswith(".json"):
             exchange = fname[len("returns_"):-len(".json")]
             with open(os.path.join(results_dir, fname)) as f:

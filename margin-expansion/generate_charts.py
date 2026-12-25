@@ -9,7 +9,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money, money_axis_label, money_formatter, period_end_years)
+                         money, money_axis_label, money_formatter, period_end_years, add_footnotes,
+                         comparison_legend, not_ranked_lines, own_index_cagr_lines, own_index_handles,
+                         portfolio_verdict, style_own_index_bars)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -218,30 +220,23 @@ def chart_annual_returns(data, universe, region):
 
 def chart_comparison_cagr(data):
     """Chart 3: CAGR comparison across all exchanges (horizontal bar)."""
-    items = []
-    for universe, d in data.items():
-        cagr = d["portfolios"]["expanding"]["cagr"]
-        # Green when the portfolio beats the benchmark IT was measured
-        # against (local index outside the US), not the S&P 500 line.
-        bench_cagr = d["portfolios"]["sp500"]["cagr"]
-        items.append((universe, cagr, cagr > bench_cagr))
-    items.sort(key=lambda x: x[1], reverse=True)
-
-    names = [REGION_LABELS.get(u, u) for u, _, _ in items]
-    cagrs = [c for _, c, _ in items]
+    keys = sorted(data, key=lambda u: data[u]["portfolios"]["expanding"]["cagr"], reverse=True)
+    names = [REGION_LABELS.get(u, u) for u in keys]
+    cagrs = [data[u]["portfolios"]["expanding"]["cagr"] for u in keys]
+    verdicts = [portfolio_verdict(data, u, "expanding", "expanding_vs_spy") for u in keys]
 
     # Cross-market reference line. This is legitimately the S&P 500, so read
     # it from the US entry explicitly: taking whichever exchange happened to
     # sort first would draw that market's LOCAL benchmark under this label.
     spy_cagr = data[US_KEY]["portfolios"]["sp500"]["cagr"]
 
-    fig, ax = plt.subplots(figsize=(12, max(7, len(items) * 0.6)))
+    fig, ax = plt.subplots(figsize=(12, max(7, len(keys) * 0.6)))
 
-    colors = [C_EXP if beats else "#94a3b8" for _, _, beats in items]
-    bars = market_bars(ax, data, [u for u, _, _ in items], cagrs, colors)
+    bars = ax.barh(range(len(keys)), cagrs, alpha=0.85, height=0.6)
+    style_own_index_bars(bars, verdicts)
 
-    ax.axvline(x=spy_cagr, color="#dc2626", linewidth=1.5, linestyle="--",
-               label=f"S&P 500 ({spy_cagr}% CAGR) — green beats its local benchmark")
+    spy_line = ax.axvline(x=spy_cagr, color="#dc2626", linewidth=1.5, linestyle="--",
+                          label=f"S&P 500 ({spy_cagr}% CAGR, USD)")
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=10)
@@ -249,7 +244,7 @@ def chart_comparison_cagr(data):
     ax.set_xlabel("CAGR (%)", fontsize=12, fontweight="bold")
     ax.set_title("Margin Expansion Portfolio CAGR by Exchange (2000-2025)",
                  fontsize=13, fontweight="bold", pad=15)
-    ax.legend(fontsize=10)
+    comparison_legend(ax, own_index_handles(verdicts) + [spy_line])
     ax.grid(True, alpha=0.2, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
@@ -257,11 +252,10 @@ def chart_comparison_cagr(data):
         x_pos = max(cagr, 0) + 0.2
         ax.text(x_pos, i, f"{cagr:.1f}%", va="center", fontsize=10, fontweight="bold")
 
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Expanding margins (>+1pp vs 3yr avg), annual rebalance, equal weight",
-             ha="center", fontsize=8, color="#7f8c8d")
-
     plt.tight_layout()
+    add_footnotes(fig,
+                  "Data: Ceta Research | Expanding margins (>+1pp vs 3yr avg), annual rebalance, equal weight",
+                  *own_index_cagr_lines(keys, verdicts), *not_ranked_lines(data, keys, verdicts))
     out = charts_dir / "1_comparison_cagr.png"
     plt.savefig(out, dpi=150, bbox_inches="tight", facecolor="white")
     print(f"  Saved: {out}")
