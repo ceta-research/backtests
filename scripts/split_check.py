@@ -98,7 +98,7 @@ def spans(res):
     prices at the close on the end date."""
     out = []
     for p in res["period_data"]:
-        if p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH"):
+        if p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH ("):
             xd = p["exit_date"][:10]
             end = xd if p.get("partial") else plus(xd, WINDOW_DAYS)
             out += [(s, p["rebalance_date"][:10], xd, p["stocks_held"], end) for s in sorted(held_symbols(p) - {""})]
