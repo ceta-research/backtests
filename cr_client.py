@@ -78,23 +78,6 @@ def _warn_limit(limit):
         )
 
 
-def _check_row_limit(task, strict):
-    if task.get("rowLimitApplied") is not True:
-        return
-    count = task.get("rowCount")
-    if type(count) is int and count >= 0:
-        rows = f"{count:,} {'row' if count == 1 else 'rows'}"
-    else:
-        rows = "an unknown number of rows"
-    message = (
-        f"Your plan's row cap cut this result to {rows}; the rest are missing. "
-        "Add LIMIT or a filter to the SQL, or use a plan with a higher cap."
-    )
-    if strict:
-        raise RowLimitError(message)
-    print(message, file=sys.stderr)
-
-
 def _query_body(timeout, memory_mb, threads, format=None):
     """Build query options and include only explicitly requested resources."""
     options = {"timeout": DEFAULT_TIMEOUT}
@@ -226,6 +209,13 @@ class CetaResearch:
         base_url: API base URL. Defaults to production.
         request_timeout: Per-request HTTP timeout in seconds, or a
                          (connect, read) tuple. Defaults to REQUEST_TIMEOUT.
+
+    Attributes:
+        last_query_cut: True if the plan's row cap cut the last result.
+            False if the query completed without a cut. None before the first
+            query or if the latest query did not complete. This flag is per
+            client. Read it right after query() or query_saved(). Use one
+            client per thread.
     """
 
     def __init__(self, api_key=None, base_url=None, request_timeout=None):
@@ -249,6 +239,7 @@ class CetaResearch:
             REQUEST_TIMEOUT if request_timeout is None else _validate_timeout(request_timeout)
         )
         self.verbose = False
+        self.last_query_cut = None
         self.session = _APISession(timeout=self.request_timeout)
         self.session.headers.update({
             "X-API-Key": self.api_key,
@@ -283,6 +274,7 @@ class CetaResearch:
             Raw text for CSV format.
             Raw bytes for parquet format.
         """
+        self.last_query_cut = None
         _warn_limit(limit)
         task_id = self._submit(sql, timeout=timeout, format=format,
                                memory_mb=memory_mb, threads=threads)
@@ -293,7 +285,7 @@ class CetaResearch:
         task = self._poll(task_id, timeout=timeout, verbose=verbose)
 
         if task["status"] == "completed":
-            _check_row_limit(task, strict)
+            self._check_row_limit(task, strict)
             return self._download(task, format=format)
         elif task["status"] in ("failed", "execution_timed_out", "wait_timed_out", "cancelled"):
             error_msg = task.get("error", task["status"])
@@ -363,6 +355,24 @@ class CetaResearch:
             time.sleep(backoff)
 
         return {"status": "poll_timeout"}
+
+    def _check_row_limit(self, task, strict):
+        cut = task.get("rowLimitApplied") is True
+        self.last_query_cut = cut
+        if not cut:
+            return
+        count = task.get("rowCount")
+        if type(count) is int and count >= 0:
+            rows = f"{count:,} {'row' if count == 1 else 'rows'}"
+        else:
+            rows = "an unknown number of rows"
+        message = (
+            f"Your plan's row cap cut this result to {rows}; the rest are missing. "
+            "Add LIMIT or a filter to the SQL, or use a plan with a higher cap."
+        )
+        if strict:
+            raise RowLimitError(message)
+        print(message, file=sys.stderr)
 
     def _download(self, task, format="json"):
         """Download results from a completed task.
@@ -478,6 +488,7 @@ class CetaResearch:
         Returns:
             List of dicts.
         """
+        self.last_query_cut = None
         _warn_limit(limit)
         body = _query_body(timeout, memory_mb, threads)
         if parameters:
@@ -485,7 +496,7 @@ class CetaResearch:
         task_id = self._post_query(f"queries/{query_id}/execute", body)
         task = self._poll(task_id, timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
         if task["status"] == "completed":
-            _check_row_limit(task, strict)
+            self._check_row_limit(task, strict)
             return self._download(task)
         raise QueryFailedError(f"Saved query failed: {task.get('error', task['status'])}")
 

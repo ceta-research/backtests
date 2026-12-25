@@ -5,6 +5,8 @@ Uses a local 127.0.0.1 server (no external network). Verifies, for query() and q
 - A completed task with rowLimitApplied true prints one line on stderr with the row count before the
   download, on every such call, and strict=True raises RowLimitError instead.
 - A whole result says nothing, strict or not.
+- client.last_query_cut is True after a cut result, False after a whole one, and None before any call and
+  after one that didn't complete.
 - No request holds a limit; a limit argument warns, at the caller's own line, that it does nothing.
 - data_utils.query_parquet() keeps its limit argument to itself, and no call in the repo passes one on.
 
@@ -26,13 +28,14 @@ from test_cr_client_resources import ACCEPTED, ROUTES, ROWS, Api, over_plan  # n
 
 import cr_client  # noqa: E402
 import data_utils  # noqa: E402
-from cr_client import CetaResearchError, QueryFailedError  # noqa: E402
+from cr_client import CetaResearchError, QueryFailedError, QueryTimeoutError  # noqa: E402
 
 FAILS = []
 CHECKS = 0
 QUERY = ROUTES[0][1]
 DONE = {"status": "completed", "artifactId": "art-1"}
 CUT = {**DONE, "rowLimitApplied": True, "rowCount": 100000}
+REFUSED = (400, {}, {"error": "BAD_REQUEST", "message": "no"})
 PARQUET = b"PAR1" + b"\0" * 8 + b"PAR1"
 CLIENT_CALLS = {"query": 2, "_submit": 2, "query_saved": 3, "_query": None}   # limit's place among the positionals
 
@@ -45,7 +48,7 @@ def check(ok, msg):
 
 
 def run(task, call, answers=(ACCEPTED,), files=None, **kw):
-    """One call: its result or exception, bodies, download paths, stdout, stderr and FutureWarnings."""
+    """One call: its result or exception, last_query_cut, bodies, download paths, stdout, stderr and FutureWarnings."""
     out, err = io.StringIO(), io.StringIO()
     with Api(answers, task=task, files=files) as api, warnings.catch_warnings(record=True) as warned, \
             mock.patch("time.sleep"), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -55,7 +58,8 @@ def run(task, call, answers=(ACCEPTED,), files=None, **kw):
         except Exception as e:  # noqa: BLE001
             result = e
         paths = [r["path"] for r in api.server.requests]
-        return SimpleNamespace(result=result, bodies=api.bodies, out=out.getvalue(), err=err.getvalue(),
+        cut = getattr(api.client, "last_query_cut", "no flag")
+        return SimpleNamespace(result=result, cut=cut, bodies=api.bodies, out=out.getvalue(), err=err.getvalue(),
                                lines=err.getvalue().splitlines(),
                                downloads=[p for p in paths if "/artifacts/" in p or p == "/result.json"],
                                warned=[w for w in warned if issubclass(w.category, FutureWarning)])
@@ -100,11 +104,11 @@ def test_row_counts():
         for count, rows in cases:
             task = {**DONE, "rowLimitApplied": True, **count}
             r = run(task, call)
-            check(r.result == ROWS and len(r.lines) == 1 and names_the_cut(r.err, rows),
-                  f"{name}, {count}: {r.result!r}, {r.err!r}")
+            check(r.result == ROWS and len(r.lines) == 1 and names_the_cut(r.err, rows) and r.cut is True,
+                  f"{name}, {count}: {r.result!r}, {r.err!r}, flag {r.cut!r}")
             r = run(task, call, strict=True)
-            check(isinstance(r.result, cr_client.RowLimitError) and names_the_cut(str(r.result), rows),
-                  f"{name}, {count}, strict: gave {r.result!r}")
+            check(isinstance(r.result, cr_client.RowLimitError) and names_the_cut(str(r.result), rows)
+                  and r.cut is True, f"{name}, {count}, strict: gave {r.result!r}, flag {r.cut!r}")
 
 
 def test_a_failed_task_keeps_its_own_error():
@@ -161,6 +165,63 @@ def test_beside_the_plan_timeout_line():
         r = run(CUT, call, answers=[(400, {}, over_plan(600, 120)), ACCEPTED], timeout=600)
         check(r.result == ROWS and len(r.lines) == 2 and "120" in r.lines[0]
               and names_the_cut(r.lines[-1], "100,000 rows"), f"{name}, over the plan and cut: {r.result!r}, {r.err!r}")
+
+
+def test_the_flag_after_one_call():
+    check(getattr(cr_client.CetaResearch(api_key="k"), "last_query_cut", "no flag") is None,
+          "a new client's flag isn't None")
+    whole = [{**DONE, **flag} for flag in ({}, {"rowLimitApplied": False}, {"rowLimitApplied": None},
+                                           {"rowLimitApplied": "true"}, {"rowLimitApplied": 1})]
+    for name, call in ROUTES:
+        for strict in (False, True):
+            check(run(CUT, call, strict=strict).cut is True, f"{name}, cut, strict={strict}: flag isn't True")
+            for task in whole:
+                r = run(task, call, strict=strict)
+                check(r.cut is False, f"{name}, {task}, strict={strict}: flag {r.cut!r}")
+        for task, want in ((CUT, True), (DONE, False)):
+            r = run({k: v for k, v in task.items() if k != "artifactId"}, call)
+            check("No artifact ID" in str(r.result) and r.cut is want,
+                  f"{name}, {task}, download failed: {r.result!r}, {r.cut!r}")
+    for fmt, payload in (("csv", "symbol\nAAPL\n"), ("parquet", PARQUET)):
+        check(run(CUT, QUERY, files=[payload], format=fmt).cut is True, f"{fmt}, cut: flag isn't True")
+    con = SimpleNamespace(execute=lambda sql: SimpleNamespace(fetchone=lambda: (1,)))
+    for tasks, answers, files, want in (([CUT], [ACCEPTED], [PARQUET], True),
+                                        ([CUT, DONE], [ACCEPTED] * 2, [b"bad"] * 3 + [PARQUET], False),
+                                        ([CUT], [ACCEPTED, REFUSED], [b"bad"] * 3, None)):
+        r = run(tasks, lambda c: data_utils.query_parquet(c, "SELECT 1", con, "t"), answers=answers, files=files)
+        check(len(r.bodies) == len(answers) and r.cut is want,
+              f"query_parquet, {len(answers)} submits: {r.result!r}, {len(r.bodies)} sent, flag {r.cut!r}, not {want}")
+
+
+def test_the_flag_forgets_the_last_call():
+    ended = [({**CUT, "status": status, "error": "boom"}, [ACCEPTED] * 2, {}, QueryFailedError)
+             for status in ("failed", "cancelled", "execution_timed_out", "wait_timed_out")]
+    cases = ended + [(None, [ACCEPTED, REFUSED], {}, CetaResearchError),
+                     (None, [ACCEPTED], {"timeout": -1}, ValueError),
+                     (None, [ACCEPTED], {"limit": 5}, FutureWarning)]
+    for name, call in ROUTES:
+        for first, was in ((CUT, True), (DONE, False)):
+            seen = []
+
+            def twice(client, **kw):
+                call(client)
+                seen.append(getattr(client, "last_query_cut", "no flag"))
+                if "limit" in kw:
+                    warnings.simplefilter("error")
+                return call(client, **kw)
+
+            r = run([first, DONE if was else CUT], twice, answers=[ACCEPTED] * 2)
+            check(r.result == ROWS and r.cut is (not was), f"{name}, {was} then {not was}: {r.result!r}, {r.cut!r}")
+            for task, answers, kw, error in cases:
+                r = run([first] + ([task] if task else []), twice, answers=answers, **kw)
+                check(isinstance(r.result, error) and r.cut is None,
+                      f"{name}, {was}, then {task or kw or 'refused'}: {r.result!r}, flag {r.cut!r}")
+            with mock.patch.object(cr_client.CetaResearch, "_poll",
+                                   side_effect=[first, {**CUT, "status": "poll_timeout"}]):
+                r = run(first, twice, answers=[ACCEPTED] * 2)
+            check(isinstance(r.result, QueryTimeoutError if name == "query" else QueryFailedError) and r.cut is None,
+                  f"{name}, {was}, then the poll ran out: {r.result!r}, flag {r.cut!r}")
+            check(seen == [was] * len(seen) and len(seen) == len(cases) + 2, f"{name}: first flags {seen!r}, not {was}")
 
 
 def test_no_limit_is_sent():
@@ -256,6 +317,8 @@ def main():
         test_every_cut_result_is_named,
         test_other_formats,
         test_beside_the_plan_timeout_line,
+        test_the_flag_after_one_call,
+        test_the_flag_forgets_the_last_call,
         test_no_limit_is_sent,
         test_a_limit_argument_warns_the_caller,
         test_query_parquet_keeps_its_limit,
