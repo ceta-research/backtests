@@ -313,7 +313,8 @@ def main():
         for fn in checks:
             expect(f"{fn.__name__}, {label}", fn(m), fail=True)
     for label, cls in {**line_start_mutants(), **line_end_mutants()}.items():
-        if label not in ("a removed line still listed",):   # this leg removes no line
+        # this leg removes no line and holds starts and ends, so two of the mutants can't show here
+        if label not in ("a removed line still listed", "a block on every leg"):
             expect(f"days, {label}", day_failures(rules=cls), fail=True)
     with tempfile.TemporaryDirectory() as tmp:
         base = load_base(tmp, BASE)[0]

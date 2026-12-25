@@ -1846,8 +1846,15 @@ that ur-4 takes AZN and JHX off the hand list and starts each at its direct list
 ### KSC lines that duplicate KOSDAQ series
 
 **Status:** fixed in asset-growth (ur-2) for the five duplicates its book held, and in
-fcf-conversion (ur-3 holds the same five); open for the other KSC lines and for every other
-topic's Korea leg.
+fcf-conversion (ur-3 holds the same five). ur-7 removes the rest by a listing rule
+(`kosdaq_line`, METHODOLOGY.md, "Universe Rules"), and each topic's Korea leg takes it at its next
+rerun.
+
+Read again on 2026-12-25: 73 of the 82 KSC lines are not marked actively trading while their KOE
+line is, and ur-7 removes them. In 3 neither line trades (029960, 085370 and 183490), and all three
+are on ur-7's hand list. The other 6 are real moves to KOSPI, where the KSC line trades and the KOE
+line doesn't, and they stay: 022100, 030190, 034230, 066970, 090460 and 108320.KS. A KOSPI leg
+doesn't hold a KOSDAQ company, in any year, so the `.KS`-only histories below leave too.
 
 82 KSC (KOSPI) lines share their six-digit code with a KOSDAQ (KOE) line. By their bars, 20 are
 concurrent duplicates of the `.KQ` series (the same close on 90% or more of the days both traded),
@@ -1862,8 +1869,7 @@ asset-growth's KSC book held 14 line-years on these lines: 029960.KS 5, 069080.K
 line in every year: in 2024 these lines are a data error (the feed stop below), and before that they
 price a KOSDAQ company correctly, in a KOSPI leg. The other 3 are KOSDAQ companies whose only history
 before 2026 is the `.KS` line: 013030 (Hy-Lok), 073490, and 085370 (Lutronic, whose two series both
-end in 2023 with no delisting record). They stay. Whether a KOSPI leg should hold them is a listing
-question, and it's open.
+end in 2023 with no delisting record). They stay under ur-2, and ur-7 removes all three.
 
 Four 2024 holdings exited at a last traded price in mid-August 2024: 013030, 029960, 064760 and
 265520.KS. Those exits are the feed stop, not delistings. Three have no delisting record, and
@@ -1875,11 +1881,19 @@ fcf-conversion's October Korea book holds 4: 069080.KS in 2016 and 2021, one of 
 concurrent duplicates (the same close on 5,049 of 5,065 shared days), which ur-3's hand list
 removes, and 068760.KS (Celltrion Pharm) and 036540.KS (SFA Semicon) in 2022. Those two overlap
 their `.KQ` series with different closes (the same close on 80 of 4,173 and 2,180 of 5,339 shared
-days), so no hand-list entry takes them, and they stay in the code's Korea leg.
+days), so no hand-list entry takes them, and they stay in the code's Korea leg until ur-7, whose
+listing rule reads the two exchanges and no closes.
 
 ### BCE's three TSX lines
 
-**Status:** refused at publication, not fixed. ur-2 and ur-3 keep BCE-PY.TO and remove BCE-PA.TO.
+**Status:** fixed in ur-7, for each topic's next rerun, and refused at publication before that. The
+vendor has filled BCE.TO's bars back to 1996-04-09: they equal BCE-PY.TO's on every shared day from
+1999 to 2025-12-15 (before 1998-10-13 they are 64 times as high, and no topic reads bars that old),
+and the two lines' fiscal-year market caps are equal. BCE-PY.TO flips between the common's price and
+the preferred's from 2025-11-28. So ur-7 takes BCE-PY.TO off the keep list, and BCE.TO holds the
+company in every year. What follows is the state under ur-1 to ur-6, read before the backfill.
+
+ur-2 and ur-3 keep BCE-PY.TO and remove BCE-PA.TO.
 ur-4 also ends BCE-PY.TO after 2025-09-30, so a quarterly screen from 2025-10-01 leaves it out; an
 annual book entered on 2025-07-01 still exits in 2026. 52-week-high runs ur-4 on the quarterly
 grid, so its 2025-10 book can't hold BCE-PY.TO: its committed TSX file holds the line in 20
@@ -1888,7 +1902,7 @@ the annual July grid, so their 2025-07-01 screens can rank BCE-PY.TO; its payout
 fiscal year 2021 to 2024, so it fails both screens there (rising-yield's payout cap is 0.75). Gate 15 of `scripts/verify_floor_guard.py` refuses a committed results file of a data-checks topic
 that holds BCE-PY.TO in a period exiting on or after 2026-01-01 (it reads `holdings` and
 `holdings_full`), so a run whose 2025 or 2026 book holds it can't be published as it stands.
-Nothing maps BCE's common to BCE.TO in 2026 yet.
+Under these versions nothing maps BCE's common to BCE.TO in 2026.
 
 BCE.TO, BCE-PY.TO and BCE-PA.TO are three TSX lines named BCE Inc., each with its own ISIN, and they
 carry the same fiscal-year rows. BCE-PY.TO is BCE's common price series through 2025: its July
@@ -2004,10 +2018,31 @@ CAM, two reused tickers, accepted.
   is already Strive's ($0.75bn of total assets, against EchoStar's $60.9bn for FY2024). `name_term`
   removes SATS under ur-1 and ur-2, so EchoStar's 2022 line-year leaves the book. Accepted: that
   year's screen keeps its top 30, so the next-ranked name takes the slot. Without a keep entry,
-  Strive's rows can't enter a 2026 book either.
+  Strive's rows can't enter a 2026 book either. EchoStar's bars run to 2026-08-12 on SATS and go on
+  under ECHO from 2026-06-22. ur-7 leaves SATS out too: the vendor's market caps for it are wrong
+  from FY2020 (51.7m, against 4.19bn for FY2019).
 - **CAM.** fcf-conversion's 2015 US book held CAM, then Cameron International (July 2015 bar 51.50
   on about 1.9 million shares). Today's profile files the reused ticker as a municipal ETF, so
   `fund_flag` removes it under ur-1, ur-2 and ur-3, and Cameron's 2015 line-year leaves the book.
+
+`scripts/instrument_scan.py` looks for more of these in every line a results file held. Run over the
+lines the eight data-checks topics held in December 2026, it and a hand check of the names around its
+findings give these, with ur-7's handling:
+
+| Line | What changed | Handling in ur-7 |
+|---|---|---|
+| 1186.HK, 3636.HK, MIND.L | another company's bars before the listing | line start on the listing day, lookback cut there |
+| GOLD | Barrick's bars to 2025-07-10, Gold.com's from 2025-12-08; every row is Gold.com's | line start 2025-12-08, lookback cut there |
+| B | Barrick's bars throughout; rows to FY2020 are Barnes Group's | line start 2024-02-26 |
+| TEN | Tsakos's bars throughout; rows to FY2015 are Tenneco's | line start 2019-03-18 |
+| BNY | a BlackRock fund to 2026-02-09, Bank of New York Mellon from 2026-05-21 | hand list; BK holds the bank to 2026-06-25 |
+| PARA | Paramount to 2025-08-08, Parabolic Technologies from 2026-08-11 | line end 2025-08-08 |
+| SUPN | the FY2025 row, filed 2026-02-26, is Indivior's | line end 2026-02-25 |
+| ECHO | Echo Global Logistics to 2021-11-22, EchoStar from 2026-06-22 | reviewed: each company has its own bars and rows |
+| 2698.HK, 3308.HK, ALU.AX, SMDS.L, PMZ-UN.TO | a second company under the ticker after a gap | reviewed: each company has its own bars and rows |
+
+A new CIK on the latest fiscal year alone is usually one company under a new filer (AU, BBU-UN.TO,
+CLB, CLMT, CODI, CUK, HHH, LGF and NVRI). The scan's reviewed list names each.
   Accepted as SATS was: that year's screen keeps its top 30, so the next-ranked name takes the slot.
 
 ### US ADRs the profile doesn't flag, and converted trusts

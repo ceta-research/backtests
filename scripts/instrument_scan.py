@@ -18,24 +18,23 @@ from same_bars_scan import held_lines, rules   # noqa: E402
 from split_check import MAX_SQL, grouped, spans, sql_list   # noqa: E402
 
 
-def _same_cik(symbol, day, company, detail=""):
-    """Record a filing where the company continues under a different CIK."""
-    evidence = f"The fiscal-year CIK changes at the {day} filing. The bars and company name continue for {company}."
-    return symbol, "cik", day, "same", evidence + detail
+def _same_cik(symbol, day, company, detail=" The bars run on."):
+    """A reviewed row for one company whose latest fiscal-year row carries another CIK."""
+    return symbol, "cik", day, "same", f"The fiscal-year rows are {company}'s under both CIKs.{detail}"
 
 
 REVIEWED = (
-    _same_cik("AU", "2026-03-26", "AngloGold Ashanti plc"),
-    _same_cik("B", "2025-12-31", "Barrick", " Earlier rows carry Barnes Group's CIK."),
+    _same_cik("AU", "2026-03-26", "AngloGold Ashanti"),
+    _same_cik("B", "2025-12-31", "Barrick", " The rows from FY2021 to FY2024 carry Barnes Group's CIK."),
     _same_cik("BBU-UN.TO", "2026-03-31", "Brookfield Business"),
     _same_cik("CLB", "2026-03-23", "Core Laboratories"),
     _same_cik("CLMT", "2026-02-27", "Calumet"),
     _same_cik("CODI", "2026-02-27", "Compass Diversified"),
-    _same_cik("CUK", "2026-01-27", "Carnival plc and Carnival Corporation, one group"),
+    _same_cik("CUK", "2026-01-27", "Carnival"),
     _same_cik("HHH", "2026-02-19", "Howard Hughes"),
-    _same_cik("LGF", "2026-05-07", "Lionsgate", " The bars go back to 2016-12-08."),
+    _same_cik("LGF", "2026-05-07", "Lionsgate", " The bars end on 2016-12-08."),
     _same_cik("NVRI", "2026-02-24", "Enviri"),
-    _same_cik("TEN", "2025-12-31", "Tsakos", " Earlier rows carry Tenneco's CIK."),
+    _same_cik("TEN", "2025-12-31", "Tsakos", " The rows from FY2016 to FY2024 carry Tenneco's CIK."),
     *((s, "reuse", day, "same", f"After a gap, the same company's bars resume on {day}.")
       for s, day in (("GATEWAY.NS", "2022-03-22"), ("INS.DE", "2023-06-06"), ("MINT-R.BK", "2007-12-28"))),
     *((s, "reuse", day, "reused", f"Two companies used {s}, each with its own bars and rows. The new bars start {day}.")
@@ -137,10 +136,7 @@ def findings(client, symbols):
     """Fetch and validate all groups, then return distinct findings in column order."""
     rows = set()
     for sql in fetch_sql(symbols):
-        try:
-            answer = client.query(sql, verbose=False, timeout=900, memory_mb=16384, threads=6, strict=True)
-        except Exception as exc:
-            raise ValueError(f"Instrument query failed: {exc}") from exc
+        answer = client.query(sql, verbose=False, timeout=900, memory_mb=16384, threads=6, strict=True)
         if not isinstance(answer, list):
             raise ValueError("Expected a list of instrument findings")
         for row in answer:
@@ -199,11 +195,7 @@ def _scan(path, client):
     raw = path.read_bytes()
     res = json.loads(raw)
     symbols = held_lines(res)
-    try:
-        rows = findings(client, symbols)
-    except ValueError as exc:
-        raise RuntimeError(f"Could not scan {path.name}: {exc}") from exc
-    left, covered = judge(res, rows)
+    left, covered = judge(res, findings(client, symbols))
     return dict(file=path.name, universe=res["universe"], sha256=hashlib.sha256(raw).hexdigest(),
                 held_lines=len(symbols), left=left, covered=covered)
 

@@ -4653,8 +4653,8 @@ NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
     *((code + ".KS", "kosdaq duplicate", f"The company was on KOSDAQ. Both {code}.KS and {code}.KQ read "
                                          "isActivelyTrading FALSE on 2026-12-25.") for code in ("085370", "183490")),
     ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
-                             "to July 2025. Bank of New York Mellon's bars and rows start 2026-05-21. BK holds "
-                             "the bank to 2026-06-25. BNY returns once it has three fiscal years of its own."),
+                             "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
+                             "2026-05-21. BK holds the bank to 2026-06-25."),
 )
 LINE_STARTS_V7 = LINE_STARTS_V6 + (
     ("1186.HK", "2008-03-13", "China Railway Construction listed on 2008-03-13. The bars to 2007-03-20 are another "
