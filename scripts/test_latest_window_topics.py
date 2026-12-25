@@ -208,8 +208,7 @@ def bytes_failures(ref, tmp):
         outs[side] = os.path.join(tmp, f"out_{side}")
         os.makedirs(outs[side])
         procs[side] = subprocess.Popen([sys.executable, runner, tree, outs[side], os.path.join(ROOT, "scripts")],
-                                       cwd=tmp, env=env,
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                       cwd=tmp, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for side, p in procs.items():
         log, _ = p.communicate(timeout=1800)
         if p.returncode:
