@@ -9,6 +9,8 @@ import runpy
 import tempfile
 from unittest.mock import patch
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 from chart_record import ROOT, no_layout, recorded, run_topics
 import verify_floor_guard as guard
 import chart_utils as charts

@@ -24,6 +24,8 @@ import sys
 import tempfile
 import types
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "scripts", "LTP_GATE.md")
 LEGS = os.path.join(ROOT, "scripts", "gate_legs", "wave3.json")

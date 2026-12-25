@@ -42,13 +42,15 @@ Usage:
     python scripts/test_same_bars_scan.py [repo root]
 """
 import contextlib
-import duckdb
 import io
 import json
 import os
 import sys
 import tempfile
 import types
+
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+import duckdb
 
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -47,6 +47,8 @@ import tarfile
 import tempfile
 from datetime import date, timedelta
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -88,6 +90,9 @@ def check(cond, what):
 RUNNER = r'''
 import contextlib, io, os, sys
 tree, out = sys.argv[1], sys.argv[2]
+sys.path.insert(0, sys.argv[3])
+import duckdb_threads
+sys.path.pop(0)
 sys.path[:0] = [tree, os.path.join(tree, "scripts")]
 import data_utils, metrics
 import test_data_checks as tdc
@@ -202,7 +207,8 @@ def bytes_failures(ref, tmp):
     for side, tree in (("base", base), ("head", ROOT)):
         outs[side] = os.path.join(tmp, f"out_{side}")
         os.makedirs(outs[side])
-        procs[side] = subprocess.Popen([sys.executable, runner, tree, outs[side]], cwd=tmp, env=env,
+        procs[side] = subprocess.Popen([sys.executable, runner, tree, outs[side], os.path.join(ROOT, "scripts")],
+                                       cwd=tmp, env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for side, p in procs.items():
         log, _ = p.communicate(timeout=1800)
