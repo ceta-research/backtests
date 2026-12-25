@@ -3909,8 +3909,9 @@ def joint_failures(fr=None):
 def version_failures(fr=None):
     """factor_review.problems by the file's version, on asset growth Sweden's file: a dc-1 or dc-2 file has no hand
     list and a dc-3 or dc-4 file has one, or it is refused; an unknown version, null or not a string included, is
-    refused; a file with no version and a list is read as dc-3. A row only dc-4 books faults a dc-4 file that holds its span unbooked, never a
-    dc-3 file. main prints each file's joint swap with dc-4's bar, and the flags to review next."""
+    refused; a file with no version is read as dc-1, so one with a list is refused. A row only dc-4 books faults a dc-4
+    file that holds its span unbooked, never a dc-3 file. main prints each file's joint swap with dc-4's bar, and the
+    flags to review next."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -3931,9 +3932,9 @@ def version_failures(fr=None):
     with rules_as(fr, full):
         for version, res, want in (("none", sto, None), ("dc-1", sto, None), ("dc-2", sto, None),
                                    ("dc-3", sto, "without its hand list"), ("dc-4", sto, "without its hand list"),
-                                   ("dc-5", sto, "unknown"), (None, sto, "unknown"), ("none", listed3, None),
+                                   ("dc-5", sto, "unknown"), (None, sto, "unknown"),
+                                   ("none", listed3, "with a hand list"),
                                    ([], sto, "unknown"), ({}, listed4, "unknown"),
-                                   ("none", dc3_file(sto, stale=True), "hand_stale"),
                                    ("dc-1", listed3, "with a hand list"), ("dc-2", listed3, "with a hand list"),
                                    ("dc-3", listed3, None), ("dc-4", listed4, None),
                                    ("dc-5", listed4, "unknown")):
@@ -4122,8 +4123,7 @@ VERSION_FR_MUTANTS = {
     "a dc-1 file refused": ("if (fh is None) != (code is None):", "if fh is None or code is None:"),
     "a dc-1 file with a list passed": ("if (fh is None) != (code is None):",
                                        "if code is None:\n        return []\n    if fh is None:"),
-    "a null version read as none given": ('dcb.get("version", "dc-1" if fh is None else "dc-3")',
-                                          'dcb.get("version") or ("dc-1" if fh is None else "dc-3")'),
+    "a null version read as none given": ('dcb.get("version", "dc-1")', 'dcb.get("version") or "dc-1"'),
     "dc-4 read against dc-3's list": ("code = DATA_CHECKS_BY_VERSION[version]",
                                       'code = DATA_CHECKS_BY_VERSION["dc-3" if version == "dc-4" else version]'),
     "dc-3 read against dc-4's list": ("code = DATA_CHECKS_BY_VERSION[version]",

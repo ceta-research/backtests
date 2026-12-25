@@ -107,15 +107,15 @@ def terms(fh):
 
 def problems(res):
     """Why a committed file can't stand on its hand list, [] when it can. The file's version picks the rules; a file
-    with no version is read as dc-3, or as nothing to review when it has no hand list either. Refused: an unknown
-    version, or one whose rules and the file disagree on having a list; a leg that doesn't reproduce; recorded terms
-    that aren't the code's; a band flag at review_min_pp or more off the file's own list, or on it but off the
-    code's; from dc-4, a joint move of such flags at joint_max_pp or more; a hand_stale event; an entry of the code's
-    list whose span the file holds with no matching hand event (so adding an entry forces the leg's rerun); and a
-    hand event whose span the code's list no longer holds (so does removing one)."""
+    with no version is read as dc-1. Refused: an unknown version, or one whose rules and the file disagree on having a
+    list; a leg that doesn't reproduce; recorded terms that aren't the code's; a band flag at review_min_pp or more off
+    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; a
+    hand_stale event; an entry of the code's list whose span the file flagged, with no matching hand event (so adding
+    one there forces the leg's rerun); and a hand event whose span the code's list no longer holds (so does removing
+    one)."""
     dcb = res.get("data_checks") or {}
     fh = (dcb.get("rules") or {}).get("factor_hand")
-    version = dcb.get("version", "dc-1" if fh is None else "dc-3")
+    version = dcb.get("version", "dc-1")
     if not isinstance(version, str) or version not in DATA_CHECKS_BY_VERSION:
         return [f"unknown data checks version {version}"]
     code = DATA_CHECKS_BY_VERSION[version].get("factor_hand")
