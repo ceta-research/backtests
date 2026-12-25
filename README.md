@@ -104,6 +104,10 @@ for more memory (in MB) or threads than your plan allows.
 `query_saved()` accepts and sends the same three arguments, but the API doesn't apply
 them to saved queries yet: those run at your plan's defaults.
 
+When your plan's row cap cuts a result, both print a warning with the row count to
+stderr. With `strict=True`, they raise `RowLimitError` instead. The `limit` argument
+does nothing and will be removed. Use `LIMIT` in the SQL.
+
 ## Data sources
 
 ### Ceta Research (default)

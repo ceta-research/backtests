@@ -419,7 +419,7 @@ def main(argv=None):
         ratio, bars, splits = [], [], []
         for group in queries(res) or ():
             for got, sql in zip((ratio, bars, splits), group):
-                got += cr.query(sql, verbose=False, limit=1000000, timeout=600) or []
+                got += cr.query(sql, verbose=False, timeout=600) or []
         leg = check_leg(res, bars, splits, ratio, args.not_artifact)
         key = leg_key(report["legs"], leg["universe"], path)
         report["legs"][key] = {"file": path, **leg}

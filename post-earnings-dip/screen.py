@@ -144,7 +144,7 @@ def run_screen(cr, exchanges, mktcap_min, min_dip=DEFAULT_MIN_DIP,
     if verbose:
         print(f"\nQuery:\n{simple_query}\n")
 
-    rows = cr.query(simple_query, format="json", limit=limit + 10, timeout=300,
+    rows = cr.query(simple_query, format="json", timeout=300,
                     memory_mb=4096, threads=2)
 
     if not rows:

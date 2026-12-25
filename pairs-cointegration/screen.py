@@ -102,7 +102,6 @@ def fetch_fresh_prices(cr, symbols, lookback_date, verbose=False):
             parquet_bytes = cr.query(
                 sql,
                 format="parquet",
-                limit=500_000,
                 timeout=120,
                 verbose=verbose,
                 memory_mb=RESOURCES["memoryMb"],

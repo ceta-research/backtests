@@ -110,7 +110,7 @@ def run_screen(cr, exchanges, mktcap_min, direction="positive",
         print(f"  Min market cap: ${mktcap_min/1e9:.1f}B local")
         print(f"  Min |estimate|: ${MIN_ESTIMATE}")
 
-    results = cr.query(sql, format="json", limit=limit + 10, timeout=300,
+    results = cr.query(sql, format="json", timeout=300,
                        memory_mb=4096, threads=2)
     return results or []
 

@@ -171,7 +171,7 @@ def fetch_prices(client, symbols, benchmark_etf, verbose=False):
     """
     if verbose:
         print(f"  Fetching prices for {len(all_syms)} symbols...")
-    rows = client.query(sql, format="json", verbose=verbose, timeout=600, limit=10_000_000)
+    rows = client.query(sql, format="json", verbose=verbose, timeout=600)
     if not rows:
         return {}
 
