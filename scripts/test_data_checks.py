@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for data checks dc-1, dc-2 and dc-3 (no network, no backtest leg).
+"""Offline tests for data checks dc-1 to dc-4 (no network, no backtest leg).
 
 dc-3's hand list for check F (section H): on real rows, a rebuilt holding (KINV-B.ST 2014) books its entry, a
 real one (AKSO.OL 2024-10) keeps adjClose, a range (DLAR.L 2008) books its midpoint, a return moved past the
@@ -13,6 +13,10 @@ unreviewed flag, a stale entry, an unbooked entry or a CAGR that doesn't reprodu
 a diagnostics file (results/diagnostics/<name>.json); each of the six topics books a listed holding end to end in
 drop, ltp and both; and source mutants of data_utils, factor_review and three topics each fail. No topic's
 committed files lack a data_checks block (NO_BLOCK_FILES).
+
+dc-4 bounds the flags left off that list: dc-1 to dc-3 keep their published configs, dc-4's rule and bars are
+pinned, and factor_review refuses a dc-4 file whose unlisted flags, all swapped at once, move the leg by 0.15pp or
+more (Sweden's six move it -0.257pp), whose recorded rule isn't the code's, or whose version and hand list disagree.
 
 Each opted-in topic runs end to end on its synthetic leg with its own data checks version (DC_VERSIONS:
 fcf-conversion and 52-week-high on dc-3, the other four on dc-1; the quarterly topics, FREQ, on the quarterly
@@ -3046,7 +3050,7 @@ def wh52_source(src=None):
 # The data checks each opted-in topic runs: its block's version, and its rules the version's config
 DC_VERSIONS = {"deleveraging": "dc-1", "cyclical-timing": "dc-1", "defensive-quality": "dc-1", "asset-growth": "dc-1",
                "fcf-conversion": "dc-3", "52-week-high": "dc-3", "dividend-growth": "dc-3", "rising-yield": "dc-3"}
-DC_CONFIGS = {"dc-1": du.DATA_CHECKS_V1, "dc-2": du.DATA_CHECKS_V2, "dc-3": du.DATA_CHECKS_V3}
+DC_CONFIGS = du.DATA_CHECKS_BY_VERSION
 
 
 def dc_header_failures(topic, dcb):
@@ -3440,9 +3444,9 @@ def hand_list_failures(root=ROOT, entries=None):
     """The list against the committed results: each entry's span, in each leg it was found in (a diagnostics
     file too), has the entry's exit date and a basis (hand_basis: a band factor_flag, a check L listing or the
     leg's split_check record); spans are unique; kinds, booked values and ranges are well formed; every entry
-    carries evidence. root and entries: a test tree and list in place of the repo's."""
+    carries evidence. root and entries: a test tree and list in place of the repo's and dc-4's, which holds dc-3's."""
     f = []
-    entries = du.DATA_CHECKS_V3["factor_hand"]["entries"] if entries is None else entries
+    entries = du.DATA_CHECKS_V4["factor_hand"]["entries"] if entries is None else entries
     spans = [(e["symbol"], e["rebalance_date"], e["exit_date"]) for e in entries]
     if len(set(spans)) != len(spans):
         f.append("a span is listed twice")
@@ -3473,12 +3477,11 @@ NO_BLOCK_FILES = {"dividend-growth": 14, "rising-yield": 17}
 def review_failures(root=ROOT, effects=None, entries=None, no_block=None):
     """factor_review on the data-checks topics' committed results, diagnostics files included: every leg
     reproduces; the effects of the listed flags match REVIEW_EFFECTS to 1e-4 and no other band flag reaches
-    0.1pp; against the hand list, nothing is left. A file with no data_checks block counts only where
-    NO_BLOCK_FILES lists its topic, at that count. root, effects, entries and no_block: a test tree and
+    0.1pp; against its version's hand list (dc-3's for dc-1 and dc-2), nothing is left. A file with no
+    data_checks block counts only where NO_BLOCK_FILES lists its topic, at that count. root, effects, entries and no_block: a test tree and
     its tables in place of the repo's."""
     import factor_review as fr
     effects = REVIEW_EFFECTS if effects is None else effects
-    entries = du.DATA_CHECKS_V3["factor_hand"]["entries"] if entries is None else entries
     no_block = NO_BLOCK_FILES if no_block is None else no_block
     f, seen, blockless = [], set(), {}
     for t in DATA_CHECKS_TOPICS:
@@ -3497,8 +3500,11 @@ def review_failures(root=ROOT, effects=None, entries=None, no_block=None):
                         f.append(f"{k}: effect {eff:.4f}, recorded {effects[k]}")
                 elif abs(eff) >= 0.1:
                     f.append(f"{k}: effect {eff:.4f}, not recorded")
-            if fr.unreviewed(res, entries, 0.1):
-                f.append(f"{t}/{leg} unreviewed: {fr.unreviewed(res, entries, 0.1)}")
+            own = DC_CONFIGS[res["data_checks"]["version"]].get("factor_hand") or du.DATA_CHECKS_V3["factor_hand"]
+            left = [(span, eff) for span, _, eff in fr.unlisted(res, own["entries"] if entries is None else entries)
+                    if abs(eff) >= 0.1]
+            if left:
+                f.append(f"{t}/{leg} unreviewed: {left}")
     if blockless != no_block:
         f.append(f"files with no data_checks block {blockless}, want {no_block}")
     if seen != set(effects):
@@ -3634,21 +3640,21 @@ def hand_basis_failures(tmp):
     return [(name, basis_case(tmp, i, res, rec, *e), bad) for i, (name, res, rec, bad, *e) in enumerate(cases)]
 
 
-def dc3_file(res, drop_listed=(), drop_hand=(), stale=False, cagr_shift=0.0, min_pp=None):
-    """A committed results file as if run on dc-3 with the hand list: each listed span it holds books its entry,
-    with its hand event; drop_listed leaves spans out of the file's list, drop_hand leaves their hand events out,
-    stale adds a hand_stale event, cagr_shift moves the stated CAGR, min_pp sets the file's review threshold."""
+def dc3_file(res, drop_listed=(), drop_hand=(), stale=False, cagr_shift=0.0, min_pp=None, cfg=du.DATA_CHECKS_V3):
+    """A committed results file as if run on dc-3 (cfg: another version) with the hand list: each listed span it
+    holds books its entry, with its hand event; drop_listed leaves spans out of the file's list, drop_hand leaves
+    their hand events out, stale adds a hand_stale event, cagr_shift moves the stated CAGR, min_pp sets the file's
+    review threshold."""
     import factor_review as fr
     res = copy.deepcopy(res)
-    v3 = du.DATA_CHECKS_V3
-    fh = copy.deepcopy(v3["factor_hand"])
+    fh = copy.deepcopy(cfg["factor_hand"])
     fh["entries"] = [e for e in fh["entries"] if (e["symbol"], e["rebalance_date"]) not in drop_listed]
     if min_pp is not None:
         fh["review_min_pp"] = min_pp
     dcb = res["data_checks"]
-    dcb["version"], dcb["rules"]["factor_hand"] = "dc-3", fh
+    dcb["version"], dcb["rules"]["factor_hand"] = cfg["version"], fh
     rows = {r["rebalance_date"]: r for r in res["period_data"]}
-    for e in v3["factor_hand"]["entries"]:
+    for e in cfg["factor_hand"]["entries"]:
         flag = next((x for x in dcb["events"] if x["check"] == "factor_flag" and
                      (x["symbol"], x["rebalance_date"]) == (e["symbol"], e["rebalance_date"])), None)
         if flag is None or rows[e["rebalance_date"]]["exit_date"] != e["exit_date"]:
@@ -3669,11 +3675,22 @@ def dc3_file(res, drop_listed=(), drop_hand=(), stale=False, cagr_shift=0.0, min
     return res
 
 
+@contextlib.contextmanager
+def rules_as(fr, cfg):
+    """factor_review reading cfg as the rules of cfg's own version."""
+    kept = fr.DATA_CHECKS_BY_VERSION
+    fr.DATA_CHECKS_BY_VERSION = {**kept, cfg["version"]: cfg}
+    try:
+        yield
+    finally:
+        fr.DATA_CHECKS_BY_VERSION = kept
+
+
 def gate_dc3_failures(fr=None):
     """factor_review.problems (gate 15) on asset growth Sweden's committed file made dc-3: as booked, none; KINV-B
-    2014 off the file's list is unreviewed; a hand_stale event, KINV-B 2020's hand event missing, or a CAGR that
-    doesn't reproduce each fail; at a threshold equal to an unlisted flag's effect, that flag is unreviewed;
-    a dc-1 or dc-2 file has none."""
+    2014 off the file's list is unreviewed; a hand_stale event, KINV-B 2020's hand event missing, a CAGR that
+    doesn't reproduce, or a recorded threshold that isn't the code's each fail; at a threshold equal to an unlisted
+    flag's effect, that flag is unreviewed; a dc-1 or dc-2 file has none."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -3684,31 +3701,297 @@ def gate_dc3_failures(fr=None):
     for label, kw, want in (("KINV-B 2014 off the file's list", {"drop_listed": (k14,)}, "unreviewed band flag KINV-B.ST 2014"),
                             ("a hand_stale event", {"stale": True}, "hand_stale"),
                             ("KINV-B 2020's hand event missing", {"drop_hand": (k20,)}, "KINV-B.ST 2020-07-01 not booked"),
-                            ("a CAGR that doesn't reproduce", {"cagr_shift": 0.05}, "don't reproduce")):
+                            ("a CAGR that doesn't reproduce", {"cagr_shift": 0.05}, "don't reproduce"),
+                            ("another recorded threshold", {"min_pp": 0.5}, "recorded hand-list terms")):
         probs = fr.problems(dc3_file(sto, **kw))
         if not any(want in p for p in probs):
             f.append(f"{label}: {probs}")
     trimmed = dict(du.DATA_CHECKS_V3["factor_hand"], entries=[e for e in du.DATA_CHECKS_V3["factor_hand"]["entries"]
                                                               if (e["symbol"], e["rebalance_date"]) != k20])
-    if not any("KINV-B.ST 2020-07-01 has no entry on the list any more" in p
-               for p in fr.problems(dc3_file(sto), code=trimmed)):
-        f.append(f"an entry taken off the list: {fr.problems(dc3_file(sto), code=trimmed)}")
     moved = dict(trimmed, entries=trimmed["entries"] + [dict(e, exit_date="2021-10-01") for e in
                                                         du.DATA_CHECKS_V3["factor_hand"]["entries"]
                                                         if (e["symbol"], e["rebalance_date"]) == k20])
-    if not any("KINV-B.ST 2020-07-01 has no entry on the list any more" in p
-               for p in fr.problems(dc3_file(sto), code=moved)):
-        f.append(f"an entry whose exit date moved: {fr.problems(dc3_file(sto), code=moved)}")
-    noversion = dc3_file(sto)
-    noversion["data_checks"]["version"] = "dc-4"
-    if not fr.problems(dict(noversion, data_checks=dict(noversion["data_checks"], events=noversion["data_checks"]["events"]
-                                                         + [{"rebalance_date": "2010-07-01", "symbol": "X",
-                                                             "check": "hand_stale", "side": None}]))):
-        f.append("a later version carrying the hand list isn't reviewed")
+    for label, code in (("taken off the list", trimmed), ("whose exit date moved", moved)):
+        with rules_as(fr, {**du.DATA_CHECKS_V3, "factor_hand": code}):
+            probs = fr.problems(dc3_file(sto))
+        if not any("KINV-B.ST 2020-07-01 has no entry on the list any more" in p for p in probs):
+            f.append(f"an entry {label}: {probs}")
+    if not any("hand_stale" in p for p in fr.problems(dc3_file(sto, stale=True, cfg=du.DATA_CHECKS_V4))):
+        f.append("a dc-4 file's hand events aren't reviewed")
     unlisted = max((t for t in fr.effects(dc3_file(sto)) if t[0][0] != "KINV-B.ST"), key=lambda t: abs(t[2]))
     probs = fr.problems(dc3_file(sto, min_pp=abs(unlisted[2])))
     if not any(f"unreviewed band flag {unlisted[0][0]} {unlisted[0][1]}" in p for p in probs):
         f.append(f"at a threshold of {abs(unlisted[2])}, {unlisted[0]} isn't unreviewed: {probs}")
+    return f
+
+
+# Data checks dc-1 to dc-3 as published: each config's sha256 (dc-3's without its entries, which grow with FACTOR_HAND)
+DC_PINS = {"dc-1": "14f3912ad4fc2596be275a2120b56fc64fcbee3b125cde08b3a6a19e104998b8",
+           "dc-2": "232c14994286e5168842fc95de090e6c75e25cf226c4214b8eb61089d0b6ed45",
+           "dc-3": "216a3b048b470c1225b58134530951237669085ff05db56457b67cb7f5f3ecb3"}
+# dc-3's rule opens and ends so; dc-4's keeps what lies between
+DC3_RULE_ENDS = ("each band flag whose close-basis swap moves its leg's excess by review_min_pp or more is ",
+                 "flags under review_min_pp, and flags on LTP fills, book adjClose")
+DC4_RULE_ENDS = ("each band flag on window bars whose close-basis swap moves its leg's excess by review_min_pp or more, "
+                 "and enough of the rest that the flags left off the list, all swapped together, move it by less than "
+                 "joint_max_pp, is ",
+                 "an entry with no band flag rests on a large_moves listing (check L) or on the leg's split_check "
+                 "record (scripts/split_check.py); flags left off the list book adjClose; LTP fills sit outside this "
+                 "bound, each on the basis its fill records")
+NO_V4_ROWS = "FACTOR_HAND_V4 = ("   # where a row that only dc-4 books goes in data_utils.py
+
+
+def dc4_config_failures(m=du):
+    """The version constants of m (data_utils, or a mutant of its source): dc-1 to dc-3 match DC_PINS, key order
+    included, and dc-3's entries are FACTOR_HAND's; dc-4 is dc-3 with its own hand block, whose rule text, 0.1pp
+    threshold, 0.15pp joint bar and log tolerance are pinned; a row put in FACTOR_HAND_V4 in m's source reaches
+    dc-4's list, after every shared row, and leaves dc-3's alone; DataChecks on dc-4 books the list and records
+    the bar."""
+    from factor_review import terms
+    f = []
+    vs = m.DATA_CHECKS_BY_VERSION
+    if list(vs) != ["dc-1", "dc-2", "dc-3", "dc-4"] or any(c["version"] != v for v, c in vs.items()):
+        f.append(f"DATA_CHECKS_BY_VERSION holds {[(v, c['version']) for v, c in vs.items()]}")
+        return f
+    for v, pin in DC_PINS.items():
+        cfg = {k: terms(x) if k == "factor_hand" else x for k, x in vs[v].items()}
+        if hashlib.sha256(json.dumps(cfg).encode()).hexdigest() != pin:
+            f.append(f"{v} is not the published config")
+    v3, v4 = vs["dc-3"], vs["dc-4"]
+    if v3["factor_hand"]["entries"] != m._hand_entries(m.FACTOR_HAND):
+        f.append("dc-3's entries are not FACTOR_HAND's")
+    if {**v4, "version": "dc-3", "factor_hand": None} != {**v3, "factor_hand": None}:
+        f.append("dc-4 differs from dc-3 outside its version and hand block")
+    head, tail = DC3_RULE_ENDS
+    middle = v3["factor_hand"]["rule"][len(head):-len(tail)]
+    want = {"rule": DC4_RULE_ENDS[0] + middle + DC4_RULE_ENDS[1], "review_min_pp": 0.1, "joint_max_pp": 0.15,
+            "log_tolerance": 0.005}
+    if json.dumps(terms(v4["factor_hand"])) != json.dumps(want):
+        f.append(f"dc-4's hand block is {terms(v4['factor_hand'])}, want {want}")
+
+    text = open(m.__file__).read()
+    row = '("ONLY4.ST", "2015-07-01", "2016-07-01", "real", None, None, 0.1, ("asset-growth/STO",), "a test row"), '
+    if text.count(NO_V4_ROWS) != 1:
+        return f + [f"{NO_V4_ROWS!r} found {text.count(NO_V4_ROWS)} times"]
+    with tempfile.TemporaryDirectory() as tmp:
+        g = topic_from_text(text.replace(NO_V4_ROWS, NO_V4_ROWS + row), tmp, "data_utils_v4_row")
+    lists = {v: [e["symbol"] for e in g.DATA_CHECKS_BY_VERSION[v]["factor_hand"]["entries"]] for v in ("dc-3", "dc-4")}
+    shared = [r[0] for r in g.FACTOR_HAND]
+    if lists["dc-3"] != shared:
+        f.append("a dc-4 row changes dc-3's list")
+    if lists["dc-4"][:len(shared) + 1] != shared + ["ONLY4.ST"]:
+        f.append("dc-4's list is not FACTOR_HAND's rows and then its own")
+
+    dc = m.DataChecks("on", v4)
+    d, x, a0, a1 = HAND_ROWS["KINV-B.ST"]
+    out = dc.hand([("KINV-B.ST", a1 / a0 - 1, 1e9)], d, x)
+    block = dc.block()
+    if out != [("KINV-B.ST", -0.0499, 1e9)] or block["version"] != "dc-4" or \
+            block["rules"]["factor_hand"].get("joint_max_pp") != v4["factor_hand"].get("joint_max_pp"):
+        f.append(f"DataChecks on dc-4 books {out} and records {block['version']}")
+    return f
+
+
+def dc4_config(rows=()):
+    """dc-4 with FACTOR_HAND and `rows` on its list, whatever FACTOR_HAND_V4 holds."""
+    return {**du.DATA_CHECKS_V4, "factor_hand": du._hand_config(du.FACTOR_HAND + tuple(rows), du.FACTOR_HAND_RULE_V4,
+                                                               joint_max_pp=0.15)}
+
+
+def real_row(span, event, where="asset-growth/STO"):
+    """A hand-list row calling a band flag's adjClose return real."""
+    return (*span, "real", None, None, event["r_adj"], (where,), "a test row: the adjClose return is taken to stand")
+
+
+def flags_file(moves, code):
+    """An annual leg of ten 10% periods holding ten names each, with one band flag per (period, move) of `moves`,
+    whose close-basis swap moves its period by move / 10; the hand block is code's with no entries. A move of
+    0.09 is about 0.09pp of excess."""
+    import factor_review as fr
+    rows = [{"rebalance_date": f"{y}-07-01", "exit_date": f"{y + 1}-07-01", "portfolio_return": 0.1,
+             "spy_return": 0.02, "stocks_held": 10} for y in range(2010, 2020)]
+    events = [{"rebalance_date": rows[i]["rebalance_date"], "symbol": f"F{n}", "check": "factor_flag",
+               "side": None, "reasons": ["band"], "r_adj": 0.05, "r_close": 0.05 + m}
+              for n, (i, m) in enumerate(moves)]
+    c, x = fr._cagr_excess({"frequency": "annual"}, rows, [0.1] * 10)
+    return {"frequency": "annual", "period_data": rows, "portfolio": {"cagr": round(c, 2)},
+            "comparison": {"excess_cagr": round(x, 2)},
+            "data_checks": {"mode": "on", "version": "dc-4", "events": events,
+                            "rules": {"factor_hand": {**code, "entries": [], "entries_sha256": ""}}}}
+
+
+def swapped_move(moves):
+    """flags_file's joint move in pp, worked out here: the excess moves by what the leg's CAGR does."""
+    rets = [0.1] * 10
+    for i, m in moves:
+        rets[i] += m / 10
+    return ((math.prod(1 + r for r in rets)) ** 0.1 - 1.1) * 100
+
+
+def joint_failures(fr=None):
+    """factor_review's joint bound. On asset growth Sweden's file, whose six unlisted band flags each move the leg
+    by under 0.1pp and together by -0.257pp: dc-4 refuses it and dc-3 doesn't, and listing the three flags
+    next_reviews names clears it, but not on the file's list alone. On typed legs: the joint move is every swap at
+    once, two in one period and large ones included; offsetting flags net; a move equal to a bar is refused, a hair
+    under it in floats too, and one under it isn't; next_reviews
+    takes the largest first, carries on where taking one raises the rest, and names a flag at the threshold that
+    offsetting signs hide. A dc-4 file whose recorded terms aren't the code's is refused."""
+    import factor_review
+    fr = fr or factor_review
+    f = []
+    joint = lambda probs: [p for p in probs if "joint swap" in p]
+    sto = json.load(open(results_file(ROOT, "asset-growth/STO")))
+    cfg = dc4_config()
+    code = cfg["factor_hand"]
+    res = dc3_file(sto, cfg=cfg)
+    flags = fr.unlisted(res, code["entries"])
+    move, named = fr.joint_move(res, flags), fr.next_reviews(res, flags, 0.1, 0.15)
+    if len(flags) != 6 or abs(move + 0.2566) > 1e-4 or max(abs(t[2]) for t in flags) >= 0.1:
+        f.append(f"Sweden: {len(flags)} unlisted flags moving {move}")
+    if [t[0][:2] for t in named] != [("MTG-A.ST", "2015-07-01"), ("HEXA-B.ST", "2012-07-01"), ("HEXA-B.ST", "2007-07-01")]:
+        f.append(f"Sweden's next reviews: {named}")
+    with rules_as(fr, cfg):
+        probs = fr.problems(res)
+        if len(probs) != 1 or not joint(probs):
+            f.append(f"Sweden on dc-4: {probs}")
+        for k, v in (("joint_max_pp", 1.0), ("review_min_pp", 0.5), ("log_tolerance", 0.5), ("rule", "another")):
+            m = copy.deepcopy(res)
+            m["data_checks"]["rules"]["factor_hand"][k] = v
+            probs = fr.problems(m)
+            if not any("recorded" in p for p in probs) or not joint(probs):
+                f.append(f"Sweden on dc-4 with its recorded {k} changed: {probs}")
+        m = copy.deepcopy(res)
+        m["data_checks"]["rules"]["factor_hand"]["entries"] += du._hand_entries([real_row(s, e) for s, e, _ in named])
+        probs = fr.problems(m)
+        if not joint(probs):
+            f.append(f"Sweden on dc-4 with its next reviews on the file's list alone: {probs}")
+    probs = fr.problems(dc3_file(sto))
+    if probs:
+        f.append(f"Sweden on dc-3: {probs}")
+    full =dc4_config(real_row(s, e) for s, e, _ in named)
+    with rules_as(fr, full):
+        probs = fr.problems(dc3_file(sto, cfg=full))
+    if probs:
+        f.append(f"Sweden with its next reviews listed: {probs}")
+
+    terms = factor_review.terms(code)
+    for label, moves in (("no flags", []), ("two in one period", [(3, 0.09), (3, 0.08), (5, 0.05)]),
+                         ("large moves", [(1, 6.0), (4, -5.0), (7, 8.0)]), ("offsetting", [(2, 0.09), (6, -0.09)])):
+        leg = flags_file(moves, terms)
+        got = fr.joint_move(leg, fr.unlisted(leg, []))
+        if abs(got - swapped_move(moves)) > 1e-9:
+            f.append(f"{label}: joint move {got}, want {swapped_move(moves)}")
+    probs = fr.problems(flags_file([(2, 0.09), (6, -0.09)], terms))
+    if probs:
+        f.append(f"offsetting flags: {probs}")
+    moves = [(1, 0.09), (4, 0.08)]
+    size = abs(fr.joint_move(flags_file(moves, terms), fr.unlisted(flags_file(moves, terms), [])))
+    for label, bar, bad in (("at", size, True), ("just over", size * 1.0001, False)):
+        own = dict(terms, entries=[], joint_max_pp=bar)
+        with rules_as(fr, {**cfg, "factor_hand": own}):
+            probs = fr.problems(flags_file(moves, own))
+        if bool(joint(probs)) != bad:
+            f.append(f"a bar {label} the joint move: {probs}")
+    # moves that are the bars in exact arithmetic and a hair under them in floats
+    at_joint, at_single = [(i, 0.015) for i in range(10)], [(3, (1.101 ** 10 / 1.1 ** 9 - 1.1) * 10)]
+    with rules_as(fr, cfg):
+        for label, moves, want in (("0.15pp joint", at_joint, "joint swap"), ("0.1pp single", at_single, "unreviewed")):
+            leg = flags_file(moves, terms)
+            probs = fr.problems(leg)
+            if not any(want in p for p in probs) or not fr.next_reviews(leg, fr.unlisted(leg, []), 0.1, 0.15):
+                f.append(f"a {label} move passes: {probs}")
+    for label, moves, want in (
+            ("nothing over", [(1, 0.07), (2, 0.07)], []),
+            ("one is enough", [(1, 0.05), (2, 0.09), (3, 0.06)], ["F1"]),
+            ("taking the largest raises the rest", [(1, 0.095), (2, -0.09), (3, -0.088), (4, -0.08)], ["F0", "F1", "F2"]),
+            ("a flag at the threshold hidden by the others", [(1, -0.09), (2, 0.12), (3, -0.088)], ["F1", "F0"]),
+            ("the hidden flag alone", [(1, -0.05), (2, 0.12)], ["F1"])):
+        leg = flags_file(moves, terms)
+        got = [s[0] for s, _, _ in fr.next_reviews(leg, fr.unlisted(leg, []), 0.1, 0.15)]
+        if got != want:
+            f.append(f"next reviews, {label}: {got}, want {want}")
+    return f
+
+
+def version_failures(fr=None):
+    """factor_review.problems by the file's version, on asset growth Sweden's file: a dc-1 or dc-2 file has no hand
+    list and a dc-3 or dc-4 file has one, or it is refused; an unknown version, null or not a string included, is
+    refused; a file with no version is read as dc-1, so one with a list is refused. A row only dc-4 books faults a dc-4
+    file that holds its span unbooked, never a dc-3 file. main prints each file's joint swap with dc-4's bar, and the
+    flags to review next."""
+    import factor_review
+    fr = fr or factor_review
+    f = []
+    sto = json.load(open(results_file(ROOT, "asset-growth/STO")))
+    cfg = dc4_config()
+    listed3, joint4 = dc3_file(sto), dc3_file(sto, cfg=cfg)
+    flags = fr.unlisted(joint4, cfg["factor_hand"]["entries"])
+    full = dc4_config(real_row(s, e) for s, e, _ in flags)
+    listed4 = dc3_file(sto, cfg=full)
+
+    def versioned(res, version):
+        res = copy.deepcopy(res)
+        res["data_checks"].pop("version")
+        if version != "none":
+            res["data_checks"]["version"] = version
+        return res
+
+    with rules_as(fr, full):
+        for version, res, want in (("none", sto, None), ("dc-1", sto, None), ("dc-2", sto, None),
+                                   ("dc-3", sto, "without its hand list"), ("dc-4", sto, "without its hand list"),
+                                   ("dc-5", sto, "unknown"), (None, sto, "unknown"),
+                                   ("none", listed3, "with a hand list"),
+                                   ([], sto, "unknown"), ({}, listed4, "unknown"),
+                                   ("dc-1", listed3, "with a hand list"), ("dc-2", listed3, "with a hand list"),
+                                   ("dc-3", listed3, None), ("dc-4", listed4, None),
+                                   ("dc-5", listed4, "unknown")):
+            probs = fr.problems(versioned(res, version))
+            if (probs != []) if want is None else not any(want in p for p in probs):
+                f.append(f"version {version}, hand list {'factor_hand' in res['data_checks']['rules']}: {probs}, "
+                         f"want {want}")
+        s, r, _ = flags[0][0]
+        probs = fr.problems(dc3_file(sto, cfg=full, drop_hand=((s, r),)))
+        if not any(f"{s} {r} not booked" in p for p in probs):
+            f.append(f"a dc-4 row left unbooked on dc-4: {probs}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for name, res in (("dc1", sto), ("dc3", listed3), ("dc4", joint4)):
+            paths.append(os.path.join(tmp, f"{name}.json"))
+            with open(paths[-1], "w") as fh:
+                json.dump(res, fh)
+        out, argv = io.StringIO(), sys.argv
+        try:
+            sys.argv = ["factor_review.py", *paths]
+            with contextlib.redirect_stdout(out):
+                fr.main()
+        finally:
+            sys.argv = argv
+    parts = out.getvalue().split(tmp)[1:]
+    for part, n in zip(parts, (len(fr.effects(sto)), 6, 6)):
+        if f"joint swap of {n} unlisted band flags: excess " not in part or "0.15pp" not in part or \
+                "review MTG-A.ST 2015-07-01" not in part:
+            f.append(f"main prints {part}")
+    if len(parts) != 3 or "-0.257pp" not in parts[2] or "PROBLEM joint swap" not in parts[2] or "PROBLEM" in parts[1]:
+        f.append(f"main on three files: {out.getvalue()}")
+    return f
+
+
+def dc4_list_failures():
+    """hand_list_failures on rows only dc-4 books: one on a flag Sweden's file holds passes; one with no evidence, one
+    on a span with no basis and one that repeats a shared row's span are each named."""
+    import factor_review as fr
+    f = []
+    res = json.load(open(results_file(ROOT, "asset-growth/STO")))
+    span, event = next((s, e) for s, e, _ in fr.effects(res) if s[0] == "MTG-A.ST")
+    good = du._hand_entries([real_row(span, event)])[0]
+    shared = du.DATA_CHECKS_V4["factor_hand"]["entries"]
+    for label, rows, want in (("a sound row", [good], None), ("no evidence", [dict(good, evidence="")], "malformed entry"),
+                              ("no basis", [dict(good, symbol="NOFLAG.ST")], "basis"),
+                              ("a repeated span", shared + shared[:1], "listed twice")):
+        probs = hand_list_failures(entries=rows)
+        if bool(probs) != bool(want) or (want and not any(want in p for p in probs)):
+            f.append(f"dc-4's list with {label}: {probs}")
     return f
 
 
@@ -3751,8 +4034,10 @@ def hand_topic_failures(topic, src, tmp, mod_src=None):
         if [(e["symbol"], e["rebalance_date"], e["booked"]) for e in hand] != \
                 [(h["symbol"], row["rebalance_date"], du._sig(round(raw + 0.5, 6)))]:
             f.append(f"{topic} {m}: hand events {hand}")
-        if fr.problems(res, code=cfg["factor_hand"]):
-            f.append(f"{topic} {m}: factor_review {fr.problems(res, code=cfg['factor_hand'])}")
+        with rules_as(fr, cfg):
+            probs = fr.problems(res)
+        if probs:
+            f.append(f"{topic} {m}: factor_review {probs}")
     both = runs[("both", False)]
     rb = next(x for x in both["period_data"] if x["rebalance_date"] == row["rebalance_date"])
     rl = next(x for x in runs[("ltp", False)]["period_data"] if x["rebalance_date"] == row["rebalance_date"])
@@ -3800,15 +4085,57 @@ HAND_DU_MUTANTS = {
                                     "for s, check, fields, ret in pend:"),
 }
 HAND_FR_MUTANTS = {
-    "the threshold > not >=": ("if abs(eff) >= min_pp and span not in listed", "if abs(eff) > min_pp and span not in listed"),
-    "the review reads the code's list": ('unreviewed(res, fh["entries"], fh["review_min_pp"])',
-                                         'unreviewed(res, code["entries"], fh["review_min_pp"])'),
+    "the threshold > not >=": ('if not _under(eff, fh["review_min_pp"])]', 'if abs(eff) > fh["review_min_pp"]]'),
+    "the review reads the code's list": ('unlisted(res, fh["entries"], code["entries"])', 'unlisted(res, code["entries"])'),
+    "the recorded terms checked from dc-4 only": ("[] if terms(fh) == terms(code) else",
+                                                  '[] if "joint_max_pp" not in code or terms(fh) == terms(code) else'),
     "an entry taken off the list passes": ("for s, r in sorted(hands) if (s, r, exits.get(r)) not in listed]",
                                            "for s, r in []]"),
     "the removal check ignores the exit date": ("if (s, r, exits.get(r)) not in listed]",
                                                 "if (s, r) not in {k[:2] for k in listed}]"),
-    "the review keyed on the version name": ('fh = (dcb.get("rules") or {}).get("factor_hand")\n    if fh is None:',
-                                             'fh = (dcb.get("rules") or {}).get("factor_hand")\n    if dcb.get("version") != "dc-3":'),
+}
+DC4_DU_MUTANTS = {
+    "dc-3 given the joint bound": ('"version": "dc-3", "factor_hand": _hand_config(FACTOR_HAND)}',
+                                   '"version": "dc-3", "factor_hand": _hand_config(FACTOR_HAND, joint_max_pp=0.15)}'),
+    "dc-3's rule text edited": ("flags under review_min_pp, and flags on LTP fills, book adjClose",
+                                "flags under review_min_pp book adjClose"),
+    "dc-4's bar at 0.2": ("joint_max_pp=0.15)", "joint_max_pp=0.2)"),
+    "dc-4 without its bar": (", joint_max_pp=0.15)", ")"),
+    "dc-4 on dc-3's rule": ("FACTOR_HAND_V4, FACTOR_HAND_RULE_V4,", "FACTOR_HAND_V4, FACTOR_HAND_RULE,"),
+    "a dc-4 row on dc-3's list": ('"dc-3", "factor_hand": _hand_config(FACTOR_HAND)}',
+                                  '"dc-3", "factor_hand": _hand_config(FACTOR_HAND + FACTOR_HAND_V4)}'),
+    "dc-4 without the shared list": ("FACTOR_HAND + FACTOR_HAND_V4,", "FACTOR_HAND_V4,"),
+    "dc-4 without its own rows": ("FACTOR_HAND + FACTOR_HAND_V4,", "FACTOR_HAND,"),
+}
+JOINT_FR_MUTANTS = {
+    "the joint check removed": ("if not _under(move, bar):", "if False:"),
+    "a joint move at the bar passed": ("if not _under(move, bar):", "if abs(move) > bar:"),
+    "no room for a float's error": ("abs(move) < bar - FLOAT_PP", "abs(move) < bar"),
+    "an entry only the file lists sets its flag aside": ('unlisted(res, fh["entries"], code["entries"])',
+                                                         'unlisted(res, fh["entries"])'),
+    "the recorded terms not checked": ("[] if terms(fh) == terms(code) else", "[] if True else"),
+    "a period's second flag overwrites its first": ("rets[i] += d", 'rets[i] = rows[i]["portfolio_return"] + d'),
+    "single effects summed": ("return _swap_move(res, _rows(res), [e for _, e, _ in flags])",
+                              "return sum(eff for _, _, eff in flags)"),
+    "single effects summed by size": ("return _swap_move(res, _rows(res), [e for _, e, _ in flags])",
+                                      "return sum(abs(eff) for _, _, eff in flags)"),
+    "the smallest flag first": ("order = sorted(flags, key=lambda t: -abs(t[2]))",
+                                "order = sorted(flags, key=lambda t: abs(t[2]))"),
+    "the review list one short": ("return order[:n]", "return order[:max(n - 1, 0)]"),
+    "flags at the threshold not taken first": ("n = sum(not _under(t[2], min_pp) for t in order)", "n = 0"),
+}
+VERSION_FR_MUTANTS = {
+    "an unknown version passed": ('return [f"unknown data checks version {version}"]', "return []"),
+    "a missing hand list passed": ("if (fh is None) != (code is None):", "if fh is not None and code is None:"),
+    "a dc-1 file refused": ("if (fh is None) != (code is None):", "if fh is None or code is None:"),
+    "a dc-1 file with a list passed": ("if (fh is None) != (code is None):",
+                                       "if code is None:\n        return []\n    if fh is None:"),
+    "a null version read as none given": ('dcb.get("version", "dc-1")', 'dcb.get("version") or "dc-1"'),
+    "dc-4 read against dc-3's list": ("code = DATA_CHECKS_BY_VERSION[version]",
+                                      'code = DATA_CHECKS_BY_VERSION["dc-3" if version == "dc-4" else version]'),
+    "dc-3 read against dc-4's list": ("code = DATA_CHECKS_BY_VERSION[version]",
+                                      'code = DATA_CHECKS_BY_VERSION["dc-4" if version == "dc-3" else version]'),
+    "the joint swap not printed": ('print(f"  joint swap of', 'str(f"  joint swap of'),
 }
 HAND_TOPIC_MUTANTS = {
     "the hand list applied after costs": (
@@ -3849,27 +4176,25 @@ HAND_TOPIC_MUTANTS = {
 
 
 def hand_mutant_failures(tmp, srcs):
-    """Each HAND_*_MUTANTS edit must fail one of the hand list's checks."""
+    """Each hand-list mutant (HAND_*, DC4_DU, JOINT_FR and VERSION_FR_MUTANTS) must fail its check."""
     f = []
-    for name, muts, check in (("data_utils.py", HAND_DU_MUTANTS, hand_unit_failures),
-                              (os.path.join("scripts", "factor_review.py"), HAND_FR_MUTANTS, gate_dc3_failures)):
+    review = os.path.join("scripts", "factor_review.py")
+    for g, (name, muts, check) in enumerate((("data_utils.py", HAND_DU_MUTANTS, hand_unit_failures),
+                                             (review, HAND_FR_MUTANTS, gate_dc3_failures),
+                                             ("data_utils.py", DC4_DU_MUTANTS, dc4_config_failures),
+                                             (review, JOINT_FR_MUTANTS, joint_failures),
+                                             (review, VERSION_FR_MUTANTS, version_failures))):
         src = open(os.path.join(ROOT, name)).read()
         for i, (label, (old, new)) in enumerate(muts.items()):
             if src.count(old) != 1:
                 f.append(f"hand mutant {label}: anchor found {src.count(old)} times")
                 continue
-            path = os.path.join(tmp, f"hand_mutant_{i}_{os.path.basename(name)}")
-            with open(path, "w") as fh:
-                fh.write(src.replace(old, new, 1))
-            spec = importlib.util.spec_from_file_location(f"hand_mutant_{i}_{os.path.basename(name)[:-3]}", path)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            mod = topic_from_text(src.replace(old, new, 1), tmp, f"hand_mutant_{g}_{i}_{os.path.basename(name)[:-3]}")
             try:
-                caught = bool(check(mod))
-            except Exception:   # a mutant that crashes the check is caught too
-                caught = True
-            if not caught:
-                f.append(f"hand mutant {label} passes every check")
+                if not check(mod):
+                    f.append(f"hand mutant {label} passes every check")
+            except Exception as e:   # a crash proves nothing about the check
+                f.append(f"hand mutant {label} crashes the check: {type(e).__name__}: {e}")
     for label, (topic, old, new) in HAND_TOPIC_MUTANTS.items():
         src = open(os.path.join(ROOT, topic, "backtest.py")).read()
         if src.count(old) != 1:
@@ -3913,7 +4238,12 @@ def gate15_failures():
         check(m != src, f"gate 15's lag_rule mutant found nothing to change in {t}")
         if writes_lag_rule(ast.parse(m)):
             f.append(f"gate 15 reads {t} without its lag_rule key as still writing it")
-        if DC_VERSIONS[t] == "dc-3":
+        if "factor_hand" in DC_CONFIGS[DC_VERSIONS[t]]:
+            own = "DATA_CHECKS_V" + DC_VERSIONS[t][3:]
+            names = (own, "DATA_CHECKS_V4", "DATA_CHECKS_BY_VERSION")   # a topic on any later version needs the same wiring
+            for name in names[1:]:
+                if dc_wiring(ast.parse(src.replace(own, name)), n):
+                    f.append(f"gate 15 flags {t} naming {name}: {dc_wiring(ast.parse(src.replace(own, name)), n)}")
             for label, old, new in (
                 ("same_bars skipped", "    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)\n", ""),
                 ("same_bars drops ur", "dc.same_bars(con, results, ur=ur,", "dc.same_bars(con, results,"),
@@ -3926,8 +4256,16 @@ def gate15_failures():
             ):
                 m = src.replace(old, new, 1)
                 check(m != src, f"gate 15 dc-3 mutant {label} found nothing to change in {t}")
-                if not dc_wiring(ast.parse(m), n):
-                    f.append(f"gate 15 misses {label} in {t}")
+                for name in names:
+                    if not dc_wiring(ast.parse(m.replace(own, name)), n):
+                        f.append(f"gate 15 misses {label} in {t} naming {name}")
+    for name in ("DATA_CHECKS_V4", "DATA_CHECKS_BY_VERSION", "FACTOR_HAND_V4"):
+        if not dc_uses(ast.parse(f"from data_utils import {name}\n")):
+            f.append(f"gate 15 doesn't read {name} outside the list as a use")
+    sto = json.load(open(results_file(ROOT, "asset-growth/STO")))
+    on3, on4 = (dc_results_problem(dc3_file(sto, cfg=cfg)) for cfg in (du.DATA_CHECKS_V3, dc4_config()))
+    if on3 or "joint swap" not in str(on4):
+        f.append(f"gate 15 on Sweden: dc-3 {on3}, dc-4 {on4}")
     # a capped topic that drops its cap without opting in: every form of a None cap is a use
     ld = open(os.path.join(ROOT, "low-debt", "backtest.py")).read()
     gn = open(os.path.join(ROOT, "graham-net-net", "backtest.py")).read()
@@ -3983,7 +4321,7 @@ def trades_dc3_file(stale=False):
     res = {"frequency": "quarterly", "period_data": rows,
            "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": 1.0, "turnover": "trades"},
            "data_checks": {"mode": "on", "version": "dc-3", "events": events,
-                           "rules": {"factor_hand": {"entries": [], "review_min_pp": 0.1}}}}
+                           "rules": {"factor_hand": {**du.DATA_CHECKS_V3["factor_hand"], "entries": []}}}}
     c, x = fr._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
     res["portfolio"], res["comparison"] = {"cagr": round(c, 2)}, {"excess_cagr": round(x, 2)}
     return res
@@ -4372,6 +4710,12 @@ def main():
     expect("H review: the 35 effects, nothing else at 0.1pp, nothing left against the list", review_failures())
     expect("H gate 15 on a dc-3 file: unreviewed, stale, unbooked entry, unreproduced, threshold",
            gate_dc3_failures())
+    # H (dc-4)
+    expect("H dc-1 to dc-3 as published, dc-4's rule, bars and own rows", dc4_config_failures())
+    expect("H joint swap of unlisted flags: Sweden over the bar, netting, one period twice, the bar, next reviews",
+           joint_failures())
+    expect("H review by the file's version, and what it prints", version_failures())
+    expect("H a row on dc-4's list needs evidence, a basis and its own span", dc4_list_failures())
     with tempfile.TemporaryDirectory() as tmp:
         for name, failures, must_fail in diagnostics_failures(tmp):
             (expect_fail if must_fail else expect)(f"H diagnostics: {name}", failures)
