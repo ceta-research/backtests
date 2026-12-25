@@ -1742,9 +1742,10 @@ holds no unadjusted exchange close for the other markets, so there this stays a 
 
 **The calendar can be the wrong side.** Its own dividends hold errors ("dividend-growth: errors in the vendor's dividend
 rows" above). On 3,120 of the 28,859 `reads_low` rows they add up to over 25% of the close within a year. Some of those are
-real specials, but don't put a calendar yield in the vendor's place above 25%. The calendar can also miss payments: 2,807 of
-the 15,781 `share_basis` rows that can be tested hold fewer than the line's usual year does, and filling them in would
-explain 1,287. So count a line's payments before a calendar yield replaces the vendor's.
+real specials, but don't put a calendar yield in the vendor's place above 25%. The calendar can also miss payments. Take a
+line's usual number as the median count in the fiscal-year window over its `agrees` rows, for lines with 3 or more of them:
+2,807 of the 15,781 `share_basis` rows on such lines hold fewer in both windows, and scaling a window up to the usual number
+brings 1,287 into the band. So count a line's payments before a calendar yield replaces the vendor's.
 
 Counts by exchange, every line with a positive yield (funds, notes and second lines included, since no universe rule is
 applied):

@@ -91,6 +91,10 @@ LINES = {
     "EXCESSEDGE": ({"y": 0.075, "paid": -60.0, "net_paid": -75.0}, "share_basis"),   # net 1.25 times common, not over
     "TIEDLOW": ({"y": 0.15, "net_paid": -150.0}, "share_basis"),   # a second row ties on net, its common 150
     "TIEDHIGH": ({"y": 0.15, "paid": -150.0, "net_paid": -150.0}, "share_basis"),   # and one with a common of 50
+    "PREFERREDOVER": ({"y": 0.075, "paid": -30.0, "net_paid": -75.0}, "share_basis"),   # 1.5, and 0.6 over the excess
+    "PREFERREDMINORITY": ({"y": 0.15, "net_paid": -150.0, "nci": 0.3}, "paid_basis"),
+    "CNYMINORITY": ({"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "y": 0.15, "paid": -150.0, "net_paid": -150.0,
+                     "nci": 0.3}, "paid_basis"),
     "PREFERREDAGREES": ({"net_paid": -50.0, "paid": -30.0}, "agrees"),
     "CNYTWOCAPS": ({"ccy": "CNY", "quote": "CNY", "exchange": "SHH", "y": 0.15}, "class_cap"),
     "TWOCAPS": ({"y": 0.125, "cap": 1000.0}, "class_cap"),    # the yield's own cap is 400
@@ -164,6 +168,9 @@ MUTANTS = [   # (label, text in dividend_yield_audit.py, its replacement)
      " OR paid_excess > {hi} AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})", ""),
     ("any preferred dividends blamed", " AND (x_year / paid_excess {band} OR x_lag / paid_excess {band})", ""),
     ("preferred dividends at the edge", "paid_excess > {hi}", "paid_excess >= {hi}"),
+    ("preferred dividends that overshoot", "x_year / paid_excess {band}", "x_year / paid_excess <= {hi}"),
+    ("minority holders before dividends paid", "WHEN paid_ratio NOT {band} THEN",
+     "WHEN paid_ratio NOT {band} OR nci > {NCI_MIN} THEN"),
     ("preferred dividends on the year alone", " OR x_lag / paid_excess {band}", ""),
     ("the lower common of two tied rows", "common DESC NULLS LAST", "common"),
     ("an excess with no net dividends", "'net / common', 'net common'", "'paid / common', 'paid common'"),
