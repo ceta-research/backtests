@@ -149,22 +149,19 @@ class Client:
 
 def leg(payout=True, shuffled=False):
     """A topic's own connection: the ratios and cash rows of every line, as its fetch would cache them."""
-    con = audit.Warehouse([]).con
-    wh = WAREHOUSE.con
+    own, wh = audit.Warehouse([]), WAREHOUSE.con
     order = "ORDER BY hash(symbol || dateEpoch)" if shuffled else "ORDER BY symbol, dateEpoch"
     ratios = wh.execute(f"SELECT symbol, dividendYield, dateEpoch FROM financial_ratios {order}").fetchall()
-    con.execute(f"CREATE TABLE ratios_cache(symbol VARCHAR, dividendYield DOUBLE, "
-                f"{'dividendPayoutRatio DOUBLE, ' if payout else ''}filing_epoch UINTEGER, period VARCHAR, "
-                "avail_epoch BIGINT)")
-    con.executemany(f"INSERT INTO ratios_cache VALUES (?, ?, {'0.4, ' if payout else ''}?, 'FY', ?)",
-                    [(s, y, e, e + 1) for s, y, e in ratios])
-    con.execute("CREATE TABLE cashflow_cache(symbol VARCHAR, commonDividendsPaid DOUBLE, freeCashFlow DOUBLE, "
-                "filing_epoch UINTEGER)")
-    con.executemany("INSERT INTO cashflow_cache VALUES (?, ?, 9.0, ?)",
-                    wh.execute("SELECT symbol, commonDividendsPaid, dateEpoch FROM cash_flow_statement").fetchall())
-    con.executemany("INSERT INTO cashflow_cache VALUES (?, ?, 8.0, ?)",
-                    [("CNYPAID", -40.0, EPOCH), ("CNYPAID", None, EPOCH)])   # other rows of the same year
-    return con
+    own.load("ratios_cache", [("symbol", "VARCHAR"), ("dividendYield", "DOUBLE"),
+                              *([("dividendPayoutRatio", "DOUBLE")] if payout else []), ("filing_epoch", "UINTEGER"),
+                              ("period", "VARCHAR"), ("avail_epoch", "BIGINT")],
+             [(s, y, *([0.4] if payout else []), e, "FY", e + 1) for s, y, e in ratios])
+    cash = wh.execute("SELECT symbol, commonDividendsPaid, dateEpoch FROM cash_flow_statement").fetchall()
+    own.load("cashflow_cache", [("symbol", "VARCHAR"), ("commonDividendsPaid", "DOUBLE"), ("freeCashFlow", "DOUBLE"),
+                                ("filing_epoch", "UINTEGER")],
+             [(s, paid, 9.0, e) for s, paid, e in cash]
+             + [("CNYPAID", -40.0, 8.0, EPOCH), ("CNYPAID", None, 8.0, EPOCH)])   # other rows of the same year
+    return own.con
 
 
 def handled(mod, con, where="", client=None, **kw):
@@ -379,10 +376,12 @@ def record_failures(mod):
 CHECKS = (decision_failures, table_failures, refusal_failures, screen_failures, rule_failures, record_failures)
 
 
-def failures(mod):
-    """Every check's failures; an exception in one is a failure of it."""
+def failures(mod, first=False):
+    """Every check's failures, or the first failing check's; an exception in one is a failure of it."""
     out = []
     for check in CHECKS:
+        if first and out:
+            break
         try:
             out += check(mod)
         except Exception as e:   # noqa: BLE001 - a mutant may break the SQL itself
@@ -400,12 +399,12 @@ def main():
             setattr(mod, name, value)
         else:
             getattr(mod, name)[key] = value
-        if not failures(mod):
+        if not failures(mod, first=True):
             bad.append(f"mutant survived: {name} {key or ''} = {value}")
     for label, old, new in MUTANTS:
         if text.count(old) != 1:
             bad.append(f"mutant {label}: its anchor occurs {text.count(old)} times")
-        elif not failures(audit.load(dividend_yield=text.replace(old, new)).causes):
+        elif not failures(audit.load(dividend_yield=text.replace(old, new)).causes, first=True):
             bad.append(f"mutant survived: {label}")
     for b in bad:
         print("FAIL", b)
