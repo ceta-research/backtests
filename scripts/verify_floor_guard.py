@@ -38,7 +38,8 @@ Gates:
                convention, each of its committed files with a cost_model states one; where it
                writes lag_rule, each of its committed data-checks files carries its version's
                block (lr-1 or lr-2), unless scripts/lag_pins.json pins it, by its sha256, as a
-               file from before the move
+               file from before the move; and a file or comparison node on ur-7 or later is cleared,
+               by its bytes, in its topic's record of scripts/instrument_scan.py
  16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
                caches with lag.load, writes the lag_rule block, keeps no 45-day lag and no
                filing_epoch or filing_date <= cut, nor < ?) or LAG_PENDING, and no listed
@@ -66,6 +67,7 @@ import cost_conventions   # noqa: E402  (gate 15 on a results file that states i
 import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
 import factor_review   # noqa: E402  (gate 15 on results with a hand list)
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
+from rebuild_comparison import lean   # noqa: E402  (gate 15 on a comparison's nodes)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLOOR_NAMES = ("MIN_STOCKS", "MIN_PORTFOLIO_STOCKS")
@@ -846,6 +848,11 @@ DATA_CHECKS_TOPICS = {"deleveraging": 1, "cyclical-timing": 2, "defensive-qualit
 # BCE-PY.TO stands in for BCE's common line (ur-2's keep list), but from 2026 its series is a preferred's price: a
 # committed data-checks file may not hold it in a period that exits on or after this day.
 BCE_PY_FROM = "2026-01-01"
+# From ur-7 on, a data-checks topic's results file passes only with a clean entry in its topic's record of
+# scripts/instrument_scan.py, by the file's own bytes.
+UR_VERSION = re.compile(r"ur-([1-9][0-9]*)")
+UR_SCAN_FROM = 7
+INSTRUMENT_RECORD = "instrument_scan/legs.json"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
 DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
@@ -1286,19 +1293,79 @@ def dc_results_problem(res, stated=False, lagged=False):
     return "; ".join(probs[:3]) + (f" (+{len(probs) - 3} more)" if len(probs) > 3 else "") if probs else None
 
 
+def scanned_files(results):
+    """(sha256s, why): the files a topic's instrument-scan record clears, each by one entry with nothing left; why
+    says what is wrong with a record that is missing, unreadable or malformed, which clears none."""
+    try:
+        legs = json.loads((results / INSTRUMENT_RECORD).read_bytes())["legs"]
+        shas = [x["sha256"] for x in legs]
+        if not all(isinstance(s, str) and re.fullmatch("[0-9a-f]{64}", s) for s in shas) or \
+                not all(isinstance(x[k], list) for x in legs for k in ("left", "covered")):
+            raise ValueError("an entry without its sha256, left or covered")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return set(), f"no readable {INSTRUMENT_RECORD} ({type(e).__name__}: {e})"
+    return {x["sha256"] for x in legs if x["left"] == [] and shas.count(x["sha256"]) == 1}, None
+
+
+def instrument_problem(node, cleared, why):
+    """Why a results node on ur-7 or later can't be committed, or None: it isn't cleared by the instrument scan (why),
+    or its universe_rules version doesn't read. A node on an older version or with no block passes."""
+    if not isinstance(node, dict) or "universe_rules" not in node:
+        return None
+    b = node["universe_rules"]
+    v = b.get("version") if isinstance(b, dict) else None
+    m = UR_VERSION.fullmatch(v) if isinstance(v, str) else None
+    if m is None:
+        return f"universe_rules version {v!r} doesn't read as ur-N"
+    return None if int(m[1]) < UR_SCAN_FROM or cleared else f"on {v}, and {why}"
+
+
+def json_files(folder):
+    """The folder's .json files at any depth, sorted. A folder with such a name is no file."""
+    return sorted(p for p in folder.rglob("*.json") if p.is_file())
+
+
+def instrument_problems(results, root):
+    """[(path from root, why)] over a topic's results folder: each file with a universe_rules block by its own bytes,
+    and each node of a comparison file by the cleared file it equals (its holdings_full lists left out)."""
+    shas, broken = scanned_files(results)
+    out, nodes, cleared = [], [], []
+    for p in json_files(results):
+        raw, rel = p.read_bytes(), p.relative_to(root).as_posix()
+        try:
+            res = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(res, dict):
+            continue
+        if "universe_rules" not in res:
+            nodes += [(f"{rel}[{leg}]", node) for leg, node in sorted(res.items())]
+            continue
+        ok = hashlib.sha256(raw).hexdigest() in shas
+        if ok:
+            cleared.append(lean(res))
+        out.append((rel, instrument_problem(res, ok, broken or f"{INSTRUMENT_RECORD} doesn't clear these bytes: "
+                                                               "run scripts/instrument_scan.py on the topic's legs")))
+    out += [(name, instrument_problem(node, node in cleared, broken or "no cleared file of the topic equals it"))
+            for name, node in nodes]
+    return [(name, why) for name, why in out if why]
+
+
 def dc_committed_problems(root):
     """(n, problems) over the committed results/*.json of every opted-in topic under root: n files that carry a
     data_checks block, and (path, why) for each file dc_results_problem refuses. Each topic's files are read with
     what its own backtest.py says of the turnover convention and the lag rule, but a file pinned in LAG_PINS (a
     results file from before its topic's code moved to the lag rule) is read as one with no lag rule, and refused
-    when its bytes no longer match its pin; a pin naming no file is refused too."""
+    when its bytes no longer match its pin; a pin naming no file is refused too. A file on ur-7 or later is refused
+    unless the topic's instrument-scan record clears it (instrument_problems)."""
     n, found, walked = 0, [], set()
     pins = lag_pins(root)
     for t in DATA_CHECKS_TOPICS:
+        found += instrument_problems(root / t / "results", root)
         src = root / t / "backtest.py"
         stated = src.exists() and writes_turnover(ast.parse(src.read_text()))
         lagged = src.exists() and writes_lag_rule(ast.parse(src.read_text()))
-        for p in sorted((root / t / "results").rglob("*.json")):
+        for p in json_files(root / t / "results"):
             rel = p.relative_to(root).as_posix()
             walked.add(rel)
             if rel in pins and hashlib.sha256(p.read_bytes()).hexdigest() != pins[rel]:
@@ -2565,8 +2632,8 @@ def main():
           f"{len(DATA_CHECKS_TOPICS) - len({t for t, _, _ in wiring15})}/{len(DATA_CHECKS_TOPICS)} opted-in "
           f"topics fully wired ({sum(used15.values())} uses); {n_res15} committed results carry a data_checks "
           f"block, {len(results15)} with a problem (not mode on, a hand-list fault, an unexplained same-bars pair, "
-          f"a cost convention that isn't stated or doesn't reproduce, no or stale lag_rule, or BCE-PY.TO in a period "
-          f"exiting from {BCE_PY_FROM})")
+          f"a cost convention that isn't stated or doesn't reproduce, no or stale lag_rule, BCE-PY.TO in a period "
+          f"exiting from {BCE_PY_FROM}, or a file on ur-{UR_SCAN_FROM} or later the instrument scan hasn't cleared)")
     for b in stray15:
         print("    NOT OPTED IN:", b)
     for b in wiring15:
