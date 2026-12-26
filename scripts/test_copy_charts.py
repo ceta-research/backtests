@@ -378,6 +378,20 @@ def image_sources_win_and_never_stand_in(mod, tmp):
 
 
 def low_pe_uk_chart_draws_the_uk_leg(mod, tmp):
+    root = os.path.join(tmp, "bt")
+    staged_topics(root, "low-pe")
+    results = os.path.join(root, "low-pe", "results", "exchange_comparison.json")
+    with open(results) as fh:
+        data = json.load(fh)
+    uk = os.path.join(root, "low-pe", "charts", "uk_cumulative_growth.png")
+    # A leg that can't be drawn gives no chart, so the copier reports the post's image instead of replacing it.
+    for name, legs in (("missing", {k: v for k, v in data.items() if k != "LSE"}),
+                       ("never invested", {**data, "LSE": {**data["LSE"], "invested_periods": 0}}),
+                       ("truncated", {**data, "LSE": {**data["LSE"], "window_truncated": True}})):
+        with open(results, "w") as fh:
+            json.dump(legs, fh)
+        r = draw(root, "low-pe")
+        need(r.returncode == 0 and not os.path.exists(uk), f"UK leg {name}: {r.stderr[-600:] or 'drew a chart'}")
     from chart_record import CHART_UTILS, run_topics, use_chart_utils
     use_chart_utils(CHART_UTILS)
     run = run_topics(["low-pe"], lambda fig: (fig.axes[0].get_title(),
@@ -394,7 +408,7 @@ def dcf_threshold_output_folder(mod, tmp):
     root = os.path.join(tmp, "bt")
     staged_topics(root, "dcf-threshold")
     topic, other, out = os.path.join(root, "dcf-threshold"), os.path.join(tmp, "other"), os.path.join(tmp, "new", "out")
-    shutil.copytree(os.path.join(topic, "results"), other)
+    shutil.copytree(os.path.join(topic, "results"), other, ignore=shutil.ignore_patterns("*.png"))
     charts, before = os.path.join(topic, "charts"), pngs(tmp)
     for flags, want in (([], charts), (["--results-dir", other], other),
                         (["--results-dir", other, "--output-dir", out], out)):

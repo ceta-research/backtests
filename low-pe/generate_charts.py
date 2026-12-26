@@ -77,6 +77,11 @@ def get_spy_cumulative(ref_key, initial=10000):
 
 def chart_cumulative(exchanges, filename, title, footer_universe):
     """Generate cumulative growth chart for given exchanges vs SPY."""
+    exchanges = [k for k in exchanges if k in data and data[k]["invested_periods"] > 0
+                 and not data[k].get("window_truncated", False)]
+    if not exchanges:
+        print(f"  Skipping {filename}: no usable leg")
+        return
     fig, ax = plt.subplots(figsize=(12, 6))
 
     spy_years, spy_vals = get_spy_cumulative(exchanges[0])
@@ -88,9 +93,6 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
                 label=f"{benchmark_legend(data, exchanges[0])} ({spy_cagr}% CAGR)", linestyle="--")
 
     for ex_key in exchanges:
-        if (ex_key not in data or data[ex_key]["invested_periods"] == 0
-                or data[ex_key].get("window_truncated", False)):
-            continue
         ex = data[ex_key]
         years, vals = get_cumulative_growth(ex_key)
         cagr = ex["portfolio"]["cagr"]

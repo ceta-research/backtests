@@ -328,15 +328,6 @@ SCOPE_ALLOW = {
     "volume-confirmed-momentum/results/vcm_osl.json",
     # The published India run etf-crowding's chart generator reads (etf-rebalancing's is in scope as a rerun topic's).
     "etf-crowding/results/returns_NSE.json",
-    # Charts no generator writes here any more: dcf-threshold's now go to charts/, market-share's has another name.
-    "market-share/charts/comparison_cagr_excess.png",
-    "dcf-threshold/results/1_comparison_cagr.png",
-    "dcf-threshold/results/2_comparison_drawdown.png",
-    *(f"dcf-threshold/results/{chart}.png" for market in (
-        "bse_nse", "canada", "china", "germany", "hkse", "hongkong", "jnb", "jpx", "korea", "ksc", "lse",
-        "nyse_nasdaq_amex", "ses", "set", "shz_shh", "six", "southafrica", "sto", "sweden", "switzerland",
-        "tai_two", "taiwan", "thailand", "tsx", "uk", "xetra")
-      for chart in (f"1_{market}_cumulative_growth", f"2_{market}_annual_returns")),
     # The published runs' market files that pead's and beat-streaks' chart generators read.
     *(f"pead/results/pead_{leg}.json" for leg in (
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",
