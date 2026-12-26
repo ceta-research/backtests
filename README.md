@@ -33,6 +33,9 @@ python3 qarp/screen.py --cloud --preset us
 python3 qarp/backtest.py --cloud --preset us
 ```
 
+The screens run on every plan. The backtests load more rows than the Free plan returns, so
+their results need the Basic plan or higher.
+
 ## Three ways to run
 
 ### 1. Local mode (default)
