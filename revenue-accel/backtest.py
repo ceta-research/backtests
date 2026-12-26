@@ -278,8 +278,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         ),
         rat AS (
             SELECT symbol, debtToEquityRatio,
-                ROW_NUMBER() OVER (PARTITION BY symbol
-                    ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
             WHERE avail_epoch <= ? AND avail_epoch > ?
         )
@@ -439,8 +438,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         if exit_method == "both":
             c_ltp, r_ltp = book(exit_ltp, verbose=False)
             results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
-                                "stocks_held_ltp": len(r_ltp),
-                                "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
+                                "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
 
         if verbose:
             excess = ""
@@ -748,8 +746,7 @@ def main():
         print(f"\n\n{'=' * 80}")
         print("EXCHANGE COMPARISON SUMMARY")
         print(f"{'=' * 80}")
-        print(f"{'Exchange':<20} {'Benchmark':<18} {'CAGR':>8} {'Excess':>8} {'Sharpe':>8} "
-              f"{'MaxDD':>8} {'Cash%':>7} {'AvgStk':>7}")
+        print(f"{'Exchange':<20} {'Benchmark':<18} {'CAGR':>8} {'Excess':>8} {'Sharpe':>8} {'MaxDD':>8} {'Cash%':>7} {'AvgStk':>7}")
         print("-" * 96)
         for uni, r in sorted(all_results.items(),
                               key=lambda x: (x[1].get("portfolio") or {}).get("cagr") or -999,

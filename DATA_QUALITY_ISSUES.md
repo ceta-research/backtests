@@ -1129,11 +1129,9 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- Five of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other seven,
-  `dividend-growth/screen.py`, `rising-yield/screen.py`, `deleveraging/screen.py`,
-  `dividend-sustainability/screen.py`, `low-debt/screen.py`, `price-to-sales/screen.py` and
-  `graham-number/screen.py`, run their backtest's own fetch and screen.
+- Of the 12 second-wave topics' live screens, `dogs-of-dow/screen.py` still has the pre-fix
+  shape: no listing rules, no dedup and not its topic's selection fix. The other eleven run
+  their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency

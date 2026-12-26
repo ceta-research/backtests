@@ -436,8 +436,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                                       max_single_return=MAX_SINGLE_RETURN)
             r_ltp = [apply_costs(rr, tiered_cost(mc)) if use_costs else rr for _, rr, mc in c_ltp]
             results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
-                                "stocks_held_ltp": len(r_ltp),
-                                "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
+                                "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
 
         if verbose:
             excess = ""
