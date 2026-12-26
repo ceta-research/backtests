@@ -45,6 +45,7 @@ def check_rule():
     assert not any((charts.unranked_note([]), charts.usd_proxy_note([]), charts.not_ranked_lines({}, [], []),
                     charts.short_window_lines({}, []), charts.spy_mismatch_lines({}, [], 8),
                     charts.own_index_cagr_lines([], [])[1:]))
+    assert charts.usd_clearance_line([], [], []) == "In USD, none clears it."
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "SPY"}):
         assert charts.own_index_verdict({"SHZ": leg}, "SHZ") == "no_index"
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "LOCAL"}):
