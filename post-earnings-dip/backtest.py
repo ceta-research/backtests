@@ -50,7 +50,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, remove_price_oscillations, LagRule, LAG_RULES_V2,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_mktcap_threshold)
 
 # --- Parameters ---
 LAG_RULES = LAG_RULES_V2

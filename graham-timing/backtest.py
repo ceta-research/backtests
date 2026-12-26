@@ -30,17 +30,15 @@ import duckdb
 import json
 import os
 import sys
-import time
-from datetime import date, datetime, timedelta
-from collections import defaultdict
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2
 from metrics import (compute_metrics as _compute_metrics, compute_annual_returns,
-                     format_metrics, period_accounting)
+                     period_accounting)
 from costs import tiered_cost
-from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
+from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
 
 # --- Signal parameters ---
 ROE_MIN = 0.10

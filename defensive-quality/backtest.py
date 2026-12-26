@@ -41,7 +41,7 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
@@ -58,7 +58,7 @@ from metrics import (compute_metrics, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_risk_free_rate, get_mktcap_threshold)
 
 # --- Signal parameters ---
 DEFENSIVE_SECTORS = ("Consumer Defensive", "Utilities", "Healthcare")

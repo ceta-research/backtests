@@ -23,12 +23,9 @@ Benchmark: equal-weight all liquid NSE stocks, open-to-close, same days.
 """
 
 import sys
-import math
-import json
 from pathlib import Path
 from collections import defaultdict
 from itertools import product
-from datetime import date as date_type
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from cr_client import CetaResearch

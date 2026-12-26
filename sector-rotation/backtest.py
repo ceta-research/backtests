@@ -36,13 +36,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, filter_returns, entry_buyable_prices,
                         get_local_benchmark, get_benchmark_return,
-                        LOCAL_INDEX_BENCHMARKS, domicile_sql_condition,
+                        domicile_sql_condition,
                          remove_price_oscillations, LtpExits, add_exit_method_arg)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_risk_free_rate, get_mktcap_threshold)
 
 # --- Signal parameters ---
 N_WORST_SECTORS = 2           # Bottom N sectors by trailing 12-month return
