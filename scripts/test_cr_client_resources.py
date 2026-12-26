@@ -30,6 +30,8 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_cr_client_session import LocalServer, make_client  # noqa: E402  (puts the root on sys.path)
 
+import requests  # noqa: E402
+
 import cr_client  # noqa: E402
 import data_utils  # noqa: E402
 from cr_client import CetaResearchError, QueryFailedError, QueryTimeoutError  # noqa: E402
@@ -463,12 +465,15 @@ def test_a_lowered_query_that_fails_says_so():
             ("another error", big, {"status": "failed", "error": "[SYNTAX_ERROR] near memory limit"}),
             ("a full disk", big, {"status": "failed", "error": "[DISK_LIMIT_EXCEEDED] Increase disk and/or memory"}),
             ("cancelled", big, {"status": "cancelled"}),
+            ("never started", big, {"status": "wait_timed_out"}),
             ("memory not lowered", {"timeout": 600, "memory_mb": 2048, "threads": 6}, FAILED),
         ]
         for label, kw, task in quiet:
             out = on_one_client(free, [(call, kw)], task=task)[0][0]
             want = task.get("error", task["status"])
             check(isinstance(out, QueryFailedError) and str(out).endswith(want), f"{name}, {label}: {out!r}")
+        outs = on_one_client(free, [(call, big), (call, {"memory_mb": 3072})], task=FAILED)
+        check(str(outs[1][0]).endswith(OUT_OF_MEMORY), f"{name}, at the remembered limit: {outs[1][0]!r}")
         # A lowered query leaves nothing behind for the next one.
         outs = on_one_client(free, [(call, big), (call, {})], task=[TIMED_OUT, TIMED_OUT])
         check(str(outs[1][0]).endswith(TIMED_OUT["error"]), f"{name}, the next query: {outs[1][0]!r}")
@@ -494,6 +499,21 @@ def test_each_task_keeps_its_own_note():
     with Api(free, task={"status": "running"}) as api, contextlib.redirect_stderr(io.StringIO()):
         api.client._poll(api.client._submit("SELECT 1", memory_mb=16384), timeout=-31)
         check(not api.client._lowered_by_task, "polling that gave up keeps the task's note")
+
+
+def test_a_dropped_connection_after_a_lowering():
+    for name, call in ROUTES:
+        submits = []
+
+        def refuse_then_drop(body, submits=submits):
+            submits.append(body)
+            if len(submits) == 1:
+                return 400, {}, over_plan(600, 120)
+            raise ConnectionAbortedError("dropped")
+
+        out = on_one_client(refuse_then_drop, [(call, {"timeout": 600})])[0][0]
+        check(isinstance(out, requests.ConnectionError) and len(submits) == 2,
+              f"{name}, a dropped connection: {out!r} after {len(submits)} submits")
 
 
 def test_failures_on_either_submit():
@@ -584,6 +604,7 @@ def main():
         test_odd_types_go_as_they_are,
         test_a_lowered_query_that_fails_says_so,
         test_each_task_keeps_its_own_note,
+        test_a_dropped_connection_after_a_lowering,
         test_failures_on_either_submit,
         test_saved_task_id,
         test_poll_deadline_follows_the_caller,
