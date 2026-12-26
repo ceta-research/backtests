@@ -5153,7 +5153,9 @@ class ListingGuard:
 
 
 # ---------------------------------------------------------------------------
-# First-bar rule fb-1 (opt-in): a line needs a dated stock_eod row by the rebalance date.
+# First-bar rule fb-1 (METHODOLOGY.md, Listing Date): a screen ranks only the lines with a stock_eod row on or before
+# its date. No topic runs it yet: each takes it at its next rerun.
+
 class FirstBarRule:
     """One screened book's first-bar rule. Apply pool_sql before the same-security dedup, any percentile or
     quintile, the minimum-name count and the top-N cut."""

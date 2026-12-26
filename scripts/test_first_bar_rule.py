@@ -27,6 +27,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 import test_data_checks as tdc   # noqa: E402  (its fake clients and topic_from_text)
 
+T0 = date(2019, 7, 1)
 T = date(2020, 7, 1)
 T2 = date(2021, 7, 1)
 ONE = timedelta(days=1)
@@ -137,22 +138,25 @@ def record_failures(m):
         first = pool(con, [("OLD", 1.0), ("NO_BARS", 1.0)], "first_try")
         rows = [("NEXT_DAY", 1.0), ("NO_BARS", 1.0), ("OLD", 1.0), ("ON_T", 1.0)]
         again = pool(con, rows[::order], "again")
+        rule.pool_sql(con, first, [0.0], (T0, T2)[::order][0])
         rule.pool_sql(con, first, [0.0], T)
         books = {d: survivors(con, rule, again, d) for d in (T, T2)[::order]}
+        rule.pool_sql(con, first, [0.0], T0)
         if books != {T: ["OLD", "ON_T"], T2: ["NEXT_DAY", "OLD", "ON_T"]}:
             f.append(f"books {books}")
         b = rule.block()
-        want = {"version": "fb-1", "rule": m.FirstBarRule.RULE, "dropped": 3,
-                "by_reason": {"no_bar_yet": 1, "no_bars": 2},
+        want = {"version": "fb-1", "rule": m.FirstBarRule.RULE, "dropped": 4,
+                "by_reason": {"no_bar_yet": 1, "no_bars": 3},
                 "lines": [{"symbol": "NEXT_DAY", "first_bar": "2020-07-02", "periods": 1},
-                          {"symbol": "NO_BARS", "first_bar": None, "periods": 2}],
-                "by_period": [{"rebalance_date": "2020-07-01", "no_bar_yet": 1, "no_bars": 1},
+                          {"symbol": "NO_BARS", "first_bar": None, "periods": 3}],
+                "by_period": [{"rebalance_date": "2019-07-01", "no_bar_yet": 0, "no_bars": 1},
+                              {"rebalance_date": "2020-07-01", "no_bar_yet": 1, "no_bars": 1},
                               {"rebalance_date": "2021-07-01", "no_bar_yet": 0, "no_bars": 1}]}
         if b != want:
             f.append(f"block {b}")
         rule.pool_sql(con, first.replace("score > ?", "score > ? AND symbol = 'OLD'"), [0.0], T)
-        if rule.block()["by_period"][0] != {"rebalance_date": "2020-07-01", "no_bar_yet": 0, "no_bars": 0} or \
-                rule.block()["lines"] != [{"symbol": "NO_BARS", "first_bar": None, "periods": 1}]:
+        if rule.block()["by_period"][1] != {"rebalance_date": "2020-07-01", "no_bar_yet": 0, "no_bars": 0} or \
+                rule.block()["lines"] != [{"symbol": "NO_BARS", "first_bar": None, "periods": 2}]:
             f.append(f"a date screened again {rule.block()}")
     if not m.FirstBarRule.RULE.strip():
         f.append("no rule text")
@@ -167,10 +171,13 @@ def record_failures(m):
 
 
 def refused(call):
+    """Whether call raises the rule's own RuntimeError; a DuckDB error on a half-made table is no refusal."""
     try:
         call()
     except RuntimeError:
         return True
+    except duckdb.Error:
+        return False
     return False
 
 
@@ -218,7 +225,43 @@ def failures(m):
     return out
 
 
-MUTANTS = {}   # text replacements on data_utils.py
+FIRST = "SELECT symbol, CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch"
+FETCH = "FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL"
+LATE = "f.first_epoch > {utc_epoch(target_date)}"
+MUTANTS = {   # text replacements on data_utils.py
+    "the last bar, not the first": (FIRST, FIRST.replace("MIN(", "MAX(")),
+    "the server's epoch type": (FIRST, "SELECT symbol, MIN(dateEpoch) AS first_epoch"),
+    "undated rows read": (FETCH, "FROM stock_eod WHERE ({sym_filter_sql})"),
+    "only priced bars": (FETCH, FETCH + " AND adjClose > 0"),
+    "only traded bars": (FETCH, FETCH + " AND volume > 0"),
+    "the leg's filter dropped": (FETCH, "FROM stock_eod WHERE dateEpoch IS NOT NULL"),
+    "a first bar on the date is late": (LATE, LATE.replace(">", ">=")),
+    "a first bar the day after counts": (LATE, "f.first_epoch > {utc_epoch(target_date) + 86400}"),
+    "a line with no bar stays": ("WHERE f.first_epoch IS NULL OR " + LATE, "WHERE " + LATE),
+    "every line with a bar leaves": (LATE, "f.first_epoch IS NOT NULL"),
+    "nothing leaves the pool": ("return without_lines_sql(pool, dropped)", "return pool"),
+    "a date screened again keeps its first record": (
+        "self.periods[target_date.isoformat()] = dropped", "self.periods.setdefault(target_date.isoformat(), dropped)"),
+    "a date screened again adds to its record": (
+        "self.periods[target_date.isoformat()] = dropped",
+        "self.periods.setdefault(target_date.isoformat(), {}).update(dropped)"),
+    "a date with nothing to drop isn't recorded": (
+        "self.periods[target_date.isoformat()] = dropped",
+        "self.periods.update({target_date.isoformat(): dropped} if dropped else {})"),
+    "an empty load is taken": ("raise RuntimeError(\"The first-bar query returned no dated bars.\")", "pass"),
+    "a cut load is taken": (
+        "raise RuntimeError(\"The plan's row cap cut the first-bar result. Missing lines would look like no bars.\")",
+        "pass"),
+    "a screen before the load runs": ("raise RuntimeError(\"Load first bars before screening.\")", "pass"),
+    "a failed load leaves the last one usable": ("self.loaded = False\n        self.periods.clear()",
+                                                 "self.periods.clear()"),
+    "a second load keeps the records": ("self.loaded = False\n        self.periods.clear()", "self.loaded = False"),
+    "the reasons swapped": ('"no_bars" if epoch is None else "no_bar_yet"', '"no_bar_yet" if epoch is None else "no_bars"'),
+    "a line's periods not counted": ('lines[symbol]["periods"] += 1', 'lines[symbol]["periods"] = 1'),
+    "the lines in the order they left": ('[lines[s] for s in sorted(lines)]', "list(lines.values())"),
+    "the dates in the order they ran": ("sorted(self.periods.items()):\n            counts",
+                                        "self.periods.items():\n            counts"),
+}
 
 
 def main():
