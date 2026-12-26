@@ -191,8 +191,8 @@ def failed_delete_told(swap=None):
     return kept_result and str(raised) == "the run failed" and "p-1" in err
 
 
-def key_reaches_backtest():
-    """Run the example's uploaded entry script on a stub backtest, which prints what it was given."""
+def key_reaches_backtest(*args):
+    """Run the uploaded entry script on a stub backtest, which prints what it was given."""
     script = FakeClient.files[FakeClient.runs[0]["entry_path"]]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CR_", "TS_"))}
     with tempfile.TemporaryDirectory() as folder:
@@ -200,7 +200,7 @@ def key_reaches_backtest():
         (Path(folder) / "qarp/backtest.py").write_text(STUB_BACKTEST, encoding="utf-8")
         (Path(folder) / "run.py").write_text(script, encoding="utf-8")
         run = subprocess.run([sys.executable, "run.py"], cwd=folder, env=env, capture_output=True, text=True)
-    return run.returncode == 0 and json.loads(run.stdout) == ["test-key", "test-url", ["backtest.py", "--preset", "us"]]
+    return run.returncode == 0 and json.loads(run.stdout) == ["test-key", "test-url", ["backtest.py", *args]]
 
 
 def key_removed():
@@ -240,9 +240,10 @@ def check_repo():
     sizes = size_sent(RUNNER, default_run)
     check(not over_free(sizes), "run_backtest_cloud's default is over the free plan")
     check(sizes.get("timeout_seconds") == 600, "run_backtest_cloud's default run doesn't send its time limit")
+    check(key_reaches_backtest(), "run_backtest_cloud's entry script lacks the client's key or base URL")
     check(passed_on(size_sent(RUNNER, bigger_run)), "run_backtest_cloud drops the caller's size")
     check(not over_free(size_sent(EXAMPLE, example_run)), f"{EXAMPLE} is over the free plan")
-    check(key_reaches_backtest(), f"{EXAMPLE} gives its cloud run no API key")
+    check(key_reaches_backtest("--preset", "us"), f"{EXAMPLE} gives its cloud run no API key")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project")
     example_with(run_error="the run failed")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project when the run fails")
@@ -272,10 +273,14 @@ def check_mutants():
           "mutant lived: caller's cpu_count dropped")
     check(not passed_on(size_sent(RUNNER, bigger_run, ("ram_mb=ram_mb", "ram_mb=4096"))),
           "mutant lived: caller's ram_mb dropped")
+    unset = "_make_wrapper(entry_script, args_list, cr.api_key, cr.base_url)"
+    for lost in ("api_key", "base_url"):
+        size_sent(RUNNER, default_run, (unset, unset.replace(f"cr.{lost}", lost)))
+        check(not key_reaches_backtest(), f"mutant lived: the caller's {lost} option in place of the client's")
     check(over_free(size_sent(EXAMPLE, example_run, ("cpu_count=1", "cpu_count=2"))),
           "mutant lived: example on 2 CPUs")
     size_sent(EXAMPLE, example_run, ("cr.api_key", "None"))
-    check(not key_reaches_backtest(), "mutant lived: example without a key")
+    check(not key_reaches_backtest("--preset", "us"), "mutant lived: example without a key")
     size_sent(EXAMPLE, example_run, ("cr.delete_project(project_id)", "pass"))
     check(not key_removed(), "mutant lived: example keeps the key in the project")
     late = ("    finally:\n", "    except ValueError:\n        pass\n    else:\n")

@@ -10,7 +10,8 @@ Verifies:
   prints the screen's --help there in a child process, with no key.
 - The upload follows plain and from imports, through other modules and inside functions, on a made-up repo too
   (MADE_UP), and never holds cloud_runner.py, so a cloud run can't start another.
-- run_this_screen exits 1 and shows the run's stderr when the run failed or its script exited non-zero.
+- run_this_screen exits 1 and shows the run's stderr and the platform's reason when the run failed or its script
+  exited non-zero.
 - The caller's --api-key and --base-url reach the client, and the entry script sets the client's own, from an option or
   the environment, for the run.
 - --cloud cut short, as argparse allows, isn't passed on.
@@ -38,6 +39,7 @@ ENTRY = "_run_screen.py"
 OFFERED = 57                                  # the screens that named --cloud when this test was written
 STDOUT = "what the cloud run printed"
 STDERR = "what the cloud run warned"
+REASON = "why the run died outside the script"
 DONE = {"status": "completed", "exitCode": 0, "stdout": STDOUT, "stderr": ""}
 TICKERS = {"etf-overlap": ["SPY", "QQQ"]}     # the arguments a screen can't start without
 VIA_UTILS = "post-earnings-dip"               # imports data_utils, which alone imports metrics, inside functions
@@ -192,7 +194,8 @@ def outcome_failures(runner_src):
                          ({**DONE, "exitCode": None}, 0),
                          ({**DONE, "status": "failed", "stderr": STDERR}, 1),
                          ({**DONE, "exitCode": 1, "stderr": STDERR}, 1),
-                         ({"status": "wait_timed_out", "stdout": None, "stderr": None}, 1)):
+                         ({**DONE, "status": "failed", "stdout": None, "errorMessage": REASON}, 1),
+                         ({"status": "wait_timed_out", "stdout": None, "stderr": None, "errorMessage": None}, 1)):
         code, out, err = run_screen("garp", ["--cloud"], runner_src, result=result)
         if code != want:
             f.append(f"a run that ended {result} exited {code!r}, want {want}")
@@ -202,6 +205,8 @@ def outcome_failures(runner_src):
             f.append(f"a run that ended {result} warned {err!r}")
         if want and result["status"] not in err:
             f.append(f"a run that ended {result} doesn't name its status")
+        if (result.get("errorMessage") or "") not in err:
+            f.append(f"a run that ended {result} doesn't say why")
     return f
 
 
@@ -273,12 +278,14 @@ RUNNER_MUTANTS = {
     "the run's key not set": ('os.environ["CR_API_KEY"] = {api_key!r}\n', "", "the entry script sets"),
     "the run given 120 seconds": ("timeout_seconds=600,\n        verbose=True", "verbose=True", "started"),
     "the stdout dropped": ('print(result.get("stdout") or "", end="")', "pass", "didn't print"),
-    "a missing stdout printed": ('result.get("stdout") or ""', 'result.get("stdout")', "'stderr': None} printed"),
+    "a missing stdout printed": ('result.get("stdout") or ""', 'result.get("stdout")', "'errorMessage': None} printed"),
     "the stderr dropped": ('print(result["stderr"], file=sys.stderr)', "pass", "warned ''"),
     "a failed status passed": ('status != "completed" or ', "", "ended {'status': 'failed'"),
     "a failed exit code passed": (" or exit_code not in (None, 0)", "", "'exitCode': 1"),
     "no exit code failed": ("not in (None, 0)", "!= 0", "'exitCode': None"),
     "the failure's status not named": ("Cloud run failed: {status}", "Cloud run failed", "doesn't name its status"),
+    "the failure's reason dropped": ("{status}{detail}{reason}", "{status}{detail}", "doesn't say why"),
+    "a missing reason printed": (' if result.get("errorMessage") else ""', "", "'errorMessage': None} warned"),
     "the caller's key dropped": ("api_key=args.api_key", "api_key=None", "client was made with"),
     "the caller's base URL dropped": ("base_url=args.base_url", "base_url=None", "client was made with"),
 }

@@ -237,5 +237,6 @@ def run_this_screen(topic, args):
     exit_code = result.get("exitCode")
     if status != "completed" or exit_code not in (None, 0):
         detail = f" (exit code {exit_code})" if exit_code is not None else ""
-        print(f"Cloud run failed: {status}{detail}", file=sys.stderr)
+        reason = f": {result['errorMessage']}" if result.get("errorMessage") else ""
+        print(f"Cloud run failed: {status}{detail}{reason}", file=sys.stderr)
         sys.exit(1)
