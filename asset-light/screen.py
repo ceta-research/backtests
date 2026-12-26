@@ -87,22 +87,17 @@ def main():
                         help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
 
+    if args.cloud:
+        from cloud_runner import run_this_screen
+        run_this_screen("asset-light", args)
+        return
+
     exchanges, universe_name = resolve_exchanges(
         args,
         default_exchanges=["NYSE", "NASDAQ", "AMEX"],
         default_name="US_MAJOR"
     )
     mktcap_threshold = get_mktcap_threshold(exchanges)
-
-    if args.cloud:
-        from cloud_runner import run_screen_cloud
-        cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-        # Read this file and execute on cloud
-        with open(__file__) as f:
-            code = f.read()
-        result = cr.execute_code(code)
-        print(result.get("stdout", ""))
-        return
 
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     print(f"Asset-Light Screen: {universe_name}")

@@ -100,14 +100,8 @@ def main():
     args = parser.parse_args()
 
     if args.cloud:
-        from cr_client import CetaResearch as CR
-        cr = CR(api_key=args.api_key, base_url=args.base_url)
-        cloud_args = [a for a in sys.argv[1:] if a != "--cloud"]
-        result = cr.execute_code(
-            f"python3 garp/screen.py {' '.join(cloud_args)}",
-            verbose=True
-        )
-        print(result)
+        from cloud_runner import run_this_screen
+        run_this_screen("garp", args)
         return
 
     exchanges, universe_name = resolve_exchanges(args)

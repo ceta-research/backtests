@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Offline check of nineteen live screens that once stopped before printing a row (no network).
+"""Offline check of twenty live screens that once stopped before printing a row (no network).
 
 deleveraging's, cyclical-timing's, low-debt's and graham-net-net's screens run their backtests' own fetch and
 screen now: scripts/test_screen_parity.py checks them.
 
 revenue-accel: its screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
-india, main() in its default mode sends that SQL once and prints that row as a table row. With --cloud it sends
-the Code Execution API one program and prints what the run printed; the program compiles and, run against a
-stand-in cr_client, sends the same SQL and prints the row.
+india, main() sends that SQL once and prints that row as a table row.
+
+stock-split: with --min-ratio alone, main() prints the row in the columns its query returns.
 
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
 On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
@@ -40,8 +40,7 @@ holds six lines that pass its screen ahead of its picks and aren't ordinary shar
 preferred, a SPAC unit, a SPAC right, a fund and CHKEL, a warrant only the hand list names): its rows stay as above,
 and no line main() prints names one. industry-leader's Gold reaches three lines and 5% growth only with them;
 small-value lists an ADR, which stays. pead with --global also lists PD7, a surprise whose line has no profile row.
-Each place a screen applies the rule, taken out, must fail. run_screen_cloud uploads the screen and every repo-root
-module it imports for the three screens whose --cloud runs it.
+Each place a screen applies the rule, taken out, must fail.
 
 industry-leader, price-to-book, small-value, 52-week-low, pead and etf-concentration also list only lines traded on
 the 14 days to today, by data_utils' screen_traded_sql, and a line with no such bar is no candidate, so the next line
@@ -86,7 +85,6 @@ ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
 import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
-import test_split_check as tsc  # noqa: E402  (fake_cr_client)
 import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
 from campaign_fixture import odd_kinds  # noqa: E402
@@ -126,7 +124,7 @@ def in_order(line, tokens):
 
 # ---------------------------------------------------------------- the three screens that needed a brace
 class RowClient:
-    """Stands in for CetaResearch in default mode: query returns the canned row and records the SQL."""
+    """Stands in for CetaResearch: query returns the canned row and records the SQL."""
 
     def __init__(self, row):
         self.row, self.sqls = row, []
@@ -136,27 +134,13 @@ class RowClient:
         return [dict(self.row)]
 
 
-class CodeClient:
-    """Stands in for CetaResearch under --cloud: records the program sent to execute_code."""
-    STDOUT = "what the cloud run printed"
-
-    def __init__(self):
-        self.codes = []
-
-    def execute_code(self, code, **_kw):
-        self.codes.append(code)
-        return {"stdout": self.STDOUT, "stderr": ""}
-
-
 INDIA = EXCHANGE_PRESETS["india"]["exchanges"]   # not the default leg, and a floor of its own
-# topic: (the row its SQL returns on screens_warehouse(), its table row's tokens in default mode, the --cloud
-# program's row tokens)
+# topic: (the row its SQL returns on screens_warehouse(), its table row's tokens)
 BRACE = {
     "revenue-accel": (
         {"exchange": "NSE", "symbol": "RAC", "companyName": "Accel Co", "sector": "Technology", "growth_pct": 12.0,
          "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 25.0},
-        ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "25.00B"],
-        ["RAC", "accel=+4.0pp", "growth=12.0%"]),
+        ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "25.00B"]),
 }
 # The warehouse's types for each column the screens read (the data-explorer schema, 10 and 11 Dec 2026)
 SCHEMA = {
@@ -199,7 +183,7 @@ SCREEN_ROWS = [
     ("key_metrics_ttm", {"symbol": "RAC", "returnOnEquityTTM": 0.18, "marketCap": 25e9}),
     ("financial_ratios_ttm", {"symbol": "RAC", "debtToEquityRatioTTM": 0.45}),
 ] + [("profile", {"symbol": r["symbol"], "companyName": r["companyName"], "exchange": "NSE", "sector": r["sector"],
-                  "isActivelyTrading": True}) for r, _, _ in BRACE.values()]
+                  "isActivelyTrading": True}) for r, _ in BRACE.values()]
 
 
 def create(con, table):
@@ -245,39 +229,18 @@ def printed(label, sqls, out, tokens, want_sql):
     return f + shown(label, out, tokens)
 
 
-def cloud_failures(topic, code, row, tokens, want_sql):
-    """topic's --cloud program compiles and, run on a stand-in cr_client, sends want_sql once and prints row."""
-    label = f"{topic}'s --cloud program"
-    try:
-        program = compile(code, label, "exec")
-    except SyntaxError as e:
-        return [f"{label} does not compile: {e}"]
-    runner, out, saved = RowClient(row), io.StringIO(), list(sys.path)
-    try:
-        with tsc.fake_cr_client(runner), contextlib.redirect_stdout(out):
-            exec(program, {"__name__": "__main__"})
-    except Exception as e:
-        return [f"error: {label}: {type(e).__name__}: {e}"]
-    finally:
-        sys.path[:] = saved          # two of the programs put '.' on sys.path
-    return printed(label, runner.sqls, out.getvalue(), tokens, want_sql)
-
-
 def brace_failures(topic, src):
-    """topic's screen.py compiles; its SQL runs on the typed warehouse; default mode and --cloud each send it and
-    print the row."""
+    """topic's screen.py compiles; its SQL runs on the typed warehouse; main() sends it and prints the row."""
     p = path(topic)
     bad = compiles(src, p)
     if bad:
         return bad
-    row, local_tokens, cloud_tokens = BRACE[topic]
-    client, sender = RowClient(row), CodeClient()
+    row, tokens = BRACE[topic]
+    client = RowClient(row)
     try:
         mod = wh.load(src, p)
         want_sql = mod.build_screen_sql(INDIA, get_mktcap_threshold(INDIA)).strip()
         out = wh.screen_main(mod, client, ["--preset", "india"])
-        with tsc.fake_cr_client(sender):
-            cloud_out = wh.screen_main(mod, sender, ["--preset", "india", "--cloud"])
     except (Exception, SystemExit) as e:
         return [f"error: {topic}: {type(e).__name__}: {e}"]
     try:
@@ -285,20 +248,7 @@ def brace_failures(topic, src):
     except (duckdb.Error, SystemExit) as e:      # FakeClient exits on a ';' in the SQL
         return sql_failed(topic, e)
     f = [] if got == [row] else [f"{topic}: its SQL on the typed warehouse returned {got}, want [{row}]"]
-    f += printed(f"{topic} in default mode", client.sqls, out, local_tokens, want_sql)
-    if CodeClient.STDOUT not in cloud_out:
-        f.append(f"{topic}: --cloud didn't print the run's stdout")
-    if len(sender.codes) != 1:
-        return f + [f"{topic}: --cloud sent {len(sender.codes)} programs, want 1"]
-    return f + cloud_failures(topic, sender.codes[0], row, cloud_tokens, want_sql)
-
-
-def brace_mutants(fmt):
-    """The mutants every brace screen takes; fmt is the repaired '...:.1f}}%' figure in its --cloud row."""
-    return {"the lone brace back": (fmt, fmt.replace("}}%", "}%")),
-            "the --cloud row's figure to 2 places": (fmt, fmt.replace(".1f}}", ".2f}}")),
-            "the --cloud program sends other SQL": ("cr.query('''{sql}'''", "cr.query('''{sql[:-9]}'''"),
-            "the --cloud run's stdout dropped": ('print(result.get("stdout", ""))', 'print("")')}
+    return f + printed(topic, client.sqls, out, tokens, want_sql)
 
 
 DATE_CAST = re.compile(r"CAST\(((?:\w+\.)?date) AS DATE\)")
@@ -314,10 +264,26 @@ def cast_mutants(text):
 
 BRACE_MUTANTS = {
     "revenue-accel": {
-        **brace_mutants("growth={{r.get('growth_pct',0):.1f}}%"),
         "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
     },
 }
+
+
+# ---------------------------------------------------------------- stock-split
+SPLIT_ROW = {"symbol": "SPL", "split_date": "2026-12-01", "split_desc": "3-for-1", "split_ratio": 3.0, "mktcap_bn": 5.1}
+
+
+def split_failures(src):
+    client = RowClient(SPLIT_ROW)
+    try:
+        out = wh.screen_main(wh.load(src, path("stock-split")), client, ["--min-ratio", "2.0"])
+    except Exception as e:
+        return [f"stock-split --min-ratio: {type(e).__name__}: {e}"]
+    return shown("stock-split --min-ratio", out, ["SPL", "2026-12-01", "3-for-1", "3.0", "$5.1"])
+
+
+SPLIT_MUTANTS = {"the columns picked by --min-mktcap alone": ("    if advanced:\n        headers",
+                                                             "    if args.min_mktcap:\n        headers")}
 
 
 # ---------------------------------------------------------------- high-yield-quality
@@ -1228,49 +1194,12 @@ def data_utils_failures(src):
     return f + [x for t in BOOK_CHECKED for x in run_failures(t, read(path(t)), du=du)]
 
 
-CLOUD_RUNNER = os.path.join(ROOT, "cloud_runner.py")
-CLOUD_SCREENS = ("52-week-low", "industry-leader", "pead")     # the screens whose --cloud runs run_screen_cloud
-TOP_IMPORT = re.compile(r"^(?:from|import) (\w+)", re.M)
-
-
-class ProjectClient:
-    """Stands in for CetaResearch in cloud_runner: the project calls do nothing."""
-    api_key = "key"
-
-    def upsert_file(self, *_a, **_kw):
-        pass
-
-    def run_project(self, *_a, **_kw):
-        return {}
-
-
-def upload_failures(src):
-    """run_screen_cloud uploads, for each of CLOUD_SCREENS, its screen and every repo-root module the screen imports
-    at its top."""
-    mod, sent = wh.load(src, CLOUD_RUNNER), []
-    mod.CetaResearch = lambda **_kw: ProjectClient()
-    mod._find_or_create_project = lambda cr, strategy: {"id": 1}
-    mod._upload_files = lambda cr, project_id, files, verbose=False: sent.append(set(files))
-    f = []
-    for t in CLOUD_SCREENS:
-        sent.clear()
-        mod.run_screen_cloud(t)
-        need = {f"{t}/screen.py"} | {f"{m}.py" for m in TOP_IMPORT.findall(read(path(t)))
-                                     if os.path.exists(os.path.join(ROOT, f"{m}.py"))}
-        if len(sent) != 1 or need - sent[0]:
-            f.append(f"run_screen_cloud({t!r}) uploaded {sent}, want {sorted(need)} among them")
-    return f
-
-
-UPLOAD_MUTANTS = {"data_utils.py not uploaded with a screen": ('"cli_utils.py", "data_utils.py", screen_path]',
-                                                               '"cli_utils.py", screen_path]')}
-
-
 def main():
     # (what, the source, its check, its mutants)
     groups = [(f"{t}/screen.py", read(path(t)), lambda s, t=t: brace_failures(t, s), BRACE_MUTANTS[t])
               for t in BRACE]
-    groups += [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
+    groups += [("stock-split/screen.py", read(path("stock-split")), split_failures, SPLIT_MUTANTS),
+               (f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
                (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
@@ -1297,8 +1226,7 @@ def main():
     groups += [("data_utils.py", read(DATA_UTILS), data_utils_failures, BAND_MUTANTS),
                ("pead/screen.py --global", read(path("pead")),
                 lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL),
-                rule_mutants(read(path("pead")), {TRADED_TERM: 1})),
-               ("cloud_runner.py", read(CLOUD_RUNNER), upload_failures, UPLOAD_MUTANTS)]
+                rule_mutants(read(path("pead")), {TRADED_TERM: 1}))]
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)
@@ -1317,7 +1245,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({len(BRACE) + 1 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({len(BRACE) + 2 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 

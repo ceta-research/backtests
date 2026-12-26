@@ -189,11 +189,8 @@ def main():
     args = parser.parse_args()
 
     if args.cloud:
-        from cloud_runner import run_backtest_cloud
-        cloud_args = [a for a in sys.argv[1:] if a != "--cloud"]
-        result = run_backtest_cloud("analyst-revision/screen", args_str=" ".join(cloud_args),
-                                    api_key=args.api_key, base_url=args.base_url, verbose=True)
-        print(result.get("stdout", ""))
+        from cloud_runner import run_this_screen
+        run_this_screen("analyst-revision", args)
         return
 
     exchanges, universe_name = resolve_exchanges(args)
