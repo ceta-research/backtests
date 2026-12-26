@@ -4,8 +4,10 @@
 Uses a fake client (no key, no network). Verifies:
 - run_backtest_cloud() and run_screen_cloud() with no size, and examples/projects_example.py, fit the free plan.
 - run_backtest_cloud() sends its time limit, and passes a caller's cpu_count and ram_mb on.
-- The example's entry script gives the backtest the caller's API key, and the example deletes its project
-  after the run or a failed upload. A delete that fails keeps the run's outcome and exits non-zero.
+- run_backtest_cloud()'s and the example's entry scripts give the backtest the client's API key and base URL, and its
+  arguments.
+- The example deletes its project after the run or a failed upload. A delete that fails keeps the run's outcome and
+  exits non-zero.
 - The example lists the run's output files before the delete.
 - Every other call that starts a cloud run with a size fits the free plan too.
 - Mutants of each are caught.
@@ -128,7 +130,7 @@ def over_free(sizes):
 
 
 def default_run(module):
-    module["run_backtest_cloud"]("qarp")
+    module["run_backtest_cloud"]("qarp", "--preset us")
 
 
 def bigger_run(module):
@@ -193,7 +195,7 @@ def failed_delete_told(swap=None):
     return kept_result and str(raised) == "the run failed" and "p-1" in err
 
 
-def key_reaches_backtest(*args):
+def key_reaches_backtest():
     """Run the uploaded entry script on a stub backtest, which prints what it was given."""
     script = FakeClient.files[FakeClient.runs[0]["entry_path"]]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CR_", "TS_"))}
@@ -202,7 +204,7 @@ def key_reaches_backtest(*args):
         (Path(folder) / "qarp/backtest.py").write_text(STUB_BACKTEST, encoding="utf-8")
         (Path(folder) / "run.py").write_text(script, encoding="utf-8")
         run = subprocess.run([sys.executable, "run.py"], cwd=folder, env=env, capture_output=True, text=True)
-    return run.returncode == 0 and json.loads(run.stdout) == ["test-key", "test-url", ["backtest.py", *args]]
+    return run.returncode == 0 and json.loads(run.stdout) == ["test-key", "test-url", ["backtest.py", "--preset", "us"]]
 
 
 def key_removed():
@@ -242,10 +244,10 @@ def check_repo():
     sizes = size_sent(RUNNER, default_run)
     check(not over_free(sizes), "run_backtest_cloud's default is over the free plan")
     check(sizes.get("timeout_seconds") == 600, "run_backtest_cloud's default run doesn't send its time limit")
-    check(key_reaches_backtest(), "run_backtest_cloud's entry script lacks the client's key or base URL")
+    check(key_reaches_backtest(), "run_backtest_cloud's entry script lacks the client's key or base URL, or the arguments")
     check(passed_on(size_sent(RUNNER, bigger_run)), "run_backtest_cloud drops the caller's size")
     check(not over_free(size_sent(EXAMPLE, example_run)), f"{EXAMPLE} is over the free plan")
-    check(key_reaches_backtest("--preset", "us"), f"{EXAMPLE} gives its cloud run no API key")
+    check(key_reaches_backtest(), f"{EXAMPLE} gives its cloud run no API key")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project")
     example_with(run_error="the run failed")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project when the run fails")
@@ -279,10 +281,12 @@ def check_mutants():
     for lost in ("api_key", "base_url"):
         size_sent(RUNNER, default_run, (unset, unset.replace(f"cr.{lost}", lost)))
         check(not key_reaches_backtest(), f"mutant lived: the caller's {lost} option in place of the client's")
+    size_sent(RUNNER, default_run, ("args_list = args_str.split() if args_str else []", "args_list = []"))
+    check(not key_reaches_backtest(), "mutant lived: the backtest's arguments dropped")
     check(over_free(size_sent(EXAMPLE, example_run, ("cpu_count=1", "cpu_count=2"))),
           "mutant lived: example on 2 CPUs")
     size_sent(EXAMPLE, example_run, ("cr.api_key", "None"))
-    check(not key_reaches_backtest("--preset", "us"), "mutant lived: example without a key")
+    check(not key_reaches_backtest(), "mutant lived: example without a key")
     size_sent(EXAMPLE, example_run, ("cr.delete_project(project_id)", "pass"))
     check(not key_removed(), "mutant lived: example keeps the key in the project")
     late = ("    finally:\n", "    except ValueError:\n        pass\n    else:\n")
