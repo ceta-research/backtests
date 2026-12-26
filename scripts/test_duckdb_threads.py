@@ -41,11 +41,14 @@ COUNT = r'''
 import json, os, subprocess, sys
 
 def threads():
-    """This process's threads, as the OS counts them."""
+    """This process's threads, as the OS counts them, or None where neither way works (a sandbox, no ps)."""
     if os.path.exists("/proc/self/status"):
         with open("/proc/self/status") as fh:
             return int(next(line for line in fh if line.startswith("Threads:")).split()[1])
-    rows = subprocess.run(["ps", "-M", "-p", str(os.getpid())], capture_output=True, text=True, check=True)
+    try:
+        rows = subprocess.run(["ps", "-M", "-p", str(os.getpid())], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
     return len(rows.stdout.splitlines()) - 1
 '''
 
@@ -107,9 +110,11 @@ def installed_problems():
     """The helper as committed, on the installed DuckDB: threads as the OS counts them, and the settings."""
     got = child(HELPER_SRC, INSTALLED)
     f = []
-    if got["counts"][0] > 16:
+    if None in got["counts"]:
+        print("  not counted: this process's threads (no /proc, and ps -M didn't run); the settings are checked")
+    elif got["counts"][0] > 16:
         f.append(f"{got['counts'][0]} threads after the import, not 16 or fewer")
-    if any(b - a > 8 for a, b in zip(got["counts"], got["counts"][1:])):
+    elif any(b - a > 8 for a, b in zip(got["counts"], got["counts"][1:])):
         f.append(f"an open connection added more than 8 threads: {got['counts']}")
     if [v for _, v in got["settings"]] != ["4"] * (1 if OLD else 2):
         f.append(f"settings of a connection: {got['settings']}")
@@ -151,26 +156,27 @@ HELPER_MUTANTS = [
 # ---------------------------------------------------------------- who imports it
 
 
-def imported(body):
-    """The modules these statements import when they run, in order, function and class bodies left out."""
-    for node in body:
-        if isinstance(node, ast.Import):
-            yield from (a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            yield node.module
-        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            yield from imported(ast.iter_child_nodes(node))
+def imported(node):
+    """The modules `node` imports when it runs, in order, function bodies left out."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [node.module]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        return []
+    return [name for child in ast.iter_child_nodes(node) for name in imported(child)]
 
 
 def import_problem(source):
-    """Why `source` can start uncapped threads, or None: the first module it imports from outside the
-    standard library must be the helper."""
-    for name in imported(ast.parse(source).body):
-        if name == HELPER:
-            return None
-        if name.split(".")[0] not in sys.stdlib_module_names:
-            return f"imports {name} before {HELPER}"
-    return f"doesn't import {HELPER}"
+    """Why `source` can start uncapped threads, or None: it must import the helper at the top level, under no
+    condition, before it imports any other module from outside the standard library."""
+    for node in ast.parse(source).body:
+        for name in imported(node):
+            if name == HELPER and isinstance(node, ast.Import):
+                return None
+            if name != HELPER and name.split(".")[0] not in sys.stdlib_module_names:
+                return f"imports {name} before {HELPER}"
+    return f"doesn't import {HELPER} at its top level"
 
 
 def runner_source():
@@ -186,6 +192,8 @@ BAD_IMPORTS = {
     "a repo module first": f"from data_utils import get_prices\nimport {HELPER}\n",
     "numpy on the same line, first": f"import numpy, {HELPER}\n",
     "duckdb in a try block, first": f"try:\n    import duckdb\nexcept ImportError:\n    pass\nimport {HELPER}\n",
+    "duckdb in a class body, first": f"class A:\n    import duckdb\nimport {HELPER}\n",
+    "the helper under a condition": f"import typing\nif typing.TYPE_CHECKING:\n    import {HELPER}\nimport duckdb\n",
     "the helper inside a function": f"def f():\n    import {HELPER}\n",
 }
 

@@ -202,7 +202,8 @@ def bytes_failures(ref, tmp):
     runner = os.path.join(tmp, "runner.py")
     with open(runner, "w") as fh:
         fh.write(RUNNER)
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "PYTHONHASHSEED": "0"}
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "PYTHONHASHSEED": "0",
+           "OPENBLAS_NUM_THREADS": os.environ["OPENBLAS_NUM_THREADS"]}   # duckdb_threads set it, or the user did
     outs, procs = {}, {}
     for side, tree in (("base", base), ("head", ROOT)):
         outs[side] = os.path.join(tmp, f"out_{side}")
