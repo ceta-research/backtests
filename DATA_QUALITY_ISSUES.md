@@ -2354,7 +2354,8 @@ LSE, the exchange the filter commit flagged as worst-affected, moved excess +0.2
 The mechanism: prices are fetched in 10-day windows around each rebalance date, so
 `LAG`/`LEAD` inside the filter crosses a year-long gap at every window boundary and
 flags the **first row of each window** for any name that moved 30%+ over the year.
-With `offset_days=1` those rows are never read by `get_prices()`.
+With `offset_days=1`, `get_prices()` never reads those rows when the rebalance date is a
+trading day. When it isn't, the first row is the one it reads (see below).
 
 **Do not attribute a rerun delta to this filter without measuring it.** On `small-cap`
 the entire delta from the March run was FMP coverage drift, not the filter. Diagnostic
@@ -2376,7 +2377,7 @@ fcf-compounders markets and graham-number's Australia, France, South Africa and 
 among them).
 
 **Single benchmark years: the same bug (measured 2026-12-26).** Published and rerun files
-disagree on single benchmark years, by up to 4.2 points, in neighbouring years that offset
+disagree on single benchmark years, by up to 6.3 points, in neighbouring years that offset
 each other, so the 25-year CAGR stays the same. The old filter deleted the index bar that
 the run should have read, and `get_prices()` took the next one. The Sensex's 2000 in the
 July topics:
@@ -2390,28 +2391,27 @@ July topics:
 with the last bar of the July 2000 window and took the year's fall for a spike. When the
 rebalance date is itself a trading day, the first bar of the window is the one that
 `offset_days=1` skips, and deleting it changes nothing. So a year moves only
-where the rebalance date fell on a weekend or holiday, as in all 118 cases found. One bar
+where the rebalance date fell on a weekend or holiday, as in all 174 cases found. One bar
 ends a year and starts the next, which is why the moves offset.
 
-The run: the benchmark leg alone, on one fetch of the index bars, for 96 legs of low-debt,
-dividend-growth, rising-yield, dogs-of-dow, pe-mean-revert, graham-number and dcf-discount,
-with the published commit's code put back one change at a time. Figures count as equal
-within 0.01 points, the files' rounding.
+The run: the benchmark leg alone, on one fetch of the index bars, for 187 legs of the
+twelve second-wave topics and dcf-discount, with the published commit's code put back one
+change at a time. Figures count as equal within 0.01 points, the files' rounding.
 
 | Code | Result |
 |---|---|
-| current | equals the rerun file in every year of all 96 legs, so no index row was revised |
+| current | equals the rerun file in every year of all 187 legs, so no index row was revised |
 | current, no filter | the same |
-| old fetch window (10 days, not 11, in the five topics where it changed) | the same |
+| old fetch window (10 days, not 11, in the ten topics where it changed) | the same |
 | old local-midnight date bounds, in Dublin or Indian time | the same |
-| old filter | equals the published file in 39 of the 41 legs that moved |
-| old filter and old fetch window | equals the published file in all 41 |
+| old filter | equals the published file in 63 of the 68 legs that moved |
+| all of the published commit's price code | equals the published file in all 68 |
 
-- The two legs that also need the old window are Shanghai in dogs-of-dow and pe-mean-revert.
-  The window's length decides which bars the old filter compared, and so which it deleted.
+- The five legs that also need the old window are Shanghai in dogs-of-dow and pe-mean-revert,
+  and the US, Saudi Arabia (both on SPY) and Switzerland in dcf-discount. The window's length
+  decides which bars the old filter compared, and so which it deleted.
 - The cause covers every index that moved: the Sensex, Nikkei 225, SSE Composite, KOSPI,
-  OMX Stockholm 30, Hang Seng, SET Index and Bovespa, and in dcf-discount also SPY, the DAX,
-  the SMI and the TAIEX.
+  OMX Stockholm 30, Hang Seng, SET Index, Bovespa, STI, TAIEX, DAX, SMI and SPY.
 - dcf-discount Brazil is the control. Its published file is from March 2026, before the
   filter, and no year moved, though the old filter would have moved four.
 - Local-midnight bounds do move most years on a machine west of UTC, but the published files
