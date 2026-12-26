@@ -18,39 +18,15 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg, LagRule
-from data_utils import campaign_listing_label
+from data_utils import (generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg,
+                        LagRule, campaign_listing_label)
 from metrics import compute_metrics, compute_annual_returns, period_accounting
-from costs import tiered_cost, apply_costs
-from cli_utils import get_risk_free_rate, get_mktcap_threshold, REGIONAL_RISK_FREE_RATES
+from cli_utils import get_risk_free_rate
 
 from backtest import (
-    fetch_data_via_api, run_backtest, is_us_exchange, size_excluded,
-    DOGS_COUNT, BLUECHIP_COUNT, MIN_STOCKS, DEFAULT_FREQUENCY, LAG_RULES,
+    fetch_data_via_api, run_backtest, leg_rules, size_excluded,
+    GLOBAL_LEGS, BACKTEST_START, DEFAULT_FREQUENCY, LAG_RULES,
 )
-
-# Exchanges to test — ordered by expected data quality
-# Excluded exchanges (see DATA_QUALITY_ISSUES.md):
-#   ASX, SAO — broken adjClose (unadjusted stock splits, >1000x price ratios)
-EXCHANGE_CONFIGS = [
-    {"name": "US_MAJOR", "exchanges": ["NYSE", "NASDAQ", "AMEX"]},
-    {"name": "BSE", "exchanges": ["BSE"]},
-    {"name": "NSE", "exchanges": ["NSE"]},
-    {"name": "XETRA", "exchanges": ["XETRA"]},
-    {"name": "HKSE", "exchanges": ["HKSE"]},
-    {"name": "SHZ", "exchanges": ["SHZ"]},
-    {"name": "SHH", "exchanges": ["SHH"]},
-    {"name": "KSC", "exchanges": ["KSC"]},
-    {"name": "TSX", "exchanges": ["TSX", "TSXV"]},
-    {"name": "SET", "exchanges": ["SET"]},
-    {"name": "TAI", "exchanges": ["TAI"]},
-    {"name": "STO", "exchanges": ["STO"]},
-    {"name": "SIX", "exchanges": ["SIX"]},
-    {"name": "JPX", "exchanges": ["JPX"]},
-    {"name": "LSE", "exchanges": ["LSE"]},
-    {"name": "JNB", "exchanges": ["JNB"]},
-    {"name": "SAU", "exchanges": ["SAU"]},
-]
 
 
 def main():
@@ -74,12 +50,11 @@ def main():
     all_results = {}
     total_start = time.time()
 
-    for config in EXCHANGE_CONFIGS:
-        name = config["name"]
-        exchanges = config["exchanges"]
+    for name, exchanges in GLOBAL_LEGS:
         risk_free_rate = get_risk_free_rate(exchanges)
-        mktcap_threshold = get_mktcap_threshold(exchanges)
-        use_dow = is_us_exchange(exchanges)
+        rules = leg_rules(exchanges)
+        mktcap_threshold = rules["mktcap_min"]
+        use_dow = rules["use_dow"]
 
         strategy_label = "Dogs of the Dow" if use_dow else "High Yield Blue Chips"
 
@@ -92,9 +67,9 @@ def main():
 
         try:
             t0 = time.time()
-            rebalance_dates = generate_rebalance_dates(2000, 2025, args.frequency)
+            rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, args.frequency)
             lag = LagRule(LAG_RULES)
-            con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
+            con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag, use_dow=use_dow)
 
             if con is None:
                 print(f"  SKIPPED: No data for {name}")
@@ -177,10 +152,12 @@ def main():
                 "listing_filter": campaign_listing_label(exchanges),
                 "isin_dedup": True,
                 "lag_rule": lag.block(),
-                **({} if use_dow else {"size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, offset_days=1)}),
+                **({} if use_dow else {
+                    "size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, offset_days=1)}),
                 "avg_stocks_when_invested": round(avg_stocks, 1),
                 **({"exit_method": args.exit_method,
-                    "ltp": ltp.results_block(args.exit_method, valid, periods_per_year, risk_free_rate)} if ltp else {}),
+                    "ltp": ltp.results_block(args.exit_method, valid, periods_per_year, risk_free_rate)}
+                   if ltp else {}),
                 "portfolio": format_series(p),
                 "spy": format_series(b),
                 "comparison": {
@@ -236,9 +213,11 @@ def main():
     print(f"{'='*65}")
 
     # Print comparison table
-    print(f"\n{'Exchange':<12} {'CAGR':>8} {'SPY':>8} {'Excess':>8} {'Sharpe':>8} {'MaxDD':>8} {'Cash':>6} {'Stocks':>7}")
+    print(f"\n{'Exchange':<12} {'CAGR':>8} {'SPY':>8} {'Excess':>8} {'Sharpe':>8} "
+          f"{'MaxDD':>8} {'Cash':>6} {'Stocks':>7}")
     print("-" * 75)
-    for name, r in sorted(all_results.items(), key=lambda x: x[1].get("portfolio", {}).get("cagr", 0) or 0, reverse=True):
+    for name, r in sorted(all_results.items(), key=lambda x: x[1].get("portfolio", {}).get("cagr", 0) or 0,
+                          reverse=True):
         if r.get("status") != "completed":
             print(f"{name:<12} {'SKIPPED':>8} ({r.get('status', 'unknown')})")
             continue

@@ -480,13 +480,14 @@ def failures(mod, src):
 
 
 RUNNER = os.path.join(ROOT, "dogs-of-dow", "run_all_exchanges.py")
-RUNNER_KEY = ('**({} if use_dow else {"size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold,'
-              ' offset_days=1)}),')
+RUNNER_KEY = ('**({} if use_dow else {\n'
+              '                    "size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, '
+              'offset_days=1)}),')
 
 
 def runner_failures(text):
     """run_all_exchanges.py can't run offline: its results must carry the same block, off the Dow leg only."""
-    ok = RUNNER_KEY in text and "is_us_exchange, size_excluded," in text and "offset_days=1,\n" in text
+    ok = RUNNER_KEY in text and "leg_rules, size_excluded," in text and "offset_days=1,\n" in text
     return [] if ok else ["runner: results record size_excluded at run_backtest's offset_days"]
 
 
@@ -515,7 +516,7 @@ P_SCREEN = "mktcap_min, ceiling, BLUECHIP_COUNT,"
 P_COUNT = "[target_epoch, earliest_epoch, ceiling, mktcap_min]"
 LEG_CCY = '[get_local_currency(exchanges) or "USD"]'
 FX_FROM = "utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))"
-FX_TO = "AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})"
+FX_TO = "AND dateEpoch <= {utc_epoch(end)})"
 SHS_FETCH = "WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}"
 RETYPE = ('            con.execute("DROP TABLE shares_cache")\n            con.execute("CREATE TABLE shares_cache('
           'symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")\n')
@@ -672,7 +673,7 @@ MUTANTS = {
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "hk fetch: one FX query"),
     "FX fetch starts a day late": ([(FX_FROM, FX_FROM.replace("FX_MAX_STALE_DAYS)", "FX_MAX_STALE_DAYS - 1)"))],
                                    "offset 0 size DAY0.HK"),
-    "FX fetch ends a day early": ([(FX_TO, FX_TO.replace("days=11", "days=10"))], "hk size DAY11.HK"),
+    "FX fetch ends a day early": ([(FX_TO, FX_TO.replace("end", "end - timedelta(days=1)"))], "hk size DAY11.HK"),
     "FX fetch without the leg's own rate": ([("SELECT UNNEST([l.ccy, s.c]) AS c", "SELECT UNNEST([s.c]) AS c")],
                                             "hk fetch: one FX query"),
     # the counters and the results

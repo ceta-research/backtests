@@ -34,7 +34,8 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
+from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
+                        generate_rebalance_dates, RunWindow, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, entry_buyable_prices, LtpExits,
                         add_exit_method_arg, utc_epoch,
@@ -43,7 +44,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_mktcap_threshold, get_risk_free_rate,
+                       floor_rules, get_risk_free_rate,
                        EXCHANGE_PRESETS)
 
 # --- Config ---
@@ -51,23 +52,32 @@ CCC_LOW = 30       # Below this = "low CCC" (capital-efficient)
 CCC_HIGH = 90      # Above this = "high CCC" (capital-intensive)
 LAG_RULES = LAG_RULES_V2
 EXCLUDED_SECTORS = ("Financial Services",)  # CCC meaningless for banks/insurance
-START_YEAR = 2000
+BACKTEST_START = 2000
 END_YEAR = 2025
+DEFAULT_FREQUENCY = "annual"
+DEFAULT_REBALANCE_MONTHS = [4]  # April
 # Per bucket: fewer names buyable at entry -> that bucket is cash. Not named MIN_STOCKS:
 # test_floor_guard.py drives every MIN_STOCKS topic as a one-book topic; this one has four buckets.
 MIN_BUCKET_STOCKS = 10
 TRACKS = ("low", "mid", "high", "low_decreasing")
 
-GLOBAL_PRESETS = [
+GLOBAL_LEGS = [(name, EXCHANGE_PRESETS[name]["exchanges"]) for name in (
     "us", "india", "germany", "china", "hongkong", "japan", "canada",
     "uk", "switzerland", "sweden", "korea", "brazil",
     "taiwan", "singapore", "southafrica", "france",
-]
+)]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch CCC data and prices into DuckDB."""
+leg_rules = floor_rules
+
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None, win=None):
+    """Fetch CCC data and prices into DuckDB.
+
+    A screen passes win to cut price windows at the last completed day.
+    """
     lag = lag if lag is not None else LagRule(LAG_RULES)
+    win = win if win is not None else RunWindow.typed()
     # Campaign listing rule: XETRA/SIX home country, LSE pence lines.
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -141,7 +151,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_price's [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)  # covers get_price's [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -170,6 +180,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count:,} price rows")
@@ -177,7 +188,15 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def low_ccc_rows(picks):
+    """The full Low CCC book, shortest cycle first, then symbol."""
+    rows = [(sym, p["mcap"], p["ccc"], p["ccc_change"] if p["ccc_prior"] is not None else None,
+             int(p["direction"] == "decreasing"))
+            for sym, p in picks.items() if p["bucket"] == "low"]
+    return sorted(rows, key=lambda row: (row[2], row[0]))
+
+
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen stocks by CCC at a rebalance date.
 
     Reads each FY row from the day lag rule lr-2 makes it public.
@@ -185,6 +204,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     Returns dict: {symbol: {"ccc": float, "ccc_prior": float|None,
                              "ccc_change": float|None, "bucket": str,
                              "direction": str, "mcap": float}}
+    With figures=True returns low_ccc_rows of that dict as (symbol, market_cap, ccc, ccc_change, improving).
     """
     target_epoch = utc_epoch(target_date)
 
@@ -246,7 +266,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
             "mcap": mcap,
         }
 
-    return result
+    return low_ccc_rows(result) if figures else result
 
 
 def get_price(con, symbol, target_date, offset_days=0):
@@ -637,8 +657,8 @@ def print_summary(m):
         if lvs.get('information_ratio') is not None:
             print(f"  Information Ratio: {lvs['information_ratio']:.3f}")
         if lvs.get('up_capture') is not None:
-            print(f"  Up Capture: {lvs['up_capture']:.1f}%  |  "
-                  f"Down Capture: {lvs['down_capture']:.1f}%")
+            down = f"{lvs['down_capture']:.1f}%" if lvs.get('down_capture') is not None else "N/A"
+            print(f"  Up Capture: {lvs['up_capture']:.1f}%  |  Down Capture: {down}")
         if lvs.get('beta') is not None:
             print(f"  Beta: {lvs['beta']:.3f}  |  Alpha: {lvs['alpha']:+.2f}%")
 
@@ -667,7 +687,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         )
 
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
     mktcap_label = (f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9
                     else f"{mktcap_threshold/1e6:.0f}M")
     use_costs = not args.no_costs
@@ -683,7 +703,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
                  exchanges, signal_desc)
     print(f"  Portfolios: Low (<{CCC_LOW}d), Mid ({CCC_LOW}-{CCC_HIGH}d), "
           f"High (>{CCC_HIGH}d), Low+Decreasing; cash if <{MIN_BUCKET_STOCKS} buyable")
-    print(f"  Rebalancing: Annual (April 1), {START_YEAR}-{END_YEAR}")
+    print(f"  Rebalancing: Annual (April 1), {BACKTEST_START}-{END_YEAR}")
     print(f"  Costs: {'size-tiered' if use_costs else 'none'}, "
           f"Rf: {risk_free_rate*100:.1f}%")
     print(f"  Execution: {exec_model}, Benchmark: {benchmark_name} ({benchmark_symbol})")
@@ -693,7 +713,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
 
     print("\nPhase 1: Fetching data via API...")
     rebalance_dates = generate_rebalance_dates(
-        START_YEAR, END_YEAR, "annual", months=[4]
+        BACKTEST_START, END_YEAR, DEFAULT_FREQUENCY, months=DEFAULT_REBALANCE_MONTHS
     )
     t0 = time.time()
     lag = LagRule(LAG_RULES)
@@ -767,8 +787,8 @@ def main():
 
     if args.global_bt:
         all_results = {}
-        for preset_name in GLOBAL_PRESETS:
-            preset = EXCHANGE_PRESETS[preset_name]
+        for preset_name, exchanges in GLOBAL_LEGS:
+            preset = {"name": EXCHANGE_PRESETS[preset_name]["name"], "exchanges": exchanges}
             print(f"\n{'#' * 80}")
             print(f"# Exchange: {preset['name']} ({preset_name})")
             print(f"{'#' * 80}")

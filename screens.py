@@ -136,6 +136,7 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     If given, the signal dict is cleared and filled with the signal from the backtest's optional select.
     Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
+    The fetch and selector also receive provisional if they take it, so they can use a stand-in entry bar.
     The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. On a provisional
     day whose entry window isn't over, the same-security dedup prefers a line that traded on the TRADED_DAYS days
     to day (loaded before selection); on every day, any selected line with no such bar leaves the list without a
@@ -151,8 +152,10 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     with_signal = selector is not None
     if not with_signal:
         selector = mod.screen_stocks
-    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, rules)
-    select_kw = _accepted_kwargs(selector, {**rules, "figures": True, "offset_days": offset_days})
+    is_provisional = provisional(day, today)
+    options = {**rules, "provisional": is_provisional}
+    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, options)
+    select_kw = _accepted_kwargs(selector, {**options, "figures": True, "offset_days": offset_days})
     unused = set(rules) - set(fetch_kw) - set(select_kw)
     if unused:
         name = "select" if with_signal else "screen_stocks"
@@ -163,7 +166,7 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
         return []
     try:
         live = traded(client, exchanges, day, verbose=verbose)
-        if provisional(day, today):
+        if is_provisional:
             con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
                         [sorted(live)])
             dedup_ctx = data_utils.dedup_prefer_traded("traded_symbols")

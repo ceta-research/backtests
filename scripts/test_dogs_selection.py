@@ -165,8 +165,8 @@ def failures(src):
     return out
 
 
-ROWNUM = ("                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,"
-          " dividendYield DESC NULLS LAST) AS rn\n                FROM ratios_cache\n"
+ROWNUM = ("                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,\n"
+          "                        dividendYield DESC NULLS LAST) AS rn\n                FROM ratios_cache\n"
           "                WHERE avail_epoch <= ? AND ")
 R_DOW = "SELECT symbol, dividendYield, filing_epoch,\n" + ROWNUM      # the Dow branch's latest_ratios
 R_XUS = "SELECT symbol, dividendYield,\n" + ROWNUM                    # the non-US branch's
@@ -178,6 +178,7 @@ P_DOW = "[target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT
 P_XUS = ("[target_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,\n"
          "              target_epoch, earliest_epoch, DOGS_COUNT]")
 WRAP = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})\n"
+WRAP_XUS = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0, prices_table=prices_table)})\n"
 PRICED = "                WHERE priced\n"   # the non-US entry-price test sits between the dedup and the cut
 CUT_DOW, CUT_XUS = "ORDER BY dividendYield DESC, symbol", "ORDER BY marketCap DESC, symbol"
 FETCH = "WHERE period = 'FY' AND {sym_filter_sql}"
@@ -209,10 +210,10 @@ MUTANTS = {
     "metrics bounds swapped (non-US)": (P_XUS, P_XUS.replace("[target_epoch, earliest_epoch", "[earliest_epoch, target_epoch")),
     # the same-security dedup: gone, or after the top-N cut
     "no dedup (Dow)": ("\n            " + WRAP, "\n            FROM ({candidates})\n"),
-    "no dedup (non-US)": ("\n                " + WRAP, "\n                FROM ({candidates})\n"),
+    "no dedup (non-US)": ("\n                " + WRAP_XUS, "\n                FROM ({candidates})\n"),
     "cut before dedup (Dow)": (WRAP + "            " + CUT_DOW, WRAP.replace(
         "candidates,", f"'SELECT * FROM (' + candidates + ') {CUT_DOW} LIMIT 10',") + "            " + CUT_DOW),
-    "cut before dedup (non-US)": (WRAP + PRICED + "                " + CUT_XUS, WRAP.replace(
+    "cut before dedup (non-US)": (WRAP_XUS + PRICED + "                " + CUT_XUS, WRAP_XUS.replace(
         "candidates,", f"'SELECT * FROM (' + candidates + ') {CUT_XUS} LIMIT 30',") + PRICED + "                " + CUT_XUS),
     # the old bug's other half, were it added: only paying (or non-missing) filings loaded into the cache
     "yield-passing-only fetch": (FETCH, FETCH.replace("AND", "AND dividendYield > 0 AND")),
