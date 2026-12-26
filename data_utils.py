@@ -5157,8 +5157,8 @@ class ListingGuard:
 # its date. No topic runs it yet: every topic takes it in one library-wide rerun.
 
 class FirstBarRule(RowGuard):
-    """One screened book's first-bar rule. Apply pool_sql before the same-security dedup, any percentile, quintile
-    or sector or industry figure a score is measured against, the minimum-name count and the top-N cut."""
+    """One screened book's first-bar rule. Apply pool_sql before every step that sets one line against another or
+    counts lines, inside the ranked query too: METHODOLOGY.md, Listing Date, "Where it goes"."""
 
     VERSION = "fb-1"
     RULE = ("At each rebalance, lines with no stock_eod row dated on or before that date leave the pool before "
