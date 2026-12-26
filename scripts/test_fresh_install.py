@@ -2,10 +2,10 @@
 """Offline check that a fresh install runs every script's --help (no network, no key).
 
 requirements.txt names each third-party module a tracked .py imports, and nothing else, and pairs-cointegration's
-statistics, which turn any error into "no pair", work on the installed ones. --help on every
-backtest.py, screen.py and run_all_exchanges.py, and on every other script that uses argparse, exits 0, prints its
-usage first and writes no file, with no API key set. The scripts run from a temp copy of the tracked .py files, so
-one that runs in place of helping can't touch the committed results. Scripts that take no option and have no parser,
+statistics, which turn any error into "no pair", work on the installed ones. --help on every backtest.py, screen.py
+and run_all_exchanges.py, and on every other script that uses argparse, exits 0, prints its usage first and makes no
+file or folder, with no API key set. The scripts run from a temp copy of the tracked .py files, so one that runs in
+place of helping can't touch the committed results. Scripts that take no option and have no parser,
 most generate_charts.py among them, aren't covered.
 
 The four runners that pass unknown arguments by (RUNNERS) run with their backtest.py swapped for a stand-in that
@@ -115,7 +115,8 @@ def copy_tree(folder):
 
 
 def files(folder):
-    return {p.relative_to(folder).as_posix(): p.stat().st_mtime_ns for p in folder.rglob("*") if p.is_file()}
+    """{path: modified time}, a folder's as None: writing inside one moves its time."""
+    return {p.relative_to(folder).as_posix(): None if p.is_dir() else p.stat().st_mtime_ns for p in folder.rglob("*")}
 
 
 def run_script(folder, path, *args):
@@ -147,7 +148,7 @@ def help_failures(folder, paths):
         fails = [f for f in pool.map(lambda p: help_failure(folder, p), paths) if f]
     after = files(folder)
     return fails + [f"--help wrote or removed {p}" for p in sorted(before.keys() | after.keys())
-                    if after.get(p) != before.get(p)]
+                    if after.get(p, "gone") != before.get(p, "gone")]
 
 
 def runner_failures(folder, topic):
@@ -169,6 +170,9 @@ HELP_MUTANTS = {
     "gap-up-scalp asks for its key before it parses": (
         "gap-up-scalp/backtest.py", '\nif __name__ == "__main__":\n', '\nif __name__ == "__main__":\n' + CLIENT,
         "No API key provided"),
+    "low-pe's runner makes its results folder before it parses": (
+        "low-pe/run_all_exchanges.py", '"results"\n', '"results"\nRESULTS_DIR.mkdir(exist_ok=True)\n',
+        "--help wrote or removed low-pe/results"),
     "a bare % in a help string": (
         "graham-timing/screen.py", 'help="Max stocks to return', 'help="Top 5% of stocks to return',
         "graham-timing/screen.py --help exits 1"),
