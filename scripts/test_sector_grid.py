@@ -142,6 +142,7 @@ def t1_sql_and_grid_share_price_end(topic):
             con = mod.fetch_data(None, ["HKSE"], 1e9, benchmark_symbol="^HSI")
         con.close()
         price_sql = dict(captured)["prices_cache"]
+        assert ">= '1999-01-01'" in price_sql, price_sql
         assert f"<= '{mod.PRICE_END_DATE.isoformat()}'" in price_sql, price_sql
         assert f"<= {mod.PRICE_WINDOW_DAYS}" in price_sql, price_sql
 
@@ -298,12 +299,13 @@ def shared_frequency_dates():
     assert grid(2024, 2024, "monthly", end_date=date(2024, 2, 29)) == [date(2024, 1, 1), date(2024, 2, 1)]
     assert grid(2024, 2024, "annual", end_date=date(2023, 12, 31)) == []
     assert grid(2024, 2023, "monthly") == grid(2024, 2024, "annual", []) == []
-    for frequency, months in (("weekly", None), ("annual", [0])):
+    for frequency, months, default in (("weekly", None, None), ("annual", [0], None),
+                                       ("semi-annual", [4, 10], "semiannual")):
         try:
-            grid(2024, 2024, frequency, months)
+            grid(2024, 2024, frequency, months, default_frequency=default)
         except ValueError:
             continue
-        raise AssertionError((frequency, months))
+        raise AssertionError((frequency, months, default))
 
 
 def t6_frequency_prices_and_years(topic):
@@ -327,6 +329,9 @@ def t6_frequency_prices_and_years(topic):
                 CROSS JOIN range(37) months(m) CROSS JOIN range(1, 3) days(d)
             """)
         con.execute(f"CREATE TABLE {table} AS {sql}")
+        if table == "prices_cache":
+            fetched = con.execute("SELECT DISTINCT month(trade_date) FROM prices_cache").fetchall()
+            assert {m for (m,) in fetched} == set(months), (frequency, fetched)
         return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
     mod.query_parquet = local_query

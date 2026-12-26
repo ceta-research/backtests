@@ -1165,10 +1165,11 @@ def generate_rebalance_dates(start_year, end_year, frequency, months=None, *,
     Returns:
         list[date] - sorted rebalance dates (first day of month)
     """
+    if default_frequency is not None and default_frequency not in REBALANCE_MONTHS:
+        raise ValueError(f"Unknown default frequency: {default_frequency}. Use: {', '.join(REBALANCE_MONTHS)}")
     if months is None or (default_frequency is not None and frequency != default_frequency):
         if frequency not in REBALANCE_MONTHS:
-            raise ValueError(f"Unknown frequency: {frequency}. "
-                             f"Use: monthly, quarterly, semi-annual, annual")
+            raise ValueError(f"Unknown frequency: {frequency}. Use: {', '.join(REBALANCE_MONTHS)}")
         months = REBALANCE_MONTHS[frequency]
 
     dates = []
