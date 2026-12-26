@@ -59,7 +59,7 @@ export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; th
 ```
 
 - No Python version is pinned. Use 3.12 or later: `volume-confirmed-momentum/generate_charts.py` uses 3.12 f-string syntax, and `scripts/verify_floor_guard.py` parses it.
-- `requirements.txt` names every package a tracked `.py` imports (`scripts/test_fresh_install.py` checks it). statsmodels stays below 0.16, where `adfuller` returns another type: `pairs-cointegration/backtest.py` turns any error in its statistics into "no pair".
+- `requirements.txt` names every package a tracked `.py` imports (`scripts/test_fresh_install.py` checks it).
 - Key lookup: `--api-key`, then `CR_API_KEY`, then `TS_API_KEY`. `--base-url`, `CR_BASE_URL` or `TS_BASE_URL` override `cr_client.DEFAULT_BASE_URL`.
 - The checkout is about 380 MB: `*/results/` hold 299 MB and `*/charts/` 75 MB.
 

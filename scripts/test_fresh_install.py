@@ -5,8 +5,8 @@ requirements.txt names each third-party module a tracked .py imports, and nothin
 statistics, which turn any error into "no pair", work on the installed ones. --help on every backtest.py, screen.py
 and run_all_exchanges.py, and on every other script that uses argparse, exits 0, prints its usage first and makes no
 file or folder, with no API key set. The scripts run from a temp copy of the tracked .py files, so one that runs in
-place of helping can't touch the committed results. Scripts that take no option and have no parser,
-most generate_charts.py among them, aren't covered.
+place of helping can't touch the committed results. A script with no parser isn't covered: most generate_charts.py,
+which take no option, and the tools in scripts/ that read sys.argv themselves.
 
 The four runners that pass unknown arguments by (RUNNERS) run with their backtest.py swapped for a stand-in that
 records its command line: --help starts none, and a run hands every market its --exit-method.
@@ -72,6 +72,9 @@ def third_party(sources):
     return found
 
 
+USED = third_party(SOURCES)
+
+
 def requirement(line):
     m = re.match(r"\s*([A-Za-z0-9._-]+)", line)
     return m and m.group(1).lower()
@@ -79,9 +82,8 @@ def requirement(line):
 
 def requirement_failures(text):
     listed = {requirement(line) for line in text.splitlines()} - {None}
-    used = third_party(SOURCES)
-    return ([f"{used[m]} imports {m}, which requirements.txt lacks" for m in sorted(used.keys() - listed)]
-            + [f"requirements.txt lists {m}, which nothing imports" for m in sorted(listed - used.keys())])
+    return ([f"{USED[m]} imports {m}, which requirements.txt lacks" for m in sorted(USED.keys() - listed)]
+            + [f"requirements.txt lists {m}, which nothing imports" for m in sorted(listed - USED.keys())])
 
 
 def cointegration_failures(break_adf=False):
@@ -220,6 +222,10 @@ def main():
         for name, (path, old, new, expect) in HELP_MUTANTS.items():
             mutant_caught(copy, name, path, old, new, expect, lambda: help_failures(copy, [path]))
 
+    # A fresh copy: a results folder a mutant left would hide a runner that no longer makes its own.
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = pathlib.Path(tmp).resolve()
+        copy_tree(copy)
         for topic in RUNNERS:
             (copy / topic / "backtest.py").write_text(STAND_IN, encoding="utf-8")
         fails = [f for topic in RUNNERS for f in runner_failures(copy, topic)]
@@ -227,7 +233,7 @@ def main():
         for name, (topic, old, new, expect) in RUNNER_MUTANTS.items():
             mutant_caught(copy, name, f"{topic}/run_all_exchanges.py", old, new, expect,
                           lambda: runner_failures(copy, topic))
-    print(f"test_fresh_install: PASS ({len(third_party(SOURCES))} requirements, --help on {len(scripts)} scripts, "
+    print(f"test_fresh_install: PASS ({len(USED)} requirements, --help on {len(scripts)} scripts, "
           f"{len(HELP_MUTANTS) + len(RUNNER_MUTANTS) + 4} mutants caught)")
 
 
