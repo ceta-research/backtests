@@ -92,12 +92,6 @@ SCHEMA_EXEMPT = {
 HOLDINGS_EXEMPT = {
     "capex-efficiency": "has no holdings key at all",
 }
-# Pre-existing environment gap, not touched by this change: statsmodels is not
-# installed and pairs-cointegration imports adfuller at module scope. Verified
-# untouched (`git status --porcelain pairs-cointegration/` is empty).
-IMPORT_EXEMPT = {
-    "pairs-cointegration": "needs statsmodels, not installed in this venv",
-}
 # Topics rerun in the B005 campaign: their results/ and charts/ data files are in scope.
 RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conversion", "graham-net-net",
                 # wave 2
@@ -116,6 +110,8 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    # requirements.txt names every package the scripts import.
+    "requirements.txt",
     # The audit and topic backtests share the cause and handling of a wrong vendor dividend yield.
     "dividend_yield.py",
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
@@ -1656,12 +1652,8 @@ def main():
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
         except Exception as e:
-            if t in IMPORT_EXEMPT:
-                continue
             bad.append((t, f"{e.__class__.__name__}: {e}"))
-    print(f"2 IMPORT    {len(all_topics) - len(bad) - len(IMPORT_EXEMPT)}"
-          f"/{len(all_topics) - len(IMPORT_EXEMPT)} ok "
-          f"(exempt: {list(IMPORT_EXEMPT)})")
+    print(f"2 IMPORT    {len(all_topics) - len(bad)}/{len(all_topics)} ok")
     for b in bad:
         print("    FAIL", b)
     fails += bad

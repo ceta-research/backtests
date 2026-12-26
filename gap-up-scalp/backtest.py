@@ -22,6 +22,7 @@ Borrows from ATO_Simulator:
 Benchmark: equal-weight all liquid NSE stocks, open-to-close, same days.
 """
 
+import argparse
 import sys
 import math
 import json
@@ -370,6 +371,10 @@ def run(cfg: dict, client: CetaResearch, verbose=True) -> dict:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    ).parse_args()
     client = CetaResearch()
 
     # ── Single run with default params ────────────────────────────────────────

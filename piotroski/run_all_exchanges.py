@@ -46,10 +46,12 @@ EXCHANGES_TO_TEST = [
 
 
 def main():
-    verbose = "--verbose" in sys.argv or "-v" in sys.argv
-    ap = argparse.ArgumentParser(add_help=False)
+    ap = argparse.ArgumentParser(description="Run the Piotroski F-Score backtest across all eligible exchanges.")
+    ap.add_argument("--verbose", "-v", action="store_true", help="Show each backtest's output.")
     add_exit_method_arg(ap)
-    exit_method = ap.parse_known_args()[0].exit_method
+    args = ap.parse_known_args()[0]
+    verbose = args.verbose
+    exit_method = args.exit_method
 
     results_dir = os.path.join(os.path.dirname(__file__), "results")
     os.makedirs(results_dir, exist_ok=True)
