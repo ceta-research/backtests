@@ -33,6 +33,10 @@ python3 qarp/screen.py --cloud --preset us
 python3 qarp/backtest.py --cloud --preset us
 ```
 
+The screens of the three strategies above run on every plan. The backtests, and other
+screens that load years of history, read more rows than the Free plan returns, so they need
+the Basic plan or higher.
+
 ## Three ways to run
 
 ### 1. Local mode (default)
@@ -96,10 +100,11 @@ The `cr_client.py` client provides four API groups:
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
 `query()` uses your plan's defaults when you omit `timeout`, `memory_mb` and `threads`.
-The server stops the query when it reaches the timeout in seconds. The client rounds
-fractional seconds up. If the timeout exceeds your plan's limit, the client prints
-a warning to stderr and retries once at the limit. The server refuses requests
-for more memory (in MB) or threads than your plan allows.
+The server stops the query when it reaches the timeout in seconds, rounded up. If you
+ask for more time, memory (in MB) or threads than your plan allows, the client prints
+a line to stderr and runs the query at your plan's limit. It remembers the limit for
+later queries, so make a new client after a plan upgrade. If a query then times out or
+runs out of memory, the error names what the client lowered.
 
 `query_saved()` accepts and sends the same three arguments, but the API doesn't apply
 them to saved queries yet: those run at your plan's defaults.

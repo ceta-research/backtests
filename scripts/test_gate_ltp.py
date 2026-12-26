@@ -9,6 +9,8 @@ import os
 import sys
 import tempfile
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_ltp as gate  # noqa: E402
 
