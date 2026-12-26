@@ -844,11 +844,12 @@ def measured_span(entry, *, bar_years=False, default=None):
     """Years covered by a shortened benchmark, or None for a full window."""
     if not entry.get("window_truncated"):
         return None
+    fallback = entry.get("window_label", default)
     if bar_years:
         years = [r["year"] for r in entry.get("annual_returns") or []]
-        return f"{min(years)}-{max(years)}"
+        return f"{min(years)}-{max(years)}" if years else fallback
     start, end = entry.get("measured_start"), entry.get("measured_end")
-    return f"{start[:4]}-{end[:4]}" if start and end else entry.get("window_label", default)
+    return f"{start[:4]}-{end[:4]}" if start and end else fallback
 
 
 def ranked_legs(data, labels, *, label_index=1, idle=(), bar_years=False):

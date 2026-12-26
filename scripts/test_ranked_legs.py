@@ -23,6 +23,12 @@ def check_spans():
     assert charts.measured_span(dict(short, measured_end="")) == "custom"
     bare = {"window_truncated": True}
     assert charts.measured_span(bare) is None
+    for missing in ({}, {"annual_returns": []}, {"annual_returns": None}):
+        assert charts.measured_span({**short, **missing}, bar_years=True, default="n/a") == "custom"
+        assert charts.measured_span({**bare, **missing}, bar_years=True, default="n/a") == "n/a"
+    assert charts.measured_span(bare, bar_years=True) is None
+    bars = dict(short, annual_returns=[{"year": 2025}, {"year": 2013}])
+    assert charts.measured_span(bars, bar_years=True) == "2013-2025"
     for row, span in ((bare, ""), (dict(bare, window_label=None), "None"), (short, "2013-2026")):
         assert f"Norway (measured {span} only)" in charts.short_window_lines({"OSL": row}, ["OSL"])[0]
 
