@@ -6,8 +6,10 @@ draws, no content topic targeted twice), the content topics whose images come fr
 a bulk run naming each content topic it doesn't know and counting it in --apply's exit, a mapped topic with
 no charts/ counted as unmatched, a single-topic run naming no other topic, roe-dupont's {key}_{N}_{key}_
 chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), the older name forms resolving as before, --apply writing only the named topic and
-never a skipped region, the bare --apply refusal, CONTENT_DIR, pead's and beat-streaks' generators drawing
-every image of their posts from the results files git tracks, pead --global rewriting those files, and
+never a skipped region, the bare --apply refusal, CONTENT_DIR, a post that shows a chart under another name
+(IMAGE_SOURCES) getting that chart and no other, the POSTS topics' generators drawing the listed post images
+from the results files git tracks, low-pe's UK chart drawing the UK leg, dcf-threshold's output folder, pead
+--global rewriting pead's files, and
 beat-streaks' charts naming the years their events fall in, with the legend clear of the plot. The script runs with ROOT and CONTENT pointed at
 temporary trees, so nothing of either repo is written. Needs the history (git show ac956ee) and matplotlib.
 
@@ -17,7 +19,9 @@ Usage:
 import contextlib
 import importlib.util
 import io
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,14 +45,25 @@ NEW_PAIRS = {
 OWN = {"dividend-01-high-yield", "index-02-additions", "index-03-removals", "ai-runbooks"}
 QARP_CHART = ("qarp", "factor-02-qarp", "us", "1_us_cumulative_growth.png")
 # topic: (generator flags, its posts' images)
-EVENT_POSTS = {
+POSTS = {
     "pead": ([], [f"{r}/1_{r}_car_by_window.png" for r in ("us", "india", "japan", "taiwan", "canada", "china")]
              + ["comparison/3_global_exchange_comparison.png"]),
     "beat-streaks": (["--all-exchanges"],
                      [f"{r}/{n}_{r}_{chart}.png" for r in ("us", "india", "japan", "taiwan", "canada", "brazil")
                       for n, chart in ((1, "car_by_streak"), (2, "car_progression"))]
                      + ["comparison/3_exchange_comparison.png"]),
+    "dcf-threshold": ([], [f"{r}/{n}_{key}_{chart}.png" for r, key in (("us", "nyse_nasdaq_amex"), ("india", "bse_nse"),
+                                                                       ("uk", "lse"), ("canada", "tsx"))
+                           for n, chart in ((1, "cumulative_growth"), (2, "annual_returns"))]
+                      + ["comparison/1_comparison_cagr.png", "comparison/2_comparison_drawdown.png"]),
+    **{topic: ([], [f"{r}/1_{r}_cumulative_growth.png", f"{r}/2_{r}_annual_returns.png"])
+       for topic, r in (("etf-crowding", "india"), ("etf-rebalancing", "india"), ("graham-timing", "us"))},
+    "low-pe": ([], ["uk/1_uk_cumulative_growth.png"]),
+    "fcf-compounders": ([], ["germany/1_germany_cumulative_growth.png"]),
+    "market-share": ([], ["comparison/comparison_cagr_excess.png"]),
 }
+# The India posts' runs: (strategy CAGR, Sensex CAGR) as their tables print them.
+INDIA_POSTS = {"etf-crowding": (6.39, 12.97), "etf-rebalancing": (6.51, 12.97)}
 # The markets pead's comparison chart draws: it skips one with no file and says nothing.
 PEAD_LEGS = {"NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET",
              "SIX", "STO"}
@@ -249,6 +264,8 @@ def older_forms_resolve_as_before(mod, tmp):
          "1_nyse_nasdaq_amex_annual_returns.png"),
         (["hkse_cumulative_growth.png"], "1_hongkong_cumulative_growth.png", "hongkong",
          "hkse_cumulative_growth.png"),
+        (["amex+nasdaq+nyse_annual_returns.png", "nyse_nasdaq_amex_annual_returns.png"], "2_us_annual_returns.png", "us",
+         "nyse_nasdaq_amex_annual_returns.png"),
     ]
     for i, (present, blog, region, want) in enumerate(cases):
         for name in present:
@@ -299,16 +316,31 @@ def tracked(*paths):
                           capture_output=True, text=True, check=True).stdout.split()
 
 
-def event_study_posts_draw_from_tracked_results(mod, tmp):
+def staged_topics(tmp, *topics):
+    """The root modules and the topics' files as staged, under tmp: an uncommitted file or edit in the checkout
+    can't stand in for a missing one. An older BSE and NSE run is left out, so it can't stand in for the NSE one."""
+    files = tracked(":(glob)*.py", *topics, ":(exclude)*/charts/*", ":(exclude)*.csv",
+                    *(f":(exclude){t}/results/returns_BSE_NSE.json" for t in INDIA_POSTS))
+    subprocess.run(["git", "-C", ROOT, "checkout-index", f"--prefix={tmp}/", "--", *files], check=True)
+
+
+def draw(root, topic, *flags):
+    return subprocess.run([sys.executable, os.path.join(root, topic, "generate_charts.py"), *flags],
+                          capture_output=True, text=True, env={**os.environ, "MPLBACKEND": "Agg"})
+
+
+def posts_draw_from_tracked_results(mod, tmp):
     legs = {os.path.basename(p)[len("pead_"):-len(".json")] for p in tracked("pead/results/pead_*.json")}
     need(legs == PEAD_LEGS, f"pead's tracked legs: missing {sorted(PEAD_LEGS - legs)}, extra {sorted(legs - PEAD_LEGS)}")
     t = Trees(mod, tmp)
-    # The files as staged, so an uncommitted file or edit in the checkout can't stand in for a missing one.
-    files = tracked(":(glob)*.py", *EVENT_POSTS, ":(exclude)*/charts/*", ":(exclude)*.csv")
-    subprocess.run(["git", "-C", ROOT, "checkout-index", f"--prefix={t.root}/", "--", *files], check=True)
-    for topic, (flags, images) in EVENT_POSTS.items():
-        r = subprocess.run([sys.executable, os.path.join(t.root, topic, "generate_charts.py"), *flags],
-                           capture_output=True, text=True, env={**os.environ, "MPLBACKEND": "Agg"})
+    staged_topics(t.root, *POSTS)
+    for topic, want in INDIA_POSTS.items():
+        with open(os.path.join(t.root, topic, "results", "returns_NSE.json")) as fh:
+            run = json.load(fh)
+        got = (run["portfolio"]["cagr"], run["spy"]["cagr"])
+        need(run["universe"] == "NSE" and got == want, f"{topic}'s India file: {run['universe']} {got}, want {want}")
+    for topic, (flags, images) in POSTS.items():
+        r = draw(t.root, topic, *flags)
         said = "its generator said:\n" + "\n".join(
             line.replace(t.root + os.sep, "") for line in (r.stderr + r.stdout).splitlines() if "Saved: " not in line)
         need(r.returncode == 0, f"{topic} stopped on the tracked files; {said[-1200:]}")
@@ -317,6 +349,65 @@ def event_study_posts_draw_from_tracked_results(mod, tmp):
         need(ret == 0, f"{topic}: {ret} post images have no chart; {said}\n{out}")
         old = [p for p in posts if not read(p).startswith(b"\x89PNG")]
         need(not old, f"{topic}: not replaced by a chart: {old}")
+
+
+def image_sources_win_and_never_stand_in(mod, tmp):
+    """A post image listed in IMAGE_SOURCES takes that one file of charts/, whatever else is there."""
+    for (cdir, region, png), want, decoys in (
+            (("cashflow-04-compounders", "germany", "1_germany_cumulative_growth.png"), "1_comparison_cagr.png",
+             ("1_germany_cumulative_growth.png", "comparison_cagr.png", "germany/1_comparison_cagr.png")),
+            (("growth-06-market-share", "comparison", "comparison_cagr_excess.png"), "comparison_cagr.png",
+             ("comparison_cagr_excess.png", "comparison/comparison_cagr.png", "comparison_comparison_cagr.png"))):
+        t = Trees(mod, tempfile.mkdtemp(dir=tmp))
+        topic = next(k for k, c in pair_list(mod) if c == cdir)
+        post = t.blog(cdir, region, png)
+        for name in decoys:
+            t.chart(topic, name)
+        ret, out = t.run(apply=True, only=[topic])
+        need(ret == 1 and read(post) == b"old", f"{cdir}/{region}/{png} took a stand-in for {want}: {read(post)}")
+        need(any(f"no {want} in" in ln for ln in out.splitlines()), f"the miss doesn't name {want}:\n{out}")
+        t.chart(topic, want)
+        # The same file name in another region and in another topic is no part of the entry.
+        other = t.blog(cdir, "zz", png)
+        t.chart(topic, png)
+        elsewhere = t.matched("low-debt", "risk-01-low-debt", region, png)
+        ret, out = t.run(apply=True, only=[topic, "low-debt"])
+        need(ret == 0 and read(post) == f"{topic}/{want}".encode(), f"{cdir}/{region}/{png} got {read(post)}\n{out}")
+        need(read(other) == f"{topic}/{png}".encode(), f"another region's {png} got {read(other)}")
+        need(read(elsewhere) == f"low-debt/{png}".encode(), f"another topic's {png} got {read(elsewhere)}")
+
+
+def low_pe_uk_chart_draws_the_uk_leg(mod, tmp):
+    from chart_record import CHART_UTILS, run_topics, use_chart_utils
+    use_chart_utils(CHART_UTILS)
+    run = run_topics(["low-pe"], lambda fig: (fig.axes[0].get_title(),
+                                              [t.get_text() for t in fig.axes[0].get_legend().get_texts()]
+                                              if fig.axes[0].get_legend() else []))["low-pe"]
+    need(not run["error"], run["error"])
+    title, legend = run["figures"].get("uk_cumulative_growth.png", ("no UK chart", []))
+    need("UK vs FTSE 100" in title and "£10,000" in title, title)
+    need(legend == ["FTSE 100 (1.36% CAGR)", "Low P/E LSE (UK) (13.56% CAGR)"], f"{title}: {legend}")
+
+
+def dcf_threshold_output_folder(mod, tmp):
+    """charts/ by default, the results folder when only that is given, and always the folder it is told."""
+    root = os.path.join(tmp, "bt")
+    staged_topics(root, "dcf-threshold")
+    topic, other, out = os.path.join(root, "dcf-threshold"), os.path.join(tmp, "other"), os.path.join(tmp, "new", "out")
+    shutil.copytree(os.path.join(topic, "results"), other)
+    charts, before = os.path.join(topic, "charts"), pngs(tmp)
+    for flags, want in (([], charts), (["--results-dir", other], other),
+                        (["--results-dir", other, "--output-dir", out], out)):
+        r = draw(root, "dcf-threshold", "--exchange", "NYSE_NASDAQ_AMEX", *flags)
+        need(r.returncode == 0, r.stderr[-800:])
+        new = pngs(tmp) - before
+        need({os.path.dirname(p) for p in new} == {want} and len(new) == 2, f"{flags}: wrote {sorted(new)}, want {want}")
+        for p in new:
+            os.remove(p)
+
+
+def pngs(folder):
+    return {os.path.join(d, f) for d, _, names in os.walk(folder) for f in names if f.endswith(".png")}
 
 
 def topic_module(topic, name):
@@ -384,7 +475,8 @@ CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bul
           known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
           topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
           apply_writes_only_the_named_topic, cli_refusals_and_content_dir,
-          event_study_posts_draw_from_tracked_results, pead_global_run_rewrites_the_tracked_legs,
+          image_sources_win_and_never_stand_in, posts_draw_from_tracked_results,
+          low_pe_uk_chart_draws_the_uk_leg, dcf_threshold_output_folder, pead_global_run_rewrites_the_tracked_legs,
           beat_streaks_charts_name_their_events_years, run_without_content_raises_nothing]
 
 
