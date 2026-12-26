@@ -987,7 +987,8 @@ cover the same 25 annual periods on every leg, so no difference below is a new p
   The leg isn't in the topic's comparison file.
 - Benchmarks: the 25-year benchmark CAGR is the same to two decimals in both vintages on 92
   of the 93 legs. The exception is graham-number Singapore, whose benchmark changed from
-  the S&P 500 to the STI. Single benchmark years did move (under "Not fixed yet").
+  the S&P 500 to the STI. Single benchmark years did move, because of the old
+  price filter ("Single benchmark years" under "remove_price_oscillations is a no-op").
 
 **Third wave: defects found by the audits and fixed before the rerun (#16).** Each entry
 sizes the defect on the old screen, as measured before any rerun, and then says what the
@@ -1102,9 +1103,10 @@ March). Each topic's README and its old-against-new notes give the market-by-mar
   comes from one invested year and isn't a result.
 - Benchmarks: every 52-week-high benchmark figure is identical in both vintages. dcf-discount's
   25-year benchmark CAGRs are unchanged on all 16 legs, but single years moved in 11 (SPY's
-  2000 reads -23.68% against -26.23%), the pattern already listed under "Not fixed yet". Three
-  pairs-fundamentals legs (Switzerland, Thailand, Singapore) and its Sweden leg were measured
-  against the S&P 500 when published and against their own index now.
+  2000 reads -23.68% against -26.23%), because of the old price filter ("Single
+  benchmark years" under "remove_price_oscillations is a no-op"). Three pairs-fundamentals
+  legs (Switzerland, Thailand, Singapore) and its Sweden leg were measured against
+  the S&P 500 when published and against their own index now.
 
 **The 13 Norway legs (2026-10-14).** The Norway leg of earnings-consistency, etf-rebalancing,
 etf-underowned, ev-ebitda, ev-ebitda-relative, garp, oversold-quality, pe-compression,
@@ -1249,15 +1251,6 @@ Not fixed yet:
   where the published file reported +100.79%. In Hong Kong 10 of 30 had one, and the year
   is invested at the floor (+62.62%). Why the rest had no price in the entry window wasn't
   checked.
-- Single benchmark years differ between the published and the rerun files on four or five
-  indices per topic, in offsetting neighbours that leave the 25-year CAGR the same: the
-  Sensex, Nikkei 225, SSE Composite, KOSPI and OMX Stockholm 30 in the three topics that
-  rebalance in July, the Sensex, Hang Seng, SSE Composite, KOSPI and SET Index in
-  dogs-of-dow and pe-mean-revert, and the Sensex, Bovespa, KOSPI and Hang Seng in
-  graham-number. The Sensex's 2000 reads -29.29% in low-debt's new file and -31.63% in the
-  published one. That is the pattern of a different index bar being picked at a rebalance
-  date. Whether the cause is the price-filter fix (the index passes through the same
-  filter), the wider price window, the UTC date bounds or a revised row isn't determined.
 - A leg with no local index in the price data is measured against the S&P 500 in USD, a
   local-currency return against a dollar index. In the six topics rerun last that is
   South Africa (JNB) in the five that run it, Shenzhen and Saudi Arabia in dogs-of-dow,
@@ -2376,10 +2369,55 @@ bug and +27.9% without it. Neighbours must now sit within 10 days of each other
 (`max_neighbor_gap_days`). Every windowed-fetch result produced between 2026-04-09, when
 the filter landed, and the fix carries the bug. Most published files of the twelve
 second-wave topics rerun in October 2026 were written in that window, so the fix is one
-candidate cause of their published-to-rerun differences, and no run isolates it for them.
+candidate cause of their published-to-rerun differences. No run isolates it for their stock
+picks; for their benchmarks the next paragraphs do.
 A few of their files are older, from March 2026, and predate the filter itself (six
 fcf-compounders markets and graham-number's Australia, France, South Africa and Singapore
 among them).
+
+**Single benchmark years: the same bug (measured 2026-12-26).** Published and rerun files
+disagree on single benchmark years, by up to 4.2 points, in neighbouring years that offset
+each other, so the 25-year CAGR stays the same. The old filter deleted the index bar that
+the run should have read, and `get_prices()` took the next one. The Sensex's 2000 in the
+July topics:
+
+| Bar read for July 2001 | Sensex close | 2000 return, from 4,844.98 on 3 July 2000 |
+|---|---|---|
+| 2 July 2001 (now) | 3,426.03 | -29.29% |
+| 3 July 2001 (2 July deleted) | 3,312.29 | -31.63% |
+
+1 July 2001 was a Sunday, so 2 July was the first bar of its window. The filter compared it
+with the last bar of the July 2000 window and took the year's fall for a spike. When the
+rebalance date is itself a trading day, the first bar of the window is the one that
+`offset_days=1` skips, and deleting it changes nothing. So a year moves only
+where the rebalance date fell on a weekend or holiday, as in all 118 cases found. One bar
+ends a year and starts the next, which is why the moves offset.
+
+The run: the benchmark leg alone, on one fetch of the index bars, for 96 legs of low-debt,
+dividend-growth, rising-yield, dogs-of-dow, pe-mean-revert, graham-number and dcf-discount,
+with the published commit's code put back one change at a time. Figures count as equal
+within 0.01 points, the files' rounding.
+
+| Code | Result |
+|---|---|
+| current | equals the rerun file in every year of all 96 legs, so no index row was revised |
+| current, no filter | the same |
+| old fetch window (10 days, not 11, in the five topics where it changed) | the same |
+| old local-midnight date bounds, in Dublin or Indian time | the same |
+| old filter | equals the published file in 39 of the 41 legs that moved |
+| old filter and old fetch window | equals the published file in all 41 |
+
+- The two legs that also need the old window are Shanghai in dogs-of-dow and pe-mean-revert.
+  The window's length decides which bars the old filter compared, and so which it deleted.
+- The cause covers every index that moved: the Sensex, Nikkei 225, SSE Composite, KOSPI,
+  OMX Stockholm 30, Hang Seng, SET Index and Bovespa, and in dcf-discount also SPY, the DAX,
+  the SMI and the TAIEX.
+- dcf-discount Brazil is the control. Its published file is from March 2026, before the
+  filter, and no year moved, though the old filter would have moved four.
+- Local-midnight bounds do move most years on a machine west of UTC, but the published files
+  don't show that.
+- The rerun figures are the right ones. A file from a windowed-fetch run between 2026-04-09
+  and 2026-08-21 can still carry a wrong benchmark year until its topic is rerun.
 
 ---
 
