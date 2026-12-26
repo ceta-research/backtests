@@ -82,8 +82,9 @@ the topic run on ur-1's rules must fail) and its prior-year guard are checked th
 
 Shared code: against the base commit (BASE, the last one before data checks), isin_dedup_sql
 (twin_key=False) returns the same SQL, LtpExits(traded_only=False) sends the same SQL and builds
-the same temp table, filter_returns' default gives the same output, and every other function,
-class and constant of data_utils is unchanged (ast). cap_check_sql's default text is CAP_SQL_BASE's, the
+the same temp table, filter_returns' default gives the same output, and legacy generate_rebalance_dates
+calls return the same dates or errors. ast_failures checks the remaining definitions and imports.
+cap_check_sql's default text is CAP_SQL_BASE's, the
 query before its require_roe opt-in, and only require_roe=False reads an FY row with no ROE. Each "must fail"
 check is also run on a
 mutant and has to fail: clean_price_cache stubbed (KIO books +299.5%), cap_check empty (SOS and
@@ -1760,7 +1761,7 @@ def load_base(tmp, ref, name="data_utils.py"):
     return mod, src
 
 
-CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return"}
+CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return", "generate_rebalance_dates"}
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
 # query_parquet's new timeout default, the limit it no longer passes on, and their docstring lines: the only
 # edits it may carry
@@ -1775,8 +1776,9 @@ QUERY_PARQUET_EDITS = (("limit=1000000, timeout=", "limit=None, timeout="),
 
 
 def ast_failures(base_src):
-    """Every function, class and constant of BASE's data_utils is unchanged, except the four that
-    gained a default-off kwarg (and in LtpExits only the methods that carry it). get_benchmark_return's
+    """Every function, class and constant of BASE's data_utils is unchanged, except the names in CHANGED
+    that gained optional arguments (and in LtpExits only the methods that carry them). For rebalance dates
+    see rebalance_identity_failures and scripts/test_sector_grid.py. get_benchmark_return's
     exit_offset_days and LtpExits' end_date and results_block fractions come from the run window
     (scripts/test_run_window.py checks them off). query_parquet's timeout now defaults to None
     (scripts/test_cr_client_resources.py checks it), its limit is ignored (scripts/test_cr_client_row_limit.py
@@ -1809,6 +1811,24 @@ def ast_failures(base_src):
     imp = lambda t: {ast.dump(n) for n in t.body if isinstance(n, (ast.Import, ast.ImportFrom))}
     if not imp(old) <= imp(new):
         f.append("an import was removed")
+    return f
+
+
+def rebalance_identity_failures(base, generate=du.generate_rebalance_dates):
+    """Compare calls without the new default_frequency and end_date keywords to BASE."""
+    def outcome(fn, args):
+        try:
+            return fn(*args)
+        except ValueError as exc:
+            return ValueError, exc.args
+
+    f = []
+    for start, end in ((2000, 2025), (2024, 2024), (2025, 2024)):
+        for frequency in ("monthly", "quarterly", "semi-annual", "annual", "custom"):
+            for override in ((), (None,), ([],), ([4],), ([7],), ([10, 4],), ([0],)):
+                args = (start, end, frequency, *override)
+                if outcome(base.generate_rebalance_dates, args) != outcome(generate, args):
+                    f.append(f"generate_rebalance_dates{args}")
     return f
 
 
@@ -4771,10 +4791,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         base, base_src = load_base(tmp, args.base)
         for name, failures in (("ast identity", ast_failures(base_src)),
+                               ("generate_rebalance_dates legacy calls", rebalance_identity_failures(base)),
                                ("isin_dedup_sql(twin_key=False) identity", dedup_identity_failures(base)),
                                ("filter_returns default identity (10,000 random books)", filter_identity_failures(base)),
                                ("LtpExits(traded_only=False) identity", ltp_identity_failures(base))):
             expect(name, failures + ([stale] if failures else []))
+        expect_fail("empty months fall back to the frequency calendar", rebalance_identity_failures(
+            base, lambda start, end, freq, months=None: du.generate_rebalance_dates(start, end, freq, months or None)))
         retries = ast_failures(base_src.replace("max_retries=3):", "max_retries=1):"))
         check("query_parquet changed" in retries, f"another query_parquet edit fails ast identity: {retries}")
     # every opted-in topic end to end, and gate 15
