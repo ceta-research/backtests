@@ -16,6 +16,7 @@ import sys
 import tempfile
 from datetime import date
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import test_dividend_yield_audit as audit
 from data_utils import utc_epoch, yield_rule_sql
 from test_data_checks import load_topic
