@@ -385,13 +385,17 @@ def low_pe_uk_chart_draws_the_uk_leg(mod, tmp):
         data = json.load(fh)
     uk = os.path.join(root, "low-pe", "charts", "uk_cumulative_growth.png")
     # A leg that can't be drawn gives no chart, so the copier reports the post's image instead of replacing it.
-    for name, legs in (("missing", {k: v for k, v in data.items() if k != "LSE"}),
-                       ("never invested", {**data, "LSE": {**data["LSE"], "invested_periods": 0}}),
-                       ("truncated", {**data, "LSE": {**data["LSE"], "window_truncated": True}})):
+    for key, value in (("invested_periods", 0), ("window_truncated", True), (None, None)):
+        legs = dict(data, LSE=dict(data["LSE"]))
+        if key:
+            legs["LSE"][key] = value
+        else:
+            del legs["LSE"]
         with open(results, "w") as fh:
             json.dump(legs, fh)
         r = draw(root, "low-pe")
-        need(r.returncode == 0 and not os.path.exists(uk), f"UK leg {name}: {r.stderr[-600:] or 'drew a chart'}")
+        need(r.returncode == 0 and not os.path.exists(uk),
+             f"UK leg with {key} {value}: {r.stderr[-600:] or 'drew a chart'}")
     from chart_record import CHART_UTILS, run_topics, use_chart_utils
     use_chart_utils(CHART_UTILS)
     run = run_topics(["low-pe"], lambda fig: (fig.axes[0].get_title(),
