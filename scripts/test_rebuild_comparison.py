@@ -20,6 +20,8 @@ import sys
 import tempfile
 import types
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, "scripts", "rebuild_comparison.py")
 with open(PATH) as fh:

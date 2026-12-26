@@ -22,6 +22,8 @@ import subprocess
 import sys
 import tempfile
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, "scripts", "copy_charts_to_content.py")
 BASE = "ac956ee"

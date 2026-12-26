@@ -62,6 +62,8 @@ import os
 import re
 import sys
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chart_record import (CHART_UTILS, ROOT, json_hook, mutant_copy, no_layout, run_child,   # noqa: E402
                           run_topics, use_chart_utils)

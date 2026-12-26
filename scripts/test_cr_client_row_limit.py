@@ -23,6 +23,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_cr_client_resources import ACCEPTED, ROUTES, ROWS, Api, over_plan  # noqa: E402  (puts the root on sys.path)
 
