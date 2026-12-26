@@ -125,14 +125,14 @@ SCHEMA = {
                       "totalCurrentLiabilities": "DOUBLE", "longTermDebt": "DOUBLE",
                       "totalStockholdersEquity": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR",
                       "reportedCurrency": "VARCHAR"},
-    "cash_flow_statement": {"symbol": "VARCHAR", "operatingCashFlow": "DOUBLE", "freeCashFlow": "DOUBLE",
-                            "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+    "cash_flow_statement": {"symbol": "VARCHAR", "operatingCashFlow": "DOUBLE", "date": "VARCHAR",
+                            "dateEpoch": "INTEGER", "period": "VARCHAR"},
     "key_metrics_ttm": {"symbol": "VARCHAR", "returnOnEquityTTM": "DOUBLE", "marketCap": "DOUBLE",
                         "freeCashFlowYieldTTM": "DOUBLE", "returnOnAssetsTTM": "DOUBLE", "incomeQualityTTM": "DOUBLE",
                         "currentRatioTTM": "DOUBLE", "netDebtToEBITDATTM": "DOUBLE",
                         "grahamNetNetTTM": "DOUBLE"},
     "financial_ratios_ttm": {"symbol": "VARCHAR", "debtToEquityRatioTTM": "DOUBLE",
-                             "operatingProfitMarginTTM": "DOUBLE", "interestCoverageRatioTTM": "DOUBLE",
+                             "interestCoverageRatioTTM": "DOUBLE",
                              "grossProfitMarginTTM": "DOUBLE", "netProfitMarginTTM": "DOUBLE",
                              "priceToEarningsRatioTTM": "DOUBLE", "priceToBookRatioTTM": "DOUBLE",
                              "bookValuePerShareTTM": "DOUBLE"},
@@ -147,6 +147,8 @@ SCHEMA = {
     "earnings_surprises": {"symbol": "VARCHAR", "date": "VARCHAR", "epsActual": "DOUBLE", "epsEstimated": "DOUBLE"},
     "earnings_calendar": {"symbol": "VARCHAR", "date": "VARCHAR", "epsEstimated": "DOUBLE"},
 }
+
+
 def create(con, table):
     """table, empty, its columns typed as SCHEMA types them."""
     con.execute(f"CREATE TABLE {table}({', '.join(f'{c} {ty}' for c, ty in SCHEMA[table].items())})")
@@ -172,10 +174,6 @@ def shown(label, out, tokens):
         if not any(in_order(ln, want) for ln in lines):
             f.append(f"{label} printed {lines!r}, want a line with {want} in order")
     return f
-
-
-def sql_failed(topic, e):
-    return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
 
 
 DATE_CAST = re.compile(r"CAST\(((?:\w+\.)?date) AS DATE\)")
@@ -548,7 +546,7 @@ def run_failures(topic, src, args=None, answer=None, du=None):
     try:
         out = wh.screen_main(load_screen(topic, src, du), client, args or ARGS.get(topic, ["--preset", "us"]))
     except duckdb.Error as e:
-        return sql_failed(topic, e)
+        return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
     except (Exception, SystemExit) as e:          # FakeClient exits on a ';' in the SQL
         return [f"error: {topic}: {type(e).__name__}: {e}"]
     if len(client.sqls) != QUERIES.get(topic, 1):

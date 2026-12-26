@@ -296,7 +296,7 @@ def july_source(topic):
     BUMPS' lines ranking first on D (free cash flow 10 higher, total assets 10 lower and the dividend yield 1% higher
     a step); then the topic's rows (TOPIC_ROWS', else campaign_fixture's; XCCY's cash-flow rows in dollars for
     defensive-quality, whose yield rule then finds its euro quote's yield disagree with its dividends paid), company
-    names and check M's tables; for a LAG_SHIFTED topic, its FY rows fy_shifted."""
+    names and check M's tables; for a TYPED topic, its FY rows fy_shifted."""
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES:
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
@@ -311,7 +311,7 @@ def july_source(topic):
         src.execute("UPDATE cash_flow_statement SET reportedCurrency = 'USD' WHERE symbol = 'XCCY'")
     name_lines(src)
     cf.rows_checks(src)
-    return fy_shifted(src) if topic in LAG_SHIFTED else src
+    return fy_shifted(src) if topic in TYPED else src
 
 
 def checked_caps(mod):
@@ -386,7 +386,6 @@ def dq_yield(sym, day):
 
 # The four topics with no data checks, on july_source with their own rows below.
 DS, LD, PS, DCF = "dividend-sustainability", "low-debt", "price-to-sales", "dcf-discount"
-LAG_SHIFTED = {DS, LD, PS, DCF}     # the July topics on lr-2: july_source shifts their FY rows (fy_shifted)
 DCF_DAY = EARLIER               # dcf-discount's April grid date
 DCF_YIELDS = {"NOI2": 0.50, "NOI1": 0.45, "HOME": 0.40}     # on the newest filing; every other line 0.30
 DS_YIELDS = {"Y200": 0.02, "Y201": 0.0201, cf.SLOT_NAMES[0]: 0.025, cf.SLOT_NAMES[1]: 0.0201}
@@ -471,34 +470,33 @@ FY, FC, RA, PE = "fcf-yield", "fcf-compounders", "revenue-accel", "pe-mean-rever
 LISTED = (FY, FC, RA, PE)       # the topics whose books also test the listing rule and Brazil's class twins
 LISTED_DAYS = {FY: (D, PRIOR_JULY), FC: (D, PRIOR_JULY), RA: (EARLIER, date(2014, 4, 1)),
                PE: (date(2016, 1, 1), date(2015, 1, 1))}      # each one's newer and older compared grid dates
-LAG_SHIFTED |= set(LISTED)
 OFF_MAY = date(2015, 5, 10)     # on none of their grids; every line trades before it and in its own entry window
 OFF_BARS = (date(2015, 5, 5), date(2015, 5, 12))
 SAO_LINES = (("PETR3.SA", "BRPETRACNOR9"), ("PETR3F.SA", "BRPETRACNOR9"),    # one share on two boards: one security
              ("PETR4.SA", "BRPETRACNPR6"), ("VALE3.SA", "BRVALEACNOR0"))     # PETR4, another class, its own ISIN
 SAO_BOOK = ["PETR3.SA", "PETR4.SA", "VALE3.SA"]
-# Each topic's boundary lines on NYSE: symbol -> {(table, column): its value on every filing}. "in" lines sit just
-# inside one filter, "out" lines on it or just outside, every other figure passing.
+# Each topic's boundary lines on NYSE: symbol -> (table, column, its value on every filing). The lines named
+# *OUT, and DENEG, sit on one filter or just outside it, the rest just inside, every other figure passing.
 KM, FR = "key_metrics", "financial_ratios"
 EDGES = {
-    FY: {"in": {"YHIN": {(KM, "freeCashFlowYield"): 0.499}, "YLIN": {(KM, "freeCashFlowYield"): 0.0801},
-                "ROEIN": {(KM, "returnOnEquity"): 0.101}, "ICIN": {(FR, "interestCoverageRatio"): 3.01},
-                "OMIN": {(FR, "operatingProfitMargin"): 0.101}},
-         "out": {"YHOUT": {(KM, "freeCashFlowYield"): 0.50}, "YLOUT": {(KM, "freeCashFlowYield"): 0.08},
-                 "ROEOUT": {(KM, "returnOnEquity"): 0.10}, "ICOUT": {(FR, "interestCoverageRatio"): 3.0},
-                 "OMOUT": {(FR, "operatingProfitMargin"): 0.10}}},
-    FC: {"in": {"RCIN": {(KM, "returnOnInvestedCapital"): 0.151}, "OMIN": {(FR, "operatingProfitMargin"): 0.151}},
-         "out": {"RCOUT": {(KM, "returnOnInvestedCapital"): 0.15}, "OMOUT": {(FR, "operatingProfitMargin"): 0.15}}},
-    RA: {"in": {"ROEIN": {(KM, "returnOnEquity"): 0.101}, "DEIN": {(FR, "debtToEquityRatio"): 1.49},
-                "DEZERO": {(FR, "debtToEquityRatio"): 0.0}},
-         "out": {"ROEOUT": {(KM, "returnOnEquity"): 0.10}, "DEOUT": {(FR, "debtToEquityRatio"): 1.5},
-                 "DENEG": {(FR, "debtToEquityRatio"): -0.1}}},
-    PE: {"in": {"BDIN": {(FR, "priceToEarningsRatio"): 17.9}, "PEIN": {(FR, "priceToEarningsRatio"): 3.0},
-                "ROEIN": {(KM, "returnOnEquity"): 0.081}, "DEIN": {(FR, "debtToEquityRatio"): 1.99},
-                "DENULL": {(FR, "debtToEquityRatio"): None}},
-         "out": {"BDOUT": {(FR, "priceToEarningsRatio"): 18.0}, "PEOUT": {(FR, "priceToEarningsRatio"): 2.99},
-                 "ROEOUT": {(KM, "returnOnEquity"): 0.08}, "DEOUT": {(FR, "debtToEquityRatio"): 2.0},
-                 "DENEG": {(FR, "debtToEquityRatio"): -0.1}}},
+    FY: {"YHIN": (KM, "freeCashFlowYield", 0.499), "YLIN": (KM, "freeCashFlowYield", 0.0801),
+         "ROEIN": (KM, "returnOnEquity", 0.101), "ICIN": (FR, "interestCoverageRatio", 3.01),
+         "OMIN": (FR, "operatingProfitMargin", 0.101),
+         "YHOUT": (KM, "freeCashFlowYield", 0.50), "YLOUT": (KM, "freeCashFlowYield", 0.08),
+         "ROEOUT": (KM, "returnOnEquity", 0.10), "ICOUT": (FR, "interestCoverageRatio", 3.0),
+         "OMOUT": (FR, "operatingProfitMargin", 0.10)},
+    FC: {"RCIN": (KM, "returnOnInvestedCapital", 0.151), "OMIN": (FR, "operatingProfitMargin", 0.151),
+         "RCOUT": (KM, "returnOnInvestedCapital", 0.15), "OMOUT": (FR, "operatingProfitMargin", 0.15)},
+    RA: {"ROEIN": (KM, "returnOnEquity", 0.101), "DEIN": (FR, "debtToEquityRatio", 1.49),
+         "DEZERO": (FR, "debtToEquityRatio", 0.0),
+         "ROEOUT": (KM, "returnOnEquity", 0.10), "DEOUT": (FR, "debtToEquityRatio", 1.5),
+         "DENEG": (FR, "debtToEquityRatio", -0.1)},
+    PE: {"BDIN": (FR, "priceToEarningsRatio", 17.9), "PEIN": (FR, "priceToEarningsRatio", 3.0),
+         "ROEIN": (KM, "returnOnEquity", 0.081), "DEIN": (FR, "debtToEquityRatio", 1.99),
+         "DENULL": (FR, "debtToEquityRatio", None),
+         "BDOUT": (FR, "priceToEarningsRatio", 18.0), "PEOUT": (FR, "priceToEarningsRatio", 2.99),
+         "ROEOUT": (KM, "returnOnEquity", 0.08), "DEOUT": (FR, "debtToEquityRatio", 2.0),
+         "DENEG": (FR, "debtToEquityRatio", -0.1)},
 }
 # fcf-compounders' free cash flow, a value per filing (every other line grows each year, 100 to 150): four growth
 # years in, three out, and a zero or a negative year out though four pairs grow.
@@ -515,13 +513,11 @@ def rows_listed(topic, src):
     pe-mean-revert, dear peers over each floor hold every sector's median P/E at 30. Every line also trades the day
     before each compared day and around OFF_MAY; STALE last traded in 2013, so only the backtest's book holds it."""
     days = LISTED_DAYS[topic]
-    edges = {**EDGES[topic]["in"], **EDGES[topic]["out"]}
-    more_lines(src, *edges, *(FCF_PATHS if topic == FC else REVENUES if topic == RA else ()), "FUND", "LATE")
+    more_lines(src, *EDGES[topic], *(FCF_PATHS if topic == FC else REVENUES if topic == RA else ()), "FUND", "LATE")
     for sym, isin in SAO_LINES:
         add_line(src, sym, "SAO", "BR", isin, "BRL", 5e9, days=(cf.BAR, date(2016, 7, 5), *JULY_PRE))
-    for sym, cells in edges.items():
-        for (table, col), value in cells.items():
-            src.execute(f"UPDATE {table} SET {col} = ? WHERE symbol = ?", [value, sym])
+    for sym, (table, col, value) in EDGES[topic].items():
+        src.execute(f"UPDATE {table} SET {col} = ? WHERE symbol = ?", [value, sym])
     if topic == FC:
         for sym, path in FCF_PATHS.items():
             for fy, value in zip(cf.FYS, path):
@@ -589,12 +585,11 @@ def listed_books(topic, first, ties, last):
     new, old = LISTED_DAYS[topic]
     twin = "BBB" if new == D else "AAA"
     plain = ["CAPM", "DDD", "FFF", "FLOR", "FRGN", "FUND", "JP", "LATE", "NULLY", STALE, "TKO", "XCCY", *ties]
-    legs = [f"{s}{{0}}" for s in ("NOI2", "NOI1", "HOME", twin, "DDD", "FFF")]
     return {("NYSE", new): [*first, "NOI2", "NOI1", "HOME", *sorted([twin, *plain]), *last],
             ("NYSE", old): [] if topic == FC else [*first, *sorted(["AAA", *BUMPS, *plain]), *(
                 s for s in last if s != "G5IN")],
-            ("XETRA", new): [s.format(".DE") for s in legs],
-            ("LSE", new): [s.format(".L") for s in legs] + ["FRGN.L"],
+            ("XETRA", new): [s.replace("BBB", twin) for s in JULY_XETRA],
+            ("LSE", new): [s.replace("BBB", twin) for s in JULY_LSE],
             ("SAO", new): SAO_BOOK,
             ("OSL", new): cf.SLOT_NAMES[:30]}      # 31 tie: S30 cut
 
@@ -763,7 +758,6 @@ CASES = {
     **{t: {"source": functools.partial(july_source, t), "books": LISTED_BOOKS[t], "figures": LISTED_FIGURES[t],
            "value": functools.partial(listed_figures, t), "width": 2} for t in LISTED},
 }
-MAIN_RUN = {*GRAHAM, FY}        # the topics with no run_single: main() is their reference
 _SRC, _REF = {}, {}
 
 
@@ -784,8 +778,8 @@ def reference(topic, ex):
     """What the backtest's own run selects on each grid date of the fixture leg (ex: exchanges joined by commas), and
     what it hands its fetch and selector: calls ({T: screen_stocks' tuples}), made (leg_rules' calls as (exchanges,
     the rules it gave)), seen (the fetch's, screen_stocks' and a Graham topic's ccy_excluded's calls as (name, their
-    keyword arguments, mktcap_min among them)) and grid. The run is run_single, or for a MAIN_RUN topic, which has
-    none, main() with --exchange ex --exit-method drop."""
+    keyword arguments, mktcap_min among them)) and grid. The run is run_single on a typed run window, or for
+    a TYPED or Graham topic main() with --exchange ex --exit-method drop."""
     key = (topic, ex)
     if key not in _REF:
         mod = topic_module(topic)
@@ -814,13 +808,12 @@ def reference(topic, ex):
         mod.screen_stocks, mod.fetch_data_via_api, mod.leg_rules = spy, fetch_spy, rules_spy
         if topic in GRAHAM:
             mod.ccy_excluded = ccy_spy
-        if topic in MAIN_RUN:
+        if topic in TYPED or topic in GRAHAM:
             run_main(mod, tdc.FakeClient(source(topic)), ["--exchange", ex, "--exit-method", "drop"])
         else:
-            # a TYPED topic isn't on the run window: its grid ends in the typed TYPED_END itself
-            win = {} if topic in TYPED else {"win": du.RunWindow.typed(TYPED_END)}
             with quiet():
-                mod.run_single(tdc.FakeClient(source(topic)), **run_kwargs(mod, ex), **win)
+                mod.run_single(tdc.FakeClient(source(topic)), **run_kwargs(mod, ex),
+                               win=du.RunWindow.typed(TYPED_END))
         grid = du.generate_rebalance_dates(mod.BACKTEST_START if topic in GRAHAM else 2000, TYPED_END,
                                            mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
         _REF[key] = types.SimpleNamespace(calls=calls, made=made, seen=seen, grid=grid)
@@ -939,20 +932,25 @@ def same_rows(got, want):
     return [t[:2] for t in got] == [t[:2] for t in want] and all(same(g[2:], w[2:]) for g, w in zip(got, want))
 
 
-def offgrid_failures(patch=None):
-    """dcf-discount screened on NYSE on D, a July day off its April grid: the screen's rows are the backtest's fetch
-    over [D] and its screen_stocks on D run directly, and BBB, priced in D's window, holds its twin's slot (AAA's
-    entry price leaves it under the floor). patch: as parity_failures'."""
-    want, got, error = direct_and_screened(DCF, source(DCF), D, patch)
+OFFGRID = {DCF: D, **dict.fromkeys(LISTED, OFF_MAY)}     # a day on none of the topic's grid: D is off dcf-discount's
+
+
+def offgrid_failures(topic, patch=None):
+    """The topic screened on NYSE on its OFFGRID day: the screen's rows are the backtest's fetch over that day alone and
+    its screen_stocks run directly, less STALE, and BBB, priced in the day's window, holds its twin's slot (AAA's entry
+    price leaves it under the floor). patch: as parity_failures'."""
+    day = OFFGRID[topic]
+    want, got, error = direct_and_screened(topic, source(topic), day, patch)
     if want is None:
         return [error]
+    want = [t for t in want if t[0] != STALE]
     out = []
     if "BBB" not in [t[0] for t in want] or "AAA" in [t[0] for t in want]:
-        out.append(f"{DCF} NYSE {D}: the direct run selected {[t[0] for t in want]}, want BBB and not AAA")
+        out.append(f"{topic} NYSE {day}: the direct run selected {[t[0] for t in want]}, want BBB and not AAA")
     if got is None:
         return out + [error]
     if not same_rows(got, want):
-        out.append(f"{DCF} NYSE {D}: the screen returned {got}, want the direct run's {want}")
+        out.append(f"{topic} NYSE {day}: the screen returned {got}, want the direct run's {want}")
     return out
 
 
@@ -979,35 +977,14 @@ def switch_failures():
     return out
 
 
-def listed_offgrid_failures(topic, patch=None):
-    """A LISTED topic screened on NYSE on OFF_MAY: the screen's rows are the backtest's fetch over [OFF_MAY] and its
-    screen_stocks run directly, less STALE, and BBB, priced in that day's window, holds its twin's slot. patch: as
-    parity_failures'."""
-    want, got, error = direct_and_screened(topic, source(topic), OFF_MAY, patch)
-    if want is None or got is None:
-        return [error]
-    want = [t for t in want if t[0] != STALE]
-    out = []
-    if "BBB" not in [t[0] for t in want] or "AAA" in [t[0] for t in want]:
-        out.append(f"{topic} NYSE {OFF_MAY}: the direct run selected {[t[0] for t in want]}, want BBB and not AAA")
-    if not same_rows(got, want):
-        out.append(f"{topic} NYSE {OFF_MAY}: the screen returned {got}, want the direct run's {want}")
-    return out
-
-
 # main before each TYPED topic's screen moved onto screens.py
 TYPED_MAIN = {**dict.fromkeys((DS, LD, PS, DCF), "a110f83"), **dict.fromkeys(LISTED, "31ece64")}
 
 
 def run_kwargs(mod, ex):
-    """run_single's arguments as a published run on leg ex passes them, by name (price-to-sales' floor where its
-    run_single requires one; an optional one is left to leg_rules)."""
-    kw = {"exchanges": [ex], "universe_name": ex, "frequency": mod.DEFAULT_FREQUENCY, "use_costs": True,
+    """run_single's arguments as a published run on leg ex passes them, by name."""
+    return {"exchanges": [ex], "universe_name": ex, "frequency": mod.DEFAULT_FREQUENCY, "use_costs": True,
           "risk_free_rate": 0.02, "verbose": False, "output_path": None, "offset_days": 1, "exit_method": "drop"}
-    floor = inspect.signature(mod.run_single).parameters.get("mktcap_threshold")
-    if floor is not None and floor.default is inspect.Parameter.empty:
-        kw["mktcap_threshold"] = get_mktcap_threshold([ex])
-    return kw
 
 
 BENCHMARKS = ("SPY", "VGK", "^OSEAX")
@@ -1016,7 +993,7 @@ BENCHMARKS = ("SPY", "VGK", "^OSEAX")
 def priced_source(topic, mod):
     """The topic's fixture with a bar the day after each of its grid dates from 2013 to 2017, for every line and
     BENCHMARKS, the price 2% higher each date: periods with returns, invested and not."""
-    src = CASES[topic]["source"]()
+    src = cf.clone(source(topic))
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
     add_bars(src, syms, [(d + timedelta(days=1), 50.0 * (1 + 0.02 * i)) for i, d in enumerate(grid)])
@@ -1036,12 +1013,9 @@ def without_lag_block(mod, text):
     return json.dumps(got, sort_keys=True, default=str), None
 
 
-def results_json(topic, mod, src, ex, tmp):
-    """The results JSON of the topic's run on leg ex: run_single's, or for a MAIN_RUN topic what main() writes."""
-    if topic not in MAIN_RUN:
-        with quiet():
-            return json.dumps(mod.run_single(tdc.FakeClient(src), **run_kwargs(mod, ex)), sort_keys=True, default=str)
-    path = os.path.join(tmp, "out.json")
+def results_json(mod, src, ex, tmp):
+    """The results JSON mod's main() writes for leg ex, its keys sorted."""
+    path = os.path.join(tmp, f"{mod.__name__}_{ex}.json")
     run_main(mod, tdc.FakeClient(src), ["--exchange", ex, "--exit-method", "drop", "--output", path])
     with open(path) as fh:
         return json.dumps(json.load(fh), sort_keys=True)
@@ -1055,18 +1029,16 @@ def typed_results_failures():
         try:
             new = load(topic, modname="typed_new")
             src = priced_source(topic, new)
-            for ex in ("NYSE", "OSL"):
-                with tempfile.TemporaryDirectory() as tmp:
-                    old = tdc.topic_from_text(git_text(TYPED_MAIN[topic], f"{topic}/backtest.py"), tmp,
-                                              f"typed_old_{topic.replace('-', '_')}")
-                    got = [results_json(topic, mod, src, ex, tmp) for mod in (old, new)]
-                if topic not in LISTED:     # the other topics' TYPED_MAIN wrote no lag block
+            with tempfile.TemporaryDirectory() as tmp:
+                old = tdc.topic_from_text(git_text(TYPED_MAIN[topic], f"{topic}/backtest.py"), tmp,
+                                          f"typed_old_{topic.replace('-', '_')}")
+                runs = {ex: [results_json(mod, src, ex, tmp) for mod in (old, new)] for ex in ("NYSE", "OSL")}
+            for ex, got in runs.items():
+                if "lag_rule" not in json.loads(got[0]):    # a TYPED_MAIN from before the lag rule
                     got[1], problem = without_lag_block(new, got[1])
                     if problem:
                         out.append(f"{topic} {ex}: {problem}")
-                if got[0] == "null":
-                    out.append(f"{topic} {ex}: run_single returned no results on the priced fixture")
-                elif topic in LISTED and not any(p["stocks_held"] for p in json.loads(got[0])["period_data"]):
+                if topic in LISTED and not any(p["stocks_held"] for p in json.loads(got[0])["period_data"]):
                     out.append(f"{topic} {ex}: no invested period on the priced fixture")
                 elif got[0] != got[1]:
                     out.append(f"{topic} {ex}: the run's results changed from {TYPED_MAIN[topic]}'s")
@@ -1097,13 +1069,7 @@ def graham_results_failures():
                 new = load(topic, modname="graham_new")
                 src = priced_source(topic, new)
                 for ex in ("NYSE", "OSL"):
-                    got = []
-                    for i, mod in enumerate((old, new)):
-                        path = os.path.join(tmp, f"{ex}_{i}.json")
-                        run_main(mod, tdc.FakeClient(src), ["--exchange", ex, "--exit-method", "drop",
-                                                            "--output", path])
-                        with open(path) as fh:
-                            got.append(fh.read())
+                    got = [results_json(mod, src, ex, tmp) for mod in (old, new)]
                     text, problem = without_lag_block(new, got[1])
                     if problem:
                         out.append(f"{topic} {ex}: {problem}")
@@ -1435,7 +1401,7 @@ def global_failures(topic):
                 try:
                     with setattr_ctx(bt, "RunWindow", spy_window), \
                             setattr_ctx(bt, "CetaResearch", lambda **_k: None), \
-                            setattr_ctx(bt, "_run_single" if topic == FY else "run_single",
+                            setattr_ctx(bt, "run_single" if hasattr(bt, "run_single") else "_run_single",
                                         lambda _first, ex, *a, **k: run.append(list(ex))), quiet():
                         bt.main()
                 finally:
@@ -2634,11 +2600,6 @@ def at_leg(topic, *legs):
     return functools.partial(parity_failures, topic, legs=set(legs))
 
 
-def unlisted(scr, bt, s):
-    """The screen's fetch with no listing rule."""
-    return setattr_ctx(bt, "campaign_listing_condition", lambda exchanges: "")
-
-
 def one_petrobras(scr, bt, s):
     """The screen's fetch giving PETR4.SA its ordinary share's ISIN."""
     real = bt.load_isin_map
@@ -2651,6 +2612,7 @@ def one_petrobras(scr, bt, s):
 
 
 def constant(name, value):
+    """The backtest's name replaced with value."""
     return lambda scr, bt, s: setattr_ctx(bt, name, value)
 
 
@@ -2659,7 +2621,7 @@ def all_traded(scr, bt, s):
         r["symbol"] for r in client.query("SELECT DISTINCT symbol FROM profile")})
 
 
-# Each LISTED topic's filters moved just past EDGES' "out" line (pe-mean-revert's PE_MAX: under its dear peers, whose
+# Each LISTED topic's filters moved just past EDGES' line outside it (pe-mean-revert's PE_MAX: under its dear peers, whose
 # P/E sets the medians)
 MOVED = {FY: {"FCF_YIELD_MIN": 0.079, "FCF_YIELD_MAX": 0.51, "ROE_MIN": 0.09, "IC_MIN": 2.9, "OPM_MIN": 0.09},
          FC: {"FCF_GROWTH_YEARS_MIN": 3, "ROIC_MIN": 0.14, "OPM_MIN": 0.14},
@@ -2850,7 +2812,8 @@ MUTANTS = {
     "cyclical-timing's documents without the signal": (cyc_main_failures, no_document_signal),
     **{f"{t}'s floor at 0": (at_leg(t, leg), rules_with(mktcap_min=0)) for t, leg in TYPED_LEG.items()},
     **{f"{t}'s figures dropped": (at_leg(t, leg), no_figures) for t, leg in TYPED_LEG.items()},
-    **{f"{t}'s listing rule off on {ex}": (at_leg(t, (ex, LISTED_DAYS[t][0])), unlisted)
+    **{f"{t}'s listing rule off on {ex}": (at_leg(t, (ex, LISTED_DAYS[t][0])),
+                                                constant("campaign_listing_condition", lambda exchanges: ""))
        for t in LISTED for ex in ("XETRA", "LSE")},
     **{f"{t}'s class twins as one security": (at_leg(t, ("SAO", LISTED_DAYS[t][0])), one_petrobras) for t in LISTED},
     **{f"{t}'s cut at 31": (at_leg(t, ("OSL", LISTED_DAYS[t][0])), constant("MAX_STOCKS", 31)) for t in LISTED},
@@ -2858,18 +2821,14 @@ MUTANTS = {
        for t, moved in MOVED.items() for name, value in moved.items()},
     **{f"{t}'s FY rows read on the period end": (at_leg(t, TYPED_LEG[t]), period_end_reads) for t in LISTED},
     **{f"{t} keeping a line with no recent trade": (at_leg(t, TYPED_LEG[t]), all_traded) for t in LISTED},
-    **{f"{t}'s fetch over the grid alone, off the grid": (functools.partial(listed_offgrid_failures, t), grid_only)
-       for t in LISTED},
+    **{f"{t}'s fetch over the grid alone, off the grid": (functools.partial(offgrid_failures, t), grid_only)
+       for t in OFFGRID},
     **{f"{t}'s {switch} switch on": (at_leg(t, TYPED_LEG[t]), rules_with(**{switch: True}))
-       for t in LISTED for switch in SWITCHES.get(t, ())},
-    "price-to-sales' fund switch on": (at_nyse(PS), rules_with(exclude_funds=True)),
-    "price-to-sales' domicile switch on": (at_nyse(PS), rules_with(domicile=True)),
+       for t, switches in SWITCHES.items() for switch in switches},
     "dividend-sustainability's yield order dropped": (at_nyse(DS), by_score),
-    "the screen's fetch over the grid alone, off the grid": (offgrid_failures, grid_only),
     "no data checks on the data-checks formula": (window_failures, checks_formula),
     "screen_day leaving out a thinly traded leg": (day_failures, median_listed),
-    "an empty price window's placeholder kept": (closed_day_failures, lambda scr, bt, s: setattr_ctx(
-        bt, "typed_if_empty", lambda *a: None)),
+    "an empty price window's placeholder kept": (closed_day_failures, constant("typed_if_empty", lambda *a: None)),
     **{f"{t}'s floor at 0": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), rules_with(mktcap_min=0)) for t in GRAHAM},
     **{f"{t}'s figures dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), no_figures) for t in GRAHAM},
     **{f"{t}'s ratio order dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), by_score) for t in GRAHAM},
@@ -2891,7 +2850,7 @@ MUTANTS = {
     "sr-1's line ends on UTC today (the screen)": (at_leg(GNN, ("NYSE", GRAHAM_DAYS[GNN][0])), on_utc_today),
     "sr-1's line ends on UTC today (the helper)": (ordinary_failures, on_utc_today),
     "graham-net-net's screen refilling the cut after sr-1": (at_leg(GNN, ("OSL", GRAHAM_DAYS[GNN][0])),
-                                                             lambda scr, bt, s: setattr_ctx(bt, "MAX_STOCKS", 31)),
+                                                             constant("MAX_STOCKS", 31)),
     "graham-number's screen FY rows read on the period end": (at_leg(GN, ("NYSE", GRAHAM_DAYS[GN][1])),
                                                               period_end_reads),
     "a Graham screen querying sr-1 with no picks": (graham_closed_failures, sr1_always),
@@ -2928,9 +2887,9 @@ def main():
     checks += [(t, functools.partial(parity_failures, t)) for t in CASES]
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
-    checks += [("main", main_failures), ("an off-grid day", offgrid_failures),
+    checks += [("main", main_failures),
                ("the opt-in switches", switch_failures), ("the typed topics' results", typed_results_failures)]
-    checks += [(f"{t} off the grid", functools.partial(listed_offgrid_failures, t)) for t in LISTED]
+    checks += [(f"{t} off the grid", functools.partial(offgrid_failures, t)) for t in OFFGRID]
     checks += [("the Graham topics' results", graham_results_failures),
                ("a Graham screen on a closed day", graham_closed_failures), ("sr-1's helper", ordinary_failures)]
     checks += [(f"{t} {what}", functools.partial(fn, t)) for t in GRAHAM for what, fn in (

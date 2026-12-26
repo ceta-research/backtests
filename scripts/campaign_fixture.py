@@ -7,8 +7,10 @@ line and LSE's 0-lines, each passing every topic's screen on its latest filing a
 ranked securities and a twin. The rows_* functions add what one topic's fetch reads beyond it. Imported by
 test_domicile_dedup.py, test_screen_parity.py and (odd_kinds) test_screens.py; builds nothing on import.
 """
+import functools
 import os
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb
@@ -123,8 +125,28 @@ def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
         fy_rows(src, sym, ("key_metrics", "financial_ratios"), **{**DEAR, "marketCap": cap})
 
 
+def clone(src):
+    """A new in-memory warehouse with src's tables and rows."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "src.db")
+        src.execute(f"ATTACH '{path}' AS snap")
+        src.execute("COPY FROM DATABASE memory TO snap")
+        src.execute("DETACH snap")
+        new = duckdb.connect()
+        new.execute(f"ATTACH '{path}' AS snap (READ_ONLY)")
+        new.execute("COPY FROM DATABASE snap TO memory")
+        new.execute("DETACH snap")
+    return new
+
+
 def source_db():
-    """The FMP tables the topics' fetches read, with every line passing every topic's screen."""
+    """The FMP tables the topics' fetches read, with every line passing every topic's screen: a copy a caller may
+    change, since building the rows takes seconds and copying them doesn't."""
+    return clone(_base())
+
+
+@functools.lru_cache(maxsize=None)
+def _base():
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
