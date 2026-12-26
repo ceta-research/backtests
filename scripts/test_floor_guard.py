@@ -71,6 +71,8 @@ import pathlib
 import sys
 import traceback
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 # The canonical funnel decoder, imported rather than reimplemented: a second
