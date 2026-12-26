@@ -66,7 +66,7 @@ from data_utils import (DATA_CHECKS_V1, LOCAL_INDEX_BENCHMARKS, RunWindow, entry
                         get_prices, utc_epoch)
 from factor_review import PPY, _cagr_excess, _rows   # noqa: E402
 from split_check import (BAR, MAX_SQL, REVERSAL_BARS, ROUND, SPLIT_DAYS, STEP, epoch,   # noqa: E402
-                         grouped, leg_key, plus, sql_list)
+                         grouped, invested, leg_key, plus, sql_list)
 from verify_floor_guard import held_symbols   # noqa: E402
 
 CLOSED_RATIO = DATA_CHECKS_V1["closed_day_ratio"]
@@ -513,7 +513,7 @@ def _booked_returns(p, con, r_str, r_date, x_date, offset_days, x_off, min_entry
     hf = p.get("holdings_full")
     if hf:
         return {h["symbol"]: h["return"] for h in hf if h.get("booked", True)}
-    if p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH"):
+    if invested(p):
         syms_b = sorted(held_symbols(p) - {""})
         need = [s for s in syms_b if (s, r_str) not in hand_map and (s, r_str) not in ltp_map]
         ep_b = get_prices(con, need, r_date, offset_days=offset_days) if need else {}
@@ -767,7 +767,7 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
         hf = p.get("holdings_full")
         if hf:
             listed = {h["symbol"] for h in hf if h.get("booked", True)}
-        elif p.get("stocks_held") and not str(p.get("holdings") or "").startswith("CASH"):
+        elif invested(p):
             listed = held_symbols(p) - {""}
         else:
             listed = set()

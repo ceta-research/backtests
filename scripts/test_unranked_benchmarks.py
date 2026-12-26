@@ -9,6 +9,8 @@ import runpy
 import tempfile
 from unittest.mock import patch
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 from chart_record import ROOT, no_layout, recorded, run_topics
 import verify_floor_guard as guard
 import chart_utils as charts
@@ -39,6 +41,13 @@ def check_rule():
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"NEW": "LOCAL"}):
         assert charts.own_index_verdict({"NEW": dict(leg, benchmark="SPY")}, "NEW") == "no_index"
     assert charts.unranked_note(["jse", "JNB"]).count("South Africa") == 1
+    for names, want in (([], ""), (["A"], "A"), (["A", "B"], "A and B"), (["A", "B", "C"], "A, B and C")):
+        assert charts._join_names(names) == want, names
+    # No market to name: no footer sentence.
+    assert not any((charts.unranked_note([]), charts.usd_proxy_note([]), charts.not_ranked_lines({}, [], []),
+                    charts.short_window_lines({}, []), charts.spy_mismatch_lines({}, [], 8),
+                    charts.own_index_cagr_lines([], [])[1:]))
+    assert charts.usd_clearance_line([], [], []) == "In USD, none clears it."
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "SPY"}):
         assert charts.own_index_verdict({"SHZ": leg}, "SHZ") == "no_index"
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "LOCAL"}):

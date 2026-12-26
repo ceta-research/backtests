@@ -19,6 +19,8 @@ import sys
 import types
 from datetime import date
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from data_utils import entry_usable  # noqa: E402

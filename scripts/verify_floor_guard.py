@@ -38,7 +38,8 @@ Gates:
                convention, each of its committed files with a cost_model states one; where it
                writes lag_rule, each of its committed data-checks files carries its version's
                block (lr-1 or lr-2), unless scripts/lag_pins.json pins it, by its sha256, as a
-               file from before the move
+               file from before the move; and a file or comparison node on ur-7 or later is cleared,
+               by its bytes, in its topic's record of scripts/instrument_scan.py
  16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
                caches with lag.load, writes the lag_rule block, keeps no 45-day lag and no
                filing_epoch or filing_date <= cut, nor < ?) or LAG_PENDING, and no listed
@@ -46,6 +47,8 @@ Gates:
                its run's rule to each fetch (lag=lag), and neither side swaps it (lag_swaps)
  17 BENCHZERO  no topic backtest fills a missing per-period benchmark return with 0.0
  18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
+ 19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
+               yield SQL in its live screen, or is listed in YIELD_PENDING
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -64,6 +67,7 @@ import cost_conventions   # noqa: E402  (gate 15 on a results file that states i
 import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
 import factor_review   # noqa: E402  (gate 15 on results with a hand list)
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
+from rebuild_comparison import lean   # noqa: E402  (gate 15 on a comparison's nodes)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLOOR_NAMES = ("MIN_STOCKS", "MIN_PORTFOLIO_STOCKS")
@@ -112,6 +116,8 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    # The audit and topic backtests share the cause and handling of a wrong vendor dividend yield.
+    "dividend_yield.py",
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
     # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
@@ -865,6 +871,11 @@ DATA_CHECKS_TOPICS = {"deleveraging": 1, "cyclical-timing": 2, "defensive-qualit
 # BCE-PY.TO stands in for BCE's common line (ur-2's keep list), but from 2026 its series is a preferred's price: a
 # committed data-checks file may not hold it in a period that exits on or after this day.
 BCE_PY_FROM = "2026-01-01"
+# From ur-7 on, a data-checks topic's results file passes only with a clean entry in its topic's record of
+# scripts/instrument_scan.py, by the file's own bytes.
+UR_VERSION = re.compile(r"ur-([1-9][0-9]*)")
+UR_SCAN_FROM = 7
+INSTRUMENT_RECORD = "instrument_scan/legs.json"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
 DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
@@ -1305,19 +1316,79 @@ def dc_results_problem(res, stated=False, lagged=False):
     return "; ".join(probs[:3]) + (f" (+{len(probs) - 3} more)" if len(probs) > 3 else "") if probs else None
 
 
+def scanned_files(results):
+    """(sha256s, why): the files a topic's instrument-scan record clears, each by one entry with nothing left; why
+    says what is wrong with a record that is missing, unreadable or malformed, which clears none."""
+    try:
+        legs = json.loads((results / INSTRUMENT_RECORD).read_bytes())["legs"]
+        shas = [x["sha256"] for x in legs]
+        if not all(isinstance(s, str) and re.fullmatch("[0-9a-f]{64}", s) for s in shas) or \
+                not all(isinstance(x[k], list) for x in legs for k in ("left", "covered")):
+            raise ValueError("an entry without its sha256, left or covered")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return set(), f"no readable {INSTRUMENT_RECORD} ({type(e).__name__}: {e})"
+    return {x["sha256"] for x in legs if x["left"] == [] and shas.count(x["sha256"]) == 1}, None
+
+
+def instrument_problem(node, cleared, why):
+    """Why a results node on ur-7 or later can't be committed, or None: it isn't cleared by the instrument scan (why),
+    or its universe_rules version doesn't read. A node on an older version or with no block passes."""
+    if not isinstance(node, dict) or "universe_rules" not in node:
+        return None
+    b = node["universe_rules"]
+    v = b.get("version") if isinstance(b, dict) else None
+    m = UR_VERSION.fullmatch(v) if isinstance(v, str) else None
+    if m is None:
+        return f"universe_rules version {v!r} doesn't read as ur-N"
+    return None if int(m[1]) < UR_SCAN_FROM or cleared else f"on {v}, and {why}"
+
+
+def json_files(folder):
+    """The folder's .json files at any depth, sorted. A folder with such a name is no file."""
+    return sorted(p for p in folder.rglob("*.json") if p.is_file())
+
+
+def instrument_problems(results, root):
+    """[(path from root, why)] over a topic's results folder: each file with a universe_rules block by its own bytes,
+    and each node of a comparison file by the cleared file it equals (its holdings_full lists left out)."""
+    shas, broken = scanned_files(results)
+    out, nodes, cleared = [], [], []
+    for p in json_files(results):
+        raw, rel = p.read_bytes(), p.relative_to(root).as_posix()
+        try:
+            res = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(res, dict):
+            continue
+        if "universe_rules" not in res:
+            nodes += [(f"{rel}[{leg}]", node) for leg, node in sorted(res.items())]
+            continue
+        ok = hashlib.sha256(raw).hexdigest() in shas
+        if ok:
+            cleared.append(lean(res))
+        out.append((rel, instrument_problem(res, ok, broken or f"{INSTRUMENT_RECORD} doesn't clear these bytes: "
+                                                               "run scripts/instrument_scan.py on the topic's legs")))
+    out += [(name, instrument_problem(node, node in cleared, broken or "no cleared file of the topic equals it"))
+            for name, node in nodes]
+    return [(name, why) for name, why in out if why]
+
+
 def dc_committed_problems(root):
     """(n, problems) over the committed results/*.json of every opted-in topic under root: n files that carry a
     data_checks block, and (path, why) for each file dc_results_problem refuses. Each topic's files are read with
     what its own backtest.py says of the turnover convention and the lag rule, but a file pinned in LAG_PINS (a
     results file from before its topic's code moved to the lag rule) is read as one with no lag rule, and refused
-    when its bytes no longer match its pin; a pin naming no file is refused too."""
+    when its bytes no longer match its pin; a pin naming no file is refused too. A file on ur-7 or later is refused
+    unless the topic's instrument-scan record clears it (instrument_problems)."""
     n, found, walked = 0, [], set()
     pins = lag_pins(root)
     for t in DATA_CHECKS_TOPICS:
+        found += instrument_problems(root / t / "results", root)
         src = root / t / "backtest.py"
         stated = src.exists() and writes_turnover(ast.parse(src.read_text()))
         lagged = src.exists() and writes_lag_rule(ast.parse(src.read_text()))
-        for p in sorted((root / t / "results").rglob("*.json")):
+        for p in json_files(root / t / "results"):
             rel = p.relative_to(root).as_posix()
             walked.add(rel)
             if rel in pins and hashlib.sha256(p.read_bytes()).hexdigest() != pins[rel]:
@@ -1510,6 +1581,75 @@ def benchmark_rank_problems(root):
                 if problem:
                     problems.append(f"{path.relative_to(root)} [{key}]: {problem}")
     return count, problems
+
+
+# ---------------------------------------------------------------------------
+# Dividend yield handling (gate 19).
+YIELD_TOPICS = set()
+YIELD_PENDING = {
+    "defensive-quality": "The screen admits missing yields and must exclude flagged drops.",
+    "dividend-coverage": "The coverage calculation and live screen still use the original inputs.",
+    "dividend-sustainability": "The sustainability score still uses the vendor payout ratio and yield.",
+    "dogs-of-dow": "Both ranking queries still use vendor yields.",
+    "high-yield": "The backtest and the live screen's separate SQL still rank vendor yields.",
+    "high-yield-quality": "The quality filter still reads the vendor payout ratio and yield.",
+    "rising-yield": "All three fiscal years still use the vendor yield and its existing checks.",
+}
+YIELD_FIELD = re.compile(r"\bdividendYield\b", re.I)
+
+
+def screen_reads_yield(screen):
+    """Whether a live screen's strings name the field, a docstring or a row's key ("dividendYield" alone) aside."""
+    return any(YIELD_FIELD.search(s) and s != "dividendYield" for s in _sql_strings(ast.parse(screen)))
+
+
+def _defaulted(args):
+    """The names of a function's arguments that have a default."""
+    named = args.posonlyargs + args.args
+    return {a.arg for a in named[len(named) - len(args.defaults):]} | {
+        a.arg for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None}
+
+
+def yield_wiring(src, screen):
+    """Why an opted-in topic isn't wired, as a list: its backtest builds one YieldHandling, so none can report another's
+    decisions, and fetches, applies, records and writes its block by one name."""
+    nodes = list(ast.walk(ast.parse(src)))
+    built = sum(isinstance(n, ast.Call) and _callee(n) == "YieldHandling" for n in nodes)
+    calls = {(ast.unparse(n.func.value), n.func.attr) for n in nodes
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    blocks = {ast.unparse(v) for n in nodes if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values)
+              if getattr(k, "value", None) == "yield_handling"}
+    handlers = {h for h, method in calls if method == "block" and blocks == {f"{h}.block()"}}
+    why = [] if built == 1 else [f"builds {built} YieldHandling, not one"]
+    if not handlers:
+        why.append('writes no "yield_handling" block of its handler')
+    why += [f"never calls {h}.{m}" for h in handlers for m in ("fetch", "apply", "record") if (h, m) not in calls]
+    why += [f"{n.name} gives {h} a default, so a caller can leave it out" for h in handlers for n in nodes
+            if isinstance(n, ast.FunctionDef) and h in _defaulted(n.args)]
+    if screen_reads_yield(screen):
+        why.append("screen.py reads dividendYield in its own SQL")
+    return why
+
+
+def yield_census(files, screens, opted, pending):
+    """Gate 19's problems as (topic, reason) pairs, including stale entries in either list."""
+    out = []
+    listed = opted | set(pending)
+    for name in sorted(listed - set(files)):
+        out.append((name, "listed, but no such backtest"))
+    for name in sorted(opted.intersection(pending)):
+        out.append((name, "in both YIELD_TOPICS and YIELD_PENDING"))
+    for name, src in sorted(files.items()):
+        if not YIELD_FIELD.search(src):
+            if name in listed:
+                out.append((name, "listed, but names no dividendYield"))
+        elif name not in listed:
+            out.append((name, "names dividendYield, but is in neither YIELD_TOPICS nor YIELD_PENDING"))
+        elif name in opted:
+            out += [(name, why) for why in yield_wiring(src, screens.get(name, ""))]
+        elif re.search(r"\bYieldHandling\b", src):
+            out.append((name, "names YieldHandling, move it from YIELD_PENDING to YIELD_TOPICS"))
+    return out
 
 
 def main():
@@ -2515,8 +2655,8 @@ def main():
           f"{len(DATA_CHECKS_TOPICS) - len({t for t, _, _ in wiring15})}/{len(DATA_CHECKS_TOPICS)} opted-in "
           f"topics fully wired ({sum(used15.values())} uses); {n_res15} committed results carry a data_checks "
           f"block, {len(results15)} with a problem (not mode on, a hand-list fault, an unexplained same-bars pair, "
-          f"a cost convention that isn't stated or doesn't reproduce, no or stale lag_rule, or BCE-PY.TO in a period "
-          f"exiting from {BCE_PY_FROM})")
+          f"a cost convention that isn't stated or doesn't reproduce, no or stale lag_rule, BCE-PY.TO in a period "
+          f"exiting from {BCE_PY_FROM}, or a file on ur-{UR_SCAN_FROM} or later the instrument scan hasn't cleared)")
     for b in stray15:
         print("    NOT OPTED IN:", b)
     for b in wiring15:
@@ -2946,6 +3086,67 @@ def main():
     if not checked or not benchmark_rank_problem(probe, "NEW") or benchmark_rank_problem({"NEW": {}}, "NEW"):
         print("    SELF-TEST FAIL: gate 18 must distinguish an explicit rank from an unranked fallback")
         fails.append(("gate 18 coverage", checked))
+
+    # ---- gate 19: each backtest that names dividendYield handles it or is listed as pending
+    files19 = {t: files16[t] for t in all_topics}
+    screens19 = {t: p.read_text() for t in YIELD_TOPICS if (p := ROOT / t / "screen.py").exists()}
+    bad19 = yield_census(files19, screens19, YIELD_TOPICS, YIELD_PENDING)
+    print(f"19 YIELD      {len(YIELD_TOPICS)} topics on yield handling, {len(YIELD_PENDING)} pending, "
+          f"{len(bad19)} problems")
+    for b in bad19:
+        print("    YIELD:", b)
+    fails += [("yield handling", b) for b in bad19]
+
+    # SELF-TESTS. The same backtest passes both gates. Only its lag rule dates caches.
+    ok19 = ok16.replace("SELECT symbol FROM key_metrics", "SELECT symbol, dividendYield FROM financial_ratios")
+    ok19 = ok19.replace('    return {"lag_rule": lag.block()}',
+                        '    yh = YieldHandling()\n'
+                        '    yh.fetch(client, con, sym_filter_sql)\n'
+                        '    yh.apply(con)\n'
+                        '    yh.record(con, rows, day)\n'
+                        '    return {"lag_rule": lag.block(), "yield_handling": yh.block()}')
+    pending19 = 'q = "SELECT dividendYield FROM financial_ratios"\n'
+    clean19 = {"ready": ok19, "waiting": pending19, "unrelated": plain}
+    screen19 = ('"""Uses dividendYield from the backtest."""\nrows = bt.screen_stocks(con, day)\n'
+                'print(rows[0]["dividendYield"])\n')
+
+    def probe19(files, screen=screen19, opted=None):
+        return yield_census(files, {"ready": screen}, {"ready"} if opted is None else opted, {"waiting": "pending"})
+
+    handed19 = ok19 + "def fetch2(con, yh, s=None, *, k):\n    yh.apply(con)\n"
+    for gate, problems in ((16, lag_census({**census, some_topic: ok19})),
+                           (19, probe19(clean19) + probe19({**clean19, "ready": handed19}))):
+        if problems:
+            print(f"    SELF-TEST FAIL: gate {gate} faults a wired yield topic: {problems}")
+            fails.append((f"gate {gate} yield false positive", problems))
+    for label, src in (
+            ("no handler", ok19.replace("YieldHandling()", "None")),
+            *((f"no {m}", ok19.replace(f"yh.{m}(", f"# yh.{m}(")) for m in ("fetch", "apply", "record")),
+            ("a second handler in another function",
+             ok19 + "def fetch2(client, con, s):\n    yh = YieldHandling()\n    yh.fetch(client, con, s)\n"),
+            ("a handler a caller can leave out", ok19 + "def fetch2(con, s, yh=None):\n    yh.apply(con)\n"),
+            ("a keyword handler a caller can leave out", ok19 + "def fetch2(con, *, yh=None):\n    yh.apply(con)\n"),
+            ("unrelated apply", ok19.replace("yh.apply(", "other.apply(")),
+            ("no block", ok19.replace('"yield_handling"', '"other"')),
+            ("empty block", ok19.replace("yh.block()", "None")),
+            ("another handler's block", ok19.replace("yh.block()", "other.block()"))):
+        if not probe19({**clean19, "ready": src}):
+            print(f"    SELF-TEST FAIL: gate 19 misses {label}")
+            fails.append(("gate 19 wiring probe", label))
+    for label, found in (
+            ("unlisted reader", probe19({**clean19, "new": pending19})),
+            ("missing backtest", probe19({"ready": ok19})),
+            ("stale entry", probe19({**clean19, "ready": plain})),
+            ("listed twice", probe19({**clean19, "waiting": ok19}, opted={"ready", "waiting"})),
+            ("pending import", probe19({**clean19, "waiting": pending19 + "from dividend_yield import YieldHandling"})),
+            ("pending wired topic", probe19({**clean19, "waiting": ok19})),
+            ("live SQL", probe19(clean19, 'q = f"SELECT {cols}, dividendYield {source}"')),
+            ("live SQL from a list of columns",
+             probe19(clean19, 'cols = "symbol, dividendYield"\nq = f"SELECT {cols} FROM financial_ratios"')),
+            ("live SQL condition", probe19(clean19, 'where = "dividendYield > 0"'))):
+        if not found:
+            print(f"    SELF-TEST FAIL: gate 19 misses {label}")
+            fails.append(("gate 19 census probe", label))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")

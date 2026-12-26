@@ -18,6 +18,7 @@ import sys
 import tempfile
 from datetime import date
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
