@@ -241,7 +241,7 @@ def failures(m):
 FIRST = "SELECT symbol, MIN(dateEpoch) AS first_epoch"
 FETCH = "FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL"
 CUT = "cut = utc_epoch(target_date)"
-LEAVES = "if s not in self.first or self.first[s] > cut}"
+LEAVES = "if s not in self.first or self.first[s] > cut]"
 OWN = "self.first, self.left, self.periods = {}, {}, {}"
 MUTANTS = {   # text replacements on data_utils.py
     "the last bar, not the first": (FIRST, FIRST.replace("MIN(", "MAX(")),
@@ -251,8 +251,8 @@ MUTANTS = {   # text replacements on data_utils.py
     "the leg's filter dropped": (FETCH, "FROM stock_eod WHERE dateEpoch IS NOT NULL"),
     "a first bar on the date is late": (LEAVES, LEAVES.replace(">", ">=")),
     "a first bar the day after counts": (CUT, CUT + " + 86400"),
-    "a line with no bar stays": (LEAVES, "if s in self.first and self.first[s] > cut}"),
-    "a line not listed yet stays": (LEAVES, "if s not in self.first}"),
+    "a line with no bar stays": (LEAVES, "if s in self.first and self.first[s] > cut]"),
+    "a line not listed yet stays": (LEAVES, "if s not in self.first]"),
     "one store for every book": (
         "self.first = dict(con.execute(",
         "self.first = globals().setdefault('_SHARED', {}); self.first.clear(); self.first.update(con.execute("),
@@ -261,9 +261,9 @@ MUTANTS = {   # text replacements on data_utils.py
         "self.left[target_date.isoformat()] = dropped", "self.left.setdefault(target_date.isoformat(), dropped)"),
     "a date screened again adds to its record": (
         "self.left[target_date.isoformat()] = dropped",
-        "self.left.setdefault(target_date.isoformat(), {}).update(dropped)"),
+        "self.left.setdefault(target_date.isoformat(), []).extend(dropped)"),
     "a date with nothing to drop isn't recorded": (
-        "self.record([(s, \"no_bars\"", "dropped and self.record([(s, \"no_bars\""),
+        "self.record([(s, \"no_bar_yet\"", "dropped and self.record([(s, \"no_bar_yet\""),
     "an empty load is taken": ("raise RuntimeError(\"The first-bar query returned no dated bars.\")", "pass"),
     "a cut load is taken": (
         "raise RuntimeError(\"The plan's row cap cut the first-bar result. Missing lines would look like no bars.\")",
@@ -274,10 +274,10 @@ MUTANTS = {   # text replacements on data_utils.py
     "a load gives no count": ("_first_bars\")\n        return n", "_first_bars\")"),
     "a second load keeps the counts": (OWN, "self.first, self.left = {}, {}"),
     "a second load keeps the lines": (OWN, "self.first, self.periods = {}, {}"),
-    "the reasons swapped": ('"no_bars" if first is None else "no_bar_yet"',
-                            '"no_bar_yet" if first is None else "no_bars"'),
-    "a line's periods not counted": ('"periods": 0})["periods"] += 1', '"periods": 0})["periods"] = 1'),
-    "the lines in the order they left": ('[lines[s] for s in sorted(lines)]', "list(lines.values())"),
+    "the reasons swapped": ('"no_bar_yet" if s in self.first else "no_bars"',
+                            '"no_bars" if s in self.first else "no_bar_yet"'),
+    "a line's periods not counted": ('"periods": n}', '"periods": 1}'),
+    "the lines in the order they left": ("for s, n in sorted(periods.items())", "for s, n in periods.items()"),
 }
 
 

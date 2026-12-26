@@ -5191,18 +5191,16 @@ class FirstBarRule(RowGuard):
             raise RuntimeError("Load first bars before screening.")
         symbols = con.execute(f"SELECT DISTINCT symbol FROM ({pool}) _pool ORDER BY symbol", params).fetchall()
         cut = utc_epoch(target_date)
-        dropped = {s: self.first.get(s) for s, in symbols if s not in self.first or self.first[s] > cut}
+        dropped = [s for s, in symbols if s not in self.first or self.first[s] > cut]
         self.left[target_date.isoformat()] = dropped
-        self.record([(s, "no_bars" if first is None else "no_bar_yet") for s, first in dropped.items()], target_date)
+        self.record([(s, "no_bar_yet" if s in self.first else "no_bars") for s in dropped], target_date)
         return without_lines_sql(pool, dropped)
 
     def block(self):
-        lines = {}
-        for dropped in self.left.values():
-            for s, first in dropped.items():
-                day = None if first is None else utc_date(first).isoformat()
-                lines.setdefault(s, {"symbol": s, "first_bar": day, "periods": 0})["periods"] += 1
-        return {"version": self.VERSION, **super().block(), "lines": [lines[s] for s in sorted(lines)]}
+        periods = Counter(s for dropped in self.left.values() for s in dropped)
+        lines = [{"symbol": s, "first_bar": utc_date(self.first[s]).isoformat() if s in self.first else None,
+                  "periods": n} for s, n in sorted(periods.items())]
+        return {"version": self.VERSION, **super().block(), "lines": lines}
 
 
 # ---------------------------------------------------------------------------
