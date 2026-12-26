@@ -75,12 +75,20 @@ def get_spy_cumulative(ref_key, initial=10000):
     return benchmark_cumulative(data, ref_key, initial)
 
 
+def usable_legs(exchanges, filename):
+    """The exchanges a chart can draw. With none, the chart an earlier run left goes too, so it can't be copied."""
+    active = [e for e in exchanges if e in data and data[e]["invested_periods"] > 0
+              and not data[e].get("window_truncated", False)]
+    if not active:
+        print(f"  Skipping {filename}: no data for {exchanges}")
+        (charts_dir / filename).unlink(missing_ok=True)
+    return active
+
+
 def chart_cumulative(exchanges, filename, title, footer_universe):
     """Generate cumulative growth chart for given exchanges vs SPY."""
-    exchanges = [k for k in exchanges if k in data and data[k]["invested_periods"] > 0
-                 and not data[k].get("window_truncated", False)]
+    exchanges = usable_legs(exchanges, filename)
     if not exchanges:
-        print(f"  Skipping {filename}: no usable leg")
         return
     fig, ax = plt.subplots(figsize=(12, 6))
 
@@ -131,10 +139,8 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
 
 def chart_annual_bars(exchanges, filename, title, footer_universe):
     """Generate annual returns bar chart for given exchanges vs SPY."""
-    active = [e for e in exchanges if e in data and data[e]["invested_periods"] > 0
-              and not data[e].get("window_truncated", False)]
+    active = usable_legs(exchanges, filename)
     if not active:
-        print(f"  Skipping {filename}: no data for {exchanges}")
         return
 
     ex = data[active[0]]

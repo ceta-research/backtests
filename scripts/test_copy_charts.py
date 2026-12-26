@@ -383,19 +383,24 @@ def low_pe_uk_chart_draws_the_uk_leg(mod, tmp):
     results = os.path.join(root, "low-pe", "results", "exchange_comparison.json")
     with open(results) as fh:
         data = json.load(fh)
-    uk = os.path.join(root, "low-pe", "charts", "uk_cumulative_growth.png")
-    # A leg that can't be drawn gives no chart, so the copier reports the post's image instead of replacing it.
+    charts = {"LSE": "uk_cumulative_growth.png", "XETRA": "germany_annual_returns.png"}
+    paths = {leg: os.path.join(root, "low-pe", "charts", name) for leg, name in charts.items()}
+    # A leg that can't be drawn leaves no chart, an earlier run's included, so the copier reports the post's image.
     for key, value in (("invested_periods", 0), ("window_truncated", True), (None, None)):
-        legs = dict(data, LSE=dict(data["LSE"]))
-        if key:
-            legs["LSE"][key] = value
-        else:
-            del legs["LSE"]
+        legs = dict(data)
+        for leg, path in paths.items():
+            old = legs.pop(leg)
+            if key:
+                legs[leg] = dict(old)
+                legs[leg][key] = value
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write("an earlier run's chart")
         with open(results, "w") as fh:
             json.dump(legs, fh)
         r = draw(root, "low-pe")
-        need(r.returncode == 0 and not os.path.exists(uk),
-             f"UK leg with {key} {value}: {r.stderr[-600:] or 'drew a chart'}")
+        left = [charts[leg] for leg, path in paths.items() if os.path.exists(path)]
+        need(r.returncode == 0 and not left, f"legs with {key} {value}: {left} left; {r.stderr[-600:]}")
     from chart_record import CHART_UTILS, run_topics, use_chart_utils
     use_chart_utils(CHART_UTILS)
     run = run_topics(["low-pe"], lambda fig: (fig.axes[0].get_title(),
