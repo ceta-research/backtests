@@ -23,19 +23,19 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-03-26
 - Reported to FMP: Not yet
 - What it does: On Johannesburg (JNB) lines, mostly from 2003 to 2018, the adjusted close of some days uses another adjustment factor than the days around it, so a single day can read as a jump of up to several times the price that reverses the next day. Most of these days had no trades, and many were public holidays. FMP's live data no longer shows this on the lines checked, but the table still holds the older rows.
-- What to do: Drop bars with no volume and one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns.
+- What to do: Drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. Drop a bar with no volume only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years.
 
 ### Some Indian dividend rows are about 86 times too large
 
 - Data: `fmp.dividend_calendar.dividend`, `fmp.dividend_calendar.adjDividend`
-- Scope: NSE and BSE lines; 166 of 25,365 NSE rows are above the close, 255 or more BSE rows are about 86 times NSE's
+- Scope: NSE and BSE lines; 166 of 25,365 NSE rows are above the close (adjDividend), 255 or more BSE rows about 86 times NSE's
 - Status: open
 - Known since: 2026-10-10
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
 - Reported to FMP: 2026-12-26, no reply recorded
-- What it does: On some NSE and BSE lines the dividend reads about 86 times too large, as if multiplied by a US dollar to rupee rate: HINDPETRO on 2021-07-08 reads 1,972.40 for a dividend of 22.75. FMP has corrected most of the NSE lines checked, but DONEAR is still wrong there, and the table still holds the rows from before the correction. In it, 166 NSE rows are larger than the close on their date, and at least 255 BSE rows on 15 lines are about 86 times the same company's NSE dividend of that date. BSE lines weren't checked at FMP.
-- What to do: Either drop any dividend row above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index. The 20% cut leaves in a few of the wrong rows, where the real dividend is tiny: the adjDividend of V-Mart's BSE line on 2022-08-18 reads 65.02 for 0.75, against a close of 2,972.
+- What it does: On some NSE and BSE lines the dividend reads about 86 times too large, as if multiplied by a US dollar to rupee rate: HINDPETRO on 2021-07-08 reads 1,972.40 for a dividend of 22.75. FMP has corrected most of the NSE lines checked, but DONEAR is still wrong there, and the table still holds the rows from before the correction. In it, adjDividend is larger than the close on 166 NSE rows, and at least 255 BSE rows on 15 lines are about 86 times the same company's NSE dividend of that date. On BSE, adjDividend is also about 1.5 to 20 times NSE's on about 5,000 rows, mostly by the factor of a later split or bonus. BSE lines weren't checked at FMP.
+- What to do: Either drop any row whose adjDividend is above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index. The 20% cut leaves in a few of the wrong rows, where the real dividend is tiny: the adjDividend of V-Mart's BSE line on 2022-08-18 reads 65.02 for 0.75, against a close of 2,972. It also keeps most of the BSE rows a split factor too large, so where a company has both lines, make the cut on each and take the lower adjDividend of what is left. Take the higher one instead when dividend equals adjDividend on both rows, no split or bonus followed and the two differ by less than 20 times. There, two dividends usually share the date and NSE's row has only one of them: TCS on 2023-01-16 reads 75 on BSE and 8 on NSE. Checked against the cash companies paid, this picks the right side on about 97% of the rows that could be judged. Don't cut on dividend: it isn't adjusted for later splits, so the cut would drop many good rows.
 
 ### Many income statements carry the period end as their filing date
 
@@ -1460,7 +1460,8 @@ that the close mirrors.
   calendar on 05-21. The factor did not move, so only the calendar shows the split was missed.
 - 2603.TW, 2023-06-30: factor 0.453 to 0.825 with the close 155.0 to 93.5, the real NT$70
   dividend. A real step, which a flag must not be mistaken for an error.
-- JNB's split factor oscillation in 2004-2005 (noted under JNB above) is the same class.
+- JNB's split factor oscillation, mostly from 2003 to 2018 (noted under JNB above), is the same
+  class.
 Check F records these steps on every held name (drift outside 1/1.05 to 1.15, or a split of
 ratio 2 or more in the calendar during the holding), and every holding on the large-move list,
 and changes nothing. A repair that divides
