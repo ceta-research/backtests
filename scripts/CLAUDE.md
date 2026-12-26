@@ -1,6 +1,6 @@
 # scripts/
 
-Checks and tools for the topic backtests: 66 offline tests, the LTP exit-method gate, results scanners and one-off fixers. Nothing outside `scripts/` imports from here. Run every command from the repo root with the root venv (see the root CLAUDE.md).
+Checks and tools for the topic backtests: 67 offline tests, the LTP exit-method gate, results scanners and one-off fixers. Nothing outside `scripts/` imports from here. Run every command from the repo root with the root venv (see the root CLAUDE.md).
 
 ## Before you change anything
 
