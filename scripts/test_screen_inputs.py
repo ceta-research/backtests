@@ -125,26 +125,49 @@ PAID_ROWS = [("A", 100, "FY", -5.0, -6.0, "USD"), ("B", 100, "FY", 0.0, -7.0, "E
              ("E", 100, "FY", -1.0, -1.0, "USD")]
 
 
+def cache_columns(con, table):
+    return [r[:2] for r in con.execute(f"DESCRIBE {table}").fetchall()]
+
+
 def empty_cache_failures(mod):
+    fx = [("ccy", "VARCHAR"), ("fx_epoch", "BIGINT"), ("per_usd", "DOUBLE")]
+    # apply_cap_rule casts its inputs, so its counts can't detect a wrong type in the empty table.
+    cap = [("symbol", "VARCHAR"), ("filing_epoch", "BIGINT"), ("market_cap", "DOUBLE"),
+           ("net_income", "DOUBLE"), ("eps", "DOUBLE"), ("shares", "DOUBLE"), ("n_bars", "BIGINT"),
+           ("n_traded", "BIGINT"), ("turnover", "DOUBLE"), ("pf_raw", "DOUBLE"), ("pf_splits", "DOUBLE"),
+           ("pf_cons", "DOUBLE"), ("pf_fwd", "DOUBLE"), ("next_split", "BIGINT"), ("sh_restated", "DOUBLE"),
+           ("sh_step", "DOUBLE")]
     with duckdb.connect() as con:
         try:
             mod.typed_if_empty(con, "fx_cache", 0, mod.FX_CACHE_COLUMNS)
+            cols = cache_columns(con, "fx_cache")
         except duckdb.CatalogException as e:
             return [f"skipped FX query left no table: {e}"]
+        if cols != fx:
+            return [f"skipped FX query left fx_cache {cols}"]
         con.execute("INSERT INTO fx_cache VALUES ('GBP', 10, 0.8)")
         mod.typed_if_empty(con, "fx_cache", 1, "other INTEGER")
+        cols = cache_columns(con, "fx_cache")
+        if cols != fx:
+            return [f"nonempty fx_cache {cols}"]
         if con.execute("SELECT ccy, fx_epoch, per_usd FROM fx_cache").fetchall() != [("GBP", 10, 0.8)]:
             return ["nonempty FX cache replaced"]
         con.execute("CREATE TABLE metrics_cache(filing_epoch BIGINT, marketCap DOUBLE)")
         want = {"cap_rows_checked": 0, "cap_rows_flagged": 0, "cap_unchecked": []}
         if mod.load_cap_check(None, con, "1=1", 1e6) != want:
             return ["a leg below the floor should skip the cap query"]
+        cols = cache_columns(con, "cap_inputs")
+        if cols != cap:
+            return [f"skipped cap query left cap_inputs {cols}"]
         con.execute("INSERT INTO metrics_cache VALUES (?, 2e6)", [ep(C)])
         with tdc.cap_source("UINTEGER") as src:
             for client in (tdc.FakeClient, tdc.EmptyBytesClient):
                 counts = mod.load_cap_check(client(src), con, "1=1", 1e6)
                 if counts != want:
                     return [f"{client.__name__} empty cap inputs: {counts}"]
+                cols = cache_columns(con, "cap_inputs")
+                if cols != cap:
+                    return [f"{client.__name__} empty cap_inputs {cols}"]
     return []
 
 
@@ -161,7 +184,7 @@ def paid_failures(mod):
     for client in (tdc.FakeClient, tdc.EmptyBytesClient):
         with duckdb.connect() as empty:
             n = mod.load_paid_cache(client(src), empty, "1=1")
-            cols = [(r[0], r[1]) for r in empty.execute("DESCRIBE paid_cache").fetchall()]
+            cols = cache_columns(empty, "paid_cache")
             if (n, cols) != (0, [("symbol", "VARCHAR"), ("filing_epoch", "BIGINT"), ("paid", "DOUBLE"),
                                  ("reportedCurrency", "VARCHAR")]):
                 f.append(f"{client.__name__} empty paid_cache {n} {cols}")
