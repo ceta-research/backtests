@@ -1699,8 +1699,9 @@ reports a new plain-named second line. Other topics keep these lines until a sha
 
 ## Why a vendor dividend yield is wrong, row by row (measured 2026-12-25)
 
-**Status:** open in the data. `scripts/dividend_yield_audit.py` names a cause for every fiscal-year row; no topic reads
-it yet, and each topic's results stay as they are until its own rerun opts in.
+**Status:** open in the data. `scripts/dividend_yield_audit.py` names a cause for every fiscal-year row, and
+`dividend_yield.py` holds the handling per cause (METHODOLOGY.md, "Dividend Yield Handling"). No topic reads it yet: each
+topic's results stay as they are until its own rerun opts in.
 
 The vendor's fiscal-year `financial_ratios.dividendYield` is its net dividends paid (`netDividendsPaid`, preferred
 and minority dividends included) over its market cap, and either side can sit on the wrong basis at any yield. The audit sets it against a yield built from the calendar's per-share dividends and
@@ -1709,7 +1710,7 @@ ending 120 days earlier, since a dividend can go ex in one year and be paid in t
 times either one agrees. A payment the calendar repeats within 3 days counts once. For the rest it names the first cause
 that fits, in this order:
 
-| Cause | What the row shows | Example | Proposed handling at a rerun |
+| Cause | What the row shows | Example | Handling at a rerun |
 |---|---|---|---|
 | `calendar_only` | agrees, but there are no dividends paid (19,991 rows) or no cap (239) to test it on; on 16,492 the vendor's own dividend per share is the calendar's sum | TATE.L to 2004, BVT.JO 2011 | keep it and disclose the count |
 | `no_price` | no close in the 12 days to the period end, so the cap rests on a price from another date; 53,136 of 81,770 repeat a neighbouring year's price | CCL.AX, on a repeated price in every row to 2024 | drop the row |
