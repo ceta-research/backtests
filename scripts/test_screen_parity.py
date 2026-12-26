@@ -980,6 +980,20 @@ def switch_failures():
     return out
 
 
+def sectorless_failures():
+    """pe-mean-revert on a leg whose lines have no sector: its fetch returns None and its screen is empty."""
+    scr, bt = screen_module(PE)
+    src, (ex, day) = cf.clone(source(PE)), TYPED_LEG[PE]
+    src.execute("UPDATE profile SET sector = NULL WHERE exchange = ?", [ex])
+    try:
+        with quiet():
+            con = bt.fetch_data_via_api(tdc.FakeClient(src), [ex], [day])
+            got = scr.screen(tdc.FakeClient(src), [ex], day, today=day + timedelta(days=30))
+    except Exception as e:
+        return [f"error: {PE} with no sectors: {type(e).__name__}: {e}"]
+    return [] if con is None and not got else [f"{PE} with no sectors: fetched {con}, screened {got}, want None and none"]
+
+
 # main before each TYPED topic's screen moved onto screens.py
 TYPED_MAIN = {**dict.fromkeys((DS, LD, PS, DCF), "a110f83"), **dict.fromkeys(LISTED, "31ece64")}
 
@@ -2910,7 +2924,7 @@ def main():
     checks += [(t, functools.partial(parity_failures, t)) for t in CASES]
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
-    checks += [("main", main_failures),
+    checks += [("main", main_failures), ("no sectors", sectorless_failures),
                ("the opt-in switches", switch_failures), ("the typed topics' results", typed_results_failures)]
     checks += [(f"{t} off the grid", functools.partial(offgrid_failures, t)) for t in OFFGRID]
     checks += [("the Graham topics' results", graham_results_failures),

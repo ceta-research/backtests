@@ -42,7 +42,7 @@ python3 qarp/generate_charts.py                   # offline: reads qarp/results/
 ```
 
 - Local mode is the default: fetch through the API, load into an in-memory DuckDB, compute on this machine.
-- 84 of the 93 `backtest.py` and 63 of the 91 `screen.py` take the shared flags from `cli_utils.add_common_args`: `--exchange BSE,NSE`, `--preset <EXCHANGE_PRESETS key>`, `--global`, `--api-key`, `--base-url`, `--output`, `--verbose`, `--risk-free-rate`, `--frequency`, `--no-costs`, `--no-next-day`. The rest define their own flags.
+- 84 of the 93 `backtest.py` and 65 of the 91 `screen.py` take the shared flags from `cli_utils.add_common_args`: `--exchange BSE,NSE`, `--preset <EXCHANGE_PRESETS key>`, `--global`, `--api-key`, `--base-url`, `--output`, `--verbose`, `--risk-free-rate`, `--frequency`, `--no-costs`, `--no-next-day`. The rest define their own flags.
 - defensive-quality, cyclical-timing, deleveraging, asset-growth, fcf-conversion and 52-week-high run on the run window (METHODOLOGY.md, "Run Window"): `cli_utils.add_end_date_arg` adds `--end-date latest|YYYY-MM-DD` (default `latest`) and `--end-year YYYY`. Every other topic ends its grid in a typed year until its code moves to the run window.
 - `--exit-method drop|ltp|both` comes from `data_utils.add_exit_method_arg` (78 topics). The CLI default lives only in `data_utils.DEFAULT_EXIT_METHOD` (`ltp`). `run_backtest` signatures still default to `drop`, so a caller passes the resolved method.
 

@@ -79,6 +79,8 @@ GLOBAL_LEGS = [
     ("southafrica", ["JNB"]),
     ("saudi", ["SAU"]),
     ("israel", ["TLV"]),
+    # ASX, SAO excluded: adjClose split artifacts
+    # PAR excluded: gap in annual filings
 ]
 
 
