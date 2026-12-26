@@ -9,8 +9,7 @@ Verifies:
 - Each one starts from its uploaded files alone: they are written to an empty folder, and the run's entry script
   prints the screen's --help there in a child process, with no key.
 - The upload follows plain and from imports, through other modules and inside functions, on a made-up repo too
-  (MADE_UP), and never holds cloud_runner.py, so a cloud
-  run can't start another.
+  (MADE_UP), and never holds cloud_runner.py, so a cloud run can't start another.
 - run_this_screen exits 1 and shows the run's stderr when the run failed or its script exited non-zero.
 - The caller's --api-key and --base-url reach the client.
 - Mutants of each are caught.
@@ -46,8 +45,7 @@ MADE_UP = {
     "topic/screen.py": "import os, a\nimport b as g, c.d\nfrom . import h\nfrom .h import x\n"
                        "def f():\n    from d import h\n",
     "a.py": "", "b.py": "try:\n    import e\nexcept ImportError:\n    import missing\n", "c.py": "",
-    "d.py": "import a\n",
-    "e.py": "from f import a, h\n", "f.py": "import b, cloud_runner\n", "g.py": "", "h.py": "", "topic/i.py": "",
+    "d.py": "import a\n", "e.py": "from f import a, h\n", "f.py": "import b, cloud_runner\n", "g.py": "", "h.py": "",
     "cloud_runner.py": "import g\n",
 }
 
