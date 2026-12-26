@@ -23,6 +23,8 @@ import sys
 import tempfile
 from datetime import date, timedelta
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATHS = {"dividend_yield": os.path.join(ROOT, "dividend_yield.py"),

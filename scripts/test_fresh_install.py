@@ -28,6 +28,8 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ENTRY = {"backtest.py", "screen.py", "run_all_exchanges.py"}
 RUNNERS = ["low-pe", "magic-formula", "piotroski", "qarp"]
