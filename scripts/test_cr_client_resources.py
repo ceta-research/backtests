@@ -511,9 +511,9 @@ def test_a_dropped_connection_after_a_lowering():
                 return 400, {}, over_plan(600, 120)
             raise ConnectionAbortedError("dropped")
 
-        out = on_one_client(refuse_then_drop, [(call, {"timeout": 600})])[0][0]
-        check(isinstance(out, requests.ConnectionError) and len(submits) == 2,
-              f"{name}, a dropped connection: {out!r} after {len(submits)} submits")
+        out, bodies, polls, _ = run(refuse_then_drop, call, timeout=600)
+        check(isinstance(out, requests.ConnectionError) and len(bodies) == 2 and not polls,
+              f"{name}, a dropped connection: {out!r} after {len(bodies)} submits, {len(polls)} polls")
 
 
 def test_failures_on_either_submit():
