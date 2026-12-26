@@ -23,6 +23,8 @@ import sys
 import tempfile
 import types
 
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 METHOD = "drop"
 
