@@ -99,6 +99,7 @@ def _query_body(timeout, memory_mb, threads, format=None):
     return body
 
 
+# Each setting's sentence in the API's refusal, and its name and unit in our messages.
 _RESOURCE_LIMITS = {
     "executionTimeoutSeconds": ("execution timeout {} seconds exceeds tier limit of {} seconds", "timeout", "s"),
     "memoryMb": ("memory limit {} MB exceeds tier limit of {} MB", "memory", " MB"),
@@ -107,7 +108,7 @@ _RESOURCE_LIMITS = {
 
 
 def _resource_limit(resp, resources):
-    """Return the rejected resource and its lower plan limit."""
+    """Return the setting a refusal names and the plan's lower limit for it, or None."""
     if resp.status_code != 400:
         return None
     try:
@@ -262,9 +263,9 @@ class CetaResearch:
               verbose=False, memory_mb=None, threads=None, strict=False):
         """Execute SQL and return results.
 
-        The client warns on stderr and retries once per rejected setting at
-        the plan limit. It remembers each limit for later queries. Create a
-        new client after a plan upgrade to use higher limits.
+        A timeout, memory or thread request over the plan's limit runs at that
+        limit, with a line on stderr. The client remembers the limit for later
+        queries, so make a new client after a plan upgrade.
 
         Args:
             sql: SQL query string.
@@ -315,7 +316,7 @@ class CetaResearch:
         return self._post_query("execute", body)
 
     def _post_query(self, path, body):
-        """Return the task ID, retrying once per rejected resource."""
+        """Return the task ID, lowering each setting the plan refuses to its limit, once."""
         url = f"{self.base_url}/data-explorer/{path}"
         resources = body.get("resources", {})
         asked = resources.copy()
@@ -382,8 +383,8 @@ class CetaResearch:
                     for key, (asked, used) in lowered.items():
                         _, label, unit = _RESOURCE_LIMITS[key]
                         changes.append(f"{label} {used}{unit} (requested {asked}{unit})")
-                    task["error"] = (f"{error}\nThe script ran with {', '.join(changes)}. "
-                                     "A plan with a higher limit may be needed.")
+                    task["error"] = (f"{error}\nIt ran at your plan's limit: {', '.join(changes)}. "
+                                     "It may need a plan with a higher limit.")
                 return task
 
             if verbose:
@@ -510,8 +511,7 @@ class CetaResearch:
                     memory_mb=None, threads=None, strict=False):
         """Execute a saved query by ID.
 
-        Resource requests share query()'s remembered limits and retry behavior.
-        The server currently runs saved queries with the plan defaults.
+        A request over the plan's limit is lowered as in query().
 
         Args:
             query_id: The saved query ID (e.g., from a shared URL).

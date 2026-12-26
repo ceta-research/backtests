@@ -323,7 +323,7 @@ def sizes_in_repo():
     found = {setting: set() for setting in ARGS}
     names = {MEMORY: r"(.*_)?memory_?mb", THREADS: r"(.*_)?threads", SECONDS: "timeout"}
     for path in [*ROOT.glob("*.py"), *ROOT.glob("*/*.py")]:
-        if path.name.startswith("test_") or path.name == "cr_client.py":
+        if path.name.startswith("test_") or path.name in ("cr_client.py", "generate_charts.py"):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             pairs = []

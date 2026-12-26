@@ -96,13 +96,11 @@ The `cr_client.py` client provides four API groups:
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
 `query()` uses your plan's defaults when you omit `timeout`, `memory_mb` and `threads`.
-The server stops the query at the execution timeout, rounded up to whole seconds.
-If you request more time, memory (in MB) or threads than your plan allows, the
-client warns on stderr and retries once per setting at the plan limit. It remembers
-each limit for later queries. Create a new client after an upgrade to use higher
-limits. If a query with reduced settings times out, the error shows what the
-script requested and what it ran with. You get the same details if the client
-lowered the memory request and the query ran out of memory.
+The server stops the query when it reaches the timeout in seconds, rounded up. If you
+ask for more time, memory (in MB) or threads than your plan allows, the client prints
+a line to stderr and runs the query at your plan's limit. It remembers the limit for
+later queries, so make a new client after a plan upgrade. If a query then times out or
+runs out of memory, the error says what was asked for and what it ran with.
 
 `query_saved()` accepts and sends the same three arguments, but the API doesn't apply
 them to saved queries yet: those run at your plan's defaults.
