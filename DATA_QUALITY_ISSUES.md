@@ -2037,7 +2037,7 @@ period, so its other names wait for its rerun, whose files the scan refuses unle
 | 1186.HK, 3636.HK, MIND.L | another company's bars before the listing | line start on the listing day, lookback cut there |
 | GOLD | Barrick's bars to 2025-07-10, Gold.com's from 2025-12-08; every row is Gold.com's | line start 2025-12-08, lookback cut there |
 | B | Barrick's bars throughout; rows to FY2020 are Barnes Group's, and those to FY2023 carry its filing dates | line start 2024-03-15, when Barrick filed FY2023 |
-| TEN | Tsakos's bars throughout; rows to FY2015 are Tenneco's, and FY2016, FY2017 and FY2020 carry its share counts | line start 2025-03-11, after the last bar of TNP, which holds Tsakos until then |
+| TEN | Tsakos's bars throughout; rows to FY2015 are Tenneco's, and FY2016, FY2017 and FY2020 carry its share counts | line start 2024-07-01, when the ticker changed from TNP, which holds Tsakos until then and has no bars from 2024-07-29 to 2024-11-13 (a TNP hold due out in that gap books its 2024-07-26 close) |
 | BNY | a BlackRock fund to 2026-02-09, Bank of New York Mellon from 2026-05-21 | hand list; BK holds the bank to 2026-06-25 |
 | PARA | Paramount to 2025-08-08, Parabolic Technologies from 2026-08-11 | line end 2025-08-08 |
 | SUPN | the FY2025 row, filed 2026-02-26, is Indivior's | line end 2026-02-25 |

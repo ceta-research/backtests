@@ -30,7 +30,7 @@ BASE = "87508d6"   # the commit ur-7 was added on
 NEW_KNOWN = {"BNY": "reused ticker"}
 NEW_KEEP = ("022100.KS", "030190.KS", "034230.KS", "066970.KS", "090460.KS", "108320.KS")   # moved to KOSPI
 NEW_STARTS = {"1186.HK": "2008-03-13", "3636.HK": "2026-01-09", "MIND.L": "2018-06-28", "B": "2024-03-15",
-              "TEN": "2025-03-11", "GOLD": "2025-12-08"}
+              "TEN": "2024-07-01", "GOLD": "2025-12-08"}
 NEW_ENDS = {"PARA": "2025-08-08", "SUPN": "2026-02-25"}
 NEW_CLIPS = ("1186.HK", "3636.HK", "MIND.L", "GOLD")
 T, F, N = True, False, None

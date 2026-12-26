@@ -4667,9 +4667,9 @@ LINE_STARTS_V7 = LINE_STARTS_V6 + (
     ("B", "2024-03-15", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's, and those to "
                         "FY2023 carry its filing dates. Barrick filed FY2023, its third year of its own and the most "
                         "a topic reads, on 2024-03-15."),
-    ("TEN", "2025-03-11", "TNP holds Tsakos to its last bar on 2025-03-10, with its own rows. TEN has the same bars, "
-                          "but its rows to FY2015 are Tenneco's and those of FY2016, FY2017 and FY2020 carry "
-                          "Tenneco's share counts."),
+    ("TEN", "2024-07-01", "Tsakos changed its NYSE ticker from TNP to TEN on 2024-07-01, and TNP holds it before, with "
+                          "its own rows. TEN has the same bars, but its rows to FY2015 are Tenneco's and those of "
+                          "FY2016, FY2017 and FY2020 carry Tenneco's share counts."),
     ("GOLD", "2025-12-08", "Gold.com's first bar is 2025-12-08. The bars to 2025-07-10 and their dividends "
                            "are Barrick's."),
 )
