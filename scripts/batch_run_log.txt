@@ -93,7 +93,7 @@
 [93/93] yield-gap (us)... PARSE_FAIL (0s)
 
 ============================================================
-Report: /Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/scripts/data_quality_diff_report.csv
+Report: scripts/data_quality_diff_report.csv
 Total: 93 | FLAG (>0.5pp): 4 | WARN (>0.3pp): 2 | Errors: 68
 
 FLAGGED (>0.5pp CAGR change):

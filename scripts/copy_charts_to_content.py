@@ -15,7 +15,8 @@ its old chart while the run looks successful.
 So: try the exact filename first, then the stripped one, and report every
 unmatched blog image loudly.
 
-Set CONTENT_DIR to read another content/_ready (default: the TSCR checkout's).
+By default the content checkout sits beside this repository. Set CONTENT_DIR
+to select another content/_ready directory.
 Dry-run by default. Copy one topic with `<backtest-dir> --apply`; every topic
 needs `--apply --all`.
 """
@@ -24,7 +25,7 @@ import shutil
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONTENT = os.environ.get("CONTENT_DIR", "/Users/swas/Desktop/Swas/TSCR/ts-content-creator/content/_ready")
+CONTENT = os.environ.get("CONTENT_DIR", os.path.join(os.path.dirname(ROOT), "ts-content-creator", "content", "_ready"))
 
 # backtest dir -> content dir. The word order often reverses between the two,
 # and a naive suffix match silently reports "no content dir" and skips.

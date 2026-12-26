@@ -9,10 +9,11 @@ For each target topic's generate_charts.py:
 Comparison charts are left alone: their SPY reference line is legitimate.
 """
 import ast
+from pathlib import Path
 import re
 import sys
 
-ROOT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"
+ROOT = Path(__file__).resolve().parents[1]
 US_KEYS = ["US_MAJOR", "NYSE_NASDAQ_AMEX", "NYSE_NASDAQ", "US"]
 
 IMPORT_BLOCK = (
@@ -73,8 +74,8 @@ def _rewrite_in_function(src, fname, us_keys):
 
 
 def patch_topic(topic, apply=False):
-    path = f"{ROOT}/{topic}/generate_charts.py"
-    src = open(path).read()
+    path = ROOT / topic / "generate_charts.py"
+    src = path.read_text()
     original = src
     try:
         tree = ast.parse(src)
@@ -128,7 +129,7 @@ def patch_topic(topic, apply=False):
     except SyntaxError as e:
         return topic, f"WOULD BREAK SYNTAX: {e}", 0
     if apply:
-        open(path, "w").write(src)
+        path.write_text(src)
     return topic, "patched", changed
 
 

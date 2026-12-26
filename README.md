@@ -2,7 +2,9 @@
 
 Reproducible quantitative strategy backtests. Three ways to run: local (DuckDB), cloud Code Execution, or cloud Projects.
 
-## Strategies
+Browse [all 95 topics](#topic-index) or start with one of these examples.
+
+## Example strategies
 
 | Strategy | Backtest | Screen | Description |
 |----------|----------|--------|-------------|
@@ -11,6 +13,10 @@ Reproducible quantitative strategy backtests. Three ways to run: local (DuckDB),
 | [Low P/E](low-pe/) | `low-pe/backtest.py` | `low-pe/screen.py` | Classic value investing. P/E < 15, ROE > 10%, D/E < 1.0, top 30 by lowest P/E. Quarterly rebalance, 2000-2025. |
 
 ## Quick start
+
+Use Python 3.12 or later. [requirements.txt](requirements.txt) includes requests for API calls,
+DuckDB for local queries and matplotlib for charts. The pairs-cointegration backtest also
+uses pandas, SciPy and statsmodels. The capex-efficiency results merger uses pandas.
 
 ```bash
 # 1. Clone
@@ -28,7 +34,7 @@ python3 qarp/backtest.py
 python3 low-pe/screen.py
 python3 piotroski/backtest.py --verbose
 
-# 5. Or run on cloud compute (no local dependencies needed)
+# 5. Or run on cloud compute
 python3 qarp/screen.py --cloud --preset us
 python3 qarp/backtest.py --cloud --preset us
 ```
@@ -41,7 +47,7 @@ the Basic plan or higher.
 
 ### 1. Local mode (default)
 
-Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires `duckdb` and `requests`.
+Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires the packages in `requirements.txt`.
 
 ```bash
 export CR_API_KEY="your_key_here"
@@ -122,13 +128,13 @@ Use one client per thread. The `limit` argument does nothing and will be removed
 
 Set `CR_API_KEY` and run. Scripts use the [Ceta Research](https://cetaresearch.com) SQL API out of the box. Backward-compatible with `TS_API_KEY`.
 
-The client supports two formats:
-- **JSON** (default): For quick queries, returns `list[dict]`. Easy iteration.
-- **Parquet** (bulk): For backtests, returns raw bytes. 10-100x smaller payloads, loads directly into DuckDB.
+The client's `query()` returns a list of dictionaries for JSON (the default), text for CSV
+and raw bytes for Parquet. DuckDB can load Parquet directly.
 
 ### Swapping providers
 
-Each backtest has a `fetch_data_via_api()` function that loads data into DuckDB tables. Replace that function to use a different source.
+In studies such as [QARP](qarp/backtest.py), `fetch_data_via_api()` builds the DuckDB tables
+the strategy reads. To switch providers, populate those tables from your own source.
 
 ### CSV / Parquet (bring your own data)
 
@@ -141,7 +147,8 @@ con.execute("CREATE TABLE prices_cache AS SELECT * FROM read_csv('my_prices.csv'
 
 ## Common CLI flags
 
-All backtests share these flags (via `cli_utils.py`):
+Many backtests use the options in [cli_utils.py](cli_utils.py). These examples use
+QARP and Low P/E. Other scripts can define their own flags.
 
 ```bash
 # Exchange selection
@@ -174,43 +181,73 @@ See [METHODOLOGY.md](METHODOLOGY.md) for complete backtesting methodology, metri
 
 ## Project structure
 
+Files vary by topic. The tree shows the shared modules and a typical study.
+For example, [ETF overlap](etf-overlap/) has a screen without a backtest,
+and [trending value](trending-value/) contains only a backtest.
+
 ```
 backtests/
-  cr_client.py            # Ceta Research API client (data + code exec + projects)
-  ts_client.py            # Backward-compat shim (re-exports CetaResearch as TradingStudio)
-  cloud_runner.py         # Cloud execution helper (Projects API wrapper)
-  data_utils.py           # Data loading, price lookups, rebalance dates
-  metrics.py              # Shared metrics computation (Sharpe, Sortino, Calmar, etc.)
-  costs.py                # Transaction cost models (size-tiered, flat)
-  cli_utils.py            # Shared CLI args, exchange presets
-  requirements.txt        # requests, duckdb
-  METHODOLOGY.md          # Complete backtesting methodology
-  qarp/
-    backtest.py           # Full QARP backtest (2000-2025)
-    screen.py             # Current QARP screen
-    generate_charts.py    # Regenerate charts from results
-    README.md             # Strategy details
-    results/              # Pre-computed results
-    charts/               # Generated charts
-  piotroski/
-    backtest.py           # Full Piotroski backtest (1985-2025)
-    screen.py             # Current Piotroski screen
-    README.md             # Strategy details
-  low-pe/
-    backtest.py           # Full Low P/E backtest (2000-2025)
-    screen.py             # Current Low P/E screen
-    generate_charts.py    # Regenerate charts from results
-    README.md             # Strategy details
-    results/              # Pre-computed results
-    charts/               # Generated charts
-  examples/
-    code_execution_example.py  # Code Execution API example
-    projects_example.py        # Projects API example
+  cr_client.py            # Data queries, catalog, code execution and projects
+  cloud_runner.py         # Runs supported studies on cloud projects
+  data_utils.py           # Prices, rebalance dates, universe rules and data checks
+  metrics.py              # Performance and risk calculations
+  costs.py                # Transaction costs
+  cli_utils.py            # Common flags and exchange presets
+  chart_utils.py          # Chart labels, benchmarks and growth axes
+  dividend_yield.py       # Dividend yield checks and adjustments
+  pairs_universe.py       # Pair selection and exits
+  screens.py              # Shared runner for supported screens
+  requirements.txt        # Python dependencies
+  METHODOLOGY.md          # Backtest assumptions and formulas
+  DATA_QUALITY_ISSUES.md  # Known data issues
+  examples/               # Code Execution and Projects API examples
+  scripts/                # Offline tests and maintenance tools
+  nse_arena/              # Intraday NSE strategies
+  <topic>/
+    README.md             # Study notes, where available
+    backtest.py           # Historical simulation
+    screen.py             # Screen for qualifying securities
+    generate_charts.py    # Draw charts from saved results
+    run_all_exchanges.py  # Optional multi-market runner
+    results/              # Saved results
+    charts/               # Published charts, where tracked
 ```
+
+## Topic index
+
+The 95 topics include 93 folders with a backtest and 91 with a screen.
+Each link opens the folder so you can see which scripts and results it contains.
+
+| Initial | Topic folders |
+|---------|---------------|
+| 5 | [52-week-high](52-week-high/) · [52-week-low](52-week-low/) |
+| A | [altman-z](altman-z/) · [analyst-revision](analyst-revision/) · [asset-growth](asset-growth/) · [asset-light](asset-light/) |
+| B | [beat-streaks](beat-streaks/) |
+| C | [capex-efficiency](capex-efficiency/) · [cash-conversion](cash-conversion/) · [cyclical-timing](cyclical-timing/) |
+| D | [dcf-discount](dcf-discount/) · [dcf-threshold](dcf-threshold/) · [defensive-quality](defensive-quality/) · [deleveraging](deleveraging/) · [dividend-coverage](dividend-coverage/) · [dividend-growth](dividend-growth/) · [dividend-sustainability](dividend-sustainability/) · [dogs-of-dow](dogs-of-dow/) |
+| E | [earnings-consistency](earnings-consistency/) · [earnings-surprise](earnings-surprise/) · [earnings-yield](earnings-yield/) · [equity-growth](equity-growth/) · [etf-concentration](etf-concentration/) · [etf-crowding](etf-crowding/) · [etf-overlap](etf-overlap/) · [etf-rebalancing](etf-rebalancing/) · [etf-underowned](etf-underowned/) · [ev-ebitda](ev-ebitda/) · [ev-ebitda-relative](ev-ebitda-relative/) · [event-index-recon](event-index-recon/) |
+| F | [fcf-compounders](fcf-compounders/) · [fcf-conversion](fcf-conversion/) · [fcf-growth](fcf-growth/) · [fcf-yield](fcf-yield/) |
+| G | [gap-up-scalp](gap-up-scalp/) · [garp](garp/) · [graham-net-net](graham-net-net/) · [graham-number](graham-number/) · [graham-timing](graham-timing/) |
+| H | [high-yield](high-yield/) · [high-yield-quality](high-yield-quality/) |
+| I | [income-quality](income-quality/) · [industry-leader](industry-leader/) · [interest-coverage](interest-coverage/) |
+| L | [low-debt](low-debt/) · [low-pe](low-pe/) · [low-vol-quality](low-vol-quality/) |
+| M | [ma-arbitrage](ma-arbitrage/) · [magic-formula](magic-formula/) · [margin-expansion](margin-expansion/) · [market-share](market-share/) |
+| N | [net-debt-ebitda](net-debt-ebitda/) |
+| O | [ocf-growth](ocf-growth/) · [oversold-quality](oversold-quality/) · [owner-earnings](owner-earnings/) |
+| P | [pairs-cointegration](pairs-cointegration/) · [pairs-fundamentals](pairs-fundamentals/) · [pairs-multi-pair](pairs-multi-pair/) · [pairs-screening](pairs-screening/) · [pairs-zscore](pairs-zscore/) · [pe-compression](pe-compression/) · [pe-mean-revert](pe-mean-revert/) · [pead](pead/) · [peg-ratio](peg-ratio/) · [piotroski](piotroski/) · [post-earnings-dip](post-earnings-dip/) · [pre-earnings](pre-earnings/) · [price-momentum](price-momentum/) · [price-to-book](price-to-book/) · [price-to-sales](price-to-sales/) |
+| Q | [qarp](qarp/) · [quality-momentum](quality-momentum/) |
+| R | [rd-efficiency](rd-efficiency/) · [relative-strength](relative-strength/) · [revenue-accel](revenue-accel/) · [revenue-surprise](revenue-surprise/) · [rising-yield](rising-yield/) · [roe-dupont](roe-dupont/) |
+| S | [sector-correlation](sector-correlation/) · [sector-momentum](sector-momentum/) · [sector-pe-compression](sector-pe-compression/) · [sector-rotation](sector-rotation/) · [small-cap](small-cap/) · [small-value](small-value/) · [sp500-survivorship](sp500-survivorship/) · [spinoff](spinoff/) · [stock-split](stock-split/) · [sustained-roic](sustained-roic/) |
+| T | [tangible-book](tangible-book/) · [trending-value](trending-value/) |
+| U | [upgrade-cluster](upgrade-cluster/) |
+| V | [value-momentum](value-momentum/) · [volume-confirmed-momentum](volume-confirmed-momentum/) |
+| W | [working-capital](working-capital/) |
+| Y | [yield-gap](yield-gap/) |
 
 ## Metrics
 
-All backtests compute a comprehensive metrics suite via the shared `metrics.py` module:
+The shared [metrics.py](metrics.py) module computes the following measures.
+Each study chooses which ones to report.
 
 **Risk-adjusted:** Sharpe Ratio, Sortino Ratio, Calmar Ratio
 **Risk:** Max Drawdown, VaR 95%, CVaR 95%, Annualized Volatility

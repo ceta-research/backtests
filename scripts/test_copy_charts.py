@@ -18,9 +18,12 @@ import contextlib
 import importlib.util
 import io
 import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
@@ -61,13 +64,13 @@ def need(cond, what):
         raise AssertionError(what)
 
 
-def load(src=None):
-    spec = importlib.util.spec_from_file_location("copy_charts_under_test", PATH)
+def load(src=None, path=PATH):
+    spec = importlib.util.spec_from_file_location("copy_charts_under_test", path)
     mod = importlib.util.module_from_spec(spec)
     if src is None:
         spec.loader.exec_module(mod)
     else:
-        exec(compile(src, PATH, "exec"), mod.__dict__)
+        exec(compile(src, path, "exec"), mod.__dict__)
     return mod
 
 
@@ -280,6 +283,26 @@ def apply_writes_only_the_named_topic(mod, tmp):
     need(read(ptb) == b"old", "price-to-book's skipped brazil blog was written")
 
 
+def chart_tools_read_their_own_checkout(mod, tmp):
+    root = Path(tmp) / "other checkout"
+    scripts = root / "scripts"
+    scripts.mkdir(parents=True)
+    topic = root / "fixture"
+    topic.mkdir()
+    (topic / "generate_charts.py").write_text("REGION_MAP = {'TEST': 'test'}\n")
+    for name, function in (("patch_chart_benchmarks.py", "patch_topic"), ("patch_chart_titles.py", "patch")):
+        tool = load(path=shutil.copy(Path(ROOT) / "scripts" / name, scripts))
+        need(Path(tool.ROOT).resolve() == root.resolve(), f"{name} reads another checkout")
+        need(getattr(tool, function)("fixture")[2] == 0, f"{name} would change an empty generator")
+    (root / "data_utils.py").write_text("LOCAL_INDEX_BENCHMARKS = {}\n")
+    (root / "chart_utils.py").write_text("RESULT_KEY_TO_EXCHANGE = {}\n")
+    (Path(tmp) / "new.json").write_text('{"US": {}}')
+    check = shutil.copy(Path(ROOT) / "scripts/check_rerun_vintage.py", scripts)
+    result = subprocess.run([sys.executable, "-I", check, "fixture", "new.json"], cwd=tmp,
+                            capture_output=True, text=True)
+    need(result.returncode == 0 and "REGION_MAP keys=['TEST']" in result.stdout, result.stderr or result.stdout)
+
+
 def cli_refusals_and_content_dir(mod, tmp):
     t = Trees(mod, tmp)
     blog = t.blog("zz-99-new", "us", "1_x.png")
@@ -294,6 +317,22 @@ def cli_refusals_and_content_dir(mod, tmp):
     need(r.returncode == 0 and "zz-99-new" in r.stdout, f"CONTENT_DIR not read:\n{(r.stdout + r.stderr)[-600:]}")
     r = cli("qarp", content=os.path.join(tmp, "no-such-dir"))
     need(r.returncode != 0 and "no content dir" in r.stderr, f"a missing CONTENT_DIR: {r.returncode} {r.stderr}")
+    r = cli("qarp", content="")
+    need(r.returncode != 0 and "no content dir" in r.stderr, "an empty override selected a default")
+
+    scripts = os.path.join(tmp, "other checkout", "scripts")
+    os.makedirs(scripts)
+    copied = shutil.copy(PATH, scripts)
+    expected = os.path.join(tmp, "ts-content-creator", "content", "_ready")
+    with patch.dict(os.environ):
+        os.environ.pop("CONTENT_DIR", None)
+        default = load(path=copied).CONTENT
+        need(os.path.normpath(default) == expected, "the default content directory isn't beside the checkout")
+        r = subprocess.run([sys.executable, copied, "qarp"], capture_output=True, text=True, cwd=tmp)
+        need(r.returncode != 0 and "no content dir" in r.stderr, "missing sibling was accepted")
+        os.makedirs(expected)
+        r = subprocess.run([sys.executable, copied, "qarp"], capture_output=True, text=True, cwd=tmp)
+        need(r.returncode == 0 and "DRY RUN" in r.stdout, "the default didn't select the sibling for a dry run")
 
 
 def tracked(*paths):
@@ -385,7 +424,7 @@ def run_without_content_raises_nothing(mod, tmp):
 CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bulk_run_names_unknown_topics,
           known_topics_only_return_zero, own_topic_is_never_written, single_topic_run_lists_no_others,
           topic_without_charts_counts, roe_dupont_names, region_subfolder_charts, older_forms_resolve_as_before,
-          apply_writes_only_the_named_topic, cli_refusals_and_content_dir,
+          apply_writes_only_the_named_topic, cli_refusals_and_content_dir, chart_tools_read_their_own_checkout,
           event_study_posts_draw_from_tracked_results, pead_global_run_rewrites_the_tracked_legs,
           beat_streaks_charts_name_their_events_years, run_without_content_raises_nothing]
 

@@ -7,10 +7,11 @@ literal exchange key (or a one-element list of one) and whose title contains
 US exchanges are skipped: "vs S&P 500" is correct there.
 """
 import ast
+from pathlib import Path
 import re
 import sys
 
-ROOT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"
+ROOT = Path(__file__).resolve().parents[1]
 US_KEYS = {"US_MAJOR", "NYSE_NASDAQ_AMEX", "NYSE_NASDAQ", "US", "NYSE", "NASDAQ", "AMEX", "us"}
 FUNCS = {"chart_cumulative", "chart_annual_bars", "chart_cumulative_single"}
 
@@ -30,8 +31,8 @@ def first_key(node):
 
 
 def patch(topic, apply=False):
-    path = f"{ROOT}/{topic}/generate_charts.py"
-    src = open(path).read()
+    path = ROOT / topic / "generate_charts.py"
+    src = path.read_text()
     try:
         tree = ast.parse(src)
     except SyntaxError as e:
@@ -68,7 +69,7 @@ def patch(topic, apply=False):
     except SyntaxError as e:
         return topic, f"WOULD BREAK SYNTAX: {e}", 0
     if apply:
-        open(path, "w").write(src)
+        path.write_text(src)
     return topic, "patched", len(repls)
 
 
