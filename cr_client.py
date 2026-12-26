@@ -99,9 +99,16 @@ def _query_body(timeout, memory_mb, threads, format=None):
     return body
 
 
-def _timeout_limit(resp, sent):
-    """Return a lower limit only for a rejection of the submitted timeout."""
-    if resp.status_code != 400 or sent is None:
+_RESOURCE_LIMITS = {
+    "executionTimeoutSeconds": ("execution timeout {} seconds exceeds tier limit of {} seconds", "timeout", "s"),
+    "memoryMb": ("memory limit {} MB exceeds tier limit of {} MB", "memory", " MB"),
+    "threads": ("thread limit {} exceeds tier limit of {} threads", "thread count", ""),
+}
+
+
+def _resource_limit(resp, resources):
+    """Return the rejected resource and its lower plan limit."""
+    if resp.status_code != 400:
         return None
     try:
         data = resp.json()
@@ -112,15 +119,14 @@ def _timeout_limit(resp, sent):
     message = data.get("message")
     if not isinstance(message, str):
         return None
-    match = re.fullmatch(
-        rf"Resource limit validation failed: execution timeout {sent} seconds "
-        r"exceeds tier limit of ([0-9]{1,10}) seconds for [a-z]+ tier",
-        message,
-    )
-    if match:
-        limit = int(match.group(1))
-        if 0 < limit < sent:
-            return limit
+    for key, (sentence, _, _) in _RESOURCE_LIMITS.items():
+        sent = resources.get(key)
+        if type(sent) is not int:
+            continue
+        pattern = sentence.format(sent, r"([0-9]{1,10})")
+        match = re.fullmatch(rf"Resource limit validation failed: {pattern} for [a-z]+ tier", message)
+        if match and 0 < (limit := int(match[1])) < sent:
+            return key, limit
     return None
 
 
@@ -240,6 +246,8 @@ class CetaResearch:
         )
         self.verbose = False
         self.last_query_cut = None
+        self._plan_limits = {}
+        self._lowered_by_task = {}
         self.session = _APISession(timeout=self.request_timeout)
         self.session.headers.update({
             "X-API-Key": self.api_key,
@@ -254,18 +262,20 @@ class CetaResearch:
               verbose=False, memory_mb=None, threads=None, strict=False):
         """Execute SQL and return results.
 
+        The client warns on stderr and retries once per rejected setting at
+        the plan limit. It remembers each limit for later queries. Create a
+        new client after a plan upgrade to use higher limits.
+
         Args:
             sql: SQL query string.
             timeout: Positive seconds, rounded up for execution. None uses the
-                     plan default and polls with DEFAULT_TIMEOUT. A request over
-                     the plan limit retries once at that limit without shortening polling.
+                     plan default and polls with DEFAULT_TIMEOUT. The plan limit
+                     caps execution without shortening polling.
             limit: Ignored. Use LIMIT in the SQL to bound the number of rows.
             format: Output format (json, csv, parquet).
             verbose: Print progress messages.
-            memory_mb: Server-side memory allocation in MB (default: server decides).
-                       Use 16384 for large backtests, None for simple queries.
-            threads: Server-side thread count (default: server decides).
-                     Use 6 for large backtests, None for simple queries.
+            memory_mb: Memory in MB, capped at the plan limit. None uses the plan default.
+            threads: Thread count, capped at the plan limit. None uses the plan default.
             strict: If the plan's row cap cuts the result, raise RowLimitError
                     instead of warning on stderr and returning the partial result.
 
@@ -305,15 +315,29 @@ class CetaResearch:
         return self._post_query("execute", body)
 
     def _post_query(self, path, body):
-        """Return the task ID, retrying once if the plan rejects the timeout."""
+        """Return the task ID, retrying once per rejected resource."""
         url = f"{self.base_url}/data-explorer/{path}"
-        resp = self.session.post(url, json=body)
-        sent = body.get("resources", {}).get("executionTimeoutSeconds")
-        limit = _timeout_limit(resp, sent)
-        if limit is not None:
-            print(f"Query timeout of {sent}s exceeds the plan limit. Retrying at {limit}s.", file=sys.stderr)
-            body["options"]["timeout"] = body["resources"]["executionTimeoutSeconds"] = limit
+        resources = body.get("resources", {})
+        asked = resources.copy()
+        lowered = {}
+        retried = set()
+        while True:
+            for key, limit in self._plan_limits.items():
+                if type(asked.get(key)) is int and asked[key] > limit:
+                    lowered[key] = (asked[key], limit)
+                    resources[key] = limit
+                    if key == "executionTimeoutSeconds":
+                        body["options"]["timeout"] = limit
             resp = self.session.post(url, json=body)
+            refusal = _resource_limit(resp, resources)
+            if refusal is None or refusal[0] in retried:
+                break
+            key, limit = refusal
+            retried.add(key)
+            self._plan_limits[key] = limit
+            _, label, unit = _RESOURCE_LIMITS[key]
+            print(f"Query {label} of {resources[key]}{unit} exceeds the plan limit. "
+                  f"Retrying at {limit}{unit}.", file=sys.stderr)
 
         if resp.status_code == 429:
             raise CetaResearchError(f"Rate limited. Retry after {resp.headers.get('Retry-After', '60')}s")
@@ -327,6 +351,8 @@ class CetaResearch:
         task_id = task_id or resp.headers.get("X-Task-ID")
         if not task_id:
             raise CetaResearchError("No task ID in query submission response")
+        if lowered:
+            self._lowered_by_task[task_id] = lowered
         return task_id
 
     def _poll(self, task_id, timeout=300, verbose=False):
@@ -348,6 +374,16 @@ class CetaResearch:
             status = task.get("status", "unknown")
 
             if status in ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled"):
+                lowered = self._lowered_by_task.pop(task_id, {})
+                error = task.get("error") or status
+                out_of_memory = "memoryMb" in lowered and "[MEMORY_LIMIT_EXCEEDED]" in str(error)
+                if lowered and (status == "execution_timed_out" or out_of_memory):
+                    changes = []
+                    for key, (asked, used) in lowered.items():
+                        _, label, unit = _RESOURCE_LIMITS[key]
+                        changes.append(f"{label} {used}{unit} (requested {asked}{unit})")
+                    task["error"] = (f"{error}\nThe script ran with {', '.join(changes)}. "
+                                     "A plan with a higher limit may be needed.")
                 return task
 
             if verbose:
@@ -473,6 +509,9 @@ class CetaResearch:
     def query_saved(self, query_id, parameters=None, timeout=None, limit=None,
                     memory_mb=None, threads=None, strict=False):
         """Execute a saved query by ID.
+
+        Resource requests share query()'s remembered limits and retry behavior.
+        The server currently runs saved queries with the plan defaults.
 
         Args:
             query_id: The saved query ID (e.g., from a shared URL).
