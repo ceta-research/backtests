@@ -12,8 +12,8 @@ under a topic's folder:
               one line's label reads "S&P 500, USD". Where lines carry end labels, only that line's reads
               "US$". An end label is a money figure in thousands or millions ("Rs149K"). EXEMPT names
               dcf-threshold, which labels the S&P 500 in US$ by its own code.
-  2 RUNS      every selected generator runs to the end on check 1's results or stops after its growth charts
-              with the error and figure count pinned in STOPS
+  2 RUNS      every selected generator runs to the end on check 1's results, which leave a comparison chart
+              no ranked non-US leg to name in its footer
   3 LOCAL     on the plain results, charts whose benchmark is their own local index keep local end labels and
               no "S&P 500, USD" legend (LOCAL), and charts whose unnamed benchmark series is the S&P 500's
               name it "S&P 500, USD", which only the full results can tell (SERIES)
@@ -38,12 +38,6 @@ VALUE_AXIS = re.compile(
     r"^Portfolio Value \(([^)\d\s]{1,4}) ?[\d)]"   # "(ZAR)", "(Rs10,000 initial)"
     r"|^Growth of ([^\d\s]{1,4}) ?\d"                # "Growth of Rs1", "Growth of ZAR 1"
 )
-# Stamping leaves no ranked non-US leg for these comparison charts, after the growth and annual charts.
-STOPS = {
-    "magic-formula": ("IndexError", 4),
-    "earnings-yield": ("IndexError", 12),
-    "price-momentum": ("IndexError", 34),
-}
 EXEMPT = {"dcf-threshold": "labels the S&P 500 in US$ by its own code, in units, and names USD in its footer"}
 LOCAL = {"qarp": {"india_cumulative_growth.png": "Rs", "germany_cumulative_growth.png": "EUR"},
          "low-pe": {"india_cumulative_growth.png": "Rs"}}
@@ -52,6 +46,8 @@ SERIES = {"high-yield": ("1_brazil_cumulative_growth.png", "1_australia_cumulati
 MUTANTS = [   # (check, file, anchor, replacement, topics)
     (1, "chart_utils.py", '        prefix = "US$"\n', "        pass\n", ("low-pe", "defensive-quality")),
     (1, "cash-conversion/generate_charts.py", "if vals is spy_cum", "if vals is low_cum", ("cash-conversion",)),
+    (2, "chart_utils.py", "        if names:\n            verb =", "        if names[-1]:\n            verb =",
+     ("magic-formula",)),
     (3, "qarp/generate_charts.py", "benchmark_money(spy_final_k, src,", "benchmark_money(spy_final_k, data,", ("qarp",)),
     (3, "high-yield/generate_charts.py", "benchmark_legend(all_results, key,", "benchmark_legend({key: data}, key,",
      ("high-yield",)),
@@ -167,9 +163,7 @@ def stand_in_failures(runs):
 
 
 def run_failures(runs):
-    return [f"{topic}: {r['error']}" for topic, r in runs.items()
-            if r["error"] and not (topic in STOPS and r["error"].startswith(STOPS[topic][0])
-                                   and len(r["figures"]) == STOPS[topic][1])]
+    return [f"{topic}: {r['error']}" for topic, r in runs.items() if r["error"]]
 
 
 def local_failures(runs):
@@ -200,6 +194,7 @@ def local_failures(runs):
 
 
 CHECKS = {1: lambda topics, cu, sources: stand_in_failures(run(topics, True, cu, sources)),
+          2: lambda topics, cu, sources: run_failures(run(topics, True, cu, sources)),
           3: lambda topics, cu, sources: local_failures(run(topics or sorted({*LOCAL, *SERIES}), False, cu,
                                                             sources))}
 

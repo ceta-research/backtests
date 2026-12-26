@@ -756,7 +756,7 @@ def market_name(key, short=False):
 
 
 def _join_names(names):
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return ", ".join([*names[:-2], " and ".join(names[-2:])])
 
 
 def unranked_note(keys):

@@ -39,6 +39,8 @@ def check_rule():
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"NEW": "LOCAL"}):
         assert charts.own_index_verdict({"NEW": dict(leg, benchmark="SPY")}, "NEW") == "no_index"
     assert charts.unranked_note(["jse", "JNB"]).count("South Africa") == 1
+    for names, want in (([], ""), (["A"], "A"), (["A", "B"], "A and B"), (["A", "B", "C"], "A, B and C")):
+        assert charts._join_names(names) == want, names
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "SPY"}):
         assert charts.own_index_verdict({"SHZ": leg}, "SHZ") == "no_index"
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "LOCAL"}):
