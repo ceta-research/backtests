@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for sector-momentum and sector-rotation rebalance grid capping.
+"""Offline tests for rebalance frequencies and both sector strategies' grid caps.
 
 Verifies that both topics derive their price-fetch upper bound and rebalance grid
 cap from PRICE_END_DATE / PRICE_WINDOW_DAYS, preventing unrunnable trailing 2026
@@ -9,6 +9,7 @@ legs truncated, while preserving genuine cash periods and late-benchmark warning
 Usage:  python scripts/test_sector_grid.py
 """
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -23,8 +24,13 @@ import duckdb
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import cli_utils
+import data_utils
+
 TOPICS = ("sector-momentum", "sector-rotation")
 SECTORS = ("Tech", "Health", "Finance", "Energy", "Utilities", "Industrials")
+CALENDARS = {"monthly": range(1, 13), "quarterly": (1, 4, 7, 10),
+             "semi-annual": (1, 7), "annual": (1,)}
 PASS, FAIL = [], []
 
 
@@ -78,9 +84,10 @@ def build_db(price_end=date(2026, 3, 1), bench_symbol="^HSI",
     return con
 
 
-def run_with_db(mod, con, output_path=None):
+def run_with_db(mod, con=None, output_path=None, frequency="quarterly"):
     orig_fetch = mod.fetch_data
-    mod.fetch_data = lambda *a, **k: con
+    if con is not None:
+        mod.fetch_data = lambda *a, **k: con
     out_buf, err_buf = io.StringIO(), io.StringIO()
     try:
         with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
@@ -88,7 +95,7 @@ def run_with_db(mod, con, output_path=None):
                 cr=None,
                 exchanges=["HKSE"],
                 universe_name="HKSE",
-                frequency="quarterly",
+                frequency=frequency,
                 use_costs=False,
                 risk_free_rate=0.02,
                 verbose=False,
@@ -159,6 +166,8 @@ def t1_sql_and_grid_share_price_end(topic):
     assert len(uncapped) == 108 and uncapped[-1] == date(2026, 10, 1), uncapped[-2:]
     capped = mod.generate_rebalance_dates(2000, 2026, [1, 4, 7, 10], end_date=date(2026, 1, 1))
     assert len(capped) == 105 and capped[-1] == date(2026, 1, 1), capped[-2:]
+    assert mod.generate_rebalance_dates(2024, 2024, [7, 4], date(2024, 4, 1)) == [date(2024, 4, 1)]
+    assert mod.generate_rebalance_dates(2024, 2024, months=[7]) == [date(2024, 7, 1)]
 
 
 def t2_full_length_index_no_phantom_cash(topic):
@@ -270,8 +279,73 @@ def t5_price_end_date_boundaries(topic):
         mod.PRICE_WINDOW_DAYS = orig_win
 
 
+def shared_frequency_dates():
+    parser = argparse.ArgumentParser()
+    cli_utils.add_common_args(parser)
+    grid = data_utils.generate_rebalance_dates
+    for frequency, months in CALENDARS.items():
+        args = parser.parse_args(["--frequency", frequency])
+        expected = [date(y, m, 1) for y in (2023, 2024) for m in months]
+        assert grid(2023, 2024, args.frequency) == expected, frequency
+        # A July strategy keeps its month only for its annual run.
+        if frequency == "annual":
+            expected = [date(2023, 7, 1), date(2024, 7, 1)]
+        assert grid(2023, 2024, args.frequency, [7], default_frequency="annual") == expected, frequency
+
+    custom = [10, 4]
+    assert grid(2024, 2024, "quarterly", custom) == [date(2024, 4, 1), date(2024, 10, 1)]
+    assert custom == [10, 4]
+    assert grid(2024, 2024, "monthly", end_date=date(2024, 2, 29)) == [date(2024, 1, 1), date(2024, 2, 1)]
+    assert grid(2024, 2024, "annual", end_date=date(2023, 12, 31)) == []
+    assert grid(2024, 2023, "monthly") == grid(2024, 2024, "annual", []) == []
+    for frequency, months in (("weekly", None), ("annual", [0])):
+        try:
+            grid(2024, 2024, frequency, months)
+        except ValueError:
+            continue
+        raise AssertionError((frequency, months))
+
+
+def t6_frequency_prices_and_years(topic):
+    """Run the actual fetch SQL and period loop on two full years plus lookback."""
+    mod = load_topic(topic)
+    mod.BACKTEST_START = 2024
+
+    def local_query(client, sql, con, table, **kwargs):
+        if table == "sector_map":
+            con.execute("""
+                CREATE TABLE profile AS
+                SELECT 'S' || i AS symbol, 'sector' || (i // 6) AS sector,
+                       1e12 AS marketCap, 'HKSE' AS exchange
+                FROM range(36) t(i)
+            """)
+            con.execute("""
+                CREATE TABLE stock_eod AS
+                SELECT symbol, DATE '2023-01-01' + m * INTERVAL '1 month' + d * INTERVAL '1 day' AS date,
+                       100 * power(1.01, m) AS adjClose
+                FROM (SELECT symbol FROM profile UNION ALL SELECT '^HSI')
+                CROSS JOIN range(37) months(m) CROSS JOIN range(1, 3) days(d)
+            """)
+        con.execute(f"CREATE TABLE {table} AS {sql}")
+        return con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+    mod.query_parquet = local_query
+    for frequency, months in CALENDARS.items():
+        result, _, err = run_with_db(mod, frequency=frequency)
+        assert result is not None, frequency
+        expected = [date(y, m, 1).isoformat() for y in (2024, 2025) for m in months]
+        periods = result["period_data"]
+        assert [p["rebalance_date"] for p in periods] == expected, frequency
+        assert [p["exit_date"] for p in periods] == expected[1:] + ["2026-01-01"], frequency
+        assert result["n_periods"] == result["invested_periods"] == len(expected), frequency
+        assert result["frequency"] == frequency and result["years"] == 2, frequency
+        assert result["spy"]["cagr"] == round(100 * (1.01 ** 12 - 1), 2), frequency
+        assert "WARNING" not in err, err
+
+
 def main():
     print("test_sector_grid")
+    check("Shared dates follow CLI frequency and preserve month overrides", shared_frequency_dates)
     for topic in TOPICS:
         check(f"{topic}: T1 SQL and grid share PRICE_END_DATE / PRICE_WINDOW_DAYS",
               lambda t=topic: t1_sql_and_grid_share_price_end(t))
@@ -283,6 +357,8 @@ def main():
               lambda t=topic: t4_late_benchmark_still_marks_truncated_and_warns(t))
         check(f"{topic}: T5 PRICE_END_DATE mid-window, exact, and loose boundaries",
               lambda t=topic: t5_price_end_date_boundaries(t))
+        check(f"{topic}: T6 frequency controls prices, dates and annualisation",
+              lambda t=topic: t6_frequency_prices_and_years(t))
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     return 0 if not FAIL else 1
 

@@ -37,6 +37,8 @@ from datetime import date, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, filter_returns, entry_buyable_prices,
+                        REBALANCE_MONTHS, sector_rebalance_dates as generate_rebalance_dates,
+                        sector_price_sql,
                         get_local_benchmark,
                         get_benchmark_return, remove_price_oscillations,
                         domicile_sql_condition, LtpExits, add_exit_method_arg)
@@ -52,36 +54,22 @@ MIN_SECTOR_STOCKS = 5         # Min stocks with valid 12-month returns for a sec
 MIN_QUALIFYING_SECTORS = 5    # Min qualifying sectors to run strategy (else cash)
 MIN_PORTFOLIO_STOCKS = 10     # Hold cash if fewer stocks pass all filters
 DEFAULT_FREQUENCY = "quarterly"
-DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Quarter-start months
+DEFAULT_REBALANCE_MONTHS = REBALANCE_MONTHS[DEFAULT_FREQUENCY]
 MAX_SINGLE_RETURN = 2.0       # Cap individual portfolio stock return at 200% (data artifacts)
 MIN_ENTRY_PRICE = 0.50        # Skip stocks below this price at entry (data artifacts)
 SECTOR_RETURN_MAX = 5.0       # Sanity cap on 12-month stock returns for sector scoring
 BACKTEST_START = 2000
 BACKTEST_END = 2025
 PRICE_END_DATE = date(2026, 3, 1)  # Upper bound for price fetch and rebalance grid
-PRICE_WINDOW_DAYS = 15             # Quarter-start price window (days 1..15)
-
-
-def generate_rebalance_dates(start_year, end_year, months, end_date=None):
-    """Generate quarter-start rebalance dates, optionally capped at end_date."""
-    dates = []
-    for year in range(start_year, end_year + 1):
-        for month in months:
-            d = date(year, month, 1)
-            if end_date is not None and d > end_date:
-                continue
-            dates.append(d)
-    return sorted(dates)
+PRICE_WINDOW_DAYS = 15             # Rebalance price window (days 1..15)
 
 
 def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=False,
-               domicile=False, exclude_funds=False):
+               domicile=False, exclude_funds=False, frequency=DEFAULT_FREQUENCY):
     """Fetch sector mappings and prices for sector momentum backtest.
 
-    Prices are fetched ONLY at quarter-start dates (Jan/Apr/Jul/Oct, days 1-15)
-    from 1999 onwards. This captures both:
-      - Entry/exit prices at each quarterly rebalance date
-      - Year-ago prices for 12-month return computation (same month, prior year)
+    Fetch the first 15 days of each rebalance month from 1999 onwards
+    for entries, exits and the same month a year earlier.
 
     domicile=True restricts the universe to companies headquartered in the
     exchange's home country (opt-in, default OFF). See DATA_QUALITY_ISSUES.md.
@@ -143,22 +131,9 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
         return None
     print(f"  Universe: {n_sectors} symbols with sector data")
 
-    # 2. Prices at quarter-start dates (Jan/Apr/Jul/Oct, days 1-15, 1999-2026)
-    #    Includes SPY for benchmark. Limit 20M rows covers all global exchanges.
-    print("  Fetching prices (quarter-start windows, 1999-2026)...")
-    price_sql = f"""
-        SELECT symbol,
-               CAST(date AS DATE) AS trade_date,
-               adjClose
-        FROM stock_eod
-        WHERE {price_sym_filter}
-          AND EXTRACT(MONTH FROM CAST(date AS DATE)) IN (1, 4, 7, 10)
-          AND EXTRACT(DAY FROM CAST(date AS DATE)) <= {PRICE_WINDOW_DAYS}
-          AND CAST(date AS DATE) >= '1999-01-01'
-          AND CAST(date AS DATE) <= '{PRICE_END_DATE.isoformat()}'
-          AND adjClose IS NOT NULL
-          AND adjClose > 0
-    """
+    window = "quarter-start" if frequency == "quarterly" else frequency
+    print(f"  Fetching prices ({window} windows, 1999-2026)...")
+    price_sql = sector_price_sql(price_sym_filter, frequency, PRICE_END_DATE, PRICE_WINDOW_DAYS)
     n_prices = query_parquet(client, price_sql, con, "prices_cache",
                              verbose=verbose, limit=20_000_000, timeout=600,
                              memory_mb=4096, threads=2)
@@ -178,7 +153,7 @@ def fetch_data(client, exchanges, mktcap_min, benchmark_symbol="SPY", verbose=Fa
 def screen_sectors(con, target_date, n_best=N_BEST_SECTORS):
     """Identify best N sectors and their stocks at target_date.
 
-    12-month return per stock = (price at target_date quarter) / (price at same quarter
+    12-month return per stock = (price at target month) / (price at same month
     one year prior) - 1. Sectors are ranked by equal-weighted average of constituent
     returns (min MIN_SECTOR_STOCKS stocks with valid data required).
 
@@ -192,7 +167,7 @@ def screen_sectors(con, target_date, n_best=N_BEST_SECTORS):
 
     rows = con.execute(f"""
         WITH recent AS (
-            -- First available price in the target quarter-month
+            -- First available price in the target month
             SELECT sm.symbol, sm.sector, sm.market_cap, pc.adjClose AS recent_price
             FROM sector_map sm
             JOIN prices_cache pc ON sm.symbol = pc.symbol
@@ -537,7 +512,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                risk_free_rate, verbose, output_path=None, n_best=N_BEST_SECTORS,
                offset_days=1, domicile=False, exclude_funds=False, exit_method="drop"):
     """Run backtest for a single exchange set. Returns output dict or None."""
-    periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
+    periods_per_year = len(REBALANCE_MONTHS[frequency])
     mktcap_min = get_mktcap_threshold(exchanges)
     mktcap_label = (f"{mktcap_min / 1e9:.0f}B" if mktcap_min >= 1e9
                     else f"{mktcap_min / 1e6:.0f}M")
@@ -564,13 +539,14 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     )
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, BACKTEST_END + 1,
                                                DEFAULT_REBALANCE_MONTHS,
-                                               end_date=grid_end)
+                                               end_date=grid_end, frequency=frequency)
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data...")
     t0 = time.time()
     con = fetch_data(cr, exchanges, mktcap_min, benchmark_symbol=benchmark_symbol,
-                     verbose=verbose, domicile=domicile, exclude_funds=exclude_funds)
+                     verbose=verbose, domicile=domicile, exclude_funds=exclude_funds,
+                     frequency=frequency)
     if con is None:
         print("  No data. Skipping.")
         return None
@@ -580,7 +556,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     # Phase 2: Run backtest
     print(f"\nPhase 2: Running {frequency} backtest ({BACKTEST_START}-{BACKTEST_END})...")
     t1 = time.time()
-    # Cache holds quarter-start windows only, so LTP reads remote stock_eod.
+    # Cache holds rebalance windows only, so LTP reads remote stock_eod.
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, use_costs=use_costs, verbose=verbose,
                            n_best=n_best, offset_days=offset_days,
@@ -624,7 +600,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
             for s in r["sectors_selected"].split(", "):
                 sector_freq[s] = sector_freq.get(s, 0) + 1
     if sector_freq:
-        print(f"\n  Sector frequency (quarters in top {n_best}):")
+        unit = "quarters" if frequency == "quarterly" else "periods"
+        print(f"\n  Sector frequency ({unit} in top {n_best}):")
         for s, cnt in sorted(sector_freq.items(), key=lambda x: -x[1])[:6]:
             print(f"    {s}: {cnt}")
 
