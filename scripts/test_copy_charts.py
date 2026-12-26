@@ -385,7 +385,7 @@ def low_pe_uk_chart_draws_the_uk_leg(mod, tmp):
                                               if fig.axes[0].get_legend() else []))["low-pe"]
     need(not run["error"], run["error"])
     title, legend = run["figures"].get("uk_cumulative_growth.png", ("no UK chart", []))
-    need("UK vs FTSE 100" in title and "£10,000" in title, title)
+    need("UK vs FTSE 100" in title and "GBP 10,000" in title, title)
     need(legend == ["FTSE 100 (1.36% CAGR)", "Low P/E LSE (UK) (13.56% CAGR)"], f"{title}: {legend}")
 
 

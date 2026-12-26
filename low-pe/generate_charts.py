@@ -401,6 +401,13 @@ chart_annual_bars(
     "HKSE (HKD pegged to USD)"
 )
 
+print("Generating charts for UK...")
+chart_cumulative(
+    ["LSE"], "uk_cumulative_growth.png",
+    f"Growth of $10,000: Low P/E UK vs {benchmark_label(data, 'LSE')} (2000-2025)",
+    "LSE (returns and benchmark in GBP)"
+)
+
 print("Generating comparison charts...")
 chart_comparison_cagr("comparison_cagr.png")
 chart_comparison_drawdown("comparison_drawdown.png")
