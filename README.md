@@ -41,7 +41,7 @@ the Basic plan or higher.
 
 ### 1. Local mode (default)
 
-Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires `duckdb` and `requests`.
+Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires the packages in `requirements.txt`.
 
 ```bash
 export CR_API_KEY="your_key_here"
@@ -183,7 +183,7 @@ backtests/
   metrics.py              # Shared metrics computation (Sharpe, Sortino, Calmar, etc.)
   costs.py                # Transaction cost models (size-tiered, flat)
   cli_utils.py            # Shared CLI args, exchange presets
-  requirements.txt        # requests, duckdb
+  requirements.txt        # Every package the scripts import
   METHODOLOGY.md          # Complete backtesting methodology
   qarp/
     backtest.py           # Full QARP backtest (2000-2025)

@@ -59,7 +59,7 @@ export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; th
 ```
 
 - No Python version is pinned. Use 3.12 or later: `volume-confirmed-momentum/generate_charts.py` uses 3.12 f-string syntax, and `scripts/verify_floor_guard.py` parses it.
-- `requirements.txt` holds requests, `duckdb>=0.10.0` and matplotlib; numpy arrives with matplotlib. `pairs-cointegration/backtest.py` also needs pandas, scipy and statsmodels, and `capex-efficiency/merge_results.py` needs pandas.
+- `requirements.txt` names every package a tracked `.py` imports (`scripts/test_fresh_install.py` checks it). statsmodels stays below 0.16, where `adfuller` returns another type: `pairs-cointegration/backtest.py` turns any error in its statistics into "no pair".
 - Key lookup: `--api-key`, then `CR_API_KEY`, then `TS_API_KEY`. `--base-url`, `CR_BASE_URL` or `TS_BASE_URL` override `cr_client.DEFAULT_BASE_URL`.
 - The checkout is about 380 MB: `*/results/` hold 299 MB and `*/charts/` 75 MB.
 
@@ -72,7 +72,7 @@ for t in scripts/test_*.py; do .venv/bin/python "$t" > /dev/null 2>&1 || echo "F
 .venv/bin/python scripts/verify_floor_guard.py                                                   # static gates over every topic
 ```
 
-Two known failures: `scripts/CLAUDE.md`, Offline tests (`test_*.py`) and Scanners.
+One known failure: `scripts/CLAUDE.md`, Scanners (gate 6).
 
 ## How changes ship
 
@@ -81,10 +81,10 @@ Two known failures: `scripts/CLAUDE.md`, Offline tests (`test_*.py`) and Scanner
 
 ## Gotchas
 
-- A run overwrites the tracked results or chart files it writes. Check `git status` after every run.
+- A run overwrites the tracked results or chart files it writes. Check `git status` after every run. A script with no parser, such as most `generate_charts.py` and `capex-efficiency/merge_results.py`, runs even when given `--help`.
 - A run-window topic's default run (`--end-date latest`), written over its `results/`, replaces the published window. `--end-year 2025` is the window of the committed files of defensive-quality, cyclical-timing and deleveraging, and their READMEs' results-writing commands carry it; the figures come out new, since those files predate lag rule lr-2. asset-growth's, fcf-conversion's and 52-week-high's READMEs say which run their committed files come from. For a rerun with new figures, see the topic's README and `scripts/CLAUDE.md` (`data_end.py`).
 - `--output` resolves against the current directory. Topic docstrings show `python3 <topic>/backtest.py ... --output results/<file>`, which from the root writes to an untracked root `results/`, while `generate_charts.py` reads `<topic>/results/`. Pass `--output <topic>/results/<file>`.
-- `README.md` is stale in places: its strategy table and tree list 3 of the 95 topics, the tree lists `ts_client.py` (gone), and it says requirements are requests and duckdb only.
+- `README.md` is stale in places: its strategy table and tree list 3 of the 95 topics, and the tree lists `ts_client.py` (gone).
 - `--cloud` is not on every script, and where it is the wiring differs by topic: `cloud_runner.run_backtest_cloud`, `cloud_runner.run_screen_cloud`, `CetaResearch.execute_code`, or nothing (a few screens accept the flag and ignore it). `run_backtest_cloud` uploads topic files only for the four topics in `cloud_runner.STRATEGY_FILES` (qarp, piotroski, low-pe, asset-growth). Read the code path before relying on `--cloud` anywhere else.
 - `stock-split/screen.py` imports a missing `cloud_runner.run_screen_on_cloud`, so it doesn't run. Gate 1 of `scripts/verify_floor_guard.py` compiles every `.py` at the root and one folder down, which catches a syntax error and nothing else.
 - `cr_client` sends its Code Execution and Projects writes through the `_*_with_csrf` helpers, which fetch a token from `GET /auth/csrf-token`. A new write call to those APIs uses the same helpers. The API checks CSRF only for browser sessions, never for an API key, so a call without those helpers works too.
