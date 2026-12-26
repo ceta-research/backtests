@@ -103,7 +103,7 @@ The server stops the query when it reaches the timeout in seconds, rounded up. I
 ask for more time, memory (in MB) or threads than your plan allows, the client prints
 a line to stderr and runs the query at your plan's limit. It remembers the limit for
 later queries, so make a new client after a plan upgrade. If a query then times out or
-runs out of memory, the error says what was asked for and what it ran with.
+runs out of memory, the error names what the client lowered.
 
 `query_saved()` accepts and sends the same three arguments, but the API doesn't apply
 them to saved queries yet: those run at your plan's defaults.

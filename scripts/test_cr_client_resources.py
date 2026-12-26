@@ -8,7 +8,7 @@ Uses a local 127.0.0.1 server (no external network). Verifies, for query() and q
 - A timeout, memory or thread request over the plan's limit is resubmitted at that limit, with one line
   on stderr a setting, and no other refusal is resubmitted. Later calls on the client start at the limit.
 - Every size the repo's scripts ask for runs on every plan.
-- A lowered query that times out or runs out of memory says what it asked for and what it ran with.
+- A lowered query that times out or runs out of memory says what it asked for and what the client lowered it to.
 - Polling follows the caller's timeout, and a saved query with no task ID raises.
 - data_utils.query_parquet() passes a timeout on only when it was given one.
 
@@ -40,7 +40,7 @@ ROWS = [{"symbol": "AAPL"}]
 ADHOC = "/api/v1/data-explorer/execute"
 SAVED = "/api/v1/data-explorer/queries/7/execute"
 ACCEPTED = (202, {}, {"taskId": "task-12345678"})
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(cr_client.__file__).resolve().parent
 SECONDS, MEMORY, THREADS = "executionTimeoutSeconds", "memoryMb", "threads"
 ARGS = {SECONDS: "timeout", MEMORY: "memory_mb", THREADS: "threads"}
 # The API's sentence for each setting, in the order it checks them.
@@ -318,6 +318,9 @@ def test_memory_and_threads_over_plan():
                       and not polls, f"{name}, {setting} refused twice: {out!r}, {len(bodies)} submits")
 
 
+QUERY_CALLS = ("query", "query_saved", "query_parquet", "_query", "_submit")
+
+
 def sizes_in_repo():
     """Each memory, thread and timeout number a script passes by name, or holds in a constant or dict for it."""
     found = {setting: set() for setting in ARGS}
@@ -327,7 +330,8 @@ def sizes_in_repo():
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             pairs = []
-            if isinstance(node, ast.Call) and any(k.arg in ("memory_mb", "threads") for k in node.keywords):
+            if isinstance(node, ast.Call) and (getattr(node.func, "attr", getattr(node.func, "id", None)) in QUERY_CALLS
+                                               or any(k.arg in ("memory_mb", "threads") for k in node.keywords)):
                 pairs = [(k.arg or "", k.value) for k in node.keywords]
             elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
                 pairs = [(node.targets[0].id, node.value)]
@@ -344,7 +348,7 @@ def sizes_in_repo():
 
 def test_every_size_runs_on_every_plan():
     sizes = sizes_in_repo()
-    check({4096, 16384} <= sizes[MEMORY] and {2, 6} <= sizes[THREADS] and {600, 900} <= sizes[SECONDS],
+    check({4096, 16384} <= sizes[MEMORY] and {2, 6} <= sizes[THREADS] and {60, 600, 900} <= sizes[SECONDS],
           f"the scan missed sizes: {sizes!r}")
     requests = [{s: n for s, n in zip(SENTENCES, asked) if n is not None}
                 for asked in itertools.product(*(sorted(sizes[s]) + [None] for s in SENTENCES))]
@@ -487,6 +491,9 @@ def test_each_task_keeps_its_own_note():
         check("8192" in errors[b] and "16384" not in errors[b], f"task b: {errors[b]!r}")
         check(errors[c] == OUT_OF_MEMORY, f"task c: {errors[c]!r}")
         check(api.client._poll(a)["error"] == OUT_OF_MEMORY, "a finished task's note is kept")
+    with Api(free, task={"status": "running"}) as api, contextlib.redirect_stderr(io.StringIO()):
+        api.client._poll(api.client._submit("SELECT 1", memory_mb=16384), timeout=-31)
+        check(not api.client._lowered_by_task, "polling that gave up keeps the task's note")
 
 
 def test_failures_on_either_submit():

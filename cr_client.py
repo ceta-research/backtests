@@ -358,6 +358,7 @@ class CetaResearch:
 
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
+        lowered = self._lowered_by_task.pop(task_id, {})
         deadline = time.time() + timeout + 30  # extra buffer for poll overhead
         backoff = DEFAULT_POLL_INTERVAL
         while time.time() < deadline:
@@ -375,16 +376,15 @@ class CetaResearch:
             status = task.get("status", "unknown")
 
             if status in ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled"):
-                lowered = self._lowered_by_task.pop(task_id, {})
                 error = task.get("error") or status
                 out_of_memory = "memoryMb" in lowered and "[MEMORY_LIMIT_EXCEEDED]" in str(error)
                 if lowered and (status == "execution_timed_out" or out_of_memory):
                     changes = []
-                    for key, (asked, used) in lowered.items():
+                    for key, (asked, limit) in lowered.items():
                         _, label, unit = _RESOURCE_LIMITS[key]
-                        changes.append(f"{label} {used}{unit} (requested {asked}{unit})")
-                    task["error"] = (f"{error}\nIt ran at your plan's limit: {', '.join(changes)}. "
-                                     "It may need a plan with a higher limit.")
+                        changes.append(f"{label} from {asked}{unit} to {limit}{unit}")
+                    task["error"] = (f"{error}\nThe request was lowered to your plan's limits: {', '.join(changes)}. "
+                                     "It may need a plan with higher limits.")
                 return task
 
             if verbose:
