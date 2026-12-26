@@ -37,7 +37,7 @@ def load_module(strategy):
 
 def screen_fn(m):
     for name in ('screen_stocks', 'screen_quality', 'screen_value', 'screen_and_score',
-                 'screen_low_pe', 'screen_dogs', 'screen_sectors'):
+                 'screen_low_pe', 'screen_sectors'):
         if hasattr(m, name):
             return name, getattr(m, name)
     return None, None
@@ -51,7 +51,8 @@ def screen_args(m, fn, mktcap):
     to a two-bound screen makes it return nothing, which reads as 'no duplicates' — a false
     clean. Resolve each parameter by name against the module's own constants instead.
     """
-    params = list(inspect.signature(fn).parameters.values())[2:]   # skip con, target_date
+    params = [p for p in list(inspect.signature(fn).parameters.values())[2:]   # skip con, target_date
+              if p.kind is not p.KEYWORD_ONLY]
     args = []
     for p in params:
         n = p.name.lower()

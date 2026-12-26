@@ -9,7 +9,7 @@ else symbol): the line buyable at entry first (get_prices' FIRST bar in [d+off, 
 the floor), then the line profile marks isActivelyTrading, then the line quoted in the leg's home
 currency, then alphabetical. A symbol fanned out by a join keeps one row, symbols without ISINs
 never merge, a collapsed twin frees its top-N slot. Then each campaign topic (TOPICS: waves 1 to
-3) runs its real fetch_data_via_api + screen (screen_stocks; dogs-of-dow's screen_dogs) against
+3) runs its real fetch_data_via_api + screen_stocks against
 a fake client on XETRA, SIX, STO, LSE and NYSE legs, run_backtest's offset_days is followed through
 the screen into the dedup, and the topics in SLOT_BOOK show the top-N cut running after it. The
 wave 3 screens, asset-growth and fcf-conversion need rows the shared fixture lacks (WAVE3_ROWS): each
@@ -348,8 +348,8 @@ TOPICS = ["cyclical-timing", "asset-growth", "fcf-conversion", "cash-conversion"
 TOPIC_FLOOR = {"graham-net-net": 0.50}      # entry floor each topic's dedup must use; others 1.0
 # Screen entry point: (name, call, legs that reach every dedup site). Topics not listed use SCREEN_STOCKS.
 SCREEN_STOCKS = ("screen_stocks", lambda mod, con, _ex, **k: mod.screen_stocks(con, D, 1e6, **k), ("XETRA",))
-SCREENS = {"dogs-of-dow": ("screen_dogs",   # the NYSE leg is its Dow branch, every other leg its blue-chip branch
-                           lambda mod, con, ex, **k: mod.screen_dogs(con, D, use_dow=mod.is_us_exchange([ex]),
+SCREENS = {"dogs-of-dow": ("screen_stocks",   # the NYSE leg is its Dow branch, every other leg its blue-chip branch
+                           lambda mod, con, ex, **k: mod.screen_stocks(con, D, use_dow=mod.is_us_exchange([ex]),
                                                                      # every fixture size within 15,000x the floor
                                                                      mktcap_min=1e10 if ex == SLOT_LEG else 1e7, **k),
                            ("XETRA", "NYSE"))}

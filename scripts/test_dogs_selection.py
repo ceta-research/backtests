@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline check of dogs-of-dow's selection: yield from each company's LATEST FY filing (no network).
 
-screen_dogs takes the latest financial_ratios row readable on the rebalance date under lr-2.
+screen_stocks takes the latest financial_ratios row readable on the rebalance date under lr-2.
 It limits age to MAX_FILING_AGE_DAYS before ranking and tests dividendYield > 0 only after.
 Testing yield first (inside the window, then rn = 1) kept a dividend cutter ranking on its last
 paying filing, however old: UBSG.SW stayed a top-10 yielder on SIX at the 2010-2012 rebalances on
@@ -150,10 +150,10 @@ def failures(src):
     try:
         mod = load(src)
         got = {
-            "Dow": mod.screen_dogs(db(FILINGS), D, use_dow=True, offset_days=1),
-            "non-US": mod.screen_dogs(db(FILINGS), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
-            "Dow top 10": mod.screen_dogs(db(US_CUT), D, use_dow=True, offset_days=1),
-            "non-US top 10 of 30": mod.screen_dogs(db(XUS_CUT), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
+            "Dow": mod.screen_stocks(db(FILINGS), D, use_dow=True, offset_days=1),
+            "non-US": mod.screen_stocks(db(FILINGS), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
+            "Dow top 10": mod.screen_stocks(db(US_CUT), D, use_dow=True, offset_days=1),
+            "non-US top 10 of 30": mod.screen_stocks(db(XUS_CUT), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
         }
         sent = fetch_sql(load(src))
     except Exception as e:  # a mutant that breaks the module fails loudly

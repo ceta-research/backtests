@@ -20,7 +20,7 @@ this. Results record, per rebalance and in total, the lines whose reported cap c
 but which had no entry price, no size, or (priced) a size over the ceiling.
 
 Every case drives the topic's real fetch_data_via_api (a fake client running its SQL on a local
-DuckDB) and screen_dogs; main() is run end to end for the results. Every mutant of the topic's
+DuckDB) and screen_stocks; main() is run end to end for the results. Every mutant of the topic's
 source must trip its own named check.
 
 Usage:
@@ -159,7 +159,7 @@ def cuts(mod, bluechips, dogs):
 def sizes(mod, con, floor, offset_days=1):
     """{symbol: size} of every line the screen admits (both cuts opened wide, every line pays a dividend)."""
     with cuts(mod, 999, 999):
-        return dict(mod.screen_dogs(con, D, use_dow=False, mktcap_min=floor, offset_days=offset_days))
+        return dict(mod.screen_stocks(con, D, use_dow=False, mktcap_min=floor, offset_days=offset_days))
 
 
 # ---- Hong Kong leg (HKD), floor 2e9. USDxxx closes, dated against the entry bar (BAR = D+1). ----
@@ -424,10 +424,10 @@ def failures(mod, src):
     def the_cuts():
         con, _ = fetch(mod, source(CUT), ["SET"])
         with cuts(mod, 4, 999):
-            got = mod.screen_dogs(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
+            got = mod.screen_stocks(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
         chk(got == CUT_BLUECHIPS, f"cut blue chips {got} != {CUT_BLUECHIPS}")
         with cuts(mod, 4, 2):
-            got = mod.screen_dogs(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
+            got = mod.screen_stocks(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
         chk(got == CUT_BOOK, f"cut book {got} != {CUT_BOOK}")
 
     def counters():
@@ -462,7 +462,7 @@ def failures(mod, src):
     def us():
         src_db = source(US, dow=[ln["sym"] for ln in US], bench=["SPY"])
         con, sqls = fetch(mod, src_db, ["NYSE", "NASDAQ", "AMEX"])
-        got = mod.screen_dogs(con, D, use_dow=True, offset_days=1)
+        got = mod.screen_stocks(con, D, use_dow=True, offset_days=1)
         chk(got == US_BOOK, f"us book {got} != {US_BOOK}")
         tables = {r[0] for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
         # lr-2 reads US filing dates from income_statement. The Dow still fetches no shares or FX.
