@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Offline check of nineteen live screens that once stopped before printing a row (no network).
+"""Offline check of seventeen live screens that once stopped before printing a row (no network).
 
-deleveraging's, cyclical-timing's, low-debt's and graham-net-net's screens run their backtests' own fetch and
-screen now: scripts/test_screen_parity.py checks them.
-
-revenue-accel: its screen.py compiles, and its SQL for NSE runs on a warehouse built
-from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
-india, main() in its default mode sends that SQL once and prints that row as a table row. With --cloud it sends
-the Code Execution API one program and prints what the run printed; the program compiles and, run against a
-stand-in cr_client, sends the same SQL and prints the row.
+deleveraging's, cyclical-timing's, low-debt's, graham-net-net's, revenue-accel's and fcf-compounders' screens run
+their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them.
 
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
 On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
@@ -27,12 +21,11 @@ tests' own arithmetic, and their returns pair only within a sector. Each date ca
 must fail on the binder's refusal; each widened window and the cross-sector join must change the
 rows.
 
-Eight screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, etf-concentration,
-industry-leader, fcf-compounders, price-to-book, small-value, pead and pre-earnings. Each runs the
+Seven screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, etf-concentration,
+industry-leader, price-to-book, small-value, pead and pre-earnings. Each runs the
 same way with --preset us (pre-earnings with --category habitual_beater too), its last query returns the rows NAMED
-wants, and it prints each of its token lines, a missing value as N/A. fcf-compounders reads the six latest FY
-filings: five changes, four of them growth, every FCF over 0. Each fixed name put back (MOVED, one mutant a line)
-must fail on the binder's refusal; each rule loosened must change the rows printed.
+wants, and it prints each of its token lines, a missing value as N/A. Each fixed name put back (MOVED, one mutant a
+line) must fail on the binder's refusal; each rule loosened must change the rows printed.
 
 Six of them list ordinary shares only, by data_utils' screen_ordinary_sql (universe rules sr-1): small-value,
 price-to-book, industry-leader, 52-week-low, pead and etf-concentration. Each one's warehouse also
@@ -86,9 +79,8 @@ ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
 import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
-import test_split_check as tsc  # noqa: E402  (fake_cr_client)
 import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
-from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
+from cli_utils import get_mktcap_threshold  # noqa: E402
 from campaign_fixture import odd_kinds  # noqa: E402
 from data_utils import utc_epoch  # noqa: E402
 
@@ -124,40 +116,6 @@ def in_order(line, tokens):
     return True
 
 
-# ---------------------------------------------------------------- the three screens that needed a brace
-class RowClient:
-    """Stands in for CetaResearch in default mode: query returns the canned row and records the SQL."""
-
-    def __init__(self, row):
-        self.row, self.sqls = row, []
-
-    def query(self, sql, **_kw):
-        self.sqls.append(sql)
-        return [dict(self.row)]
-
-
-class CodeClient:
-    """Stands in for CetaResearch under --cloud: records the program sent to execute_code."""
-    STDOUT = "what the cloud run printed"
-
-    def __init__(self):
-        self.codes = []
-
-    def execute_code(self, code, **_kw):
-        self.codes.append(code)
-        return {"stdout": self.STDOUT, "stderr": ""}
-
-
-INDIA = EXCHANGE_PRESETS["india"]["exchanges"]   # not the default leg, and a floor of its own
-# topic: (the row its SQL returns on screens_warehouse(), its table row's tokens in default mode, the --cloud
-# program's row tokens)
-BRACE = {
-    "revenue-accel": (
-        {"exchange": "NSE", "symbol": "RAC", "companyName": "Accel Co", "sector": "Technology", "growth_pct": 12.0,
-         "prior_growth_pct": 8.0, "acceleration_ppt": 4.0, "roe_pct": 18.0, "de_ratio": 0.45, "mktcap_b": 25.0},
-        ["RAC", "Accel Co", "Technology", "12.0%", "8.0%", "+4.0pp", "18.0%", "0.45", "25.00B"],
-        ["RAC", "accel=+4.0pp", "growth=12.0%"]),
-}
 # The warehouse's types for each column the screens read (the data-explorer schema, 10 and 11 Dec 2026)
 SCHEMA = {
     "income_statement": {"symbol": "VARCHAR", "revenue": "DOUBLE", "netIncome": "DOUBLE", "grossProfit": "DOUBLE",
@@ -171,12 +129,12 @@ SCHEMA = {
     "key_metrics_ttm": {"symbol": "VARCHAR", "returnOnEquityTTM": "DOUBLE", "marketCap": "DOUBLE",
                         "freeCashFlowYieldTTM": "DOUBLE", "returnOnAssetsTTM": "DOUBLE", "incomeQualityTTM": "DOUBLE",
                         "currentRatioTTM": "DOUBLE", "netDebtToEBITDATTM": "DOUBLE",
-                        "returnOnInvestedCapitalTTM": "DOUBLE", "grahamNetNetTTM": "DOUBLE"},
+                        "grahamNetNetTTM": "DOUBLE"},
     "financial_ratios_ttm": {"symbol": "VARCHAR", "debtToEquityRatioTTM": "DOUBLE",
                              "operatingProfitMarginTTM": "DOUBLE", "interestCoverageRatioTTM": "DOUBLE",
                              "grossProfitMarginTTM": "DOUBLE", "netProfitMarginTTM": "DOUBLE",
                              "priceToEarningsRatioTTM": "DOUBLE", "priceToBookRatioTTM": "DOUBLE",
-                             "bookValuePerShareTTM": "DOUBLE", "freeCashFlowPerShareTTM": "DOUBLE"},
+                             "bookValuePerShareTTM": "DOUBLE"},
     "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
                 "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN", "isFund": "BOOLEAN",
                 "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR", "currency": "VARCHAR"},
@@ -188,20 +146,6 @@ SCHEMA = {
     "earnings_surprises": {"symbol": "VARCHAR", "date": "VARCHAR", "epsActual": "DOUBLE", "epsEstimated": "DOUBLE"},
     "earnings_calendar": {"symbol": "VARCHAR", "date": "VARCHAR", "epsEstimated": "DOUBLE"},
 }
-# (table, row): one line for each screen on NSE today, each passing its own screen only
-SCREEN_ROWS = [
-    ("income_statement", {"symbol": "RAC", "revenue": 100.0, "dateEpoch": utc_epoch(TODAY - timedelta(days=800)),
-                          "period": "FY"}),
-    ("income_statement", {"symbol": "RAC", "revenue": 108.0, "dateEpoch": utc_epoch(TODAY - timedelta(days=435)),
-                          "period": "FY"}),
-    ("income_statement", {"symbol": "RAC", "revenue": 120.96, "dateEpoch": utc_epoch(TODAY - timedelta(days=70)),
-                          "period": "FY"}),
-    ("key_metrics_ttm", {"symbol": "RAC", "returnOnEquityTTM": 0.18, "marketCap": 25e9}),
-    ("financial_ratios_ttm", {"symbol": "RAC", "debtToEquityRatioTTM": 0.45}),
-] + [("profile", {"symbol": r["symbol"], "companyName": r["companyName"], "exchange": "NSE", "sector": r["sector"],
-                  "isActivelyTrading": True}) for r, _, _ in BRACE.values()]
-
-
 def create(con, table):
     """table, empty, its columns typed as SCHEMA types them."""
     con.execute(f"CREATE TABLE {table}({', '.join(f'{c} {ty}' for c, ty in SCHEMA[table].items())})")
@@ -216,12 +160,6 @@ def typed_warehouse(rows):
     for t, row in rows:
         con.execute(f"INSERT INTO {t} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
     return con
-
-
-@functools.cache
-def screens_warehouse():
-    """SCHEMA's tables, empty but for SCREEN_ROWS."""
-    return typed_warehouse(SCREEN_ROWS)
 
 
 def shown(label, out, tokens):
@@ -239,68 +177,6 @@ def sql_failed(topic, e):
     return [f"{topic}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
 
 
-def printed(label, sqls, out, tokens, want_sql):
-    """label sent want_sql once and printed the tokens in order on the line that names their symbol."""
-    f = [] if [s.strip() for s in sqls] == [want_sql] else [f"{label} sent {len(sqls)} queries, not want_sql once"]
-    return f + shown(label, out, tokens)
-
-
-def cloud_failures(topic, code, row, tokens, want_sql):
-    """topic's --cloud program compiles and, run on a stand-in cr_client, sends want_sql once and prints row."""
-    label = f"{topic}'s --cloud program"
-    try:
-        program = compile(code, label, "exec")
-    except SyntaxError as e:
-        return [f"{label} does not compile: {e}"]
-    runner, out, saved = RowClient(row), io.StringIO(), list(sys.path)
-    try:
-        with tsc.fake_cr_client(runner), contextlib.redirect_stdout(out):
-            exec(program, {"__name__": "__main__"})
-    except Exception as e:
-        return [f"error: {label}: {type(e).__name__}: {e}"]
-    finally:
-        sys.path[:] = saved          # two of the programs put '.' on sys.path
-    return printed(label, runner.sqls, out.getvalue(), tokens, want_sql)
-
-
-def brace_failures(topic, src):
-    """topic's screen.py compiles; its SQL runs on the typed warehouse; default mode and --cloud each send it and
-    print the row."""
-    p = path(topic)
-    bad = compiles(src, p)
-    if bad:
-        return bad
-    row, local_tokens, cloud_tokens = BRACE[topic]
-    client, sender = RowClient(row), CodeClient()
-    try:
-        mod = wh.load(src, p)
-        want_sql = mod.build_screen_sql(INDIA, get_mktcap_threshold(INDIA)).strip()
-        out = wh.screen_main(mod, client, ["--preset", "india"])
-        with tsc.fake_cr_client(sender):
-            cloud_out = wh.screen_main(mod, sender, ["--preset", "india", "--cloud"])
-    except (Exception, SystemExit) as e:
-        return [f"error: {topic}: {type(e).__name__}: {e}"]
-    try:
-        got = tdc.FakeClient(screens_warehouse()).query(want_sql)
-    except (duckdb.Error, SystemExit) as e:      # FakeClient exits on a ';' in the SQL
-        return sql_failed(topic, e)
-    f = [] if got == [row] else [f"{topic}: its SQL on the typed warehouse returned {got}, want [{row}]"]
-    f += printed(f"{topic} in default mode", client.sqls, out, local_tokens, want_sql)
-    if CodeClient.STDOUT not in cloud_out:
-        f.append(f"{topic}: --cloud didn't print the run's stdout")
-    if len(sender.codes) != 1:
-        return f + [f"{topic}: --cloud sent {len(sender.codes)} programs, want 1"]
-    return f + cloud_failures(topic, sender.codes[0], row, cloud_tokens, want_sql)
-
-
-def brace_mutants(fmt):
-    """The mutants every brace screen takes; fmt is the repaired '...:.1f}}%' figure in its --cloud row."""
-    return {"the lone brace back": (fmt, fmt.replace("}}%", "}%")),
-            "the --cloud row's figure to 2 places": (fmt, fmt.replace(".1f}}", ".2f}}")),
-            "the --cloud program sends other SQL": ("cr.query('''{sql}'''", "cr.query('''{sql[:-9]}'''"),
-            "the --cloud run's stdout dropped": ('print(result.get("stdout", ""))', 'print("")')}
-
-
 DATE_CAST = re.compile(r"CAST\(((?:\w+\.)?date) AS DATE\)")
 BIND = "values of type VARCHAR and"   # DuckDB's refusal of a text date against a DATE or TIMESTAMP
 
@@ -310,14 +186,6 @@ def cast_mutants(text):
     which must fail on the binder's refusal."""
     return {f"the cast taken out of {ln.strip()!r}": (ln, DATE_CAST.sub(r"\1", ln), BIND)
             for ln in text.splitlines(True) if DATE_CAST.search(ln) and "CURRENT_DATE" in ln}
-
-
-BRACE_MUTANTS = {
-    "revenue-accel": {
-        **brace_mutants("growth={{r.get('growth_pct',0):.1f}}%"),
-        "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
-    },
-}
 
 
 # ---------------------------------------------------------------- high-yield-quality
@@ -832,13 +700,6 @@ def grower(sym, industry, prior, now, filed=True, bars=TRADED, **profile):
                fy("income_statement", sym, 30, revenue=now, **({} if filed else {"date": None}))])
 
 
-def fcf_line(sym, fcfs, roic, per_share=3.5):
-    """sym's FY free cash flows, newest first, a year apart from 30 days back; TTM ROIC roic, margin 20%."""
-    return (listed(sym, ttm={"returnOnInvestedCapitalTTM": roic},
-                   ratios={"operatingProfitMarginTTM": 0.20, "freeCashFlowPerShareTTM": per_share})
-            + [fy("cash_flow_statement", sym, 30 + 365 * k, freeCashFlow=v) for k, v in enumerate(fcfs)])
-
-
 def surprise(sym, back, actual):
     return "earnings_surprises", {"symbol": sym, "date": str(day(back)), "epsActual": actual, "epsEstimated": 1.0}
 
@@ -953,18 +814,6 @@ NAMED = {
                   exchange="NYSE", industry="Software", industry_growth_pct=7.53, mktcap_b=5.0),
         [["IA", "IA Inc", "3.0", "20.0", "7.53", "5.0", str(day(30))], ["IB", "2.0", "5.26", "7.53"],
          ["IC", "IC Inc", "1.5", "-6.25", "7.53", "5.0"], ["NEWB", "NEWB Inc", "4.0", "14.29", "12.17", "5.0"]]),
-    "fcf-compounders": (
-        fcf_line("FA", [160.0, 150.0, 140.0, 145.0, 130.0, 120.0, 110.0], 0.20)      # 4 of its last 5
-        + fcf_line("FB", [160.0, 150.0, 155.0, 145.0, 150.0, 140.0, 130.0], 0.25)   # 3 of 5; a 4th before them
-        + fcf_line("FC", [200.0, 190.0, 180.0, 170.0, 160.0, 150.0, -10.0], 0.30, per_share=4.25)   # 7th negative
-        + fcf_line("FD", [160.0, 150.0, 140.0, 130.0, 120.0], 0.35)                  # four changes only
-        + fcf_line("FZ", [160.0, 150.0, 140.0, 130.0, 120.0, 0.0], 0.40),            # its oldest of six is 0
-        rows_with([{"symbol": "FC", "companyName": "FC Inc", "growth_years": 5, "roic_pct": 30.0,
-                    "fcf_per_share": 4.25},
-                   {"symbol": "FA", "companyName": "FA Inc", "growth_years": 4, "roic_pct": 20.0,
-                    "fcf_per_share": 3.5}],
-                  exchange="NYSE", sector="Technology", total_years=5, op_margin_pct=20.0, market_cap_billions=5.0),
-        [["FC", "FC Inc", "NYSE", "Technology", "5", "5", "30.0%", "20.0%", "$4.25", "$5.0B"]]),
     "price-to-book": (
         listed("PB1", ttm={"returnOnEquityTTM": 0.12},
                ratios={"priceToBookRatioTTM": 0.8, "bookValuePerShareTTM": 25.0}, bars=TRADED)
@@ -1066,7 +915,6 @@ def moved_mutants(text, right, wrong):
 MOVED = {
     "52-week-low": [("r.priceToEarningsRatioTTM", "k.priceToEarningsTTM", 1)],
     "etf-concentration": [("k.marketCap", "k.marketCapTTM", 2)],
-    "fcf-compounders": [("r.freeCashFlowPerShareTTM", "k.freeCashFlowPerShareTTM", 1)],
     "price-to-book": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 6),
                       ("r.bookValuePerShareTTM", "k.bookValuePerShareTTM", 1)],
     "small-value": [("r.priceToBookRatioTTM", "k.priceToBookRatioTTM", 6),
@@ -1085,12 +933,6 @@ NAMED_MUTANTS = {
                                                                "WHERE marketCapTTM IS NOT NULL", BINDER),
                         "marketCapTTM back in its positive test": ("AND marketCap > 0", "AND marketCapTTM > 0",
                                                                    BINDER)},
-    "fcf-compounders": {
-        "seven filings read": ("WHERE rn <= 6", "WHERE rn <= 7", ANSWER),
-        "four changes enough": ("HAVING COUNT(*) >= 5", "HAVING COUNT(*) >= 4", ANSWER),
-        "five growth years needed": ("fs.growth_years >= 4", "fs.growth_years >= 5", ANSWER),
-        "a zero prior FCF passes": ("  AND fs.min_prev_fcf > 0\n", "\n", ANSWER),
-    },
     "pead": {"the oldest surprise kept": ("ORDER BY su.event_date DESC", "ORDER BY su.event_date ASC", ANSWER)},
     "pre-earnings": {"the furthest report kept": ("ORDER BY u.earnings_date,", "ORDER BY u.earnings_date DESC,",
                                                   ANSWER),
@@ -1268,10 +1110,8 @@ UPLOAD_MUTANTS = {"data_utils.py not uploaded with a screen": ('"cli_utils.py", 
 
 def main():
     # (what, the source, its check, its mutants)
-    groups = [(f"{t}/screen.py", read(path(t)), lambda s, t=t: brace_failures(t, s), BRACE_MUTANTS[t])
-              for t in BRACE]
-    groups += [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
-               (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
+    groups = [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
+              (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
         print("test_screens: FAIL (date casts per screen:", {t: len(m) for t, m in casts.items()}, "; want", CASTS, ")")
@@ -1317,7 +1157,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({len(BRACE) + 1 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({1 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 

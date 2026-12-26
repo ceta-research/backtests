@@ -108,6 +108,21 @@ def fy_rows(src, sym, tables, **over):
             src.execute(f"INSERT INTO {table} VALUES (?, 'FY', ?, ?{', ?' * len(vals)})", [sym, fy, ep(fy), *vals])
 
 
+# pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads are filled, so
+# they pass no screen and rank below every line in dogs-of-dow's size cut.
+DEAR = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
+        "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
+
+
+def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
+    """DEAR<sector's letter><id><sfx> on ex for each of ids: a line at P/E 30 and FY cap `cap`, with no price."""
+    for i in ids:
+        sym = f"DEAR{sector[0]}{i:02d}{sfx}"
+        src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency,"
+                    " isAdr) VALUES (?, ?, ?, ?, ?, TRUE, ?, FALSE)", [sym, ex, country, sector, cap, ccy])
+        fy_rows(src, sym, ("key_metrics", "financial_ratios"), **{**DEAR, "marketCap": cap})
+
+
 def source_db():
     """The FMP tables the topics' fetches read, with every line passing every topic's screen."""
     src = duckdb.connect()
@@ -143,17 +158,9 @@ def source_db():
     # joins fan NOI1 out.
     src.execute("INSERT INTO profile SELECT symbol, exchange, country, isin, 'Energy', marketCap,"
                 " isActivelyTrading, currency, isAdr FROM profile WHERE symbol LIKE 'NOI1%'")
-    # pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads
-    # are filled, so they pass no screen and rank below every line in dogs-of-dow's size cut.
-    dear = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
-            "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
     for ex, sfx in LEGS.items():
         for sector, n in N_DEAR.items():
-            for i in range(n):
-                sym = f"DEAR{sector[0]}{i:02d}{sfx}"
-                src.execute("INSERT INTO profile VALUES (?, ?, ?, NULL, ?, 1e9, TRUE, ?, FALSE)",
-                            [sym, ex, HOME[ex], sector, QUOTE[ex]])
-                fy_rows(src, sym, ("key_metrics", "financial_ratios"), **dear)
+            dear_lines(src, ex, sfx, HOME[ex], QUOTE[ex], sector, range(n))
     return src
 
 
