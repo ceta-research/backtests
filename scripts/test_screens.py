@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline check of nineteen live screens that once stopped before printing a row (no network).
+"""Offline check of twenty live screens that once stopped before printing a row (no network).
 
 deleveraging's, cyclical-timing's, low-debt's and graham-net-net's screens run their backtests' own fetch and
 screen now: scripts/test_screen_parity.py checks them.
@@ -7,6 +7,8 @@ screen now: scripts/test_screen_parity.py checks them.
 revenue-accel: its screen.py compiles, and its SQL for NSE runs on a warehouse built
 from the data-explorer schema's column types (SCHEMA), returning the one line in it that passes. With --preset
 india, main() sends that SQL once and prints that row as a table row.
+
+stock-split: with --min-ratio alone, main() prints the row in the columns its query returns.
 
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
 On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
@@ -265,6 +267,23 @@ BRACE_MUTANTS = {
         "deceleration picked": ("WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current < rc.growth_prior"),
     },
 }
+
+
+# ---------------------------------------------------------------- stock-split
+SPLIT_ROW = {"symbol": "SPL", "split_date": "2026-12-01", "split_desc": "3-for-1", "split_ratio": 3.0, "mktcap_bn": 5.1}
+
+
+def split_failures(src):
+    client = RowClient(SPLIT_ROW)
+    try:
+        out = wh.screen_main(wh.load(src, path("stock-split")), client, ["--min-ratio", "2.0"])
+    except Exception as e:
+        return [f"stock-split --min-ratio: {type(e).__name__}: {e}"]
+    return shown("stock-split --min-ratio", out, ["SPL", "2026-12-01", "3-for-1", "3.0", "$5.1"])
+
+
+SPLIT_MUTANTS = {"the columns picked by --min-mktcap alone": ("    if advanced:\n        headers",
+                                                             "    if args.min_mktcap:\n        headers")}
 
 
 # ---------------------------------------------------------------- high-yield-quality
@@ -1179,7 +1198,8 @@ def main():
     # (what, the source, its check, its mutants)
     groups = [(f"{t}/screen.py", read(path(t)), lambda s, t=t: brace_failures(t, s), BRACE_MUTANTS[t])
               for t in BRACE]
-    groups += [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
+    groups += [("stock-split/screen.py", read(path("stock-split")), split_failures, SPLIT_MUTANTS),
+               (f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
                (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
@@ -1225,7 +1245,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({len(BRACE) + 1 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({len(BRACE) + 2 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 

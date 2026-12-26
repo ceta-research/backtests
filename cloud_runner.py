@@ -199,7 +199,7 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
     _upload_files(cr, project_id, files, verbose=verbose)
 
     # Create entry wrapper with API key embedded
-    args_list = args_str.split() if isinstance(args_str, str) else args_str
+    args_list = args_str.split() if isinstance(args_str, str) else list(args_str or [])
     wrapper = _make_wrapper(screen_path, args_list, cr.api_key)
     cr.upsert_file(project_id, "_run_screen.py", wrapper)
 

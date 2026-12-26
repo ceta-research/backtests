@@ -212,8 +212,9 @@ def client_failures(runner_src):
 
 # A wrong way to run in the cloud: (the line in place of garp's call, the text its failure has to hold)
 SCREEN_MUTANTS = {
-    "run_backtest_cloud": ('from cloud_runner import run_backtest_cloud; run_backtest_cloud("garp/screen")', "'_run.py'"),
-    "a shell line sent to execute_code": ('CetaResearch().execute_code("python3 garp/screen.py")', "called execute_code"),
+    "run_backtest_cloud": ('from cloud_runner import run_backtest_cloud as run; run("garp/screen")', "'_run.py'"),
+    "a shell line sent to execute_code": ('CetaResearch().execute_code("python3 garp/screen.py")',
+                                          "called execute_code"),
     "another topic's screen": ('run_this_screen("qarp", args)', "uploaded another screen"),
 }
 
@@ -230,18 +231,64 @@ def screen_mutant_survivors(runner_src):
             if why not in str(route_failures("garp", runner_src, text))]
 
 
+# A fault in cloud_runner.py: (its text, what replaces it, the text the failure has to hold)
+RUNNER_MUTANTS = {
+    "only the screen uploaded": ("files = _with_imports(screen_path)", "files = [screen_path]", "its uploaded files"),
+    "a fixed list uploaded": ("files = _with_imports(screen_path)",
+                              'files = ["cr_client.py", "cli_utils.py", "data_utils.py", screen_path]', "uploaded ["),
+    "from imports not followed": ("modules = [node.module]", "continue", "its uploaded files"),
+    "plain imports not followed": ("modules = [alias.name for alias in node.names]", "continue", "the made-up repo"),
+    "a plain import's first name alone": ("for alias in node.names]", "for alias in node.names[:1]]",
+                                          "the made-up repo"),
+    "an alias read for the module": ("[alias.name for", "[alias.asname or alias.name for", "the made-up repo"),
+    "relative imports followed": ("isinstance(node, ast.ImportFrom) and not node.level",
+                                  "isinstance(node, ast.ImportFrom) and node.module", "the made-up repo"),
+    "imports followed one level only": ("pending.append(filename)", "files.add(filename)", f"{VIA_UTILS} uploaded"),
+    "imports inside functions not followed": ("ast.walk(ast.parse(_read_file(current), filename=current))",
+                                              "ast.parse(_read_file(current)).body", f"{VIA_UTILS} uploaded"),
+    "cloud_runner.py uploaded": (' or current == "cloud_runner.py"', "", "can start another"),
+    "a list of arguments split on spaces": ("args_list = args_str.split() if isinstance(args_str, str) else",
+                                            'args_list = " ".join(args_str).split() if args_str else', "passed on"),
+    "--cloud passed on": (' if arg != "--cloud"]', "]", "passed on"),
+    "the run given 120 seconds": ("timeout_seconds=600,\n        verbose=True", "verbose=True", "started"),
+    "the stdout dropped": ('print(result.get("stdout") or "", end="")', "pass", "didn't print"),
+    "a missing stdout printed": ('result.get("stdout") or ""', 'result.get("stdout")', "'stderr': None} printed"),
+    "the stderr dropped": ('print(result["stderr"], file=sys.stderr)', "pass", "warned ''"),
+    "a failed status passed": ('status != "completed" or ', "", "ended {'status': 'failed'"),
+    "a failed exit code passed": (" or exit_code not in (None, 0)", "", "'exitCode': 1"),
+    "no exit code failed": ("not in (None, 0)", "!= 0", "'exitCode': None"),
+    "the failure's status not named": ("Cloud run failed: {status}", "Cloud run failed", "doesn't name its status"),
+    "the caller's key dropped": ("api_key=args.api_key", "api_key=None", "client was made with"),
+    "the caller's base URL dropped": ("base_url=args.base_url", "base_url=None", "client was made with"),
+}
+
+
+def runner_failures(runner_src, topics):
+    return [x for t in topics for x in route_failures(t, runner_src) + start_failures(t, runner_src)] + (
+        import_failures(runner_src) + outcome_failures(runner_src) + client_failures(runner_src))
+
+
+def runner_mutant_survivors(runner_src):
+    """The RUNNER_MUTANTS that VIA_UTILS' screen and the other checks pass with, or fail with for another reason."""
+    f = []
+    for name, (right, wrong, why) in RUNNER_MUTANTS.items():
+        assert runner_src.count(right) == 1, f"{name}: its anchor is in {RUNNER} {runner_src.count(right)} times"
+        if not any(why in x for x in runner_failures(runner_src.replace(right, wrong), [VIA_UTILS])):
+            f.append(f"{RUNNER}: {name}")
+    return f
+
+
 def main():
     topics, runner = cloud_topics(), read(RUNNER)
     fails = [] if len(topics) >= OFFERED else [f"{len(topics)} screens name --cloud, {OFFERED} did"]
-    fails += [x for t in topics for x in route_failures(t, runner)]
-    fails += [x for t in topics for x in start_failures(t, runner)]
-    fails += import_failures(runner) + outcome_failures(runner) + client_failures(runner)
+    fails += runner_failures(runner, topics)
     if not fails:
-        fails = [f"mutant survived: {m}" for m in screen_mutant_survivors(runner)]
+        fails = [f"mutant survived: {m}" for m in screen_mutant_survivors(runner) + runner_mutant_survivors(runner)]
     if fails:
         print(f"test_cloud_screens: FAIL ({len(fails)})", *fails, sep="\n  ")
         sys.exit(1)
-    print(f"test_cloud_screens: PASS ({len(topics)} screens)")
+    print(f"test_cloud_screens: PASS ({len(topics)} screens, {len(SCREEN_MUTANTS) + 1 + len(RUNNER_MUTANTS)} "
+          "mutants caught)")
 
 
 if __name__ == "__main__":

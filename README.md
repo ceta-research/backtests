@@ -46,13 +46,7 @@ python3 qarp/backtest.py
 
 ### 2. Cloud: Code Execution API
 
-Submit self-contained scripts to run on managed cloud compute. Good for screens and quick analyses.
-
-```bash
-python3 qarp/screen.py --cloud --preset us
-```
-
-Or use the client directly:
+Submit self-contained scripts to run on managed cloud compute. Good for quick analyses.
 
 ```python
 from cr_client import CetaResearch
@@ -64,9 +58,10 @@ print(result["stdout"])
 
 ### 3. Cloud: Projects API
 
-Upload multi-file projects and run on cloud compute. Good for full backtests with shared modules.
+Upload multi-file projects and run on cloud compute. Good for screens and full backtests with shared modules.
 
 ```bash
+python3 qarp/screen.py --cloud --preset us
 python3 qarp/backtest.py --cloud --preset us
 ```
 
