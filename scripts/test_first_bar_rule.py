@@ -7,9 +7,9 @@ whatever their price or volume and whether or not it still trades, and so does o
 whose first bar is the day after leaves as no_bar_yet, and one with no dated bar as no_bars. A small screen with the
 rule before its dedup, percentile and cut gives the freed slots to the next names and scores listed lines only, and a
 company whose preferred line isn't listed yet is held through its listed one. The rest is the record (a line listed
-between two dates, a date screened again, a pool with nothing to drop, the whole block) and the refusals: an empty load,
-one the plan's row cap cut, a screen before any load or after a failed one. Each mutant of data_utils.py must fail a
-check on a wrong value.
+between two dates, a date screened again, a pool with nothing to drop, the whole block), two books on one connection
+that keep their own lines, and the refusals: an empty load, one the plan's row cap cut, a screen before any load or
+after a failed one. Each mutant of data_utils.py must fail a check on a wrong value.
 
 Usage:
     python scripts/test_first_bar_rule.py [repo root]
@@ -87,14 +87,9 @@ def survivors(con, rule, sql, day, limit=100):
 def line_failures(m):
     f = []
     con, rule = loaded(m)
-    got = con.execute("SELECT symbol, first_epoch FROM first_bars ORDER BY symbol").fetchall()
-    want = sorted((s, min(du.utc_epoch(d) for d in days if d)) for s, days in BARS.items()
-                  if any(days) and s != "ELSEWHERE")
-    if got != want:
-        f.append(f"first_bars {got}")
-    typ = con.execute("SELECT typeof(first_epoch) FROM first_bars LIMIT 1").fetchone()[0]
-    if typ != "BIGINT":
-        f.append(f"first_epoch is {typ}")
+    if rule.first != {s: min(du.utc_epoch(d) for d in days if d) for s, days in BARS.items()
+                      if any(days) and s != "ELSEWHERE"}:
+        f.append(f"first bars {rule.first}")
     sql = pool(con, [(s, 1.0) for s in BARS] + [("NO_BARS", 2.0), ("OLD", 2.0)])   # a line on two rows
     if survivors(con, rule, sql, T) != sorted(KEPT + ["OLD"]):
         f.append(f"on T: {survivors(con, rule, sql, T)}")
@@ -212,6 +207,16 @@ def load_failures(m):
         f.append("a second load kept the records")
     if survivors(con, rule, sql, T) != ["NEXT_DAY", "OLD"]:
         f.append("a second load kept the old bars")
+    con, books = duckdb.connect(), {}   # two books on one connection, each with its own lines
+    pool(con, [("A", 1.0), ("B", 1.0)])
+    client = tdc.FakeClient(warehouse({"A": OLD, "B": OLD}))
+    for s in ("A", "B"):
+        books[s] = m.FirstBarRule()
+        books[s].load(client, con, f"symbol = '{s}'")
+    if not refused(lambda: m.FirstBarRule().load(client, con, "symbol = 'NONE'")):
+        f.append("a third book loaded no line")
+    if {s: survivors(con, r, sql, T) for s, r in books.items()} != {"A": ["A"], "B": ["B"]}:
+        f.append("one book's load changed another's")
     return f
 
 
@@ -225,20 +230,24 @@ def failures(m):
     return out
 
 
-FIRST = "SELECT symbol, CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch"
+FIRST = "SELECT symbol, MIN(dateEpoch) AS first_epoch"
 FETCH = "FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL"
-LATE = "f.first_epoch > {utc_epoch(target_date)}"
+CUT = "cut = utc_epoch(target_date)"
+LEAVES = "if s not in self.first or self.first[s] > cut}"
+OWN = "self.first, self.periods = {}, {}\n        con.execute("
 MUTANTS = {   # text replacements on data_utils.py
     "the last bar, not the first": (FIRST, FIRST.replace("MIN(", "MAX(")),
-    "the server's epoch type": (FIRST, "SELECT symbol, MIN(dateEpoch) AS first_epoch"),
     "undated rows read": (FETCH, "FROM stock_eod WHERE ({sym_filter_sql})"),
     "only priced bars": (FETCH, FETCH + " AND adjClose > 0"),
     "only traded bars": (FETCH, FETCH + " AND volume > 0"),
     "the leg's filter dropped": (FETCH, "FROM stock_eod WHERE dateEpoch IS NOT NULL"),
-    "a first bar on the date is late": (LATE, LATE.replace(">", ">=")),
-    "a first bar the day after counts": (LATE, "f.first_epoch > {utc_epoch(target_date) + 86400}"),
-    "a line with no bar stays": ("WHERE f.first_epoch IS NULL OR " + LATE, "WHERE " + LATE),
-    "every line with a bar leaves": (LATE, "f.first_epoch IS NOT NULL"),
+    "a first bar on the date is late": (LEAVES, LEAVES.replace(">", ">=")),
+    "a first bar the day after counts": (CUT, CUT + " + 86400"),
+    "a line with no bar stays": (LEAVES, "if s in self.first and self.first[s] > cut}"),
+    "a line not listed yet stays": (LEAVES, "if s not in self.first}"),
+    "one store for every book": (
+        "self.first = dict(con.execute(",
+        "self.first = globals().setdefault('_SHARED', {}); self.first.clear(); self.first.update(con.execute("),
     "nothing leaves the pool": ("return without_lines_sql(pool, dropped)", "return pool"),
     "a date screened again keeps its first record": (
         "self.periods[target_date.isoformat()] = dropped", "self.periods.setdefault(target_date.isoformat(), dropped)"),
@@ -253,10 +262,11 @@ MUTANTS = {   # text replacements on data_utils.py
         "raise RuntimeError(\"The plan's row cap cut the first-bar result. Missing lines would look like no bars.\")",
         "pass"),
     "a screen before the load runs": ("raise RuntimeError(\"Load first bars before screening.\")", "pass"),
-    "a failed load leaves the last one usable": ("self.loaded = False\n        self.periods.clear()",
-                                                 "self.periods.clear()"),
-    "a second load keeps the records": ("self.loaded = False\n        self.periods.clear()", "self.loaded = False"),
-    "the reasons swapped": ('"no_bars" if epoch is None else "no_bar_yet"', '"no_bar_yet" if epoch is None else "no_bars"'),
+    "a failed load leaves the last one usable": (OWN, OWN.replace("self.first, self.periods = {}, {}",
+                                                                  "self.periods = {}")),
+    "a second load keeps the records": (OWN, OWN.replace("self.first, self.periods = {}, {}", "self.first = {}")),
+    "the reasons swapped": ('"no_bars" if epoch is None else "no_bar_yet"',
+                            '"no_bar_yet" if epoch is None else "no_bars"'),
     "a line's periods not counted": ('lines[symbol]["periods"] += 1', 'lines[symbol]["periods"] = 1'),
     "the lines in the order they left": ('[lines[s] for s in sorted(lines)]', "list(lines.values())"),
     "the dates in the order they ran": ("sorted(self.periods.items()):\n            counts",

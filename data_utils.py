@@ -5166,35 +5166,31 @@ class FirstBarRule:
     REASONS = ("no_bar_yet", "no_bars")
 
     def __init__(self):
-        self.loaded, self.periods = False, {}
+        self.first, self.periods = {}, {}
 
     def load(self, client, con, sym_filter_sql, verbose=False):
-        """Load each line's first dated bar, whatever its price or volume. Return the line count."""
-        self.loaded = False
-        self.periods.clear()
-        con.execute("DROP TABLE IF EXISTS first_bars")
+        """Read each line's first dated bar into this object, whatever its price or volume. Return the line count."""
+        self.first, self.periods = {}, {}
+        con.execute("DROP TABLE IF EXISTS _first_bars")
         n = query_parquet(client, f"""
-            SELECT symbol, CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch
+            SELECT symbol, MIN(dateEpoch) AS first_epoch
             FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL
-            GROUP BY symbol""", con, "first_bars", verbose=verbose)
+            GROUP BY symbol""", con, "_first_bars", verbose=verbose)
         if not n:
             raise RuntimeError("The first-bar query returned no dated bars.")
         if getattr(client, "last_query_cut", None):
             raise RuntimeError("The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
-        self.loaded = True
+        self.first = dict(con.execute("SELECT symbol, first_epoch FROM _first_bars").fetchall())
+        con.execute("DROP TABLE _first_bars")
         return n
 
     def pool_sql(self, con, pool, params, target_date):
         """Record and exclude lines with no dated bar by target_date, replacing any earlier record for the date."""
-        if not self.loaded:
+        if not self.first:
             raise RuntimeError("Load first bars before screening.")
-        rows = con.execute(f"""
-            SELECT p.symbol, f.first_epoch
-            FROM (SELECT DISTINCT symbol FROM ({pool}) _pool) p
-            LEFT JOIN first_bars f ON f.symbol = p.symbol
-            WHERE f.first_epoch IS NULL OR f.first_epoch > {utc_epoch(target_date)}
-            ORDER BY p.symbol""", params).fetchall()
-        dropped = dict(rows)
+        symbols = con.execute(f"SELECT DISTINCT symbol FROM ({pool}) _pool ORDER BY symbol", params).fetchall()
+        cut = utc_epoch(target_date)
+        dropped = {s: self.first.get(s) for s, in symbols if s not in self.first or self.first[s] > cut}
         self.periods[target_date.isoformat()] = dropped
         return without_lines_sql(pool, dropped)
 
