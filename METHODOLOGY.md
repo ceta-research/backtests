@@ -403,6 +403,34 @@ A company's fiscal-year rows can start years before its shares trade on the leg'
 - **Bound.** `max_years` can keep a line whose ipoDate is that many years or more after the date. It is None (no bound), since most such lines are real later listings.
 - **Record.** The results file's `listing_guard` block holds the rule, the relisted list, and per rebalance each line that left, with its ipoDate and first bar, and each relisted line kept. Being a screen input, the block is equal in drop, ltp and both. The rule reads only the fetched windows, so a line that lists after the last one shows no bar and stays.
 
+### Dividend Yield Handling
+
+The vendor's fiscal-year `dividendYield` is wrong on many rows, for causes DATA_QUALITY_ISSUES.md lists ("Why a vendor dividend yield is wrong, row by row"). Handling `yh-1` (`dividend_yield.py`) says what a screen does with each cause. A topic opts in at its own rerun; none has yet, and until then a topic's screen and results stay as they are. Gate 19 of `scripts/verify_floor_guard.py` lists which topics have opted in and which haven't.
+
+| Cause | What the screen reads |
+|---|---|
+| `agrees`, `calendar_only`, `unchecked`, `reads_low`, `unexplained` | the vendor's yield, its count disclosed |
+| `price_basis`, `share_basis`, `class_cap` | the calendar yield: the fiscal year's dividends over the close at the period end |
+| `paid_basis` | the calendar yield and no payout ratio; no common dividends paid either where they are over 1.25 times the calendar's, scaled up to the usual number of payments when the year holds fewer |
+| `no_price`, `cap_currency` | no yield: the row is dropped |
+
+- **When the vendor's yield stays anyway.** The calendar has errors too, so it doesn't replace the vendor's yield when the year holds no dividend (`no_calendar`), when it holds fewer payments than the line usually makes (`few_payments`), or when it comes to over 25% (`above_ceiling`). Such a row is counted as `guarded`, and its yield is still suspect.
+- **The usual number of payments** is the median count over the line's `agrees` years, for a line with 3 or more of them; any other line has no such test. It reads later years too. It judges whether the calendar is complete, so a past screen's yield can change when the line gains a year.
+- **A dropped row stays the line's latest row, with no yield.** The screen doesn't fall back to an older year. A screen that keeps a line with no yield must also test `yield_action`.
+- **Record.** The results file's `yield_handling` block holds the rule, the counts per cause for the leg's rows and for the picks, and a `review` list of picks to check by hand: every `share_basis` and guarded row, and a `reads_low` row read as an earlier year, since it can fake a rise.
+- **What it can't fix.** A price restated for a demerger still reads `agrees`, and an `unchecked` yield has nothing to test it.
+
+To opt in, a topic's fetch takes one `YieldHandling`, with no default so that a caller without one stops, and calls `fetch` and `apply` on it, its screen passes each pick's fiscal-year rows to `record`, and its results carry `block()`. A topic that runs the yield rule hands it `rule_vendor_sql`, since a calendar yield disagrees with the vendor's dividends paid by design. `apply` stops the run when a yield has changed since `fetch`. What each topic needs besides:
+
+| Topic | At its opt-in |
+|---|---|
+| defensive-quality | its screen keeps a line with no yield, so it also leaves out `yield_action = 'drop'`; the yield rule |
+| dividend-coverage | `cash="cashflow_cache"`; its live screen has SQL of its own |
+| dividend-sustainability | `cash="cashflow_cache"`; a line with no payout ratio or no common dividends paid leaves the screen before scoring |
+| dogs-of-dow | its live screen reads `dividendYieldTTM`, which the causes don't cover |
+| high-yield, high-yield-quality | a line with no payout ratio leaves the screen; high-yield's live screen has SQL of its own |
+| rising-yield | a line with no payout ratio leaves the screen; both earlier years carry `vendor_yield` and `yield_action`; the hand list is compared with `vendor_yield`; the yield rule |
+
 ## Rebalancing Frequencies
 
 All backtests support four rebalancing frequencies via the `--frequency` CLI flag. Each strategy documents its canonical frequency (the one used in blog posts).
