@@ -48,6 +48,8 @@ BARS = {
     "ELSEWHERE": OLD,
 }
 KEPT = ["OLD", "ON_T", "PART_DATED", "SUSPENDED", "UNPRICED"]
+FIRST_BARS = {s: min(du.utc_epoch(d) for d in days if d) for s, days in BARS.items()
+              if any(days) and s != "ELSEWHERE"}
 LEFT = {"ELSEWHERE": None, "NEXT_DAY": "2020-07-02", "NO_BARS": None, "O'QUOTE": "2020-07-02", "UNDATED": None}
 
 
@@ -88,8 +90,7 @@ def survivors(con, rule, sql, day, limit=100):
 def line_failures(m):
     f = []
     con, rule = loaded(m)
-    if rule.first != {s: min(du.utc_epoch(d) for d in days if d) for s, days in BARS.items()
-                      if any(days) and s != "ELSEWHERE"}:
+    if rule.first != FIRST_BARS:
         f.append(f"first bars {rule.first}")
     sql = pool(con, [(s, 1.0) for s in BARS] + [("NO_BARS", 2.0), ("OLD", 2.0)])   # a line on two rows
     if survivors(con, rule, sql, T) != sorted(KEPT + ["OLD"]):
@@ -194,6 +195,12 @@ def load_failures(m):
             f.append(f"{name} was taken")
         if not refused(lambda: rule.pool_sql(con, sql, [0.0], T)):
             f.append(f"a screen ran after {name}")
+        try:   # a good load after the refused one, on the same connection
+            again = rule.load(tdc.FakeClient(warehouse(BARS)), con, LEG), survivors(con, rule, sql, T)
+        except duckdb.Error as e:
+            again = str(e)[:80]
+        if again != (len(FIRST_BARS), ["OLD"]):
+            f.append(f"a load after {name}: {again}")
     con = duckdb.connect()
     pool(con, [("OLD", 1.0)])
     if not refused(lambda: m.FirstBarRule().pool_sql(con, sql, [0.0], T)):
@@ -204,7 +211,7 @@ def load_failures(m):
     done = tdc.FakeClient(warehouse({"NEXT_DAY": OLD, "OLD": OLD}))
     done.last_query_cut = False
     rule.load(done, con, LEG)
-    if rule.block()["by_period"]:
+    if rule.block()["by_period"] or rule.block()["lines"]:
         f.append("a second load kept the records")
     if survivors(con, rule, sql, T) != ["NEXT_DAY", "OLD"]:
         f.append("a second load kept the old bars")
@@ -235,7 +242,7 @@ FIRST = "SELECT symbol, MIN(dateEpoch) AS first_epoch"
 FETCH = "FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL"
 CUT = "cut = utc_epoch(target_date)"
 LEAVES = "if s not in self.first or self.first[s] > cut}"
-OWN = "self.first, self.periods = {}, {}\n        con.execute("
+OWN = "self.first, self.left, self.periods = {}, {}, {}"
 MUTANTS = {   # text replacements on data_utils.py
     "the last bar, not the first": (FIRST, FIRST.replace("MIN(", "MAX(")),
     "undated rows read": (FETCH, "FROM stock_eod WHERE ({sym_filter_sql})"),
@@ -251,27 +258,26 @@ MUTANTS = {   # text replacements on data_utils.py
         "self.first = globals().setdefault('_SHARED', {}); self.first.clear(); self.first.update(con.execute("),
     "nothing leaves the pool": ("return without_lines_sql(pool, dropped)", "return pool"),
     "a date screened again keeps its first record": (
-        "self.periods[target_date.isoformat()] = dropped", "self.periods.setdefault(target_date.isoformat(), dropped)"),
+        "self.left[target_date.isoformat()] = dropped", "self.left.setdefault(target_date.isoformat(), dropped)"),
     "a date screened again adds to its record": (
-        "self.periods[target_date.isoformat()] = dropped",
-        "self.periods.setdefault(target_date.isoformat(), {}).update(dropped)"),
+        "self.left[target_date.isoformat()] = dropped",
+        "self.left.setdefault(target_date.isoformat(), {}).update(dropped)"),
     "a date with nothing to drop isn't recorded": (
-        "self.periods[target_date.isoformat()] = dropped",
-        "self.periods.update({target_date.isoformat(): dropped} if dropped else {})"),
+        "self.record([(s, \"no_bars\"", "dropped and self.record([(s, \"no_bars\""),
     "an empty load is taken": ("raise RuntimeError(\"The first-bar query returned no dated bars.\")", "pass"),
     "a cut load is taken": (
         "raise RuntimeError(\"The plan's row cap cut the first-bar result. Missing lines would look like no bars.\")",
         "pass"),
     "a screen before the load runs": ("raise RuntimeError(\"Load first bars before screening.\")", "pass"),
-    "a failed load leaves the last one usable": (OWN, OWN.replace("self.first, self.periods = {}, {}",
-                                                                  "self.periods = {}")),
-    "a second load keeps the records": (OWN, OWN.replace("self.first, self.periods = {}, {}", "self.first = {}")),
-    "the reasons swapped": ('"no_bars" if epoch is None else "no_bar_yet"',
-                            '"no_bar_yet" if epoch is None else "no_bars"'),
-    "a line's periods not counted": ('lines[symbol]["periods"] += 1', 'lines[symbol]["periods"] = 1'),
+    "a failed load leaves the last one usable": (OWN, "self.left, self.periods = {}, {}"),
+    "a refused load blocks the next one": ('con.execute("DROP TABLE IF EXISTS _first_bars")', "pass"),
+    "a load gives no count": ("_first_bars\")\n        return n", "_first_bars\")"),
+    "a second load keeps the counts": (OWN, "self.first, self.left = {}, {}"),
+    "a second load keeps the lines": (OWN, "self.first, self.periods = {}, {}"),
+    "the reasons swapped": ('"no_bars" if first is None else "no_bar_yet"',
+                            '"no_bar_yet" if first is None else "no_bars"'),
+    "a line's periods not counted": ('"periods": 0})["periods"] += 1', '"periods": 0})["periods"] = 1'),
     "the lines in the order they left": ('[lines[s] for s in sorted(lines)]', "list(lines.values())"),
-    "the dates in the order they ran": ("sorted(self.periods.items()):\n            counts",
-                                        "self.periods.items():\n            counts"),
 }
 
 

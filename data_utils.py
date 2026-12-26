@@ -5154,11 +5154,11 @@ class ListingGuard:
 
 # ---------------------------------------------------------------------------
 # First-bar rule fb-1 (METHODOLOGY.md, Listing Date): a screen ranks only the lines with a stock_eod row on or before
-# its date. No topic runs it yet: each takes it at its next rerun.
+# its date. No topic runs it yet: every topic takes it in one library-wide rerun.
 
-class FirstBarRule:
-    """One screened book's first-bar rule. Apply pool_sql before the same-security dedup, any percentile or
-    quintile, the minimum-name count and the top-N cut."""
+class FirstBarRule(RowGuard):
+    """One screened book's first-bar rule. Apply pool_sql before the same-security dedup, any percentile, quintile
+    or sector or industry figure a score is measured against, the minimum-name count and the top-N cut."""
 
     VERSION = "fb-1"
     RULE = ("At each rebalance, lines with no stock_eod row dated on or before that date leave the pool before "
@@ -5166,11 +5166,12 @@ class FirstBarRule:
     REASONS = ("no_bar_yet", "no_bars")
 
     def __init__(self):
-        self.first, self.periods = {}, {}
+        super().__init__(self.RULE, self.REASONS)
+        self.first, self.left = {}, {}
 
     def load(self, client, con, sym_filter_sql, verbose=False):
         """Read each line's first dated bar into this object, whatever its price or volume. Return the line count."""
-        self.first, self.periods = {}, {}
+        self.first, self.left, self.periods = {}, {}, {}
         con.execute("DROP TABLE IF EXISTS _first_bars")
         n = query_parquet(client, f"""
             SELECT symbol, MIN(dateEpoch) AS first_epoch
@@ -5191,25 +5192,17 @@ class FirstBarRule:
         symbols = con.execute(f"SELECT DISTINCT symbol FROM ({pool}) _pool ORDER BY symbol", params).fetchall()
         cut = utc_epoch(target_date)
         dropped = {s: self.first.get(s) for s, in symbols if s not in self.first or self.first[s] > cut}
-        self.periods[target_date.isoformat()] = dropped
+        self.left[target_date.isoformat()] = dropped
+        self.record([(s, "no_bars" if first is None else "no_bar_yet") for s, first in dropped.items()], target_date)
         return without_lines_sql(pool, dropped)
 
     def block(self):
-        lines, by_period = {}, []
-        by_reason = dict.fromkeys(self.REASONS, 0)
-        for day, dropped in sorted(self.periods.items()):
-            counts = dict.fromkeys(self.REASONS, 0)
-            for symbol, epoch in dropped.items():
-                reason = "no_bars" if epoch is None else "no_bar_yet"
-                counts[reason] += 1
-                by_reason[reason] += 1
-                if symbol not in lines:
-                    first = None if epoch is None else utc_date(epoch).isoformat()
-                    lines[symbol] = {"symbol": symbol, "first_bar": first, "periods": 0}
-                lines[symbol]["periods"] += 1
-            by_period.append({"rebalance_date": day, **counts})
-        return {"version": self.VERSION, "rule": self.RULE, "dropped": sum(by_reason.values()),
-                "by_reason": by_reason, "lines": [lines[s] for s in sorted(lines)], "by_period": by_period}
+        lines = {}
+        for dropped in self.left.values():
+            for s, first in dropped.items():
+                day = None if first is None else utc_date(first).isoformat()
+                lines.setdefault(s, {"symbol": s, "first_bar": day, "periods": 0})["periods"] += 1
+        return {"version": self.VERSION, **super().block(), "lines": [lines[s] for s in sorted(lines)]}
 
 
 # ---------------------------------------------------------------------------

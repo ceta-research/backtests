@@ -3171,7 +3171,8 @@ def main():
             ("unlisted user", first_bar_census({**clean20, "waiting": ready20}, opted20, exempt20)),
             ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
             ("listed twice", first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})),
-            ("missing backtest", first_bar_census(clean20, opted20 | {"gone"}, exempt20))):
+            ("missing backtest", first_bar_census(clean20, opted20 | {"gone"}, exempt20)),
+            ("stale exemption", first_bar_census(clean20, opted20, {**exempt20, "gone": "Event study"}))):
         if not found:
             print(f"    SELF-TEST FAIL: gate 20 misses {label}")
             fails.append(("gate 20 census probe", label))
