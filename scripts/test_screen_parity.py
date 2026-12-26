@@ -523,6 +523,9 @@ def rows_listed(topic, src):
             for fy, value in zip(cf.FYS, path):
                 src.execute("UPDATE cash_flow_statement SET freeCashFlow = ? WHERE symbol = ? AND date = ?",
                             [value, sym, fy])
+        # a seventh filing, negative: the screen reads six
+        src.execute("INSERT INTO cash_flow_statement (symbol, period, date, dateEpoch, freeCashFlow)"
+                    " VALUES ('OMIN', 'FY', ?, ?, -1)", [date(2008, 12, 31), cf.ep(date(2008, 12, 31))])
     if topic == RA:
         for sym, path in REVENUES.items():
             for fy, value in zip(cf.FYS[-3:], path):
@@ -2616,6 +2619,19 @@ def constant(name, value):
     return lambda scr, bt, s: setattr_ctx(bt, name, value)
 
 
+def selector_text(topic, old, new):
+    """The screen on its backtest's screen_stocks with old replaced by new in the source (old must be there once)."""
+    def patch(scr, bt, s):
+        with open(os.path.join(ROOT, topic, "backtest.py")) as fh:
+            text = fh.read()
+        if text.count(old) != 1:
+            raise ValueError(f"anchor not once in {topic}/backtest.py: {old!r}")
+        with tempfile.TemporaryDirectory() as tmp:
+            mod = tdc.topic_from_text(text.replace(old, new), tmp, f"selector_{topic.replace('-', '_')}")
+        return setattr_ctx(bt, "screen_stocks", mod.screen_stocks)
+    return patch
+
+
 def all_traded(scr, bt, s):
     return setattr_ctx(s, "traded", lambda client, exchanges, day, verbose=False: {
         r["symbol"] for r in client.query("SELECT DISTINCT symbol FROM profile")})
@@ -2820,6 +2836,13 @@ MUTANTS = {
     **{f"{t}'s {name} at {value}": (at_leg(t, TYPED_LEG[t]), constant(name, value))
        for t, moved in MOVED.items() for name, value in moved.items()},
     **{f"{t}'s FY rows read on the period end": (at_leg(t, TYPED_LEG[t]), period_end_reads) for t in LISTED},
+    "fcf-compounders reading seven filings": (at_nyse(FC), selector_text(FC, "WHERE rn <= 6", "WHERE rn <= 7")),
+    "fcf-compounders on four changes": (at_leg(FC, ("NYSE", PRIOR_JULY)), selector_text(
+        FC, "HAVING COUNT(*) >= 5", "HAVING COUNT(*) >= 4")),
+    "fcf-compounders needing five growth years": (at_nyse(FC), constant("FCF_GROWTH_YEARS_MIN", 5)),
+    "fcf-compounders passing a zero prior FCF": (at_nyse(FC), selector_text(FC, "  AND fs.min_prev_fcf > 0\n", "\n")),
+    "revenue-accel passing slower growth": (at_leg(RA, TYPED_LEG[RA]), selector_text(
+        RA, "WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current > 0")),
     **{f"{t} keeping a line with no recent trade": (at_leg(t, TYPED_LEG[t]), all_traded) for t in LISTED},
     **{f"{t}'s fetch over the grid alone, off the grid": (functools.partial(offgrid_failures, t), grid_only)
        for t in OFFGRID},

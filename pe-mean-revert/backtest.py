@@ -513,7 +513,7 @@ def build_output(metrics, annual, valid, results, universe_name, frequency, peri
 
 
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
-               risk_free_rate, verbose, mktcap_threshold=None, output_path=None,
+               risk_free_rate, mktcap_threshold=None, verbose=False, output_path=None,
                offset_days=1, domicile=False, exit_method="drop"):
     """Run one leg, using its market cap floor unless the caller supplies mktcap_threshold."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
@@ -663,7 +663,7 @@ def main():
 
             try:
                 result = run_single(cr, preset_exchanges, uni_name, frequency,
-                                    use_costs, rfr, args.verbose, output_path=output_path,
+                                    use_costs, rfr, verbose=args.verbose, output_path=output_path,
                                     offset_days=offset_days, domicile=args.domicile_filter,
                                     exit_method=args.exit_method)
                 if result:
@@ -724,7 +724,7 @@ def main():
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     run_single(cr, exchanges, universe_name, frequency, use_costs,
-               risk_free_rate, args.verbose, output_path=args.output,
+               risk_free_rate, verbose=args.verbose, output_path=args.output,
                offset_days=offset_days, domicile=args.domicile_filter,
                exit_method=args.exit_method)
 
