@@ -30,7 +30,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from chart_utils import (hatch_unranked, proxy_keys, unranked_note,
                          benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
                          money_formatter, period_end_years, cagr_keys, comparison_legend, leg_excess,
-                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars, add_footnotes)
+                         not_ranked_lines, own_index_handles, own_index_verdict, style_own_index_bars,
+                         add_footnotes, ranked_legs)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -123,36 +124,9 @@ SHORT_WINDOW_NAMES = {"OSL": "Norway (OSL)"}
 US_KEY = "NYSE_NASDAQ"   # the drawdown reference line reads this leg's benchmark
 
 
-def measured_span(r):
-    """'2013-2025' for a leg whose benchmark priced only part of the run, else None."""
-    if not r.get("window_truncated"):
-        return None
-    start, end = r.get("measured_start"), r.get("measured_end")
-    return f"{start[:4]}-{end[:4]}" if start and end else r.get("window_label")
-
-
-def ranked_legs(all_results):
-    """Legs fit to rank across markets, plus a footnote naming the ones left out.
-
-    A leg measured over a shorter window (Norway: its index starts in 2013) does
-    not rank against full-window CAGRs and drawdowns.
-    """
-    legs, cut = {}, []
-    for uni, r in all_results.items():
-        if "error" in r or not r.get("portfolio"):
-            continue
-        if r.get("window_truncated"):
-            cut.append(f"{SHORT_WINDOW_NAMES.get(uni, uni)}, measured {measured_span(r)}")
-        else:
-            legs[uni] = r
-    note = ("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + "."
-            if cut else "")
-    return legs, note
-
-
 def comparison_cagr_chart(all_results, output_path):
     """CAGR comparison across all exchanges."""
-    legs, cut_note = ranked_legs(all_results)
+    legs, cut_note = ranked_legs(all_results, SHORT_WINDOW_NAMES)
     names = cagr_keys(legs)
     if not names:
         return
@@ -188,7 +162,7 @@ def comparison_cagr_chart(all_results, output_path):
 def comparison_drawdown_chart(all_results, output_path):
     """Max drawdown comparison across exchanges."""
     data = []
-    legs, cut_note = ranked_legs(all_results)
+    legs, cut_note = ranked_legs(all_results, SHORT_WINDOW_NAMES)
     for uni, r in legs.items():
         maxdd = r["portfolio"].get("max_drawdown")
         if maxdd is not None:

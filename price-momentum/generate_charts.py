@@ -20,7 +20,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title, market_name, money,
                          money_axis_label, money_formatter, not_ranked_lines, own_index_cagr_lines,
-                         own_index_verdict, period_end_years, save_own_index_chart, short_window_lines)
+                         own_index_verdict, period_end_years, ranked_legs, save_own_index_chart,
+                         short_window_lines)
 
 try:
     import matplotlib
@@ -139,34 +140,6 @@ def plot_annual_returns(data, label, bench_label, output_path):
     print(f"  Saved: {output_path}")
 
 
-def measured_span(data):
-    """'2013-2025' for a leg whose benchmark priced only part of the run, else None."""
-    if not data.get("window_truncated"):
-        return None
-    start, end = data.get("measured_start"), data.get("measured_end")
-    return f"{start[:4]}-{end[:4]}" if start and end else data.get("window_label")
-
-
-def ranked_legs(all_data):
-    """Legs fit to rank across markets, plus a footnote naming the ones left out.
-
-    A leg measured over a shorter window (Norway: its index starts in 2013) does
-    not rank against full-window CAGRs and drawdowns.
-    """
-    legs, cut = {}, []
-    for exch, data in all_data.items():
-        if "error" in data or not data.get("portfolio"):
-            continue
-        if data.get("window_truncated"):
-            label = EXCHANGE_LABELS.get(exch, (None, exch))[1]
-            cut.append(f"{label}, measured {measured_span(data)}")
-        else:
-            legs[exch] = data
-    note = ("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + "."
-            if cut else "")
-    return legs, note
-
-
 def full_window(legs):
     """'2000-2025': first and last annual-return year across the ranked legs."""
     years = [ar["year"] for d in legs.values() for ar in d.get("annual_returns") or []]
@@ -179,7 +152,7 @@ NOT_CLEAR_WIN = {"SET", "JPX", "SES"}
 
 def plot_comparison_cagr(all_data, output_path):
     """CAGR by exchange, each against its own index."""
-    legs, _ = ranked_legs(all_data)
+    legs, _ = ranked_legs(all_data, EXCHANGE_LABELS)
     keys = sorted((k for k, d in legs.items() if d["portfolio"].get("cagr") is not None),
                   key=lambda k: legs[k]["portfolio"]["cagr"], reverse=True)
     if not keys:
@@ -198,7 +171,7 @@ def plot_comparison_drawdown(all_data, output_path):
     """Max drawdown comparison chart across all exchanges."""
     exchanges = []
     drawdowns = []
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = ranked_legs(all_data, EXCHANGE_LABELS)
 
     for exch, data in sorted(legs.items(),
                               key=lambda x: (x[1].get("portfolio") or {}).get("max_drawdown") or 0):

@@ -19,7 +19,7 @@ _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspa
 from chart_utils import (benchmark_legend, money, money_axis_label, money_formatter, currency_prefix,
                          localize_money_title, hatch_unranked, unranked_note, proxy_keys, period_end_years, cagr_keys,
                          comparison_legend, leg_excess, own_index_handles, own_index_verdict, style_own_index_bars,
-                         add_footnotes)
+                         add_footnotes, ranked_legs)
 import os
 import sys
 
@@ -165,34 +165,6 @@ def plot_annual_returns(data, label, output_path):
     print(f"  Saved: {output_path}")
 
 
-def measured_span(data):
-    """'2013-2025' for a leg whose benchmark priced only part of the run, else None."""
-    if not data.get("window_truncated"):
-        return None
-    start, end = data.get("measured_start"), data.get("measured_end")
-    return f"{start[:4]}-{end[:4]}" if start and end else data.get("window_label")
-
-
-def ranked_legs(all_data):
-    """Legs fit to rank across markets, plus a footnote naming the ones left out.
-
-    A leg measured over a shorter window (Norway: its index starts in 2013) does
-    not rank against full-window CAGRs and drawdowns.
-    """
-    legs, cut = {}, []
-    for key, data in all_data.items():
-        if "error" in data or not data.get("portfolio"):
-            continue
-        if data.get("window_truncated"):
-            label = EXCHANGE_LABELS.get(key, (key, None))[0]
-            cut.append(f"{label}, measured {measured_span(data)}")
-        else:
-            legs[key] = data
-    note = ("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + "."
-            if cut else "")
-    return legs, note
-
-
 def full_window(legs):
     """'2000-2025': first and last annual-return year across the ranked legs."""
     years = [ar["year"] for d in legs.values() for ar in d.get("annual_returns") or []]
@@ -204,7 +176,7 @@ BENCH_LEGEND = "Benchmark (local index unless noted)"
 
 def plot_cagr_comparison(all_data, output_path):
     """Horizontal bar chart comparing CAGR across all exchanges."""
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = ranked_legs(all_data, EXCHANGE_LABELS, label_index=0)
     keys = cagr_keys(legs)
     if not keys:
         print("  No data for CAGR comparison chart.")
@@ -251,7 +223,7 @@ def plot_cagr_comparison(all_data, output_path):
 def plot_drawdown_comparison(all_data, output_path):
     """Bar chart comparing max drawdown across all exchanges."""
     items = []
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = ranked_legs(all_data, EXCHANGE_LABELS, label_index=0)
     for key, data in legs.items():
         label, _ = EXCHANGE_LABELS.get(key, (key, key.lower()))
         maxdd = data["portfolio"].get("max_drawdown")
