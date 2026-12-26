@@ -928,6 +928,11 @@ def failures(src, cached_fixture=None, cached_con=None, cached_bt=None, cached_c
             bad_leg = mod.scan_leg(bad_res, con, splits, bt, [EX], rules=rules)
             if not bad_leg["gate_bad"] or "MISSING_SYM" not in bad_leg["gate_bad"][0]["missing"]:
                 out.append("gate_bad missed a booked symbol outside top N")
+            cash_row = bad_res["period_data"][3]   # the ticker CASH first in a row with no holdings_full
+            cash_row["holdings"] = ",".join(["CASH"] + [h["symbol"] for h in cash_row.pop("holdings_full")[:-1]])
+            cash_leg = mod.scan_leg(bad_res, con, splits, bt, [EX], rules=rules)
+            if [g["missing"] for g in cash_leg["gate_bad"]] != [["CASH"]]:
+                out.append(f"a book that starts with the ticker CASH reads as {cash_leg['gate_bad']}")
 
             # 2. Calendar verdicts (K30 -> unabsorbed no-op; CAL_LARGE_AMB -> absorbed; CAL_LARGE_OFF -> off date;
             #    CAL_WKND_DEDUP -> off date; CAL_DUP_ROW -> 1 unabsorbed + 1 off date, deduped to 1 event; TIE_LOSE -> unabsorbed)
@@ -1161,6 +1166,8 @@ MUTANTS = {
         ('"every_candidate": every_arms,', '"every_candidate": confirmed_arms,')],
     "unmatched --not-artifact accepted": [("    if unmatched:\n", "    if False:\n")],
     "gate_bad skipped": [("if listed and not listed <= top_set:", "if False:")],
+    "the ticker CASH read as cash": [
+        ("elif invested(p):", 'elif invested(p) and not p["holdings"].startswith("CASH"):')],
     "splits_queries ignores MAX_SQL": [("return [g[0] for g in grouped([(s,) for s in syms], build, max_len or MAX_SQL)]",
                                         "return [build([(s,) for s in syms])[0]]")],
 }
