@@ -2329,7 +2329,7 @@ class FakeClient:
 
 
 class EmptyBytesClient(FakeClient):
-    """FakeClient, but a parquet query with no rows returns no bytes, as the API does."""
+    """Exercise the no-byte fallback. The API sends typed zero-row Parquet, as FakeClient does."""
 
     def query(self, sql, format="json", **kw):
         if format == "parquet" and not self.src.execute(f"SELECT COUNT(*) FROM ({sql})").fetchone()[0]:
@@ -3243,8 +3243,8 @@ def defensive_rules_failures(src, tmp):
     picked = [s for s, _, _ in mod.screen_stocks(con, date(2015, 7, 1), floor, offset_days=1, dc=dc, ur=ur)]
     if picked != ["OK.BK", "BAD.BK", "BIG.BK", "DLST.BK", "STD-R.BK"]:
         f.append(f"top 5 {picked}")
-    # no cash-flow rows at all, answered as the API answers zero rows (no bytes: query_parquet's placeholder
-    # has no columns): paid_cache is typed and empty, and each cross-currency line is unverifiable
+    # No cash-flow rows and a client returning no bytes. The fallback must leave paid_cache typed and
+    # empty, and each cross-currency line is unverifiable
     # (CUR.BK's ratios row says USD, so with no cash-flow row it is not cross-currency)
     bare, ur = defensive_source(), du.UniverseRules()
     bare.execute("DELETE FROM cash_flow_statement")

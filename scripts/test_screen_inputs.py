@@ -10,7 +10,7 @@ one day goes to the `order` argument; each current line gives one row, carrying 
 from the first hop's prior row reaches the year before it.
 
 load_paid_cache reads each FY row's dividends paid (commonDividendsPaid, else netDividendsPaid when that is zero or
-null) with its reportedCurrency, and leaves a typed empty table when the query returns no bytes. load_line_ccy keeps
+null) with its reportedCurrency. Empty Parquet and a no-byte test double leave the same typed table. load_line_ccy keeps
 each line's first non-null profile currency. yield_row_sql joins one FY row to its own dividends paid (the largest
 |paid| on that symbol and period end) and raw cap (the largest), takes the cash-flow row's currency before the
 fallback, and drops the row by yield_rule_sql's reasons. yield_drop writes the record UniverseRules.yield_drops keeps.
@@ -125,6 +125,29 @@ PAID_ROWS = [("A", 100, "FY", -5.0, -6.0, "USD"), ("B", 100, "FY", 0.0, -7.0, "E
              ("E", 100, "FY", -1.0, -1.0, "USD")]
 
 
+def empty_cache_failures(mod):
+    with duckdb.connect() as con:
+        try:
+            mod.typed_if_empty(con, "fx_cache", 0, mod.FX_CACHE_COLUMNS)
+        except duckdb.CatalogException as e:
+            return [f"skipped FX query left no table: {e}"]
+        con.execute("INSERT INTO fx_cache VALUES ('GBP', 10, 0.8)")
+        mod.typed_if_empty(con, "fx_cache", 1, "other INTEGER")
+        if con.execute("SELECT ccy, fx_epoch, per_usd FROM fx_cache").fetchall() != [("GBP", 10, 0.8)]:
+            return ["nonempty FX cache replaced"]
+        con.execute("CREATE TABLE metrics_cache(filing_epoch BIGINT, marketCap DOUBLE)")
+        want = {"cap_rows_checked": 0, "cap_rows_flagged": 0, "cap_unchecked": []}
+        if mod.load_cap_check(None, con, "1=1", 1e6) != want:
+            return ["a leg below the floor should skip the cap query"]
+        con.execute("INSERT INTO metrics_cache VALUES (?, 2e6)", [ep(C)])
+        with tdc.cap_source("UINTEGER") as src:
+            for client in (tdc.FakeClient, tdc.EmptyBytesClient):
+                counts = mod.load_cap_check(client(src), con, "1=1", 1e6)
+                if counts != want:
+                    return [f"{client.__name__} empty cap inputs: {counts}"]
+    return []
+
+
 def paid_failures(mod):
     f = []
     con = duckdb.connect()
@@ -132,15 +155,16 @@ def paid_failures(mod):
     got = con.execute("SELECT symbol, filing_epoch, paid, reportedCurrency FROM paid_cache ORDER BY symbol").fetchall()
     if (n, got) != (3, [("A", 100, -5.0, "USD"), ("B", 100, -7.0, "EUR"), ("C", 100, -8.0, "JPY")]):
         f.append(f"paid_cache {n} {got}")
-    empty = duckdb.connect()
     src = duckdb.connect()
-    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, dateEpoch BIGINT, period VARCHAR, "
+    src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, dateEpoch UINTEGER, period VARCHAR, "
                 "commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
-    n = mod.load_paid_cache(tdc.EmptyBytesClient(src), empty, "1=1")
-    cols = [(r[0], r[1]) for r in empty.execute("DESCRIBE paid_cache").fetchall()]
-    if (n, cols) != (0, [("symbol", "VARCHAR"), ("filing_epoch", "BIGINT"), ("paid", "DOUBLE"),
-                         ("reportedCurrency", "VARCHAR")]):
-        f.append(f"empty paid_cache {n} {cols}")
+    for client in (tdc.FakeClient, tdc.EmptyBytesClient):
+        with duckdb.connect() as empty:
+            n = mod.load_paid_cache(client(src), empty, "1=1")
+            cols = [(r[0], r[1]) for r in empty.execute("DESCRIBE paid_cache").fetchall()]
+            if (n, cols) != (0, [("symbol", "VARCHAR"), ("filing_epoch", "BIGINT"), ("paid", "DOUBLE"),
+                                 ("reportedCurrency", "VARCHAR")]):
+                f.append(f"{client.__name__} empty paid_cache {n} {cols}")
     con = duckdb.connect()
     mod.load_line_ccy(con, [{"symbol": "A", "currency": None}, {"symbol": "A", "currency": "USD"},
                             {"symbol": "B", "currency": None}, {"symbol": "C", "currency": "SEK"},
@@ -250,9 +274,7 @@ MUTANTS = {
     "zero common paid kept": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
                               "COALESCE(commonDividendsPaid, netDividendsPaid) AS paid"),
     "quarterly rows read": ("        WHERE period = 'FY'\n          AND {sym_sql}", "        WHERE {sym_sql}"),
-    "the empty result left untyped": ("    if not count:   # query_parquet's empty-result placeholder has none of the columns\n"
-                                      "        con.execute(\"DROP TABLE paid_cache\")\n",
-                                      "    if False:\n        con.execute(\"DROP TABLE paid_cache\")\n"),
+    "the empty result left untyped": ('typed_if_empty(con, "paid_cache", count, PAID_CACHE_COLUMNS)', ""),
     "the last currency kept": ('key=lambda r: (r["symbol"], r["currency"] is None, str(r["currency"]))',
                                'key=lambda r: (r["symbol"], r["currency"] is not None, str(r["currency"]))'),
     "the smallest paid read": ("PARTITION BY symbol, filing_epoch ORDER BY ABS(paid) DESC NULLS LAST",
@@ -275,7 +297,7 @@ MUTANTS = {
 def main():
     with open(DU_PATH) as fh:
         src = fh.read()
-    base = unit_failures(du)
+    base = empty_cache_failures(du) + unit_failures(du)
     if base:
         print("test_screen_inputs: FAIL", base)
         sys.exit(1)

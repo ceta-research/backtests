@@ -26,7 +26,7 @@ import duckdb
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from subunit_fixture import check_subunits, check_subunit_mutants  # noqa: E402
 from lag_fixture import PeriodEndLag, readable_after  # noqa: E402
 
 PATH = os.path.join(ROOT, "graham-net-net", "backtest.py")
@@ -175,10 +175,7 @@ def failures(mod, src):
             f.append(f"{name}: raised {type(e).__name__}: {str(e).splitlines()[0][:120]}")
 
     def sub_units():
-        chk(set(QUOTE_CURRENCY.values()) <= set(mod.SUBUNIT_CCY), "every QUOTE_CURRENCY sub-unit is scaled")
-        chk(all(mod.SUBUNIT_CCY[QUOTE_CURRENCY[e]] == LOCAL_CURRENCY[e] for e in QUOTE_CURRENCY),
-            "sub-units map to the exchange's reporting currency")
-        chk("GBP" not in mod.SUBUNIT_CCY, "pounds are not a sub-unit")
+        check_subunits(mod, chk)
 
     def converted():
         con = screen_db()
@@ -276,8 +273,6 @@ MUTANTS = {
     "no conversion at all (the old screen)": (
         [("END AS ncav_px", "END AS ncav_fx, grahamNetNet AS ncav_px")], "ratio INFY"),
     "no x100 on pence lines": ([("THEN 100.0 ELSE 1.0 END", "THEN 1.0 ELSE 1.0 END")], "ratio UKP.L"),
-    "pounds scaled as pence": (
-        [('SUBUNIT_CCY = {"GBp": "GBP",', 'SUBUNIT_CCY = {"GBP": "GBP", "GBp": "GBP",')], "ratio NBS.L"),
     "pence lines compared to GBP as a foreign currency": (
         [("{major_ccy_sql('u.currency')} AS tmaj", "u.currency AS tmaj")], "no-FX book"),
     "FX inverted": ([(T_LEG, "@T@"), (R_LEG, T_LEG), ("@T@", R_LEG)], "ratio 0939.HK"),
@@ -320,6 +315,7 @@ MUTANTS = {
         [('"ncav_ccy_excluded": {"total": sum(ccy_excl.values()), "receipts": dr_excl, "by_period": ccy_excl},', "")],
         "results record"),
 }
+units = check_subunit_mutants(lambda: failures(load(SRC), SRC), [("GBP", "GBP", "ratio NBS.L")])
 for name, (edits, expect) in MUTANTS.items():
     src = SRC
     for old, new in edits:
@@ -330,4 +326,4 @@ for name, (edits, expect) in MUTANTS.items():
     if not any(expect in x for x in fails):
         raise SystemExit(f"FAIL: mutant '{name}' not caught by '{expect}': {fails}")
 
-print(f"test_gnn_currency: PASS ({len(LINES)} screen lines, fetch_fx, 2 wired legs; {len(MUTANTS)} mutants caught)")
+print(f"test_gnn_currency: PASS ({len(LINES)} screen lines, fetch_fx, 2 wired legs; {len(MUTANTS) + units} mutants caught)")

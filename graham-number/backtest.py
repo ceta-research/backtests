@@ -46,6 +46,7 @@ from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V2
+from data_utils import FX_CACHE_COLUMNS, SUBUNIT_CURRENCY as SUBUNIT_CCY, major_ccy_sql, _sql_list
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -85,13 +86,7 @@ GLOBAL_LEGS = [(name, EXCHANGE_PRESETS[key]["exchanges"]) for name, key in GLOBA
 leg_rules = floor_rules
 
 # Price/GN units: adjClose is in profile.currency, grahamNumber in key_metrics.reportedCurrency.
-SUBUNIT_CCY = {"GBp": "GBP", "ZAc": "ZAR", "ILA": "ILS"}  # quoted in 1/100 of the unit (data_utils.QUOTE_CURRENCY)
 FX_MAX_STALE_DAYS = 7  # newest USDxxx close on/before the price bar, at most this old
-
-
-def major_ccy_sql(col):
-    """SQL: `col` with sub-unit quotes mapped to their unit (GBp -> GBP)."""
-    return f"CASE {col} " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in SUBUNIT_CCY.items()) + f" ELSE {col} END"
 
 
 def fetch_fx(client, con, rebalance_dates, verbose=False, win=None):
@@ -113,9 +108,7 @@ def fetch_fx(client, con, rebalance_dates, verbose=False, win=None):
             FROM forex_prices_daily
             WHERE symbol IN ({", ".join(f"'USD{c}'" for c in ccys)}) AND close > 0 AND ({wins})
         """, con, "fx_cache", verbose=verbose)
-    if not n:  # no mismatched line, or query_parquet's column-less empty placeholder
-        con.execute("DROP TABLE IF EXISTS fx_cache")
-        con.execute("CREATE TABLE fx_cache(ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE)")
+    typed_if_empty(con, "fx_cache", n, FX_CACHE_COLUMNS)
     print(f"    -> FX for {len(ccys)} currencies: {n} rows")
     return n
 
@@ -244,7 +237,7 @@ def gn_lines_sql(target_date, mktcap_min):
     target_epoch = utc_epoch(target_date)
     end_epoch = utc_epoch(target_date + timedelta(days=10))
     stale = FX_MAX_STALE_DAYS * 86400
-    subunits = ", ".join(f"'{k}'" for k in SUBUNIT_CCY)
+    subunits = _sql_list(SUBUNIT_CCY)
 
     # Latest FY filing first, THEN the Graham Number/size tests: testing first kept a company whose
     # EPS or book value turned negative (Graham Number NULL) on its last positive filing, however old.

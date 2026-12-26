@@ -27,6 +27,7 @@ import re
 import sys
 import tempfile
 import types
+from unittest.mock import patch
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -38,7 +39,7 @@ PATH = os.path.join(ROOT, "pairs_universe.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
-from data_utils import LAG_RULES_V2, LagRule  # noqa: E402
+from data_utils import LAG_RULES_V2, LagRule, SUBUNIT_CURRENCY  # noqa: E402
 
 YEARS = [2019, 2020]
 T20 = date(2020, 1, 1)
@@ -713,6 +714,10 @@ MUTANTS = {
 
 
 def main():
+    with patch.dict(SUBUNIT_CURRENCY, {"ZZp": "ZZZ"}):
+        units = load(SRC).SUB_UNITS
+        if units != {q: (major, 0.01) for q, major in SUBUNIT_CURRENCY.items()} or "GBP" in units:
+            raise SystemExit(f"FAIL: pairs sub-unit factors {units}")
     base = failures(SRC)
     if base:
         print("test_pairs_universe: FAIL", base)

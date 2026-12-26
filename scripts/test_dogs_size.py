@@ -44,7 +44,7 @@ PATH = os.path.join(ROOT, "dogs-of-dow", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
-from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from subunit_fixture import check_subunits, check_subunit_mutants  # noqa: E402
 
 D = date(2020, 1, 1)
 BAR = D + timedelta(days=1)             # first day of the entry window with offset_days=1
@@ -118,8 +118,7 @@ def source(lines, fx=(), dow=(), bench=()):
 
 
 class FakeClient:
-    """Stands in for CetaResearch: runs the topic's own SQL on a source DB. An empty parquet result
-    comes back as no bytes, so query_parquet's column-less placeholder table is what the fetch sees."""
+    """Run the topic's SQL on a source DB. Return None on zero rows to exercise the placeholder fallback."""
 
     def __init__(self, src):
         self.src, self.sqls = src, []
@@ -399,10 +398,7 @@ def failures(mod, src):
             chk(s not in got if want is None else close_to(got.get(s), want), f"offset 0 size {s}: {got.get(s)} != {want}")
 
     def sub_units():
-        chk(set(QUOTE_CURRENCY.values()) <= set(mod.SUBUNIT_CCY), "every QUOTE_CURRENCY sub-unit is scaled")
-        chk(all(mod.SUBUNIT_CCY.get(QUOTE_CURRENCY[e]) == LOCAL_CURRENCY[e] for e in QUOTE_CURRENCY),
-            "sub-units map to the exchange's reporting currency")
-        chk("GBP" not in mod.SUBUNIT_CCY and "ZAR" not in mod.SUBUNIT_CCY, "pounds and rand are not sub-units")
+        check_subunits(mod, chk)
         leg("jnb", JNB, FX_JNB, ["JNB"], JNB_FLOOR, "ZAR")
         _, sqls = leg("lse", LSE, FX_LSE, ["LSE"], LSE_FLOOR, "GBP")
         chk(all("currency IN ('GBp')" in s for s in sqls if "forex_prices_daily" not in s),
@@ -517,8 +513,7 @@ LEG_CCY = '[get_local_currency(exchanges) or "USD"]'
 FX_FROM = "utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))"
 FX_TO = "AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})"
 SHS_FETCH = "WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}"
-RETYPE = ('            con.execute("DROP TABLE shares_cache")\n            con.execute("CREATE TABLE shares_cache('
-          'symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")\n')
+RETYPE = 'typed_if_empty(con, "shares_cache", count,'
 
 
 def cut_on(figure):
@@ -571,11 +566,6 @@ MUTANTS = {
                                             "hk size NOCCY.HK"),
     "no x0.01 on sub-unit quotes": ([("THEN 0.01 ELSE 1.0 END", "THEN 1.0 ELSE 1.0 END")], "jnb size CENT.JO"),
     "sub-unit quotes x100": ([("THEN 0.01 ELSE 1.0 END", "THEN 100.0 ELSE 1.0 END")], "jnb size CENT.JO"),
-    "rand scaled as cents": ([('SUBUNIT_CCY = {"GBp": "GBP",', 'SUBUNIT_CCY = {"ZAR": "ZAR", "GBp": "GBP",')],
-                             "pounds and rand are not sub-units"),
-    "cents not scaled": ([('"ZAc": "ZAR", ', "")], "jnb size CENT.JO"),
-    "pence not scaled": ([('{"GBp": "GBP", ', "{")], "jnb size PNCE.JO"),
-    "agorot not scaled": ([(', "ILA": "ILS"}', "}")], "jnb size AGOR.JO"),
     "a sub-unit quote read as a foreign currency": ([("{major_ccy_sql('c.currency')} AS tmaj", "c.currency AS tmaj")],
                                                     "jnb size CENT.JO"),
     "the leg sized in its quote unit (pence)": ([(LEG_CCY, '[(get_local_currency(exchanges) or "USD").replace("GBP", "GBp")]')],
@@ -668,7 +658,7 @@ MUTANTS = {
     "quarterly share counts fetched": ([(SHS_FETCH, SHS_FETCH.replace("period = 'FY'", "period <> 'FY'"))], "hk size BSM.HK"),
     "share fetch without the leg's filter": ([(SHS_FETCH, SHS_FETCH.replace(" AND {sym_filter_sql}", ""))],
                                              "lse fetch: every query"),
-    "empty share fetch keeps the placeholder": ([(RETYPE, "            pass\n")], "sau"),
+    "empty share fetch keeps the placeholder": ([(RETYPE, 'typed_if_empty(con, "shares_cache", 1,')], "sau"),
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "hk fetch: one FX query"),
     "FX fetch starts a day late": ([(FX_FROM, FX_FROM.replace("FX_MAX_STALE_DAYS)", "FX_MAX_STALE_DAYS - 1)"))],
                                    "offset 0 size DAY0.HK"),
@@ -718,6 +708,9 @@ def main():
     if not runner_failures(runner.replace(RUNNER_KEY, "")):
         print("test_dogs_size: FAIL (a runner without the block is not caught)")
         sys.exit(1)
+    units = check_subunit_mutants(lambda: failures(load(SRC), SRC), [
+        ("ZAR", "ZAR", "jnb size RAND.JO"), ("ZAc", None, "jnb size CENT.JO"),
+        ("GBp", None, "jnb size PNCE.JO"), ("ILA", None, "jnb size AGOR.JO")])
     for name, (edits, expect) in MUTANTS.items():
         src = SRC
         for old, new in edits:
@@ -733,7 +726,7 @@ def main():
             print(f"test_dogs_size: FAIL (mutant '{name}' not caught by '{expect}': {fails})")
             sys.exit(1)
     n = sum(len(t) for t in (HK, JNB, LSE, TSX, MIX, SAU)) + len(CUT) + len(US)
-    print(f"test_dogs_size: PASS ({n} lines on 8 legs, main() run on 2; {len(MUTANTS) + 1} mutants caught)")
+    print(f"test_dogs_size: PASS ({n} lines on 8 legs, main() run on 2; {len(MUTANTS) + units + 1} mutants caught)")
 
 
 if __name__ == "__main__":

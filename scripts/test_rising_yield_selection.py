@@ -251,7 +251,7 @@ SCREEN_PATH = os.path.join(ROOT, "rising-yield", "screen.py")
 def screen_book(src, bars_on=D):
     """screen.py's picks on D on the MAIN warehouse whose one bar a line is the day after bars_on: it imports the
     backtest built from src, check M's server query standing in as an empty cap_check, so the cap is the raw one.
-    The client returns no bytes for an empty result, as the API does, so a day with no bar yet reads none."""
+    The no-byte double exercises the fallback on a day with no bar yet."""
     mod = load(src)
 
     def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg, verbose=False, require_roe=True):
@@ -628,7 +628,7 @@ MUTANTS = {
     "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),
     "four receipt listings cut": ('CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")', 'CLIP_ROWS_KEPT = ("AU",)'),
     # screen.py before the day's bar
-    "no typed empty price table": ("    if not count:   # no bar yet", "    if False:   # no bar yet"),
+    "no typed empty price table": ('typed_if_empty(con, "prices_cache", count,', 'typed_if_empty(con, "prices_cache", 1,'),
     "every line start cut": (CUT, CUT.replace("in ur.clips if", "in ur.starts if")),
     "clip cut on ratios only": ('for t in ("ratios_cache", "metrics_cache"):', 'for t in ("ratios_cache",):'),
     # the listing guard's wiring
