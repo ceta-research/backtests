@@ -148,30 +148,12 @@ def main():
                         help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
 
-    exchanges, universe_name = resolve_exchanges(args)
-
     if args.cloud:
-        mktcap_min = get_mktcap_threshold(exchanges)
-        sql = build_screen_sql(exchanges, mktcap_min).strip()
-
-        from cr_client import CetaResearch as _CR
-        cr = _CR(api_key=args.api_key, base_url=args.base_url)
-        result = cr.execute_code(
-            f"""
-import sys
-sys.path.insert(0, '.')
-from cr_client import CetaResearch
-cr = CetaResearch()
-rows = cr.query('''{sql}''', timeout=180)
-print(f'Found {{len(rows)}} qualifying stocks')
-for r in rows[:20]:
-    print(f"{{r.get('symbol',''):<12}} accel={{r.get('acceleration_ppt',0):+.1f}}pp "
-          f"growth={{r.get('growth_pct',0):.1f}}%")
-""",
-            verbose=True
-        )
-        print(result.get("stdout", ""))
+        from cloud_runner import run_this_screen
+        run_this_screen("revenue-accel", args)
         return
+
+    exchanges, universe_name = resolve_exchanges(args)
 
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     run_screen(cr, exchanges, universe_name, verbose=args.verbose)

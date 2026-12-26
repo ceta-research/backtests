@@ -83,22 +83,15 @@ def main():
     parser = argparse.ArgumentParser(description="Sector Correlation Regime Screen")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--cloud", action="store_true",
-                        help="Run via Ceta Research Code Execution API")
+                        help="Run on Ceta Research cloud compute")
     parser.add_argument("--api-key", type=str, default=None)
     parser.add_argument("--base-url", type=str,
                         default="https://api.cetaresearch.com/api/v1")
     args = parser.parse_args()
 
     if args.cloud:
-        api_key = args.api_key or os.environ.get("CR_API_KEY") or os.environ.get("TS_API_KEY")
-        cr = CetaResearch(api_key=api_key, base_url=args.base_url)
-        with open(__file__, "r") as f:
-            code = f.read()
-        code_no_cloud = code.replace("args.cloud", "False")
-        result = cr.execute_code(code_no_cloud, verbose=True)
-        print(result.get("stdout", ""))
-        if result.get("stderr"):
-            print(result["stderr"], file=sys.stderr)
+        from cloud_runner import run_this_screen
+        run_this_screen("sector-correlation", args)
         return
 
     api_key = args.api_key or os.environ.get("CR_API_KEY") or os.environ.get("TS_API_KEY")

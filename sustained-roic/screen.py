@@ -113,6 +113,11 @@ def main():
                         help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
 
+    if args.cloud:
+        from cloud_runner import run_this_screen
+        run_this_screen("sustained-roic", args)
+        return
+
     exchanges, universe_name = resolve_exchanges(
         args,
         default_exchanges=["NYSE", "NASDAQ", "AMEX"],
@@ -128,40 +133,27 @@ def main():
 
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-    if args.cloud:
-        sql = build_screen_sql(exchanges, mktcap_threshold)
-        result = cr.execute_code(f"""
-import duckdb
-con = duckdb.connect()
-result = con.execute('''{sql}''').fetchdf()
-print(result.to_string(index=False))
-print(f"\\nTotal: {{len(result)}} stocks")
-""")
-        print(result.get("stdout", ""))
-        if result.get("stderr"):
-            print(result["stderr"], file=sys.stderr)
-    else:
-        sql = build_screen_sql(exchanges, mktcap_threshold)
-        results = cr.query(sql, verbose=args.verbose, timeout=120)
+    sql = build_screen_sql(exchanges, mktcap_threshold)
+    results = cr.query(sql, verbose=args.verbose, timeout=120)
 
-        if not results:
-            print("No qualifying stocks found.")
-            return
+    if not results:
+        print("No qualifying stocks found.")
+        return
 
-        print(f"{'Symbol':<10} {'Company':<30} {'Sector':<25} "
-              f"{'MCap($B)':>8} {'Yrs>12%':>8} {'AvgROIC':>8} {'LatestROIC':>10}")
-        print("-" * 105)
+    print(f"{'Symbol':<10} {'Company':<30} {'Sector':<25} "
+          f"{'MCap($B)':>8} {'Yrs>12%':>8} {'AvgROIC':>8} {'LatestROIC':>10}")
+    print("-" * 105)
 
-        for r in results:
-            print(f"{r['symbol']:<10} "
-                  f"{r['companyName'][:28]:<30} "
-                  f"{r.get('sector', 'N/A')[:23]:<25} "
-                  f"{r['marketCap_B']:>8.1f} "
-                  f"{r['yrs_above_12pct']:>8} "
-                  f"{r['avg_roic_pct']:>7.1f}% "
-                  f"{r['latest_roic_pct']:>9.1f}%")
+    for r in results:
+        print(f"{r['symbol']:<10} "
+              f"{r['companyName'][:28]:<30} "
+              f"{r.get('sector', 'N/A')[:23]:<25} "
+              f"{r['marketCap_B']:>8.1f} "
+              f"{r['yrs_above_12pct']:>8} "
+              f"{r['avg_roic_pct']:>7.1f}% "
+              f"{r['latest_roic_pct']:>9.1f}%")
 
-        print(f"\nTotal: {len(results)} stocks qualifying as sustained ROIC")
+    print(f"\nTotal: {len(results)} stocks qualifying as sustained ROIC")
 
 
 if __name__ == "__main__":

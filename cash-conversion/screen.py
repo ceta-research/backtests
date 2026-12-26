@@ -12,6 +12,11 @@ def main():
     parser.add_argument("--cloud", action="store_true")
     args = parser.parse_args()
 
+    if args.cloud:
+        from cloud_runner import run_this_screen
+        run_this_screen("cash-conversion", args)
+        return
+
     exchanges, universe_name = resolve_exchanges(args)
     mktcap_min = get_mktcap_threshold(exchanges)
 

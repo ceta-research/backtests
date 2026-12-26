@@ -14,6 +14,7 @@ Usage:
     print(result["stdout"])
 """
 
+import ast
 import os
 import sys
 
@@ -143,16 +144,39 @@ def run_backtest_cloud(strategy, args_str="", api_key=None, base_url=None,
     return result
 
 
+def _with_imports(path):
+    """Return the file and its transitive repo-root imports, excluding cloud_runner.py."""
+    files = set()
+    pending = [path]
+    while pending:
+        current = pending.pop()
+        if current in files or current == "cloud_runner.py":
+            continue
+        files.add(current)
+        for node in ast.walk(ast.parse(_read_file(current), filename=current)):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                modules = [node.module]
+            else:
+                continue
+            for module in modules:
+                filename = module.split(".", 1)[0] + ".py"
+                if os.path.isfile(os.path.join(REPO_ROOT, filename)):
+                    pending.append(filename)
+    return sorted(files)
+
+
 def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
                      timeout_seconds=120, verbose=False):
     """Run a screen script on the cloud via the Projects API.
 
-    Screens need cr_client.py, cli_utils.py and data_utils.py, so we use the Projects API
-    to upload them as a mini project.
+    Follow imports throughout the screen and its repo-root modules to find files
+    to upload, excluding cloud_runner.py.
 
     Args:
         strategy: Strategy name ("qarp", "piotroski", "low-pe", "asset-growth").
-        args_str: CLI arguments as a string.
+        args_str: CLI arguments as a whitespace-separated string or a list used as is.
         api_key: API key.
         base_url: API base URL.
         timeout_seconds: Max execution time.
@@ -171,11 +195,11 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
 
     # Upload minimal files for screen
     screen_path = f"{strategy}/screen.py"
-    files = ["cr_client.py", "cli_utils.py", "data_utils.py", screen_path]
+    files = _with_imports(screen_path)
     _upload_files(cr, project_id, files, verbose=verbose)
 
     # Create entry wrapper with API key embedded
-    args_list = args_str.split() if args_str else []
+    args_list = args_str.split() if isinstance(args_str, str) else args_str
     wrapper = _make_wrapper(screen_path, args_list, cr.api_key)
     cr.upsert_file(project_id, "_run_screen.py", wrapper)
 
@@ -191,3 +215,24 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
     )
 
     return result
+
+
+def run_this_screen(topic, args):
+    """Run this screen in the cloud and report its output and failure status."""
+    result = run_screen_cloud(
+        topic,
+        args_str=[arg for arg in sys.argv[1:] if arg != "--cloud"],
+        api_key=args.api_key,
+        base_url=args.base_url,
+        timeout_seconds=600,
+        verbose=True,
+    )
+    print(result.get("stdout") or "", end="")
+    if result.get("stderr"):
+        print(result["stderr"], file=sys.stderr)
+    status = result.get("status", "unknown")
+    exit_code = result.get("exitCode")
+    if status != "completed" or exit_code not in (None, 0):
+        detail = f" (exit code {exit_code})" if exit_code is not None else ""
+        print(f"Cloud run failed: {status}{detail}", file=sys.stderr)
+        sys.exit(1)

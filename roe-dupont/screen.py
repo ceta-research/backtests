@@ -114,21 +114,14 @@ def main():
     )
     add_common_args(parser)
     parser.add_argument("--simple", action="store_true",
-                        help="Run simple screen (ROE > 15% only, no quality filter)")
+                        help="Run simple screen (ROE > 15%% only, no quality filter)")
     parser.add_argument("--cloud", action="store_true",
                         help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
 
     if args.cloud:
-        from cloud_runner import run_backtest_cloud
-        cloud_args = [a for a in sys.argv[1:] if a != "--cloud"]
-        result = run_backtest_cloud(
-            "roe-dupont", script="screen.py", args_str=" ".join(cloud_args),
-            api_key=args.api_key, base_url=args.base_url, verbose=True
-        )
-        print(result.get("stdout", ""))
-        if result.get("stderr"):
-            print(result["stderr"], file=sys.stderr)
+        from cloud_runner import run_this_screen
+        run_this_screen("roe-dupont", args)
         return
 
     run_screen(args, advanced=not args.simple)
