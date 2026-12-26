@@ -61,17 +61,29 @@ Generated from our register of known defects in FMP's data. The register is kept
 - What it does: The profile beta of NSE lines doesn't match a beta measured against the NIFTY 50: KOTAKBANK read 0.285 where 141 sessions of daily returns gave 0.96. Which index and window the figure uses is not known.
 - What to do: Compute beta from daily returns against the NIFTY 50, or an ETF that tracks it, over a window you state.
 
-### TTM key metrics ship rows for retired tickers and per-share values on stale share counts
+### TTM key metrics ship rows for retired tickers that repeat their successor's values
 
 - Data: `fmp.key_metrics_ttm`
-- Scope: US lines; GLTO repeats DMRA and QD repeats HTT; DMRA's per-share values
+- Scope: Retired tickers of renamed companies; most left the file in December 2026, some are still in it
 - Status: open
 - Known since: 2026-06-12
-- Last checked: 2026-06-17
-- Next check: 2027-01-31
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
 - Reported to FMP: 2026-06-17, no reply recorded
-- What it does: The bulk TTM key-metrics file carries rows for tickers that stopped trading, repeating their successor's values (GLTO repeats DMRA, QD repeats HTT), and some per-share values rest on a share count far from the one market cap implies (DMRA's imply about 1.3M shares against about 62M).
-- What to do: Keep only lines the profile marks as actively trading, and before ranking on a per-share value, check that the share count it implies (the total over the per-share value) is close to market cap over price.
+- What it does: The bulk TTM key-metrics file carries rows for tickers that stopped trading, repeating their successor's values. FMP dropped most of them in December 2026 (GLTO, which repeated DMRA, and QD, which repeated HTT), but some are still there, such as PSDV (now EYPT) and PIP (now ALT). The table also keeps the last row it got for each dropped ticker.
+- What to do: Keep only lines the profile marks as actively trading, and drop tickers that have no profile row.
+
+### Some TTM per-share values and ratios rest on a share count far below the real one
+
+- Data: `fmp.key_metrics_ttm.grahamNetNetTTM`, `fmp.key_metrics_ttm.grahamNumberTTM`, `fmp.key_metrics_ttm.earningsYieldTTM`, `fmp.financial_ratios_ttm`
+- Scope: About 60 of 5,540 US-listed lines checked; seen on one ASX line, other exchanges not counted
+- Status: open
+- Known since: 2026-06-12
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-06-17, no reply recorded
+- What it does: On some lines the TTM per-share values (Graham number, Graham net-net, book value, cash and the rest) divide by a share count more than 10 times too low, so they come out many times too big, positive or negative. That inflates the earnings yield the same way and pulls the ratios of price to earnings, book, fair value and operating cash flow towards zero. The stock can look far cheaper than it is: KRSA's values use about 135,000 shares against 4.7 million, and CHR's about 1.6 million against 29.8 million.
+- What to do: Before ranking on any of these, divide tangibleAssetValueTTM (key metrics) by tangibleBookValuePerShareTTM (ratios), which gives the share count used, and leave out lines where it is far below market cap over price. Rank on the earnings yield rather than price to earnings, which sums four quarters' earnings per share, each on its own quarter's count, so it can be wrong where this check passes.
 
 ### LSE profile market caps mix currencies, and a GBp line put its cap in pounds
 
