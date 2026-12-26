@@ -84,6 +84,18 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Reported to FMP: Not yet
 - What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs, Swedish kronor and Canadian dollars; and on the one line quoted in pence (GBp) that was checked, the market cap is in pounds while the price is in pence.
 - What to do: Select the currency column with any LSE market cap and convert before comparing, and check the unit before deriving a share count as market cap over price on a GBp line.
+
+### FISV one-minute bars mix Fiserv with Frank's International in 2020 and 2021
+
+- Data: `fmp.stock_prices_minute`
+- Scope: FISV, 2020-01-02 to 2021-10-01; clean from 2021-10-04 on
+- Status: open
+- Known since: 2026-03-17
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: Not yet
+- What it does: From 2020-01-02 to 2021-10-01, most one-minute bars under FISV belong to Frank's International, which traded as FI then: they sit at 1.49 to 5.44 dollars, among Fiserv's own at 75 to 127. The Fiserv bars for those minutes are missing. Daily prices on the days checked are Fiserv's.
+- What to do: In those dates leave out FISV one-minute bars under 20 dollars and expect gaps, or start a FISV intraday test on 2021-10-04.
 <!-- END fmp-known-defects -->
 
 ---
