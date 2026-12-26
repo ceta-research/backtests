@@ -11,7 +11,9 @@ Verifies:
 - The upload follows plain and from imports, through other modules and inside functions, on a made-up repo too
   (MADE_UP), and never holds cloud_runner.py, so a cloud run can't start another.
 - run_this_screen exits 1 and shows the run's stderr when the run failed or its script exited non-zero.
-- The caller's --api-key and --base-url reach the client.
+- The caller's --api-key and --base-url reach the client, and the entry script sets the client's own, from an option or
+  the environment, for the run.
+- --cloud cut short, as argparse allows, isn't passed on.
 - Mutants of each are caught.
 
 Usage:
@@ -65,7 +67,7 @@ class FakeClient:
 
     def __init__(self, api_key=None, base_url=None):
         FakeClient.made.append((api_key, base_url))
-        self.api_key = api_key or "test-key"
+        self.api_key, self.base_url = api_key or "test-key", base_url or "test-url"
 
     def __getattr__(self, name):
         raise AssertionError(f"called {name}()")
@@ -205,7 +207,25 @@ def outcome_failures(runner_src):
 
 def client_failures(runner_src):
     run_screen("garp", ["--cloud", "--api-key", "k", "--base-url", "u"], runner_src)
-    return [] if FakeClient.made == [("k", "u")] else [f"the client was made with {FakeClient.made}"]
+    f = [] if FakeClient.made == [("k", "u")] else [f"the client was made with {FakeClient.made}"]
+    for args, want in ((["--api-key", "k", "--base-url", "u"], ("k", "u")), ([], ("test-key", "test-url"))):
+        run_screen("garp", ["--cloud", *args], runner_src)
+        got = types.SimpleNamespace(environ={})
+        setup = FakeClient.files[ENTRY].replace("import sys, os\n", "").split("sys.path")[0]
+        exec(setup, {"os": got})
+        if (got.environ.get("CR_API_KEY"), got.environ.get("CR_BASE_URL")) != want:
+            f.append(f"the entry script sets {got.environ}, want {want}")
+    return f
+
+
+def short_flag_failures(runner_src):
+    """--cloud cut short, which argparse takes too, isn't passed on; an argument that only starts like it is."""
+    f = []
+    for flag in ("--c", "--clo", "--clou"):
+        code, _, _ = run_screen("garp", [flag, "--output=--clo"], runner_src)
+        if code or sent_argv() != ["screen.py", "--output=--clo"]:
+            f.append(f"{flag} ended {code!r} and passed on {sent_argv()}")
+    return f
 
 
 # A wrong way to run in the cloud: (the line in place of garp's call, the text its failure has to hold)
@@ -247,7 +267,10 @@ RUNNER_MUTANTS = {
     "cloud_runner.py uploaded": (' or current == "cloud_runner.py"', "", "can start another"),
     "a list of arguments split on spaces": ("args_list = args_str.split() if isinstance(args_str, str) else",
                                             'args_list = " ".join(args_str).split() if args_str else', "passed on"),
-    "--cloud passed on": (' if arg != "--cloud"]', "]", "passed on"),
+    "--cloud passed on": (" if arg not in cloud_flags]", "]", "passed on"),
+    "--cloud cut short passed on": ("if arg not in cloud_flags]", 'if arg != "--cloud"]', "--clo ended"),
+    "the run's base URL not set": ('os.environ["CR_BASE_URL"] = {base_url!r}\n', "", "the entry script sets"),
+    "the run's key not set": ('os.environ["CR_API_KEY"] = {api_key!r}\n', "", "the entry script sets"),
     "the run given 120 seconds": ("timeout_seconds=600,\n        verbose=True", "verbose=True", "started"),
     "the stdout dropped": ('print(result.get("stdout") or "", end="")', "pass", "didn't print"),
     "a missing stdout printed": ('result.get("stdout") or ""', 'result.get("stdout")', "'stderr': None} printed"),
@@ -263,7 +286,8 @@ RUNNER_MUTANTS = {
 
 def runner_failures(runner_src, topics):
     return [x for t in topics for x in route_failures(t, runner_src) + start_failures(t, runner_src)] + (
-        import_failures(runner_src) + outcome_failures(runner_src) + client_failures(runner_src))
+        import_failures(runner_src) + outcome_failures(runner_src) + client_failures(runner_src)
+        + short_flag_failures(runner_src))
 
 
 def runner_mutant_survivors(runner_src):

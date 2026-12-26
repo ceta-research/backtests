@@ -39,7 +39,7 @@ def main():
         "cli_utils.py",
         "qarp/backtest.py",
     ]
-    run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key)
+    run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key, cr.base_url)
 
     # 1. Create project
     print("Creating project...")

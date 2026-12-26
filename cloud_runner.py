@@ -80,10 +80,11 @@ def _upload_files(cr, project_id, file_paths, verbose=False):
         print(f"  Uploaded {len(file_paths)} files")
 
 
-def _make_wrapper(entry_script, args_list, api_key):
+def _make_wrapper(entry_script, args_list, api_key, base_url):
     """Build a wrapper script that sets sys.argv, env, and runs the entry script."""
     return f"""import sys, os
 os.environ["CR_API_KEY"] = {api_key!r}
+os.environ["CR_BASE_URL"] = {base_url!r}
 sys.path.insert(0, os.getcwd())
 __file__ = {entry_script!r}
 sys.argv = [{os.path.basename(entry_script)!r}] + {args_list!r}
@@ -126,7 +127,7 @@ def run_backtest_cloud(strategy, args_str="", api_key=None, base_url=None,
     # Create entry wrapper that sets sys.argv and API key
     entry_script = f"{strategy}/backtest.py"
     args_list = args_str.split() if args_str else []
-    wrapper = _make_wrapper(entry_script, args_list, cr.api_key)
+    wrapper = _make_wrapper(entry_script, args_list, cr.api_key, cr.base_url)
     cr.upsert_file(project_id, "_run.py", wrapper)
 
     # Run project
@@ -200,7 +201,7 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
 
     # Create entry wrapper with API key embedded
     args_list = args_str.split() if isinstance(args_str, str) else list(args_str or [])
-    wrapper = _make_wrapper(screen_path, args_list, cr.api_key)
+    wrapper = _make_wrapper(screen_path, args_list, cr.api_key, cr.base_url)
     cr.upsert_file(project_id, "_run_screen.py", wrapper)
 
     if verbose:
@@ -219,9 +220,11 @@ def run_screen_cloud(strategy, args_str="", api_key=None, base_url=None,
 
 def run_this_screen(topic, args):
     """Run this screen in the cloud and report its output and failure status."""
+    # argparse also takes --cloud cut short, such as --clo
+    cloud_flags = {"--cloud"[:n] for n in range(3, 8)}
     result = run_screen_cloud(
         topic,
-        args_str=[arg for arg in sys.argv[1:] if arg != "--cloud"],
+        args_str=[arg for arg in sys.argv[1:] if arg not in cloud_flags],
         api_key=args.api_key,
         base_url=args.base_url,
         timeout_seconds=600,

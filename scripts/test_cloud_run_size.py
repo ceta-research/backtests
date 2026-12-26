@@ -33,7 +33,7 @@ RUN_CALLS = {"run_project": 2, "execute_code": 3, "execute_from_repo": 4,
              "run_backtest_cloud": 4, "run_screen_cloud": 4}
 RUNNER = "cloud_runner.py"
 EXAMPLE = "examples/projects_example.py"
-STUB_BACKTEST = "import json, os, sys\nprint(json.dumps([os.environ.get('CR_API_KEY'), sys.argv]))\n"
+STUB_BACKTEST = "import json, os, sys\nprint(json.dumps([os.environ.get('CR_API_KEY'), os.environ.get('CR_BASE_URL'), sys.argv]))\n"
 
 FAILS = []
 CHECKS = 0
@@ -69,7 +69,7 @@ class FakeClient:
     run_error = upload_error = delete_error = None
 
     def __init__(self, *args, **kwargs):
-        self.api_key = "test-key"
+        self.api_key, self.base_url = "test-key", "test-url"
 
     def list_projects(self, **kwargs):
         return {"projects": [], "totalCount": 0}
@@ -194,13 +194,13 @@ def failed_delete_told(swap=None):
 def key_reaches_backtest():
     """Run the example's uploaded entry script on a stub backtest, which prints what it was given."""
     script = FakeClient.files[FakeClient.runs[0]["entry_path"]]
-    env = {k: v for k, v in os.environ.items() if k not in ("CR_API_KEY", "TS_API_KEY")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CR_", "TS_"))}
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "qarp").mkdir()
         (Path(folder) / "qarp/backtest.py").write_text(STUB_BACKTEST, encoding="utf-8")
         (Path(folder) / "run.py").write_text(script, encoding="utf-8")
         run = subprocess.run([sys.executable, "run.py"], cwd=folder, env=env, capture_output=True, text=True)
-    return run.returncode == 0 and json.loads(run.stdout) == ["test-key", ["backtest.py", "--preset", "us"]]
+    return run.returncode == 0 and json.loads(run.stdout) == ["test-key", "test-url", ["backtest.py", "--preset", "us"]]
 
 
 def key_removed():
