@@ -271,7 +271,7 @@ CHOICES = [
     {"DVB": (101.0, 98.0, 10, "USD", 0), "DVA": (100.0, 100.0, 10, "USD", 0)},      # close, not adjClose
     {"UNB": (5.0, 5.0, 10, "GBP", 0), "UNA": (5.0, 5.0, 200, "GBp", 0)},            # pounds before pence
     {"UPB": (5.0, 5.0, 9000, "GBp", 0), "UPA": LINE},                               # 450 pounds before 50 dollars
-    {"FXB": LINE, "FXA": (5.0, 5.0, 9000, "KRW", 0)},                               # 1,300 won a dollar
+    {"FXB": LINE, "FXA": (5.0, 5.0, 9000, "KRW", 0)},                               # 1,300 won a dollar, the larger of a day's rates
     {"NRB": LINE, "NRA": (5.0, 5.0, 9000, "XTS", 0), "NRC": (5.0, 5.0, 9000, None, 0)},   # no rate in 7 days
     {"NSB": (5.0, 5.0, 20, "XTS", 0), "NSA": (5.0, 5.0, 10, "XTS", 0)}]             # neither has one
 
@@ -315,7 +315,8 @@ class Profiles:
         insert_rows(c, "stock_eod", [(s, str(d), *bar) for (s, d), bar in bars.items()])
         insert_rows(c, "forex_prices_daily", [
             (pair, utc_epoch(days_back(n)), rate) for pair, n, rate in (
-                ("USDGBP", 1, 0.8), ("USDKRW", 1, 1300.0), ("USDKRW", 3, 0.001), ("USDXTS", 8, 0.001), ("EURXTS", 1, 0.001))])
+                ("USDGBP", 1, 0.8), ("USDKRW", 1, 800.0), ("USDKRW", 1, 1300.0), ("USDKRW", 1, 800.0),
+                ("USDKRW", 3, 0.001), ("USDXTS", 8, 0.001), ("EURXTS", 1, 0.001))])
 
     def query(self, sql, format="json", **kw):
         self.strict = kw.get("strict")
@@ -358,6 +359,7 @@ WINDOW = "p.trade_date >= '{year - 1}-01-01' AND p.trade_date < '{year}-01-01'"
 KEPT_TEST = "if a not in dropped and b not in dropped:"
 BUYABLE = "CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,"
 VALUE = "MEDIAN(COALESCE(close * volume, 0))"
+RATE = "ARG_MAX(close, (dateEpoch, close))"
 BARS_TEST = "HAVING COUNT(*) > {int(min_days)}"
 MUTANTS = {
     # the test itself
@@ -423,7 +425,9 @@ MUTANTS = {
     "other lines: value in the quote currency": ("* unit / (per_usd or 1.0)", "* unit"),
     "other lines: a line without a rate first": ("per_usd is None, -value", "per_usd is not None, -value"),
     "other lines: a line without a rate ranked by its quote": ("per_usd is None, -value", "-value"),
-    "other lines: the oldest rate": ("ARG_MAX(close, dateEpoch)", "ARG_MIN(close, dateEpoch)"),
+    "other lines: the oldest rate": (RATE, "ARG_MIN(close, dateEpoch)"),
+    "other lines: a day's first rate": (RATE, "ARG_MAX(close, dateEpoch)"),
+    "other lines: a day's smaller rate": (RATE, "ARG_MAX(close, (dateEpoch, -close))"),
     "other lines: a stale rate used": (" AND dateEpoch >= {fx_from}", ""),
     "other lines: another base currency's rate": ("symbol LIKE 'USD___'", "symbol LIKE '______'"),
     "other lines: one big day decides": (VALUE, VALUE.replace("MEDIAN", "MAX")),

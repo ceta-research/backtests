@@ -195,7 +195,7 @@ def other_lines(client, where, since, min_days):
             FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
             GROUP BY symbol HAVING COUNT(*) > {int(min_days)}) USING (symbol)
         LEFT JOIN (
-            SELECT SUBSTR(symbol, 4, 3) AS ccy, ARG_MAX(close, dateEpoch) AS per_usd FROM forex_prices_daily
+            SELECT SUBSTR(symbol, 4, 3) AS ccy, ARG_MAX(close, (dateEpoch, close)) AS per_usd FROM forex_prices_daily
             WHERE symbol LIKE 'USD___' AND close > 0 AND dateEpoch >= {fx_from}
             GROUP BY 1) fx ON fx.ccy = CASE p.currency {majors} ELSE p.currency END
         WHERE {where}
