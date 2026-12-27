@@ -241,7 +241,8 @@ def config_mutants():
                                     else (x, d, e) for x, d, e in es)
     out = added_mutants(7, (shape_failures,), (reason_failures,), {
         **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK"),
-        "Renold ordinary listed for its preference stock": listed_for("32ID.L", "RNO.L")})
+        "Renold ordinary listed for its preference stock": listed_for("32ID.L", "RNO.L"),
+        "Renold ordinary listed beside its preference stock": lambda es: (*es, ("RNO.L", "preferred", "x"))})
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:
             out[f"{s} off the {key}"] = (lines(key, name, without(s)), (shape_failures, day_failures))
