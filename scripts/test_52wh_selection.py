@@ -120,6 +120,7 @@ import data_utils as du   # noqa: E402
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold   # noqa: E402
 from costs import get_fx_per_usd, TradeWalk   # noqa: E402
 import cost_conventions   # noqa: E402
+from shares import share   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 import test_latest_window_topics as tlw   # noqa: E402  (its 2026 bars, pinned window and partial period)
 from test_costs import WALK_REFUSAL   # noqa: E402
@@ -1211,7 +1212,7 @@ def leg_file_survivors():
              "--full-holdings before the exchange args": {"uk": [*LEG_PIN, *LEG_LAST, *uk[len(LEG_PIN):-1]]},
              "--full-holdings twice": {"us": [*us, *LEG_LAST]},
              "an argument after --full-holdings": {"uk": [*uk, "--verbose"]}}
-    return [name for name, legs in edits.items()
+    return [name for name, legs in share(edits.items())
             if not [f for f in legs_failures(SRC, {**spec, "legs": {**spec["legs"], **legs}}) if f.startswith("leg ")]]
 
 # Every exchange --global runs has its own rate in costs.FX_PER_USD: get_fx_per_usd reads 1.0 for one it lacks,
@@ -1599,7 +1600,7 @@ WINDOW_MUTANTS = {   # each must fail partial_failures, by a wrong row or by an 
 def mutant_results(mutants, check, must_book=(), src=SRC):
     """(survived, errored): the mutants of src no check catches, and those in must_book caught only by an error."""
     survived, errored = [], []
-    for name, (old, new) in mutants.items():
+    for name, (old, new) in share(mutants.items()):
         if src.count(old) != 1:
             print(f"test_52wh_selection: FAIL (mutant anchor not unique: {name})")
             sys.exit(1)
@@ -1625,7 +1626,7 @@ def main():
     s4, e4 = mutant_results(T_MUTANTS, t_failures, T_MUTANTS)
     s5, e5 = mutant_results(LEG_MUTANTS, legs_failures, LEG_MUTANTS)
     s6, e6 = [], []
-    for name, rules in SCREEN_MUTANTS.items():
+    for name, rules in share(SCREEN_MUTANTS.items()):
         got = screen_failures(SCREEN_SRC, rules)
         if not got:
             s6.append(name)

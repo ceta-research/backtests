@@ -13,6 +13,7 @@ Usage:
     python scripts/test_run_tests.py
 """
 import contextlib
+import io
 import json
 import os
 import pathlib
@@ -247,11 +248,18 @@ def load(text, name):
 
 
 def share_values(sources):
-    """share() by TEST_SHARE: unset gives all, i/n every n-th from the i-th as a list, anything else raises."""
-    share, f, keep = load(sources["shares"], "shares").share, [], os.environ.pop("TEST_SHARE", None)
+    """share() by TEST_SHARE: unset gives all, i/n every n-th from the i-th as a list, which it prints, anything else
+    raises."""
+    inner, f, keep = load(sources["shares"], "shares").share, [], os.environ.pop("TEST_SHARE", None)
+    said = io.StringIO()
+
+    def share(items):
+        with contextlib.redirect_stdout(said):
+            return inner(items)
+
     try:
-        if share(iter("abc")) != ["a", "b", "c"]:
-            f.append(f"with no share: {share(iter('abc'))}")
+        if (got := share(iter("abc"))) != ["a", "b", "c"] or said.getvalue():
+            f.append(f"with no share: {got}, printed {said.getvalue()!r}")
         for n in (1, 2, 3, 5, 12):
             got = []
             for i in range(1, n + 1):
@@ -259,6 +267,8 @@ def share_values(sources):
                 got.append(share(iter("abcde")))
             if got != [list("abcde"[i::n]) for i in range(n)]:
                 f.append(f"{n} shares: {got}")
+        if "share 2/3: 2 of 5\n" not in said.getvalue():
+            f.append(f"a part isn't printed as one: {said.getvalue()!r}")
         for bad in ("", "x", "1", "0/3", "4/3", "1/0", "+1/3", " 1/3", "1/3 ", "1/3\n", "1_0/20", "1/3/3", "-1/3", "١/٣"):
             os.environ["TEST_SHARE"] = bad
             try:
@@ -326,7 +336,8 @@ MUTANTS = {
     "tests left running": ("run_tests", "kill_group(proc)\n            output.close()", "output.close()", stopped),
     "bad share gives all": ("shares", 'raise ValueError(f"invalid TEST_SHARE={value!r}")', "return list(items)",
                             share_values),
-    "one item late": ("shares", "enumerate(items)", "enumerate(list(items)[1:])", share_values),
+    "one item late": ("shares", "int(match[1]) - 1::", "int(match[1])::", share_values),
+    "a part not named": ("shares", 'print(f"  share {value}: {len(part)} of {len(items)}")', "pass", share_values),
     "rows reversed": ("bulk_rows", "zip(*rows,", "zip(*reversed(rows),", bulk),
     "ragged rows truncated": ("bulk_rows", ", strict=True", "", bulk),
 }

@@ -53,6 +53,7 @@ import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
+from shares import share   # noqa: E402
 from test_data_checks import EmptyBytesClient, FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
 from verify_floor_guard import LAG_TOPICS   # noqa: E402
 
@@ -1366,7 +1367,8 @@ def main():
     ap.add_argument("--no-mutants", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
-    topics = args.topic.split(",") if args.topic else sorted(t for t in LAG_TOPICS if os.path.isdir(os.path.join(ROOT, t)))
+    topics = share(args.topic.split(",") if args.topic
+                   else sorted(t for t in LAG_TOPICS if os.path.isdir(os.path.join(ROOT, t))))
     for topic in topics:
         mod = load_topic(topic)
         for name in scenarios_of(mod):
