@@ -161,9 +161,10 @@ python3 dogs-of-dow/backtest.py --exchange JPX --verbose
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and screen fixes still apply)
 python3 dogs-of-dow/backtest.py --exchange LSE --exit-method drop
 
-# Current screen
-python3 dogs-of-dow/screen.py
+# Live screen (see Known limits)
 python3 dogs-of-dow/screen.py --preset india
+python3 dogs-of-dow/screen.py --exchange NYSE --date 2026-01-01 --csv    # a given day; --json, --output FILE
+python3 dogs-of-dow/screen.py --global                                   # the 17 markets, one table each
 ```
 
 | Market | Arguments | Output file | Listing rule | Size floor |
@@ -197,7 +198,7 @@ Use the arguments as shown. `--preset india` runs NSE and `--preset taiwan` adds
 - **Missing price history.** A line needs an entry price to take a blue-chip slot. Some large companies have no price history in the data before 2026, and their slots go to smaller names. See DATA_QUALITY_ISSUES.md.
 - **South Africa's prices are unreliable in the mid-2000s.** The return cap removed 6 of the 10 names bought in 2005. Treat that market's early years with caution.
 - **The committed results read fiscal-year rows 45 days after the fiscal year end.** Many companies publish annual results later than that, so a row could be used before it was public. The code now waits for lag rule lr-2, and a rerun applies it.
-- **`screen.py`** shows today's screen on trailing figures. It ranks raw market caps and applies none of the listing rules, the dedup or the size rule.
+- **`screen.py`** lists the up to 10 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules, size rule and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. Outside the US a line's size also needs that entry bar, so until the day's entry window is over a line with none is sized on its last traded bar of those 14 days. After a market closure that lasts the whole entry window, such as Taiwan's in February 2026, no line has an entry bar and the list for the last day before it is empty, as the backtest's book would be. The backtest rebalances each January, so on another day the list is what a rebalance on that day's filings would pick, not the book held since January. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its fiscal-year dividend yield. A US leg ranks the whole Dow, whichever US exchange it names, and a member with no market cap filed shows none, where the backtest's cost tier takes $100 billion. The old screen ranked trailing-twelve-month yields. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -215,7 +216,7 @@ Use the arguments as shown. `--preset india` runs NSE and `--preset taiwan` adds
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025), one market per run |
 | `run_all_exchanges.py` | All 17 markets in one loop; writes a combined file only (see Usage) |
-| `screen.py` | Current screen on trailing figures, without the backtest's listing rules, dedup or size rule |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | One file per market (table under Usage) and `exchange_comparison.json` |

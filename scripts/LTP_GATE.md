@@ -128,7 +128,7 @@ runner does, so a leg's JSON is the per-market file the global run writes:
   Neither asset-growth's nor fcf-conversion's `--global` has a singapore entry any more (their old
   `"SGX"` matched no rows and was never published; `EXCHANGE_PRESETS` singapore is `SES`), so each
   topic's 16 legs are the whole list.
-- cash-conversion: `GLOBAL_PRESETS`, as `--preset <name>` (its global loop reads `EXCHANGE_PRESETS`,
+- cash-conversion: `GLOBAL_LEGS`, as `--preset <name>` (each leg's exchanges are its `EXCHANGE_PRESETS` entry,
   so canada is TSX+TSXV and singapore is SES), minus france: France has almost no CCC data, the run
   writes an error file and nothing is published.
 - graham-net-net: `run_all_exchanges.py` `EXCHANGES` (backtest.py has no `--global`).
