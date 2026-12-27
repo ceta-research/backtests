@@ -148,6 +148,24 @@ class Membership(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OLD|NEW"):
                 self.load([event(FY, "OLD"), conflict], snapshots)
 
+    def test_listing_and_merger_boundaries_preserve_explicit_same_day_changes(self):
+        first = event(date(2001, 3, 30), "FI", addedSecurity="Fiserv Inc")
+        observed = date(2025, 12, 3)
+        current = [member("FISV", date(2001, 4, 1), observed, "0000798354")]
+        for day, old, new in ((date(2023, 6, 7), "FISV", "FI"), (date(2025, 11, 11), "FI", "FISV")):
+            for conflict in (event(day, old), event(day, remove=new)):
+                with self.subTest(day=day, old_admission=bool(conflict["symbol"])):
+                    with self.assertRaisesRegex(ValueError, "FI"):
+                        self.load([first, conflict], current)
+        # A genuine admission beats the separate removal of the new line.
+        day = date(2023, 6, 7)
+        con = self.load([first, event(day, remove="FI"), event(day, "FI")], current)
+        self.assertEqual(study.reconstruct_sp500_at_date(con, day), {"FI"})
+        paramount = event(date(1994, 9, 29), "PARA", addedSecurity="Paramount Global")
+        with self.assertRaisesRegex(ValueError, "PARA"):
+            self.load([paramount, event(date(2025, 8, 7), "PARA")],
+                      [member("PSKY", date(1994, 9, 30), observed, "2041610")])
+
     def test_bad_evidence_does_not_create_members(self):
         with self.assertRaisesRegex(ValueError, "MISSING"):
             self.load([event(FY, "MISSING", dateAdded="bad")], [member("OTHER", FY)])

@@ -90,6 +90,12 @@ def _snapshot_batches(rows):
     return batches, mismatches
 
 
+def _derived_change(log, symbol, day, added):
+    """A ticker transition cannot overwrite a dated membership decision."""
+    if log[symbol].setdefault(day, added) != added:
+        raise ValueError(f"{symbol}: transition contradicts change on {day}")
+
+
 def _change_log(rows):
     log = defaultdict(dict)
     mismatches = 0
@@ -120,8 +126,8 @@ def _change_log(rows):
         for day, old, new in [(date(2023, 6, 7), "FISV", "FI"), (date(2025, 11, 11), "FI", "FISV")]:
             last = max((d for d in log[old] if d < day), default=None)
             if last and log[old][last]:
-                log[old][day] = False
-                log[new][day] = True
+                _derived_change(log, old, day, False)
+                _derived_change(log, new, day, True)
     return log, mismatches, paramount
 
 
@@ -149,10 +155,8 @@ def _snapshot_transitions(log, batches):
             if cik and len(old_lines) == len(new_lines) == 1 and new_lines[0] not in old:
                 replacement = new_lines[0]
                 lo, hi = utc_date(before), utc_date(after)
-                if log[symbol].get(hi) is True or log[replacement].get(hi) is False:
-                    raise ValueError(f"{symbol} to {replacement}: switch contradicts change on {hi}")
-                log[symbol][hi] = False
-                log[replacement][hi] = True
+                _derived_change(log, symbol, hi, False)
+                _derived_change(log, replacement, hi, True)
                 gaps.append((symbol, lo, hi))
             elif after == times[-1]:
                 raise ValueError(f"{symbol}: unexplained loss in latest snapshot {after}")
@@ -163,7 +167,7 @@ def _paramount_transition(log, batches, gaps):
     # Paramount Global stopped trading after August 6. The new parent's
     # snapshot inherits a 1994 date, which can't establish its admission.
     last = date(2025, 8, 6)
-    log["PARA"][last + timedelta(days=1)] = False
+    _derived_change(log, "PARA", last + timedelta(days=1), False)
     observed = min((ts for ts, batch in batches.items() if "PSKY" in batch), default=None)
     if observed is None:
         return
@@ -179,7 +183,7 @@ def _paramount_transition(log, batches, gaps):
     # Later removals and re-entries say nothing about this start.
     if batches[observed]["PSKY"][0] != "2041610":
         raise ValueError(f"PSKY: cannot verify issuer in snapshot {first_seen}")
-    history[first_seen] = True
+    _derived_change(log, "PSKY", first_seen, True)
     gaps.append(("PARA", last, first_seen))
 
 
