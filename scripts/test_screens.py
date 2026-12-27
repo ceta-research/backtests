@@ -200,6 +200,8 @@ def typed_warehouse(rows):
     """SCHEMA's tables, empty but for rows [(table, row)], with CURRENT_DATE taken in UTC like TODAY."""
     con = duckdb.connect()
     con.execute("SET TimeZone = 'UTC'")
+    for t, row in rows:
+        assert row.keys() <= SCHEMA[t].keys(), f"{t} has no column {row.keys() - SCHEMA[t].keys()}"
     for t, cols in SCHEMA.items():
         create(con, t)
         insert_rows(con, t, [tuple(row.get(c) for c in cols) for table, row in rows if table == t])

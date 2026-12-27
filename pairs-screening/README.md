@@ -68,7 +68,8 @@ pairs-screening/
 Data: Ceta Research (FMP financial data warehouse)
 - `profile` table: sector, industry, country
 - `key_metrics` table: market cap (FY historical)
-- `stock_eod` table: adjusted close prices
+- `stock_eod` table: adjusted close prices, and closes and volumes to pick one line per company
+- `forex_prices_daily` table: US dollar rates, to compare those lines' traded values
 
 ## Academic References
 
