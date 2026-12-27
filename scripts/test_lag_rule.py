@@ -30,6 +30,12 @@ another entry dates every row again. Canada's era (140 days for a period end bef
 at its boundary. Its block lists the markets that dated a row, by name; lr-2's markets are lr-1's plus TSXV (120), MEX
 (120) and TLV (90), its eras lr-1's plus Canada's, its US rule lr-1's, and it has no leg schedule; lr-1's TSX keeps
 no era.
+
+Lag rule lr-3 (LAG_RULES_V3) is lr-2 but for a US filing date under 7 days after the period end, which counts as none:
+rows filed 1 and 6 days on wait 105 days, one filed 7 days on is read that day, one filed 3 and 60 days on is read at
+60, and one 180 days on keeps its filing date. lr-2 reads the same rows at 1, 6, 7, 3 and 180, and a TSX row is at 90
+under both. lr-3-listed (LAG_RULES_V3_LISTED) has lr-3's filing and market days; test_first_bar_rule.py covers its
+first bar.
 Each mutant of data_utils.py must fail a check on a wrong value; the empty-result read and the column added twice
 alone fail by an error.
 
@@ -132,6 +138,16 @@ WANT_POOL = {"P_NSE": 60, "P_LSE": 120, "P_MEX": 120, "P_TLV": 90, "P_NQ": 40, "
              "P_NONE": None, "P_TWO": 120, "P_TWO2": 25, "P_EMPTY": None}
 POOL_MARKETS = {"AMEX": 105, "HKSE": 90, "LSE": 120, "MEX": 120, "NASDAQ": 105, "NSE": 60, "TLV": 90}
 POOL_COUNTS = {"rows": len(POOL_ROWS), "us_filing_dated": 2, "unread": {"SGX": 1, "none": 2}}
+
+# lr-3: a US filing date under 7 days after the period end is none
+V3_ROWS = [("W_1", P, "NYSE"), ("W_6", P, "NASDAQ"), ("W_7", P, "AMEX"), ("W_TWO", P, "NYSE"), ("W_180", P, "NYSE"),
+           ("W_TSX", P, "TSX")]
+V3_FILED = [("W_1", P, on(1)), ("W_6", P, on(6) + " 19:00:00"), ("W_7", P, on(7)), ("W_TWO", P, on(3)),
+            ("W_TWO", P, on(60)), ("W_180", P, on(180)), ("W_TSX", P, on(30))]
+# version: each row's days, and how many rows a filing dated
+WANT_V3 = {"LAG_RULES_V2": ({"W_1": 1, "W_6": 6, "W_7": 7, "W_TWO": 3, "W_180": 180, "W_TSX": 90}, 5),
+           "LAG_RULES_V3": ({"W_1": 105, "W_6": 105, "W_7": 7, "W_TWO": 60, "W_180": 180, "W_TSX": 90}, 3)}
+V3_MARKETS = {"AMEX": 105, "NASDAQ": 105, "NYSE": 105, "TSX": 90}
 
 
 def warehouse(rows, filings, ex, extra_profile=()):
@@ -238,6 +254,28 @@ def v2_failures(m):
     return out
 
 
+def v3_failures(m):
+    """lr-3's checks on module m."""
+    out = []
+    for name, (want, filed) in WANT_V3.items():
+        got, b, _ = dated(m, V3_ROWS, V3_FILED, [*US, "TSX"], cfg=getattr(m, name))
+        out += leg_failures(f"{name} on early filings", got, b, want,
+                            {"rows": len(V3_ROWS), "us_filing_dated": filed, "unread": {}}, V3_MARKETS,
+                            eras=WANT_ERAS_V2)
+    if b["version"] != "lr-3" or b["us"] != {**US_BLOCK, "min_days": 7} or \
+            list(b) != ["version", "rule", "us", "markets", "counts"]:
+        out.append(f"lr-3 block {list(b)}, version {b['version']}, us {b['us']}")
+    for cfg in (m.LAG_RULES_V3, m.LAG_RULES_V3_LISTED):
+        if cfg["markets"] != m.LAG_RULES_V2["markets"] or cfg["us"] != {**m.LAG_RULES_V2["us"], "min_days": 7}:
+            out.append(f"{cfg['version']} differs from lr-2 in more than its filing rule")
+        if m.LAG_RULES_BY_VERSION.get(cfg["version"]) != cfg:
+            out.append(f"{cfg['version']} isn't in LAG_RULES_BY_VERSION")
+    texts = [c["rule"] for c in m.LAG_RULES_BY_VERSION.values()]
+    if len(set(texts)) != 4:
+        out.append("two lag rule versions share a rule text")
+    return out
+
+
 def unit_failures(m):
     """Every check above on module m (data_utils or a mutant of it)."""
     out = []
@@ -287,7 +325,7 @@ def unit_failures(m):
         got, b, _ = dated(m, NSE_ROWS, NSE_FILED, ["NSE"], first=m.LAG_RULES_V1)
         out += leg_failures("NSE, loaded twice", got, b, WANT_NSE, {"rows": len(NSE_ROWS), "us_filing_dated": None},
                             {"NSE": 60})
-        out += v2_failures(m)
+        out += v2_failures(m) + v3_failures(m)
         out += [f"reusable({r}, {x!r}, {v}) is {not want}" for r, x, v, want in REUSE
                 if m.reusable(r, x, getattr(m, v)) != want]
     except Exception as e:   # reported as an error: main() requires most mutants to fail on a value
@@ -301,7 +339,10 @@ REUSE = [({"exit_method": "ltp", "lag_rule": {"version": "lr-2"}}, "ltp", "LAG_R
          ({"exit_method": "ltp", "lag_rule": {"version": "lr-2"}}, "drop", "LAG_RULES_V2", False),
          ({"exit_method": "ltp", "lag_rule": {"version": "lr-1"}}, "ltp", "LAG_RULES_V2", False),
          ({"exit_method": "ltp"}, "ltp", "LAG_RULES_V2", False),
-         ({"lag_rule": {"version": "lr-1"}}, "drop", "LAG_RULES_V1", True)]
+         ({"lag_rule": {"version": "lr-1"}}, "drop", "LAG_RULES_V1", True),
+         ({"lag_rule": {"version": "lr-2"}}, "drop", "LAG_RULES_V3", False),
+         ({"lag_rule": {"version": "lr-3"}}, "drop", "LAG_RULES_V3_LISTED", False),
+         ({"lag_rule": {"version": "lr-3-listed"}}, "drop", "LAG_RULES_V3_LISTED", True)]
 
 
 MUTANTS = {   # text replacements on data_utils.py
@@ -417,7 +458,8 @@ def main():
           f" {sum(len(rows) for _, rows, _ in ERA_LEGS)} era boundary rows on {len(ERA_LEGS)} legs,"
           f" {len(TWO_ERA_ROWS)} rows under two eras, {len(REFUSED)} refused legs, {len(WANT_DAYS)} markets' days,"
           f" {len(RULE_NUMBERS)} sources' rule numbers; lr-2: {len(MIXED_ROWS)} rows on a mixed leg,"
-          f" {len(CANADA_ROWS)} on Canada's era, {len(POOL_ROWS)} in a pooled book; {len(MUTANTS)} mutants caught)")
+          f" {len(CANADA_ROWS)} on Canada's era, {len(POOL_ROWS)} in a pooled book; lr-3: {len(V3_ROWS)} rows filed early or"
+          f" late; {len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

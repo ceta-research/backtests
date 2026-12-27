@@ -27,6 +27,11 @@ held to lr-2):
 An event topic (EVENTS) has no selection on a day: its book is its fetch's table of the events that pass its cap
 filter, on lines with an event every two weeks up to the day. Each must also size out a line whose FY caps lr-2 can't
 date (undated).
+A topic on lr-3-listed runs `listed` too, on a NYSE leg: a line whose first bar is the day after D, with rows that
+would be picked, scored or averaged, leaves the book as it is without those rows, in its order and with every figure,
+and so does one that shares its ISIN with a listed line, and one listed on D whose rows are all years out of age. No
+cache holds a row of such a line readable on D. Listed on D, the line's rows change the book, but for a topic of
+LONG_HISTORY, which needs a price from long before the day.
 LAG_TOPICS' pairs_universe.py is no topic folder: test_pairs_universe.py checks its reads, on the day and a day late.
 A pending topic (gate 16's LAG_PENDING) can be named with --topic to see it fail. Each of MUTANTS (a topic's read
 moved off its availability day) must fail its scenario; --no-mutants skips them. --verbose prints each book.
@@ -489,10 +494,10 @@ def fetch_events(mod, topic, client, exchanges, rules):
     return con
 
 
-def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
+def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False, every=False, cached=None):
     """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places. An
     event topic's: the events its cap filter keeps. whole runs the topic's screen_stocks where SELECT names a part
-    of it."""
+    of it. every keeps the rows in their order, a topic's signal first; cached is called with the filled caches."""
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if topic in EVENTS:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -520,12 +525,15 @@ def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
             con = mod.fetch_data_via_api(client, exchanges, dates, **screens._accepted_kwargs(mod.fetch_data_via_api, rules))
         if con is None:
             return []
+        if cached:
+            cached(con)
         result = selector(con, day, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1, **extra}))
     if hasattr(mod, "select"):
-        result = result[1]
+        result = [("signal", *result[0].values()), *(result[1] or [])] if every else result[1]
     if isinstance(result, dict):   # {symbol: (figures) or {name: figure}}
         result = [(k, *(v.values() if isinstance(v, dict) else v)) for k, v in result.items()]
-    got = sorted(tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result)
+    got = [tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result or []]
+    got = got if every else sorted(got)
     if verbose:
         print(f"      seed {seed}: {got}")
     return got
@@ -1003,6 +1011,11 @@ def picks_and_signal(mod):
     return selector
 
 
+# Topics whose picks need a price from long before the day: a line listed that day can't enter the book.
+LONG_HISTORY = {"52-week-high", "low-vol-quality", "price-momentum", "quality-momentum", "relative-strength",
+                "value-momentum", "volume-confirmed-momentum"}
+
+
 SELECT["cyclical-timing"] = lambda mod, exchanges: (picks_and_signal(mod), {})
 
 
@@ -1316,6 +1329,74 @@ def later_profit(mod, topic):
     print(f"  {topic}: a line that has never made a profit or cash is priced and picked, and a later year of both changes nothing")
 
 
+def readable_rows(con, symbol, day):
+    """{cache: symbol's rows readable on day} of the caches the lag rule dated."""
+    dated = [t for t, in con.execute("SELECT table_name FROM information_schema.columns"
+                                     " WHERE column_name = 'avail_epoch'").fetchall()]
+    check(dated, "no cache carries avail_epoch")
+    counts = {t: con.execute(f"SELECT COUNT(*) FROM {t} WHERE symbol = ? AND avail_epoch <= ?",
+                             [symbol, ep(day)]).fetchone()[0] for t in dated}
+    return {t: n for t, n in counts.items() if n}
+
+
+def listed(mod, topic):
+    """A topic on lr-3-listed, on a NYSE leg (see the module's docstring)."""
+    full, saw = leg(topic, [("NYSE", "USD", None)], D), None
+    out_of_age = topic in AGE_BOUND or topic in STALE
+    for seed, probe in ((s, p) for s in SEEDS for p in LINES):
+        if saw and seed:
+            break
+        twin = LINES[(LINES.index(probe) + 1) % len(LINES)]
+
+        def run_on(first_bar, fy="own", shared=False):
+            """The book with the probe's first bar on first_bar, its FY rows its own, gone (None) or years old
+            ("old"), and its ISIN the twin's when shared."""
+            rows = {t: list(rs) for t, rs in full.items()}
+            rows["stock_eod"] = [r for r in rows["stock_eod"]
+                                 if r["symbol"] != probe or r["date"] >= first_bar.isoformat()]
+            for t in FY_TABLES:
+                mine = [r for r in rows[t] if r["symbol"] == probe and r.get("period") == "FY"]
+                rows[t] = [r for r in rows[t] if r["symbol"] != probe or r.get("period") != "FY"]
+                if fy:
+                    rows[t] += [years_older(r, 6) if fy == "old" else r for r in mine]
+            if shared:
+                isin = next(r["isin"] for r in rows["profile"] if r["symbol"] == twin)
+                rows["profile"] = [{**r, "isin": isin} if r["symbol"] == probe else r for r in rows["profile"]]
+            left = {}
+            got = book(mod, topic, rows, ["NYSE"], seed, every=True,
+                       cached=lambda con: left.update(readable_rows(con, probe, D)))
+            return got, left
+        for shared in (False, True):
+            (got, left), (want, _) = (run_on(D + timedelta(days=1), fy, shared) for fy in ("own", None))
+            check(not left, f"{topic}: {probe}, first bar the day after {D}, has rows readable on {D}: {left}")
+            check(got == want, f"{topic}: {probe}, first bar the day after {D}{', with a listed twin' * shared}, "
+                               f"changes the book (seed {seed}):\n  without its rows {want}\n  with them        {got}")
+        without, _ = run_on(D, None)
+        on_the_day, left = run_on(D)
+        check(left, f"{topic}: {probe}, first bar on {D}, has no row readable that day")
+        if on_the_day != without:
+            saw = saw or (seed, probe)
+        if out_of_age:
+            old, _ = run_on(D, "old")
+            check(old == without, f"{topic}: {probe}, listed on {D} with rows six years old, changes the book (seed "
+                                  f"{seed}):\n  without its rows {without}\n  with them        {old}")
+    check(saw or topic in LONG_HISTORY, f"{topic}: no line listed on {D} changes the book, so an unlisted one can't "
+                                        "be seen there: give the topic rows it selects from")
+    check(not (saw and topic in LONG_HISTORY), f"{topic}: a line listed on {D} changes the book, so it isn't one of "
+                                               "LONG_HISTORY")
+    print(f"  {topic}: a line not listed on the day leaves the book alone"
+          + (f"; listed that day it changes it (seed {saw[0]}, {saw[1]})" if saw else ", and holds no readable row"))
+
+
+def years_older(row, years):
+    """An FY row with its period end and filing dates `years` earlier."""
+    back = lambda d: (date.fromisoformat(d) - timedelta(days=365 * years)).isoformat()
+    out = {**row, "date": back(row["date"])}
+    out["dateEpoch"] = ep(date.fromisoformat(out["date"]))
+    out.update({c: back(row[c]) for c in ("filingDate", "acceptedDate") if row.get(c)})
+    return out
+
+
 # name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
@@ -1353,7 +1434,7 @@ def mutants(topics):
             try:
                 {"no_fy": no_fy, "undated": undated, "age_bound": age_bound, "stale": stale, "split_year": split_year,
                  "negative_wc": negative_wc, "prior_year": prior_year, "later_profit": later_profit,
-                 "quarter_lag": quarter_lag}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                 "quarter_lag": quarter_lag, "listed": listed}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -1373,6 +1454,8 @@ def main():
             seen = run(mod, topic, name, args.verbose)
             saw = "; ".join(f"seed {s}, {p} on {ex}" for ex, (s, p) in seen.items())
             print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
+        if getattr(mod, "LAG_RULES", {}).get("first_bar"):
+            listed(mod, topic)
         if topic in NO_FY_NONE:
             no_fy(mod, topic)
         if topic in AGE_BOUND:
