@@ -71,27 +71,14 @@ def main():
                         help="Output as JSON instead of table")
     args = parser.parse_args()
 
+    if args.cloud:
+        from cloud_runner import run_this_screen
+        run_this_screen("interest-coverage", args)
+        return
+
     exchanges, universe_name = resolve_exchanges(args)
     mktcap_threshold = get_mktcap_threshold(exchanges)
     mktcap_label = f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9 else f"{mktcap_threshold/1e6:.0f}M"
-
-    if args.cloud:
-        cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-        sql = build_screen_sql(exchanges, mktcap_threshold)
-        code = f"""
-from cr_client import CetaResearch
-cr = CetaResearch()
-results = cr.query('''{sql}''')
-for r in results:
-    print(f"{{r['symbol']:<8}} {{r.get('companyName','')[:30]:<32}} "
-          f"{{r['coverage']:>8}} {{r['debt_to_equity']:>6}} "
-          f"{{r['roe_pct']:>6}}% {{r['market_cap_bn']:>8}}B")
-"""
-        result = cr.execute_code(code, verbose=True)
-        print(result.get("stdout", ""))
-        if result.get("stderr"):
-            print(result["stderr"], file=sys.stderr)
-        return
 
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     sql = build_screen_sql(exchanges, mktcap_threshold)
