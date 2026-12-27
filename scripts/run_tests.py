@@ -120,6 +120,7 @@ def run(pending, jobs, timeout):
         if sig != signal.SIGHUP or signal.getsignal(sig) != signal.SIG_IGN:   # nohup ignores it: go on
             signal.signal(sig, stop)
     running, results = {}, []
+    ending = {}   # {a test over its time: when its group gets SIGKILL}
     try:
         while (pending or running) and not stopped:
             while pending and len(running) < jobs and not stopped:
@@ -143,13 +144,22 @@ def run(pending, jobs, timeout):
             for proc, (label, start, output) in list(running.items()):
                 if stopped:
                     break
-                done = exited(proc)
-                if not done and time.monotonic() - start < timeout:
+                now = time.monotonic()
+                if proc in ending:
+                    if group_left(proc):
+                        if now < ending[proc]:
+                            continue
+                        kill_group(proc)
+                    reason = f"timed out after {timeout}s"
+                elif exited(proc):
+                    reason = failure(kill_group(proc))
+                else:
+                    if now - start >= timeout:
+                        signal_group(proc, signal.SIGTERM)
+                        ending[proc] = now + GRACE
                     continue
-                code = kill_group(proc) if done else stop_groups([proc])
                 del running[proc]
                 with output:
-                    reason = failure(code) if done else f"timed out after {timeout}s"
                     results.append(report(label, start, reason, output))
             if running and not stopped and (not pending or len(running) == jobs):
                 time.sleep(0.05)

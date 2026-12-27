@@ -12,7 +12,6 @@ Every mutant of the three files must trip a check.
 Usage:
     python scripts/test_run_tests.py
 """
-import collections
 import contextlib
 import io
 import json
@@ -61,7 +60,7 @@ def stop(*_):
     p.kill()
     sys.exit(1)
 signal.signal(signal.SIGTERM, stop)
-mark([p.pid])
+mark([p.pid, os.getpid()])
 time.sleep(120)
 '''
 # the same in a child of the test, which itself dies at once on SIGTERM: this file's own test of the runner
@@ -103,8 +102,10 @@ def folder(sources, tests, shares=None):
 
 
 def start(runner, marks, args, env, hangup=signal.SIG_DFL):
-    """The runner, started with `hangup` as what SIGHUP does: SIG_IGN is what nohup gives it."""
-    return subprocess.Popen([sys.executable, str(runner), *args], env={**os.environ, "MARKS": str(marks), **env},
+    """The runner, started with `hangup` as what SIGHUP does: SIG_IGN is what nohup gives it. It doesn't inherit the
+    PYTHONUNBUFFERED a runner running this file sets."""
+    env = {**{k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}, "MARKS": str(marks), **env}
+    return subprocess.Popen([sys.executable, str(runner), *args], env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=marks,
                             preexec_fn=lambda: signal.signal(signal.SIGHUP, hangup))
 
@@ -230,6 +231,12 @@ def leftovers(sources):
         left = left_alive(marks["test_t"][0])
         if code != 1 or left:
             f.append(f"a test over its time {what}: exit {code}, {len(left)} left, {out}")
+    # one group's second to clean up must not give the test beside it more time
+    code, out, marks = run(sources, {"test_t": LEAVES + "time.sleep(120)\n", "test_u": MARK + "time.sleep(2.5)\nmark()\n"},
+                           "--jobs", "2", "--timeout", "2", "test_t", "test_u")
+    left_alive(marks["test_t"][0])
+    if not line(out, "FAIL", "test_u") or "test_u" in marks:
+        f.append(f"a test over its time beside one that is being stopped: exit {code}, {out}")
     code, out, marks = run(sources, {"test_l": LEAVES}, "test_l")
     left = left_alive(marks["test_l"][0])
     if code != 0 or left:
@@ -271,36 +278,35 @@ def stopped(sources):
     return f
 
 
+# put before the runner's last lines: the system refuses to start test_a
+REFUSE = '''
+start_one = launch
+def launch(name, share, output):
+    if name == "test_a":
+        raise OSError("no more processes")
+    return start_one(name, share, output)
+
+if __name__ == "__main__":'''
+
+
 def summary(sources):
     """The run ends with its wall time, its ten slowest processes, slowest first, and every failure's name. A test
     that can't be started is a failure, and the rest still runs."""
     slow = {f"test_{i:02d}": MARK + f"time.sleep({0.1 * i})\nmark()\n" for i in range(11)}
     code, out, _ = run(sources, {**slow, "test_a": FAIL, "test_b": FAIL}, "--jobs", "4")
     f, end = [], out[out.find("Wall time: "):]
-    rows = [(float(s), name) for s, name in re.findall(r"^ +([\d.]+)s  (\S+)$", end, re.M)]
-    if not re.match(r"Wall time: \d+\.\ds\nSlowest:\n", end) or len(rows) != 10 or rows != sorted(rows, reverse=True):
-        f.append(f"the summary's slowest: {end}")
+    times = {name: s for s, name in re.findall(r"^(?:ok|FAIL) +([\d.]+)s  (\S+)$", out, re.M)}
+    rows = re.findall(r"^ +([\d.]+)s  (\S+)$", end, re.M)
+    shown, rest = [float(s) for s, _ in rows], [float(times[n]) for n in times.keys() - {n for _, n in rows}]
+    if not re.match(r"Wall time: \d+\.\ds\nSlowest:\n", end) or len({n for _, n in rows}) != 10 or len(rows) != 10 \
+            or any(times.get(n) != s for s, n in rows) or shown != sorted(shown, reverse=True) or max(rest) > shown[-1]:
+        f.append(f"the summary's slowest: {out}")
     if code != 1 or sorted(re.findall(r"test_\w+", end[end.find("Failed:"):])) != ["test_a", "test_b"]:
         f.append(f"the summary's failures: {end}")
-
-    mod = load(sources["run_tests"], "run_tests")
-
-    def launch(name, _share, output):
-        if name == "test_a":
-            raise OSError("no more processes")
-        return subprocess.Popen([sys.executable, "-c", ""], stdout=output, start_new_session=True)
-
-    mod.launch, said = launch, io.StringIO()
-    handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-    try:
-        with contextlib.redirect_stdout(said):
-            results, _ = mod.run(collections.deque([("test_a", None), ("test_z", None)]), 1, 20)
-    finally:
-        for s, handler in handlers.items():
-            signal.signal(s, handler)
-    if [(name, bool(why)) for _, name, why in results] != [("test_a", True), ("test_z", False)] \
-            or "no more processes" not in said.getvalue():
-        f.append(f"a test that can't start: {results}, printed {said.getvalue()}")
+    refuses = {**sources, "run_tests": sources["run_tests"].replace('\nif __name__ == "__main__":', REFUSE)}
+    code, out, marks = run(refuses, {"test_a": PASS, "test_z": PASS}, "--jobs", "1")
+    if code != 1 or not line(out, "FAIL", "test_a") or "no more processes" not in out or "test_z" not in marks:
+        f.append(f"a test that can't start: exit {code}, {out}")
     return f
 
 
@@ -316,7 +322,6 @@ def marks_of_ready(marks):
 
 def load(text, name):
     mod = types.ModuleType(name)
-    mod.__file__ = str(SCRIPTS / f"{name}.py")
     exec(compile(text, name, "exec"), mod.__dict__)
     return mod
 
@@ -396,8 +401,8 @@ CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, summary, 
 MUTANTS = {
     "seconds omitted": ("run_tests", "{seconds:6.1f}s  ", "", passing),
     "gates omitted": ("run_tests", 'names.add("verify_floor_guard")', "pass", passing),
-    "all exits pass": ("run_tests", "failure(code) if done", "None if done", failing),
-    "only positive exits fail": ("run_tests", "failure(code) if done", "failure(max(0, code)) if done", failing),
+    "all exits pass": ("run_tests", "failure(kill_group(proc))", "failure(kill_group(proc) * 0)", failing),
+    "only positive exits fail": ("run_tests", "failure(kill_group(proc))", "failure(max(0, kill_group(proc)))", failing),
     "stop on first failure": ("run_tests", "while (pending or running)",
                               "while not any(r[2] for r in results) and (pending or running)", failing),
     "unknown names skipped": ("run_tests", 'parser.error(f"unknown test: {test!r}")', "continue", names),
@@ -414,7 +419,10 @@ MUTANTS = {
     "only the leader waited for": ("run_tests", "return signal_group(proc, 0)", "return proc.returncode is None", leftovers),
     "a killed test's output lost": ("run_tests", ', PYTHONUNBUFFERED="1"', "", failing),
     "the fastest named": ("run_tests", "sorted(results, reverse=True)", "sorted(results)", summary),
+    "one stop holds up the rest": ("run_tests", "ending[proc] = now + GRACE", "stop_groups([proc]); ending[proc] = now",
+                                   leftovers),
     "every process named": ("run_tests", "[:10]", "", summary),
+    "the slowest left out": ("run_tests", "[:10]", "[1:11]", summary),
     "failures not named": ("run_tests", '", ".join(failed)', "len(failed)", summary),
     "a test that can't start passes": ("run_tests", 'results.append(report(label, start, f"couldn\'t start: {exc}"))',
                                        "pass", summary),
