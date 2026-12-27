@@ -267,15 +267,25 @@ class Profiles:
                 ("SH", "X13", None, "Fourteen", True, 9), ("SHO", "X13", None, "Fifteen", True, 9),   # too few bars
                 ("SHORT", "X13", None, "Sixteen", True, 9), ("SHORTER", "X13", None, "Seventeen", True, 9),
                 ("PR", "X14", None, "Eighteen", True, 9), ("PRICED", "X14", None, "Nineteen", True, 9),
-                ("EA", "X15", None, "Twenty", True, 9), ("EARLY", "X15", None, "Twenty-one", True, 9)):
+                ("EA", "X15", None, "Twenty", True, 9), ("EARLY", "X15", None, "Twenty-one", True, 9),
+                ("RT", "X16", None, "Retired", True, 9), ("RTLIVE", "X16", None, "Live", True, 9),
+                ("ZV", "X17", None, "Repeats", True, 9), ("ZVLIVE", "X17", None, "Trades", True, 9),
+                ("TLA", "X18", None, "Thin", True, 9), ("TLB", "X18", None, "Thick", True, 9)):
             c.execute("INSERT INTO profile VALUES (?, 'NYSE', 'Tech', 'US', 'USD', ?, ?, ?, ?, false, false, ?)",
                       [sym, isin, cik, name, live, at])
         # four bars a line from 2 January, but for SHO (three), SH (none), PR (one unpriced) and EA (one before then)
-        c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE)")
-        c.execute("INSERT INTO stock_eod SELECT symbol, '2020-01-0' || i, CASE WHEN symbol = 'PR' AND i = 5 THEN 0.0 ELSE 5.0 END"
+        c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE, volume DOUBLE)")
+        c.execute("INSERT INTO stock_eod SELECT symbol, '2020-01-0' || i, CASE WHEN symbol = 'PR' AND i = 5 THEN 0.0 ELSE 5.0 END, 10"
                   " FROM (SELECT DISTINCT symbol FROM profile) p, range(2, 6) r(i)"
                   " WHERE symbol <> 'SH' AND NOT (symbol = 'SHO' AND i = 5)")
         c.execute("UPDATE stock_eod SET date = '2020-01-01' WHERE symbol = 'EA' AND date = '2020-01-02'")
+        # RT and ZV have no trade in the last 14 days: RT's last bar is 14 days back, ZV's of today has no volume.
+        # TLA trades less than TLB but for one day
+        ago = lambda n: str(datetime.now(timezone.utc).date() - timedelta(days=n))
+        c.executemany("INSERT INTO stock_eod VALUES (?, ?, 5.0, ?)", [
+            ("RT", ago(14), 10), ("RTLIVE", ago(13), 10), ("ZV", ago(0), 0), ("ZVLIVE", ago(0), 10),
+            ("TLA", ago(0), 9e9), ("TLB", ago(0), 10)])
+        c.execute("UPDATE stock_eod SET volume = NULL WHERE symbol = 'TLA' AND date < '2020-01-05'")
 
     def query(self, sql, format="json", **kw):
         self.strict = kw.get("strict")
@@ -287,11 +297,12 @@ class Profiles:
 
 
 CLIENT = Profiles()
-OTHERS = ["BHP", "CKB", "ISAA", "NMBB", "O'XX", "SHORTER"]
+OTHERS = ["BHP", "CKB", "ISAA", "NMBB", "O'XX", "RT", "SHORTER", "TLA", "ZV"]
 
 
 def screen_checks(mod):
-    """What the live screens leave out: of a company's lines with enough bars to pair, all but the shortest, then first."""
+    """What the live screens leave out: of a company's lines with enough bars to pair, all but the one that still
+    trades, then the shortest, the most traded, the first."""
     slept = []
     mod.time = types.SimpleNamespace(sleep=slept.append)
     CLIENT.fail_next = 1
@@ -309,7 +320,7 @@ def screen_checks(mod):
                         (mod.leave_out_sql(OTHERS, "p.symbol"), "profile p JOIN profile m ON p.symbol = m.symbol")):
         left = [s for (s,) in CLIENT.con.execute(f"SELECT DISTINCT p.symbol FROM {table} WHERE true {term} ORDER BY 1").fetchall()]
         if left != ["ALONE", "BBL", "CKA", "DE", "DEAD", "EA", "EARLY", "ISB", "NMA", "O'X", "OLD", "OLDER", "PR", "PRICED",
-                    "SH", "SHO", "SHORT"]:
+                    "RTLIVE", "SH", "SHO", "SHORT", "TLB", "ZVLIVE"]:
             yield f"leave_out_sql on {table}: left {left}"
 
 
@@ -317,9 +328,7 @@ DUP_ORDER = "ORDER BY p.trade_date, p.adjClose DESC NULLS LAST)"
 WINDOW = "p.trade_date >= '{year - 1}-01-01' AND p.trade_date < '{year}-01-01'"
 KEPT_TEST = "if a not in dropped and b not in dropped:"
 BUYABLE = "CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,"
-BARS_TEST = """ AND p.symbol IN (
-            SELECT symbol FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
-            GROUP BY symbol HAVING COUNT(*) > {int(min_days)})"""
+BARS_TEST = "HAVING COUNT(*) > {int(min_days)}"
 MUTANTS = {
     # the test itself
     "correlation of 0.995 is not a twin": ("4) >= {TWIN_CORR}", "4) > {TWIN_CORR}"),
@@ -369,12 +378,17 @@ MUTANTS = {
     "other lines: no retry on a rate limit": ("rows = _waiting(client).query(", "rows = client.query("),
     "other lines: every profile row": ("        QUALIFY {_PROFILE_RANK} = 1\n", ""),
     "other lines: the oldest profile row": ("ORDER BY p.fetchedAtEpoch DESC NULLS LAST", "ORDER BY p.fetchedAtEpoch ASC NULLS LAST"),
-    "other lines: the screen's filter ignored": ("FROM profile p WHERE {where} AND", "FROM profile p WHERE"),
-    "other lines: a line with too few bars stands for its company": (BARS_TEST, ""),
-    "other lines: one bar short is enough": ("HAVING COUNT(*) > {int(min_days)}", "HAVING COUNT(*) >= {int(min_days)}"),
+    "other lines: the screen's filter ignored": ("        WHERE {where}\n        QUALIFY", "        QUALIFY"),
+    "other lines: a line with too few bars stands for its company": (BARS_TEST, "HAVING true"),
+    "other lines: one bar short is enough": (BARS_TEST, BARS_TEST.replace(">", ">=")),
     "other lines: bars from before the window": ("CAST(date AS DATE) >= {since} AND", "true AND"),
     "other lines: unpriced bars counted": (">= {since} AND adjClose > 0", ">= {since}"),
-    "other lines: the first symbol kept, not the shortest": ("key=lambda s: (len(s), s)):", "key=lambda s: s):"),
+    "other lines: the first symbol kept, not the shortest": ('len(r["symbol"]), ', ""),
+    "other lines: a line that stopped trading kept": ('not r["traded"], ', ""),
+    "other lines: a thin line kept": ('-r["traded_value"], ', ""),
+    "other lines: one big day decides": ("MEDIAN(COALESCE(adjClose * volume, 0))", "MAX(COALESCE(adjClose * volume, 0))"),
+    "other lines: untraded days left out of the traded value": ("MEDIAN(COALESCE(adjClose * volume, 0))",
+                                                                "MEDIAN(adjClose * volume)"),
     "other lines: the kept lines returned": ("sorted(set(keys) - set(kept.values()))", "sorted(kept.values())"),
     "leave-out term on no line": ('    if not symbols:\n        return ""\n    names', '    names'),
     "quote not doubled": ('",".join(symbols).replace("\'", "\'\'")', '",".join(symbols)'),

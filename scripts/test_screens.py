@@ -556,12 +556,15 @@ NEAR_ONE = beside(1.1, lambda i, r: r + (0.005 if i == LAST_BAR else 0.0003 * (-
 SAME_DAYS = beside(1.7, lambda i, r: r + (0.02 if i == LAST_BAR else 0.012 * (-1) ** (i // 19) if i % 19 == 0 else 0.0))
 COMPANY = beside(2.3, lambda i, r: r + (0.02 if i == LAST_BAR else 0.002 * (-1) ** i))
 FROZEN = ({d: 20.0 for d in PA}, beside(2.9, lambda i, r: r)[0])
-# P is PA's company under a shorter ticker with ten bars, too few to pair: it must not stand for PA.
+# None of PA's company's other lines may stand for it: P, a shorter ticker with ten bars, too few to pair; O, a shorter
+# one that stopped trading 20 days ago; OA, first of its length and hardly traded.
 # PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would rank first
-PAIRS = sum((listed(s, sector=sector, bars=closes({(TODAY - d).days: px for d, px in px_by_day.items()}),
+PAIRS = sum((listed(s, sector=sector, bars=[((TODAY - d).days, px, 1.0 if s == "OA" else 1e6)
+                                             for d, px in px_by_day.items()],
                     fy_cap=True, country="US", industry="Software", isin=f"US{s}", cik=cik)
              for s, sector, px_by_day, cik in (
                  ("PA", "Technology", PA, "55"), ("P", "Technology", dict(sorted(PA.items())[-10:]), "55"),
+                 ("O", "Technology", {d: px for d, px in PA.items() if d <= day(20)}, "55"), ("OA", "Technology", PA, "55"),
                  ("PB", "Technology", PB, None), ("PC", "Energy", PB, None),
                  ("NA", "Technology", NEAR_ONE[0], None), ("NB", "Technology", NEAR_ONE[1], None),
                  ("SA", "Technology", SAME_DAYS[0], None), ("SB", "Technology", SAME_DAYS[1], None),
@@ -639,7 +642,7 @@ DATED = {
           "mktcap_b_bn": 5.0, "mktcap_ratio": 1.0}],
         ["PA", "PB", "Software", "1.0x"]),
 }
-# pairs-screening --universe: PC, and the eleven Technology lines less CB, whose company CA stands for
+# pairs-screening --universe: PC, and the Technology lines less CB, O and OA, whose companies CA and PA stand for
 PAIRS_UNIVERSE = ([{"sector": "Technology", "stocks": 10}, {"sector": "Energy", "stocks": 1}], ["Technology", "10"])
 # The date bounds each screen casts, one mutant each
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,

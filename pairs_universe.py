@@ -28,7 +28,7 @@ from datetime import date, timedelta
 
 from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LagRule, LtpExits,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map, query_parquet,
-                        remove_price_oscillations, utc_date, utc_epoch)
+                        remove_price_oscillations, screen_traded_sql, utc_date, utc_epoch)
 
 LAG_RULES = LAG_RULES_V2
 MIN_SIZE_USD = 100_000.0      # smallest median daily traded value of a candidate
@@ -177,22 +177,25 @@ def active_lines_sql(exchange_filter, mktcap):
 
 
 def other_lines(client, where, since, min_days):
-    """Screen symbols to omit: of a company's lines that can pair, all but the shortest, then first, symbol.
+    """Screen symbols to omit: of a company's lines that can pair, all but one. It keeps a line that still trades,
+    then the shortest symbol, the largest median traded value (in the lines' own currencies) and the first symbol.
 
     A line can pair with more than min_days bars from `since` (a SQL date) on: min_days common returns need one
     bar more. The rest reach no pair, so they neither stand for their company nor need leaving out.
     """
     rows = _waiting(client).query(f"""
-        SELECT p.symbol, p.isin, p.cik, p.companyName
-        FROM profile p WHERE {where} AND p.symbol IN (
-            SELECT symbol FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
-            GROUP BY symbol HAVING COUNT(*) > {int(min_days)})
+        SELECT p.symbol, p.isin, p.cik, p.companyName, traded_value, {screen_traded_sql("p.symbol")} AS traded
+        FROM profile p JOIN (
+            SELECT symbol, MEDIAN(COALESCE(adjClose * volume, 0)) AS traded_value
+            FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
+            GROUP BY symbol HAVING COUNT(*) > {int(min_days)}) USING (symbol)
+        WHERE {where}
         QUALIFY {_PROFILE_RANK} = 1
     """, strict=True)
     keys = company_keys(rows)
     kept = {}
-    for s in sorted(keys, key=lambda s: (len(s), s)):
-        kept.setdefault(keys[s], s)
+    for r in sorted(rows, key=lambda r: (not r["traded"], len(r["symbol"]), -r["traded_value"], r["symbol"])):
+        kept.setdefault(keys[r["symbol"]], r["symbol"])
     return sorted(set(keys) - set(kept.values()))
 
 
