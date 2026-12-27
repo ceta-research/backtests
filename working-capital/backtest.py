@@ -215,7 +215,7 @@ def screen_stocks(con, target_date, mktcap_min):
             WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Each income year with its own balance sheet (the nearest within 180 days), newest first:
-        -- the two can become public on different days, and a year counts once both have.
+        -- the two can become readable on different days, and a year counts once both have.
         years AS (
             SELECT inc.symbol, inc.revenue, inc.filing_epoch, bs.workingCapital,
                 ROW_NUMBER() OVER (PARTITION BY inc.symbol ORDER BY inc.filing_epoch DESC,

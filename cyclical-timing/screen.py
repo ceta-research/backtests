@@ -11,7 +11,7 @@ or under 10 with an entry price, the backtest would hold cash.
 
 The signal counts both twins with the same ISIN and counts a symbol twice if it
 has a second cyclical profile row. Annual figures enter on the day lag rule lr-3-listed
-makes them public. ROE is a fraction. The backtest rebalances only in July.
+makes them readable. ROE is a fraction. The backtest rebalances only in July.
 On another day the screen shows what a rebalance on that day's filings would decide.
 
 The default is the leg's latest good day (the latest common day with --global).

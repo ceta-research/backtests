@@ -1074,7 +1074,7 @@ Inside fully invested periods the files can't separate the dedup, the price-filt
 
 **Status:** Partly mitigated: the code dates fiscal-year rows by a lag rule, and results not yet rerun read them 45 days after the period end
 
-At a rebalance date a topic reads only the fiscal-year rows its lag rule makes public by then ([Filing Lag](#filing-lag)): each topic's `backtest.py` names its version. revenue-surprise's quarterly rows aren't dated by the rule and keep 45 days from the quarter's end.
+At a rebalance date a topic reads only the fiscal-year rows its lag rule makes readable by then ([Filing Lag](#filing-lag)): each topic's `backtest.py` names its version. revenue-surprise's quarterly rows aren't dated by the rule and keep 45 days from the quarter's end.
 
 **Implementation:** Each cached row holds its period end (`dateEpoch`, named `filing_epoch` in the code), the day the rule makes it public (`public_epoch`) and the first day a screen may read it (`avail_epoch`: the public day or, under lr-3-listed, the line's first bar when that is later). The screening queries filter on `avail_epoch <= rebalance_date`, and a limit on a row's public age counts from `public_epoch`. A results file written under a rule carries its `lag_rule` block. One without it comes from the earlier code, which filtered on `filing_epoch <= rebalance_date - 45 days` and read no filing date, whatever earlier versions of this document said.
 
