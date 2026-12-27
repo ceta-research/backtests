@@ -598,6 +598,9 @@ P = lambda *ks: [(f"P{k:02d}A", f"P{k:02d}B") for k in ks]
 ENTERED_2020 = P(0, 1, 2, 3, 5, 7, 10, 12, 13, 15, 16, 17, 18, 19)
 FILLED_2020 = {("P15A", "P15B"): ("2020-06-15", ["P15A"]), ("P16A", "P16B"): ("2020-06-17", ["P16B"]),
                ("P18A", "P18B"): ("2020-12-19", ["P18B"])}
+# P01AX repeats P01A. In 2019 both legs of Q1 and of Q2 drift along one smooth line, but for a jump, so their returns match.
+TWINS_2020 = [{"kept": "P01A", "dropped": "P01AX", "corr": 1.0}, {"kept": "Q1B", "dropped": "Q1A", "corr": 0.0004},
+              {"kept": "Q2B", "dropped": "Q2A", "corr": 0.0003}]
 ENTERED_2019 = [(f"Q{k}A", f"Q{k}B") for k in range(7)]   # Q7's A leg has no entry bar
 
 
@@ -651,7 +654,7 @@ def fixture_problems():
         out.append(f"2020 at offset 0: {off0['entered']} entered, {off0['missing']} missing exits")
     if (counts[2019]["candidates"], counts[2019]["sectors"], counts[2020]["candidates"], counts[2020]["same_company"],
             counts[2020]["no_cost_cap"], counts[2020]["twins"]) != (
-                16, 8, 59, 1, 1, [{"kept": "P01A", "dropped": "P01AX", "corr": 1.0}]):
+                16, 8, 57, 1, 1, TWINS_2020):
         out.append(f"the main leg's universe counts: {counts}")
     for exchange, entered, books in (("ZCASH", 2, (0, 0)), ("ZTHREE", 3, (2, 3)), ("ZFLAT", 0, (0, 0)), ("ZSIG", 2, (0, 0))):
         m = model(ranked(leg(exchange)[0], 2020)[:20], 2020, bounds={})
