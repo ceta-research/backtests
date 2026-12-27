@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Offline check of data_utils' shared screen inputs (no network): the prior-year pairing and the yield rule's inputs.
+"""Offline check of data_utils' shared screen inputs (no network): FY rows and the yield rule's inputs.
+
+The latest readable FY row wins even when its checked cap fails. Test each age boundary,
+the raw cap and figure tie-breaks, and check M's join on both symbol and fiscal year.
 
 prior_fy_sql pairs each company's current FY row with its latest row min_days to max_days before it, in the same
 reportedCurrency (NULL matches NULL). On typed rows, with UINTEGER and BIGINT epochs: a row 300 days back pairs and one
@@ -220,15 +223,52 @@ def drop_failures(mod):
     return f
 
 
+def latest_failures(mod):
+    with duckdb.connect() as con:
+        con.execute("""CREATE TABLE metrics_cache AS SELECT * FROM (VALUES
+            ('TIE', 50,  60, 2000, 9), ('TIE', 95, 101, 800, 8),
+            ('TIE', 70, 100,  300, 6), ('TIE', 70, 100, 400, NULL),
+            ('TIE', 70, 100,  400, 2), ('TIE', 70, 100, 400, 3),
+            ('RAW', 70,  80,  500, 7), ('OLD', 69,  99, 600, 4),
+            ('OUT', 65,  90,  900, 5), ('OUT', 85,  97, 700, 1)
+        ) AS m(symbol, filing_epoch, avail_epoch, marketCap, roe)""")
+        mod.empty_cap_check(con)
+        con.execute("""INSERT INTO cap_check(symbol, filing_epoch, rule, cap_div) VALUES
+            ('TIE', 70, 'divide', 4), ('RAW', 60, 'divide', 2), ('OUT', 85, 'ineligible', NULL)""")
+        sql = mod.checked_metrics_sql("roe")
+        got = con.execute(f"""SELECT symbol, filing_epoch, marketCap, cap_used, roe
+                              FROM ({sql}) WHERE rn = 1 ORDER BY symbol""", [100]).fetchall()
+        f = []
+        if got != [("OLD", 69, 600, 600, 4), ("OUT", 85, 700, None, 1),
+                   ("RAW", 70, 500, 500, 7), ("TIE", 70, 400, 100, 3)]:
+            f.append(f"latest checked rows: {got}")
+        for sql, lower, want in (
+                (mod.latest_fy_sql("metrics_cache", "roe", "roe DESC", "public"), 80, ["OLD", "OUT", "TIE"]),
+                (mod.checked_metrics_sql(age="filing"), 70, ["OUT", "RAW", "TIE"])):
+            got = con.execute(f"SELECT symbol FROM ({sql}) WHERE rn = 1 ORDER BY symbol", [100, lower]).fetchall()
+            if [s for s, in got] != want:
+                f.append(f"FY lower bound {lower}: {got}, want {want}")
+        return f
+
+
 def unit_failures(mod):
     f = []
     for t in ("UINTEGER", "BIGINT"):
         f += pair_failures(mod, t)
-    return f + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
+    return f + latest_failures(mod) + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
 
 
 # name: (old, new); every `old` must occur once in data_utils.py
 MUTANTS = {
+    "the cutoff day excluded": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}avail_epoch < ?{lower}"),
+    "a day of lookahead": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}avail_epoch <= ? + 1{lower}"),
+    "public age inclusive": ("{prefix}avail_epoch > ?", "{prefix}avail_epoch >= ?"),
+    "filing age exclusive": ("{prefix}filing_epoch >= ?", "{prefix}filing_epoch > ?"),
+    "oldest FY first": ("{prefix}filing_epoch DESC, {order}", "{prefix}filing_epoch ASC, {order}"),
+    "figure before cap": ('("marketCap", *figures)', '(*figures, "marketCap")'),
+    "lowest figure first": ('m.{name} DESC NULLS LAST', 'm.{name} ASC NULLS LAST'),
+    "another FY's adjustment": ("cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch", "cc.symbol = m.symbol"),
+    "unchecked rows lost": ("LEFT JOIN cap_check cc ON cc.symbol = m.symbol", "JOIN cap_check cc ON cc.symbol = m.symbol"),
     "lower bound 301 days": ("t.filing_epoch <= cur.curr_epoch - {lo}", "t.filing_epoch < cur.curr_epoch - {lo} - 86400"),
     "lower bound exclusive": ("t.filing_epoch <= cur.curr_epoch - {lo}", "t.filing_epoch < cur.curr_epoch - {lo}"),
     "upper bound exclusive": ("t.filing_epoch >= cur.curr_epoch - {hi}", "t.filing_epoch > cur.curr_epoch - {hi}"),

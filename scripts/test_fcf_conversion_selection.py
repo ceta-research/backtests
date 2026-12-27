@@ -58,6 +58,7 @@ from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V3, empty_cap_
 from costs import apply_costs, get_fx_per_usd   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 # asset growth's selection test: its screen dates and floor, and the checks both topics' screens share
+from window_mutants import fy_source, mutated  # noqa: E402
 from lag_fixture import readable_after   # noqa: E402
 from test_asset_growth_selection import D, D2, FLOOR, PUBLIC_AFTER, brazil_failures, diff, screen   # noqa: E402
 
@@ -639,14 +640,13 @@ def results_failures(src):
 RESULT_MUTANTS = {
     "costs ignore the leg's FX rate": [("tiered_cost(mc, fx_per_usd=fx)", "tiered_cost(mc)")],
     "costs at one baht, yen or pound a dollar": [("fx = get_fx_per_usd(exchanges)", "fx = 1.0")],
-    "run_single doesn't pass the FX rate": [("ur=ur, guard=guard, win=win, fx=fx,", "ur=ur, guard=guard, win=win,")],
+    "run_single doesn't pass the FX rate": [("sectors=sectors, fx=fx)", "sectors=sectors)")],
     "cost_model not written": [('"cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx} if use_costs else None',
                                 '"cost_model": None')],
     "cost_model written on a no-costs run": [('"fx_per_usd": fx} if use_costs else None', '"fx_per_usd": fx}')],
     "data_checks after the other blocks": [
-        ('    output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both\n', ""),
-        ("    if ltp_block:\n        output.update(", '    output["data_checks"] = dc.block()\n    if ltp_block:\n'
-                                                      "        output.update(")],
+        ('        output["data_checks"] = dc.block()\n        output.update(blocks)',
+         '        output.update(blocks)\n        output["data_checks"] = dc.block()')],
     "the switch always on": [("sectors = SectorExclusion(exclude_sector) if exclude_sector else None",
                               "sectors = SectorExclusion(exclude_sector or [])")],
     "the universe fetch without the sector column": [('extra_cols=("sector",), ', "")],
@@ -659,13 +659,8 @@ def mutant_results(source, mutants, check):
     """(survived, raised): the mutants no check catches, and those caught only by raising."""
     survived, broken = [], []
     for name, edits in mutants.items():
-        src = source
-        for old, new in edits:
-            if source.count(old) != 1:
-                print(f"test_fcf_conversion_selection: FAIL (mutant anchor not unique: {name})")
-                sys.exit(1)
-            src = src.replace(old, new)
-        got = check(src)
+        with mutated(source, edits) as src:
+            got = check(src)
         if not got:
             survived.append(name)
         elif any(f.startswith("error:") for f in got):
@@ -703,7 +698,7 @@ def main():
         for f in base:
             print("  ", f)
         sys.exit(1)
-    survived, broken = mutant_results(SRC, MUTANTS, failures)
+    survived, broken = mutant_results(fy_source(SRC), MUTANTS, failures)
     s3, b3 = mutant_results(SRC, RESULT_MUTANTS, costs_and_results_failures)
     s4, b4 = mutant_results(DU_SRC, DU_MUTANTS, du_line_end_failures)
     survived, broken = survived + s3 + s4, broken + b3 + b4

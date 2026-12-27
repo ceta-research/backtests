@@ -125,6 +125,7 @@ from data_utils import (DATA_CHECKS_V1, DataChecks, clean_price_cache, mark_nvdr
                         isin_dedup_sql, nvdr_twins_sql, apply_cap_rule, cap_check_sql, empty_cap_check,
                         filter_returns, get_prices, get_benchmark_return, remove_price_oscillations,
                         utc_epoch as ep, utc_date, CAP_INPUTS_DDL)
+import campaign_fixture   # noqa: E402
 from bulk_rows import insert_rows   # noqa: E402
 from gate_ltp import check_stage_a, has_ltp_keys, strip_ltp, first_diff   # noqa: E402
 import scan_results_invariant as sri   # noqa: E402
@@ -2441,11 +2442,12 @@ DEF_RULES = {
 }
 
 
-def rule_columns(src):
-    """The profile columns the universe rules read: each line named by its symbol, no fund flag."""
-    for col, typ in (("companyName", "VARCHAR"), ("cik", "VARCHAR"), ("isFund", "BOOLEAN"), ("isEtf", "BOOLEAN")):
-        src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+def rule_columns(src, version=1):
+    """The SET leg names each line by its symbol, with neither fund flag set."""
+    campaign_fixture.rule_columns(src, version)
     src.execute("UPDATE profile SET companyName = symbol, isFund = FALSE, isEtf = FALSE")
+    if version >= 3:
+        src.execute("UPDATE profile SET isAdr = FALSE")
 
 
 def window_bars(src, s):
@@ -2499,10 +2501,7 @@ def ry_source(src=None):
     included, ranks apart and stays under the 25% ceiling), or RY_ROWS' yields on its lines, DPS rising, payout 50%
     and reportedCurrency THB; and FY dividends paid that agree with the yield, in THB."""
     src = synthetic_source() if src is None else src
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
-    src.execute("UPDATE profile SET isAdr = FALSE")
+    rule_columns(src, version=4)
     for col, typ in (("dividendYield", "DOUBLE"), ("dividendPerShare", "DOUBLE"), ("dividendPayoutRatio", "DOUBLE"),
                      ("reportedCurrency", "VARCHAR")):
         src.execute(f"ALTER TABLE financial_ratios ADD COLUMN {col} {typ}")
@@ -2647,8 +2646,7 @@ def asset_growth_source():
     (fund-flagged) and AG_SER ('Ser Capital PCL', which ur-1's name terms remove) stay, and AG_BR_PREF holds
     its company's slot as a class twin."""
     src = synthetic_source()
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
+    rule_columns(src, version=2)
     src.execute("UPDATE profile SET companyName = 'Ser Capital PCL' WHERE symbol = ?", [AG_SER])
     src.execute("ALTER TABLE financial_ratios ADD COLUMN operatingProfitMargin DOUBLE")
     src.execute("UPDATE financial_ratios SET operatingProfitMargin = 0.2")
@@ -2756,14 +2754,13 @@ def asset_growth_rules_failures(src, tmp, mod=None, tag=""):
 
 # run_single's wiring of the guards to the screen, each broken in rising-yield's source: ry_rules_failures must fail
 RY_WIRING_MUTANTS = {
-    "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, listing",
-                                            "guard=guard,\n                                  listing"),
+    "the screen makes its own yield rule": ("yields=yields, listing=listing, verbose=verbose", "listing=listing, verbose=verbose"),
     "no listing guard block": ('        "listing_guard": lb,', ""),
     "the listing guard with no relisted list": ("YieldGuard(universe_name), ListingGuard()",
                                                 "YieldGuard(universe_name), ListingGuard(relisted=())"),
-    "the screen records no prior-year guard": ("dc=dc, ur=ur, guard=guard,\n", "dc=dc, ur=ur,\n"),
+    "the screen records no prior-year guard": ("partial(screen_stocks, ur=ur, guard=guard,", "partial(screen_stocks, ur=ur,"),
     "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
-    "the hand list never checked for stale entries": ("    yields.check_hand(con)\n", ""),
+    "the hand list never checked for stale entries": ("before_run=yields.check_hand, ", ""),
 }
 # rising-yield's synthetic run, at --end-year 2025: the July rebalances 2000 to 2024; every line's FY rows start in
 # 1998, so at the first no line but RY_GAPPY (with no current row yet) has an FY-2
@@ -2889,9 +2886,7 @@ def fcf_source():
     twin. FCF_SWITCH's FY2010 income row is in USD, so the pair guard counts it at 2011-07-01 (currency_mismatch)
     and it isn't ranked then."""
     src = synthetic_source()
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
-    src.execute("UPDATE profile SET isAdr = FALSE")
+    rule_columns(src, version=3)
     src.execute("ALTER TABLE financial_ratios ADD COLUMN operatingProfitMargin DOUBLE")
     src.execute("UPDATE financial_ratios SET operatingProfitMargin = 0.2")
     for s, (name, isin, cap, _) in FCF_ADDED.items():
@@ -2948,10 +2943,7 @@ def dg_source(src=None):
     columns: A05.BK's raw twice its adjDividend before its 2019 2:1 split and A07.BK's a fifth of it before its 2019
     1:5, both splits applied, so every line, the special names included, ranks from the 2000 screen on."""
     src = synthetic_source() if src is None else src
-    rule_columns(src)
-    for col, typ in (("isAdr", "BOOLEAN"), ("industry", "VARCHAR")):
-        src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
-    src.execute("UPDATE profile SET isAdr = FALSE")
+    rule_columns(src, version=4)
     src.execute("ALTER TABLE financial_ratios ADD COLUMN dividendPayoutRatio DOUBLE")
     src.execute("UPDATE financial_ratios SET dividendPayoutRatio = 0.4")
     src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
@@ -3010,18 +3002,15 @@ def wh52_source(src=None):
     returnOnEquity: the topic's metrics keep such rows, and check M must read them too."""
     src = synthetic_source() if src is None else src
     src.execute("UPDATE key_metrics SET returnOnEquity = NULL WHERE symbol = 'INFL.BK'")
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN isAdr BOOLEAN")
-    src.execute("UPDATE profile SET isAdr = FALSE")
+    rule_columns(src, version=4)
     for s, (name, isin, cap) in WH52_ADDED.items():
         src.execute("INSERT INTO profile VALUES (?, 'SET', 'TH', ?, 'Industrials', 5e10, TRUE, 'THB', ?, NULL, FALSE,"
-                    " FALSE, FALSE)", [s, isin, name])
+                    " FALSE, FALSE, NULL)", [s, isin, name])
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
             src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?)",
                         [s, fy.isoformat(), ep(fy), 1000.0 * 1.05 ** (y - 1998), (fy + timedelta(days=60)).isoformat()])
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
     traded = {r[0] for r in src.execute("SELECT date FROM stock_eod WHERE symbol = 'A00.BK'").fetchall()}
     src.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)",   # window_bars' rows on every A00.BK day
                     [(AG_BR_PREF, d.isoformat(), ep(d), price(AG_BR_PREF, d), price(AG_BR_PREF, d),
@@ -4006,14 +3995,16 @@ def hand_topic_failures(topic, src, tmp, mod_src=None):
     beside it; factor_review finds nothing. A topic that charges trades (COST_RATE_TOPICS) drifts its book on the
     booked return, so the row after the hand row pays for it: every row of the full-holdings file reproduces from
     its items (scripts/cost_conventions.py), and every row of both's portfolio_return_ltp is the ltp run's
-    portfolio_return. mod_src: the topic source to run (a mutant)."""
+    portfolio_return. mod_src: the shared run source to substitute (a mutant)."""
     import cost_conventions
     import factor_review as fr
 
     def load():
         if mod_src is None:
             return load_topic(topic)
-        return topic_from_text(mod_src, tmp, f"hand_mutant_{topic.replace('-', '_')}")
+        mod = load_topic(topic)
+        mod.window_backtest = topic_from_text(mod_src, tmp, f"hand_mutant_{topic.replace('-', '_')}")
+        return mod
 
     f = []
     base, _ = run_topic(topic, src, "ltp", "on", tmp, full_holdings=True, tag=".hand0")
@@ -4140,17 +4131,14 @@ VERSION_FR_MUTANTS = {
                                       'code = DATA_CHECKS_BY_VERSION["dc-4" if version == "dc-3" else version]'),
     "the joint swap not printed": ('print(f"  joint swap of', 'str(f"  joint swap of'),
 }
+HAND_CALL = "clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)"
 HAND_TOPIC_MUTANTS = {
     "the hand list applied after costs": (
-        "asset-growth",
-        "            clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)   # dc-3's hand list\n"
-        "            return clean, [apply_costs(rr, tiered_cost(mc)) if use_costs else rr for _, rr, mc in clean]",
-        "            clean = dc.hand([(s, apply_costs(rr, tiered_cost(mc)) if use_costs else rr, mc) for s, rr, mc in clean],"
-        " entry_date, exit_date, filled=ltp_fill, record=record)\n"
-        "            return clean, [rr for _, rr, mc in clean]"),
+        "asset-growth", HAND_CALL,
+        "clean = dc.hand([(s, apply_costs(rr, tiered_cost(mc)) if use_costs else rr, mc) for s, rr, mc in clean],"
+        " entry_date, exit_date, filled=ltp_fill, record=record)\n            return clean, [rr for _, rr, _ in clean], None"),
     "the both-branch's hand list skipped": (
-        "cyclical-timing",
-        "            c_ltp = dc.hand(c_ltp, entry_date, exit_date, filled=ltp_fill, record=False)\n", ""),
+        "cyclical-timing", HAND_CALL, HAND_CALL + " if record else clean"),
     "52-week-high's cost walk reads the returns from before the hand list": (
         "52-week-high",
         'walk.book("portfolio_return", results[-1], clean, rates, port_return)',
@@ -4171,10 +4159,7 @@ HAND_TOPIC_MUTANTS = {
         'walk.book("portfolio_return", results[-1], clean, rates, port_return)',
         'walk.book("portfolio_return", results[-1], [(s, booked[s] / entry_prices[s] - 1, mc) for s, _, mc in clean],'
         ' rates, port_return)'),
-    "rising-yield's hand list skipped": (
-        "rising-yield",
-        "            clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)   # dc-3's hand list\n",
-        ""),
+    "rising-yield's hand list skipped": ("rising-yield", HAND_CALL, "pass"),
 }
 
 
@@ -4207,16 +4192,28 @@ def gate15_failures():
         src = open(os.path.join(ROOT, t, "backtest.py")).read()
         if dc_wiring(ast.parse(src), n):
             f.append(f"gate 15 flags the real {t}: {dc_wiring(ast.parse(src), n)}")
-        mutants = {"cap restored": src.replace("max_single_return=None", "max_single_return=2.0", 1),
-                   "a floor on the raw cap": src.replace('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")', 1),
-                   "M not loaded": src.replace("load_cap_check(client", "print(client", 1),
-                   "dc dropped": src.replace("exit_method=exit_method, dc=dc)", "exit_method=exit_method)", 1),
-                   "LtpExits without cfg": src.replace("end_date=win.end_date, cfg=dc.cfg)", "end_date=win.end_date)", 1),
-                   "LtpExits on a fixed cfg": src.replace("cfg=dc.cfg)", "cfg=DATA_CHECKS_V1)", 1),
-                   "the hand list skipped once": src.replace("dc.hand(", "dc.hanx(", 1)}
-        for label, m in mutants.items():
-            check(m != src, f"gate 15 mutant {label} found nothing to change in {t}")
-            if not dc_wiring(ast.parse(m), n):
+        shared = pathlib.Path(ROOT, "window_backtest.py").read_text()
+        mutants = {
+            "cap restored": ("max_single_return=None", "max_single_return=2.0"),
+            "a floor on the raw cap": ('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")'),
+            "M not loaded": ("load_cap_check(client", "print(client"),
+            "M not joined": ("{checked_metrics_sql(", "{unchecked_metrics_sql("),
+            "dc dropped": ("exit_method=exit_method, dc=dc)", "exit_method=exit_method)"),
+            "dc dropped at run_leg": ("benchmark_name, t0,\n        dc=dc,", "benchmark_name, t0,\n        dc=None,"),
+            "dc dropped at run_periods": ("dc=dc, select=", "dc=None, select="),
+            "LtpExits without cfg": ("end_date=win.end_date, cfg=dc.cfg)", "end_date=win.end_date)"),
+            "LtpExits on a fixed cfg": ("cfg=dc.cfg)", "cfg=DATA_CHECKS_V1)"),
+            "LtpExits on another leg's cfg": ("cfg=dc.cfg)", "cfg=other.cfg)"),
+            "the hand list skipped once": ("dc.hand(", "dc.hanx("),
+            "the wrong hand list": ("dc.hand(", "other.hand("),
+            "the shared callback uses drop": ("win=win, exit_method=exit_method, dc=dc)",
+                                              'win=win, exit_method="drop", dc=dc)'),
+        }
+        for label, (old, new) in mutants.items():
+            text = shared if old in shared else src
+            m = text.replace(old, new, 1)
+            check(m != text, f"gate 15 mutant {label} found nothing to change in {t}")
+            if not dc_wiring(ast.parse(src if text is shared else m), n, ast.parse(m if text is shared else shared)):
                 f.append(f"gate 15 misses {label} in {t}")
         # the gate reads from the source whether the topic's results state their cost convention
         if writes_turnover(ast.parse(src)) != (t in COST_RATE_TOPICS):
@@ -4241,20 +4238,21 @@ def gate15_failures():
                 if dc_wiring(ast.parse(src.replace(own, name)), n):
                     f.append(f"gate 15 flags {t} naming {name}: {dc_wiring(ast.parse(src.replace(own, name)), n)}")
             for label, old, new in (
-                ("same_bars skipped", "    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)\n", ""),
+                ("same_bars skipped", "same_bars_block = dc.same_bars", "same_bars_block = other"),
                 ("same_bars drops ur", "dc.same_bars(con, results, ur=ur,", "dc.same_bars(con, results,"),
                 ("same_bars wrong receiver", "dc.same_bars(con, results, ur=ur,", "other.same_bars(con, results, ur=ur,"),
-                ("same_bars key omitted", '        **({"same_bars": same_bars_block} if same_bars_block else {}),\n', ""),
-                ("same_bars written to unused dict",
-                 '        **({"same_bars": same_bars_block} if same_bars_block else {}),\n    })',
-                 '    })\n    _unused = {"same_bars": same_bars_block}'),
-                ("same_bars value ignored", '"same_bars": same_bars_block', '"same_bars": None'),
+                ("same_bars wrong universe", "dc.same_bars(con, results, ur=ur,", "dc.same_bars(con, results, ur=None,"),
+                ("same_bars key omitted", 'output["same_bars"] = same_bars_block', "pass"),
+                ("same_bars written to unused dict", 'output["same_bars"]', 'unused["same_bars"]'),
+                ("same_bars value ignored", 'output["same_bars"] = same_bars_block', 'output["same_bars"] = None'),
             ):
-                m = src.replace(old, new, 1)
-                check(m != src, f"gate 15 dc-3 mutant {label} found nothing to change in {t}")
+                check(shared.count(old) == 1, f"gate 15 dc-3 mutant {label} needs one anchor in the shared run")
                 for name in names:
-                    if not dc_wiring(ast.parse(m.replace(own, name)), n):
+                    if not dc_wiring(ast.parse(src.replace(own, name)), n, ast.parse(shared.replace(old, new))):
                         f.append(f"gate 15 misses {label} in {t} naming {name}")
+    for stmt in ("import window_backtest", "from window_backtest import run_periods as run"):
+        if not dc_uses(ast.parse(stmt)):
+            f.append(f"gate 15 misses {stmt} outside the list")
     for name in ("DATA_CHECKS_V4", "DATA_CHECKS_BY_VERSION", "FACTOR_HAND_V4"):
         if not dc_uses(ast.parse(f"from data_utils import {name}\n")):
             f.append(f"gate 15 doesn't read {name} outside the list as a use")
@@ -4819,7 +4817,7 @@ def topic_cases(expect, expect_fail):
                                                 tag=".notwins", mod=m)[0]))
 
     def hand_mutant(tmp, label, topic, old, new):
-        src = open(os.path.join(ROOT, topic, "backtest.py")).read()
+        src = pathlib.Path(ROOT, "window_backtest.py").read_text()
         check(src.count(old) == 1, f"hand mutant {label}: anchor found {src.count(old)} times")
         expect_fail(f"H {label}", hand_topic_failures(topic, leg(topic), tmp, mod_src=src.replace(old, new, 1)))
 

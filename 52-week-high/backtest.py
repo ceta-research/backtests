@@ -54,19 +54,18 @@ from datetime import date, datetime, timedelta
 from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import window_backtest
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
-                        entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
+from data_utils import (query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        campaign_listing_condition, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
-                        load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
+                        load_splits, empty_cap_check, checked_metrics_sql, CAP_FAIL_TEST,
                         UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V4, without_lines_sql,
                         RowGuard, guarded_sql)
-from metrics import (compute_metrics, format_metrics,
-                     period_accounting)
-from costs import tiered_cost, TradeWalk, get_fx_per_usd
+from metrics import period_accounting
+from costs import get_fx_per_usd
 from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold)
 
@@ -324,14 +323,7 @@ def _candidates_sql(target_date, cap_test, events=False, clips=None):
 
     # Duplicates sort by close, high, volume DESC NULLS LAST: fixed frames, untraded twin outside the traded bar's frame.
     return f"""
-        WITH km AS (
-            SELECT m.symbol, m.marketCap, m.filing_epoch,
-                {cap_used_sql()} AS cap_used,
-                ROW_NUMBER() OVER (PARTITION BY m.symbol ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache m
-            LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.avail_epoch <= ?
-        ),
+        WITH km AS ({checked_metrics_sql()}),
         eligible AS (
             SELECT km.symbol, km.cap_used AS marketCap{extra}
             FROM km
@@ -406,7 +398,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False, offset_days=1, dc
     late = ur.not_started(target_date) if ur is not None else []
     gone = ur.ended(target_date) if ur is not None else []
     left_out = late + gone
-    clips = {s: ur.starts[s][0] for s in ur.clips} if ur is not None else {}
+    clips = ur.clip_days() if ur is not None else {}
     sql = partial(_candidates_sql, target_date, clips=clips)
     candidates = without_lines_sql(sql("km.cap_used > ?"), left_out)
     pool = _signaled(candidates)
@@ -449,151 +441,12 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
 
     Costs follow the "trades" convention: the loop notes each series' book and mean return per row on a
     costs.TradeWalk, which takes each series' costs off its rows after the loop."""
-    results = []
-    dc = dc if dc is not None else DataChecks("uncapped", DATA_CHECKS)
-    win = win if win is not None else RunWindow.typed()
-    walk = TradeWalk.for_run(exit_method, use_costs)
-
-    for i in range(len(rebalance_dates) - 1):
-        entry_date = rebalance_dates[i]
-        exit_date = rebalance_dates[i + 1]
-        x_off = win.exit_offset(exit_date, offset_days)
-
-        portfolio = screen_stocks(con, entry_date, mktcap_min, verbose=verbose, offset_days=offset_days, dc=dc, ur=ur,
-                                  guard=guard)
-
-        bench_return = get_benchmark_return(
-            con, benchmark_symbol, entry_date, exit_date, offset_days=offset_days, exit_offset_days=x_off)
-
-        if len(portfolio) < MIN_STOCKS:
-            results.append({
-                "rebalance_date": entry_date.isoformat(),
-                "exit_date": exit_date.isoformat(),
-                "portfolio_return": 0.0,
-                "spy_return": bench_return,
-                "stocks_held": 0,
-                "screened": len(portfolio),
-                "entry_buyable": None,
-                "entry_unpriced": None,
-                "min_stocks": MIN_STOCKS,
-                **dc.row(entry_date, screened=True, priced=False),
-                "holdings": f"CASH ({len(portfolio)} passed, need {MIN_STOCKS})",
-            })
-            walk.cash()
-            if verbose:
-                print(f"    {entry_date}: {len(portfolio)} passed (< {MIN_STOCKS}), CASH")
-            continue
-
-        symbols = [s for s, _, _ in portfolio]
-        mcaps = {s: mc for s, mc, _ in portfolio}
-
-        entry_prices = get_prices(con, symbols, entry_date, offset_days=offset_days)
-        exit_prices = get_prices(con, symbols, exit_date, offset_days=x_off)
-
-        symbol_data = [(sym, entry_prices.get(sym), exit_prices.get(sym), mcaps.get(sym))
-                       for sym in symbols]
-        # screened names the strategy can't buy at entry (no bar, or under the floor): the book is the rest
-        unpriced = sorted(s for s in symbols if not entry_usable(entry_prices.get(s), MIN_ENTRY_PRICE))
-        # LTP fills only for periods that clear the entry-side cash guard below.
-        ltp_fill = (ltp.fill(symbols, entry_prices, exit_prices, entry_date, exit_date,
-                             offset_days=offset_days, min_entry_price=MIN_ENTRY_PRICE)
-                    if ltp and entry_buyable(symbol_data, min_entry_price=MIN_ENTRY_PRICE) >= MIN_STOCKS else {})
-        exit_ltp = {**exit_prices, **ltp_fill}
-
-        def book(xmap, verbose=verbose, record=True):
-            # symbol_data with the exit slot taken from xmap: the booked names, their returns before costs, and
-            # each name's one-way rate (None on a no-costs run)
-            clean, skipped = filter_returns([(sym, ep, xmap.get(sym), mcap) for sym, ep, _, mcap in symbol_data],
-                                            min_entry_price=MIN_ENTRY_PRICE,
-                                            max_single_return=None,   # no return cap (data checks dc-3)
-                                            verbose=verbose)
-            clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)   # dc-3's hand list
-            rates = {s: tiered_cost(mc, fx_per_usd=fx) if use_costs else None for s, _, mc in clean}
-            return clean, [rr for _, rr, _ in clean], rates
-
-        booked = exit_ltp if exit_method == "ltp" else exit_prices
-        clean, returns, rates = book(booked)
-
-        # The cash rule has to be re-checked HERE, not just on the screen count.
-        # Screening can pass 30 names while only a handful of them have a usable
-        # ENTRY price, and averaging 1-4 survivors reports a single stock's year
-        # as a diversified portfolio return.
-        #
-        # Checked on `buyable`, NOT on len(clean). filter_returns also drops a
-        # name for a missing EXIT price, which is not knowable on the rebalance
-        # date (this topic sets no return cap; a cap would be a second such drop).
-        # Deciding cash from those is look-ahead and it flatters: a period the
-        # strategy really held and really lost gets rewritten as a flat 0.0%. If
-        # the book cleared the floor at entry the strategy ENTERED, so the
-        # exit-side survivors are averaged below exactly as they were before this
-        # guard existed. That survivor-averaging has its own known weakness; it
-        # is pre-existing, logged in DATA_QUALITY_ISSUES.md, and deliberately
-        # not changed here.
-        buyable = entry_buyable(symbol_data, min_entry_price=MIN_ENTRY_PRICE)
-        if buyable < MIN_STOCKS:
-            # window bars only: T's bar events, no book to flag
-            dc.prices(con, entry_date, exit_date, symbol_data, offset_days, MIN_ENTRY_PRICE, held=False,
-                      exit_offset_days=x_off)
-            results.append({
-                "rebalance_date": entry_date.isoformat(),
-                "exit_date": exit_date.isoformat(),
-                "portfolio_return": 0.0,
-                "spy_return": bench_return,
-                "stocks_held": 0,
-                "screened": len(portfolio),
-                "entry_buyable": buyable,
-                "entry_unpriced": unpriced,
-                "min_stocks": MIN_STOCKS,
-                **dc.row(entry_date, screened=True, priced=True),
-                "holdings": f"CASH ({buyable} buyable at entry of {len(portfolio)} screened)",
-            })
-            walk.cash()
-            if verbose:
-                print(f"    {entry_date}: only {buyable} of {len(portfolio)} screened "
-                      f"names were buyable at entry (< {MIN_STOCKS}), CASH")
-            continue
-
-        port_return = sum(returns) / len(returns) if returns else 0.0   # before costs
-        avg_prox = sum(p for _, _, p in portfolio) / len(portfolio)
-        # window bars only (never the LTP fills): T's bar events, L and F's flags
-        dc.prices(con, entry_date, exit_date, symbol_data, offset_days, MIN_ENTRY_PRICE, held=True,
-                  exit_offset_days=x_off)
-
-        results.append({
-            "rebalance_date": entry_date.isoformat(),
-            "exit_date": exit_date.isoformat(),
-            "portfolio_return": round(port_return, 6),
-            "spy_return": round(bench_return, 6) if bench_return is not None else None,
-            "stocks_held": len(returns),
-            "screened": len(portfolio),
-            "entry_buyable": buyable,
-            "entry_unpriced": unpriced,
-            "min_stocks": MIN_STOCKS,
-            **dc.row(entry_date, screened=True, priced=True),
-            "avg_proximity_ratio": round(avg_prox, 4),
-            "holdings": ",".join(sym for sym, _, _ in clean),
-            **dc.holdings_full(con, clean, entry_prices, booked, ltp_fill if exit_method == "ltp" else {},
-                               entry_date, exit_date, offset_days, ltp, exit_offset_days=x_off, cost_rates=rates),
-        })
-        walk.book("portfolio_return", results[-1], clean, rates, port_return)
-        if exit_method == "both":
-            c_ltp, r_ltp, rates_ltp = book(exit_ltp, verbose=False, record=False)
-            mean_ltp = sum(r_ltp) / len(r_ltp) if r_ltp else 0.0
-            results[-1].update({"portfolio_return_ltp": round(mean_ltp, 6),
-                                "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
-            walk.book("portfolio_return_ltp", results[-1], c_ltp, rates_ltp, mean_ltp)
-
-        if verbose:
-            note = " before costs" if use_costs else ""   # a row's costs are known only after the loop
-            excess = ""
-            if bench_return is not None:
-                excess = f"  ex={((port_return - bench_return) * 100):+.1f}%{note}"
-            print(f"    {entry_date}: {len(returns)} stocks (avg prox={avg_prox:.3f}), "
-                  f"port={port_return * 100:.1f}%{note}, "
-                  f"bench={bench_return * 100 if bench_return else 0:.1f}%{excess}")
-
-    walk.apply()
-    return results
+    return window_backtest.run_periods(
+        con, rebalance_dates, mktcap_min, use_costs, verbose, offset_days, benchmark_symbol, ltp, win,
+        exit_method=exit_method, dc=dc, select=partial(screen_stocks, verbose=verbose, ur=ur, guard=guard),
+        get_prices=get_prices, get_benchmark_return=get_benchmark_return, cfg=DATA_CHECKS,
+        MIN_STOCKS=MIN_STOCKS, MIN_ENTRY_PRICE=MIN_ENTRY_PRICE,
+        fx=fx, trades=True, average=("avg_proximity_ratio", 4, " (avg prox={:.3f})"))
 
 
 def build_output(metrics, annual, valid, results, universe_name, frequency, periods_per_year,
@@ -660,6 +513,18 @@ def build_output(metrics, annual, valid, results, universe_name, frequency, peri
     }
 
 
+def _report(ur, guard, lag, fx, use_costs):
+    ub, gb = ur.block(), guard.block()
+    print(f"  Universe rules: {ub['ordinary_shares']['removed_count']} lines not ordinary shares "
+          f"{ub['ordinary_shares']['by_reason']}; signal guard: {gb['dropped']} unranked {gb['by_reason']}")
+    return {
+        "universe_rules": ub,            # the fetch's removals and the screen's stand-ins: equal in drop, ltp and both
+        "signal_guard": gb,              # the screen only: equal in drop, ltp and both
+        "lag_rule": lag.block(),         # the screen's FY reads: equal in drop, ltp and both
+        "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx, "turnover": "trades"} if use_costs else None,
+    }
+
+
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
                risk_free_rate, verbose, output_path=None, offset_days=1, exit_method="drop",
                data_checks="on", full_holdings=False, *, win):
@@ -670,7 +535,6 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     tier at that rebalance (cost_rate), charged on what the name trades there and on its sale at the next
     rebalance if it leaves. win: the run's data_utils.RunWindow (main builds it from --end-date or --end-year)."""
     win = win.for_leg(universe_name)
-    periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
     rules = leg_rules(exchanges, data_checks, full_holdings)
     dc, ur, guard, lag = rules["dc"], rules["ur"], rules["guard"], rules["lag"]
     fx = get_fx_per_usd(exchanges)   # local currency per USD: the cost tiers' breakpoints in the leg's currency
@@ -693,94 +557,13 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag)
-    if con is None:
-        print("No data available. Skipping.")
-        return None
-    fetch_time = time.time() - t0
-    print(f"\nData fetched in {fetch_time:.0f}s")
-
-    print(f"\nPhase 2: Running {frequency} backtest ({rebalance_dates[0]} to {rebalance_dates[-1]})...")
-    t1 = time.time()
-    # LTP reads remote stock_eod: check T's rules (dc-3's rule S among them) clean a fill on the remote path only.
-    ltp = (LtpExits(cr, con, verbose=verbose, traded_only=dc.on, end_date=win.end_date, cfg=dc.cfg)
-           if exit_method != "drop" else None)
-    results = run_backtest(con, rebalance_dates, mktcap_threshold,
-                           use_costs=use_costs, verbose=verbose,
-                           offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, ur=ur, guard=guard, win=win, fx=fx, exit_method=exit_method, dc=dc)
-    win.mark(results)
-    bt_time = time.time() - t1
-    print(f"Backtest completed in {bt_time:.0f}s")
-    print(f"  {dc.summary()}")
-    ub, gb = ur.block(), guard.block()
-    print(f"  Universe rules: {ub['ordinary_shares']['removed_count']} lines not ordinary shares "
-          f"{ub['ordinary_shares']['by_reason']}; signal guard: {gb['dropped']} unranked {gb['by_reason']}")
-
-    valid = [r for r in results if r["portfolio_return"] is not None and r["spy_return"] is not None]
-    if not valid:
-        print("No valid periods. Skipping.")
-        con.close()
-        return None
-
-    port_returns = [r["portfolio_return"] for r in valid]
-    spy_returns = [r["spy_return"] for r in valid]
-
-    fractions = win.fractions(valid)
-    metrics = compute_metrics(port_returns, spy_returns, periods_per_year,
-                              risk_free_rate=risk_free_rate, fractions=fractions)
-    print(format_metrics(metrics, "52W-High Proximity", benchmark_name))
-    ltp_block = (ltp.results_block(exit_method, valid, periods_per_year, risk_free_rate, fractions=fractions)
-                 if ltp else None)
-    if ltp_block:
-        dc.annotate_ltp(con, ltp, ltp_block)   # F's flags on the fills, inside the ltp block
-
-    # B006: count over `executed` (every rebalance the strategy actually ran),
-    # not `valid` (only those the benchmark can also price). Keeps the honest
-    # full-window cash rate: an OSL leg that sat in cash before ^OSEAX starts
-    # still sat in cash. invested_periods is derived in period_accounting.
-    executed = [r for r in results if r["portfolio_return"] is not None]
-    cash_periods = sum(1 for r in executed if r["stocks_held"] == 0)
-    invested = [r["stocks_held"] for r in executed if r["stocks_held"] > 0]
-    avg_stocks = sum(invested) / len(invested) if invested else 0
-    print(f"\n  Cash periods: {cash_periods} / {len(executed)}")
-    print(f"  Avg stocks (invested): {avg_stocks:.1f}")
-
-    annual, partial_year = win.annual(valid, periods_per_year)
-    if annual:
-        bench_label = benchmark_name[:10]
-        print(f"\n  {'Year':<8} {'52W-High':>10} {bench_label:>10} {'Excess':>10}")
-        print("  " + "-" * 40)
-        for ar in with_partial_year(annual, partial_year):
-            print(f"  {ar['year']:<8} {ar['portfolio']*100:>9.1f}% {ar['benchmark']*100:>9.1f}% "
-                  f"{ar['excess']*100:>+9.1f}%")
-
-    total_time = time.time() - t0
-    print(f"\n  Total time: {total_time:.0f}s (fetch: {fetch_time:.0f}s, backtest: {bt_time:.0f}s)")
-
-    same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)
-    output = build_output(metrics, annual, valid, results, universe_name,
-                          frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
-                   "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
-    output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both
-    output.update({
-        "universe_rules": ub,            # the fetch's removals and the screen's stand-ins: equal in drop, ltp and both
-        "signal_guard": gb,              # the screen only: equal in drop, ltp and both
-        "lag_rule": lag.block(),         # the screen's FY reads: equal in drop, ltp and both
-        "cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx, "turnover": "trades"} if use_costs else None,
-        **({"same_bars": same_bars_block} if same_bars_block else {}),
-    })
-    if ltp_block:
-        output.update({"exit_method": exit_method, "ltp": ltp_block})
-
-    if output_path:
-        os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
-        with open(output_path, "w") as f:
-            json.dump(output, f, indent=2)
-        print(f"\n  Results saved to {output_path}")
-
-    con.close()
-    return output
+    return window_backtest.run_leg(
+        cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
+        offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
+        dc=dc, ur=ur, build_output=build_output,
+        run_backtest=partial(run_backtest, ur=ur, guard=guard, fx=fx),
+        report=partial(_report, ur, guard, lag, fx, use_costs),
+        title="52W-High Proximity", table=dict(label="52W-High", width=10, rule=40))
 
 
 def main():

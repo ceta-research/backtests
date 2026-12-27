@@ -29,6 +29,7 @@ import os
 import sys
 import tempfile
 import types
+from unittest.mock import patch
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -40,8 +41,10 @@ PATH = os.path.join(ROOT, "dividend-growth", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from window_mutants import fy_source, mutated  # noqa: E402
 import test_data_checks as tdc  # noqa: E402
 import test_52wh_selection as wh  # noqa: E402  (NoWalk, WalkCalled, bound, load, screen_main)
+from data_utils import UniverseRules  # noqa: E402
 from cli_utils import get_mktcap_threshold  # noqa: E402
 from costs import get_fx_per_usd  # noqa: E402
 
@@ -213,11 +216,11 @@ MUTANTS = {
     "cut before the dedup": ("FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol\n",
                              "FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol ORDER BY"
                              f" s.consecutive_years DESC, p.marketCap DESC, s.symbol LIMIT {CUT}\n"),
-    "the payout read without the lag rule": ("FROM ratios_cache WHERE avail_epoch <= ?",
-                                             "FROM ratios_cache WHERE ? IS NOT NULL"),
+    "the payout read without the lag rule": ("FROM ratios_cache\n            WHERE avail_epoch <= ?",
+                                             "FROM ratios_cache\n            WHERE ? IS NOT NULL"),
     "the market cap read without the lag rule": ("WHERE m.avail_epoch <= ?", "WHERE ? IS NOT NULL"),
-    "the cash flow read without the lag rule": ("FROM cashflow_cache WHERE avail_epoch <= ?",
-                                                "FROM cashflow_cache WHERE ? IS NOT NULL"),
+    "the cash flow read without the lag rule": ("FROM cashflow_cache\n            WHERE avail_epoch <= ?",
+                                                "FROM cashflow_cache\n            WHERE ? IS NOT NULL"),
     "the universe on ur-3's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V5",
                                      "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V3"),
     "the universe on ur-4's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V5",
@@ -468,8 +471,11 @@ REC_LINES = {
 }
 
 
-class _Rules:
-    starts, clips = {"CLIP": ("2016-01-01", "a line start"), "START": ("2016-01-01", "a line start")}, ["CLIP"]
+def clip_rules():
+    ur = UniverseRules()
+    ur.starts = {s: ("2016-01-01", "a line start") for s in ("CLIP", "START")}
+    ur.clips = ["CLIP"]
+    return ur
 
 
 def record_con(lines=REC_LINES, prices=REC_PRICES, days=(D21,)):
@@ -507,7 +513,7 @@ LAG_FLAGS = {"LAGGED": [f"{y}-05-15" for y in range(2014, 2021)], "DROPPED": ["2
 def flag_failures(mod):
     rec = mod.StreakRecord()
     con = record_con(LAG_LINES, {"LAGGED": (7.25, 7.25), ("DROPPED", D21): (7.25, 7.25)}, (D20, D21))
-    rec.build(con, _Rules())
+    rec.build(con, clip_rules())
     rec.record(con, D20, ["CLEAN"], 1)
     rec.record(con, D21, sorted(LAG_LINES), 1)
     lines = {x["symbol"]: x for x in rec.periods[1]["lines"]}
@@ -520,7 +526,7 @@ def record_failures(src):
         mod = load(src)
         rec = mod.StreakRecord()
         con = record_con()
-        rec.build(con, _Rules())
+        rec.build(con, clip_rules())
         rec.record(con, D21, sorted(REC_LINES), 1)
         blk = rec.block()
         out = flag_failures(mod)
@@ -611,9 +617,9 @@ def results_failures(src):
                 if tdc.run_topic(TOPIC, dg_leg(), method, "on", tmp, mod=mod)[0]["dividend_streak"] != on["dividend_streak"]:
                     return [f"dividend_streak differs between exit methods ltp and {method}"]
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
-            mod.TradeWalk = wh.NoWalk
             try:
-                free = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod, use_costs=False, tag=".free")[0]
+                with patch.object(mod.window_backtest, "TradeWalk", wh.NoWalk):
+                    free = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod, use_costs=False, tag=".free")[0]
             except wh.WalkCalled:
                 return ["a no-costs run walks a series"]
     except Exception as e:
@@ -634,8 +640,10 @@ RESULTS_MUTANTS = {
         "    load_splits(client, con, sym_filter_sql if checks else '1=0', verbose=verbose)"),
     "a no-costs run walks the series": ("TradeWalk.for_run(exit_method, use_costs)", "TradeWalk.for_run(exit_method, True)"),
     "cost_model written on a no-costs run": ('"turnover": "trades"} if use_costs else None,', '"turnover": "trades"},'),
-    "dividend_streak depends on the exit method": ('        "dividend_streak": sb,',
-                                                   '        "dividend_streak": {**sb, "exit_method": exit_method},'),
+    "dividend_streak depends on the exit method": (
+        'report=partial(_report, ur, streak, lag, fx, use_costs),',
+        'report=lambda: dict(_report(ur, streak, lag, fx, use_costs),'
+        ' dividend_streak={**streak.block(), "exit_method": exit_method}),'),
     "dividend_streak after lag_rule": (
         '        "dividend_streak": sb,           # the screen only: equal in drop, ltp and both\n'
         '        "lag_rule": lag.block(),         # the screen\'s FY reads: equal in drop, ltp and both\n',
@@ -688,12 +696,11 @@ def screen_failures(src):
     try:
         with wh.bound("backtest", load(SRC)):
             mod = wh.load(src, SCREEN_PATH)
-        mod.datetime = clock(NO_STREAK_DAY)
-        with contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(mod.screens, "datetime", clock(NO_STREAK_DAY)), contextlib.redirect_stdout(io.StringIO()):
             got = mod.screen(tdc.FakeClient(dg_leg()), ["SET"], SCREEN_DAY)
         want = backtest_picks()
-        mod.datetime = clock(SCREEN_DAY)
-        out = wh.screen_main(mod, tdc.FakeClient(dg_leg()), ["--exchange", "SET", "--csv"], err)
+        with patch.object(mod.screens, "datetime", clock(SCREEN_DAY)):
+            out = wh.screen_main(mod, tdc.FakeClient(dg_leg()), ["--exchange", "SET", "--csv"], err)
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
     f = []
@@ -708,17 +715,11 @@ def screen_failures(src):
 
 
 SCREEN_MUTANTS = {
-    "the screen with data checks off": ('DataChecks("on", DATA_CHECKS)', 'DataChecks("uncapped", DATA_CHECKS)'),
-    "the screen with no floor": ("mktcap_min = get_mktcap_threshold(exchanges)\n", "mktcap_min = 0\n"),
-    "the screen ignores its day": ("day = day or datetime.now(timezone.utc).date()",
-                                   "day = datetime.now(timezone.utc).date()"),
-    "main ignores --exchange": ('exchanges = [e.strip().upper() for e in args.exchange.split(",")]',
-                                'exchanges = ["NYSE", "NASDAQ", "AMEX"]'),
-    "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
-    "main's progress thrown away": ("with contextlib.redirect_stdout(sys.stderr):",
-                                    'with contextlib.redirect_stdout(open(os.devnull, "w")):'),
-    "main --csv prints the top 10": ('enumerate(book, 1):\n            print(f"{i},{s},{cap},{streak}")',
-                                     'enumerate(book[:10], 1):\n            print(f"{i},{s},{cap},{streak}")'),
+    **wh.LIVE_MUTANTS,
+    "the screen with data checks off": ('checks("on", mod.DATA_CHECKS)', 'checks("uncapped", mod.DATA_CHECKS)'),
+    "main ignores --exchange": ('\n    exchanges, name = cli_utils.resolve_exchanges(args)',
+                                '\n    exchanges, name = ["NYSE", "NASDAQ", "AMEX"], "US"'),
+    "main's progress thrown away": (wh.PROGRESS, 'with contextlib.redirect_stdout(__import__("io").StringIO()):\n        book = screen'),
 }
 
 
@@ -746,8 +747,8 @@ RECORD_MUTANTS = {
     "a line with no flagged row left untested": ("FROM p LEFT JOIN div_calendar d", "FROM p JOIN div_calendar d"),
     "a flagged row outside the window listed": ("for x in self.flagged.get(s, []) if read(x)]",
                                                 "for x in self.flagged.get(s, [])]"),
-    "the lookback clips not passed": ("clips = {s: ur.starts[s][0] for s in ur.clips}", "clips = {}"),
-    "every line start clipped": ("for s in ur.clips}", "for s in ur.starts}"),
+    "the lookback clips not passed": ("clips = ur.clip_days()", "clips = {}"),
+    "every line start clipped": ("ur.clip_days()", "{s: d for s, (d, _) in ur.starts.items()}"),
     "only the screen's last year tested for flags": ("int(str(d)[:4]) > self.read_to.get(s, 0)",
                                                      "int(str(d)[:4]) == max_year"),
     "each screen tests every year again": ("self.read_to.update((s, max_year) for s, *_ in rows)", "pass"),
@@ -830,11 +831,10 @@ def main():
         if base:
             print(f"test_dividend_growth_selection: FAIL ({what})", base)
             sys.exit(1)
+        source = fy_source(text)
         for name, (old, new) in mutants.items():
-            if text.count(old) != 1:
-                print(f"test_dividend_growth_selection: FAIL (mutant anchor not unique: {name})")
-                sys.exit(1)
-            got = check(text.replace(old, new))
+            with mutated(source, [(old, new)], "screens" if text is SCREEN_SRC else "window_backtest") as changed:
+                got = check(changed)
             if not got:
                 survived.append(name)
             elif all(f.startswith("error:") for f in got):

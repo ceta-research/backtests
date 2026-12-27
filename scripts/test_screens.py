@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline check of eighteen live screens that once stopped before printing a row (no network).
+"""Offline checks of live screens (no network).
 
 deleveraging's, cyclical-timing's, low-debt's, graham-net-net's, revenue-accel's and fcf-compounders' screens run
 their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them.
@@ -14,6 +14,9 @@ another exchange don't count.
 On AMEX, 32 passing lines give the top 30 by yield, ties to the symbol whatever the insertion order (AMEX_WANT).
 An exchange with no lines gives none. main() prints AMEX_WANT ranked, yields in percent and caps in billions, with
 the fetch's progress on stderr; --global runs too.
+
+rising-yield exercises the single-date runner's CSV on a pick and an empty leg, the hand-list warning
+and the connection cleanup when selection fails. test_rising_yield_selection.py checks its picks.
 
 Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-momentum, price-momentum,
 relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
@@ -72,6 +75,7 @@ import re
 import statistics
 import sys
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock, call
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
@@ -79,6 +83,7 @@ import duckdb
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from window_mutants import mutated  # noqa: E402
 import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
 import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
 import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
@@ -215,6 +220,51 @@ SPLIT_MUTANTS = {"the columns picked by --min-mktcap alone": ("    if advanced:\
                                                              "    if args.min_mktcap:\n        headers")}
 
 
+RY_SRC = read(path("rising-yield"))
+
+
+def yield_csv_failures(src):
+    bt, leg, broken = Mock(), Mock(), Mock()
+    bt.fetch_data_via_api.side_effect = [leg, None, broken]
+    bt.screen_stocks.side_effect = [[("ABC", 2e9, 0.125)], ValueError("bad row")]
+    guard = bt.YieldGuard.return_value
+    guard.stale = ["STALE"]
+    with wh.bound("backtest", bt):
+        mod = wh.load(src, path("rising-yield"))
+    err = io.StringIO()
+    args = ["--exchange", "SHZ,SHH", "--csv"]
+    out = wh.screen_main(mod, None, args, err)
+    empty = wh.screen_main(mod, None, args)
+    f = []
+    header = "rank,symbol,market_cap,yield_rise_2yr_pct\n"
+    if out != header + "1,ABC,2000000000.0,12.5\n" or empty != header:
+        f.append(f"yield rise in percentage points or empty CSV: {out!r}, {empty!r}")
+    if "hand_stale yield entries ['STALE']" not in err.getvalue():
+        f.append("missing stale hand-list warning on stderr")
+    guard.stale = []
+    try:
+        mod.screen(None, ["SHZ", "SHH"])
+        f.append("selector error swallowed")
+    except ValueError as exc:
+        if str(exc) != "bad row":
+            raise
+    if guard.check_hand.call_args_list != [call(leg), call(broken)] or bt.YieldGuard.call_args != call("SHZ_SHH"):
+        f.append("wrong hand list or checked a leg without data")
+    if leg.close.call_count != 1 or broken.close.call_count != 1:
+        f.append("each fetch must close even if its selector raises")
+    return f
+
+
+RY_MUTANTS = {
+    "the rise in fractions": ("scale=100", "scale=1"),
+    "no stale warning": ("if yields.stale:", "if False:"),
+    "the hand list skipped": ("yields.check_hand(con)", "pass"),
+    "the connection left open": ("with contextlib.closing(con):", "with contextlib.nullcontext(con):"),
+    "a pick without data": ("return []\n    with contextlib.closing(con):",
+                            'return [("ABC", 2e9, 0.125)]\n    with contextlib.closing(con):'),
+}
+
+
 # ---------------------------------------------------------------- high-yield-quality
 HYQ = "high-yield-quality"
 HYQ_SRC, HYQ_BT_SRC = read(path(HYQ)), read(path(HYQ, "backtest.py"))
@@ -339,12 +389,8 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
 
 
 HYQ_MUTANTS = {
-    "the screen with no floor": ("mktcap_min = get_mktcap_threshold(exchanges)\n", "mktcap_min = 0\n"),
-    "the screen ignores its day": ("day = day or datetime.now(timezone.utc).date()",
-                                   "day = datetime.now(timezone.utc).date()"),
-    "the screen fetches prices": ("verbose=verbose, prices=False)", "verbose=verbose)"),
-    "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
-    "main prints the top 10": ("enumerate(book, 1)", "enumerate(book[:10], 1)"),
+    **wh.LIVE_MUTANTS,
+    "the screen fetches prices": ("else dict(prices=False)", "else {}"),
     "main prints the yield as a fraction": ("{dy * 100:>7.2f}%", "{dy:>7.2f}%"),
     "a lone brace": ('f"{i:>4}  ', 'f"{i:>4}}  '),
 }
@@ -1100,6 +1146,7 @@ def data_utils_failures(src):
 def main():
     # (what, the source, its check, its mutants)
     groups = [("stock-split/screen.py", read(path("stock-split")), split_failures, SPLIT_MUTANTS),
+              ("rising-yield/screen.py", RY_SRC, yield_csv_failures, RY_MUTANTS),
               (f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
               (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
@@ -1135,10 +1182,14 @@ def main():
             print(f"test_screens: FAIL ({what})", base)
             sys.exit(1)
         for name, (old, new, *must) in mutants.items():    # must: the text its failure has to hold
-            if text.count(old) != 1:
-                print(f"test_screens: FAIL (mutant anchor not unique in {what}: {name})")
-                sys.exit(1)
-            got = check(text.replace(old, new))
+            if text is HYQ_SRC or text is RY_SRC:
+                with mutated(text, [(old, new)], "screens") as changed:
+                    got = check(changed)
+            else:
+                if text.count(old) != 1:
+                    print(f"test_screens: FAIL (mutant anchor not unique in {what}: {name})")
+                    sys.exit(1)
+                got = check(text.replace(old, new))
             if not got or (must and not any(must[0] in x for x in got)):
                 survived.append(f"{what}: {name}" + (f" (failed, but not on {must[0]!r})" if got else ""))
             elif all(x.startswith("error:") for x in got):
@@ -1146,7 +1197,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({2 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({3 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 

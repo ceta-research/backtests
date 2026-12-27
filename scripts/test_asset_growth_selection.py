@@ -32,6 +32,7 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V2, empty_cap_check,   # noqa: E402
                         mark_nvdr_twins, utc_epoch as ep)
+from window_mutants import fy_source  # noqa: E402
 from lag_fixture import readable_after   # noqa: E402
 
 D = date(2020, 7, 1)
@@ -453,10 +454,11 @@ def main():
         print("test_asset_growth_selection: FAIL (the shared ranking's class_twin term can go unnoticed)")
         sys.exit(1)
     survived, broken = [], []
+    sql = fy_source(SRC)
     for name, edits in MUTANTS.items():
-        src = SRC
+        src = sql
         for old, new in edits:
-            if SRC.count(old) != 1:
+            if sql.count(old) != 1:
                 print(f"test_asset_growth_selection: FAIL (mutant anchor not unique: {name})")
                 sys.exit(1)
             src = src.replace(old, new)
