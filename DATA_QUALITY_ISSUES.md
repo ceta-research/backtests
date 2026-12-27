@@ -846,7 +846,7 @@ calendar year, so a fiscal-year change could pair two rows from one year or skip
 read the vendor's dividend yield unchecked. The port pairs each year with the latest row 300
 to 430 days before it in the same reporting currency, counting a line with none in
 `prior_year_guard`, and runs the yield rule on all three rows, recorded in `yield_guard`
-(rising-yield's README, Signal). It also takes lag rule lr-1, data checks dc-3, universe rules
+(rising-yield's README, Signal). It also takes a lag rule, data checks dc-3, universe rules
 ur-5 and the trades cost convention. The committed files stay the October ones until the
 rerun.
 
@@ -1238,7 +1238,7 @@ Not fixed yet:
   has left them out.
 - The committed results of every rerun topic but 52-week-high read a fiscal-year row 45 days after
   its period end, not from a filing date, so they can use a filing before it was public. The code
-  now reads each row from the day lag rule lr-1 or lr-2 makes it public, its US filing date or its
+  now reads each row from the day its topic's lag rule makes it public, its US filing date or its
   market's deadline elsewhere (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
   METHODOLOGY.md said the screens used a filing date until 2026-10-13.
 - The entry-price floor of 1.0 is in local quote units, so it's a different test in every

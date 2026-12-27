@@ -596,8 +596,7 @@ DEDUP_MUTANTS = {
     "NULL ISINs merge (partition by ISIN only)": (
         mutant("COALESCE(_i.isin, _c.symbol)", "_i.isin"), "no-ISIN lines ('NUL1', 'NUL2')"),
     "fanned-out rows kept (no-ISIN rows pass untouched)": (
-        lambda sql, *args, **kwargs: mutant("COALESCE(_i.isin, _c.symbol)", "COALESCE(_i.isin, CAST(_c.seq AS VARCHAR))")(
-            f"SELECT *, ROW_NUMBER() OVER () AS seq FROM ({sql})", *args, **kwargs),
+        mutant("COALESCE(_i.isin, _c.symbol)", "COALESCE(_i.isin, CAST(uuid() AS VARCHAR))"),
         "a fanned-out symbol keeps one row"),
     "blank ISIN not nulled": (
         mutant("MIN(NULLIF(UPPER(TRIM(isin)), ''))", "MIN(UPPER(TRIM(isin)))"), "no-ISIN lines ('BLK1', 'BLK2')"),

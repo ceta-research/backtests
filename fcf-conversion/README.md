@@ -21,7 +21,7 @@ Companies that convert a high percentage of reported earnings into actual free c
 
 On each rebalance date, for every ordinary share on the market's exchanges:
 
-1. Take the company's latest fiscal-year `cash_flow_statement`, `key_metrics` and `financial_ratios` rows that became public in the 400 days up to the rebalance date, under lag rule lr-2 ([METHODOLOGY.md](../METHODOLOGY.md#filing-lag)).
+1. Take the company's latest fiscal-year `cash_flow_statement`, `key_metrics` and `financial_ratios` rows that became public in the 400 days up to the rebalance date, under lag rule lr-3-listed ([METHODOLOGY.md](../METHODOLOGY.md#filing-lag)).
 2. Pair the cash-flow row with an `income_statement` row: the latest one in the same window whose fiscal year end is within 31 days of the cash-flow row's, either way, in the same `reportedCurrency` (two missing currencies count as equal). A company with none isn't ranked that year.
 3. Keep the company if it passes the seven filters above, with FCF and net income read from that pair.
 4. Keep one line per security (ISIN; a Thai NVDR shares its ordinary line's, and on SAO a company holds one line).
@@ -38,7 +38,7 @@ Each results file counts the lines step 2 leaves out, per rebalance date and by 
 | Parameter | Value |
 |-----------|-------|
 | Period | Annual rebalances from July 2000 to the latest close every market in the run traded, the last year partial (METHODOLOGY.md, "Run Window"). `--end-year 2025` stops at July 2025: 25 rebalances, July 2000 to July 2024, each held one year |
-| Financial data lag | Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag), for 400 days, with the cash-flow and income pair above. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public, and only when that year ended less than 410 days before the rebalance |
+| Financial data lag | Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag), for 400 days, with the cash-flow and income pair above. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public, and only when that year ended less than 410 days before the rebalance |
 | Execution | Next-day close after the rebalance date |
 | Costs | Size-tiered, one way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The dollar breakpoints are converted to the leg's currency at a fixed rate per exchange (`costs.get_fx_per_usd`), recorded under `cost_model` |
 | Entry floor | Entry price of at least 1.0 in the exchange's price unit (pence on LSE) |
@@ -161,7 +161,7 @@ The three markets under the listing rules moved the most. Germany fell from 6.88
 
 Run from the repository root. `--exit-method` defaults to `ltp`. The listing rules need no flag: they apply whenever XETRA, SIX or LSE is run as its own market.
 
-A run goes to the latest close every market in it traded, with the last year partial (METHODOLOGY.md, "Run Window"). The committed files are the runs pinned to `--end-date 2026-11-12`. The same pin runs that window, with new figures under lag rule lr-2; it fixes the prices, not the vendor's later restatements. The code that made the committed figures is at the commit that last changed them (`git log -1 -- fcf-conversion/results`). `--end-year 2025` stops at July 2025. A rerun for new figures gives every market one `--end-date` (`scripts/data_end.py --legs-file scripts/gate_legs/wave1.json --topic fcf-conversion` prints the common date), so the comparison file holds one window: `rebuild_comparison.py` refuses markets that end on different dates.
+A run goes to the latest close every market in it traded, with the last year partial (METHODOLOGY.md, "Run Window"). The committed files are the runs pinned to `--end-date 2026-11-12`. The same pin runs that window, with new figures under lag rule lr-3-listed; it fixes the prices, not the vendor's later restatements. The code that made the committed figures is at the commit that last changed them (`git log -1 -- fcf-conversion/results`). `--end-year 2025` stops at July 2025. A rerun for new figures gives every market one `--end-date` (`scripts/data_end.py --legs-file scripts/gate_legs/wave1.json --topic fcf-conversion` prints the common date), so the comparison file holds one window: `rebuild_comparison.py` refuses markets that end on different dates.
 
 ```bash
 # US (default universe: NYSE + NASDAQ + AMEX), to the latest close
