@@ -26,6 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+from pairs_universe import active_lines_sql, distinct_sql, leave_out_sql, other_lines
 
 # ── Exchange-specific market cap thresholds (local currency) ──────────────────
 MKTCAP_DEFAULTS = {
@@ -44,26 +45,15 @@ MKTCAP_DEFAULTS = {
     "JNB":  10_000_000_000,
 }
 
+# The formation window and the common return days a pair needs in it
+SINCE = "(CURRENT_DATE - INTERVAL '370 days')"
+MIN_COMMON_DAYS = 200
+
 PAIRS_ZSCORE_SCREEN_SQL = """
-WITH sector_map AS (
+WITH large_caps AS (
     SELECT DISTINCT symbol, sector
     FROM profile
-    WHERE sector IS NOT NULL AND sector != ''
-      AND isActivelyTrading = true
-      {exchange_filter}
-),
-recent_mktcap AS (
-    SELECT km.symbol, km.marketCap,
-        ROW_NUMBER() OVER (PARTITION BY km.symbol ORDER BY km.dateEpoch DESC) AS rn
-    FROM key_metrics km
-    JOIN sector_map sm ON km.symbol = sm.symbol
-    WHERE km.period = 'FY' AND km.marketCap IS NOT NULL AND km.marketCap > {mktcap_threshold}
-),
-large_caps AS (
-    SELECT rm.symbol, sm.sector
-    FROM recent_mktcap rm
-    JOIN sector_map sm ON rm.symbol = sm.symbol
-    WHERE rm.rn = 1
+    WHERE {where} {leave_out}
 ),
 -- 252-day daily returns for correlation
 daily_ret AS (
@@ -74,7 +64,7 @@ daily_ret AS (
                / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '370 days')
+    WHERE CAST(eod.date AS DATE) >= {since}
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 -- Correlation pairs (same sector, corr >= 0.70, >= 200 common days)
@@ -89,7 +79,8 @@ pair_corr AS (
         ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.symbol < b.symbol
     WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
     GROUP BY a.symbol, b.symbol, a.sector
-    HAVING COUNT(*) >= 200
+    HAVING COUNT(*) >= {min_common_days}
+      AND {distinct_returns}
 ),
 -- Log-price spread for OLS beta
 log_prices AS (
@@ -180,14 +171,17 @@ def main():
         exchange_filter = ""
         mktcap = 1_000_000_000
 
+    cr = CetaResearch(api_key=args.api_key)
+    where = active_lines_sql(exchange_filter, mktcap)
     sql = PAIRS_ZSCORE_SCREEN_SQL.format(
-        exchange_filter=exchange_filter,
-        mktcap_threshold=mktcap,
+        where=where,
+        leave_out=leave_out_sql(other_lines(cr, where, SINCE, MIN_COMMON_DAYS)),
+        since=SINCE,
+        min_common_days=MIN_COMMON_DAYS,
+        distinct_returns=distinct_sql("a.ret", "b.ret"),
         min_corr=args.min_corr,
         top_n=args.top_n,
     )
-
-    cr = CetaResearch(api_key=args.api_key)
 
     print(f"Z-Score Pairs Screen: {universe_name}")
     print(f"Lookback: 252d formation, 40d z-score | Corr >= {args.min_corr}")
