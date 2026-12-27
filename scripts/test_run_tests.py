@@ -35,7 +35,7 @@ SOURCES = {name: (SCRIPTS / f"{name}.py").read_text(encoding="utf-8") for name i
 # ---------------------------------------------------------------- made-up tests
 
 MARK = '''import json, os, pathlib, signal, subprocess, sys, time
-MARKS = pathlib.Path(os.environ["MARKS"])
+MARKS, LEADER = pathlib.Path(os.environ["MARKS"]), os.getpid()
 def mark(what=None):
     (MARKS / f"{pathlib.Path(__file__).stem}.{os.getpid()}").write_text(json.dumps(what))
 def child():
@@ -52,7 +52,7 @@ SPLIT = MARK + "from shares import share\nmark([os.environ['TEST_SHARE'], share(
 SPLIT_FAILS = SPLIT + "sys.exit(os.environ['TEST_SHARE'] == '1/3')\n"
 HANGS = MARK + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('got here')\nmark([os.getpid(), child()])\n"
                 "time.sleep(120)\n")
-LEAVES = MARK + "mark([child()])\n"
+LEAVES = MARK + "mark([LEADER, child()])\n"
 # starts a process in a session of its own, which only its SIGTERM handler ends
 TIDIES = MARK + '''p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
 def stop(*_):
@@ -60,7 +60,7 @@ def stop(*_):
     p.kill()
     sys.exit(1)
 signal.signal(signal.SIGTERM, stop)
-mark(list({p.pid, os.getpid(), os.getpgrp()}))
+mark(list({p.pid, os.getpid(), LEADER}))
 time.sleep(120)
 '''
 # the same in a child of the test, which itself dies at once on SIGTERM: this file's own test of the runner
@@ -252,17 +252,17 @@ def stopped(sources):
     with folder(sources, {"test_h": MARK + "mark([1])\ntime.sleep(1)\n", "test_z": PASS}) as (runner, marks):
         p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {}, hangup=signal.SIG_IGN)
         end = time.time() + 20
-        while not marks_of_ready(marks) and time.time() < end:
+        while not marks_of_ready(marks, "test_h") and time.time() < end:
             time.sleep(0.05)
         p.send_signal(signal.SIGHUP)
         out, _ = p.communicate(timeout=20)
         if p.returncode != 0 or "test_z" not in marks_of(marks):
             f.append(f"SIGHUP under nohup: exit {p.returncode}, {out}")
     for sig, src in ((signal.SIGTERM, HANGS), (signal.SIGINT, NESTS), (signal.SIGHUP, HANGS)):
-        with folder(sources, {"test_h": src, "test_z": PASS}) as (runner, marks):
-            p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {})
+        with folder(sources, {"test_g": src, "test_h": src, "test_z": PASS}) as (runner, marks):
+            p = start(runner, marks, ["--jobs", "2", "test_g", "test_h", "test_z"], {})
             end = time.time() + 20
-            while not (pids := marks_of_ready(marks)) and time.time() < end:
+            while not (pids := marks_of_ready(marks, "test_g", "test_h")) and time.time() < end:
                 time.sleep(0.05)
             p.send_signal(sig)
             try:
@@ -312,12 +312,14 @@ def summary(sources):
     return f
 
 
-def marks_of_ready(marks):
-    """The pids test_h marked, or None before it has."""
+def marks_of_ready(marks, *tests):
+    """The pids the tests marked, or None before each has."""
     try:
-        return marks_of(marks).get("test_h", [None])[0]
+        marked = marks_of(marks)
     except ValueError:   # half written
         return None
+    if all(t in marked for t in tests):
+        return [pid for t in tests for pid in marked[t][0]]
 
 # ---------------------------------------------------------------- checks of shares.py and bulk_rows.py
 
@@ -418,6 +420,8 @@ MUTANTS = {
     "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
     "a stop not named": ("run_tests", "    if stopped:\n        print(", "    if False:\n        print(", stopped),
     "tests left running": ("run_tests", "stop_groups(running)", "pass", stopped),
+    "a stop ends one test only": ("run_tests", "stop_groups(running)", "stop_groups(list(running)[:1])", stopped),
+    "no session of its own": ("run_tests", ", start_new_session=True", "", leftovers),
     "a stop waits for the leaders only": ("run_tests", "(left := list(filter(group_left, left)))",
                                           "not all(map(exited, left))", stopped),
     "a stop gives no time": ("run_tests", "end, left = time.monotonic() + GRACE", "end, left = time.monotonic()", stopped),
@@ -450,7 +454,8 @@ def main():
     failed = real_shares()
     for check in CHECKS:
         failed += [f"{check.__name__}: {x}" for x in check(SOURCES)]
-    for what, (name, old, new, check) in MUTANTS.items():
+    # a runner that is broken already can hang under a mutant, which would hide what failed
+    for what, (name, old, new, check) in ({} if failed else MUTANTS).items():
         if SOURCES[name].count(old) != 1:
             failed.append(f"mutant '{what}': its text isn't in {name}.py once")
         elif not check({**SOURCES, name: SOURCES[name].replace(old, new)}):
