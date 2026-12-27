@@ -185,6 +185,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 5. Prices (only at rebalance windows)

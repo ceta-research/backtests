@@ -77,7 +77,8 @@ share classes with an ISIN each, both stay as in the backtest, while PETR3F.SA, 
 OSL's 31 ties are cut to 30. LATE has a worse filing whose year ended 31 days before the day, not public yet, so it
 stays. STALE is in the backtest's NYSE book and not in the screen. pe-mean-revert's medians are its dear peers' 30.
 fcf-yield has no run_single, so main() is its oracle, as for the Graham topics. On OFF_MAY, off every grid, the screen
-is the backtest's fetch and selector run on that day.
+is the backtest's fetch and selector run on that day. An FY table the API sends as no bytes gives an empty book, as an
+empty table does (no_filings_failures).
 
 For every topic, the backtest's run hands its fetch and each screen_stocks call the floor and objects its one
 leg_rules call gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
@@ -992,6 +993,31 @@ def sectorless_failures():
     except Exception as e:
         return [f"error: {PE} with no sectors: {type(e).__name__}: {e}"]
     return [] if con is None and not got else [f"{PE} with no sectors: fetched {con}, screened {got}, want None and none"]
+
+
+# the FY tables each topic's fetch reads
+FILINGS = {FY: (KM, FR), FC: ("cash_flow_statement", KM, FR), RA: ("income_statement", KM, FR), PE: (KM, FR)}
+
+
+def no_filings_failures(patch=None):
+    """Each FILINGS topic with one of its FY tables empty at a time: no bytes from the API give the picks an empty
+    table gives. patch: as parity_failures'."""
+    out = []
+    for topic, tables in FILINGS.items():
+        scr, bt = screen_module(topic)
+        for table, (ex, day) in ((t, TYPED_LEG[topic]) for t in tables):
+            src, books = cf.clone(source(topic)), []
+            src.execute(f"DELETE FROM {table}")
+            with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+                for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
+                    try:
+                        with quiet():
+                            books.append(scr.screen(client, [ex], day))
+                    except Exception as e:
+                        books.append(f"{type(e).__name__}: {e}")
+            if not isinstance(books[0], list) or books[1] != books[0]:
+                out.append(f"{topic} {ex} with no {table} row: {books[1]} with no bytes, want {books[0]}")
+    return out
 
 
 # main before each TYPED topic's screen moved onto screens.py
@@ -2593,6 +2619,11 @@ def no_figures(scr, bt, s):
         lambda *a, **k: orig(*a, **{x: v for x, v in k.items() if x != "figures"})))
 
 
+def never_empty(scr, bt, s):
+    """The fetch told every query returned a row."""
+    return setattr_ctx(bt, "query_parquet", lambda *a, real=bt.query_parquet, **k: real(*a, **k) or 1)
+
+
 def no_cut(scr, bt, s):
     """The fetch's windows not cut before today: the win run_day passes is dropped."""
     fetch = bt.fetch_data_via_api
@@ -2866,6 +2897,7 @@ MUTANTS = {
     "no data checks on the data-checks formula": (window_failures, checks_formula),
     "screen_day leaving out a thinly traded leg": (day_failures, median_listed),
     "an empty price window's placeholder kept": (closed_day_failures, constant("typed_if_empty", lambda *a: None)),
+    "an empty annual table read as one with rows": (no_filings_failures, never_empty),
     **{f"{t}'s floor at 0": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), rules_with(mktcap_min=0)) for t in GRAHAM},
     **{f"{t}'s figures dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), no_figures) for t in GRAHAM},
     **{f"{t}'s ratio order dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), by_score) for t in GRAHAM},
@@ -2925,6 +2957,7 @@ def main():
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
     checks += [("main", main_failures), ("no sectors", sectorless_failures),
+               ("no annual filings", no_filings_failures),
                ("the opt-in switches", switch_failures), ("the typed topics' results", typed_results_failures)]
     checks += [(f"{t} off the grid", functools.partial(offgrid_failures, t)) for t in OFFGRID]
     checks += [("the Graham topics' results", graham_results_failures),
