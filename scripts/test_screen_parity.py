@@ -89,7 +89,7 @@ counts; 14 days before, with no volume, with no positive adjClose, or after the 
 table and on a CSV run's stderr, a table row as wide as its header whatever its company name's length,
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
 twin goes to AAA, alphabetical; a screen on today itself is refused; the four typed topics on a Sunday the day
-before today, whose price window the API sends as no bytes, give the picks of an empty price table), main(): a table, --csv (with its day on
+before today give the same picks with typed empty Parquet and a no-byte double), main(): a table, --csv (with its day on
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
 stderr only, --global running the topic's GLOBAL_LEGS one leg each (JSON, one table per leg, and CSV with a leading
 leg column on one screen_day for every leg), a run without --date taking screen_day's day for the leg and marking the
@@ -1623,9 +1623,9 @@ CLOSED_DAY = date(2015, 7, 5)   # a Sunday: with today the Monday after, the scr
 
 
 def closed_day_failures(patch=None):
-    """Each typed topic screened on NYSE on CLOSED_DAY, the day before today: its fetch's price window holds no bar,
-    which the API sends as no bytes (EmptyBytesClient). The picks are those of a client sending the empty table
-    with its columns (FakeClient), and the run raises nothing. patch: as parity_failures'."""
+    """Each typed topic screened on NYSE on CLOSED_DAY, the day before today, finds no prices.
+    The no-byte double must give the same picks as FakeClient's typed zero-row Parquet without raising.
+    patch: as parity_failures'."""
     out = []
     for topic in sorted(TYPED):
         scr, bt = screen_module(topic)

@@ -38,7 +38,7 @@ PATH = os.path.join(ROOT, "graham-number", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
-from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from subunit_fixture import check_subunits, check_subunit_mutants  # noqa: E402
 from lag_fixture import PeriodEndLag, readable_after  # noqa: E402
 
 D, BAR = date(2020, 1, 1), date(2020, 1, 2)
@@ -254,10 +254,7 @@ def failures(mod, src):
             mod.MAX_STOCKS = saved
 
     def sub_units():
-        chk(set(QUOTE_CURRENCY.values()) <= set(mod.SUBUNIT_CCY), "every QUOTE_CURRENCY sub-unit is scaled")
-        chk(all(mod.SUBUNIT_CCY[QUOTE_CURRENCY[e]] == LOCAL_CURRENCY[e] for e in QUOTE_CURRENCY),
-            "sub-units map to the exchange's reporting currency")
-        chk("GBP" not in mod.SUBUNIT_CCY, "pounds are not a sub-unit")
+        check_subunits(mod, chk)
 
     def converted():
         con = ccy_db()
@@ -400,9 +397,6 @@ MUTANTS = {
     "no conversion at all (the old screen)": (
         [("END AS gn_px", "END AS gn_fx, grahamNumber AS gn_px")], "ratio INFY"),
     "no x100 on sub-unit lines": ([("THEN 100.0 ELSE 1.0 END", "THEN 1.0 ELSE 1.0 END")], "ratio UKP.L"),
-    "pounds scaled as pence": (
-        [('SUBUNIT_CCY = {"GBp": "GBP",', 'SUBUNIT_CCY = {"GBP": "GBP", "GBp": "GBP",')], "ratio NBS.L"),
-    "cents not scaled": ([('"ZAc": "ZAR", ', "")], "ratio SOL.JO"),
     "sub-unit lines compared to their unit as a foreign currency": (
         [("{major_ccy_sql('u.currency')} AS tmaj", "u.currency AS tmaj")], "no-FX book"),
     "FX inverted": ([(T_LEG, "@T@"), (R_LEG, T_LEG), ("@T@", R_LEG)], "ratio 0939.HK"),
@@ -453,6 +447,8 @@ def main():
     if base:
         print("test_gn_selection: FAIL\n  " + "\n  ".join(base))
         sys.exit(1)
+    units = check_subunit_mutants(lambda: failures(load(SRC), SRC), [
+        ("GBP", "GBP", "ratio NBS.L"), ("ZAc", None, "ratio SOL.JO")])
     for name, (edits, expect) in MUTANTS.items():
         src = SRC
         for old, new in edits:
@@ -465,7 +461,7 @@ def main():
             print(f"test_gn_selection: FAIL (mutant '{name}' not caught by '{expect}': {fails})")
             sys.exit(1)
     print(f"test_gn_selection: PASS ({len(FILINGS)} filing cases, {len(LINES)} unit lines, fetch_fx, 2 wired legs;"
-          f" {len(MUTANTS)} mutants caught)")
+          f" {len(MUTANTS) + units} mutants caught)")
 
 
 if __name__ == "__main__":

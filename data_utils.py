@@ -542,13 +542,13 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=None, timeo
 
 
 PRICES_CACHE_COLUMNS = "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE"
+FX_CACHE_COLUMNS = "ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE"
 
 
 def typed_if_empty(con, table_name, count, columns):
-    """Give an empty query_parquet result its columns: the placeholder it writes has none of them."""
+    """Set the declared schema for a skipped query, zero-row Parquet or a no-byte client's placeholder."""
     if not count:
-        con.execute(f"DROP TABLE {table_name}")
-        con.execute(f"CREATE TABLE {table_name}({columns})")
+        con.execute(f"CREATE OR REPLACE TABLE {table_name}({columns})")
 
 
 def entry_usable(entry_price, min_entry_price=1.0):
@@ -2449,10 +2449,11 @@ def nvdr_twins_sql(candidates_sql, target_date, offset_days, min_entry_price, wi
 CAP_CHECK_DDL = ("CREATE OR REPLACE TABLE cap_check(symbol VARCHAR, filing_epoch BIGINT, market_cap DOUBLE,"
                  " pf DOUBLE, pf_source VARCHAR, pf_cons DOUBLE, pf_fwd DOUBLE, u DOUBLE, n_traded BIGINT,"
                  " lines BIGINT, k DOUBLE, rule VARCHAR, cap_div DOUBLE, sh_restated DOUBLE, sh_step DOUBLE)")
-CAP_INPUTS_DDL = ("CREATE OR REPLACE TABLE cap_inputs(symbol VARCHAR, filing_epoch BIGINT, market_cap DOUBLE,"
-                  " net_income DOUBLE, eps DOUBLE, shares DOUBLE, n_bars BIGINT, n_traded BIGINT,"
-                  " turnover DOUBLE, pf_raw DOUBLE, pf_splits DOUBLE, pf_cons DOUBLE, pf_fwd DOUBLE,"
-                  " next_split BIGINT, sh_restated DOUBLE, sh_step DOUBLE)")
+CAP_INPUTS_COLUMNS = ("symbol VARCHAR, filing_epoch BIGINT, market_cap DOUBLE,"
+                      " net_income DOUBLE, eps DOUBLE, shares DOUBLE, n_bars BIGINT, n_traded BIGINT,"
+                      " turnover DOUBLE, pf_raw DOUBLE, pf_splits DOUBLE, pf_cons DOUBLE, pf_fwd DOUBLE,"
+                      " next_split BIGINT, sh_restated DOUBLE, sh_step DOUBLE")
+CAP_INPUTS_DDL = f"CREATE OR REPLACE TABLE cap_inputs({CAP_INPUTS_COLUMNS})"
 # A floor's failing side, for check M's events: over the floor on the raw cap, not on cap_used.
 CAP_FAIL_TEST = "km.marketCap > ? AND (km.cap_used IS NULL OR km.cap_used <= ?)"
 
@@ -2745,15 +2746,14 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
             ranges[-1][1] = max(ranges[-1][1], hi)
         else:
             ranges.append([hi - look, hi])
-    con.execute(CAP_INPUTS_DDL)
+    count = 0
     if ranges:
-        con.execute("DROP TABLE cap_inputs")
+        con.execute("DROP TABLE IF EXISTS cap_inputs")
         sql = cap_check_sql(sym_filter_sql, mktcap_min, [(a.isoformat(), b.isoformat()) for a, b in ranges], cfg,
                             require_roe=require_roe)
-        if not query_parquet(client, sql, con, "cap_inputs", verbose=verbose, limit=5000000, timeout=600,
-                             memory_mb=16384, threads=6):
-            con.execute("DROP TABLE cap_inputs")   # query_parquet's empty placeholder has no columns
-            con.execute(CAP_INPUTS_DDL)
+        count = query_parquet(client, sql, con, "cap_inputs", verbose=verbose, limit=5000000, timeout=600,
+                              memory_mb=16384, threads=6)
+    typed_if_empty(con, "cap_inputs", count, CAP_INPUTS_COLUMNS)
     return apply_cap_rule(con, cfg)
 
 
@@ -3385,9 +3385,15 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     return "CASE " + " ".join(whens) + " END"
 
 
-def _ccy_sql(x):
+def major_ccy_sql(col, *, uppercase=False):
+    """Map sub-unit quotes to major currencies. Only the yield rule folds other codes to uppercase."""
     subs = " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in SUBUNIT_CURRENCY.items())
-    return f"(CASE {x} {subs} ELSE UPPER({x}) END)"
+    other = f"UPPER({col})" if uppercase else col
+    return f"CASE {col} {subs} ELSE {other} END"
+
+
+def _ccy_sql(x):
+    return f"({major_ccy_sql(x, uppercase=True)})"
 
 
 def yield_rule_sql(vendor, paid, cap, trade_ccy, report_ccy, same_band=None):
@@ -3419,7 +3425,8 @@ def yield_drop(target_date, symbol, reason, fy_epoch, vendor, paid, cap, trade_c
             "paid_yield": _sig(paid_yield(paid, cap)), "trade_ccy": trade_ccy, "report_ccy": report_ccy}
 
 
-PAID_CACHE_DDL = "CREATE TABLE paid_cache(symbol VARCHAR, filing_epoch BIGINT, paid DOUBLE, reportedCurrency VARCHAR)"
+PAID_CACHE_COLUMNS = "symbol VARCHAR, filing_epoch BIGINT, paid DOUBLE, reportedCurrency VARCHAR"
+PAID_CACHE_DDL = f"CREATE TABLE paid_cache({PAID_CACHE_COLUMNS})"
 
 
 def load_paid_cache(client, con, sym_sql, verbose=False):
@@ -3433,9 +3440,7 @@ def load_paid_cache(client, con, sym_sql, verbose=False):
         WHERE period = 'FY'
           AND {sym_sql}
     """, con, "paid_cache", verbose=verbose)
-    if not count:   # query_parquet's empty-result placeholder has none of the columns
-        con.execute("DROP TABLE paid_cache")
-        con.execute(PAID_CACHE_DDL)
+    typed_if_empty(con, "paid_cache", count, PAID_CACHE_COLUMNS)
     return count
 
 

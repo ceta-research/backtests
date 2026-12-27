@@ -39,6 +39,7 @@ from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map, get_local_currency
 from data_utils import LagRule, LAG_RULES_V2
+from data_utils import typed_if_empty, FX_CACHE_COLUMNS, SUBUNIT_CURRENCY as SUBUNIT_CCY, major_ccy_sql, _sql_list
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -54,7 +55,6 @@ LAG_RULES = LAG_RULES_V2
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 
 # Blue-chip size units (non-US): marketCap is in key_metrics.reportedCurrency, close in profile.currency.
-SUBUNIT_CCY = {"GBp": "GBP", "ZAc": "ZAR", "ILA": "ILS"}  # quoted in 1/100 of the unit (data_utils.QUOTE_CURRENCY)
 FX_MAX_STALE_DAYS = 7  # newest USDxxx close on/before the entry bar, at most this old
 SIZE_CEILING_MULT = 15000  # x the leg's floor: a larger size is a data error, no slot (largest real ~7,100x, smallest corrupt ~27,000x)
 
@@ -65,11 +65,6 @@ def is_us_exchange(exchanges):
         return False
     us_codes = {"NYSE", "NASDAQ", "AMEX"}
     return set(exchanges).issubset(us_codes) and len(set(exchanges) & us_codes) > 0
-
-
-def major_ccy_sql(col):
-    """SQL: `col` with sub-unit quotes mapped to their unit (GBp -> GBP)."""
-    return f"CASE {col} " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in SUBUNIT_CCY.items()) + f" ELSE {col} END"
 
 
 def fetch_fx(client, con, rebalance_dates, verbose=False):
@@ -93,9 +88,7 @@ def fetch_fx(client, con, rebalance_dates, verbose=False):
             WHERE symbol IN ({", ".join(f"'USD{c}'" for c in ccys)}) AND close > 0 AND ({wins})
             GROUP BY 1, 2
         """, con, "fx_cache", verbose=verbose)
-    if not n:  # no foreign currency on the leg, or query_parquet's column-less empty placeholder
-        con.execute("DROP TABLE IF EXISTS fx_cache")
-        con.execute("CREATE TABLE fx_cache(ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE)")
+    typed_if_empty(con, "fx_cache", n, FX_CACHE_COLUMNS)
     print(f"    -> FX for {len(ccys)} currencies: {n} rows")
     return n
 
@@ -181,9 +174,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
             WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}
         """
         count = query_parquet(client, shares_sql, con, "shares_cache", verbose=verbose, limit=5000000)
-        if not count:  # query_parquet's empty-result placeholder has none of the columns
-            con.execute("DROP TABLE shares_cache")
-            con.execute("CREATE TABLE shares_cache(symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")
+        typed_if_empty(con, "shares_cache", count, "symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT")
         print(f"    -> {count} rows")
         fetch_fx(client, con, rebalance_dates, verbose=verbose)
 
@@ -256,7 +247,7 @@ def size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch):
     shifted = target_date + timedelta(days=offset_days)
     lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=10))
     stale = FX_MAX_STALE_DAYS * 86400
-    subunits = ", ".join(f"'{k}'" for k in SUBUNIT_CCY)
+    subunits = _sql_list(SUBUNIT_CCY)
 
     def to_leg(ccy, fx):  # factor restating a figure in `ccy` in the leg's currency; NULL without a currency or fresh rate
         return (f"CASE WHEN {ccy} = lccy THEN 1.0 ELSE"

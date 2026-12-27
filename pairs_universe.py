@@ -26,7 +26,7 @@ from datetime import date, timedelta
 
 from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LagRule, LtpExits,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map, query_parquet,
-                        remove_price_oscillations, utc_date, utc_epoch)
+                        remove_price_oscillations, utc_date, utc_epoch, SUBUNIT_CURRENCY, FX_CACHE_COLUMNS, typed_if_empty)
 
 LAG_RULES = LAG_RULES_V2
 LISTED_GRACE_DAYS = 10        # a line's last formation-year bar is at most this far before year end
@@ -37,7 +37,7 @@ YEAR_END_DAYS = 10            # a position closed more than this before year end
 PRICES_FROM = "2004-01-01"    # first bar of prices_cache: the formation year of 2005
 MAX_IN_CHARS = 30000          # literal IN-list budget of one query (the API rejects SQL over 50,000)
 # profile.currency of a sub-unit quote: (major currency, majors per quoted unit)
-SUB_UNITS = {"GBp": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
+SUB_UNITS = {q: (major, 0.01) for q, major in SUBUNIT_CURRENCY.items()}
 # results_blocks adds the run's top_n_per_sector and min_formation_bars to the universe_rule block.
 UNIVERSE_NOTES = {
     "rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "
@@ -150,9 +150,7 @@ def _fetch(cr, sql, con, table, schema, verbose=False, **kw):
     """query_parquet into `table`, waiting out a rate limit; an empty result keeps the declared columns."""
     con.execute(f"DROP TABLE IF EXISTS {table}")
     n = query_parquet(_waiting(cr), sql, con, table, verbose=verbose, **kw)
-    if not n:  # query_parquet's empty-result placeholder has none of the columns
-        con.execute(f"DROP TABLE {table}")
-        con.execute(f"CREATE TABLE {table}({schema})")
+    typed_if_empty(con, table, n, schema)
     return n
 
 
@@ -279,7 +277,6 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
     ccys = {SUB_UNITS.get(c, (c,))[0] for (c,) in con.execute("SELECT DISTINCT currency FROM universe").fetchall() if c}
     ccys |= {c for (c,) in con.execute("SELECT DISTINCT reportedCurrency FROM metrics_cache").fetchall() if c}
     ccys = sorted(c for c in ccys if c != "USD" and re.fullmatch(r"[A-Z]{3}", c))
-    fx_schema = "ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE"
     if ccys:
         print(f"  Fetching year-end FX for {len(ccys)} currencies...")
         wins = " OR ".join("(dateEpoch >= {} AND dateEpoch <= {})".format(*_fx_window(fy)) for fy in fys)
@@ -287,10 +284,9 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
             SELECT SUBSTR(symbol, 4, 3) AS ccy, CAST(dateEpoch AS BIGINT) AS fx_epoch, close AS per_usd
             FROM forex_prices_daily
             WHERE symbol IN ({", ".join(f"'USD{c}'" for c in ccys)}) AND close > 0 AND ({wins})
-        """, con, "_pairs_fx", fx_schema, verbose=verbose)
+        """, con, "_pairs_fx", FX_CACHE_COLUMNS, verbose=verbose)
     else:
-        con.execute("DROP TABLE IF EXISTS _pairs_fx")
-        con.execute(f"CREATE TABLE _pairs_fx({fx_schema})")
+        typed_if_empty(con, "_pairs_fx", 0, FX_CACHE_COLUMNS)
     con.execute("DROP TABLE IF EXISTS fx_year")
     con.execute("CREATE TABLE fx_year(yr INTEGER, ccy VARCHAR, per_usd DOUBLE)")
     for fy in fys:

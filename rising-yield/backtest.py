@@ -63,7 +63,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch,
+                        remove_price_oscillations, utc_epoch, typed_if_empty,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
@@ -501,10 +501,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
             )
           )
     """, con, "prices_cache", verbose=verbose, limit=5000000, timeout=600, memory_mb=4096, threads=2)
-    if not count:   # no bar yet (screen.py before the day's bars): query_parquet's placeholder has none of the columns
-        con.execute("DROP TABLE prices_cache")
-        con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
-                    " volume DOUBLE)")
+    typed_if_empty(con, "prices_cache", count,
+                   "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, volume DOUBLE")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     if listing is not None:
         listing.load(con, kept)
