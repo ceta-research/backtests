@@ -336,7 +336,7 @@ per period, per-track audit), `52-week-low/backtest.py` (local full price cache:
 `LtpExits(cr, con, local=True)`). `git show 419594e -- <file>` shows what the wiring added.
 
 - `drop`: no LtpExits object, no extra query, no new key in the results JSON, the same code path as
-  before the wiring.
+  before the wiring (I1 names one exception).
 - `ltp`: the published-path fields (`portfolio`, `annual_returns`, `period_data[].portfolio_return`,
   `stocks_held`, `holdings`, every metric) come from the LTP book. JSON gains `exit_method` and `ltp`.
 - `both`: the published-path fields are the DROP book (identical to a `drop` run on the same data);
@@ -357,6 +357,8 @@ mode call it a second time with the LTP exit map; attach `ltp.results_block(...)
 - **I1 default unchanged.** With `drop`: no LtpExits construction, no query, no new JSON key, and the
   arithmetic is the same as before (moving code into a closure must not change it: same order of
   symbols, same rounding, same variables captured).
+  pairs-fundamentals is the exception: its `drop` run builds `PairLtp` and sends the delisting query,
+  since the delisting bound decides entry in every mode. It still asks for no fill and writes no exit key.
 - **I2 cash decisions never read the LTP book.** Whether a period is cash is decided by the topic's
   existing entry-side guard (`entry_buyable` / `entry_buyable_prices` against MIN_STOCKS, the screen
   count, a timing signal), exactly as before. Fills are requested only for periods that pass that guard,
