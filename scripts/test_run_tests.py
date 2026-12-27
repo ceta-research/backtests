@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Offline check of scripts/run_tests.py, which runs every offline test at once, scripts/shares.py, which splits the
+longest ones over several processes, and scripts/bulk_rows.py, which fills the fixtures' tables (no network).
+
+The runner runs in a temp folder on made-up tests, never on the real ones: it runs every test_*.py it finds and the
+static gates, prints each one's seconds, fails when any fails, dies or runs over its time, starts nothing when a name
+is unknown, keeps to --jobs, and leaves no process behind when it ends or is stopped. A split test's shares give each
+item once. On the real folder: every test shares.SHARES splits exists.
+
+Every mutant of the three files must trip a check.
+
+Usage:
+    python scripts/test_run_tests.py
+"""
+import contextlib
+import json
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from datetime import date
+
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+import duckdb
+
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+SOURCES = {name: (SCRIPTS / f"{name}.py").read_text(encoding="utf-8") for name in ("run_tests", "shares", "bulk_rows")}
+
+# ---------------------------------------------------------------- made-up tests
+
+MARK = '''import json, os, pathlib, signal, subprocess, sys, time
+MARKS = pathlib.Path(os.environ["MARKS"])
+def mark(what=None):
+    (MARKS / f"{pathlib.Path(__file__).stem}.{os.getpid()}").write_text(json.dumps(what))
+def child():
+    """A process of this test's own that ignores SIGTERM; its pid, once it does."""
+    p = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN);"
+                          " print(1, flush=True); time.sleep(120)"], stdout=subprocess.PIPE)
+    p.stdout.readline()
+    return p.pid
+'''
+PASS = MARK + "mark(os.environ.get('TEST_SHARE'))\n"
+FAIL = MARK + "mark()\nprint('what went wrong')\nsys.exit(1)\n"
+DIES = MARK + "mark()\nos.kill(os.getpid(), signal.SIGKILL)\n"
+SPLIT = MARK + "from shares import share\nmark([os.environ['TEST_SHARE'], share(range(7))])\n"
+SPLIT_FAILS = SPLIT + "sys.exit(os.environ['TEST_SHARE'] == '1/3')\n"
+HANGS = MARK + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\nmark([os.getpid(), child()])\ntime.sleep(120)\n")
+LEAVES = MARK + "mark([child()])\n"
+# waits to see two tests at once, then records the most it sees in 0.4 s
+CROWD = MARK + '''live = MARKS / f"live.{os.getpid()}"
+live.touch()
+seen, start = 0, time.time()
+def look():
+    global seen
+    seen = max(seen, len(list(MARKS.glob("live.*"))))
+while seen < 2 and time.time() - start < 5:
+    look()
+    time.sleep(0.01)
+end = time.time() + 0.4
+while time.time() < end:
+    look()
+    time.sleep(0.01)
+live.unlink()
+mark(seen)
+'''
+
+
+@contextlib.contextmanager
+def folder(sources, tests, shares=None):
+    """(the runner's path, the folder its tests leave marks in): `sources` beside made-up `tests` ({name: source}) and
+    a gate that passes, with `shares` as SHARES."""
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts, marks = pathlib.Path(tmp, "scripts"), pathlib.Path(tmp, "marks")
+        scripts.mkdir()
+        marks.mkdir()
+        for name, text in {**sources, "verify_floor_guard": PASS, **tests}.items():
+            (scripts / f"{name}.py").write_text(text, encoding="utf-8")
+        with open(scripts / "shares.py", "a", encoding="utf-8") as fh:
+            fh.write(f"\nSHARES = {shares or {}!r}\n")
+        yield scripts / "run_tests.py", marks
+
+
+def start(runner, marks, args, env):
+    return subprocess.Popen([sys.executable, str(runner), *args], env={**os.environ, "MARKS": str(marks), **env},
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=marks)
+
+
+def marks_of(marks):
+    """{test: what each of its processes marked}."""
+    out = {}
+    for p in sorted(marks.glob("*.*")):
+        out.setdefault(p.stem, []).append(json.loads(p.read_text()))
+    return out
+
+
+def run(sources, tests, *args, shares=None, env=None):
+    """(exit code, output, marks) of the runner on made-up tests."""
+    with folder(sources, tests, shares) as (runner, marks):
+        p = start(runner, marks, args, env or {})
+        out, _ = p.communicate(timeout=60)
+        return p.returncode, out, marks_of(marks)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = pathlib.Path(f"/proc/{pid}/stat")   # dead but not yet collected counts as gone
+    return not (stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+
+
+def left_alive(pids):
+    """The pids still alive after 3 s, killed here."""
+    end = time.time() + 3
+    while (left := [p for p in pids if alive(p)]) and time.time() < end:
+        time.sleep(0.05)
+    for p in left:
+        os.kill(p, signal.SIGKILL)
+    return left
+
+
+def line(out, word, name):
+    return re.search(rf"^{word} +\d+(\.\d+)?s +{re.escape(name)}\b", out, re.M)
+
+# ---------------------------------------------------------------- checks of the runner
+
+
+def passing(sources):
+    """Every test and the gates run once, each line with its seconds; the run passes."""
+    code, out, marks = run(sources, {"test_a": PASS, "test_b": PASS, "helper": FAIL})
+    f = [] if code == 0 else [f"passing tests exit {code}: {out}"]
+    if marks != {"test_a": [None], "test_b": [None], "verify_floor_guard": [None]}:
+        f.append(f"the default run ran {marks}")
+    return f + [f"no line with {n}'s seconds: {out}" for n in ("test_a", "test_b", "verify_floor_guard")
+                if not line(out, "ok", n)]
+
+
+def failing(sources):
+    """One test that fails, or dies by a signal, or can't print text: the run fails, names it, prints what it printed
+    and still runs the rest."""
+    f = []
+    for name, src, said in (("exit 1", FAIL, "what went wrong"), ("a signal", DIES, ""),
+                            ("bad bytes", MARK + "mark()\nsys.stdout.buffer.write(b'\\xff no text')\nsys.exit(3)\n", "no text")):
+        code, out, marks = run(sources, {"test_a": src, "test_z": PASS}, "--jobs", "1")
+        if code != 1 or not line(out, "FAIL", "test_a") or said not in out:
+            f.append(f"{name}: exit {code}, output {out}")
+        if "test_z" not in marks or "verify_floor_guard" not in marks:
+            f.append(f"{name}: the rest didn't run ({sorted(marks)})")
+    return f
+
+
+def names(sources):
+    """Named tests run alone, once each; a bad name or --jobs starts nothing."""
+    tests, f = {"test_a": PASS, "test_b": PASS}, []
+    for args in (["test_a"], ["test_a.py"], ["scripts/test_a.py"], ["test_a", "test_a"]):
+        code, out, marks = run(sources, tests, *args)
+        if code != 0 or marks != {"test_a": [None]}:
+            f.append(f"{args}: exit {code}, ran {marks}")
+    for args in (["test_a", "test_nope"], ["other/test_a.py"], [""], ["--jobs", "0"], ["--jobs", "-1"], ["--jobs", "x"]):
+        code, out, marks = run(sources, tests, *args)
+        if code != 2 or marks:
+            f.append(f"{args}: exit {code}, ran {marks}")
+    code, _, marks = run(sources, tests, shares={"test_gone": 2})
+    if code != 2 or marks:
+        f.append(f"a split test that isn't there: exit {code}, ran {marks}")
+    return f
+
+
+def split(sources):
+    """A split test runs as its shares, each item in one; one failing share fails the run; no other test gets one."""
+    code, out, marks = run(sources, {"test_a": PASS, "test_s": SPLIT}, "--jobs", "1", shares={"test_s": 3},
+                           env={"TEST_SHARE": "1/3"})
+    f = [] if code == 0 else [f"a split test exits {code}: {out}"]
+    if sorted(marks.get("test_s", [])) != [["1/3", [0, 3, 6]], ["2/3", [1, 4]], ["3/3", [2, 5]]]:
+        f.append(f"the shares ran {marks.get('test_s')}")
+    if marks.get("test_a") != [None]:
+        f.append(f"a test that isn't split got the share {marks.get('test_a')}")
+    code, out, marks = run(sources, {"test_s": SPLIT_FAILS}, "--jobs", "1", shares={"test_s": 3})
+    if code != 1 or len(marks.get("test_s", [])) != 3 or not line(out, "FAIL", "test_s 1/3"):
+        f.append(f"a failing first share: exit {code}, {out}")
+    return f
+
+
+def crowded(sources):
+    """--jobs 2: two tests at once, never three."""
+    code, out, marks = run(sources, {f"test_{c}": CROWD for c in "abcd"}, "--jobs", "2", *(f"test_{c}" for c in "abcd"))
+    seen = [marks.get(f"test_{c}") for c in "abcd"]
+    return [] if code == 0 and seen == [[2]] * 4 else [f"--jobs 2: exit {code}, tests at once {seen}"]
+
+
+def leftovers(sources):
+    """A test over its time is stopped with its own children and fails; a passing test's children are stopped too."""
+    f = []
+    code, out, marks = run(sources, {"test_h": HANGS}, "--timeout", "2", "test_h")
+    left = left_alive(marks["test_h"][0])
+    if code != 1 or not line(out, "FAIL", "test_h") or left:
+        f.append(f"a test over its time: exit {code}, {len(left)} processes left, {out}")
+    code, out, marks = run(sources, {"test_l": LEAVES}, "test_l")
+    left = left_alive(marks["test_l"][0])
+    if code != 0 or left:
+        f.append(f"a test that leaves a child: exit {code}, {len(left)} processes left, {out}")
+    return f
+
+
+def stopped(sources):
+    """SIGTERM or Ctrl-C to the runner stops the test, its children and the queue."""
+    f = []
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        with folder(sources, {"test_h": HANGS, "test_z": PASS}) as (runner, marks):
+            p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {})
+            end = time.time() + 20
+            while not (pids := marks_of_ready(marks)) and time.time() < end:
+                time.sleep(0.05)
+            p.send_signal(sig)
+            try:
+                p.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                f.append(f"{sig.name}: the runner didn't stop")
+            left = left_alive(pids or [])
+            if not pids or left or p.returncode == 0 or "test_z" in marks_of(marks):
+                f.append(f"{sig.name}: exit {p.returncode}, {len(left)} of {pids} left, ran {sorted(marks_of(marks))}")
+    return f
+
+
+def marks_of_ready(marks):
+    """The pids test_h marked, or None before it has."""
+    try:
+        return marks_of(marks).get("test_h", [None])[0]
+    except ValueError:   # half written
+        return None
+
+# ---------------------------------------------------------------- checks of shares.py and bulk_rows.py
+
+
+def load(text, name):
+    mod = types.ModuleType(name)
+    exec(compile(text, name, "exec"), mod.__dict__)
+    return mod
+
+
+def share_values(sources):
+    """share() by TEST_SHARE: unset gives all, i/n every n-th from the i-th as a list, anything else raises."""
+    share, f, keep = load(sources["shares"], "shares").share, [], os.environ.pop("TEST_SHARE", None)
+    try:
+        if share(iter("abc")) != ["a", "b", "c"]:
+            f.append(f"with no share: {share(iter('abc'))}")
+        for n in (1, 2, 3, 5, 12):
+            got = []
+            for i in range(1, n + 1):
+                os.environ["TEST_SHARE"] = f"{i}/{n}"
+                got.append(share(iter("abcde")))
+            if got != [list("abcde"[i::n]) for i in range(n)]:
+                f.append(f"{n} shares: {got}")
+        for bad in ("", "x", "1", "0/3", "4/3", "1/0", "+1/3", " 1/3", "1/3 ", "1/3\n", "1_0/20", "1/3/3", "-1/3", "١/٣"):
+            os.environ["TEST_SHARE"] = bad
+            try:
+                f.append(f"TEST_SHARE={bad!r} gives {share('abc')}")
+            except ValueError:
+                pass
+    finally:
+        os.environ.pop("TEST_SHARE", None)
+        if keep is not None:
+            os.environ["TEST_SHARE"] = keep
+    return f
+
+
+def bulk(sources):
+    """insert_rows against one INSERT per row: the same values, types and order; no rows; a ragged row raises."""
+    insert_rows = load(sources["bulk_rows"], "bulk_rows").insert_rows
+    con, f = duckdb.connect(), []
+    con.execute("CREATE SCHEMA nse")
+    rows = [("b", 2**62 + 1, 4294967295, 1, True, date(2020, 1, 31), "2020-02-29", None),
+            (None, None, 0, 0.1, None, None, None, None),
+            ("a'b", -5, 7, 1e300, False, date(1999, 12, 31), "1999-12-31", None)]
+    for table in ("one", "nse.bulk"):
+        con.execute(f"CREATE TABLE {table}(s VARCHAR, b BIGINT, u UINTEGER, d DOUBLE, f BOOLEAN, day DATE, text_day DATE,"
+                    " none DOUBLE)")
+    con.executemany("INSERT INTO one VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    insert_rows(con, "nse.bulk", rows)
+    insert_rows(con, "nse.bulk", [])
+    want, got = (con.execute(f"SELECT * FROM {t}").fetchall() for t in ("one", "nse.bulk"))
+    if repr(got) != repr(want):
+        f.append(f"insert_rows gives {got}, want {want}")
+    con.execute("CREATE TABLE narrow(a INTEGER, b INTEGER)")
+    for ragged in ([(1, 2), (3, 4, 5)], [(1, 2), (3,)]):
+        try:
+            insert_rows(con, "narrow", ragged)
+            f.append(f"insert_rows took {ragged}")
+        except Exception:   # noqa: BLE001  (its kind is Python's or DuckDB's)
+            pass
+    if con.execute("SELECT count(*) FROM narrow").fetchone()[0]:
+        f.append("a refused insert left rows")
+    return f
+
+
+def real_shares():
+    """Each test shares.SHARES splits is in this folder, in two or more shares."""
+    split_tests = load(SOURCES["shares"], "shares").SHARES
+    return [f"shares.SHARES has {name}: {n}" for name, n in split_tests.items()
+            if not (SCRIPTS / f"{name}.py").exists() or n < 2]
+
+
+CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, share_values, bulk]
+# what: (the file, text in it, its replacement, the check that must fail)
+MUTANTS = {}
+
+
+def main():
+    failed = real_shares()
+    for check in CHECKS:
+        failed += [f"{check.__name__}: {x}" for x in check(SOURCES)]
+    for what, (name, old, new, check) in MUTANTS.items():
+        if SOURCES[name].count(old) != 1:
+            failed.append(f"mutant '{what}': its text isn't in {name}.py once")
+        elif not check({**SOURCES, name: SOURCES[name].replace(old, new)}):
+            failed.append(f"mutant '{what}' passed {check.__name__}")
+    for x in failed:
+        print(f"  FAIL {x}")
+    print("test_run_tests: FAIL" if failed else f"test_run_tests: PASS ({len(CHECKS)} checks, {len(MUTANTS)} mutants caught)")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
