@@ -18,7 +18,7 @@ Trading year Y runs from 2005 to 2024; its formation year is Y-1.
 | Pairs | Two candidates of the same sector whose daily returns correlated at 0.70 or more over the formation year, on at least 200 common trading days. A pair without a finite correlation is out. The 20 most correlated pairs are formed |
 | Hedge ratio | OLS beta of log prices over the formation year |
 | Signal | z = the spread log(A) - beta x log(B) on the pair's last common bar of the formation year, against that year's mean and standard deviation of the spread |
-| Entry | \|z\| of 1.5 or more, and a close of at least 1.00 (local units) on both legs at entry: the first close in the 10 days after January 1 (next-day close, MOC) |
+| Entry | \|z\| of 1.5 or more. Each leg's first close in the 10 days after January 1 (next-day close, MOC) must be at least 1.00 in local units. The code now checks both bars against the [pair's delisting cutoff](../METHODOLOGY.md#pairs-universe-rerun-topics). The committed run skipped that check. |
 | Position | z above 0: short A, long B. z below 0: long A, short B. Equal amounts on each side |
 | Pair return | -sign(z) x (return of A - return of B) / 2 over the year, to the first close in the 15 days after December 31. Each leg's gain is capped at 200% |
 | Portfolio | Equal weight across the pairs entered |
@@ -28,7 +28,7 @@ Trading year Y runs from 2005 to 2024; its formation year is Y-1.
 For each trading year, a line on the market's exchanges is a candidate when:
 
 1. It has a profile sector, isn't flagged as an ETF or a fund, and has at least one fiscal-year `key_metrics` row with a market cap. This operating-company test keeps out notes, preferred lines, warrants and when-issued lines. The filing can be dated at any time (see Known limits).
-2. It was listed through the formation year and traded: at least 200 bars in the formation year, the last one within the year's final 10 days, and a positive median daily close x volume.
+2. The formation year has at least 200 bars and a positive median daily close x volume. A bar within 10 days of year end must have positive volume. The committed run allowed zero-volume bars for that last check.
 3. It passes the market's listing rule: XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only.
 4. It is the one line kept for its ISIN, and then the one line kept for its company. Lines are one company when they share an ISIN, a cik, a normalised company name (unless both carry a cik) or a ticker root on the same exchange suffix, so share classes, preferred lines and Thai NVDR twins collapse to one line. The line kept is the one buyable at entry, then the shorter ticker, then the larger traded value.
 5. It ranks in the top 30 of its sector by the formation year's median daily traded value (close x volume), converted to US dollars at the formation year-end rate.
@@ -182,7 +182,7 @@ Use `--exchange` as shown: the exchange list sets the universe name written into
 - `key_metrics` (FY): marketCap and its date (operating-company test and cost tier)
 - `stock_eod`: daily adjClose and close x volume from 2004, for candidates and benchmarks
 - `forex_prices_daily`: USD rates at each formation year end
-- `delisted_companies`: delisting dates, which bound the last common bar
+- `delisted_companies` gives the delisting dates that bound entry and the last common bar.
 
 ## Files
 

@@ -135,6 +135,16 @@ def module_checks(mod):
     bounds = mod.load_delist_bounds(_Client())
     if bounds != BOUNDS:
         yield f"load_delist_bounds: {bounds} != {BOUNDS}"
+    for cut in (True, False):
+        client = _Client()
+        client.last_query_cut = cut
+        try:
+            mod.load_delist_bounds(client)
+            stopped = False
+        except RuntimeError:
+            stopped = True
+        if stopped != cut:
+            yield f"delisting dates {'cut by the row cap were used' if cut else 'returned whole were refused'}"
     lcb = lambda a, b, after=ENTRY, upto=EXIT, bnd=bounds, **kw: mod.last_common_bar(con, a, b, after, upto, bnd, **kw)
     cases = [
         ("a leg ends in June: both close on its last bar", lcb("A", "B"), bar("A", "B", JUN15)),
@@ -396,22 +406,23 @@ def fundamentals_checks(src):
     for n_pairs, stops in ((3, "A"), (3, "B"), (2, "A"), (2, "B")):
         con, runs = cached(("fund", n_pairs, stops), lambda: fund_con(n_pairs, stops)), {}
         for mode in EXIT_METHODS:
-            ltp = pairs_universe.PairLtp(con, {}) if mode != "drop" else None
+            ltp = pairs_universe.PairLtp(con, {})
             rec = mod.run_backtest(con, use_costs=True, verbose=False, offset_days=1, benchmark_symbol="SPY",
                                    ltp=ltp, exit_method=mode)[0]
             runs[mode] = rec
             if rec.get("pairs_entered") != n_pairs:
                 yield f"{n_pairs} pairs, {stops} stops, {mode}: pairs_entered {rec.get('pairs_entered')}"
             if n_pairs == 2:   # a cash year: nothing published, nothing asked of the helper
-                if rec["portfolio_return"] != 0.0 or any("ltp" in k for k in rec) or (ltp and (ltp.missing or ltp.fills)):
+                if rec["portfolio_return"] != 0.0 or any("ltp" in k for k in rec) or ltp.missing or ltp.fills:
                     yield f"two entered pairs are a cash year in {mode} mode, {stops} stops: {rec}"
                 continue
             want, held = BOOKS["ltp" if mode == "ltp" else "drop"]
             if not near(rec["portfolio_return"], want) or rec.get("pairs_active") != held:
                 yield (f"{mode} book, {stops} stops: {rec['portfolio_return']} on {rec.get('pairs_active')} pairs"
                        f" != {want:.6f} on {held}")
-            if ltp and ((ltp.missing, ltp.filled) != (1, 1)
-                        or [f["missing_leg"] for f in ltp.fills] != [[f"P3{stops}"]]):
+            asked = mode != "drop"   # a drop run asks the helper for no fill
+            if ((ltp.missing, ltp.filled) != (asked, asked)
+                    or [f["missing_leg"] for f in ltp.fills] != [[f"P3{stops}"]] * asked):
                 yield (f"{mode}, {stops} stops: one pair without an exit, counted {ltp.missing},"
                        f" filled {ltp.filled}: {ltp.fills}")
         if n_pairs == 2:
@@ -429,7 +440,7 @@ def fundamentals_checks(src):
     twin.execute("UPDATE candidates SET company = 'P1A' WHERE symbol = 'P1B'")
     try:
         mod.run_backtest(twin, use_costs=True, verbose=False, offset_days=1, benchmark_symbol="SPY",
-                         ltp=None, exit_method=EXIT_METHODS[0])
+                         ltp=pairs_universe.PairLtp(twin, {}), exit_method=EXIT_METHODS[0])
         yield "a same-company pair among the candidates did not stop the run"
     except AssertionError:
         pass
@@ -455,6 +466,9 @@ SKIP = "            if exits.get({}) is not None:\n                continue\n"
 FILL_BAR = "after, exit_date, self.delisted, anchors=anchors)"
 WINDOW = "if not after < bar <= exit_date:"
 MUTANTS = {
+    "a cut delisting table is used": ('if getattr(cr, "last_query_cut", None):', "if False:"),
+    "a whole delisting table is refused": ('if getattr(cr, "last_query_cut", None):',
+                                           'if getattr(cr, "last_query_cut", None) is not None:'),
     # the last common bar
     "per-leg fill: each leg's own last bar": ("JOIN {leg} y ON y.trade_epoch = x.trade_epoch", "JOIN {leg} y ON TRUE"),
     "first common bar": ("ORDER BY x.trade_epoch DESC, y.trade_epoch DESC LIMIT 1",
@@ -472,7 +486,7 @@ MUTANTS = {
     "delisting 31 days before entry bounds": (HOLDER, HOLDER.replace("DAYS)", "DAYS + 1)")),
     "leg's own anchor ignored": ("anchors.get(s, after)", "after"),
     "only the first leg's delisting": ("on_or_before, bounds)[0] for s in (a, b))", "on_or_before, bounds)[0] for s in (a,))"),
-    "delisting table not loaded": ("return LtpExits(cr, None).delisted", "return {}"),
+    "delisting table not loaded": ("delisted = LtpExits(cr, None).delisted", "delisted = {}"),
     # PairLtp.fill
     "fills requested on a cash year": ("if len(pairs) < min_pairs:", "if False:"),
     "the minimum of entered pairs is cash": ("if len(pairs) < min_pairs:", "if len(pairs) <= min_pairs:"),

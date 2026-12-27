@@ -21,6 +21,7 @@ Return model:
     - If z > 0: A overvalued vs B → Short A, Long B
     - Pair return = -sign(z) * (Return_A - Return_B) / 2  (equal-dollar), each
       leg's gain capped at 200%, less one size-tiered cost per leg for the round trip
+    - Both entry bars must fall on or before the pair's delisting bound
     - Portfolio return = mean(pair returns), 0% if < MIN_PAIRS_ACTIVE pairs entered
     - Exits (--exit-method): a pair without a year-end price on both legs is
       dropped (drop) or closes at the last bar both legs traded (ltp)
@@ -50,7 +51,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (get_local_benchmark, get_prices, LOCAL_INDEX_BENCHMARKS,
-                        add_exit_method_arg, campaign_listing_label)
+                        add_exit_method_arg, campaign_listing_label, utc_date)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost
@@ -271,11 +272,11 @@ def get_price_at_date(con, symbol, target_date, window_days=10, offset_days=0):
 
 
 def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
-                 benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 benchmark_symbol="SPY", exit_method="drop", *, ltp):
     """Run annual pairs backtest (START_YEAR to END_YEAR).
 
     Reads con's candidates (one list per trading year) and prices_cache.
-    ltp: pairs_universe.PairLtp when exit_method is not "drop".
+    ltp: pairs_universe.PairLtp. Its delisting bound decides entry in every exit mode; "drop" asks it for no fill.
 
     Returns list of annual result dicts.
     """
@@ -322,6 +323,9 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             p_b0 = entry.get(sym_b, (None, None))[0]
             if not p_a0 or not p_b0 or p_a0 < MIN_LEG_PRICE or p_b0 < MIN_LEG_PRICE:
                 continue
+            bound = ltp.bound(sym_a, sym_b, trading_start, trading_end)
+            if utc_date(max(entry[sym_a][1], entry[sym_b][1])) > bound:
+                continue
 
             # Z-score at formation end: the signal is known before the entry bar trades
             z_start = (spread_end - spread_mean) / spread_std
@@ -344,7 +348,7 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             exits = {s: get_price_at_date(con, s, trading_end, window_days=15,
                                           offset_days=offset_days)
                      for s in sorted({s for p in entered for s in p[:2]})}
-            if ltp is not None:
+            if exit_method != "drop":
                 # A pair without both exit prices closes at the last bar both legs traded.
                 fills = ltp.fill(year, [(p[0], p[1]) for p in entered], entry, exits,
                                  trading_end, MIN_PAIRS_ACTIVE)
@@ -531,7 +535,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
         print("No data available. Skipping.")
         return None
     con, per_year = fetched
-    ltp = PairLtp(con, load_delist_bounds(cr), verbose=verbose) if exit_method != "drop" else None
+    ltp = PairLtp(con, load_delist_bounds(cr), verbose=verbose)
     print(f"Data fetched in {time.time()-t0:.0f}s")
 
     # Check if local benchmark has price data; fall back to SPY if not
@@ -571,7 +575,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
 
     m = compute_metrics(port_returns, spy_returns, 1, risk_free_rate=risk_free_rate)
     print(format_metrics(m, "Pairs", benchmark_name))
-    ltp_block = ltp.results_block(exit_method, valid, 1, risk_free_rate) if ltp else None
+    ltp_block = ltp.results_block(exit_method, valid, 1, risk_free_rate) if exit_method != "drop" else None
 
     # B006: scope unchanged (every year the strategy ran). `executed` drops any
     # record the strategy never actually ran; this topic writes none.
