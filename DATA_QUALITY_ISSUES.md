@@ -1304,20 +1304,13 @@ Not fixed yet:
   South Africa (JNB) in the five that run it, Shenzhen and Saudi Arabia in dogs-of-dow,
   and France in graham-number. Their excess figures aren't verdicts on the screen.
 
-Two pairs fixes followed the third wave's rerun. Zero-volume repeat bars could keep a delisted
-line in the formation universe. Also, pairs-fundamentals could count a pair as entered after
-one leg's delisting cutoff. The [pairs rules](METHODOLOGY.md#pairs-universe-rerun-topics) now
-cover both cases. Their effect on the committed results hasn't been measured.
-
-Not fixed yet, found in the third wave:
-- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
-  high's window. The window orders a day's rows by close, then high (both lowest first), then
-  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
-  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
-  which needs volume above zero.
+Four pairs fixes followed the third wave's rerun. The [pairs rules](METHODOLOGY.md#pairs-universe-rerun-topics)
+cover them all, and their effect on the committed results hasn't been measured:
+- Zero-volume repeat bars could keep a delisted line in the formation universe.
+- pairs-fundamentals could count a pair as entered after one leg's delisting cutoff.
 - The pairs company key (ISIN, CIK, normalised name, ticker root) misses lines of one company,
-  or one price series, under different names and ISINs, so `check_pairs_results.py` passes
-  them. Named from the tickers and formation-year correlations, not from a data field:
+  or one price series, under different names and ISINs, so the committed results hold them.
+  Named from the tickers and formation-year correlations, not from a data field:
   6501.T/9086.T in Japan (Hitachi against Hitachi Transport System's code, correlated at 0.996
   or more in 14 years: a price-data fault; formed in 16 to 18 years in each topic, and the top
   pair of pairs-multi-pair's Japan book in 17 of 20), 5844.T/8369.T (Kyoto Financial Group and
@@ -1329,13 +1322,23 @@ Not fixed yet, found in the third wave:
   earns about nothing before costs and pays the cost on every trade, and inverse-volatility
   weighting gives it a large weight (an estimate: per-pair weights aren't stored). Japan's
   inverse-volatility CAGR in pairs-multi-pair trails its equal-weight CAGR by 0.67 to 0.72
-  points at every book size, against 0.03 to 0.25 in the US. Whether to extend the key and
-  rerun is an open decision.
+  points at every book size, against 0.03 to 0.25 in the US.
+  The universe now keeps one line of a price series and joins six more pairs of lines by ticker.
+- The pairs universe had no size floor beyond the top 30 of a sector: the smallest admitted
+  median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
+  Canada in 2020. The floor is now 100,000 USD a day.
+
+Not fixed yet, found in the third wave:
+- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
+  high's window. The window orders a day's rows by close, then high (both lowest first), then
+  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
+  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
+  which needs volume above zero.
 - The pairs topics' Taiwan leg runs TAI and TWO, but no formed pair holds a TWO line in any
   year (0 of 296 formed pairs in pairs-fundamentals, 0 of 115 lines in pairs-multi-pair).
-- The pairs universe has no size floor beyond the top 30 of a sector: the smallest admitted
-  median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
-  Canada in 2020. In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
+  `profile` holds 1,158 TWO lines (checked in December 2026) and none has a fiscal-year
+  `key_metrics` row, so none passes the operating-company test.
+- In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
   before the trading year pays the 0.5% cost tier, which covers most early candidates in Korea (234 of 243 in 2005), Taiwan (219 of 225),
   Japan (174 of 311) and India (177 of 259).
 - A last-traded-price fill can be a suspension's last price, not a delisting. China Vanke
