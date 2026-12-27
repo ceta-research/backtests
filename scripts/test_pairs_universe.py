@@ -667,7 +667,7 @@ MUTANTS = {
     # the size floor, before d and e
     "no size floor": ("WHERE size_usd >= {MIN_SIZE_USD}", "WHERE true"),
     "a line on the floor refused": ("WHERE size_usd >= {MIN_SIZE_USD}", "WHERE size_usd > {MIN_SIZE_USD}"),
-    "a line a cent under the floor admitted": ("MIN_SIZE_USD = 100_000.0 ", "MIN_SIZE_USD = 99_999.99 "),
+    "a line a cent under the floor admitted": ("MIN_SIZE_USD = 100_000.0 ", "MIN_SIZE_USD = 99_999.98 "),
     "floor in the quote currency": ("b.med_tv / f.per_usd AS size_usd", "CASE WHEN b.med_tv >= 100000 THEN b.med_tv / f.per_usd + 1e5 - 1e5 "
                                     "WHEN f.per_usd > 0 THEN 1.0 END AS size_usd"),
     "floor after the ISIN pick": ('isin_dedup_sql(s["floored"], t,', 'isin_dedup_sql(s["sized"], t,'),

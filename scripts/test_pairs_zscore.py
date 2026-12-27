@@ -1216,6 +1216,8 @@ CASH_OUT = 'cash_periods  = sum(1 for r in executed if r["pairs_entered"] < MIN_
 INVESTED_OUT = 'invested_yrs  = [r for r in executed if r["pairs_entered"] >= MIN_PAIRS_ACTIVE]'
 COUNTS = '**(per_year or {}).get(r["year"], {}),'
 RULE = '        **results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS),\n'
+DROP = "    drop_twins(con, per_year, offset_days, MIN_LEG_PRICE, MIN_CORR_DAYS)\n"
+SIZE_LINE = '    sizes = [c["candidates"] for c in per_year.values()]\n'
 BUILD = "build_candidates(con, years, offset_days, MIN_LEG_PRICE,"
 REFUSE = 'if exit_method != "ltp":   # a pair has no drop book'
 REFUSE_CLI = 'if args.exit_method != "ltp":   # no drop book exists'
@@ -1366,6 +1368,8 @@ MUTANTS = {
     "top 31 per sector": (const("TOP_N_PER_SECTOR", None), const("TOP_N_PER_SECTOR", 31)),
     "199 bars and 199 common days enough": (const("MIN_CORR_DAYS", None), const("MIN_CORR_DAYS", 199)),
     "200 bars and 200 common days not enough": (const("MIN_CORR_DAYS", None), const("MIN_CORR_DAYS", 201)),
+    "twins stay in the lists": (DROP, ""),
+    "candidates counted before the twins go": (DROP + SIZE_LINE, SIZE_LINE + DROP),
     "a leg of 19 candidates runs": (const("MIN_CANDIDATES", None), const("MIN_CANDIDATES", 19)),
     "a leg of 20 candidates is skipped": (const("MIN_CANDIDATES", None), const("MIN_CANDIDATES", 21)),
     "candidate floor on the thinnest year": ("if max(sizes) < MIN_CANDIDATES:", "if min(sizes) < MIN_CANDIDATES:"),
