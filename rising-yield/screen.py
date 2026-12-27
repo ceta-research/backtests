@@ -5,7 +5,7 @@ It runs the backtest's own fetch and screen on that one date (backtest.fetch_dat
 data checks dc-3 on, so it ranks as the backtest does:
   - Universe: ordinary shares under universe rules ur-6 (load_universe, then the screen's semi-join on its universe
     table), less the lines its line starts and line ends leave out on the day.
-  - Rows: each company's latest FY row readable on the day under lag rule lr-1 and at most 540 days old, and the two
+  - Rows: each company's latest FY row readable on the day under lag rule lr-3-listed and at most 540 days old, and the two
     fiscal years before it, each 300 to 430 days before the next in the same reporting currency.
   - Signal: three strictly rising dividend yields and a DPS above the year before's; ROE over 10%, payout 0 to 75%;
     market cap over the leg's threshold, read as check M's cap_used, in the reporting currency.

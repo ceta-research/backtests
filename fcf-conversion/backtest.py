@@ -7,8 +7,8 @@ Fetches data via configurable provider, caches in DuckDB, runs locally.
 
 Signal: FCF/NI > 100%, FCF/NI < 300%, FCF margin > 10%, ROE > 10%, OPM > 10%,
         NI > 0, FCF > 0, Market Cap > local currency threshold
-Rows: the FY cash-flow, income, key-metrics and ratios rows made public in the last 400 days under lag rule
-        lr-2. The income row pairs with the cash-flow row (the same reportedCurrency, period ends within 31 days either
+Rows: the FY cash-flow, income, key-metrics and ratios rows made public in the past 400 days under
+        lr-3-listed. Income pairs with cash flow (the same reportedCurrency, period ends within 31 days either
         way), else the line is not ranked (statement_pair_guard in the results).
 Universe: ordinary shares only (data_utils universe rules ur-3, METHODOLOGY.md): preferreds, notes, units,
         funds, US ADRs, US trusts and LPs and the hand list's lines, depositary receipts listed abroad among
@@ -53,7 +53,7 @@ from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V2, query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch,
@@ -78,7 +78,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
@@ -138,7 +138,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     ur: a data_utils.UniverseRules (UNIVERSE_RULES), which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
-    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
+    lag: LagRule adds avail_epoch and public_epoch.
     sectors: the leg's SectorExclusion (--exclude-sector), or None.
     Returns DuckDB connection or None.
     """
@@ -332,14 +332,14 @@ def _candidates_sql(cap_test, events=False):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST,
                     reportedCurrency DESC NULLS LAST) AS rn
             FROM cashflow_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         inc_window AS (
             SELECT i.symbol, i.netIncome, i.revenue, i.filing_epoch, i.reportedCurrency, c.cf_ccy
             FROM income_cache i
             JOIN (SELECT symbol, filing_epoch AS cf_epoch, reportedCurrency AS cf_ccy FROM cf WHERE rn = 1) c
                 ON c.symbol = i.symbol
-            WHERE i.avail_epoch <= ? AND i.avail_epoch > ?
+            WHERE i.avail_epoch <= ? AND i.public_epoch > ?
               AND i.filing_epoch BETWEEN c.cf_epoch - ? AND c.cf_epoch + ?
         ),
         inc AS (
@@ -356,13 +356,13 @@ def _candidates_sql(cap_test, events=False):
                     m.returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.avail_epoch <= ? AND m.avail_epoch > ?
+            WHERE m.avail_epoch <= ? AND m.public_epoch > ?
         ),
         fr AS (
             SELECT symbol, operatingProfitMargin, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingProfitMargin DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         )
         SELECT cf.symbol, km.cap_used AS marketCap, {conv} AS fcf_conversion,
             CASE WHEN inc.symbol IS NOT NULL THEN NULL

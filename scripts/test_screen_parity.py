@@ -62,7 +62,7 @@ trading on each compared day and the day before, USDEUR on those days), the topi
 run by price / figure: AAA (0.75) first, then on the newer day BUMPS' lines and EURR (NYSE, reports EUR: 0.45), the
 rest at 0.5 and EDGI at 0.999; EDGO at 1.0, CHFR (no fresh FX) and UFLR (under both floors) stay out; LSE's pence
 lines take their figure x100; OSL's 31 slots are cut to 30. graham-number's 2015-01-01 can't see FY2014 (its
-period end, fy_shifted to 30 Nov, is 32 days back: unreadable at 45 days and under lr-2), so no bump shows there.
+period end, fy_shifted to 30 Nov, is 32 days back: unreadable at 45 days and under the lag rule), so no bump shows there.
 graham-net-net's screen applies sr-1 on top (screens.non_ordinary): its US legs' six
 odd GNET lines and OSL's fund S05.OL leave, with no line taking their place, and COG, whose line ends 2021-10-01,
 stays in 2015; graham-number's lists its odd line GNET-WT. Both main()s' results are those of GRAHAM_MAIN's code on
@@ -163,6 +163,7 @@ import data_utils as du  # noqa: E402
 import screens  # noqa: E402
 import test_52wh_selection as wh  # noqa: E402  (bound, screen_main, listed, leg_rules_with, values)
 import test_data_checks as tdc  # noqa: E402  (FakeClient, cap_insert)
+from lag_fixture import readable_after  # noqa: E402
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
 
 D = cf.D
@@ -293,12 +294,12 @@ def bump(src, table, col, step):
                     [step * steps, root, f"{root}.%", cf.FYS[-1]])
 
 
-FY_SHIFT = 31     # days: a 30 Nov period end, which the 45-day cut and lr-2 read on the same grid dates
+FY_SHIFT = 31     # days: a 30 Nov period end, which the 45-day cut and the lag rule read on the same grid dates
 
 
 def fy_shifted(src):
     """src with every FY row's period end FY_SHIFT days earlier: on a quarter-start grid date the 45-day cut and
-    lr-2 (105 days on NYSE, 60 to 120 elsewhere) then read the same rows, so the old code's book is the new one's."""
+    the filing rule (105 days on NYSE, 60 to 120 elsewhere) then read the same rows, so the old code's book is the new one's."""
     for table in cf.FY_TABLES:
         src.execute(f"UPDATE {table} SET date = date - INTERVAL {FY_SHIFT} DAY,"
                     f" dateEpoch = dateEpoch - {FY_SHIFT * 86400}")
@@ -720,7 +721,7 @@ GNN, GN = "graham-net-net", "graham-number"
 GRAHAM = (GNN, GN)
 GRAHAM_COL = {GNN: "grahamNetNet", GN: "grahamNumber"}
 # Each one's newer and older compared grid dates: FY2014 and FY2013 are each the latest filing readable there, at 45
-# days or under lr-2 (the 30 Nov period ends fy_shifted gives them).
+# days or under the lag rule (the 30 Nov period ends fy_shifted gives them).
 GRAHAM_DAYS = {GNN: (EARLIER, date(2014, 4, 1)), GN: (date(2016, 1, 1), date(2015, 1, 1))}
 US_LEGS = "NYSE,NASDAQ,AMEX"
 SR1_LINE = "fail the sr-1 ordinary-share rule"   # graham-net-net's rule line alone
@@ -1131,6 +1132,8 @@ def priced_source(topic, mod):
     src = cf.clone(source(topic))
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
+    if getattr(mod, "LAG_RULES", {}).get("first_bar"):
+        add_bars(src, syms, [(cf.FYS[0], 50.0)])   # listed before the first FY row is public
     add_bars(src, syms, [(d + timedelta(days=1), 48.0 if i == 2 else 50.0 * (1 + 0.02 * i))
                          for i, d in enumerate(grid)])
     return src
@@ -1176,10 +1179,11 @@ def typed_results_failures():
                                           f"typed_old_{topic.replace('-', '_')}")
                 runs = {ex: [results_json(mod, src, ex, tmp) for mod in (old, new)] for ex in ("NYSE", "OSL")}
             for ex, got in runs.items():
-                if "lag_rule" not in json.loads(got[0]):    # a TYPED_MAIN from before the lag rule
-                    got[1], problem = without_lag_block(new, got[1])
-                    if problem:
-                        out.append(f"{topic} {ex}: {problem}")
+                if getattr(old, "LAG_RULES", {}).get("version") != new.LAG_RULES["version"]:    # moved since TYPED_MAIN
+                    for i, mod in enumerate((old, new)):
+                        got[i], problem = without_lag_block(mod, got[i])
+                        if problem:
+                            out.append(f"{topic} {ex}: {problem}")
                 if topic in LISTED and not invested(json.loads(got[0])):
                     out.append(f"{topic} {ex}: no invested period on the priced fixture")
                 elif got[0] != got[1]:
@@ -2428,6 +2432,7 @@ def cyc_results_source():
     src = cyc_source()
     src.execute("DELETE FROM profile WHERE symbol LIKE 'NOI1%' AND sector = 'Energy'")
     src.execute("UPDATE profile SET isin = symbol")
+    trade_before(src, (cf.FYS[0] - timedelta(days=1),))   # listed throughout the comparison
     for table in ("income_statement", "key_metrics"):
         for fy in cf.FYS[-2:]:
             src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR13' AND date = ?", [cf.ep(fy), fy])
@@ -2562,11 +2567,10 @@ def cyc_signal_failures(loader=cyc_load):
         con.execute("CREATE TABLE profile_cache AS SELECT symbol FROM lines")
         con.execute("CREATE TABLE isin_map AS SELECT symbol, isin, symbol = 'B' AS isActivelyTrading,"
                     " symbol = 'B' AS home_ccy FROM lines")
-        con.execute("CREATE TABLE metrics_cache AS SELECT symbol, 5e9 AS marketCap, ? AS filing_epoch,"
-                    " ? AS avail_epoch FROM lines", [fy, day])
-        con.execute("CREATE TABLE revenue_cache AS SELECT symbol, rev AS revenue, ? AS filing_epoch, ? AS avail_epoch"
-                    " FROM lines UNION ALL SELECT symbol, 100, ?, ? FROM lines",
-                    [fy, day, fy - 365 * 86400, day - 365 * 86400])
+        con.execute("CREATE TABLE metrics_cache AS SELECT symbol, 5e9 AS marketCap, ? AS filing_epoch FROM lines", [fy])
+        con.execute("CREATE TABLE revenue_cache AS SELECT symbol, rev AS revenue, ? AS filing_epoch"
+                    " FROM lines UNION ALL SELECT symbol, 100, ? FROM lines", [fy, fy - 365 * 86400])
+        readable_after(con, ("metrics_cache", "revenue_cache"), 120)
         du.empty_cap_check(con)
         check("two growing tickers, one security", one_grower)
         con.execute("INSERT INTO profile_cache VALUES ('A')")
@@ -2592,10 +2596,20 @@ def cyc_signal_failures(loader=cyc_load):
         with du.dedup_prefer_traded("traded_symbols"):
             check("same year, only B trades", (False, 0.0, 3))
         con.execute("BEGIN")
-        con.execute("INSERT INTO revenue_cache VALUES ('B', 120, ?, ?)", [fy + 86400, day + 86400])
+        con.execute("INSERT INTO revenue_cache (symbol, revenue, filing_epoch, public_epoch, avail_epoch)"
+                    " VALUES ('B', 120, ?, ?, ?)", [fy + 86400, day + 86400, day + 86400])
         check("B's newer year isn't public yet", (False, 0.0, 3))
-        con.execute("UPDATE revenue_cache SET avail_epoch = ? WHERE avail_epoch > ?", [day, day])
+        con.execute("UPDATE revenue_cache SET public_epoch = ?, avail_epoch = ? WHERE public_epoch > ?", [day, day, day])
         check("B's newer year is public", one_grower)
+        con.execute("ROLLBACK")
+        con.execute("BEGIN")
+        con.execute("UPDATE revenue_cache SET avail_epoch = ? WHERE symbol = 'A'", [day + 86400])
+        check("A's first bar is tomorrow, B counts", one_grower)
+        con.execute("ROLLBACK")
+        con.execute("BEGIN")
+        con.execute("UPDATE revenue_cache SET filing_epoch = filing_epoch - 400*86400,"
+                    " public_epoch = public_epoch - 400*86400, avail_epoch = ? WHERE symbol = 'C'", [day])
+        check("C's first bar today cannot refresh a 400-day-old filing", (False, 0.0, 2))
         con.execute("ROLLBACK")
         for label, change in (
                 ("A on the cap floor", "UPDATE metrics_cache SET marketCap = 1e9 WHERE symbol = 'A'"),
@@ -3220,10 +3234,10 @@ def sr1_always(scr, bt, s):
 
 @fetch_then
 def period_end_reads(con):
-    """The fetch's FY rows readable from their period end: every avail_epoch set to its filing_epoch."""
+    """The fetch's FY rows readable from their period end: publication and availability both set to filing_epoch."""
     for (table,) in con.execute("SELECT table_name FROM information_schema.columns"
                                 " WHERE column_name = 'avail_epoch'").fetchall():
-        con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch")
+        con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch, public_epoch = filing_epoch")
 
 
 UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))

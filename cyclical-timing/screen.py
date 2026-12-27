@@ -11,8 +11,8 @@ or under 10 with an entry price, the backtest would hold cash.
 
 The signal counts each ISIN once, falling back to the symbol when the ISIN is missing.
 The newest eligible fiscal year wins, then the first symbol alphabetically.
-Annual figures enter on the day lag rule lr-2 makes them public. ROE is a fraction.
-The backtest rebalances only in July.
+Lag rule lr-3-listed waits for both publication and the line's first bar.
+ROE is a fraction. The backtest rebalances only in July.
 On another day the screen shows what a rebalance on that day's filings would decide.
 
 The default is the leg's latest good day (the latest common day with --global).
