@@ -7,7 +7,7 @@ data checks dc-3 on, so it ranks as the backtest does:
   - Streak: a run of 5 or more calendar years of dividend rises ending the year before the day, under the
     backtest's streak rules (backtest.STREAK_RULE). On any day of a year it reads the year before's dividends.
   - Quality: payout 0 to 80%, free cash flow over 0 and market cap over the leg's threshold (check M's cap_used),
-    each from the line's latest FY row readable on the day under lag rule lr-1.
+    each from the line's latest FY row readable on the day under lag rule lr-3-listed.
   - Picks: the top 30 by streak, ties to the larger cap_used, then the symbol, one line per security. They come
     before the backtest's entry test and cash rule, which need an entry bar the day doesn't have yet.
 One leg at a time. The fetch's progress goes to stderr, the picks to stdout.

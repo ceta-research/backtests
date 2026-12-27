@@ -106,17 +106,17 @@ def build_graham_db(rebalance_dates, bench_symbol, bench_prices_by_idx,
     con.execute("""
         CREATE TABLE metrics_cache(
             symbol VARCHAR, returnOnEquity DOUBLE, marketCap DOUBLE,
-            filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT)
+            filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT, public_epoch BIGINT)
     """)
     con.execute("""
         CREATE TABLE income_cache(
             symbol VARCHAR, netIncome DOUBLE, revenue DOUBLE,
-            filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT)
+            filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT, public_epoch BIGINT)
     """)
     con.execute("""
         CREATE TABLE balance_cache(
             symbol VARCHAR, totalStockholdersEquity DOUBLE,
-            filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT)
+            filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT, public_epoch BIGINT)
     """)
     con.execute("""
         CREATE TABLE prices_cache(
@@ -131,12 +131,12 @@ def build_graham_db(rebalance_dates, bench_symbol, bench_prices_by_idx,
         avail = utc_epoch(d - timedelta(days=30))
         filing = utc_epoch(d - timedelta(days=120))
         for s in symbols:
-            con.execute("INSERT INTO metrics_cache VALUES (?, 0.15, 2e9, ?, 'FY', ?)",
-                        [s, filing, avail])
-            con.execute("INSERT INTO income_cache VALUES (?, 3e8, 2e9, ?, 'FY', ?)",
-                        [s, filing, avail])
-            con.execute("INSERT INTO balance_cache VALUES (?, 2e9, ?, 'FY', ?)",
-                        [s, filing, avail])
+            con.execute("INSERT INTO metrics_cache VALUES (?, 0.15, 2e9, ?, 'FY', ?, ?)",
+                        [s, filing, avail, avail])
+            con.execute("INSERT INTO income_cache VALUES (?, 3e8, 2e9, ?, 'FY', ?, ?)",
+                        [s, filing, avail, avail])
+            con.execute("INSERT INTO balance_cache VALUES (?, 2e9, ?, 'FY', ?, ?)",
+                        [s, filing, avail, avail])
 
     # Prices: entry price on rebalance date (offset_days=0) or +1 day (offset_days=1).
     # Give each invested period a distinct return (+4%, +6%, +8%, ...) so metrics
