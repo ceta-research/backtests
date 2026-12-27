@@ -8,7 +8,7 @@ Fetches data via configurable provider, caches in DuckDB, runs locally.
 Signal: Asset growth -20% to +10%, ROE > 8%, ROA > 5%, OPM > 10%, MCap > local-currency threshold (low)
 Growth: the current FY balance sheet against the same company's prior FY, 300-430 days earlier in the same
         reporting currency. The current balance sheet, key metrics and ratios became public in the last
-        400 days under lag rule lr-2.
+        400 days under lr-3-listed.
 Universe: ordinary shares only (data_utils universe rules ur-2, METHODOLOGY.md): preferreds, notes, units,
         funds, US ADRs and US trusts and LPs are out before the screen; on SAO a company holds one line, a
         preferred or unit line standing in when the ordinary line has no entry price; a line whose earlier
@@ -47,7 +47,7 @@ from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V2, query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
                         entry_buyable, entry_usable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -73,7 +73,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
@@ -130,7 +130,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     ur: a data_utils.UniverseRules (UNIVERSE_RULES), which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
-    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
+    lag: LagRule adds avail_epoch and public_epoch.
     Returns DuckDB connection or None.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
@@ -278,7 +278,7 @@ def _candidates_sql(cap_test, events=False):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, totalAssets DESC NULLS LAST,
                     reportedCurrency DESC NULLS LAST) AS rn
             FROM balance_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         bs_prior AS ({prior_fy_sql("balance_cache", current, ("totalAssets",),
                                    "totalAssets DESC NULLS LAST, reportedCurrency DESC NULLS LAST",
@@ -290,13 +290,13 @@ def _candidates_sql(cap_test, events=False):
                     m.returnOnEquity DESC NULLS LAST, m.returnOnAssets DESC NULLS LAST) AS rn
             FROM metrics_cache m
             LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.avail_epoch <= ? AND m.avail_epoch > ?
+            WHERE m.avail_epoch <= ? AND m.public_epoch > ?
         ),
         fr AS (
             SELECT symbol, operatingProfitMargin, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingProfitMargin DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         )
         SELECT bc.symbol, km.cap_used AS marketCap, {growth} AS asset_growth, bp.prior_guard{extra}
         FROM bs_current bc

@@ -137,7 +137,7 @@ def source_db():
             src.execute("INSERT INTO dividend_calendar VALUES (?, ?, ?)", [sym, date(y, 5, 15), 1.0 + 0.1 * (y - 2000)])
         if ex == "NYSE":                                        # dogs-of-dow's US universe
             src.execute("INSERT INTO dowjones_constituent VALUES (?)", [sym])
-        for day in (BAR, date(2016, 7, 5)):
+        for day in (FYS[0], BAR, date(2016, 7, 5)):   # listed before the first screen
             src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6, ?)", [sym, day, ep(day), px, px])
     # A second profile row in another (cyclical) sector: cyclical-timing's and pe-mean-revert's profile_cache
     # joins fan NOI1 out.

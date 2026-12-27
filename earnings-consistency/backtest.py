@@ -39,7 +39,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -54,16 +54,15 @@ MAX_STOCKS = 30         # Top N by ROE, equal weight
 MIN_STOCKS = 10         # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0  # Cap at 200% per stock (data quality guard)
 MIN_ENTRY_PRICE = 1.0    # Skip sub-$1 entry prices (price data artifacts)
 STALE_YEARS = 5          # Lookback from publication for income and ratios
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch all data needed for earnings-consistency backtest.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates DuckDB tables:
         universe(symbol VARCHAR)
         income_cache(symbol, netIncome, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
@@ -186,7 +185,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False):
     Plus quality filters: ROE > 8%, D/E < 2.0, MCap > threshold.
     Returns top MAX_STOCKS by ROE descending.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     """
     target_epoch = utc_epoch(target_date)
     stale_epoch = utc_epoch(target_date - timedelta(days=STALE_YEARS * 365))
@@ -198,7 +197,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False):
             SELECT symbol, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Consistent earners: 3 consecutive years of NI growth, all profitable
         streak AS (
@@ -226,7 +225,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False):
             SELECT symbol, debtToEquityRatio,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         )
         SELECT s.symbol, met.returnOnEquity, met.marketCap
         FROM streak s

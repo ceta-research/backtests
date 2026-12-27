@@ -353,17 +353,26 @@ MUTANTS = {   # text replacements on data_utils.py
     "undated US rows at 45 days": ('"no_date_days": 105', '"no_date_days": 45'),
     "filing window 179 days": ('"window_days": 180', '"window_days": 179'),
     "filing window 181 days": ('"window_days": 180', '"window_days": 181'),
-    "a filing on the period end counts": ("AS DATE) > TRY_CAST(date AS DATE)", "AS DATE) >= TRY_CAST(date AS DATE)"),
+    "a filing on the period end counts": ('us.get("min_days", 1)', 'us.get("min_days", 0)'),
+    "filing floor at six days": ('"min_days": 7', '"min_days": 6'),
+    "filing floor at eight days": ('"min_days": 7', '"min_days": 8'),
+    "lr-2 gets the floor": ('us.get("min_days", 1)', 'us.get("min_days", 7 if self.per_row else 1)'),
+    "filing floor after MIN": (
+        ">= TRY_CAST(date AS DATE) + {int(min_days)}\n"
+        "          AND TRY_CAST(filingDate AS DATE) <= TRY_CAST(date AS DATE) + {int(window_days)}\n"
+        "        GROUP BY symbol, dateEpoch",
+        "> TRY_CAST(date AS DATE) AND TRY_CAST(filingDate AS DATE) <= TRY_CAST(date AS DATE) + {int(window_days)}"
+        " GROUP BY symbol, dateEpoch HAVING filed >= MIN(TRY_CAST(date AS DATE)) + {int(min_days)}"),
     "the latest filing date": ("MIN(TRY_CAST(filingDate AS DATE))", "MAX(TRY_CAST(filingDate AS DATE))"),
     "read the day after the filing": ("CAST(filed AS TIMESTAMP)) FROM", "CAST(filed AS TIMESTAMP)) + 86400 FROM"),
     "dated by another year's filing": (' AND f.period_epoch = {t}.filing_epoch")', '")'),
-    "a late filing capped at 105 days": ("SET avail_epoch = f.filed_epoch FROM",
-                                         "SET avail_epoch = LEAST(f.filed_epoch, avail_epoch) FROM"),
-    "an early filing held to 45 days": ("SET avail_epoch = f.filed_epoch FROM",
-                                        "SET avail_epoch = GREATEST(f.filed_epoch, CAST(filing_epoch AS BIGINT)"
+    "a late filing capped at 105 days": ("SET public_epoch = f.filed_epoch FROM",
+                                         "SET public_epoch = LEAST(f.filed_epoch, public_epoch) FROM"),
+    "an early filing held to 45 days": ("SET public_epoch = f.filed_epoch FROM",
+                                        "SET public_epoch = GREATEST(f.filed_epoch, CAST(filing_epoch AS BIGINT)"
                                         " + 45 * 86400) FROM"),
     "filing dates on every leg": ("sym_filter_sql if self.us else None", "sym_filter_sql"),
-    "a quarterly filing dates a FY row": ("WHERE period = 'FY' AND {sym_filter_sql}", "WHERE {sym_filter_sql}"),
+    "a quarterly filing dates a FY row": ("WHERE period = 'FY' AND ({sym_filter_sql})", "WHERE {sym_filter_sql}"),
     "India at 59 days": ('"NSE": (60, _INDIA)', '"NSE": (59, _INDIA)'),
     "India at 61 days": ('"NSE": (60, _INDIA)', '"NSE": (61, _INDIA)'),
     "Malaysia at 59 days": ('"KLS": (60, _KLS)', '"KLS": (59, _KLS)'),
@@ -396,7 +405,7 @@ MUTANTS = {   # text replacements on data_utils.py
     "two lags in one leg pass": ("len(set(days)) != 1", "len(set(days)) < 1"),
     "every row counted as dated": ("count(f.filed_epoch)", "count(*)"),
     "a non-US leg's count is 0": ("in by_ex) if self.us else None", "in by_ex)"),
-    "rows counted with repeats": ("FROM (SELECT DISTINCT symbol,", "FROM (SELECT symbol,"),
+    "rows counted with repeats": ('keys = f"SELECT DISTINCT symbol,', 'keys = f"SELECT symbol,'),
     "the US source not the rule's": ('"source": us["source"]', '"source": "x"'),
     "the empty result read": ("            if n:\n", "            if True:\n"),
     "the epochs left unsigned": ("ALTER filing_epoch TYPE BIGINT", "ALTER filing_epoch TYPE UINTEGER"),

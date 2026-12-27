@@ -396,10 +396,10 @@ def failures(src, epoch_types=("UINTEGER",)):
         return out + [f"error: {type(e).__name__}: {e}"]
 
 
-CF_WHERE = "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
-INC_WHERE = "WHERE i.avail_epoch <= ? AND i.avail_epoch > ?\n"
-KM_WHERE = "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?\n"
-FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
+CF_WHERE = "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?\n"
+INC_WHERE = "WHERE i.avail_epoch <= ? AND i.public_epoch > ?\n"
+KM_WHERE = "WHERE m.avail_epoch <= ? AND m.public_epoch > ?\n"
+FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?\n"
 GAP_WHERE = "AND i.filing_epoch BETWEEN c.cf_epoch - ? AND c.cf_epoch + ?\n"
 CCY_WHERE = "WHERE reportedCurrency IS NOT DISTINCT FROM cf_ccy\n"
 INC_ORDER = "ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST,"
@@ -441,17 +441,17 @@ MUTANTS = {
     "rows public for 399 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 399 ")],
     "cash flow read by its period end": [(CF_WHERE, CF_WHERE.replace("avail_epoch <=", "filing_epoch <="))],
     "income read by its period end": [(INC_WHERE, INC_WHERE.replace("i.avail_epoch <=", "i.filing_epoch <="))],
-    "cash-flow bound closed": [(CF_WHERE, CF_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
-    "no age bound on cash flow": [(CF_WHERE, CF_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "cash-flow bound closed": [(CF_WHERE, CF_WHERE.replace("public_epoch > ?", "public_epoch >= ?"))],
+    "no age bound on cash flow": [(CF_WHERE, CF_WHERE.replace("AND public_epoch > ?", "AND ? IS NOT NULL"))],
     "cash flow read before it is public": [(CF_WHERE, CF_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
-    "income bound closed": [(INC_WHERE, INC_WHERE.replace("i.avail_epoch > ?", "i.avail_epoch >= ?"))],
+    "income bound closed": [(INC_WHERE, INC_WHERE.replace("i.public_epoch > ?", "i.public_epoch >= ?"))],
     "no age bound on income": [(INC_WHERE, "WHERE i.avail_epoch <= ? AND ? IS NOT NULL\n")],
-    "income read before it is public": [(INC_WHERE, "WHERE ? IS NOT NULL AND i.avail_epoch > ?\n")],
-    "key-metrics bound closed": [(KM_WHERE, KM_WHERE.replace("m.avail_epoch > ?", "m.avail_epoch >= ?"))],
+    "income read before it is public": [(INC_WHERE, "WHERE ? IS NOT NULL AND i.public_epoch > ?\n")],
+    "key-metrics bound closed": [(KM_WHERE, KM_WHERE.replace("m.public_epoch > ?", "m.public_epoch >= ?"))],
     "no age bound on key metrics": [(KM_WHERE, "WHERE m.avail_epoch <= ? AND ? IS NOT NULL\n")],
-    "key metrics read before it is public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.avail_epoch > ?\n")],
-    "ratios bound closed": [(FR_WHERE, FR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
-    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "key metrics read before it is public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.public_epoch > ?\n")],
+    "ratios bound closed": [(FR_WHERE, FR_WHERE.replace("public_epoch > ?", "public_epoch >= ?"))],
+    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND public_epoch > ?", "AND ? IS NOT NULL"))],
     "ratios read before it is public": [(FR_WHERE, FR_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
     # the pair
     "no pair window (the old screen)": [(GAP_WHERE, "AND ? IS NOT NULL AND ? IS NOT NULL\n")],

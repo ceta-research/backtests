@@ -8,7 +8,7 @@ Fetches data via API, caches in DuckDB, runs locally.
 Signal: a run of MIN_STREAK or more calendar years whose dividends rose, ending the year before the rebalance,
         read from the vendor's adjDividend under the streak rules (STREAK_RULE; METHODOLOGY.md, "dividend-growth:
         the streak rules"). Payout 0 to 80%, FCF > 0, MCap > the exchange threshold, each from the line's latest FY
-        row readable on the rebalance date (lag rule lr-1; the floor and the tie-break read check M's cap_used).
+        row readable on the rebalance date (lr-3-listed; the floor and the tie-break read check M's cap_used).
 Universe: ordinary shares only (data_utils universe rules ur-5, METHODOLOGY.md, "Universe Rules").
 Portfolio: Top 30 by streak, then cap_used, then symbol; equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (July), from 2000 to the latest close (METHODOLOGY.md, "Run Window").
@@ -50,7 +50,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, with_partial_year,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST,
-                        UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V5, without_lines_sql)
+                        UniverseRules, load_universe, LagRule, LAG_RULES_V3_LISTED, UNIVERSE_RULES_V5, without_lines_sql)
 from metrics import compute_metrics, format_metrics, period_accounting
 from costs import tiered_cost, TradeWalk, get_fx_per_usd
 from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, print_header,
@@ -70,7 +70,7 @@ MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 # clean the inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V5
-LAG_RULES = LAG_RULES_V1
+LAG_RULES = LAG_RULES_V3_LISTED
 FETCH_MEMORY_MB = 4096
 FETCH_THREADS = 2
 # --- The streak rules (streak_years) ---
@@ -469,7 +469,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     Populates tables:
         universe(symbol VARCHAR): ordinary lines only; line_ccy(symbol, currency)
         div_calendar(symbol, date, adjDividend, dividend), splits(symbol, split_epoch, numerator, denominator)
-        ratios_cache, metrics_cache, cashflow_cache (FY rows, each with avail_epoch under the lag rule)
+        ratios_cache, metrics_cache, cashflow_cache (FY rows with avail_epoch and public_epoch)
         prices_cache(symbol, trade_epoch, adjClose, close, volume): [d, d + 11] per rebalance date
         cap_check (empty unless dc is on), and with dc on: prices_dropped
         div_yoy(symbol, yr, increased): the streak rules' yearly verdicts (streak.build)
@@ -482,7 +482,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     checks = dc is not None and dc.on
     ur = ur if ur is not None else UniverseRules(UNIVERSE_RULES)
     lag = lag if lag is not None else LagRule(LAG_RULES)
-    lag.days(exchanges)   # refuses, before any query, a leg lr-1 gives no one count
     win = win if win is not None else RunWindow.typed()
     streak = streak if streak is not None else StreakRecord()
     # Campaign listing rule; exchange_where, sym_filter_sql and the price fetch carry it.
@@ -525,7 +524,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         con.close()
         return None
 
-    # 3. FY rows for the quality filters, each read from its availability day (lag rule lr-1)
+    # 3. FY rows for the quality filters, each read from its availability day (lr-3-listed)
     for table_name, sql, label in (
         ("ratios_cache", f"SELECT symbol, dividendPayoutRatio, dateEpoch as filing_epoch, period FROM financial_ratios"
                          f" WHERE period = 'FY' AND {sym_filter_sql}", "financial ratios (payout)"),
@@ -576,7 +575,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
 def _passing_sql(cap_test, events=False):
     """The lines in `universe` whose latest FY rows readable on the rebalance date (avail_epoch <= the first three
-    `?`: lag rule lr-1) pass the payout, cash-flow and floor tests, each with its cap_used as marketCap. The floor
+    `?`: lr-3-listed) pass the payout, cash-flow and floor tests, each with its cap_used as marketCap. The floor
     reads cap_used (check M); cap_test is the floor clause ("km.cap_used > ?", or CAP_FAIL_TEST for M's events,
     which also read km_epoch and raw_cap)."""
     extra = ", km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else ""
@@ -1120,7 +1119,6 @@ def main():
         return
 
     # Single exchange mode
-    LagRule(LAG_RULES).days(exchanges)   # refuses a leg lr-1 gives no one count, before the run window's query
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     win = RunWindow.from_args(args, cr, {universe_name: exchanges})

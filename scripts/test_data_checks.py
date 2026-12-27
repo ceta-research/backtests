@@ -2399,7 +2399,8 @@ def synthetic_source():
         src.execute("INSERT INTO stock_eod VALUES ('A07.BK', ?, ?, 50.0, 50.0, 10.0)", [day.isoformat(), ep(day)])
         src.execute("INSERT INTO stock_prices_non_split_adjusted_daily VALUES ('A07.BK', ?, ?, 50.0, 10)",
                     [day.isoformat(), ep(day)])
-    rows = []
+    # The ordinary line listed before the grid but has no entry bar. Its NVDR must stand in.
+    rows = [("STD.BK", date(1998, 1, 2), 50.0, 1e5)]
     for d in du.generate_rebalance_dates(2000, 2025, "quarterly"):
         for day in weekdays(d, d + timedelta(days=11)):
             rows += [("^SET.BK", day, 1000.0 + day.toordinal() % 97, 0.0), ("SPY", day, 300.0 + day.toordinal() % 89, 1e7)]
@@ -2514,7 +2515,6 @@ def ry_source(src=None):
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
         if s != AG_BR_ORD:
             window_bars(src, s)
-    src.execute("ALTER TABLE profile ADD COLUMN ipoDate VARCHAR")   # the listing guard's; none set, so none leaves
     names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall()
                    if r[0] not in RY_ROWS)
     src.execute("CREATE TEMP TABLE _ry_slope(symbol VARCHAR, slope DOUBLE)")
@@ -2754,18 +2754,15 @@ def asset_growth_rules_failures(src, tmp, mod=None, tag=""):
 
 # run_single's wiring of the guards to the screen, each broken in rising-yield's source: ry_rules_failures must fail
 RY_WIRING_MUTANTS = {
-    "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, listing",
-                                            "guard=guard,\n                                  listing"),
-    "no listing guard block": ('        "listing_guard": lb,', ""),
-    "the listing guard with no relisted list": ("YieldGuard(universe_name), ListingGuard()",
-                                                "YieldGuard(universe_name), ListingGuard(relisted=())"),
+    "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, verbose",
+                                            "guard=guard,\n                                  verbose"),
     "the screen records no prior-year guard": ("dc=dc, ur=ur, guard=guard,\n", "dc=dc, ur=ur,\n"),
     "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
     "the hand list never checked for stale entries": ("    yields.check_hand(con)\n", ""),
 }
 # rising-yield's synthetic run, at --end-year 2025: the July rebalances 2000 to 2024; every line's FY rows start in
-# 1998, so at the first no line but RY_GAPPY (with no current row yet) has an FY-2
-RY_FIRST_FY2 = 32
+# 1998, so none has an FY-2 at the first. RY_GAPPY has no current row and AG_BR_ORD has no bars.
+RY_FIRST_FY2 = 31
 
 
 def ry_rules_failures(src, tmp, mod=None, tag=""):
@@ -2774,14 +2771,13 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     ur-6's hand list and never held; AG_BR_PREF holds its SAO company's slot (stand_in_failures); the prior-year guard counts
     every line's missing FY-2 at the first rebalance and RY_GAPPY's missing FY-1 at each odd year's; the yield rule
     drops RY_HIGH above the ceiling at each later rebalance and RY_LISTED at the three that read its listed FY2010 row,
-    records the leg's two entries and their sha, and names the entry whose row is gone hand_stale; the listing guard
-    (lg-1) records every rebalance, drops none, no line having an ipoDate, and lists RELISTED_V1. mod: the topic
+    records the leg's two entries and their sha, and names the entry whose row is gone hand_stale. mod: the topic
     module to run (a mutant; its YIELD_HAND is set to RY_HAND), tag names its files apart."""
     mod = mod or load_topic("rising-yield")
     mod.YIELD_HAND = RY_HAND
     years = range(2000, 2025)
     f, drop = rules_guard_failures(
-        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard", "listing_guard"],
+        "rising-yield", src, tmp, mod, tag, ["universe_rules", "prior_year_guard", "yield_guard", "lag_rule"],
         du.UNIVERSE_RULES_V6,
         du.UNIVERSE_RULES_V5, [(s, "known", RY_ADDED[s][0]) for s in ("APOS", "MFIC")], "prior_year_guard",
         lambda d: {"currency_switch_fy1": 0, "no_prior_in_window_fy1": int(d[:4]) % 2, "currency_switch_fy2": 0,
@@ -2794,19 +2790,15 @@ def ry_rules_failures(src, tmp, mod=None, tag=""):
     for s in ("APOS", "MFIC", RY_HIGH, RY_GAPPY):
         if held_at(s):
             f.append(f"{s} held at {sorted(held_at(s))}")
-    y, lg = drop["yield_guard"], drop["listing_guard"]
+    y, lag = drop["yield_guard"], drop["lag_rule"]
     for m in ("ltp", "both"):   # rules_guard_failures' runs, read back from the files run_topic wrote
         with open(os.path.join(tmp, f"rising-yield.{m}.on{tag}.json")) as fh:
             res = json.load(fh)
-            for key, block in (("yield_guard", y), ("listing_guard", lg)):
+            for key, block in (("yield_guard", y), ("lag_rule", lag)):
                 if res[key] != block:
                     f.append(f"{key} differs under {m}")
-    if (lg["version"], lg["dropped"], len(lg["by_period"])) != ("lg-1", 0, len(years)):
-        f.append(f"listing_guard {lg['version']} dropped {lg['dropped']} over {len(lg['by_period'])} rebalances "
-                 "(no line here has an ipoDate)")
-    if lg["relisted"] != [dict(zip(("symbol", "predecessor", "listed", "source"), r))
-                          for r in sorted(du.RELISTED_V1)]:
-        f.append(f"listing_guard lists {len(lg['relisted'])} relisted lines, not RELISTED_V1's {len(du.RELISTED_V1)}")
+    if lag["version"] != "lr-3-listed" or lag["counts"]["no_bars"] != 27:
+        f.append(f"rising-yield lag_rule {lag['version']}, {lag['counts']}")
     if y["hand_sha256"] != hashlib.sha256(json.dumps(y["hand"], sort_keys=True).encode()).hexdigest():
         f.append("yield_guard hand_sha256 is not the sha of its hand entries")
     listed = ["2011-07-01", "2012-07-01", "2013-07-01"]
@@ -4298,7 +4290,7 @@ def bce_file(entry, exit_):
 def trades_file(stored=0.095, full=True, turnover="trades", lag=True):
     """A mode-on file whose cost_model states `turnover` (None: no key): one name entered at 0.5% and up 10%,
     which reads 0.095 when trades are charged and 0.09 on a round trip. full: the row lists its holdings. lag: it
-    carries lag rule lr-1's block for a SET leg, as 52-week-high's code writes."""
+    carries a historical lr-1 block for a SET leg."""
     row = {"rebalance_date": "2025-01-01", "exit_date": "2025-04-01", "portfolio_return": stored, "stocks_held": 1,
            "holdings": "A"}
     if full:
@@ -4330,7 +4322,7 @@ def trades_dc3_file(stale=False):
 
 def committed_scan_failures(scan=dc_committed_problems):
     """Gate 15's walk over the committed files (dc_committed_problems), on a temp root. 52-week-high's own
-    backtest.py, which writes its turnover convention and lag rule lr-1's block, sits beside three results files
+    backtest.py, which writes its turnover convention and lag rule, sits beside three results files
     with a data_checks block and the lag block: one that states the trades convention and reproduces, and one with
     a two-key cost_model and round-trip rows, as the code before the convention wrote; and a third that reproduces
     and has no lag block. fcf-conversion's backtest.py, which writes the lag block and no convention, sits beside
@@ -4570,7 +4562,7 @@ GATE15_RESULTS_MUTANTS = {
     "every topic read as writing lag_rule": (LAGGED, "lagged = True"),
     "a lag-rule topic's block not checked": ("    if lagged:\n", "    if False:\n"),
     "a block other than its version's for its leg passed": (
-        '    if b != lag_block(markets, rows, dated, cfg["version"], unread):\n', "    if False:\n"),
+        '    if b != lag_block(markets, rows, dated, v, unread, held, missing, late):\n', "    if False:\n"),
     "a leg lr-1 gives no count passed": ("            rule.days(markets)\n", "            pass\n"),
     "an lr-2 block read as lr-1's": ("    if rule.per_row:\n", "    if False:\n"),
     "lr-2's markets out of name order passed": ("markets != sorted(markets) or ", ""),
@@ -4805,7 +4797,7 @@ def main():
         ur2.UNIVERSE_RULES = du.UNIVERSE_RULES_V2
         expect_fail(f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)",
                     fcf_rules_failures(srcs["fcf-conversion"], tmp, mod=ur2, tag=".ur2"))
-        expect("rising-yield universe rules ur-6, its SAO class twin, prior-year guard, yield rule and listing guard "
+        expect("rising-yield universe rules ur-6, its SAO class twin, prior-year guard, yield rule and lag rule "
                "end to end",
                ry_rules_failures(srcs["rising-yield"], tmp))
         for v, held in ((5, "APOS"), (4, "APOS and MFIC")):

@@ -243,7 +243,34 @@ def failures(m):
     return out
 
 
-MUTANTS = {}   # text replacements on data_utils.py
+LOAD = "self._first_bars(client, con, sym_filter_sql, verbose)"
+DATE_ROWS = "keys = self._date_rows(client, con, exchanges, tables, sym_filter_sql, verbose)"
+DATED = "FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL"
+HELD = "WHERE first_epoch > public_epoch"
+MUTANTS = {
+    "last bar": ("CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch", "CAST(MAX(dateEpoch) AS BIGINT) AS first_epoch"),
+    "priced bars only": (DATED, DATED + " AND close IS NOT NULL"),
+    "traded bars only": (DATED, DATED + " AND volume > 0"),
+    "undated bars admitted": (DATED, "FROM stock_eod WHERE ({sym_filter_sql})"),
+    "no bar reads on the public day": ("{2 ** 63 - 1})) END", "public_epoch)) END"),
+    "no bar gets NULL": ("CASE WHEN public_epoch IS NOT NULL THEN",
+                         "CASE WHEN public_epoch IS NOT NULL AND symbol IN (SELECT symbol FROM _first_bars) THEN"),
+    "unknown exchange reads on the first bar": ("CASE WHEN public_epoch IS NOT NULL THEN", "CASE WHEN TRUE THEN"),
+    "first bar alone": ("GREATEST(public_epoch, COALESCE(", "GREATEST(0, COALESCE("),
+    "public day follows availability": ("self._listed(con, tables, keys)",
+                                        "self._listed(con, tables, keys)\n            for t in tables:\n"
+                                        '                con.execute(f"UPDATE {t} SET public_epoch = avail_epoch")'),
+    "lr-3 waits for a bar": ('"version": "lr-3",', '"version": "lr-3", "first_bar": True, "late_from": "2026-01-01",'),
+    "empty result accepted": ('if not n:\n            raise RuntimeError("The first-bar query returned no dated bars.")',
+                              'typed_if_empty(con, "_first_bars", n, "symbol VARCHAR, first_epoch BIGINT")'),
+    "cut result accepted": ('if getattr(client, "last_query_cut", None):', 'if False:'),
+    "bars read after dating": (LOAD + "\n            " + DATE_ROWS, DATE_ROWS + "\n            " + LOAD),
+    "held includes missing": ("sum(held for _, _, held, _ in lines)", "sum(h + m for _, _, h, m in lines)"),
+    "held includes unread": (HELD, "WHERE first_epoch > COALESCE(public_epoch, 0)"),
+    "missing includes unread": ("count(public_epoch) FILTER", "count(*) FILTER"),
+    "late from a day later": ('"late_from": "2026-01-01"', '"late_from": "2026-01-02"'),
+    "late lines include earlier listings": ("if held and first >= since", "if first is not None and first >= since"),
+}
 
 
 def main():

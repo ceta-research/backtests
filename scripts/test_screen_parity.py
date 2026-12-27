@@ -62,7 +62,7 @@ trading on each compared day and the day before, USDEUR on those days), the topi
 run by price / figure: AAA (0.75) first, then on the newer day BUMPS' lines and EURR (NYSE, reports EUR: 0.45), the
 rest at 0.5 and EDGI at 0.999; EDGO at 1.0, CHFR (no fresh FX) and UFLR (under both floors) stay out; LSE's pence
 lines take their figure x100; OSL's 31 slots are cut to 30. graham-number's 2015-01-01 can't see FY2014 (its
-period end, fy_shifted to 30 Nov, is 32 days back: unreadable at 45 days and under lr-2), so no bump shows there.
+period end, fy_shifted to 30 Nov, is 32 days back: unreadable at 45 days and under the lag rule), so no bump shows there.
 graham-net-net's screen applies sr-1 on top (screens.non_ordinary): its US legs' six
 odd GNET lines and OSL's fund S05.OL leave, with no line taking their place, and COG, whose line ends 2021-10-01,
 stays in 2015; graham-number's lists its odd line GNET-WT. Both main()s' results are those of GRAHAM_MAIN's code on
@@ -270,12 +270,12 @@ def bump(src, table, col, step):
                     [step * steps, root, f"{root}.%", cf.FYS[-1]])
 
 
-FY_SHIFT = 31     # days: a 30 Nov period end, which the 45-day cut and lr-2 read on the same grid dates
+FY_SHIFT = 31     # days: a 30 Nov period end, which the 45-day cut and the lag rule read on the same grid dates
 
 
 def fy_shifted(src):
     """src with every FY row's period end FY_SHIFT days earlier: on a quarter-start grid date the 45-day cut and
-    lr-2 (105 days on NYSE, 60 to 120 elsewhere) then read the same rows, so the old code's book is the new one's."""
+    the filing rule (105 days on NYSE, 60 to 120 elsewhere) then read the same rows, so the old code's book is the new one's."""
     for table in cf.FY_TABLES:
         src.execute(f"UPDATE {table} SET date = date - INTERVAL {FY_SHIFT} DAY,"
                     f" dateEpoch = dateEpoch - {FY_SHIFT * 86400}")
@@ -378,7 +378,7 @@ def dq_yield(sym, day):
 
 # The four topics with no data checks, on july_source with their own rows below.
 DS, LD, PS, DCF = "dividend-sustainability", "low-debt", "price-to-sales", "dcf-discount"
-LAG_SHIFTED = {DS, LD, PS, DCF}     # the July topics on lr-2: july_source shifts their FY rows (fy_shifted)
+LAG_SHIFTED = {DS, LD, PS, DCF}     # these July topics: july_source shifts their FY rows (fy_shifted)
 DCF_DAY = EARLIER               # dcf-discount's April grid date
 DCF_YIELDS = {"NOI2": 0.50, "NOI1": 0.45, "HOME": 0.40}     # on the newest filing; every other line 0.30
 DS_YIELDS = {"Y200": 0.02, "Y201": 0.0201, cf.SLOT_NAMES[0]: 0.025, cf.SLOT_NAMES[1]: 0.0201}
@@ -502,7 +502,7 @@ GNN, GN = "graham-net-net", "graham-number"
 GRAHAM = (GNN, GN)
 GRAHAM_COL = {GNN: "grahamNetNet", GN: "grahamNumber"}
 # Each one's newer and older compared grid dates: FY2014 and FY2013 are each the latest filing readable there, at 45
-# days or under lr-2 (the 30 Nov period ends fy_shifted gives them).
+# days or under the lag rule (the 30 Nov period ends fy_shifted gives them).
 GRAHAM_DAYS = {GNN: (EARLIER, date(2014, 4, 1)), GN: (date(2016, 1, 1), date(2015, 1, 1))}
 US_LEGS = "NYSE,NASDAQ,AMEX"
 SR1_LINE = "fail the sr-1 ordinary-share rule"   # graham-net-net's rule line alone
@@ -854,6 +854,8 @@ def priced_source(topic, mod):
     src = CASES[topic]["source"]()
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
+    if topic == DS:
+        add_bars(src, syms, [(cf.FYS[0], 50.0)])   # listed before the first FY row is public
     add_bars(src, syms, [(d + timedelta(days=1), 50.0 * (1 + 0.02 * i)) for i, d in enumerate(grid)])
     return src
 
@@ -1942,6 +1944,7 @@ def cyc_results_source():
     """cyc_source with SHR17's rows on their period ends, as every other line's: public on D, they'd still be a
     current year on the next July's grid date, where OLD_CYC read them as their own year before and dropped them."""
     src = cyc_source()
+    trade_before(src, (cf.FYS[0] - timedelta(days=1),))   # listed throughout the comparison
     for table in ("income_statement", "key_metrics"):
         for fy in cf.FYS[-2:]:
             src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?", [cf.ep(fy), fy])
@@ -2569,7 +2572,7 @@ def sr1_always(scr, bt, s):
 
 
 def period_end_reads(scr, bt, s):
-    """The fetch's FY rows readable from their period end: every avail_epoch set to its filing_epoch."""
+    """The fetch's FY rows readable from their period end: publication and availability both set to filing_epoch."""
     fetch = bt.fetch_data_via_api
 
     @functools.wraps(fetch)
@@ -2577,7 +2580,7 @@ def period_end_reads(scr, bt, s):
         con = fetch(client, *a, **k)
         for (table,) in [] if con is None else con.execute("SELECT table_name FROM information_schema.columns"
                                     " WHERE column_name = 'avail_epoch'").fetchall():
-            con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch")
+            con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch, public_epoch = filing_epoch")
         return con
     return setattr_ctx(bt, "fetch_data_via_api", fetched)
 

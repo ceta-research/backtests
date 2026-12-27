@@ -49,7 +49,7 @@ Gates:
  18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
  19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
                yield SQL in its live screen, or is listed in YIELD_PENDING
- 20 FIRSTBAR   backtests naming FirstBarRule match FIRST_BAR_TOPICS, with no stale or overlapping exemptions
+ 20 FIRSTBAR   lr-3-listed adoption matches FIRST_BAR_TOPICS. Age limits use public_epoch.
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -61,6 +61,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import date
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parent.parent)]
 import chart_utils   # noqa: E402  (gate 18)
@@ -949,20 +950,15 @@ def writes_lag_rule(tree):
                for n in ast.walk(tree))
 
 
-def lag_block(exchanges, rows, us_dated, version="lr-1", unread=None):
-    """LagRule's block on the rule of this version, for a leg of these exchanges (lr-2: the exchanges that dated its
-    rows, by name) with these counts: what the rule writes into a results file."""
+def lag_block(exchanges, rows, us_dated, version="lr-1", unread=None,
+              held_to_first_bar=0, no_bars=0, late_lines=None):
+    """The version's results block for these exchanges and counts."""
     return LagRule(LAG_RULES_BY_VERSION[version], exchanges=exchanges, rows=rows, us_dated=us_dated,
-                   unread=unread).block()
+                   unread=unread, held_to_first_bar=held_to_first_bar, no_bars=no_bars, late_lines=late_lines).block()
 
 
 def lag_results_problem(res):
-    """Why a lag-rule topic's results file can't stand on its lag_rule block, or None: the block is its version's
-    (lr-1 or lr-2) for its exchanges (its rule, US settings, and each market's days, source and eras), rows is a whole
-    number, and us_filing_dated one of at most rows where a market is a US one and null otherwise. lr-1's exchanges
-    are a leg it gives one count; lr-2's are entries of its, listed by name, there when some row is readable, and its
-    unread counts are whole numbers by exchange it has no entry for, summing to at most rows, the rest readable and
-    us_filing_dated at most those."""
+    """Check the version's rule, markets, counts and any lines held to a late first bar."""
     b = res.get("lag_rule")
     if not isinstance(b, dict) or not isinstance(b.get("markets"), dict) or not isinstance(b.get("counts"), dict):
         return "no lag_rule block with its markets and counts: the topic's backtest.py writes one (rerun the leg)"
@@ -989,7 +985,28 @@ def lag_results_problem(res):
             rule.days(markets)
         except ValueError as e:
             return f"lag_rule markets: {e}"
-    if b != lag_block(markets, rows, dated, cfg["version"], unread):
+    held, missing, late = b["counts"].get("held_to_first_bar"), b["counts"].get("no_bars"), b.get("late_lines")
+    if cfg.get("first_bar"):
+        if not (count(held) and count(missing) and held + missing <= readable):
+            return "lag_rule held_to_first_bar and no_bars must be whole counts totalling at most rows less unread"
+        if not isinstance(late, list) or len(late) > held:
+            return "lag_rule late_lines must be a list of at most held_to_first_bar entries"
+        previous = ""
+        for line in late:
+            if not (isinstance(line, dict) and set(line) == {"symbol", "first_bar"}
+                    and isinstance(line["symbol"], str) and previous < line["symbol"]):
+                return "lag_rule late_lines must list each symbol once, in order, with its first_bar"
+            previous = line["symbol"]
+            day = line["first_bar"]
+            try:
+                valid = date.fromisoformat(day).isoformat() == day and day >= cfg["late_from"]
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                return f"lag_rule late_lines first_bar must be a date on or after {cfg['late_from']}"
+    elif "late_lines" in b:
+        return f"lag_rule {v} has no late_lines"
+    if b != lag_block(markets, rows, dated, v, unread, held, missing, late):
         return f"lag_rule is not {cfg['version']}'s block for {markets}: a stale rule, US setting or market entry"
     us = rule.has_us(markets)
     if not count(rows) or not (count(dated) and dated <= rows if us else dated is None):
@@ -1061,12 +1078,10 @@ def fy_reads(name, src):
 
 
 def lag_wiring(src):
-    """Why a LAG_TOPICS file doesn't date its FY rows through the lag rule, as a list (empty when it does): it names
-    its rule (LAG_RULES = LAG_RULES_V<n>), dates its caches (lag.load(client, con ...)), writes the rule's block into
-    its results ("lag_rule"), and keeps no fixed 45-day lag and no read cut on the period end (filing_epoch or filing_date <=, or < ?)."""
+    """Check the rule assignment, cache dating and results block. Flag fixed lags and period-end cuts."""
     why, tree = [], ast.parse(src)
-    if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V\d+\s*$", src, re.M):
-        why.append("names no rule (LAG_RULES = LAG_RULES_V<n>)")
+    if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V(?:\d+|3_LISTED)\s*$", src, re.M):
+        why.append("names no rule (LAG_RULES = LAG_RULES_V<n> or LAG_RULES_V3_LISTED)")
     if not cache_loads(tree):
         why.append("dates no cache (lag.load(client, con, ...))")
     if not writes_lag_rule(tree):
@@ -1656,9 +1671,13 @@ def yield_census(files, screens, opted, pending):
 
 
 # ---------------------------------------------------------------------------
-# First-bar rule (gate 20). FIRST_BAR_TOPICS stays empty until the rerun that applies the rule to every topic.
-# A topic joins it in the change that opts it in.
-FIRST_BAR_TOPICS = set()
+# First-bar rule (gate 20). Unlisted stock screens are pending.
+FIRST_BAR_TOPICS = {
+    "cyclical-timing", "deleveraging", "asset-growth", "graham-timing", "fcf-growth", "market-share",
+    "industry-leader", "revenue-accel", "dividend-sustainability", "earnings-consistency", "working-capital",
+    "fcf-conversion", "52-week-low", "qarp", "piotroski", "oversold-quality", "52-week-high", "dividend-growth",
+    "rising-yield",
+}
 FIRST_BAR_EXEMPT = {
     **dict.fromkeys(("analyst-revision", "beat-streaks", "earnings-surprise", "event-index-recon", "ma-arbitrage",
                      "pead", "post-earnings-dip", "pre-earnings", "spinoff", "stock-split", "upgrade-cluster"),
@@ -1666,16 +1685,23 @@ FIRST_BAR_EXEMPT = {
     **dict.fromkeys(("sector-correlation", "sector-pe-compression"), "Sector ETF book"),
     **dict.fromkeys(("pairs-cointegration", "pairs-fundamentals", "pairs-multi-pair", "pairs-zscore"), "Pair strategy"),
     "gap-up-scalp": "Intraday strategy",
+    **dict.fromkeys(("sector-momentum", "sector-rotation"), "Ranks sectors on a return from a price a year earlier"),
 }
+FIRST_BAR_RULE = re.compile(r"^LAG_RULES\s*=\s*LAG_RULES_V3_LISTED\s*$", re.M)
+AVAIL_LOWER = re.compile(r"\bavail_epoch\s*(?:>=?|BETWEEN\b)|<=?\s*(?:\w+\.)?avail_epoch\b", re.I)
 
 
-def first_bar_census(files, opted, exempt):
-    """Gate 20's problems as (topic, reason) pairs. Unlisted stock screens are pending."""
-    users = {name for name, src in files.items() if re.search(r"\bFirstBarRule\b", src)}
-    out = [(name, "names FirstBarRule but is outside FIRST_BAR_TOPICS") for name in sorted(users - opted)]
-    out += [(name, "in FIRST_BAR_TOPICS but names no FirstBarRule") for name in sorted((opted & files.keys()) - users)]
+def first_bar_census(files, opted, exempt, pair_sql=""):
+    """Gate 20's adoption, exemption and age-limit problems as (topic, reason) pairs."""
+    users = {name for name, src in files.items() if FIRST_BAR_RULE.search(src)}
+    out = [(name, "uses lr-3-listed outside FIRST_BAR_TOPICS") for name in sorted(users - opted)]
+    out += [(name, "in FIRST_BAR_TOPICS without lr-3-listed") for name in sorted((opted & files.keys()) - users)]
+    out += [(name, "exempt but uses lr-3-listed") for name in sorted(users & exempt.keys())]
     out += [(name, "in both FIRST_BAR_TOPICS and FIRST_BAR_EXEMPT") for name in sorted(opted & exempt.keys())]
     out += [(name, "listed, but no such backtest") for name in sorted((opted | exempt.keys()) - files.keys())]
+    reads = {name: files[name] for name in sorted(users)}
+    reads["data_utils.py fiscal_year_pair_sql"] = pair_sql
+    out += [(name, "age limit on avail_epoch") for name, src in reads.items() if AVAIL_LOWER.search(src)]
     return out
 
 
@@ -2836,6 +2862,9 @@ def main():
     v2 = lambda ex, rows, dated, unread: lag_block(ex, rows, dated, "lr-2", unread)
     mix = v2(["NYSE", "TSX", "TSXV"], 5, 1, {"SGX": 1})
     tsx_entry = mix["markets"]["TSX"]
+    late = [{"symbol": "A", "first_bar": "2026-01-01"}, {"symbol": "B", "first_bar": "2026-02-01"}]
+    listed = lag_block(["NSE"], 4, None, "lr-3-listed", {"SGX": 1}, 2, 1, late)
+    listed_counts = lambda **kw: lags({**listed, "counts": {**listed["counts"], **kw}})
     for label, got, want in (
             ("a file without lag_rule, in a topic that writes it", dc_results_problem(on, lagged=True), True),
             ("lr-1's block for NSE", lags(nse), False),
@@ -2857,6 +2886,18 @@ def main():
             ("an NSE block with a dated count", lags(lag_block(["NSE"], 3, 0)), True),
             ("a block counting True rows", lags(lag_block(["NSE"], True, None)), True),
             ("a block that is not a dict", lags("lr-1"), True),
+            ("lr-3", lags(lag_block(["NSE"], 2, None, "lr-3")), False),
+            ("lr-3-listed", lags(listed), False),
+            ("fraction held", listed_counts(held_to_first_bar=2.5), True),
+            ("boolean missing", listed_counts(no_bars=True), True),
+            ("too many held and missing", listed_counts(no_bars=2), True),
+            ("more lines than held rows", listed_counts(held_to_first_bar=1), True),
+            ("unsorted lines", lags({**listed, "late_lines": late[::-1]}), True),
+            ("repeated lines", lags({**listed, "late_lines": late[:1] * 2}), True),
+            *[(f"bad first bar {d}", lags({**listed, "late_lines": [{"symbol": "A", "first_bar": d}]}), True)
+              for d in ("2025-12-31", "2026-02-29", None)],
+            ("lr-2 with late lines", lags({**mix, "late_lines": []}), True),
+            ("lr-2 with first-bar counts", lags({**mix, "counts": {**mix["counts"], "no_bars": 0}}), True),
             ("lr-2's block for NYSE, TSX and TSXV", lags(mix), False),
             ("lr-2's block for a pooled book with nothing unread", lags(v2(["LSE", "NSE"], 3, None, {})), False),
             ("lr-2's markets out of name order", lags({**mix, "markets": dict(reversed(mix["markets"].items()))}), True),
@@ -3176,7 +3217,7 @@ def main():
             fails.append(("gate 19 census probe", label))
 
     # ---- gate 20: first-bar rule adoption
-    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT)
+    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT, data_utils.fiscal_year_pair_sql(0))
     pending20 = files19.keys() - FIRST_BAR_TOPICS - FIRST_BAR_EXEMPT.keys()
     print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, "
           f"{len(pending20)} pending, {len(bad20)} problems")
@@ -3185,7 +3226,7 @@ def main():
     fails += [("first-bar rule", b) for b in bad20]
 
     # SELF-TESTS. One adopted topic, one exempt and one pending.
-    ready20 = "rule = data_utils.FirstBarRule()"
+    ready20 = 'LAG_RULES = LAG_RULES_V3_LISTED\nq = "WHERE avail_epoch <= ? AND public_epoch > ?"\n'
     clean20 = {"ready": ready20, "event": plain, "waiting": plain}
     opted20, exempt20 = {"ready"}, {"event": "Event study"}
     problems = first_bar_census(clean20, opted20, exempt20)
@@ -3193,9 +3234,16 @@ def main():
         print(f"    SELF-TEST FAIL: gate 20 faults a clean census: {problems}")
         fails.append(("gate 20 false positive", problems))
     for label, found in (
+            ("exempt user", [why for _, why in first_bar_census({**clean20, "event": ready20}, opted20, exempt20)
+                            if "exempt but" in why]),
+            *[(f"age limit {cut}", first_bar_census({**clean20, "ready": ready20 + cut}, opted20, exempt20))
+              for cut in ("avail_epoch > ?", "m.avail_epoch >= ?", "? < avail_epoch", "? <= m.avail_epoch",
+                          "avail_epoch BETWEEN ? AND ?")],
+            ("shared age limit", first_bar_census(clean20, opted20, exempt20, "avail_epoch > 0")),
             ("unlisted user", first_bar_census({**clean20, "waiting": ready20}, opted20, exempt20)),
             ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
-            ("listed twice", first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})),
+            ("listed twice", [why for _, why in first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})
+                              if "in both" in why]),
             ("missing backtest", first_bar_census(clean20, opted20 | {"gone"}, exempt20)),
             ("stale exemption", first_bar_census(clean20, opted20, {**exempt20, "gone": "Event study"}))):
         if not found:

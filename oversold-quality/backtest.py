@@ -49,7 +49,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2, fiscal_year_pair_sql)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -66,15 +66,14 @@ MAX_STOCKS = 30            # Top 30 by lowest RSI (most oversold)
 MIN_STOCKS = 5             # Hold cash if fewer qualify (RSI filter is restrictive)
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, benchmark_symbol="SPY", lag=None):
-    """Fetch financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates tables:
         universe(symbol VARCHAR)
         income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
@@ -196,7 +195,7 @@ def compute_piotroski(con, target_date, mktcap_min):
 
     Returns dict: {symbol: (f_score, market_cap)}
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     """
     target_epoch = utc_epoch(target_date)
 
@@ -256,6 +255,7 @@ def compute_piotroski(con, target_date, mktcap_min):
         FROM scored
         WHERE (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity
                + f7_no_dilution + f8_turnover + f9_margin) >= ?
+        ORDER BY symbol
     """, [target_epoch, mktcap_min, PIOTROSKI_MIN]).fetchall()
 
     return {r[0]: (r[1], r[2]) for r in rows}
