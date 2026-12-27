@@ -135,11 +135,17 @@ CONTENT_OWN = {
     "index-03-removals": "own backtest.sql study, no generator in either repo draws its two images",
 }
 
+# Post images that show a chart under another name. Germany never invested, so its post shows the comparison.
+IMAGE_SOURCES = {
+    ("cashflow-04-compounders", "germany", "1_germany_cumulative_growth.png"): "1_comparison_cagr.png",
+    ("growth-06-market-share", "comparison", "comparison_cagr_excess.png"): "comparison_cagr.png",
+}
+
 # Regions whose blog is not live; copying into them is harmless but noisy.
 SKIP_REGIONS = {("value-05-price-to-book", "brazil")}   # unpublished, SAO data corrupt
 
 # Chart files sometimes name a region differently from the blog directory.
-REGION_ALIASES = {"us": ["us", "usmajor", "us_major", "nyse_nasdaq_amex"],
+REGION_ALIASES = {"us": ["us", "usmajor", "us_major", "nyse_nasdaq_amex", "amex+nasdaq+nyse"],
                   "hongkong": ["hongkong", "hkse"],
                   "southafrica": ["southafrica", "jse", "jnb"],
                   "korea": ["korea", "ksc"],
@@ -239,7 +245,11 @@ def run(apply=False, only=None):
         c = m = 0
         for region, png in blog_images(cdir):
             dest = f"{blogs}/{region}/{png}"
-            src, tried = resolve(charts, dest, region)
+            tried = IMAGE_SOURCES.get((cdir, region, png))
+            if tried is None:
+                src, tried = resolve(charts, dest, region)
+            else:
+                src = f"{charts}/{tried}" if os.path.isfile(f"{charts}/{tried}") else None
             if src is None:
                 m += 1
                 misses.append(f"{cdir}/{region}/{png}  (no {tried} in {topic}/charts)")
