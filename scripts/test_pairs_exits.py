@@ -135,6 +135,16 @@ def module_checks(mod):
     bounds = mod.load_delist_bounds(_Client())
     if bounds != BOUNDS:
         yield f"load_delist_bounds: {bounds} != {BOUNDS}"
+    for cut in (True, False):
+        client = _Client()
+        client.last_query_cut = cut
+        try:
+            mod.load_delist_bounds(client)
+            stopped = False
+        except RuntimeError:
+            stopped = True
+        if stopped != cut:
+            yield f"delisting dates {'cut by the row cap were used' if cut else 'returned whole were refused'}"
     lcb = lambda a, b, after=ENTRY, upto=EXIT, bnd=bounds, **kw: mod.last_common_bar(con, a, b, after, upto, bnd, **kw)
     cases = [
         ("a leg ends in June: both close on its last bar", lcb("A", "B"), bar("A", "B", JUN15)),
@@ -456,6 +466,9 @@ SKIP = "            if exits.get({}) is not None:\n                continue\n"
 FILL_BAR = "after, exit_date, self.delisted, anchors=anchors)"
 WINDOW = "if not after < bar <= exit_date:"
 MUTANTS = {
+    "a cut delisting table is used": ('if getattr(cr, "last_query_cut", None):', "if False:"),
+    "a whole delisting table is refused": ('if getattr(cr, "last_query_cut", None):',
+                                           'if getattr(cr, "last_query_cut", None) is not None:'),
     # the last common bar
     "per-leg fill: each leg's own last bar": ("JOIN {leg} y ON y.trade_epoch = x.trade_epoch", "JOIN {leg} y ON TRUE"),
     "first common bar": ("ORDER BY x.trade_epoch DESC, y.trade_epoch DESC LIMIT 1",
@@ -473,7 +486,7 @@ MUTANTS = {
     "delisting 31 days before entry bounds": (HOLDER, HOLDER.replace("DAYS)", "DAYS + 1)")),
     "leg's own anchor ignored": ("anchors.get(s, after)", "after"),
     "only the first leg's delisting": ("on_or_before, bounds)[0] for s in (a, b))", "on_or_before, bounds)[0] for s in (a,))"),
-    "delisting table not loaded": ("return LtpExits(cr, None).delisted", "return {}"),
+    "delisting table not loaded": ("delisted = LtpExits(cr, None).delisted", "delisted = {}"),
     # PairLtp.fill
     "fills requested on a cash year": ("if len(pairs) < min_pairs:", "if False:"),
     "the minimum of entered pairs is cash": ("if len(pairs) < min_pairs:", "if len(pairs) <= min_pairs:"),

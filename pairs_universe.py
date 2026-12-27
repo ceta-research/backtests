@@ -484,7 +484,10 @@ def fetch_prices(cr, con, symbols, bench_symbols, verbose=False):
 
 def load_delist_bounds(cr):
     """{symbol: delisted date} from delisted_companies: LtpExits' query, retries and latest-row rule."""
-    return LtpExits(cr, None).delisted
+    delisted = LtpExits(cr, None).delisted
+    if getattr(cr, "last_query_cut", None):
+        raise RuntimeError("The plan's row cap cut the delisting dates. Missing lines would look like listed ones.")
+    return delisted
 
 
 def _leg_bound(symbol, anchor, on_or_before, bounds):
