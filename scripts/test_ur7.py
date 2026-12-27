@@ -2,7 +2,7 @@
 """Offline tests for the universe rules ur-7 (UNIVERSE_RULES_V7), on test_universe_rules.py's helpers.
 
 ur-7 is ur-6 with a KOSDAQ listing rule (kosdaq_line: a KSC line that no longer trades and whose code has a KOSDAQ
-line, trading or not), one more hand-list line, the six companies that moved to KOSPI on the keep list, BCE-PY.TO off
+line, trading or not), two more hand-list lines, the six companies that moved to KOSPI on the keep list, BCE-PY.TO off
 it and off the line ends (BCE.TO holds BCE's history now), six line starts, two line ends, four lookback clips and its
 own line-end text. PROFILE_V7 holds rows for each reason and for the lines beside them that stay: companies that moved
 to KOSPI, still trading or stopped, a line with its flag missing, a code on a third exchange. ur-1 to ur-6 and sr-1 are compared with data_utils.py at BASE, the commit ur-7 was added on: their
@@ -28,7 +28,7 @@ from test_universe_rules import (REFS, added_mutants, check, du_with, hand_list_
                                  line_end_mutants, line_start_mutants, listed_for, without)
 
 BASE = "87508d6"   # the commit ur-7 was added on
-NEW_KNOWN = {"BNY": "reused ticker"}
+NEW_KNOWN = {"BNY": "reused ticker", "32ID.L": "preferred"}
 NEW_KEEP = ("022100.KS", "030190.KS", "034230.KS", "066970.KS", "090460.KS", "108320.KS")   # moved to KOSPI
 NEW_STARTS = {"1186.HK": "2008-03-13", "3636.HK": "2026-01-09", "MIND.L": "2018-06-28", "B": "2024-03-15",
               "TEN": "2024-07-01", "GOLD": "2025-12-08"}
@@ -80,6 +80,8 @@ PROFILE_V7 = [
     ("029960.KS", "KSC", "Komelon Corp", F, "known", "known"),
     ("BNY", "NYSE", "Bank of New York Mellon Corp", T, "known", None),
     ("BK", "NYSE", "The Bank of New York Mellon Corporation", T, None, None),
+    ("32ID.L", "LSE", "Renold PLC", F, "known", None),
+    ("RNO.L", "LSE", "Renold PLC", F, None, None),
     # BCE: the preferred's line leaves the keep list, and a keep-list line whose name reads like a bond's stays
     ("BCE-PY.TO", "TSX", "BCE Inc.", T, "canadian_preferred", None),
     ("BCE-PA.TO", "TSX", "BCE Inc.", T, "canadian_preferred", "canadian_preferred"),
@@ -238,7 +240,8 @@ def config_mutants():
     move = lambda s, n: lambda es: ((s, (date.fromisoformat(d) + timedelta(days=n)).isoformat(), e) if x == s
                                     else (x, d, e) for x, d, e in es)
     out = added_mutants(7, (shape_failures,), (reason_failures,), {
-        **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK")})
+        **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK"),
+        "Renold ordinary listed for its preference stock": listed_for("32ID.L", "RNO.L")})
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:
             out[f"{s} off the {key}"] = (lines(key, name, without(s)), (shape_failures, day_failures))
