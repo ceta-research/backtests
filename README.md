@@ -89,7 +89,7 @@ The `cr_client.py` client provides four API groups:
 
 | API | Methods | Use case |
 |-----|---------|----------|
-| **Data Explorer** | `query()`, `query_saved()` | SQL queries against financial data warehouse |
+| **Data Explorer** | `query()`, `query_saved()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
 | **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()` | Find schemas, tables, columns and table groups without downloading the whole catalog; compact table schemas for LLM prompts |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
@@ -111,15 +111,42 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
 
+### Save a large Parquet result
+
+Submit once and keep the task ID so you can retry the download in a later session.
+
+```python
+from cr_client import CetaResearch
+
+cr = CetaResearch()
+task_id = cr.submit_parquet("SELECT * FROM stock_eod WHERE symbol = 'AAPL'")
+path = cr.download_parquet(task_id, "aapl.parquet", strict=True)
+```
+
+`download_parquet()` waits for the task and writes up to 1 MiB at a time to a temporary
+file in the destination directory. Before replacing the destination, it checks the
+Parquet markers and footer length against the file size. It also checks the byte
+count when storage provides a length. As with `query()`, `strict=True` rejects a
+result that hit your plan's row cap.
+
+If the connection drops, the client tries once to continue from the last written byte
+when storage supplies a length and a strong ETag. If storage ignores the range
+request, the client restarts from byte zero. It rejects a conflicting size or ETag.
+If the download fails, the client removes the temporary file and leaves any previous
+file in place. Call `download_parquet()` again with the saved task ID to restart the
+transfer without running the SQL again.
+
 ## Data sources
 
 ### Ceta Research (default)
 
 Set `CR_API_KEY` and run. Scripts use the [Ceta Research](https://cetaresearch.com) SQL API out of the box. Backward-compatible with `TS_API_KEY`.
 
-The client supports two formats:
-- **JSON** (default): For quick queries, returns `list[dict]`. Easy iteration.
-- **Parquet** (bulk): For backtests, returns raw bytes. 10-100x smaller payloads, loads directly into DuckDB.
+Choose a format with the `format` argument to `query()`.
+
+- **JSON** (default) returns a list of dictionaries, one per row.
+- **CSV** returns text.
+- **Parquet** returns raw bytes. Use [the file download](#save-a-large-parquet-result) for results that won't fit in memory.
 
 ### Swapping providers
 
