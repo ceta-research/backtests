@@ -17,7 +17,7 @@ from test_data_checks import weekdays
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
         "cik", "companyName", "sector", "industry", "country", "calendarYear", "fiscalYear", "exchangeShortName",
         "asset", "targetedSymbol", "transactionDate", "gradingCompany", "previousGrade", "newGrade", "action", "removedTicker",
-        "addedSecurity", "removedSecurity")
+        "addedSecurity", "removedSecurity", "dateAdded", "dateFirstAdded")
 FLAGS = ("isActivelyTrading", "isFund", "isEtf", "isAdr")
 FY_TABLES = ("key_metrics", "financial_ratios", "income_statement", "balance_sheet", "cash_flow_statement",
              "cash_flow_statement_growth")

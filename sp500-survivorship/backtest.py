@@ -22,12 +22,14 @@ import json
 import os
 import sys
 import time
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns, remove_price_oscillations,
-                        entry_usable, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
+                        entry_usable, LtpExits, add_exit_method_arg, utc_epoch, utc_date,
+                        LagRule, LAG_RULES_V2, _sql_list)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 
@@ -41,47 +43,208 @@ END_YEAR = 2025
 RISK_FREE_RATE = 0.02  # US 10-year average
 
 
+# The feed assigns these departures to a ticker another member already held.
+# The date and former issuer are essential. A later exit must still count.
+OTHER_ISSUER_EXITS = {
+    ("CVX", date(1976, 7, 1), "Cleveland Electric Illuminating Co"),
+    ("C", date(1998, 11, 12), "Chrysler Corp."),
+    ("T", date(2005, 11, 18), "AT&T Corp."),
+}
+
+
+def _cik(value):
+    return str(value or "").strip().lstrip("0") or None
+
+
+def _source_day(row, field, symbol):
+    # Unsigned epochs can wrap before 1970. Some first-add epochs also lost
+    # their last three digits. Both raw fields carry calendar dates.
+    raw = (row[field] or "").strip()
+    try:
+        return (datetime.strptime(raw, "%B %d, %Y").date() if field == "dateAdded"
+                else date.fromisoformat(raw))
+    except ValueError as exc:
+        raise ValueError(f"{symbol}: invalid {field} {raw!r}") from exc
+
+
+def _snapshot_batches(rows):
+    batches = defaultdict(dict)
+    mismatches = 0
+    for row in rows:
+        stamp = row["fetchedAtEpoch"]
+        if stamp is None:
+            continue
+        symbol = (row["symbol"] or "").strip()
+        if not symbol:
+            raise ValueError(f"Missing symbol in snapshot {stamp}")
+        day = _source_day(row, "dateFirstAdded", symbol)
+        if day > utc_date(stamp):
+            raise ValueError(f"{symbol}: first addition after snapshot {stamp}")
+        mismatches += utc_epoch(day) != row["dateFirstAddedEpoch"]
+        facts = (_cik(row["cik"]), day)
+        if batches[stamp].setdefault(symbol, facts) != facts:
+            raise ValueError(f"{symbol}: conflicting snapshot rows at {stamp}")
+    if not batches:
+        raise ValueError("No dated constituent snapshot")
+    return batches, mismatches
+
+
+def _change_log(rows):
+    log = defaultdict(dict)
+    mismatches = 0
+    fiserv = False
+    paramount = False
+    for row in rows:
+        added = (row["symbol"] or "").strip()
+        removed = (row["removedTicker"] or "").strip()
+        if not (added or removed):
+            continue
+        day = _source_day(row, "dateAdded", added or removed)
+        mismatches += utc_epoch(day) != row["dateAddedEpoch"]
+        admission = (added, day, row["addedSecurity"])
+        if admission == ("FI", date(2001, 3, 30), "Fiserv Inc"):
+            added, fiserv = "FISV", True
+        if admission == ("PARA", date(1994, 9, 29), "Paramount Global"):
+            paramount = True
+        if added and added != removed:
+            log[added][day] = True
+        if removed and (removed, day, row["removedSecurity"]) not in OTHER_ISSUER_EXITS:
+            # A true same-day add wins, including when a duplicate exit follows.
+            log[removed].setdefault(day, False)
+    if not log:
+        raise ValueError("No dated membership changes")
+    # Fiserv's listing transfers changed the ticker of an existing member.
+    # A ticker change on its own cannot establish index membership.
+    if fiserv:
+        for day, old, new in [(date(2023, 6, 7), "FISV", "FI"), (date(2025, 11, 11), "FI", "FISV")]:
+            last = max((d for d in log[old] if d < day), default=None)
+            if last and log[old][last]:
+                log[old][day] = False
+                log[new][day] = True
+    return log, mismatches, paramount
+
+
+def _snapshot_transitions(log, batches):
+    """Bound a one-for-one ticker switch by the observations on either side.
+
+    Never merge concurrent classes. If there's no dated change, a query in
+    the gap between observations can't tell which ticker was in the index.
+    """
+    times = sorted(batches)
+    gaps = []
+    for before, after in zip(times, times[1:]):
+        old, new = batches[before], batches[after]
+        lost = old.keys() - new.keys()
+        if not lost:
+            continue
+        for symbol in sorted(lost):
+            changes = log.get(symbol, {})
+            last = max((d for d in changes if d <= utc_date(after)), default=None)
+            if last and not changes[last]:
+                continue
+            cik = old[symbol][0]
+            old_lines = [s for s in old if old[s][0] == cik]
+            new_lines = [s for s in new if new[s][0] == cik]
+            if cik and len(old_lines) == len(new_lines) == 1 and new_lines[0] not in old:
+                replacement = new_lines[0]
+                lo, hi = utc_date(before), utc_date(after)
+                log[symbol][hi] = False
+                log[replacement][hi] = True
+                gaps.append((symbol, lo, hi))
+            elif after == times[-1]:
+                raise ValueError(f"{symbol}: unexplained loss in latest snapshot {after}")
+    return gaps
+
+
+def load_membership(con, changes, snapshots):
+    """Freeze the survivor set and construct one dated history per symbol."""
+    batches, snapshot_errors = _snapshot_batches(snapshots)
+    log, event_errors, paramount = _change_log(changes)
+    stamp = max(batches)
+    current = batches[stamp]
+    gaps = []
+    # Paramount Global stopped trading after August 6. The new parent's
+    # snapshot inherits a 1994 date, which can't establish its admission.
+    if paramount:
+        last = date(2025, 8, 6)
+        log["PARA"][last + timedelta(days=1)] = False
+        observed = [utc_date(ts) for ts, batch in batches.items()
+                    if "PSKY" in batch and batch["PSKY"][0] == "2041610"]
+        if observed and not log.get("PSKY"):
+            log["PSKY"][min(observed)] = True
+            gaps.append(("PARA", last, min(observed)))
+    gaps.extend(_snapshot_transitions(log, batches))
+    # A first-add date can establish a starting point, never a re-entry.
+    for ts in sorted(batches):
+        for symbol, (_, first) in batches[ts].items():
+            history = log[symbol]
+            if not history or (first < min(history) and not history[min(history)]):
+                history[first] = True
+    for symbol, history in log.items():
+        last = max((d for d in history if d <= utc_date(stamp)), default=None)
+        if (last is not None and history[last]) != (symbol in current):
+            raise ValueError(f"{symbol}: change log contradicts latest snapshot")
+    con.execute("CREATE TABLE current_sp500 AS SELECT UNNEST(?) AS symbol", [sorted(current)])
+    con.execute("CREATE TABLE membership_source AS SELECT ? AS fetched_at, ? AS members,"
+                " ? AS first_add_epoch_mismatches, ? AS event_epoch_mismatches",
+                [stamp, len(current), snapshot_errors, event_errors])
+    con.execute("CREATE TABLE changes(symbol VARCHAR, changed DATE, added BOOLEAN)")
+    con.executemany("INSERT INTO changes VALUES (?, ?, ?)",
+                    [(s, d, a) for s, history in log.items() for d, a in history.items()])
+    con.execute("CREATE TABLE uncertain_switches(symbol VARCHAR, last_seen DATE, next_seen DATE)")
+    if gaps:
+        con.executemany("INSERT INTO uncertain_switches VALUES (?, ?, ?)", gaps)
+    return sorted(log)
+
+
+class StrictReads:
+    """Keep row limits from silently cutting off a membership or pricing read."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def query(self, sql, **kwargs):
+        return self.client.query(sql, **{**kwargs, "strict": True, "memory_mb": 16384, "threads": 6})
+
+
 def fetch_data(client, rebalance_dates, verbose=False, lag=None):
     """Fetch S&P 500 constituent + financial data into DuckDB."""
     lag = lag if lag is not None else LagRule(LAG_RULES)
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
 
-    # 1. Historical S&P 500 constituent changes
-    print("  Fetching historical S&P 500 constituent changes...")
-    hist_sql = """
-        SELECT symbol, removedTicker, dateAddedEpoch,
-               addedSecurity, removedSecurity
+    client = StrictReads(client)
+    changes = client.query("""
+        SELECT symbol, removedTicker, addedSecurity, removedSecurity, dateAdded, dateAddedEpoch
         FROM historical_sp500_constituent
-        WHERE dateAddedEpoch IS NOT NULL
-    """
-    count = query_parquet(client, hist_sql, con, "hist_constituents",
-                          verbose=verbose, limit=100000, timeout=300,
-                          memory_mb=4096, threads=2)
-    print(f"    -> {count:,} change events")
-
-    # 2. Current S&P 500 members
-    print("  Fetching current S&P 500 members...")
-    curr_sql = "SELECT DISTINCT symbol, sector FROM sp500_constituent"
-    curr_data = client.query(curr_sql, verbose=verbose, timeout=120)
-    if not curr_data:
-        print("  ERROR: No current S&P 500 members found.")
-        return None
-
-    vals = ",".join(
-        f"('{r['symbol']}', '{r.get('sector', '').replace(chr(39), '')}')"
-        for r in curr_data
-    )
-    con.execute(f"CREATE TABLE current_sp500(symbol VARCHAR, sector VARCHAR)")
-    con.execute(f"INSERT INTO current_sp500 VALUES {vals}")
-    print(f"    -> {len(curr_data)} current members")
-
-    # 3. Build symbol filter for warehouse queries (all S&P 500 related symbols)
-    sp500_sym_filter = """(
-        symbol IN (SELECT DISTINCT symbol FROM sp500_constituent)
-        OR symbol IN (SELECT DISTINCT symbol FROM historical_sp500_constituent WHERE symbol IS NOT NULL)
-        OR symbol IN (SELECT DISTINCT "removedTicker" FROM historical_sp500_constituent WHERE "removedTicker" IS NOT NULL)
-    )"""
+    """, verbose=verbose)
+    snapshots = client.query("""
+        SELECT symbol, cik, dateFirstAdded, dateFirstAddedEpoch, fetchedAtEpoch
+        FROM sp500_constituent_history
+        WHERE fetchedAtEpoch IS NOT NULL
+    """, verbose=verbose)
+    symbols = load_membership(con, changes, snapshots)
+    sp500_sym_filter = f"symbol IN ({_sql_list(symbols)})"
+    profiles = client.query(f"SELECT DISTINCT symbol, cik FROM profile WHERE {sp500_sym_filter}",
+                            verbose=verbose)
+    if not profiles:
+        raise ValueError("No company profiles")
+    identities = {}
+    for row in profiles:
+        symbol, cik = row["symbol"], _cik(row["cik"])
+        if cik and identities.setdefault(symbol, cik) != cik:
+            raise ValueError(f"{symbol}: conflicting profile CIKs")
+    # Parabolic reused PARA in August 2026. Its CIK cannot describe
+    # the Paramount Global security in this study's historical window.
+    if identities.get("PARA") == "1826011" and any(
+        r["symbol"] == "PARA" and r["addedSecurity"] == "Paramount Global"
+        and _source_day(r, "dateAdded", "PARA") == date(1994, 9, 29) for r in changes
+    ):
+        del identities["PARA"]
+    con.execute("CREATE TABLE companies(symbol VARCHAR PRIMARY KEY, company VARCHAR)")
+    con.executemany("INSERT INTO companies VALUES (?, ?)",
+                    [(s, f"cik:{identities[s]}" if s in identities else f"symbol:{s}") for s in symbols])
+    print(f"    -> {len(symbols)} historical and current symbols")
 
     # 4. Financial ratios (P/E)
     print("  Fetching financial ratios (P/E)...")
@@ -89,12 +252,11 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
         SELECT symbol, "priceToEarningsRatio", "dateEpoch" as filing_epoch
         FROM financial_ratios
         WHERE period = 'FY'
-          AND "priceToEarningsRatio" IS NOT NULL
           AND {sp500_sym_filter}
     """
-    count = query_parquet(client, ratios_sql, con, "ratios_cache",
-                          verbose=verbose, limit=5000000, timeout=600,
-                          memory_mb=4096, threads=2)
+    count = query_parquet(client, ratios_sql, con, "ratios_cache", verbose=verbose, timeout=600)
+    if not count:
+        raise ValueError("No FY ratios")
     print(f"    -> {count:,} P/E rows")
 
     # 5. Key metrics (market cap)
@@ -106,13 +268,23 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
           AND "marketCap" IS NOT NULL
           AND {sp500_sym_filter}
     """
-    count = query_parquet(client, metrics_sql, con, "metrics_cache",
-                          verbose=verbose, limit=5000000, timeout=600,
-                          memory_mb=4096, threads=2)
+    count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose, timeout=600)
+    if not count:
+        raise ValueError("No FY market caps")
     print(f"    -> {count:,} market cap rows")
     lag.load(client, con, None, ["ratios_cache", "metrics_cache"], sp500_sym_filter, verbose=verbose)
 
-    # 6. Prices at rebalance windows
+    # The vendor sometimes uses its first later quote to price earlier earnings.
+    # This guard requires coverage by the fiscal year end, not just at a rebalance.
+    first_sql = f"""
+        SELECT symbol, MIN(EPOCH(CAST(date AS DATE))) AS first_epoch
+        FROM stock_eod
+        WHERE {sp500_sym_filter} AND isfinite(adjClose) AND adjClose > 0
+        GROUP BY symbol
+    """
+    if not query_parquet(client, first_sql, con, "first_price", verbose=verbose):
+        raise ValueError("No price history")
+
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
@@ -131,9 +303,9 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
             OR {sp500_sym_filter}
           )
     """
-    count = query_parquet(client, price_sql, con, "prices_cache",
-                          verbose=verbose, limit=10000000, timeout=600,
-                          memory_mb=4096, threads=2)
+    count = query_parquet(client, price_sql, con, "prices_cache", verbose=verbose, timeout=600)
+    if not count:
+        raise ValueError("No rebalance prices")
     con.execute("CREATE INDEX IF NOT EXISTS idx_prices ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count:,} price rows")
@@ -141,43 +313,25 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
     return con
 
 
+def _members_at(con, target_date):
+    unknown = con.execute("SELECT symbol FROM uncertain_switches WHERE last_seen < ? AND ? < next_seen",
+                          [target_date, target_date]).fetchall()
+    if unknown:
+        raise ValueError(f"Unresolved ticker switch on {target_date}: {unknown}")
+    # Before the first known event, only a first removal implies membership.
+    rows = con.execute("""
+        SELECT symbol, changed > $1 AS inferred
+        FROM changes
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY symbol ORDER BY (changed <= $1) DESC, ABS(changed - $1) ASC
+        ) = 1 AND added = (changed <= $1)
+    """, [target_date]).fetchall()
+    return {s for s, _ in rows}, sum(inferred for _, inferred in rows)
+
+
 def reconstruct_sp500_at_date(con, target_date):
-    """Reconstruct S&P 500 membership at a specific date.
-
-    Logic: Track all addition/removal events up to target_date.
-    For each symbol, the latest event determines membership.
-    Current members with no historical events assumed "always in" (epoch 0).
-    """
-    target_epoch = utc_epoch(target_date)
-
-    members = con.execute("""
-        WITH events AS (
-            -- Historical additions
-            SELECT symbol, dateAddedEpoch AS event_epoch, 1 AS event_type
-            FROM hist_constituents
-            WHERE dateAddedEpoch <= ? AND symbol IS NOT NULL
-            UNION ALL
-            -- Historical removals
-            SELECT removedTicker AS symbol, dateAddedEpoch AS event_epoch, 0 AS event_type
-            FROM hist_constituents
-            WHERE dateAddedEpoch <= ? AND removedTicker IS NOT NULL
-            UNION ALL
-            -- Current members as fallback (catches members with no change events)
-            SELECT symbol, 0 AS event_epoch, 1 AS event_type
-            FROM current_sp500
-        ),
-        latest AS (
-            SELECT symbol, event_type,
-                ROW_NUMBER() OVER (
-                    PARTITION BY symbol
-                    ORDER BY event_epoch DESC, event_type DESC
-                ) AS rn
-            FROM events
-        )
-        SELECT symbol FROM latest WHERE rn = 1 AND event_type = 1
-    """, [target_epoch, target_epoch]).fetchall()
-
-    return set(r[0] for r in members)
+    """Return historical member symbols on the selection date."""
+    return _members_at(con, target_date)[0]
 
 
 def screen_low_pe(con, target_date, universe_symbols):
@@ -191,12 +345,8 @@ def screen_low_pe(con, target_date, universe_symbols):
 
     target_epoch = utc_epoch(target_date)
 
-    # Insert universe into temp table for efficient joining
-    con.execute("DROP TABLE IF EXISTS _screen_universe")
-    if len(universe_symbols) > 0:
-        vals = ",".join(f"('{s}')" for s in universe_symbols)
-        con.execute(f"CREATE TEMP TABLE _screen_universe(symbol VARCHAR)")
-        con.execute(f"INSERT INTO _screen_universe VALUES {vals}")
+    con.execute("CREATE OR REPLACE TEMP TABLE _screen_universe AS SELECT UNNEST(?) AS symbol",
+                [sorted(universe_symbols)])
 
     rows = con.execute(f"""
         WITH latest_pe AS (
@@ -220,11 +370,14 @@ def screen_low_pe(con, target_date, universe_symbols):
         )
         SELECT p.symbol, p.pe, COALESCE(c.marketCap, 1e9) AS mcap
         FROM latest_pe p
+        JOIN first_price d ON d.symbol = p.symbol AND d.first_epoch <= p.filing_epoch
+        JOIN companies i ON i.symbol = p.symbol
         LEFT JOIN latest_mcap c ON p.symbol = c.symbol AND c.rn = 1
         WHERE p.rn = 1
           AND p.pe > {PE_MIN}
           AND p.pe < {PE_MAX}
-        ORDER BY p.pe ASC, p.symbol
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY i.company ORDER BY p.pe ASC, p.symbol ASC) = 1
+        ORDER BY p.pe ASC, p.symbol ASC
         LIMIT {TOP_N}
     """, [target_epoch, target_epoch]).fetchall()
 
@@ -632,7 +785,7 @@ def main():
 
     t1 = time.time()
     use_costs = not args.no_costs
-    ltp = LtpExits(cr, con, verbose=args.verbose) if args.exit_method != "drop" else None
+    ltp = LtpExits(StrictReads(cr), con, verbose=args.verbose) if args.exit_method != "drop" else None
     periods = run_backtest(con, rebalance_dates, use_costs=use_costs,
                             verbose=args.verbose, offset_days=offset_days,
                             ltp=ltp, exit_method=args.exit_method)
