@@ -87,7 +87,10 @@ member), elsewhere of the 30 largest lines, sized on the entry bar. A live day h
 window is open a line stands on its last traded bar of the 14 days to the day (standin_failures: a bar 13 days back
 counts and one 14 days back doesn't, an exchange rate seven days older than the bar counts and one eight days older
 doesn't, a bar with no volume or no adjusted close is passed over, a real entry bar wins even when it is too cheap to
-buy, the twin at 50 beats the one at 0.75, and once the window is over only an entry bar counts). GLOBAL_LEGS is
+buy or looks like a bad print beside the days before, the twin at 50 beats the one at 0.75, and once the window is
+over, a day sooner with --no-next-day, only an entry bar counts). Its US leg ranks the whole Dow whichever exchange it
+names, and shows no cap for a member with none filed (dow_failures). An FY table the API sends as no bytes gives both
+topics the picks of an empty one (no_filings_failures). GLOBAL_LEGS is
 run_all_exchanges.py's list, and run_all writes the results it wrote before (dogs_runall_failures).
 
 For every topic, the backtest's run hands its fetch and each screen_stocks call the floor and objects its one
@@ -140,6 +143,7 @@ import functools
 import importlib.util
 import inspect
 import io
+import itertools
 import json
 import os
 import subprocess
@@ -1400,17 +1404,20 @@ STANDIN = {
     "LDAY": (0.13, 2e7, "EUR", [(-1, 30.0, 1e6, 30.0), (0, 50.0, 1e6, 50.0)]),
     "ENTR": (0.12, 2e7, "EUR", [(-1, 50.0, 1e6, 50.0), (1, 40.0, 1e6, 40.0)]),
     "UBAR": (0.11, None, "EUR", [(-1, 50.0, 1e6, 50.0), (1, 0.4, 1e6, 0.4)]),   # its entry bar is under 1.00
+    # the same, and between the bars around it that one looks like a bad print
+    "DIPB": (0.108, None, "EUR", [(-1, 50.0, 1e6, 50.0), (1, 0.4, 1e6, 0.4), (2, 50.0, 1e6, 50.0)]),
 }
 # today, in days from LIVE -> the XETRA book as (line, cap in billions of euros). The day after LIVE every line stands
-# on its last traded bar; a day later ENTR and UBAR have entry bars; at 12 days the entry window is over and only an
-# entry bar counts.
+# on its last traded bar; a day later ENTR, UBAR and DIPB have entry bars; at 12 days the entry window is over and only
+# an entry bar counts.
 STANDIN_BOOKS = {
-    1: [("BTWN", 5), ("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 1), ("UBAR", 5), ("NOI2", 5), ("NOI1", 5),
-        ("HOME", 5), ("ATFL", 0.5)],
-    2: [("BTWN", 5), ("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 0.8), ("NOI2", 5), ("NOI1", 5), ("HOME", 5),
-        ("ATFL", 0.5), ("BBB", 5)],
+    1: [("BTWN", 5), ("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 1), ("UBAR", 5), ("DIPB", 5), ("NOI2", 5),
+        ("NOI1", 5), ("HOME", 5)],
     12: [("ENTR", 0.8), ("NOI2", 5), ("NOI1", 5), ("HOME", 5), ("ATFL", 0.5), ("BBB", 5), ("DDD", 5), ("FFF", 5)],
 }
+STANDIN_BOOKS[2] = STANDIN_BOOKS[3] = [("BTWN", 5), ("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), *STANDIN_BOOKS[12][:6]]
+# with --no-next-day the entry window is LIVE to LIVE + 10, over once today is LIVE + 11
+STANDIN_SAME_DAY = [("LDAY", 1), *STANDIN_BOOKS[12]]
 
 
 @functools.lru_cache(maxsize=None)
@@ -1438,8 +1445,9 @@ def standin_source():
 def standin_failures(patch=None):
     """dogs-of-dow outside the US on LIVE while its entry window is open: STANDIN_BOOKS through the screen, the day
     after LIVE also from the fetch and the selector themselves, without the screen's traded test; the same selector
-    not told the day is provisional lists nothing; the other legs' live books are their finished ones; and a leg with
-    no price at all lists nothing, whether the API sends an empty table or no bytes. patch: as parity_failures'."""
+    not told the day is provisional lists nothing; the same-day window ends a day earlier (STANDIN_SAME_DAY); the
+    other legs' live books are their finished ones; and a leg with no price at all lists nothing, whether the API
+    sends an empty table or no bytes. patch: as parity_failures'."""
     scr, bt = screen_module(DOGS)
     src, out, leg = standin_source(), [], ["XETRA"]
     with patch(scr, bt, screens) if patch else contextlib.nullcontext():
@@ -1447,6 +1455,8 @@ def standin_failures(patch=None):
             with quiet():
                 got = {n: [t[:2] for t in scr.screen(tdc.FakeClient(src), leg, LIVE, today=LIVE + timedelta(days=n))]
                        for n in STANDIN_BOOKS}
+                same_day = [t[:2] for t in screens.run_day(bt, tdc.FakeClient(src), leg, LIVE, offset_days=0,
+                                                           today=LIVE + timedelta(days=11))]
                 rules = taken(bt.screen_stocks, bt.leg_rules(leg))
                 con = bt.fetch_data_via_api(tdc.FakeClient(src), leg, [LIVE], win=du.RunWindow(end_date=LIVE),
                                             provisional=True)
@@ -1462,6 +1472,7 @@ def standin_failures(patch=None):
         except Exception as e:
             return [f"error: {DOGS} on a live day: {type(e).__name__}: {e}"]
     for n, book, want in [*((f"today + {n}", b, STANDIN_BOOKS[n]) for n, b in got.items()),
+                          ("same day, today + 11", same_day, STANDIN_SAME_DAY),
                           ("the selector itself", direct, STANDIN_BOOKS[1])]:
         if [s for s, _ in book] != [f"{s}.DE" for s, _ in want] or not all(
                 abs(cap - 1e9 * b) < 1 for (_, cap), (_, b) in zip(book, want)):
@@ -1473,6 +1484,55 @@ def standin_failures(patch=None):
         out.append(f"{DOGS} on {LIVE}, today + 1: {others}, want {want}")
     if empty != [[], []]:
         out.append(f"{DOGS} XETRA with no price: {empty}, want no pick")
+    return out
+
+
+def dow_failures(patch=None):
+    """dogs-of-dow's --exchange NYSE ranks the whole Dow, TENX among it once it is listed on NASDAQ. With no cap filed
+    for TENX the screen gives none (N/A in the table), and the backtest's selector keeps its 100 billion default.
+    patch: as parity_failures'."""
+    scr, bt = screen_module(DOGS)
+    src, out, day = cf.clone(source(DOGS)), [], LISTED_DAYS[DOGS][0]
+    want = live(LISTED_BOOKS[DOGS][("NYSE", day)])
+    src.execute("UPDATE profile SET exchange = 'NASDAQ' WHERE symbol = 'TENX'")
+    src.execute("UPDATE key_metrics SET marketCap = NULL WHERE symbol = 'TENX'")
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            with quiet():
+                caps = {t[0]: t[1] for t in scr.screen(tdc.FakeClient(src), ["NYSE"], day)}
+                con = bt.fetch_data_via_api(tdc.FakeClient(src), ["NYSE"], [day])
+                booked = dict(bt.screen_stocks(con, day, **bt.leg_rules(["NYSE"])))
+            table, _ = screen_main(scr, src, ["--exchange", "NYSE", "--date", day.isoformat()])
+        except (Exception, SystemExit) as e:
+            return [f"error: {DOGS} with a Dow member on NASDAQ: {type(e).__name__}: {e}"]
+    if list(caps) != want:
+        out.append(f"{DOGS} NYSE on {day} with TENX on NASDAQ: {list(caps)}, want {want}")
+    if caps.get("TENX", "absent") is not None or booked.get("TENX") != 1e11:
+        out.append(f"{DOGS}: TENX's missing cap is {caps.get('TENX', 'absent')} on the screen (want None) and"
+                   f" {booked.get('TENX')} in the backtest (want 1e11)")
+    if [ln.split()[-2] for ln in table.splitlines() if " TENX " in ln] != ["N/A"]:
+        out.append(f"{DOGS}: the table doesn't give TENX's cap as N/A:\n{table}")
+    return out
+
+
+def no_filings_failures(patch=None):
+    """cash-conversion and dogs-of-dow with one of their FY tables empty at a time: no bytes from the API give the
+    picks an empty table gives. patch: as parity_failures'."""
+    out = []
+    for topic, tables in ((CC, ("key_metrics",)), (DOGS, ("key_metrics", "financial_ratios", "income_statement"))):
+        scr, bt = screen_module(topic)
+        for table, ex in itertools.product(tables, ("XETRA", "NYSE")):
+            src, books = cf.clone(source(topic)), []
+            src.execute(f"DELETE FROM {table}")
+            with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+                for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
+                    try:
+                        with quiet():
+                            books.append(scr.screen(client, [ex], LISTED_DAYS[topic][0]))
+                    except Exception as e:
+                        books.append(f"{type(e).__name__}: {e}")
+            if not isinstance(books[0], list) or books[1] != books[0]:
+                out.append(f"{topic} {ex} with no {table} row: {books[1]} with no bytes, want {books[0]}")
     return out
 
 
@@ -1928,6 +1988,7 @@ LOOKBACK_MOD = types.SimpleNamespace(PRICE_LOOKBACK_DAYS=30, BACKTEST_START=2000
 
 CUT_BOOK = ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2"]
 RECENT = {5: True, 11: True, 12: False}   # --date D with today D + n: whether the picks are provisional
+RECENT_SAME_DAY = {10: True, 11: False}   # the same with --no-next-day, whose entry window ends a day earlier
 
 
 def cut_failures(patch=None):
@@ -2180,9 +2241,12 @@ def table_failures():
     return [] if len(row) == len(header) else [f"a 40-character name widens its table row: {row!r}"]
 
 
-def main_failures():
+def main_failures(patch=None):
     """deleveraging's main() on the NYSE leg on D: the table, --json, --output, an empty leg, the default day,
-    --global, --no-next-day and the refused flags."""
+    --global, --no-next-day and the refused flags. patch: as parity_failures'."""
+    if patch:
+        with patch(*screen_module(DELEV), screens):
+            return main_failures()
     src, book = source(DELEV), live(DELEV_BOOKS[("NYSE", D)])
     out, days, offsets = [], [], []
 
@@ -2195,9 +2259,14 @@ def main_failures():
         select = bt.screen_stocks
         with setattr_ctx(bt, "screen_stocks", functools.wraps(select)(
                 lambda *a, **k: offsets.append(k.get("offset_days")) or select(*a, **k))):
-            screen_main(scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--no-next-day"])
-        if offsets != [0]:
-            out.append(f"main --no-next-day passed offset_days {offsets} to screen_stocks, want [0]")
+            for n, late in RECENT_SAME_DAY.items():
+                with setattr_ctx(screens, "utc_today", lambda n=n: D + timedelta(days=n)):
+                    same_day, _ = screen_main(
+                        scr, src, ["--exchange", "NYSE", "--date", D.isoformat(), "--no-next-day", "--json"])
+                if json.loads(same_day).get("provisional") is not late:
+                    out.append(f"main --no-next-day --date {D} with today D + {n}: provisional should be {late}")
+        if offsets != [0] * len(RECENT_SAME_DAY):
+            out.append(f"main --no-next-day passed offset_days {offsets} to screen_stocks, want 0 each time")
         for args in (["--date", screens.utc_today().isoformat()], ["--frequency", "annual"],
                      ["--risk-free-rate", "0.03"], ["--no-costs"]):
             try:
@@ -2873,8 +2942,9 @@ def constant(name, value):
     return lambda scr, bt, s: setattr_ctx(bt, name, value)
 
 
-def selector_text(topic, old, new):
-    """The screen on its backtest's screen_stocks with old replaced by new in the source (old must be there once)."""
+def selector_text(topic, old, new, name="screen_stocks"):
+    """The screen on its backtest's screen_stocks (or the function named) with old replaced by new in the source (old
+    must be there once)."""
     def patch(scr, bt, s):
         with open(os.path.join(ROOT, topic, "backtest.py")) as fh:
             text = fh.read()
@@ -2882,7 +2952,7 @@ def selector_text(topic, old, new):
             raise ValueError(f"anchor not once in {topic}/backtest.py: {old!r}")
         with tempfile.TemporaryDirectory() as tmp:
             mod = tdc.topic_from_text(text.replace(old, new), tmp, f"selector_{topic.replace('-', '_')}")
-        return setattr_ctx(bt, "screen_stocks", mod.screen_stocks)
+        return setattr_ctx(bt, name, getattr(mod, name))
     return patch
 
 
@@ -2897,6 +2967,12 @@ def always_provisional(scr, bt, s):
 
 def never_provisional(scr, bt, s):
     return setattr_ctx(s, "provisional", lambda *a, **k: False)
+
+
+def next_day_window(scr, bt, s):
+    """A same-day screen's entry window taken to end when a next-day one's does."""
+    real = s.provisional
+    return setattr_ctx(s, "provisional", lambda day, today=None, offset_days=1: real(day, today))
 
 
 def fetch_then(change):
@@ -2914,9 +2990,11 @@ def fetch_then(change):
 
 
 def fetched_from(table, col, days):
-    """The screen's fetch holding no row of table from more than days before LIVE."""
-    return fetch_then(lambda con: con.execute(f"DELETE FROM {table} WHERE {col} < ?",
-                                              [cf.ep(LIVE - timedelta(days=days))]))
+    """The screen's fetch holding no row of table, where it makes one, from more than days before LIVE."""
+    def cut(con):
+        if con.execute("SELECT 1 FROM information_schema.tables WHERE table_name = ?", [table]).fetchone():
+            con.execute(f"DELETE FROM {table} WHERE {col} < ?", [cf.ep(LIVE - timedelta(days=days))])
+    return fetch_then(cut)
 
 
 def keep_financials(scr, bt, s):
@@ -3145,7 +3223,16 @@ MUTANTS = {
         functools.partial(closed_day_failures, topics=[t]), constant("typed_if_empty", lambda *a: None)) for t in UNCUT},
     "dogs-of-dow's stand-in bar on a finished day": (standin_failures, always_provisional),
     "dogs-of-dow with no stand-in bar on a live day": (standin_failures, never_provisional),
-    "dogs-of-dow's stand-in prices from 12 days back": (standin_failures, fetched_from("prices_cache", "trade_epoch", 12)),
+    "dogs-of-dow's stand-in prices from 12 days back": (standin_failures, fetched_from("recent_bars", "trade_epoch", 12)),
+    "dogs-of-dow's entry bars cleaned with the days before": (standin_failures, selector_text(
+        DOGS, "BETWEEN {utc_epoch(d + lookback)} AND", "BETWEEN {utc_epoch(d)} AND", "fetch_data_via_api")),
+    "dogs-of-dow's stand-in bar the day the same-day window is over": (standin_failures, next_day_window),
+    "a same-day screen marked provisional a day too long": (main_failures, next_day_window),
+    "dogs-of-dow's traded test on the named exchange alone": (
+        dow_failures, constant("traded_exchanges", lambda exchanges: exchanges)),
+    "dogs-of-dow's default cap shown as a filed one": (
+        dow_failures, selector_text(DOGS, '{"filed_cap" if figures else "marketCap"}', "marketCap")),
+    "an empty annual table's placeholder kept": (no_filings_failures, constant("typed_if_empty", lambda *a: None)),
     "dogs-of-dow's stand-in FX from 19 days back": (standin_failures, fetched_from("fx_cache", "fx_epoch", 19)),
     "dogs-of-dow's stand-in reading today's bar": (standin_failures, no_cut),
     "dogs-of-dow's stand-in bar from 14 days back": (standin_failures, constant("SCREEN_TRADED_DAYS", 15)),
@@ -3154,8 +3241,8 @@ MUTANTS = {
         ("at a zero price", "volume > 0 AND adjClose > 0)", "volume > 0)"),
         ("being the oldest bar", "trade_epoch DESC, adjClose DESC", "trade_epoch ASC, adjClose DESC"),
         ("for an entry bar under 1.00", "BETWEEN {lo} AND {hi}\n", "BETWEEN {lo} AND {hi} AND adjClose >= 1.0\n"),
-        ("on the entry window's FX", "SELECT symbol, trade_epoch, adjClose, close\n",
-         "SELECT symbol, GREATEST(trade_epoch, {lo}) AS trade_epoch, adjClose, close\n"),
+        ("on the entry window's FX", "SELECT symbol, trade_epoch, adjClose, close FROM (\n",
+         "SELECT symbol, GREATEST(trade_epoch, {lo}) AS trade_epoch, adjClose, close FROM (\n"),
         ("outside the dedup's window", "first, 1.0, window_days=window,", "offset_days, 1.0,"),
         ("not the dedup's bar", "window_days=window, prices_table=prices_table)", "window_days=window)"))},
     "dogs-of-dow's GLOBAL_LEGS with a leg renamed": (dogs_runall_failures, renamed_leg),
@@ -3228,7 +3315,8 @@ def main():
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
     checks += [("main", main_failures), ("no sectors", sectorless_failures),
                ("the opt-in switches", switch_failures), ("the typed topics' results", typed_results_failures),
-               ("dogs-of-dow's stand-in bar", standin_failures), ("dogs-of-dow's run_all", dogs_runall_failures)]
+               ("dogs-of-dow's stand-in bar", standin_failures), ("dogs-of-dow's run_all", dogs_runall_failures),
+               ("a Dow member listed elsewhere", dow_failures), ("no annual filings", no_filings_failures)]
     checks += [(f"{t} off the grid", functools.partial(offgrid_failures, t)) for t in OFFGRID]
     checks += [("the Graham topics' results", graham_results_failures),
                ("a Graham screen on a closed day", graham_closed_failures), ("sr-1's helper", ordinary_failures)]

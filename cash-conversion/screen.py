@@ -34,7 +34,8 @@ def main():
     screens.main(backtest, "Cash Conversion Cycle", ("ccc", "ccc_change", "improving"), [
         f"Non-financial lines above the leg's floor with a cycle under {backtest.CCC_LOW} days, "
         "shortest first and one line per security.",
-        "ccc_change is the change in days on the year before (N/A with no year before).",
+        "ccc_change is the change in days on the annual filing before (N/A with none), "
+        "which can be more than a year older.",
         "improving is 1 when the cycle fell, the backtest's Low + Decreasing book.",
         "The backtest's Mid and High books are not listed.",
         f"A book with fewer than {backtest.MIN_BUCKET_STOCKS} picks buyable at entry holds cash.",

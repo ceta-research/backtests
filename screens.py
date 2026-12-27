@@ -5,6 +5,8 @@ for the floor and rules shared with the backtest, GLOBAL_LEGS for --global, fetc
 The fetch takes win, a data_utils.RunWindow that ends its price windows. A backtest with a signal also gives
 select, which returns (signal, picks) and calls screen_stocks only when the signal is active. A backtest whose
 selector needs an entry bar (dogs-of-dow) takes provisional in both and uses a stand-in bar when it is True.
+A backtest that picks from more exchanges than the leg names (dogs-of-dow's US leg, always the whole Dow) gives
+traded_exchanges(exchanges), where the traded test then looks.
 
 BACKTEST_START, DEFAULT_FREQUENCY and optional DEFAULT_REBALANCE_MONTHS set the rebalance calendar.
 Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without DATA_CHECKS the fetch
@@ -122,9 +124,9 @@ def non_ordinary(client, symbols, day):
     return {row["symbol"] for row in rows or []}
 
 
-def provisional(day, today=None):
+def provisional(day, today=None, offset_days=1):
     """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
-    return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
+    return day + timedelta(days=ENTRY_WINDOW_DAYS - 1 + offset_days) >= (today or utc_today())
 
 
 def _accepted_kwargs(func, values):
@@ -153,7 +155,7 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     with_signal = selector is not None
     if not with_signal:
         selector = mod.screen_stocks
-    is_provisional = provisional(day, today)
+    is_provisional = provisional(day, today, offset_days)
     options = {**rules, "provisional": is_provisional}
     fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, options)
     select_kw = _accepted_kwargs(selector, {**options, "figures": True, "offset_days": offset_days})
@@ -166,7 +168,7 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     if con is None:
         return []
     try:
-        live = traded(client, exchanges, day, verbose=verbose)
+        live = traded(client, getattr(mod, "traded_exchanges", lambda leg: leg)(exchanges), day, verbose=verbose)
         if is_provisional:
             con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
                         [sorted(live)])
@@ -245,8 +247,9 @@ def _print_picks(doc, figures):
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
           "".join(f"  {field:>{width}}" for field, width in columns))
     for pick in doc["picks"]:
+        cap = "N/A" if pick["market_cap"] is None else f"{pick['market_cap'] / 1e9:.2f}"
         print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {(pick['name'] or '')[:32]:<32}  "
-              f"{pick['market_cap'] / 1e9:>10.2f}" +
+              f"{cap:>10}" +
               "".join(f"  {_figure(pick[field]):>{width}}" for field, width in columns))
     if not doc["picks"]:
         print("No qualifying stocks found.")
@@ -306,7 +309,7 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
                            signal=signal, ordinary=ordinary)
             books.append((name, book, signal))
     company_names = names(client, {row[0] for _, book, _ in books for row in book})
-    late = args.date is None or provisional(day, today)
+    late = args.date is None or provisional(day, today, offset_days)
     documents = [_document(name, book, day, late, figures, company_names, signal) for name, book, signal in books]
     output = documents if args.global_bt else documents[0]
     screen_rules = (TRADED_RULE, ORDINARY_RULE) if ordinary else (TRADED_RULE,)

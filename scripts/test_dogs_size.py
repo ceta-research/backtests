@@ -517,8 +517,8 @@ LEG_CCY = '[get_local_currency(exchanges) or "USD"]'
 FX_FROM = "utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))"
 FX_TO = "AND dateEpoch <= {utc_epoch(end)})"
 SHS_FETCH = "WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}"
-RETYPE = ('            con.execute("DROP TABLE shares_cache")\n            con.execute("CREATE TABLE shares_cache('
-          'symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")\n')
+RETYPE = ('        typed_if_empty(con, "shares_cache", count, '
+          '"symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT")\n')
 
 
 def cut_on(figure):
@@ -668,7 +668,7 @@ MUTANTS = {
     "quarterly share counts fetched": ([(SHS_FETCH, SHS_FETCH.replace("period = 'FY'", "period <> 'FY'"))], "hk size BSM.HK"),
     "share fetch without the leg's filter": ([(SHS_FETCH, SHS_FETCH.replace(" AND {sym_filter_sql}", ""))],
                                              "lse fetch: every query"),
-    "empty share fetch keeps the placeholder": ([(RETYPE, "            pass\n")], "sau"),
+    "empty share fetch keeps the placeholder": ([(RETYPE, "")], "sau"),
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "hk fetch: one FX query"),
     "FX fetch starts a day late": ([(FX_FROM, FX_FROM.replace("FX_MAX_STALE_DAYS)", "FX_MAX_STALE_DAYS - 1)"))],
                                    "offset 0 size DAY0.HK"),

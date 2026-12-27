@@ -84,12 +84,19 @@ GLOBAL_LEGS = [
 ]
 
 
+US_EXCHANGES = {"NYSE", "NASDAQ", "AMEX"}
+
+
 def is_us_exchange(exchanges):
     """Check if running on US exchanges (use true Dow 30)."""
     if exchanges is None:
         return False
-    us_codes = {"NYSE", "NASDAQ", "AMEX"}
-    return set(exchanges).issubset(us_codes) and len(set(exchanges) & us_codes) > 0
+    return set(exchanges).issubset(US_EXCHANGES) and len(set(exchanges) & US_EXCHANGES) > 0
+
+
+def traded_exchanges(exchanges):
+    """Where a screen's traded test looks: a US leg ranks the whole Dow, whichever exchange it names."""
+    return sorted(US_EXCHANGES) if is_us_exchange(exchanges) else exchanges
 
 
 def leg_rules(exchanges):
@@ -206,6 +213,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         WHERE period = 'FY' AND marketCap IS NOT NULL AND {sym_filter_sql}
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose)
+    typed_if_empty(con, "metrics_cache", count, "symbol VARCHAR, marketCap DOUBLE, reportedCurrency VARCHAR,"
+                                                " filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
 
     if not use_dow:
@@ -217,9 +226,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
             WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}
         """
         count = query_parquet(client, shares_sql, con, "shares_cache", verbose=verbose, limit=5000000)
-        if not count:  # query_parquet's empty-result placeholder has none of the columns
-            con.execute("DROP TABLE shares_cache")
-            con.execute("CREATE TABLE shares_cache(symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")
+        typed_if_empty(con, "shares_cache", count, "symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT")
         print(f"    -> {count} rows")
         fetch_fx(client, con, price_windows, verbose=verbose)
 
@@ -231,6 +238,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         WHERE period = 'FY' AND {sym_filter_sql}
     """
     count = query_parquet(client, ratios_sql, con, "ratios_cache", verbose=verbose)
+    typed_if_empty(con, "ratios_cache", count, "symbol VARCHAR, dividendYield DOUBLE, dividendPerShare DOUBLE,"
+                                               " filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
     fy_caches = ["metrics_cache", "ratios_cache"]
     if not use_dow:
@@ -272,6 +281,11 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600)
     typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS + ", close DOUBLE")
+    if lookback:
+        # Kept apart, so prices_cache holds the entry windows a run fetches and the cleaning below reads no other bar.
+        con.execute("CREATE TABLE recent_bars AS SELECT * FROM prices_cache")
+        con.execute("DELETE FROM prices_cache WHERE NOT (" + " OR ".join(
+            f"trade_epoch BETWEEN {utc_epoch(d + lookback)} AND {utc_epoch(end)}" for d, end in price_windows) + ")")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -295,12 +309,15 @@ def entry_bars(con, target_date, offset_days, provisional):
     since = utc_epoch(target_date + timedelta(days=first))
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE provisional_prices AS
-        SELECT symbol, trade_epoch, adjClose, close
-        FROM prices_cache
-        WHERE trade_epoch BETWEEN {lo} AND {hi}
-           OR (trade_epoch BETWEEN {since} AND {utc_epoch(target_date)} AND volume > 0 AND adjClose > 0)
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY
-            CASE WHEN trade_epoch >= {lo} THEN trade_epoch END ASC NULLS LAST,
+        SELECT symbol, trade_epoch, adjClose, close FROM (
+            SELECT symbol, trade_epoch, adjClose, close, trade_epoch AS entry_epoch
+            FROM prices_cache
+            WHERE trade_epoch BETWEEN {lo} AND {hi}
+            UNION ALL
+            SELECT symbol, trade_epoch, adjClose, close, NULL
+            FROM recent_bars
+            WHERE trade_epoch BETWEEN {since} AND {utc_epoch(target_date)} AND volume > 0 AND adjClose > 0)
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY entry_epoch ASC NULLS LAST,
             trade_epoch DESC, adjClose DESC NULLS LAST, close DESC NULLS LAST) = 1
     """)
     return first, since, hi, "provisional_prices"
@@ -389,7 +406,8 @@ def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offs
     Returns list of (symbol, market_cap) tuples; the non-US cap is the size. excluded=True (non-US)
     returns instead how many lines with a reported cap at or above the floor the size rule drops:
     (no entry price, no size, priced with a size over the ceiling).
-    With figures=True each tuple also includes the dividend yield it is ranked on.
+    With figures=True each tuple also includes the dividend yield it is ranked on, and a Dow member with no
+    readable cap has None where the backtest's cost tiers take 100 billion.
     With provisional=True a non-US line with no entry bar stands on its last recent traded bar.
     """
     target_epoch = utc_epoch(target_date)
@@ -410,7 +428,7 @@ def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offs
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
                 FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?
             )
-            SELECT r.symbol, COALESCE(m.marketCap, 100000000000) as marketCap, r.dividendYield
+            SELECT r.symbol, COALESCE(m.marketCap, 100000000000) as marketCap, r.dividendYield, m.marketCap AS filed_cap
             FROM latest_ratios r
             JOIN universe u ON r.symbol = u.symbol
             LEFT JOIN latest_metrics m ON r.symbol = m.symbol AND m.rn = 1
@@ -418,7 +436,7 @@ def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offs
         """
         # One row per ISIN BEFORE the top-10 cut; 1.0 is the filter_returns floor this topic prices with.
         rows = con.execute(f"""
-            SELECT symbol, marketCap, dividendYield
+            SELECT symbol, {"filed_cap" if figures else "marketCap"}, dividendYield
             FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})
             ORDER BY dividendYield DESC, symbol
             LIMIT ?

@@ -144,6 +144,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose,
                           limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "metrics_cache", count, "symbol VARCHAR, cashConversionCycle DOUBLE, marketCap DOUBLE,"
+                                                " filing_epoch BIGINT")
     print(f"    -> {count:,} rows")
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
 
