@@ -23,7 +23,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-03-26
 - Reported to FMP: Not yet
 - What it does: On Johannesburg (JNB) lines, mostly from 2003 to 2018, the adjusted close of some days uses another adjustment factor than the days around it, so a single day can read as a jump of up to several times the price that reverses the next day. Most of these days had no trades, and many were public holidays. FMP's live data no longer shows this on the lines checked, but the table still holds the older rows.
-- What to do: First drop the bars with no volume, but only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years. Then drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. The other way round, the filter also drops good bars that stand between two wrong ones.
+- What to do: First drop the bars with no volume, but only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years. Then drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. The other way round, the filter drops about twice as many good bars, since it takes good bars near a wrong one for the spike.
 
 ### Some Indian dividend rows are about 86 times too large
 
@@ -143,19 +143,19 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-03-27
 - Reported to FMP: Not yet
 - What it does: On some lines the price falls by 40% to 70% on the day of an old split or spin-off, because the earlier prices were not adjusted for it. MO goes from 73.83 to 22.20 on 31 March 2008. The dividend-adjusted price has the same fall, except on NX.
-- What to do: Check a one-day fall over 35% against the company's own history before you use it, and don't read it as a loss.
+- What to do: Check a one-day fall over 35% against the company's own history before you use it, and read it as a loss only when no split or spin-off explains it.
 
 ### The first prices of 1970 stand on another scale than later ones on four lines
 
 - Data: `fmp.stock_prices_daily`, `fmp.stock_prices_non_split_adjusted_daily`, `fmp.stock_prices_dividend_adjusted_daily`
-- Scope: CTY.L, BGCG.L, NX and MO, 1970-01-01 to 1970-03-10; 271 lines checked
+- Scope: CTY.L, BGCG.L, NX and MO, 1970-01-01 to 1970-03-10; 271 lines checked; BGCG.L also up to 1995-06-08
 - Status: open
 - Known since: 2026-12-26
 - Last checked: 2026-12-27
 - Next check: 2027-03-27
 - Reported to FMP: Not yet
-- What it does: Up to 10 March 1970 four lines stand on another price scale than afterwards. MO closes at 0.084 that day and at 0.333 the next. CTY.L goes from 923 to 13.13, BGCG.L from 425 to 6.52 and NX from 0.35 to 1.32, each with no price in between until 5 March 1973.
-- What to do: Start MO on 11 March 1970, and CTY.L, BGCG.L and NX in March 1973.
+- What it does: Up to 10 March 1970 four lines stand on another price scale than afterwards. MO closes at 0.084 that day and at 0.333 the next. For the other three FMP has no later price until 1995 (CTY.L), 2020 (BGCG.L) and 1980 (NX). The table keeps older rows for them that start on 5 March 1973, and against those CTY.L goes from 923 to 13.13, BGCG.L from 425 to 6.52 and NX from 0.35 to 1.32. BGCG.L also doubles on 9 June 1995, from 76.75 to 153.50: a 2 for 1 split is listed that day, but the price itself didn't fall.
+- What to do: Start MO on 11 March 1970, CTY.L and NX on 5 March 1973, and BGCG.L on 9 June 1995.
 <!-- END fmp-known-defects -->
 
 ---
