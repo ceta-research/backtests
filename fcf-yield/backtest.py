@@ -195,6 +195,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 11-day window, extra day for MOC execution offset)

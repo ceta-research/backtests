@@ -89,9 +89,9 @@ counts and one 14 days back doesn't, an exchange rate seven days older than the 
 doesn't, a bar with no volume or no adjusted close is passed over, a real entry bar wins even when it is too cheap to
 buy or looks like a bad print beside the days before, the twin at 50 beats the one at 0.75, and once the window is
 over, a day sooner with --no-next-day, only an entry bar counts). Its US leg ranks the whole Dow whichever exchange it
-names, and shows no cap for a member with none filed (dow_failures). An FY table the API sends as no bytes gives both
-topics the picks of an empty one (no_filings_failures). GLOBAL_LEGS is
-run_all_exchanges.py's list, and run_all writes the results it wrote before (dogs_runall_failures).
+names, and shows no cap for a member with none filed (dow_failures). GLOBAL_LEGS is run_all_exchanges.py's list, and
+run_all writes the results it wrote before (dogs_runall_failures). For every LISTED topic, an FY table the API sends as
+no bytes gives the picks of an empty one (no_filings_failures).
 
 For every topic, the backtest's run hands its fetch and each screen_stocks call the floor and objects its one
 leg_rules call gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
@@ -1085,6 +1085,32 @@ def sectorless_failures():
     return [] if con is None and not got else [f"{PE} with no sectors: fetched {con}, screened {got}, want None and none"]
 
 
+# the FY tables each LISTED topic's fetch reads
+FILINGS = {FY: (KM, FR), FC: ("cash_flow_statement", KM, FR), RA: ("income_statement", KM, FR), PE: (KM, FR),
+           CC: (KM,), DOGS: (KM, FR, "income_statement")}
+
+
+def no_filings_failures(patch=None):
+    """Each FILINGS topic on XETRA and NYSE with one of its FY tables empty at a time: no bytes from the API give the
+    picks an empty table gives. patch: as parity_failures'."""
+    out = []
+    for topic, tables in FILINGS.items():
+        (scr, bt), day = screen_module(topic), LISTED_DAYS[topic][0]
+        for table, ex in itertools.product(tables, ("XETRA", "NYSE")):
+            src, books = cf.clone(source(topic)), []
+            src.execute(f"DELETE FROM {table}")
+            with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+                for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
+                    try:
+                        with quiet():
+                            books.append(scr.screen(client, [ex], day))
+                    except Exception as e:
+                        books.append(f"{type(e).__name__}: {e}")
+            if not isinstance(books[0], list) or books[1] != books[0]:
+                out.append(f"{topic} {ex} with no {table} row: {books[1]} with no bytes, want {books[0]}")
+    return out
+
+
 # main before each TYPED topic's screen moved onto screens.py
 TYPED_MAIN = {**dict.fromkeys((DS, LD, PS, DCF), "a110f83"), **dict.fromkeys(LISTED, "31ece64")}
 
@@ -1512,27 +1538,6 @@ def dow_failures(patch=None):
                    f" {booked.get('TENX')} in the backtest (want 1e11)")
     if [ln.split()[-2] for ln in table.splitlines() if " TENX " in ln] != ["N/A"]:
         out.append(f"{DOGS}: the table doesn't give TENX's cap as N/A:\n{table}")
-    return out
-
-
-def no_filings_failures(patch=None):
-    """cash-conversion and dogs-of-dow with one of their FY tables empty at a time: no bytes from the API give the
-    picks an empty table gives. patch: as parity_failures'."""
-    out = []
-    for topic, tables in ((CC, ("key_metrics",)), (DOGS, ("key_metrics", "financial_ratios", "income_statement"))):
-        scr, bt = screen_module(topic)
-        for table, ex in itertools.product(tables, ("XETRA", "NYSE")):
-            src, books = cf.clone(source(topic)), []
-            src.execute(f"DELETE FROM {table}")
-            with patch(scr, bt, screens) if patch else contextlib.nullcontext():
-                for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
-                    try:
-                        with quiet():
-                            books.append(scr.screen(client, [ex], LISTED_DAYS[topic][0]))
-                    except Exception as e:
-                        books.append(f"{type(e).__name__}: {e}")
-            if not isinstance(books[0], list) or books[1] != books[0]:
-                out.append(f"{topic} {ex} with no {table} row: {books[1]} with no bytes, want {books[0]}")
     return out
 
 
@@ -2902,6 +2907,11 @@ def no_figures(scr, bt, s):
         lambda *a, **k: orig(*a, **{x: v for x, v in k.items() if x != "figures"})))
 
 
+def never_empty(scr, bt, s):
+    """The fetch told every query returned a row."""
+    return setattr_ctx(bt, "query_parquet", lambda *a, real=bt.query_parquet, **k: real(*a, **k) or 1)
+
+
 def no_cut(scr, bt, s):
     """The fetch's windows not cut before today: the win run_day passes is dropped."""
     fetch = bt.fetch_data_via_api
@@ -3255,6 +3265,7 @@ MUTANTS = {
     "no data checks on the data-checks formula": (window_failures, checks_formula),
     "screen_day leaving out a thinly traded leg": (day_failures, median_listed),
     "an empty price window's placeholder kept": (closed_day_failures, constant("typed_if_empty", lambda *a: None)),
+    "an empty annual table read as one with rows": (no_filings_failures, never_empty),
     **{f"{t}'s floor at 0": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), rules_with(mktcap_min=0)) for t in GRAHAM},
     **{f"{t}'s figures dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), no_figures) for t in GRAHAM},
     **{f"{t}'s ratio order dropped": (at_leg(t, ("NYSE", GRAHAM_DAYS[t][0])), by_score) for t in GRAHAM},
@@ -3314,9 +3325,10 @@ def main():
     checks += [(f"{t}'s rules", functools.partial(rules_failures, t)) for t in CASES]
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
     checks += [("main", main_failures), ("no sectors", sectorless_failures),
+               ("no annual filings", no_filings_failures),
                ("the opt-in switches", switch_failures), ("the typed topics' results", typed_results_failures),
                ("dogs-of-dow's stand-in bar", standin_failures), ("dogs-of-dow's run_all", dogs_runall_failures),
-               ("a Dow member listed elsewhere", dow_failures), ("no annual filings", no_filings_failures)]
+               ("a Dow member listed elsewhere", dow_failures)]
     checks += [(f"{t} off the grid", functools.partial(offgrid_failures, t)) for t in OFFGRID]
     checks += [("the Graham topics' results", graham_results_failures),
                ("a Graham screen on a closed day", graham_closed_failures), ("sr-1's helper", ordinary_failures)]

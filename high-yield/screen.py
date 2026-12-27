@@ -27,6 +27,11 @@ def main():
                         help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
 
+    if args.cloud:
+        from cloud_runner import run_this_screen
+        run_this_screen("high-yield", args)
+        return
+
     exchanges, universe_name = resolve_exchanges(args)
     mktcap_threshold = get_mktcap_threshold(exchanges)
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
