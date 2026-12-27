@@ -1287,8 +1287,8 @@ def hand_run_failures():
 
 
 def hand_screen_failures(patch=None):
-    """rising-yield's screen on --preset us with US_HAND: both listed lines leave the NYSE book, and one stderr line
-    names FFF's stale entry alone. patch: as parity_failures'."""
+    """rising-yield's screen on --preset us with US_HAND: each listed line leaves the NYSE book to its same-ISIN twin,
+    and one stderr line names FFF's stale entry alone. patch: as parity_failures'."""
     scr, bt = screen_module(RY)
     bt.YIELD_HAND = US_HAND
     with patch(scr, bt, screens) if patch else contextlib.nullcontext():
@@ -1297,7 +1297,7 @@ def hand_screen_failures(patch=None):
         except (Exception, SystemExit) as e:
             return [f"error: {RY} --preset us: {type(e).__name__}: {e}"]
     got, out = [r[1] for r in list(csv.reader(io.StringIO(text)))[1:]], []
-    want = [s for s in live(RY_BOOKS[("NYSE", D)]) if s not in ("DDD", "FFF")]
+    want = [{"DDD": "CCC", "FFF": "EEE"}.get(s, s) for s in live(RY_BOOKS[("NYSE", D)])]
     if got != want:
         out.append(f"{RY} --preset us picked {got}, want {want}")
     stale = [line for line in err.splitlines() if "hand_stale" in line]
