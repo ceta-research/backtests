@@ -108,6 +108,7 @@ ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATH = os.path.join(ROOT, "scripts", "split_check.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from bulk_rows import insert_rows   # noqa: E402
 from data_utils import utc_epoch   # noqa: E402
 from metrics import compute_metrics   # noqa: E402
 
@@ -535,11 +536,9 @@ class Warehouse:
                   [(r["symbol"], on(r), r["numerator"], r["denominator"]) for r in split_rows])
 
     def load(self, table, columns, rows):
-        """The table, its rows in one INSERT (a list per column, unnested side by side)."""
+        """The table and its rows."""
         self.con.execute(f"CREATE TABLE {table}({', '.join(f'{c} {t}' for c, t in columns)})")
-        if rows:
-            self.con.execute(f"INSERT INTO {table} SELECT {', '.join(f'unnest(?::{t}[])' for _, t in columns)}",
-                             [list(col) for col in zip(*rows)])
+        insert_rows(self.con, table, rows)
 
     def query(self, sql, **_kw):
         self.sqls.append(sql)
@@ -702,7 +701,9 @@ def main_failures(mod):
     return out
 
 
-def failures(src):
+def failures(src, first_only=False):
+    """What the checks find wrong with src; first_only: a mutant's, stopping once one catches it by more than an
+    error."""
     try:
         mod = types.ModuleType("split_check_under_test")
         mod.__file__ = PATH
@@ -714,6 +715,8 @@ def failures(src):
                 out += check(mod)
             except Exception as e:   # reported as an error: main() does not count it as a caught mutant
                 out.append(f"error: {check.__name__}: {type(e).__name__}: {e}")
+            if first_only and not all(f.startswith("error:") for f in out):
+                break
         return out
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
@@ -855,7 +858,7 @@ def main():
                 print(f"test_split_check: FAIL (mutant anchor not unique: {name})")
                 sys.exit(1)
             m = m.replace(old, new)
-        got = failures(m)
+        got = failures(m, first_only=True)
         if not got:
             survived.append(name)
         elif all(f.startswith("error:") for f in got):
