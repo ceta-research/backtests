@@ -251,9 +251,7 @@ def stopped(sources):
     f = []
     with folder(sources, {"test_h": MARK + "mark([1])\ntime.sleep(1)\n", "test_z": PASS}) as (runner, marks):
         p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {}, hangup=signal.SIG_IGN)
-        end = time.time() + 20
-        while not marks_of_ready(marks, "test_h") and time.time() < end:
-            time.sleep(0.05)
+        ready(marks, "test_h")
         p.send_signal(signal.SIGHUP)
         out, _ = p.communicate(timeout=20)
         if p.returncode != 0 or "test_z" not in marks_of(marks):
@@ -261,9 +259,7 @@ def stopped(sources):
     for sig, src in ((signal.SIGTERM, HANGS), (signal.SIGINT, NESTS), (signal.SIGHUP, HANGS)):
         with folder(sources, {"test_g": src, "test_h": src, "test_z": PASS}) as (runner, marks):
             p = start(runner, marks, ["--jobs", "2", "test_g", "test_h", "test_z"], {})
-            end = time.time() + 20
-            while not (pids := marks_of_ready(marks, "test_g", "test_h")) and time.time() < end:
-                time.sleep(0.05)
+            both = ready(marks, "test_g", "test_h")
             p.send_signal(sig)
             try:
                 out, _ = p.communicate(timeout=20)
@@ -273,9 +269,11 @@ def stopped(sources):
                 f.append(f"{sig.name}: the runner didn't stop")
             if "Stopped before the end" not in out:
                 f.append(f"{sig.name}: the runner doesn't say it was stopped: {out}")
-            left = left_alive(pids or [])
-            if not pids or left or p.returncode == 0 or "test_z" in marks_of(marks):
-                f.append(f"{sig.name}: exit {p.returncode}, {len(left)} of {pids} left, ran {sorted(marks_of(marks))}")
+            marked = marks_of(marks)
+            pids = [pid for t in ("test_g", "test_h") for pid in marked.get(t, [[]])[0]]
+            left = left_alive(pids)
+            if not both or left or p.returncode == 0 or "test_z" in marked:
+                f.append(f"{sig.name}: exit {p.returncode}, {len(left)} of {pids} left, ran {sorted(marked)}")
     return f
 
 
@@ -312,14 +310,15 @@ def summary(sources):
     return f
 
 
-def marks_of_ready(marks, *tests):
-    """The pids the tests marked, or None before each has."""
-    try:
-        marked = marks_of(marks)
-    except ValueError:   # half written
-        return None
-    if all(t in marked for t in tests):
-        return [pid for t in tests for pid in marked[t][0]]
+def ready(marks, *tests):
+    """Whether each of the tests has marked, waiting up to 20 s."""
+    end = time.time() + 20
+    while time.time() < end:
+        with contextlib.suppress(ValueError):   # half written
+            if marks_of(marks).keys() >= set(tests):
+                return True
+        time.sleep(0.05)
+    return False
 
 # ---------------------------------------------------------------- checks of shares.py and bulk_rows.py
 
