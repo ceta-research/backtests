@@ -812,7 +812,7 @@ def main():
     output = build_output(periods)
     source = con.execute("SELECT * FROM membership_source")
     output["membership"] = dict(zip([c[0] for c in source.description], source.fetchone()))
-    output["lag_rule"] = lag.block()
+    output.update({"lag_rule": lag.block()})
     if args.no_costs:
         output["transaction_costs"] = "none"
     print_summary(output)
