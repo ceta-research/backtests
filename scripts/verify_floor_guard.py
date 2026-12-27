@@ -362,8 +362,9 @@ SCOPE_ALLOW = {
     "metrics.py",
     # B041: the three pairs topics' shared per-year universe and pair-level exits (a root .py file).
     "pairs_universe.py",
-    # The API client gains the data catalog methods, and the README's API table lists them.
+    # The Python API client, its README and the example that resumes a SQL task.
     "cr_client.py",
+    "examples/resume_query.py",
     "README.md",
     # These passed the client a limit argument the API never applied.
     "beat-streaks/screen.py",

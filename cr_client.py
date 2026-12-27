@@ -87,6 +87,16 @@ def _validate_query_timeout(timeout):
         raise ValueError("timeout must be a positive number of seconds up to 2147483647")
 
 
+def _valid_query_task_id(task_id):
+    return isinstance(task_id, str) and task_id.strip() not in ("", ".", "..")
+
+
+def _query_task_segment(task_id):
+    if not _valid_query_task_id(task_id):
+        raise ValueError("Expected a query task ID")
+    return quote(task_id, safe="")
+
+
 def _query_body(timeout, memory_mb, threads, format=None):
     """Build query options and include only explicitly requested resources."""
     options = {"timeout": DEFAULT_TIMEOUT}
@@ -270,8 +280,8 @@ class CetaResearch:
         last_query_cut: True if the plan's row cap cut the last result.
             False if the query completed without a cut. None before the first
             query or if the latest query did not complete. This flag is per
-            client. Read it after query(), query_saved() or download_parquet().
-            Use one client per thread.
+            client. Read it after query(), query_saved(), get_query_result()
+            or download_parquet(). Use one client per thread.
     """
 
     def __init__(self, api_key=None, base_url=None, request_timeout=None):
@@ -337,18 +347,53 @@ class CetaResearch:
         """
         self.last_query_cut = None
         _warn_limit(limit)
-        task_id = self._submit(sql, timeout=timeout, format=format,
-                               memory_mb=memory_mb, threads=threads)
+        task_id = self.submit_query(sql, timeout=timeout, format=format,
+                                    memory_mb=memory_mb, threads=threads)
         if verbose:
             print(f"  Query submitted (task: {task_id[:8]}...)")
 
+        return self.get_query_result(task_id, timeout=timeout, format=format, verbose=verbose, strict=strict)
+
+    def submit_query(self, sql, *, timeout=None, format="json", memory_mb=None, threads=None):
+        """Submit SQL with query()'s execution options and return the task ID without polling.
+
+        Save this string to resume with get_query_result() on any client for the same account.
+        """
+        self.last_query_cut = None
+        return self._submit(sql, timeout=timeout, format=format, memory_mb=memory_mb, threads=threads)
+
+    def get_query_status(self, task_id):
+        """Return the task dict from one GET, including status and any error or artifactId.
+
+        This doesn't wait, download results or retry a rate-limited request.
+        """
+        resp = self.session.get(self._query_status_url(task_id))
+        if resp.status_code == 429:
+            raise CetaResearchError(f"Rate limited (429). Retry after {resp.headers.get('Retry-After', '60')}s")
+        return self._query_status_json(resp, task_id)
+
+    def get_query_result(self, task_id, *, format="json", timeout=None, verbose=False, strict=False):
+        """Wait for an existing task and return JSON rows, CSV text or Parquet bytes as in query().
+
+        timeout controls polling only. A QueryTimeoutError doesn't cancel the task.
+        Retry with the same ID after a polling timeout or interrupted download.
+        strict=True raises RowLimitError before downloading a truncated result.
+        """
+        self.last_query_cut = None
         task = self._completed_query(task_id, timeout, verbose, strict)
         return self._download(task, format=format)
 
+    def cancel_query(self, task_id):
+        """Cancel a queued or assigned query. Return None on success, or raise CetaResearchError."""
+        url = f"{self.base_url}/tasks/data-query/{_query_task_segment(task_id)}"
+        resp = self._delete_with_csrf(url)
+        if resp.status_code != 204:
+            raise CetaResearchError(f"Cancel query failed ({resp.status_code}): {resp.text[:500]}")
+        self._lowered_by_task.pop(task_id, None)
+
     def submit_parquet(self, sql, *, timeout=None, memory_mb=None, threads=None):
         """Submit SQL with query()'s resource options. Save the returned task ID for download_parquet()."""
-        self.last_query_cut = None
-        return self._submit(sql, timeout=timeout, format="parquet", memory_mb=memory_mb, threads=threads)
+        return self.submit_query(sql, timeout=timeout, format="parquet", memory_mb=memory_mb, threads=threads)
 
     def download_parquet(self, task_id, path, *, timeout=None, verbose=False, strict=False):
         """Wait for an existing task and save its Parquet result. Return the destination Path.
@@ -359,10 +404,6 @@ class CetaResearch:
         operation with the same task ID to start a fresh download.
         """
         self.last_query_cut = None
-        if not isinstance(task_id, str) or task_id in ("", ".", ".."):
-            raise ValueError("Expected a query task ID")
-        if timeout is not None:
-            _validate_query_timeout(timeout)
         path = Path(path)
         task = self._completed_query(task_id, timeout, verbose, strict)
         url = self._artifact_url(task, "parquet")
@@ -377,6 +418,8 @@ class CetaResearch:
         return path
 
     def _completed_query(self, task_id, timeout, verbose, strict):
+        if timeout is not None:
+            _validate_query_timeout(timeout)
         timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         task = self._poll(task_id, timeout=timeout, verbose=verbose)
 
@@ -435,18 +478,36 @@ class CetaResearch:
             data = {}
         task_id = data.get("taskId") if isinstance(data, dict) else None
         task_id = task_id or resp.headers.get("X-Task-ID")
-        if not task_id:
+        if not _valid_query_task_id(task_id):
             raise CetaResearchError("No task ID in query submission response")
         if lowered:
             self._lowered_by_task[task_id] = lowered
         return task_id
 
+    def _query_status_url(self, task_id):
+        return f"{self.base_url}/data-explorer/tasks/{_query_task_segment(task_id)}"
+
+    @staticmethod
+    def _query_status_json(resp, task_id):
+        if resp.status_code != 200:
+            raise CetaResearchError(f"Poll failed ({resp.status_code}): {resp.text[:500]}")
+        try:
+            task = resp.json()
+        except ValueError as exc:
+            raise CetaResearchError("Invalid query status response") from exc
+        status = task.get("status") if isinstance(task, dict) else None
+        if not isinstance(status, str) or not status.strip():
+            raise CetaResearchError("Missing query status in task response")
+        if task.get("taskId", task_id) != task_id:
+            raise CetaResearchError("Query status returned a different task ID")
+        return task
+
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
+        url = self._query_status_url(task_id)
         lowered = self._lowered_by_task.pop(task_id, {})
         deadline = time.time() + timeout + 30  # extra buffer for poll overhead
         backoff = DEFAULT_POLL_INTERVAL
-        url = f"{self.base_url}/data-explorer/tasks/{quote(str(task_id), safe='')}"
         while time.time() < deadline:
             resp = self.session.get(url)
             if resp.status_code == 429:
@@ -456,10 +517,8 @@ class CetaResearch:
                 time.sleep(wait)
                 backoff = min(backoff * 2, 30)  # increase poll interval after rate limit
                 continue
-            if resp.status_code != 200:
-                raise CetaResearchError(f"Poll failed ({resp.status_code}): {resp.text[:500]}")
-            task = resp.json()
-            status = task.get("status", "unknown")
+            task = self._query_status_json(resp, task_id)
+            status = task["status"]
 
             if status in ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled"):
                 error = task.get("error") or status
