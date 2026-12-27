@@ -43,14 +43,12 @@ See README.md for full methodology and data source details.
 
 import argparse
 import csv
-import io
 import math
 import os
 import sys
 import time
 import tempfile
 from collections import defaultdict
-from datetime import datetime
 
 import duckdb
 import numpy as np

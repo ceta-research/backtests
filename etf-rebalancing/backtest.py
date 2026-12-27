@@ -45,7 +45,7 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
@@ -57,7 +57,7 @@ from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_risk_free_rate, get_mktcap_threshold)
 
 # --- Signal parameters ---
 ROE_MIN = 0.10             # Return on equity > 10%

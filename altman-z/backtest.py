@@ -29,13 +29,12 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
-                        LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
                          utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import compute_metrics as _compute_metrics

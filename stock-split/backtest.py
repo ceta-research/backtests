@@ -26,16 +26,13 @@ Requires: CR_API_KEY environment variable (get key at cetaresearch.com)
 import argparse
 import duckdb
 import json
-import math
 import os
 import sys
 import csv
-from datetime import date, timedelta
-from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V2,
+from data_utils import (query_parquet, get_local_benchmark, LagRule, LAG_RULES_V2,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import get_mktcap_threshold, EXCHANGE_PRESETS
 

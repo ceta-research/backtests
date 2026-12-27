@@ -43,16 +43,14 @@ import math
 import os
 import sys
 import time
-from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, REGIONAL_BENCHMARKS, get_local_benchmark,
-                        LOCAL_INDEX_NAMES, domicile_sql_condition,
+from data_utils import (query_parquet, get_local_benchmark, domicile_sql_condition,
                         remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_mktcap_threshold)
 
 # --- Parameters ---
 LAG_RULES = LAG_RULES_V2

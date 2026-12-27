@@ -24,15 +24,13 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta
-from math import isnan, sqrt
+from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, utc_epoch, LagRule, LAG_RULES_V2)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
-from cli_utils import get_risk_free_rate
 
 # --- Signal parameters ---
 Z_THRESHOLD = -1.0          # Buy sectors with z-score below this

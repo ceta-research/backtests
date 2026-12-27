@@ -47,14 +47,13 @@ import os
 import sys
 import csv
 import time
-from datetime import date, datetime, timedelta
+from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_local_benchmark, get_benchmark_return,
+from data_utils import (query_parquet,
                         remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
-from cli_utils import get_mktcap_threshold
 
 # --- Parameters ---
 LAG_RULES = LAG_RULES_V2
