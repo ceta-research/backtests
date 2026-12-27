@@ -60,7 +60,7 @@ def stop(*_):
     p.kill()
     sys.exit(1)
 signal.signal(signal.SIGTERM, stop)
-mark([p.pid, os.getpid()])
+mark(list({p.pid, os.getpid(), os.getpgrp()}))
 time.sleep(120)
 '''
 # the same in a child of the test, which itself dies at once on SIGTERM: this file's own test of the runner
@@ -258,8 +258,8 @@ def stopped(sources):
         out, _ = p.communicate(timeout=20)
         if p.returncode != 0 or "test_z" not in marks_of(marks):
             f.append(f"SIGHUP under nohup: exit {p.returncode}, {out}")
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        with folder(sources, {"test_h": HANGS, "test_z": PASS}) as (runner, marks):
+    for sig, src in ((signal.SIGTERM, HANGS), (signal.SIGINT, NESTS), (signal.SIGHUP, HANGS)):
+        with folder(sources, {"test_h": src, "test_z": PASS}) as (runner, marks):
             p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {})
             end = time.time() + 20
             while not (pids := marks_of_ready(marks)) and time.time() < end:
@@ -418,6 +418,11 @@ MUTANTS = {
     "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
     "a stop not named": ("run_tests", "    if stopped:\n        print(", "    if False:\n        print(", stopped),
     "tests left running": ("run_tests", "stop_groups(running)", "pass", stopped),
+    "a stop waits for the leaders only": ("run_tests", "(left := list(filter(group_left, left)))",
+                                          "not all(map(exited, left))", stopped),
+    "a stop gives no time": ("run_tests", "end, left = time.monotonic() + GRACE", "end, left = time.monotonic()", stopped),
+    "a stop only kills": ("run_tests", "for proc in procs:\n        signal_group(proc, signal.SIGTERM)",
+                          "for proc in procs:\n        pass", stopped),
     "no time to clean up": ("run_tests", "GRACE = 5", "GRACE = 0", leftovers),
     "only the leader waited for": ("run_tests", "return signal_group(proc, 0)", "return proc.returncode is None", leftovers),
     "a killed test's output lost": ("run_tests", ', PYTHONUNBUFFERED="1"', "", failing),
