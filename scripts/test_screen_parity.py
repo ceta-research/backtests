@@ -1039,7 +1039,7 @@ def priced_source(topic, mod):
     src = cf.clone(source(topic))
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, mod.DEFAULT_REBALANCE_MONTHS)
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
-    if topic == DS:
+    if getattr(mod, "LAG_RULES", {}).get("first_bar"):
         add_bars(src, syms, [(cf.FYS[0], 50.0)])   # listed before the first FY row is public
     add_bars(src, syms, [(d + timedelta(days=1), 50.0 * (1 + 0.02 * i)) for i, d in enumerate(grid)])
     return src
@@ -1079,10 +1079,11 @@ def typed_results_failures():
                                           f"typed_old_{topic.replace('-', '_')}")
                 runs = {ex: [results_json(mod, src, ex, tmp) for mod in (old, new)] for ex in ("NYSE", "OSL")}
             for ex, got in runs.items():
-                if "lag_rule" not in json.loads(got[0]):    # a TYPED_MAIN from before the lag rule
-                    got[1], problem = without_lag_block(new, got[1])
-                    if problem:
-                        out.append(f"{topic} {ex}: {problem}")
+                if getattr(old, "LAG_RULES", {}).get("version") != new.LAG_RULES["version"]:    # moved since TYPED_MAIN
+                    for i, mod in enumerate((old, new)):
+                        got[i], problem = without_lag_block(mod, got[i])
+                        if problem:
+                            out.append(f"{topic} {ex}: {problem}")
                 if topic in LISTED and not any(p["stocks_held"] for p in json.loads(got[0])["period_data"]):
                     out.append(f"{topic} {ex}: no invested period on the priced fixture")
                 elif got[0] != got[1]:
