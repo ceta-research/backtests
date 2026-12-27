@@ -49,6 +49,7 @@ Gates:
  18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
  19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
                yield SQL in its live screen, or is listed in YIELD_PENDING
+ 20 FIRSTBAR   backtests naming FirstBarRule match FIRST_BAR_TOPICS, with no stale or overlapping exemptions
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -353,6 +354,8 @@ SCOPE_ALLOW = {
     # results file is modified. Gate 6 flagged it correctly before this entry
     # existed -- that is the gate working, and the exemption is deliberate.
     "volume-confirmed-momentum/results/vcm_osl.json",
+    # The published India run etf-crowding's chart generator reads (etf-rebalancing's is in scope as a rerun topic's).
+    "etf-crowding/results/returns_NSE.json",
     # The published runs' market files that pead's and beat-streaks' chart generators read.
     *(f"pead/results/pead_{leg}.json" for leg in (
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",
@@ -1653,6 +1656,30 @@ def yield_census(files, screens, opted, pending):
             out += [(name, why) for why in yield_wiring(src, screens.get(name, ""))]
         elif re.search(r"\bYieldHandling\b", src):
             out.append((name, "names YieldHandling, move it from YIELD_PENDING to YIELD_TOPICS"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# First-bar rule (gate 20). FIRST_BAR_TOPICS stays empty until the rerun that applies the rule to every topic.
+# A topic joins it in the change that opts it in.
+FIRST_BAR_TOPICS = set()
+FIRST_BAR_EXEMPT = {
+    **dict.fromkeys(("analyst-revision", "beat-streaks", "earnings-surprise", "event-index-recon", "ma-arbitrage",
+                     "pead", "post-earnings-dip", "pre-earnings", "spinoff", "stock-split", "upgrade-cluster"),
+                    "Event study"),
+    **dict.fromkeys(("sector-correlation", "sector-pe-compression"), "Sector ETF book"),
+    **dict.fromkeys(("pairs-cointegration", "pairs-fundamentals", "pairs-multi-pair", "pairs-zscore"), "Pair strategy"),
+    "gap-up-scalp": "Intraday strategy",
+}
+
+
+def first_bar_census(files, opted, exempt):
+    """Gate 20's problems as (topic, reason) pairs. Unlisted stock screens are pending."""
+    users = {name for name, src in files.items() if re.search(r"\bFirstBarRule\b", src)}
+    out = [(name, "names FirstBarRule but is outside FIRST_BAR_TOPICS") for name in sorted(users - opted)]
+    out += [(name, "in FIRST_BAR_TOPICS but names no FirstBarRule") for name in sorted((opted & files.keys()) - users)]
+    out += [(name, "in both FIRST_BAR_TOPICS and FIRST_BAR_EXEMPT") for name in sorted(opted & exempt.keys())]
+    out += [(name, "listed, but no such backtest") for name in sorted((opted | exempt.keys()) - files.keys())]
     return out
 
 
@@ -3151,6 +3178,33 @@ def main():
         if not found:
             print(f"    SELF-TEST FAIL: gate 19 misses {label}")
             fails.append(("gate 19 census probe", label))
+
+    # ---- gate 20: first-bar rule adoption
+    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT)
+    pending20 = files19.keys() - FIRST_BAR_TOPICS - FIRST_BAR_EXEMPT.keys()
+    print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, "
+          f"{len(pending20)} pending, {len(bad20)} problems")
+    for b in bad20:
+        print("    FIRSTBAR:", b)
+    fails += [("first-bar rule", b) for b in bad20]
+
+    # SELF-TESTS. One adopted topic, one exempt and one pending.
+    ready20 = "rule = data_utils.FirstBarRule()"
+    clean20 = {"ready": ready20, "event": plain, "waiting": plain}
+    opted20, exempt20 = {"ready"}, {"event": "Event study"}
+    problems = first_bar_census(clean20, opted20, exempt20)
+    if problems:
+        print(f"    SELF-TEST FAIL: gate 20 faults a clean census: {problems}")
+        fails.append(("gate 20 false positive", problems))
+    for label, found in (
+            ("unlisted user", first_bar_census({**clean20, "waiting": ready20}, opted20, exempt20)),
+            ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
+            ("listed twice", first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})),
+            ("missing backtest", first_bar_census(clean20, opted20 | {"gone"}, exempt20)),
+            ("stale exemption", first_bar_census(clean20, opted20, {**exempt20, "gone": "Event study"}))):
+        if not found:
+            print(f"    SELF-TEST FAIL: gate 20 misses {label}")
+            fails.append(("gate 20 census probe", label))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")

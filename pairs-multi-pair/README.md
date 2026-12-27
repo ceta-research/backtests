@@ -14,7 +14,7 @@ Gatev, E., Goetzmann, W. & Rouwenhorst, K. (2006). "Pairs Trading: Performance o
 The candidates are built again for every trading year from the year before it, the formation year (`pairs_universe.py`, shared with pairs-zscore and pairs-fundamentals):
 
 1. Lines on the market's exchanges that have a sector in `profile` and at least one FY `key_metrics` row with a market cap. That filing can be dated any time, a later one included, so this test is not point-in-time. Lines that `profile` flags as an ETF or a fund are out. XETRA holds Germany-domiciled companies only and LSE pence-quoted (GBp) lines only.
-2. Listed and traded through the formation year: at least 200 daily bars in it, the last one no more than 10 days before the year end, and a positive median daily traded value (close x volume).
+2. At least 200 daily bars in the formation year and a positive median daily traded value (close x volume). The [listing test](../METHODOLOGY.md#pairs-universe-rerun-topics) now requires positive volume on a bar within 10 days of year end. The committed run counted zero-volume bars for this test.
 3. One line per security (same ISIN), then one line per company (same ISIN, CIK, company name or ticker root), keeping the line with a usable January entry price.
 4. The top 30 of each sector by the formation year's median daily traded value, in USD at the year-end exchange rate.
 

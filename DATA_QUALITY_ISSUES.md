@@ -1299,11 +1299,12 @@ Not fixed yet:
   South Africa (JNB) in the five that run it, Shenzhen and Saudi Arabia in dogs-of-dow,
   and France in graham-number. Their excess figures aren't verdicts on the screen.
 
+Two pairs fixes followed the third wave's rerun. Zero-volume repeat bars could keep a delisted
+line in the formation universe. Also, pairs-fundamentals could count a pair as entered after
+one leg's delisting cutoff. The [pairs rules](METHODOLOGY.md#pairs-universe-rerun-topics) now
+cover both cases. Their effect on the committed results hasn't been measured.
+
 Not fixed yet, found in the third wave:
-- Pairs universe: a delisted leg's zero-volume repeat bars can keep it in the formation-year
-  universe until about 30 days before the year end (rare, #16).
-- pairs-fundamentals counts a pair as entered on its entry prices alone, while pairs-zscore and
-  pairs-multi-pair also require each leg to be inside its delisting bound.
 - 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
   high's window. The window orders a day's rows by close, then high (both lowest first), then
   volume (highest first), so a duplicate with a lower close than the traded bar, or the same

@@ -286,14 +286,14 @@ def main():
     parser.add_argument("--results-dir", default=None,
                         help="Path to results directory (default: dcf-threshold/results/)")
     parser.add_argument("--output-dir", default=None,
-                        help="Output directory for charts (default: same as results)")
+                        help="Chart directory (default: --results-dir if given, else dcf-threshold/charts/)")
     parser.add_argument("--exchange", default=None,
                         help="Generate charts for specific exchange only")
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     results_dir = args.results_dir or os.path.join(base_dir, "results")
-    output_dir = args.output_dir or results_dir
+    output_dir = args.output_dir or args.results_dir or os.path.join(base_dir, "charts")
 
     if not os.path.exists(results_dir):
         print(f"Results directory not found: {results_dir}")

@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 import duckdb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bulk_rows import insert_rows  # noqa: E402
 from data_utils import get_local_currency  # noqa: E402
 
 
@@ -102,12 +103,16 @@ FY_TABLES = {
 N_DEAR = {"Industrials": 20, "Energy": 5}     # dear names per leg: each sector's median P/E stays 30.0 under every mutant
 
 
+def fy_values(sym, table, **over):
+    """One row of `table` per FYS filing: FY_TABLES' values, `over` replacing columns by name."""
+    return [(sym, "FY", fy, ep(fy), *(over.get(c, v[k] if isinstance(v, tuple) else v)
+                                      for c, v in FY_TABLES[table].items())) for k, fy in enumerate(FYS)]
+
+
 def fy_rows(src, sym, tables, **over):
-    """One row per FYS filing in each table: FY_TABLES' values, `over` replacing columns by name."""
+    """fy_values' rows inserted in each table."""
     for table in tables:
-        for k, fy in enumerate(FYS):
-            vals = [over.get(c, v[k] if isinstance(v, tuple) else v) for c, v in FY_TABLES[table].items()]
-            src.execute(f"INSERT INTO {table} VALUES (?, 'FY', ?, ?{', ?' * len(vals)})", [sym, fy, ep(fy), *vals])
+        insert_rows(src, table, fy_values(sym, table, **over))
 
 
 # pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads are filled, so
@@ -118,11 +123,11 @@ DEAR = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABL
 
 def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
     """DEAR<sector's letter><id><sfx> on ex for each of ids: a line at P/E 30 and FY cap `cap`, with no price."""
-    for i in ids:
-        sym = f"DEAR{sector[0]}{i:02d}{sfx}"
-        src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency,"
-                    " isAdr) VALUES (?, ?, ?, ?, ?, TRUE, ?, FALSE)", [sym, ex, country, sector, cap, ccy])
-        fy_rows(src, sym, ("key_metrics", "financial_ratios"), **{**DEAR, "marketCap": cap})
+    syms = [f"DEAR{sector[0]}{i:02d}{sfx}" for i in ids]
+    src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency, isAdr)"
+                " SELECT unnest(?::VARCHAR[]), ?, ?, ?, ?, TRUE, ?, FALSE", [syms, ex, country, sector, cap, ccy])
+    for table in ("key_metrics", "financial_ratios"):
+        insert_rows(src, table, [r for sym in syms for r in fy_values(sym, table, **{**DEAR, "marketCap": cap})])
 
 
 def clone(src):
@@ -165,21 +170,24 @@ def _base():
         (sym, SLOT_LEG, "NO", f"NO00SLOT{int(k):02d}", 50.0, True, "NOK",
          {"marketCap": 1e12 * (40 - k), "grahamNumber": 1000.0 - 10 * k, "dividendYield": 0.01 * (k + 1)})
         for sym, k in SLOT_LINES]
-    for sym, ex, country, isin, px, live, ccy, over in lines:
-        src.execute("INSERT INTO profile VALUES (?, ?, ?, ?, 'Industrials', 5e9, ?, ?, FALSE)",
-                    [sym, ex, country, isin, live, ccy])
+    insert_rows(src, "profile", [(sym, ex, country, isin, "Industrials", 5e9, live, ccy, False)
+                                 for sym, ex, country, isin, _, live, ccy, _ in lines])
+    fy = {table: [] for table in FY_TABLES}
+    for sym, _, _, _, _, _, ccy, over in lines:
         # reports in its quote currency (pence -> pounds): no FX fetch, graham-net-net's x100 only
-        fy_rows(src, sym, FY_TABLES, reportedCurrency="GBP" if ccy == "GBp" else ccy, **over)
-        for y in range(FYS[0].year - 1, FYS[-1].year + 1):     # one payment a year, raised every year
-            src.execute("INSERT INTO dividend_calendar VALUES (?, ?, ?)", [sym, date(y, 5, 15), 1.0 + 0.1 * (y - 2000)])
-        if ex == "NYSE":                                        # dogs-of-dow's US universe
-            src.execute("INSERT INTO dowjones_constituent VALUES (?)", [sym])
-        for day in (BAR, date(2016, 7, 5)):
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6, ?)", [sym, day, ep(day), px, px])
+        for table in FY_TABLES:
+            fy[table] += fy_values(sym, table, reportedCurrency="GBP" if ccy == "GBp" else ccy, **over)
+    insert_rows(src, "dividend_calendar", [(line[0], date(y, 5, 15), 1.0 + 0.1 * (y - 2000)) for line in lines
+                                           for y in range(FYS[0].year - 1, FYS[-1].year + 1)])   # raised every year
+    insert_rows(src, "dowjones_constituent", [(line[0],) for line in lines if line[1] == "NYSE"])   # dogs-of-dow's US
+    insert_rows(src, "stock_eod", [(line[0], day, ep(day), line[4], 1e6, line[4]) for line in lines
+                                   for day in (BAR, date(2016, 7, 5))])
     # A second profile row in another (cyclical) sector: cyclical-timing's and pe-mean-revert's profile_cache
     # joins fan NOI1 out.
     src.execute("INSERT INTO profile SELECT symbol, exchange, country, isin, 'Energy', marketCap,"
                 " isActivelyTrading, currency, isAdr FROM profile WHERE symbol LIKE 'NOI1%'")
+    for table, rows in fy.items():
+        insert_rows(src, table, rows)
     for ex, sfx in LEGS.items():
         for sector, n in N_DEAR.items():
             dear_lines(src, ex, sfx, HOME[ex], QUOTE[ex], sector, range(n))
