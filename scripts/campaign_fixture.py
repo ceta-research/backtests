@@ -7,8 +7,10 @@ line and LSE's 0-lines, each passing every topic's screen on its latest filing a
 ranked securities and a twin. The rows_* functions add what one topic's fetch reads beyond it. Imported by
 test_domicile_dedup.py, test_screen_parity.py and (odd_kinds) test_screens.py; builds nothing on import.
 """
+import functools
 import os
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb
@@ -113,8 +115,43 @@ def fy_rows(src, sym, tables, **over):
         insert_rows(src, table, fy_values(sym, table, **over))
 
 
+# pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads are filled, so
+# they pass no screen and rank below every line in dogs-of-dow's size cut.
+DEAR = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
+        "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
+
+
+def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
+    """DEAR<sector's letter><id><sfx> on ex for each of ids: a line at P/E 30 and FY cap `cap`, with no price."""
+    syms = [f"DEAR{sector[0]}{i:02d}{sfx}" for i in ids]
+    src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency, isAdr)"
+                " SELECT unnest(?::VARCHAR[]), ?, ?, ?, ?, TRUE, ?, FALSE", [syms, ex, country, sector, cap, ccy])
+    for table in ("key_metrics", "financial_ratios"):
+        insert_rows(src, table, [r for sym in syms for r in fy_values(sym, table, **{**DEAR, "marketCap": cap})])
+
+
+def clone(src):
+    """A new in-memory warehouse with src's tables and rows."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "src.db")
+        src.execute(f"ATTACH '{path}' AS snap")
+        src.execute("COPY FROM DATABASE memory TO snap")
+        src.execute("DETACH snap")
+        new = duckdb.connect()
+        new.execute(f"ATTACH '{path}' AS snap (READ_ONLY)")
+        new.execute("COPY FROM DATABASE snap TO memory")
+        new.execute("DETACH snap")
+    return new
+
+
 def source_db():
-    """The FMP tables the topics' fetches read, with every line passing every topic's screen."""
+    """The FMP tables the topics' fetches read, with every line passing every topic's screen: a copy a caller may
+    change, since building the rows takes seconds and copying them doesn't."""
+    return clone(_base())
+
+
+@functools.lru_cache(maxsize=None)
+def _base():
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
@@ -149,19 +186,11 @@ def source_db():
     # joins fan NOI1 out.
     src.execute("INSERT INTO profile SELECT symbol, exchange, country, isin, 'Energy', marketCap,"
                 " isActivelyTrading, currency, isAdr FROM profile WHERE symbol LIKE 'NOI1%'")
-    # pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads
-    # are filled, so they pass no screen and rank below every line in dogs-of-dow's size cut.
-    dear = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
-            "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
-    names = [(f"DEAR{sector[0]}{i:02d}{sfx}", ex, sector) for ex, sfx in LEGS.items()
-             for sector, n in N_DEAR.items() for i in range(n)]
-    insert_rows(src, "profile", [(sym, ex, HOME[ex], None, sector, 1e9, True, QUOTE[ex], False)
-                                 for sym, ex, sector in names])
-    for sym, _, _ in names:
-        for table in ("key_metrics", "financial_ratios"):
-            fy[table] += fy_values(sym, table, **dear)
     for table, rows in fy.items():
         insert_rows(src, table, rows)
+    for ex, sfx in LEGS.items():
+        for sector, n in N_DEAR.items():
+            dear_lines(src, ex, sfx, HOME[ex], QUOTE[ex], sector, range(n))
     return src
 
 

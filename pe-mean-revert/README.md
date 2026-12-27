@@ -132,9 +132,10 @@ python3 pe-mean-revert/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup, cash rule and latest-filing pick still apply)
 python3 pe-mean-revert/backtest.py --exchange LSE --exit-method drop
 
-# Current screen
-python3 pe-mean-revert/screen.py
+# Live screen (see Known limits)
 python3 pe-mean-revert/screen.py --preset india
+python3 pe-mean-revert/screen.py --exchange NYSE --date 2026-01-02 --csv    # a given day; --json, --output FILE
+python3 pe-mean-revert/screen.py --global                                   # every market of --global, one table each
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -166,7 +167,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, so it doesn't reproduce 
 - One line per ISIN isn't one line per company. Preference shares, second share classes and Thai `-R` depositary lines have their own ISINs, so they are held beside the ordinary share and each takes one of the 30 slots. Among the first 10 recorded names, two lines with the same ticker root appear in 13 of Canada's 16 invested years (WN.TO with WN-PA.TO, L.TO with L-PB.TO), 12 of Korea's 14 (097950.KS with 097955.KS), all 8 of Germany's (VOW.DE with VOW3.DE, BMW.DE with BMW3.DE), all 9 of Sweden's (NCC-A.ST with NCC-B.ST) and all 8 of Thailand's (PTL.BK with PTL-R.BK). The 10-name floor and Avg stocks count lines, not companies.
 - Each period record lists the first 10 names only, and lines are grouped by ticker root, so the counts in the two points above are lower bounds.
 - Entry prices are missing for many screened names in some years: 9 of 30 screened names had one in China's 2009 and 10 of 30 in Hong Kong's 2009. The reason hasn't been checked.
-- `screen.py` (the current-day screen) uses trailing-twelve-month tables, takes the sector median per exchange, and applies neither the listing rules nor the dedup.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, listing rules, dedup and sector medians over the whole market, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so `--domicile-filter` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each January, so on another day the list is what a rebalance on that day's filings would pick, not the book held since January. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its P/E, its sector's median P/E and the ratio of the two. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -180,7 +181,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, so it doesn't reproduce 
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (see Known limits) |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

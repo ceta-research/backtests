@@ -41,7 +41,7 @@ the Basic plan or higher.
 
 ### 1. Local mode (default)
 
-Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires `duckdb` and `requests`.
+Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires the packages in `requirements.txt`.
 
 ```bash
 export CR_API_KEY="your_key_here"
@@ -89,7 +89,7 @@ The `cr_client.py` client provides four API groups:
 
 | API | Methods | Use case |
 |-----|---------|----------|
-| **Data Explorer** | `query()`, `query_saved()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
+| **Data Explorer** | `query()`, `query_saved()`, `submit_query()`, `get_query_status()`, `get_query_result()`, `cancel_query()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
 | **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()` | Find schemas, tables, columns and table groups without downloading the whole catalog; compact table schemas for LLM prompts |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
@@ -110,6 +110,46 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 `True`, `False`, or `None` when no query has run or the last one didn't complete.
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
+
+### Resume a SQL query after a restart
+
+`task_id = client.submit_query(sql)` returns a string as soon as the server accepts
+the query. Save it before waiting. Use the same account and API base URL after a
+restart. A saved query ID identifies SQL to run with `query_saved()`, while a task
+ID identifies a run that's already been submitted.
+
+- `task = client.get_query_status(task_id)` makes one request. Check `task["status"]`
+  for progress or `task.get("error")` for a failure.
+- `client.get_query_result(task_id)` waits and downloads the result using only GET
+  requests. Both submit and result accept `format="json"`, `"csv"` or `"parquet"`.
+  The result is a list of row dictionaries for JSON, text for CSV, or bytes for
+  Parquet. As with `query()`, pass `strict=True` to reject a truncated result.
+- `client.cancel_query(task_id)` returns `None` if the server cancels a queued or
+  assigned task. A refusal, including a task that's already executing, raises
+  `CetaResearchError`.
+
+`submit_query()` accepts the same execution settings as `query()`. On
+`get_query_result()`, `timeout` controls polling, with 30 extra seconds for overhead.
+If polling raises `QueryTimeoutError` or the transfer breaks, retry with the same ID while the
+result is available. If the task fails, times out on the server or gets cancelled,
+the client raises `QueryFailedError`. Calling `submit_query()` again starts a new run.
+
+With `CR_API_KEY` set, run [the example](examples/resume_query.py) in two processes
+from the repository root. Choose a new filename for each new query.
+
+```bash
+python3 examples/resume_query.py submit query.task
+python3 examples/resume_query.py resume query.task
+```
+
+The first command saves only the task ID and refuses to overwrite an existing
+file. If a submission stops before it writes the ID, check query history for the
+task before you submit again.
+
+The second command checks query history for the unique value in the SQL and
+credit history for that task's compute charge. It expects
+`Executions: 1, compute charges: 1`. The key needs access to both histories for
+this check. Downloads can incur separate charges, which the example excludes.
 
 ### Save a large Parquet result
 
@@ -205,7 +245,7 @@ backtests/
   metrics.py              # Shared metrics computation (Sharpe, Sortino, Calmar, etc.)
   costs.py                # Transaction cost models (size-tiered, flat)
   cli_utils.py            # Shared CLI args, exchange presets
-  requirements.txt        # requests, duckdb
+  requirements.txt        # Every package the scripts import
   METHODOLOGY.md          # Complete backtesting methodology
   qarp/
     backtest.py           # Full QARP backtest (2000-2025)

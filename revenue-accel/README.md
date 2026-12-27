@@ -155,6 +155,7 @@ The direction is not the same everywhere: excluding funds helps in the US and th
 - The three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.
 - Fiscal-year rows up to five years old can still be used for revenue and debt to equity.
 - ASX and SAO are not run: their adjusted closes carry split and consolidation artifacts. See `DATA_QUALITY_ISSUES.md`.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so funds stay in and `--exclude-funds` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its revenue growth, the year before's and the acceleration. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Usage
 
@@ -179,6 +180,11 @@ python3 revenue-accel/generate_charts.py
 
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and entry-side cash rule still apply)
 python3 revenue-accel/backtest.py --exchange LSE --exit-method drop
+
+# Live screen (see Known limits)
+python3 revenue-accel/screen.py --preset india
+python3 revenue-accel/screen.py --exchange NYSE --date 2026-04-01 --csv    # a given day; --json, --output FILE
+python3 revenue-accel/screen.py --global                                   # every market of --global, one table each
 ```
 
 Per-market runs that reproduce the committed files, each with `--output revenue-accel/results/<output file>`:
@@ -218,7 +224,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, and `--preset us`, `--pr
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen. Not maintained with this rerun: it has no listing rules or dedup |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json`. Markets that are too thin to test are left off the comparison charts and named in their footer |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |
