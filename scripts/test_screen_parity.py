@@ -1286,11 +1286,11 @@ def graham_offgrid_failures(topic, patch=None):
     return []
 
 
-def old_exchanges(topic):
-    """run_all_exchanges.py's EXCHANGES on GRAHAM_MAIN, read by ast (never run)."""
-    tree = ast.parse(git_text(GRAHAM_MAIN, f"{topic}/run_all_exchanges.py"))
+def old_exchanges(topic, ref=GRAHAM_MAIN, name="EXCHANGES"):
+    """run_all_exchanges.py's list of markets on ref, read by ast (never run)."""
+    tree = ast.parse(git_text(ref, f"{topic}/run_all_exchanges.py"))
     return next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
-                and any(getattr(t, "id", None) == "EXCHANGES" for t in n.targets))
+                and any(getattr(t, "id", None) == name for t in n.targets))
 
 
 def resolved(flags):
@@ -1356,13 +1356,12 @@ def dogs_runall_failures(patch=None):
     legs hold lines (the seconds each leg took aside). patch: as parity_failures'."""
     scr, bt = screen_module(DOGS)
     text, out = git_text(TYPED_MAIN[DOGS], f"{DOGS}/run_all_exchanges.py"), []
-    was = next(ast.literal_eval(n.value) for n in ast.parse(text).body if isinstance(n, ast.Assign)
-               and any(getattr(t, "id", None) == "EXCHANGE_CONFIGS" for t in n.targets))
+    was = old_exchanges(DOGS, TYPED_MAIN[DOGS], "EXCHANGE_CONFIGS")
     with patch(scr, bt, screens) if patch else contextlib.nullcontext(), tempfile.TemporaryDirectory() as tmp:
         try:
             legs = [(n, list(ex)) for n, ex in getattr(bt, "GLOBAL_LEGS", None) or []]
             if legs != [(c["name"], c["exchanges"]) for c in was]:
-                out.append(f"{DOGS}: GLOBAL_LEGS {legs}, want {TYPED_MAIN[DOGS]}'s run_all list {was}")
+                return [f"{DOGS}: GLOBAL_LEGS {legs}, want {TYPED_MAIN[DOGS]}'s run_all list {was}"]
             run_all, did = run_all_module(DOGS, bt)
             if did:
                 out.append(f"{DOGS}: importing run_all_exchanges.py ran or made {did}")
@@ -1391,7 +1390,8 @@ LIVE = JANUARIES[0]     # the day the stand-in bar is tested on
 # dogs-of-dow's XETRA lines for it: symbol -> (yield, its own shares or None, its key_metrics currency, its bars as
 # (days from LIVE, close, volume, adjClose)). 20M shares size a line at its bar's close; the rest at the 5B cap.
 STANDIN = {
-    "ATWN": (0.18, None, "EUR", [(-1, 50.0, 1e6, 0.5)]),                # BTWN's twin, not buyable on its last bar
+    # BTWN's twin, buyable two days before LIVE but not on its last bar
+    "ATWN": (0.18, None, "EUR", [(-2, 50.0, 1e6, 50.0), (-1, 50.0, 1e6, 0.5)]),
     "BTWN": (0.18, None, "EUR", [(-1, 50.0, 1e6, 50.0)]),
     "W14": (0.17, None, "EUR", [(-14, 50.0, 1e6, 50.0)]),               # a day too old
     "FX8": (0.16, None, "USD", [(-12, 50.0, 1e6, 50.0)]),               # its rate eight days old: over the ceiling
@@ -1413,6 +1413,7 @@ STANDIN_BOOKS = {
 }
 
 
+@functools.lru_cache(maxsize=None)
 def standin_source():
     """dogs-of-dow's fixture with STANDIN's lines on XETRA and one USDEUR close near LIVE, 20 days before it."""
     src = cf.clone(source(DOGS))
@@ -1460,11 +1461,11 @@ def standin_failures(patch=None):
                          for client in (tdc.FakeClient, tdc.EmptyBytesClient)]
         except Exception as e:
             return [f"error: {DOGS} on a live day: {type(e).__name__}: {e}"]
-    for n, book in [*got.items(), ("the selector itself", direct)]:
-        want = STANDIN_BOOKS[1 if n == "the selector itself" else n]
+    for n, book, want in [*((f"today + {n}", b, STANDIN_BOOKS[n]) for n, b in got.items()),
+                          ("the selector itself", direct, STANDIN_BOOKS[1])]:
         if [s for s, _ in book] != [f"{s}.DE" for s, _ in want] or not all(
                 abs(cap - 1e9 * b) < 1 for (_, cap), (_, b) in zip(book, want)):
-            out.append(f"{DOGS} XETRA on {LIVE}, today + {n}: {book}, want {want}")
+            out.append(f"{DOGS} XETRA on {LIVE}, {n}: {book}, want {want}")
     if finished:
         out.append(f"{DOGS} XETRA: with no entry bar and provisional off the selector picked {finished}")
     want = {ex: LISTED_BOOKS[DOGS][(ex, LIVE)] for ex in others}
@@ -2898,17 +2899,24 @@ def never_provisional(scr, bt, s):
     return setattr_ctx(s, "provisional", lambda *a, **k: False)
 
 
-def fetched_from(table, col, days):
-    """The screen's fetch holding no row of table from more than days before LIVE."""
+def fetch_then(change):
+    """The screen's fetch with change(con) run on the connection it returns."""
     def patch(scr, bt, s):
         fetch = bt.fetch_data_via_api
 
-        def cut(*a, **k):
+        def changed(*a, **k):
             con = fetch(*a, **k)
-            con.execute(f"DELETE FROM {table} WHERE {col} < ?", [cf.ep(LIVE - timedelta(days=days))])
+            if con is not None:
+                change(con)
             return con
-        return setattr_ctx(bt, "fetch_data_via_api", functools.wraps(fetch)(cut))
+        return setattr_ctx(bt, "fetch_data_via_api", functools.wraps(fetch)(changed))
     return patch
+
+
+def fetched_from(table, col, days):
+    """The screen's fetch holding no row of table from more than days before LIVE."""
+    return fetch_then(lambda con: con.execute(f"DELETE FROM {table} WHERE {col} < ?",
+                                              [cf.ep(LIVE - timedelta(days=days))]))
 
 
 def keep_financials(scr, bt, s):
@@ -2940,11 +2948,8 @@ def rows_through(change):
     return patch
 
 
-def by_score(scr, bt, s):
-    """dividend-sustainability's selector with its yield order dropped: score, then symbol."""
-    orig = bt.screen_stocks
-    return setattr_ctx(bt, "screen_stocks", functools.wraps(orig)(
-        lambda *a, **k: sorted(orig(*a, **k), key=lambda t: (-t[2], t[0]))))
+# dividend-sustainability's selector with its yield order dropped: score, then symbol
+by_score = rows_through(lambda rows: sorted(rows, key=lambda t: (-t[2], t[0])))
 
 
 def grid_only(scr, bt, s):
@@ -3028,15 +3033,8 @@ def expect_failure(check_fn, needle):
     return wrapped
 
 
-def empty_fx(scr, bt, s):
-    """The screen's fetch with its FX table emptied: a line reporting in another currency has no rate."""
-    fetch = bt.fetch_data_via_api
-
-    def emptied(*a, **k):
-        con = fetch(*a, **k)
-        con.execute("DELETE FROM fx_cache")
-        return con
-    return setattr_ctx(bt, "fetch_data_via_api", functools.wraps(fetch)(emptied))
+# The screen's fetch with its FX table emptied: a line reporting in another currency has no rate
+empty_fx = fetch_then(lambda con: con.execute("DELETE FROM fx_cache"))
 
 
 def renamed_leg(scr, bt, s):
@@ -3061,18 +3059,12 @@ def sr1_always(scr, bt, s):
     return setattr_ctx(s, "non_ordinary", lambda client, symbols, day: helper(client, list(symbols) or ["NONE"], day))
 
 
-def period_end_reads(scr, bt, s):
+@fetch_then
+def period_end_reads(con):
     """The fetch's FY rows readable from their period end: every avail_epoch set to its filing_epoch."""
-    fetch = bt.fetch_data_via_api
-
-    @functools.wraps(fetch)
-    def fetched(client, *a, **k):
-        con = fetch(client, *a, **k)
-        for (table,) in [] if con is None else con.execute("SELECT table_name FROM information_schema.columns"
-                                    " WHERE column_name = 'avail_epoch'").fetchall():
-            con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch")
-        return con
-    return setattr_ctx(bt, "fetch_data_via_api", fetched)
+    for (table,) in con.execute("SELECT table_name FROM information_schema.columns"
+                                " WHERE column_name = 'avail_epoch'").fetchall():
+        con.execute(f"UPDATE {table} SET avail_epoch = filing_epoch")
 
 
 UNCAPPED = rules_with(dc=lambda b: du.DataChecks("uncapped", b.DATA_CHECKS))
@@ -3160,10 +3152,12 @@ MUTANTS = {
     **{f"dogs-of-dow's stand-in {name}": (standin_failures, selector_text(DOGS, old, new)) for name, old, new in (
         ("without volume", "volume > 0 AND adjClose > 0)", "adjClose > 0)"),
         ("at a zero price", "volume > 0 AND adjClose > 0)", "volume > 0)"),
-        ("being the oldest bar", "p.trade_epoch DESC, adjClose DESC", "p.trade_epoch ASC, adjClose DESC"),
+        ("being the oldest bar", "trade_epoch DESC, adjClose DESC", "trade_epoch ASC, adjClose DESC"),
         ("for an entry bar under 1.00", "BETWEEN {lo} AND {hi}\n", "BETWEEN {lo} AND {hi} AND adjClose >= 1.0\n"),
-        ("on the entry window's FX", '"bar_epoch AS trade_epoch"', '"trade_epoch"'),
-        ("left out of the dedup", "1.0, prices_table=prices_table)", "1.0)"))},
+        ("on the entry window's FX", "SELECT symbol, trade_epoch, adjClose, close\n",
+         "SELECT symbol, GREATEST(trade_epoch, {lo}) AS trade_epoch, adjClose, close\n"),
+        ("outside the dedup's window", "first, 1.0, window_days=window,", "offset_days, 1.0,"),
+        ("not the dedup's bar", "window_days=window, prices_table=prices_table)", "window_days=window)"))},
     "dogs-of-dow's GLOBAL_LEGS with a leg renamed": (dogs_runall_failures, renamed_leg),
     **{f"{t} keeping a line with no recent trade": (at_leg(t, TYPED_LEG[t]), all_traded) for t in LISTED},
     **{f"{t}'s fetch over the grid alone, off the grid": (functools.partial(offgrid_failures, t), grid_only)

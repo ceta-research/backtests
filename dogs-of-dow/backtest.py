@@ -129,7 +129,7 @@ def fetch_fx(client, con, price_windows, verbose=False):
     return n
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None, win=None, *, provisional=False):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None, win=None, provisional=False):
     """Fetch financial data and load into DuckDB.
 
     For US: also fetches Dow 30 membership.
@@ -280,28 +280,30 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 
 
 def entry_bars(con, target_date, offset_days, provisional):
-    """(lo, hi, table): the entry window and the price table that the size and the dedup both read.
+    """(first, lo, hi, table): the bars the size and the dedup read, in table from lo, first days after target_date,
+    to hi, the end of the entry window.
 
-    On a provisional day the table holds each line's entry bar, buyable or not, else its last traded bar up to
-    target_date, dated lo so the dedup's window finds it, with its own date in bar_epoch for the FX.
+    On a provisional day the table holds one bar a line, its entry bar, buyable or not, else its last traded bar up
+    to target_date, and the window opens SCREEN_TRADED_DAYS - 1 days before target_date to take both.
     """
     shifted = target_date + timedelta(days=offset_days)
     lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=10))
     if not provisional:
-        return lo, hi, "prices_cache"
+        return offset_days, lo, hi, "prices_cache"
 
-    since = utc_epoch(target_date - timedelta(days=SCREEN_TRADED_DAYS - 1))
+    first = 1 - SCREEN_TRADED_DAYS
+    since = utc_epoch(target_date + timedelta(days=first))
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE provisional_prices AS
-        SELECT symbol, GREATEST(p.trade_epoch, {lo}) AS trade_epoch, p.trade_epoch AS bar_epoch, adjClose, close
-        FROM prices_cache p
-        WHERE p.trade_epoch BETWEEN {lo} AND {hi}
-           OR (p.trade_epoch BETWEEN {since} AND {utc_epoch(target_date)} AND volume > 0 AND adjClose > 0)
+        SELECT symbol, trade_epoch, adjClose, close
+        FROM prices_cache
+        WHERE trade_epoch BETWEEN {lo} AND {hi}
+           OR (trade_epoch BETWEEN {since} AND {utc_epoch(target_date)} AND volume > 0 AND adjClose > 0)
         QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY
-            CASE WHEN p.trade_epoch >= {lo} THEN p.trade_epoch END ASC NULLS LAST,
-            p.trade_epoch DESC, adjClose DESC NULLS LAST, close DESC NULLS LAST) = 1
+            CASE WHEN trade_epoch >= {lo} THEN trade_epoch END ASC NULLS LAST,
+            trade_epoch DESC, adjClose DESC NULLS LAST, close DESC NULLS LAST) = 1
     """)
-    return lo, hi, "provisional_prices"
+    return first, since, hi, "provisional_prices"
 
 
 def size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table):
@@ -314,7 +316,6 @@ def size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table):
     entry_usable(1.0). Binds the key_metrics bounds in order (rebalance epoch, earliest period end).
     Each FY row used must be readable on the rebalance date under lr-2.
     """
-    epoch = "trade_epoch" if prices_table == "prices_cache" else "bar_epoch AS trade_epoch"
     stale = FX_MAX_STALE_DAYS * 86400
     subunits = ", ".join(f"'{k}'" for k in SUBUNIT_CCY)
 
@@ -339,7 +340,7 @@ def size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table):
                 WHERE avail_epoch <= {target_epoch} AND filing_epoch >= {earliest_epoch} AND weightedAverageShsOut > 0
             ),
             entry AS (
-                SELECT symbol, {epoch}, adjClose, close,
+                SELECT symbol, trade_epoch, adjClose, close,
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST,
                         close DESC NULLS LAST) AS rn
                 FROM {prices_table}
@@ -377,7 +378,7 @@ def size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table):
 
 
 def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset_days=1, excluded=False,
-                  figures=False, *, provisional=False):
+                  figures=False, provisional=False):
     """Screen for Dogs (top yielders in blue-chip universe).
 
     For US (use_dow=True): Rank all Dow 30 members by yield, pick top 10.
@@ -424,7 +425,8 @@ def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offs
         """, [target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
     else:
         # High Yield Blue Chips: top 30 by size, then top 10 by yield
-        lo, hi, prices_table = entry_bars(con, target_date, offset_days, provisional)
+        first, lo, hi, prices_table = entry_bars(con, target_date, offset_days, provisional)
+        window = offset_days + 10 - first  # days from lo to hi
         lines = size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table)
         ceiling = mktcap_min * SIZE_CEILING_MULT  # inclusive, tested with the floor before the dedup
         if excluded:
@@ -444,7 +446,7 @@ def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offs
         rows = con.execute(f"""
             WITH bluechips AS (
                 SELECT symbol, marketCap
-                FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0, prices_table=prices_table)})
+                FROM ({isin_dedup_sql(candidates, target_date, first, 1.0, window_days=window, prices_table=prices_table)})
                 WHERE priced
                 ORDER BY marketCap DESC, symbol
                 LIMIT ?

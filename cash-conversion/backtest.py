@@ -190,8 +190,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 
 def low_ccc_rows(picks):
     """The full Low CCC book, shortest cycle first, then symbol."""
-    rows = [(sym, p["mcap"], p["ccc"], p["ccc_change"] if p["ccc_prior"] is not None else None,
-             int(p["direction"] == "decreasing"))
+    rows = [(sym, p["mcap"], p["ccc"], p["ccc_change"], int(p["direction"] == "decreasing"))
             for sym, p in picks.items() if p["bucket"] == "low"]
     return sorted(rows, key=lambda row: (row[2], row[0]))
 
@@ -225,7 +224,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                 r1.ccc AS ccc,
                 r2.ccc AS ccc_prior,
                 r1.marketCap,
-                r1.ccc - COALESCE(r2.ccc, r1.ccc) AS ccc_change
+                r1.ccc - r2.ccc AS ccc_change
             FROM ranked r1
             LEFT JOIN ranked r2 ON r1.symbol = r2.symbol AND r2.rn = 2
             JOIN universe u ON r1.symbol = u.symbol

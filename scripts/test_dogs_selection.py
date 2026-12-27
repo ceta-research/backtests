@@ -178,7 +178,7 @@ P_DOW = "[target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT
 P_XUS = ("[target_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,\n"
          "              target_epoch, earliest_epoch, DOGS_COUNT]")
 WRAP = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})\n"
-WRAP_XUS = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0, prices_table=prices_table)})\n"
+WRAP_XUS = "FROM ({isin_dedup_sql(candidates, target_date, first, 1.0, window_days=window, prices_table=prices_table)})\n"
 PRICED = "                WHERE priced\n"   # the non-US entry-price test sits between the dedup and the cut
 CUT_DOW, CUT_XUS = "ORDER BY dividendYield DESC, symbol", "ORDER BY marketCap DESC, symbol"
 FETCH = "WHERE period = 'FY' AND {sym_filter_sql}"

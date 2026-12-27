@@ -51,8 +51,7 @@ def screen_args(m, fn, mktcap):
     to a two-bound screen makes it return nothing, which reads as 'no duplicates' — a false
     clean. Resolve each parameter by name against the module's own constants instead.
     """
-    params = [p for p in list(inspect.signature(fn).parameters.values())[2:]   # skip con, target_date
-              if p.kind is not p.KEYWORD_ONLY]
+    params = list(inspect.signature(fn).parameters.values())[2:]   # skip con, target_date
     args = []
     for p in params:
         n = p.name.lower()
