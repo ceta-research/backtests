@@ -10,8 +10,10 @@ universe of pairs_universe.py. A per-market file is one node; exchange_compariso
     (a run made before the lag rule)
   - exit_method is not ltp, at the top or in the ltp block (never install a both or drop run)
   - a year has no candidates/sectors count, or more than 30 candidates per sector
+  - a year has no below_floor or same_series count, its twins list is not same_series long, or its smallest
+    candidate is under pairs_universe.MIN_SIZE_USD (a run made before the size floor and the twin rule)
   - a year's same_company_pairs is not 0
-  - a year's pairs are not recorded, or a recorded pair has no finite correlation
+  - a year's pairs are not recorded, or a recorded pair has no finite correlation or one of TWIN_CORR or more
 
 usage: check_pairs_results.py FILE.json|TOPIC ...   (TOPIC = every results/returns_*.json and
        the comparison file of that topic directory)   exit 1 on any failure
@@ -151,7 +153,8 @@ def built_nodes():
         years = range(2005, 2025)
         form = {y: {"pairs_formed": 20, "pairs_entered": 0 if y < 2009 else 8, "same_company_pairs": 0,
                     "pairs": [{"a": "AAA", "b": "BBB", "sector": "Energy", "corr": 0.7}]} for y in years}
-        per_year = {y: {"candidates": TOP_N * 11, "sectors": 11} for y in years}
+        per_year = {y: {"below_floor": 2, "candidates": TOP_N * 11, "sectors": 11, "min_size_usd": 100_000.0, "same_series": 1,
+                        "twins": [{"kept": "AAA", "dropped": "AAAX", "corr": 1.0}]} for y in years}
         rows = [{"year": y, "portfolio_return": 0.01, "spy_return": 0.03, "pairs_active": form[y]["pairs_entered"],
                  "pairs_with_trades": form[y]["pairs_entered"], "total_trades": 5, "legs_capped": 0,
                  "n_active": form[y]["pairs_entered"], "is_cash": y < 2009, **form[y]} for y in years]
@@ -205,6 +208,15 @@ def self_test():
         ("one candidate over the cap", year("candidates", cap + 1), "candidates in 11 sectors"),
         ("no candidates count", lambda n: n["annual_returns"][3].pop("candidates"), "no candidates/sectors"),
         ("no sectors count", lambda n: n["annual_returns"][3].pop("sectors"), "no candidates/sectors"),
+        ("no below_floor count", lambda n: n["annual_returns"][3].pop("below_floor"), "below_floor"),
+        ("a below_floor that is no count", year("below_floor", True), "below_floor"),
+        ("no same_series count", lambda n: n["annual_returns"][3].pop("same_series"), "same_series"),
+        ("a same_series that is not the twins' number", year("same_series", 2), "same_series"),
+        ("no twins list", lambda n: n["annual_returns"][3].pop("twins"), "twins"),
+        ("a candidate under the floor", year("min_size_usd", 99_999.99), "min_size_usd"),
+        ("a NaN smallest size", year("min_size_usd", float("nan")), "min_size_usd"),
+        ("no smallest size", year("min_size_usd", None), "min_size_usd"),
+        ("a pair of one series", corr(0.995), "0.995"),
         ("a same-company pair", year("same_company_pairs", 1), "same_company_pairs is 1"),
         ("same_company_pairs absent", lambda n: n["annual_returns"][3].pop("same_company_pairs"), "same_company_pairs"),
         ("same_company_pairs false", year("same_company_pairs", False), "same_company_pairs"),
@@ -224,8 +236,10 @@ def self_test():
             check(len(probs) == 1 and text in probs[0], f"{topic}: '{name}' gives {probs}")
         # the cap is inclusive, a sector-less cash year is fine, an empty pairs list is fine
         check(problems(edit(node, year("candidates", cap))) == [], f"{topic}: exactly {cap} candidates fails")
-        ok = edit(node, lambda n: n["annual_returns"][0].update(candidates=0, sectors=0, pairs=[]))
+        ok = edit(node, lambda n: n["annual_returns"][0].update(
+            candidates=0, sectors=0, pairs=[], min_size_usd=None, same_series=0, twins=[]))
         check(problems(ok) == [], f"{topic}: an empty year fails: {problems(ok)}")
+        check(problems(edit(node, corr(0.9949))) == [], f"{topic}: a pair at 0.9949 fails")
     # files: NaN survives the JSON round trip, a comparison file is read per key, a topic name expands
     good = made["pairs-zscore"]
     nan = edit(good, corr(float("nan")))

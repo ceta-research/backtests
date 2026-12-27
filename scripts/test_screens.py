@@ -72,6 +72,7 @@ Usage:
 import contextlib
 import functools
 import io
+import math
 import os
 import re
 import statistics
@@ -164,9 +165,10 @@ SCHEMA = {
                              "bookValuePerShareTTM": "DOUBLE", "freeCashFlowPerShareTTM": "DOUBLE"},
     "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
                 "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN", "isFund": "BOOLEAN",
-                "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR", "currency": "VARCHAR"},
-    "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "dateEpoch": "INTEGER",
-                    "period": "VARCHAR"},
+                "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR", "currency": "VARCHAR", "cik": "VARCHAR",
+                "country": "VARCHAR", "fetchedAtEpoch": "BIGINT"},
+    "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "date": "VARCHAR",
+                    "dateEpoch": "INTEGER", "period": "VARCHAR"},
     "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "adjClose": "DOUBLE",
                   "volume": "DOUBLE"},
     "etf_holder": {"symbol": "VARCHAR", "asset": "VARCHAR", "weightPercentage": "DOUBLE"},
@@ -476,8 +478,8 @@ def listed(sym, sector="Technology", ttm=None, ratios=None, bars=(), fy_cap=Fals
     if ratios is not None:
         rows.append(("financial_ratios_ttm", {"symbol": sym, **ratios}))
     if fy_cap:
-        rows.append(("key_metrics", {"symbol": sym, "marketCap": 5e9, "dateEpoch": utc_epoch(day(200)),
-                                     "period": "FY"}))
+        rows.append(("key_metrics", {"symbol": sym, "marketCap": 5e9, "date": str(day(200)),
+                                     "dateEpoch": utc_epoch(day(200)), "period": "FY"}))
     return rows + eod(sym, bars)
 
 
@@ -534,11 +536,35 @@ def pair_reference(log_days):
 
 
 ZS, MP = pair_reference(100), pair_reference(110)
+
+
+def beside(freq, other):
+    """Two lines' closes on PA's days. The first one's return is a sine of its own frequency, so it moves with no other
+    line here; the second's is other(i, that return) on bar i."""
+    a, b, two = {}, {}, [30.0, 30.0]
+    for i, d in enumerate(sorted(PA)):
+        ra = 0.01 * math.sin(freq * i) if i else 0.0
+        two = [two[0] * (1 + ra), two[1] * (1 + (other(i, ra) if i else 0.0))]
+        a[d], b[d] = two
+    return a, b
+
+
+LAST_BAR = len(PA) - 1
+# Pairs no screen may list, each ending on a move apart, so its z-score passes: 0.997 correlated; the same return on
+# 285 of 302 bars, at 0.9; two lines of one company at 0.95; a line whose price is frozen
+NEAR_ONE = beside(1.1, lambda i, r: r + (0.005 if i == LAST_BAR else 0.0003 * (-1) ** i))
+SAME_DAYS = beside(1.7, lambda i, r: r + (0.02 if i == LAST_BAR else 0.012 * (-1) ** (i // 19) if i % 19 == 0 else 0.0))
+COMPANY = beside(2.3, lambda i, r: r + (0.02 if i == LAST_BAR else 0.002 * (-1) ** i))
+FROZEN = ({d: 20.0 for d in PA}, beside(2.9, lambda i, r: r)[0])
 # PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would rank first
 PAIRS = sum((listed(s, sector=sector, bars=closes({(TODAY - d).days: px for d, px in px_by_day.items()}),
-                    fy_cap=True)
-             for s, sector, px_by_day in (("PA", "Technology", PA), ("PB", "Technology", PB),
-                                          ("PC", "Energy", PB))), [])
+                    fy_cap=True, country="US", industry="Software", isin=f"US{s}", cik=cik)
+             for s, sector, px_by_day, cik in (
+                 ("PA", "Technology", PA, None), ("PB", "Technology", PB, None), ("PC", "Energy", PB, None),
+                 ("NA", "Technology", NEAR_ONE[0], None), ("NB", "Technology", NEAR_ONE[1], None),
+                 ("SA", "Technology", SAME_DAYS[0], None), ("SB", "Technology", SAME_DAYS[1], None),
+                 ("CA", "Technology", COMPANY[0], "0077"), ("CB", "Technology", COMPANY[1], "77"),
+                 ("FA", "Technology", FROZEN[0], None), ("FB", "Technology", FROZEN[1], None))), [])
 # topic: (its lines, the rows its last query returns, the tokens main() prints on the first row's line)
 DATED = {
     "quality-momentum": (
@@ -604,14 +630,20 @@ DATED = {
           "z_score": Near(MP["z"], 3), "spread_vol_ann": Near(MP["vol"], 4), "last_date": day(1),
           "price_a": Near(PA[day(1)], 2), "price_b": Near(PB[day(1)], 2)}],
         ["PA", "PB", "Technology"]),
+    "pairs-screening": (
+        PAIRS,
+        [{"symbol_a": "PA", "symbol_b": "PB", "sector": "Technology", "industry_a": "Software", "industry_b": "Software",
+          "same_industry": True, "correlation": Near(ZS["corr"], 4), "common_days": 303, "mktcap_a_bn": 5.0,
+          "mktcap_b_bn": 5.0, "mktcap_ratio": 1.0}],
+        ["PA", "PB", "Software", "1.0x"]),
 }
 # The date bounds each screen casts, one mutant each
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
          "pairs-multi-pair": 2}
-# oversold-quality: its TTM filter, then its RSI on the lines that pass
-QUERIES = {"oversold-quality": 2}
-ARGS = {"pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
+# oversold-quality: its TTM filter, then its RSI on the lines that pass; the pairs screens: each company's other lines first
+QUERIES = {"oversold-quality": 2, "pairs-fundamentals": 2, "pairs-zscore": 2, "pairs-multi-pair": 2, "pairs-screening": 2}
+ARGS = {"pairs-screening": ["--sector", "Technology"], "pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
 ANSWER = "its last query returned"
 BINDER = "Binder Error"     # DuckDB's refusal of a column or table the warehouse doesn't hold
 
@@ -628,8 +660,8 @@ def topic_backtest(topic):
 
 def load_screen(topic, src, du=None):
     """topic's screen.py from src, its backtest.py bound as `backtest` and du, when given, as `data_utils`."""
-    with wh.bound("backtest", topic_backtest(topic)), \
-            (wh.bound("data_utils", du) if du else contextlib.nullcontext()):
+    own = wh.bound("backtest", topic_backtest(topic)) if os.path.exists(path(topic, "backtest.py")) else contextlib.nullcontext()
+    with own, (wh.bound("data_utils", du) if du else contextlib.nullcontext()):
         return wh.load(src, path(topic))
 
 

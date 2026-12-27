@@ -61,7 +61,7 @@ import cr_client  # noqa: E402
 from lag_fixture import fixture_lag, leg_block  # noqa: E402
 import pairs_universe  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
-from pairs_math import cov, mean, pearson, span, zscore  # noqa: E402,F401  (F401: other tests read them as Z.*)
+from pairs_math import correlated_returns, cov, mean, pearson, span, zscore  # noqa: E402,F401  (F401: other tests read them as Z.*)
 
 pairs_universe.print = lambda *a, **k: None   # its progress lines
 
@@ -126,7 +126,7 @@ FX = [("USDEUR", ep(date(2018, 12, 28)), 0.8), ("USDEUR", ep(date(2019, 12, 30))
 DELISTED = [("P02A", "2020-06-10")]
 
 
-def bars(symbol, px, volume=10.0):
+def bars(symbol, px, volume=1e6):
     PX[symbol] = px
     EOD.extend((symbol, d.isoformat(), ep(d), p, p, volume) for d, p in sorted(px.items()))
 
@@ -169,14 +169,9 @@ def formed(fy, amp, events=None, alternate=False, power=None, a_scale=1.0, b_sca
 
 def correlated(rho, days):
     """(A, B) bars over `days` whose daily returns have a sample correlation of exactly rho."""
-    r = [wave(d) / wave(d - ONE) - 1.0 for d in days[1:]]
-    e = [math.sin(1.7 * i) for i in range(len(r))]
-    rc, ec = [x - mean(r) for x in r], [x - mean(e) for x in e]
-    ec = [y - cov(e, r) / cov(r, r) * x for x, y in zip(rc, ec)]            # orthogonal to the wave's returns
-    scale = math.sqrt(cov(r, r) / sum(y * y for y in ec))
     a, level = {days[0]: 100.0}, 100.0
-    for d, x, y in zip(days[1:], rc, ec):
-        level *= 1.0 + mean(r) + rho * x + math.sqrt(1.0 - rho * rho) * scale * y
+    for d, x in zip(days[1:], correlated_returns(rho, [wave(d) / wave(d - ONE) - 1.0 for d in days[1:]])):
+        level *= 1.0 + x
         a[d] = level
     b = {d: wave(d) for d in days}
     for d in span(days[-1] + ONE, END):
@@ -184,7 +179,8 @@ def correlated(rho, days):
     return a, b
 
 
-# The main leg: XETRA, German lines, EUR. Pair k of 2020 has spread amplitude 0.010 + 0.002 k in 2019,
+AMP = 0.026   # pair 0's spread amplitude: every formed pair stays under the twin rule's correlation
+# The main leg: XETRA, German lines, EUR. Pair k of 2020 has spread amplitude AMP + 0.002 k in 2019,
 # so k is also its correlation rank. Pairs 0-19 are the 20 held; pair 20 is the 21st.
 MAIN, BENCH = ["XETRA"], "^GDAXI"
 SCENARIOS = {
@@ -206,9 +202,10 @@ SCENARIOS = {
 }
 EUR = dict(country="DE", currency="EUR")
 for k in range(21):
-    pa, pb = formed(2019, (0.010 + 0.002 * k) * (SCENARIOS.get(k, {}).get("power") or 1.0), **SCENARIOS.get(k, {}))
+    pa, pb = formed(2019, (AMP + 0.002 * k) * (SCENARIOS.get(k, {}).get("power") or 1.0), **SCENARIOS.get(k, {}))
     line(f"P{k:02d}A", "XETRA", f"S{k:02d}", pa, caps=[(FY18, 1.9e9)] if k == 1 else None, **EUR)
     line(f"P{k:02d}B", "XETRA", f"S{k:02d}", pb, caps=[(FY16, 9.5e9)] if k == 1 else None, **EUR)
+line("P00AX", "XETRA", "S00", {d: 1.1 * p for d, p in PX["P00A"].items()}, **EUR)   # P00A's series, another company
 line("P10A-PFA", "XETRA", "S10", dict(PX["P10A"]), **EUR)                  # a second line of P10A's company
 line("USX", "XETRA", "S09", dict(PX["P09B"]), country="US", currency="EUR")   # a foreign line: listing rule
 for name, kw in (("PIV", {}), ("D200", dict(b_first=Y19_END - timedelta(days=200))),
@@ -227,7 +224,7 @@ Q_CAPS = [(FY17, 8.5e9), (FY18, 1.0e9)]                                    # 0.1
 for k, kw in ((1, dict(events=ev(date(2019, 3, 10), date(2019, 3, 12), HI))),
               (2, dict(events=ev(date(2019, 4, 10), date(2019, 4, 12), HI))),
               (3, dict(b_last=date(2019, 6, 30)))):                        # Q3B stopped trading in 2019
-    pa, pb = formed(2018, 0.008 + 0.002 * k, **kw)
+    pa, pb = formed(2018, AMP + 0.002 * (k - 1), **kw)
     line(f"Q{k}A", "XETRA", f"T{k}", pa, caps=Q_CAPS, **EUR)
     line(f"Q{k}B", "XETRA", f"T{k}", pb, caps=Q_CAPS, live=k != 3, **EUR)
 bars(BENCH, {d: 10000.0 + 3.0 * n(d) for d in span(ORIGIN, END)})
@@ -236,12 +233,12 @@ bars("SPY", {d: 300.0 + 0.1 * n(d) for d in span(ORIGIN, END)})
 # A leg of two entered pairs, both with a signal: a cash year.
 for k, kw in ((1, dict(events=ev(date(2020, 3, 10), date(2020, 3, 12), HI))),
               (2, dict(events=ev(date(2020, 6, 10), date(2020, 6, 15), HI), a_last=date(2020, 6, 15)))):
-    pa, pb = formed(2019, 0.008 + 0.002 * k, **kw)
+    pa, pb = formed(2019, AMP + 0.002 * (k - 1), **kw)
     line(f"K{k}A", "ZCASH", f"K{k}", pa)
     line(f"K{k}B", "ZCASH", f"K{k}", pb)
 
 # Three legs for the entry bars, the window being 2 to 12 January at next-bar execution. Pair k has spread
-# amplitude 0.010 + 0.002 k in 2019, so k is its correlation rank.
+# amplitude AMP + 0.002 k in 2019, so k is its correlation rank.
 MARCH, JUNE = ev(date(2020, 3, 10), date(2020, 3, 12), HI), ev(date(2020, 6, 10), date(2020, 6, 12), HI)
 JAN11, JAN12 = date(2020, 1, 11), date(2020, 1, 12)
 ENTRY_LEGS = {
@@ -258,7 +255,7 @@ ENTRY_LEGS = {
 }
 for exchange, pairs in ENTRY_LEGS.items():
     for k, (name, kw) in enumerate(pairs):
-        pa, pb = formed(2019, 0.010 + 0.002 * k, **kw)
+        pa, pb = formed(2019, AMP + 0.002 * k, **kw)
         if name == "W1":
             pa[Y18_END] = pb[Y18_END] = wave(Y18_END)
         if name == "W3":
@@ -294,6 +291,11 @@ for i in range(1, 20):
     line(f"N{i:02d}", "ZG19", "G", listed(205))
 for i in range(1, 21):
     line(f"M{i:02d}", "ZG20", "G", listed(205))
+# 20 candidates, two of them one series: a leg of 19
+for i in range(1, 19):
+    line(f"V{i:02d}", "ZG20TWIN", "G", listed(205))
+for i in (1, 2):
+    line(f"VT{i}", "ZG20TWIN", "G", {d: i * wave(d) for d in span(T19, END)})
 FETCH_BOOK = {"Cut31": [f"C{i:02d}" for i in range(1, 31)], "Bars": ["B200"], "Offs": ["ISB"],
               "Floor": ["TWB", "TWC"]}
 
@@ -505,12 +507,15 @@ def cached(key, build):
     return _CONS[key]
 
 
-def leg(exchanges, bench="SPY"):
-    """(con, per-year counts) of a leg, built by the module with the topic's published parameters."""
+def leg(exchanges, bench="SPY", twins=False):
+    """(con, per-year counts) of a leg, built by the module with the topic's published parameters.
+    twins: leave lines of one series in, for a leg made of them."""
     con = duckdb.connect()
     pairs_universe.fetch_universe(WH, con, exchanges, YEARS)
     counts = pairs_universe.build_candidates(con, YEARS, 1, 1.0, 30, 200)
     pairs_universe.fetch_prices(WH, con, None, [bench])
+    if not twins:
+        pairs_universe.drop_twins(con, counts, 1, 1.0, 200)
     return con, counts
 
 
@@ -818,7 +823,7 @@ def formation_checks(mod):
         got, wanted = mod.compute_pair_candidates(con, first, last), ranked(pairs, first, last)
         if not rows_match(got, wanted):
             yield f"{year} correlation list: {[g[:2] + g[3:] for g in got]} != {[w[:2] + w[3:] for w in wanted]}"
-    lim = cached("lim", lambda: leg(["ZLIM"]))[0]
+    lim = cached("lim", lambda: leg(["ZLIM"], twins=True))[0]
     names = [f"L{i:02d}" for i in range(1, 22)]
     wanted = [(a, b, "L", 1.0, 364) for i, a in enumerate(names) for b in names[i + 1:]][:200]
     got = mod.compute_pair_candidates(lim, T19, Y19_END)
@@ -949,7 +954,7 @@ def fetch_checks(mod):
         if symbols != {s for v in wanted.values() for s in v} | {"SPY"}:
             yield f"fetch leg at offset {offset}: prices of {sorted(symbols)}"
         con.close()
-    for exchange, some in (("ZG20", True), ("ZG19", False), ("ZNONE", False)):
+    for exchange, some in (("ZG20", True), ("ZG19", False), ("ZG20TWIN", False), ("ZNONE", False)):
         got = mod.fetch_data_via_api(WH, [exchange], benchmark_symbol="SPY")
         if (got is not None) != some:
             yield f"a leg of {exchange[2:]} candidates: {'skipped' if some else 'run'}"
@@ -1086,6 +1091,8 @@ def main_checks(mod):
     if (counts[2019]["candidates"], counts[2019]["sectors"], counts[2020]["same_company"],
             counts[2020]["no_cost_cap"]) != (6, 3, 1, 1):
         yield f"fixture: the main leg's universe counts: {counts}"
+    if (counts[2019]["same_series"], counts[2020]["twins"]) != (0, [{"kept": "P00A", "dropped": "P00AX", "corr": 1.0}]):
+        yield f"fixture: P00AX is not the main leg's one twin: {counts}"
     if OVERCLAIM in json.dumps(out).lower():
         yield "the results claim survivorship is removed: it is only reduced"
     for problem in WH.problems:

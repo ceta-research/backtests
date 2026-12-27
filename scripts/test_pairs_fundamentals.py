@@ -69,6 +69,7 @@ import cr_client  # noqa: E402
 import gate_ltp  # noqa: E402
 import pairs_universe  # noqa: E402
 from lag_fixture import fixture_lag, leg_block  # noqa: E402
+from pairs_math import correlated_returns  # noqa: E402
 from cli_utils import get_risk_free_rate  # noqa: E402
 from data_utils import DEFAULT_EXIT_METHOD, EXIT_METHODS, get_local_benchmark  # noqa: E402
 from metrics import compute_metrics  # noqa: E402
@@ -151,7 +152,7 @@ DELISTED = [("P16B", "2020-06-10")]
 BOUNDS = {"P16B": date(2020, 6, 10)}
 
 
-def bars(symbol, px, volume=10.0):
+def bars(symbol, px, volume=1e6):
     PX[symbol] = px
     EOD.extend((symbol, d.isoformat(), ep(d), p, p, volume) for d, p in sorted(px.items()))
 
@@ -209,14 +210,9 @@ def pair(name, exchange, sector, fy, amp, z=3.0, g=0.03, a_scale=1.0, b_scale=1.
 
 def correlated(rho, days):
     """(A, B) bars over `days` whose daily returns have a sample correlation of exactly rho."""
-    r = [wave(d) / wave(d - ONE) - 1.0 for d in days[1:]]
-    e = [math.sin(1.7 * i) for i in range(len(r))]
-    rc, ec = [x - mean(r) for x in r], [x - mean(e) for x in e]
-    ec = [y - cov(e, r) / cov(r, r) * x for x, y in zip(rc, ec)]            # orthogonal to the wave's returns
-    scale = math.sqrt(cov(r, r) / sum(y * y for y in ec))
     a, level = {days[0]: 100.0}, 100.0
-    for d, x, y in zip(days[1:], rc, ec):
-        level *= 1.0 + mean(r) + rho * x + math.sqrt(1.0 - rho * rho) * scale * y
+    for d, x in zip(days[1:], correlated_returns(rho, [wave(d) / wave(d - ONE) - 1.0 for d in days[1:]])):
+        level *= 1.0 + x
         a[d] = level
     b = {d: wave(d) for d in days}
     for d in span(days[-1] + ONE, END):
@@ -253,6 +249,7 @@ SCENARIOS = {
 for k in range(21):
     kw = {"a_caps": EUR_CAP, "b_caps": EUR_CAP, "a_rates": EUR_RATES, "b_rates": EUR_RATES, **SCENARIOS.get(k, {})}
     pair(f"P{k:02d}", "XETRA", f"S{k:02d}", 2019, 0.004 + 0.0006 * k, g=0.02 + 0.005 * k, **kw, **EUR)
+line("P01AX", "XETRA", "S01", {d: 1.1 * p for d, p in PX["P01A"].items()}, caps=EUR_CAP, **EUR)   # P01A's series, another company
 line("P19A-PFA", "XETRA", "S19", dict(PX["P19A"]), caps=EUR_CAP, **EUR)        # a second line of P19A's company
 line("USX", "XETRA", "S00", dict(PX["P00B"]), caps=EUR_CAP, country="US", currency="EUR")   # a foreign line
 line("NANA", "XETRA", "SNAN", dict(PX["P20B"]), caps=EUR_CAP, **EUR)
@@ -353,6 +350,11 @@ for i in range(1, 20):
     line(f"N{i:02d}", "ZG19", "G", listed(205))
 for i in range(1, 21):
     line(f"M{i:02d}", "ZG20", "G", listed(205))
+# 20 candidates, two of them one series: a leg of 19
+for i in range(1, 19):
+    line(f"V{i:02d}", "ZG20TWIN", "G", listed(205))
+for i in (1, 2):
+    line(f"VT{i}", "ZG20TWIN", "G", {d: i * wave(d) for d in span(T19, END)})
 FETCH_BOOK = {"Cut31": [f"C{i:02d}" for i in range(1, 31)], "Bars": ["B200"], "Offs": ["ISB"],
               "Floor": ["TWB", "TWC"]}
 
@@ -415,6 +417,8 @@ def leg(*exchanges):
         pairs_universe.fetch_universe(WH, con, list(exchanges), YEARS)
         counts = pairs_universe.build_candidates(con, YEARS, 1, 1.0, 30, 200)
         pairs_universe.fetch_prices(WH, con, None, [BENCH if exchanges == ("XETRA",) else "SPY"])
+        if exchanges[0] not in ("ZLIM", "ZFLAT"):   # legs made of lines that move as one
+            pairs_universe.drop_twins(con, counts, 1, 1.0, 200)
         return con, counts
     return cached(exchanges, build)
 
@@ -646,7 +650,8 @@ def fixture_problems():
     if off0["entered"] != P(0, 1, 2, 3, 5, 7, 10, 15, 16, 17, 18, 19) or off0["missing"] != 4:
         out.append(f"2020 at offset 0: {off0['entered']} entered, {off0['missing']} missing exits")
     if (counts[2019]["candidates"], counts[2019]["sectors"], counts[2020]["candidates"], counts[2020]["same_company"],
-            counts[2020]["no_cost_cap"]) != (16, 8, 59, 1, 1):
+            counts[2020]["no_cost_cap"], counts[2020]["twins"]) != (
+                16, 8, 59, 1, 1, [{"kept": "P01A", "dropped": "P01AX", "corr": 1.0}]):
         out.append(f"the main leg's universe counts: {counts}")
     for exchange, entered, books in (("ZCASH", 2, (0, 0)), ("ZTHREE", 3, (2, 3)), ("ZFLAT", 0, (0, 0)), ("ZSIG", 2, (0, 0))):
         m = model(ranked(leg(exchange)[0], 2020)[:20], 2020, bounds={})
@@ -898,7 +903,7 @@ def fetch_checks(mod):
         if symbols != {s for v in wanted.values() for s in v} | {"SPY"}:
             yield f"fetch leg at offset {offset}: prices of {sorted(symbols)}"
         con.close()
-    for exchange, some in (("ZG20", True), ("ZG19", False), ("ZNONE", False)):
+    for exchange, some in (("ZG20", True), ("ZG19", False), ("ZG20TWIN", False), ("ZNONE", False)):
         got = mod.fetch_data_via_api(WH, [exchange])
         if (got is not None) != some:
             yield f"a leg of {exchange[2:]} candidates: {'skipped' if some else 'run'}"
