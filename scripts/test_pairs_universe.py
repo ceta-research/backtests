@@ -617,12 +617,12 @@ NAN_GUARD = re.compile(r"\s+AND\s+NOT\s+isnan\(\s*correlation\s*\)", re.I)
 HAS_FILING = "has_filing = \"symbol IN (SELECT k.symbol FROM key_metrics k WHERE k.period = 'FY' AND k.marketCap > 0)\""
 BUYABLE = ("ORDER BY CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,\n"
            "                         LENGTH(d.symbol)")
-ISIN_STEP = ('s["isin"] = isin_dedup_sql(s["sized"], t, offset_days, min_leg_price,\n'
+ISIN_STEP = ('s["isin"] = isin_dedup_sql(s["floored"], t, offset_days, min_leg_price,\n'
              '                               window_days=ENTRY_WINDOW_DAYS, prices_table="entry_px")')
 FX_WINDOW = "utc_epoch(end - timedelta(days=FX_MAX_STALE_DAYS)), utc_epoch(end)"
 ENTRY_FETCH = "date(y, 1, 1), date(y, 1, 1) + timedelta(days=ENTRY_WINDOW_DAYS + 1)) for y in years)"
 ENTRY_END = "utc_epoch(first + timedelta(days=ENTRY_WINDOW_DAYS))"
-ISIN_OFFSET = 'isin_dedup_sql(s["sized"], t, offset_days, min_leg_price,'
+ISIN_OFFSET = 'isin_dedup_sql(s["floored"], t, offset_days, min_leg_price,'
 LAG_LOAD = '    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter, verbose=verbose)\n'
 MUTANTS = {
     # a: listed through the formation year
@@ -664,15 +664,25 @@ MUTANTS = {
     "oldest profile row": ("ORDER BY p.fetchedAtEpoch DESC NULLS LAST", "ORDER BY p.fetchedAtEpoch ASC NULLS LAST"),
     "undated filing loaded": (" AND dateEpoch IS NOT NULL\n", "\n"),
     "listing rule dropped": ("listing = campaign_listing_condition(exchanges)", 'listing = ""'),
+    # the size floor, before d and e
+    "no size floor": ("WHERE size_usd >= {MIN_SIZE_USD}", "WHERE true"),
+    "a line on the floor refused": ("WHERE size_usd >= {MIN_SIZE_USD}", "WHERE size_usd > {MIN_SIZE_USD}"),
+    "a line a cent under the floor admitted": ("MIN_SIZE_USD = 100_000.0 ", "MIN_SIZE_USD = 99_999.99 "),
+    "floor in the quote currency": ("b.med_tv / f.per_usd AS size_usd", "CASE WHEN b.med_tv >= 100000 THEN b.med_tv / f.per_usd + 1e5 - 1e5 "
+                                    "WHEN f.per_usd > 0 THEN 1.0 END AS size_usd"),
+    "floor after the ISIN pick": ('isin_dedup_sql(s["floored"], t,', 'isin_dedup_sql(s["sized"], t,'),
+    "floor after the picks": ('s["floored"] = f"""\n        SELECT * FROM ({s["sized"]}) _s WHERE size_usd >= {MIN_SIZE_USD}"""',
+                              's["floored"] = s["sized"]'),
+    "thin lines counted as same-ISIN lines": ('"same_isin": floored - isin', '"same_isin": sized - isin'),
     # f: the cut, after d and e
-    "dedup after the cut": ('isin_dedup_sql(s["sized"], t,', 'isin_dedup_sql(_cut_sql(s["sized"], top_n), t,'),
+    "dedup after the cut": ('isin_dedup_sql(s["floored"], t,', 'isin_dedup_sql(_cut_sql(s["floored"], top_n), t,'),
     # stands in for "no tie-break": DuckDB's own order among equals changes from run to run
     "cut ties in hash order": ("ORDER BY c.size_usd DESC, c.symbol) AS rnk", "ORDER BY c.size_usd DESC, hash(c.symbol)) AS rnk"),
     "cut tie-break reversed":("ORDER BY c.size_usd DESC, c.symbol) AS rnk", "ORDER BY c.size_usd DESC, c.symbol DESC) AS rnk"),
     "cut keeps the smallest": ("ORDER BY c.size_usd DESC, c.symbol", "ORDER BY c.size_usd, c.symbol"),
     "cut one line wider": ("WHERE rnk <= {int(top_n)}", "WHERE rnk <= {int(top_n) + 1}"),
     # d: same ISIN
-    "no ISIN dedup": (ISIN_STEP, 's["isin"] = s["sized"]'),
+    "no ISIN dedup": (ISIN_STEP, 's["isin"] = s["floored"]'),
     "ISIN dedup always at offset 0": (ISIN_OFFSET, ISIN_OFFSET.replace("offset_days", "0")),
     "ISIN dedup always at offset 1": (ISIN_OFFSET, ISIN_OFFSET.replace("offset_days", "1")),
     # e: company links and the pick
@@ -691,7 +701,7 @@ MUTANTS = {
     "pick: size before symbol length": ("LENGTH(d.symbol), d.size_usd DESC, d.symbol",
                                         "d.size_usd DESC, LENGTH(d.symbol), d.symbol"),
     "pick: smaller size first": ("LENGTH(d.symbol), d.size_usd DESC,", "LENGTH(d.symbol), d.size_usd,"),
-    "pick: symbol tie-break reversed": ("d.size_usd DESC, d.symbol) AS _co_rn", "d.size_usd DESC, d.symbol DESC) AS _co_rn"),
+    "pick: symbol tie-break reversed": ('d.size_usd DESC, d.symbol"""', 'd.size_usd DESC, d.symbol DESC"""'),
     "pick: entry floor exclusive": ("px.adjClose >= {float(min_leg_price)}", "px.adjClose > {float(min_leg_price)}"),
     "entry window a day longer": ("ENTRY_WINDOW_DAYS = 10 ", "ENTRY_WINDOW_DAYS = 11 "),
     "entry window a day shorter": ("ENTRY_WINDOW_DAYS = 10 ", "ENTRY_WINDOW_DAYS = 9 "),

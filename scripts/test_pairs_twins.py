@@ -70,6 +70,7 @@ line("COA", "Corr", base), line("COB", "Corr", prices(correlated_returns(0.99496
 line("CUA", "CorrUnder", base), line("CUB", "CorrUnder", prices(correlated_returns(0.99494, BASE)))   # to 0.9949
 line("RA", "Same", base), line("RB", "Same", prices(off_on(32)))
 line("RUA", "SameUnder", base), line("RUB", "SameUnder", prices(off_on(33)))
+line("RZA", "OneStill", base), line("RZB", "OneStill", prices([0.0 if i in MOVING[:33] else r for i, r in enumerate(BASE)]))
 line("TIA", "Within", prices(SLOW)), line("TIB", "Within", prices(SHIFT(0.00009)))
 line("TOA", "Beyond", prices(SLOW)), line("TOB", "Beyond", prices(SHIFT(0.00011)))
 flat = {d: 50.0 for d in Y19}
@@ -98,6 +99,9 @@ line("S1", "SectorOne", base), line("S2", "SectorTwo", base)
 # twins in 2019 and not in 2020, candidates of both trading years
 line("YA", "Years", {**base, **prices(BASE, span(D20, date(2020, 12, 29)))}, None, years=(2020, 2021))
 line("YB", "Years", {**base, **prices(WIDE, span(D20, date(2020, 12, 29)))}, None, years=(2020, 2021))
+# a twin that is a candidate of the next year only; a kept line later in the alphabet than its twin
+line("LYA", "NextYear", base), line("LYB", "NextYear", base, years=(2021,))
+line("ZK", "Order", base), line("AAALONG", "Order", base)
 # the smallest candidate of the year and one of the two without a cost cap are dropped
 line("MIA", "Smallest", base, size=1.5e5, cap=None), line("MIB", "Smallest", base, size=1e5, cap=None)
 DUP_DAY = date(2019, 7, 1)   # DPB prints this day a second time, 50% higher
@@ -109,7 +113,7 @@ DROPPED = {   # {trading year: {dropped line: (the kept line it is a twin of, th
            "BU": ("BULONG", ONE), "GA": ("GALONG", ONE), "ATLONG": ("AT", ONE), "LELONG": ("LE", ONE),
            "SZA": ("SZB", ONE), "EQB": ("EQA", ONE), "OFA": ("OFB", ONE), "THB": ("THA", ONE), "THC": ("THA", ONE),
            "CHB": ("CHA", None), "ENMID": ("ENA", None), "YB": ("YA", ONE), "MIB": ("MIA", ONE),
-           "DPB": ("DPA", None)},
+           "DPB": ("DPA", None), "AAALONG": ("ZK", ONE)},
     2021: {}, 2022: {}}
 AT_OFFSET0 = {"OFB": ("OFA", ONE), "GALONG": ("GA", ONE)}   # what replaces OFA's and GA's rows at offset 0
 
@@ -256,8 +260,8 @@ class Profiles:
                 ("NMA", "X4", None, "Same Name (A)", True, 9), ("NMBB", "X5", None, "Same Name", True, 9),
                 ("BHP", "X6", None, "Five", True, 9), ("BBL", "X7", None, "Six", True, 9),       # named
                 ("O'X", "X8", None, "Seven", True, 9), ("O'XX", "X8", None, "Eight", True, 9),   # a quote
-                ("OLD", "X9", None, "Nine", True, 9), ("OLDER", "X9", None, "Ten", True, 1),     # an ISIN it had
-                ("OLDER", "X10", None, "Ten", True, 9),
+                ("OLD", "X9", None, "Nine", True, 9), ("OLDER", "X10", None, "Ten", True, 9),
+                ("OLDER", "X9", None, "Ten", True, 1),                                           # an ISIN it had
                 ("DE", "X11", None, "Eleven", False, 9), ("DEAD", "X11", None, "Twelve", True, 9),   # outside `where`
                 ("ALONE", "X12", None, "Thirteen", True, 9)):
             c.execute("INSERT INTO profile VALUES (?, 'NYSE', 'Tech', 'US', 'USD', ?, ?, ?, ?, false, false, ?)",
@@ -298,7 +302,66 @@ def screen_checks(mod):
             yield f"leave_out_sql on {table}: left {left}"
 
 
-MUTANTS = {}
+DUP_ORDER = "ORDER BY p.trade_date, p.adjClose DESC NULLS LAST)"
+WINDOW = "p.trade_date >= '{year - 1}-01-01' AND p.trade_date < '{year}-01-01'"
+KEPT_TEST = "if a not in dropped and b not in dropped:"
+BUYABLE = "CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,"
+MUTANTS = {
+    # the test itself
+    "correlation of 0.995 is not a twin": ("4) >= {TWIN_CORR}", "4) > {TWIN_CORR}"),
+    "correlation of 0.9949 is a twin": ("TWIN_CORR = 0.995 ", "TWIN_CORR = 0.9949 "),
+    "correlation not rounded": ("ROUND(CORR({a}, {b}), 4) >=", "CORR({a}, {b}) >="),
+    "no same-return test": ("        OR AVG(CASE", "        OR false AND AVG(CASE"),
+    "same return on exactly 90% is not a twin": (">= {TWIN_SAME_SHARE}), false)", "> {TWIN_SAME_SHARE}), false)"),
+    "same return on 89% is a twin": ("TWIN_SAME_SHARE = 0.9 ", "TWIN_SAME_SHARE = 0.89 "),
+    "days on which neither line moves count": ("\n           FILTER (WHERE {a} <> 0 OR {b} <> 0)", ""),
+    "only days on which both move count": ("{a} <> 0 OR {b} <> 0", "{a} <> 0 AND {b} <> 0"),
+    "returns 0.00011 apart are the same": ("TWIN_SAME_TOL = 1e-4 ", "TWIN_SAME_TOL = 1.2e-4 "),
+    "returns 0.00009 apart differ": ("TWIN_SAME_TOL = 1e-4 ", "TWIN_SAME_TOL = 8e-5 "),
+    "an undefined correlation can be a twin": ("COALESCE(isfinite(CORR({a}, {b})) AND (", "COALESCE((CORR({a}, {b}) IS NOT NULL) AND ("),
+    "twin test NULL without a correlation": ('return f"""COALESCE(isfinite(', 'return f"""NULLIF(isfinite('),
+    "a screen pair needs no finite correlation": ('return f"(isfinite(CORR({a}, {b})) AND NOT', 'return f"(true AND NOT'),
+    "a screen pair can be a twin": ('AND NOT {twin_sql(a, b)})"', 'AND true)"'),
+    # the pairs compared
+    "199 common days are enough": ("HAVING COUNT(*) >= {int(min_days)} AND", "HAVING COUNT(*) >= {int(min_days) - 1} AND"),
+    "200 common days are not enough": ("HAVING COUNT(*) >= {int(min_days)} AND", "HAVING COUNT(*) > {int(min_days)} AND"),
+    "sectors compared": ("ON a.trade_date = b.trade_date AND a.sector = b.sector", "ON a.trade_date = b.trade_date"),
+    "the bar before the formation year read": (WINDOW, WINDOW.replace(">= '{year - 1}-01-01'", ">= '{year - 2}-12-31'")),
+    "the bar after the formation year read": (WINDOW, WINDOW.replace("< '{year}-01-01'", "<= '{year}-01-01'")),
+    "the trading year's bars read": (WINDOW, "p.trade_date >= '{year}-01-01' AND p.trade_date < '{year + 1}-01-01'"),
+    "another year's candidates compared": ("WHERE d.yr = {year}", "WHERE d.yr >= {year}"),
+    "a day printed twice taken low first": (DUP_ORDER, DUP_ORDER.replace("DESC NULLS LAST", "ASC")),
+    # the line kept
+    "kept: not the buyable line": (BUYABLE, ""),
+    "kept: entry floor exclusive": ("px.adjClose >= {float(min_leg_price)}", "px.adjClose > {float(min_leg_price)}"),
+    "kept: always at offset 1": ('_entry_bar_sql(year, offset_days, "prices_cache")', '_entry_bar_sql(year, 1, "prices_cache")'),
+    "kept: always at offset 0": ('_entry_bar_sql(year, offset_days, "prices_cache")', '_entry_bar_sql(year, 0, "prices_cache")'),
+    "kept: size before symbol length": ("LENGTH(d.symbol), d.size_usd DESC, d.symbol", "d.size_usd DESC, LENGTH(d.symbol), d.symbol"),
+    "kept: the smaller line": ("LENGTH(d.symbol), d.size_usd DESC,", "LENGTH(d.symbol), d.size_usd,"),
+    "kept: the last symbol": ("d.size_usd DESC, d.symbol\"\"\"", "d.size_usd DESC, d.symbol DESC\"\"\""),
+    # more than two lines
+    "a twin of a dropped line goes too": (KEPT_TEST, "if b not in dropped:"),
+    "a dropped line listed once per twin": (KEPT_TEST, "if a not in dropped:"),
+    # the list and the counts
+    "twins stay in the list": ("        if dropped:\n            con.execute", "        if False:\n            con.execute"),
+    "twins dropped from every year": ('"DELETE FROM candidates WHERE yr = ? AND symbol', '"DELETE FROM candidates WHERE ? > 0 AND symbol'),
+    "counts of before the drop": ("twins=twins, **_candidate_counts(con, year))", "twins=twins)"),
+    "twins in no order": ('key=lambda t: (t["kept"], t["dropped"])', 'key=lambda t: t["dropped"]'),
+    # one company by name, and the screens' terms
+    "no named companies": ("        if a in lines and b in lines:\n            union((a, b))", "        pass"),
+    "a named line alone fails": ("if a in lines and b in lines:", "if True:"),
+    "a named pair missing": ('("CCL", "CUK"), ', ""),
+    "a cut profile list accepted": ('    """, strict=True)', '    """)'),
+    "other lines: no retry on a rate limit": ("rows = _waiting(client).query(", "rows = client.query("),
+    "other lines: every profile row": ("        QUALIFY {_PROFILE_RANK} = 1\n", ""),
+    "other lines: the oldest profile row": ("ORDER BY p.fetchedAtEpoch DESC NULLS LAST", "ORDER BY p.fetchedAtEpoch ASC NULLS LAST"),
+    "other lines: the screen's filter ignored": ("FROM profile p WHERE {where}\n        QUALIFY", "FROM profile p\n        QUALIFY"),
+    "other lines: the first symbol kept, not the shortest": ("key=lambda s: (len(s), s)):", "key=lambda s: s):"),
+    "other lines: the kept lines returned": ("sorted(set(keys) - set(kept.values()))", "sorted(kept.values())"),
+    "leave-out term on no line": ('    if not symbols:\n        return ""\n    names', '    names'),
+    "quote not doubled": ('",".join(symbols).replace("\'", "\'\'")', '",".join(symbols)'),
+    "leave-out column ignored": ("AND {column} NOT IN", "AND symbol NOT IN"),
+}
 
 
 def failures(src, first_only=False):

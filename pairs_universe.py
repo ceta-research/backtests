@@ -31,10 +31,11 @@ from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_
                         remove_price_oscillations, utc_date, utc_epoch)
 
 LAG_RULES = LAG_RULES_V2
-MIN_SIZE_USD = 100_000.0
-TWIN_CORR = 0.995
-TWIN_SAME_SHARE = 0.9
-TWIN_SAME_TOL = 1e-4
+MIN_SIZE_USD = 100_000.0      # smallest median daily traded value of a candidate
+TWIN_CORR = 0.995             # two lines are one price series from this return correlation on
+TWIN_SAME_SHARE = 0.9         # or when this share of the days either moves show the same return,
+TWIN_SAME_TOL = 1e-4          # to within this
+# One company each, though nothing in the profiles or prices links the two lines.
 SAME_COMPANY = (("BBL", "BHP"), ("CCL", "CUK"), ("BEP-UN.TO", "BEPC.TO"), ("QSP-UN.TO", "QSR.TO"),
                 ("TATAMTRDVR.NS", "TMPV.NS"), ("BHARTIARTL.NS", "E1AIRTELPP.NS"))
 LISTED_GRACE_DAYS = 10        # the last positive-volume bar is at most this far before year end
@@ -54,10 +55,9 @@ UNIVERSE_NOTES = {
     "filing": "operating-company test: at least one FY key_metrics row with a market cap, dated at any "
               "time, so a filing first made after the formation year admits a line to that year",
     "size": f"formation-year median of daily close x volume, at least {MIN_SIZE_USD:,.0f} USD at the year-end rate",
-    "same_series": "same-sector twins have a finite formation-year return correlation over at least the minimum "
-                   f"common days and either a correlation of at least {TWIN_CORR} rounded to four decimals "
-                   f"or returns differing by less than {TWIN_SAME_TOL} on at least {TWIN_SAME_SHARE:.0%} "
-                   "of days when either moves",
+    "same_series": "two lines of a sector are one price series when their formation-year daily returns correlate at "
+                   f"{TWIN_CORR} or more, or are the same to within {TWIN_SAME_TOL} on at least {TWIN_SAME_SHARE:.0%} "
+                   "of the days either moves",
     "cost_cap": f"latest FY market cap readable on the trading year's first day under the lag rule (lag_rule), "
                 f"its period end at most {COST_CAP_MAX_AGE_DAYS} days before it, in USD at the same rate; "
                 "none: the smallest-cap cost tier",

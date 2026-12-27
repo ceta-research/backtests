@@ -154,18 +154,14 @@ def run_universe(cr, verbose=False):
     print(f"\nMin market cap: ${MIN_MKTCAP_USD/1e9:.0f}B | Universe: US only")
 
 
-def sector_exclusions(cr, sectors):
-    """Choose one eligible line per company across all sectors in this run."""
-    quoted = ", ".join("'{}'".format(s.replace("'", "''")) for s in sectors)
-    where = f"""{US_LINES} AND p.sector IN ({quoted})
-        AND p.symbol IN (SELECT symbol FROM key_metrics WHERE {CAP_FILTER})"""
+def other_lines_term(cr):
+    """The term that keeps one line of each company, the same in a one-sector run and a --global one."""
+    where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM key_metrics WHERE {CAP_FILTER})"
     return leave_out_sql(other_lines(cr, where), "p.symbol")
 
 
-def run_sector(cr, sector, verbose=False, leave_out=None):
-    """Run pairwise correlation screen for one sector."""
-    if leave_out is None:
-        leave_out = sector_exclusions(cr, [sector])
+def run_sector(cr, sector, leave_out, verbose=False):
+    """Run pairwise correlation screen for one sector. leave_out: other_lines_term's."""
     sql = SECTOR_PAIRS_SQL.format(
         sector=sector.replace("'", "''"),
         us_lines=US_LINES,
@@ -261,9 +257,9 @@ def main():
 
     if args.global_screen:
         all_pairs = []
-        leave_out = sector_exclusions(cr, SECTORS)
+        leave_out = other_lines_term(cr)
         for sector in SECTORS:
-            rows = run_sector(cr, sector, verbose=args.verbose, leave_out=leave_out)
+            rows = run_sector(cr, sector, leave_out, verbose=args.verbose)
             same_ind = sum(1 for r in rows if r.get("same_industry"))
             print(f"  {sector:<30} {len(rows):>5} pairs ({same_ind} same-industry)")
             all_pairs.extend(rows)
@@ -276,7 +272,7 @@ def main():
             save_csv(all_pairs, args.output)
 
     elif args.sector:
-        rows = run_sector(cr, args.sector, verbose=args.verbose)
+        rows = run_sector(cr, args.sector, other_lines_term(cr), verbose=args.verbose)
         print(f"Sector: {args.sector}")
         print()
         print_pairs(rows)
@@ -288,7 +284,7 @@ def main():
         sector = "Energy"
         print(f"Running demo sector: {sector}")
         print("(Use --sector <name> for a specific sector, or --global for all)\n")
-        rows = run_sector(cr, sector, verbose=args.verbose)
+        rows = run_sector(cr, sector, other_lines_term(cr), verbose=args.verbose)
         print_pairs(rows)
 
 
