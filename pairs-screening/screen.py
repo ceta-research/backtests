@@ -30,6 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from pairs_universe import distinct_sql, leave_out_sql, other_lines
 
 # Minimum correlation threshold (Gatev et al. 2006: 0.80 is industry standard)
 MIN_CORRELATION = 0.80
@@ -60,23 +61,28 @@ SECTORS = [
     "Consumer Defensive",
 ]
 
-UNIVERSE_SQL = f"""
-WITH mktcap AS (
+US_LINES = """p.country = 'US'
+      AND p.sector IS NOT NULL
+      AND p.symbol NOT LIKE '%.%'
+      AND p.symbol NOT LIKE '%-%'
+      AND LENGTH(p.symbol) <= 5"""
+
+CAP_FILTER = f"""period = 'FY'
+      AND marketCap IS NOT NULL
+      AND marketCap > {MIN_MKTCAP_USD}"""
+MKTCAP_SQL = f"""
     SELECT symbol, marketCap,
         ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) AS rn
     FROM key_metrics
-    WHERE period = 'FY'
-      AND marketCap IS NOT NULL
-      AND marketCap > {MIN_MKTCAP_USD}
+    WHERE {CAP_FILTER}"""
+
+UNIVERSE_SQL = """
+WITH mktcap AS ({mktcap_sql}
 ),
 universe AS (
     SELECT p.symbol, p.sector, p.industry
     FROM profile p JOIN mktcap m ON p.symbol = m.symbol AND m.rn = 1
-    WHERE p.country = 'US'
-      AND p.sector IS NOT NULL
-      AND p.symbol NOT LIKE '%.%'
-      AND p.symbol NOT LIKE '%-%'
-      AND LENGTH(p.symbol) <= 5
+    WHERE {us_lines} {leave_out}
 )
 SELECT sector, COUNT(*) AS stocks
 FROM universe
@@ -85,23 +91,14 @@ ORDER BY stocks DESC
 """
 
 SECTOR_PAIRS_SQL = """
-WITH mktcap AS (
-    SELECT symbol, marketCap,
-        ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) AS rn
-    FROM key_metrics
-    WHERE period = 'FY'
-      AND marketCap IS NOT NULL
-      AND marketCap > {min_mktcap}
+WITH mktcap AS ({mktcap_sql}
 ),
 sector_stocks AS (
     SELECT p.symbol, p.sector, p.industry, m.marketCap
     FROM profile p JOIN mktcap m ON p.symbol = m.symbol AND m.rn = 1
-    WHERE p.country = 'US'
+    WHERE {us_lines}
       AND p.sector = '{sector}'
-      AND p.sector IS NOT NULL
-      AND p.symbol NOT LIKE '%.%'
-      AND p.symbol NOT LIKE '%-%'
-      AND LENGTH(p.symbol) <= 5
+      {leave_out}
 ),
 daily_ret AS (
     SELECT symbol, CAST(date AS DATE) AS trade_date,
@@ -135,6 +132,7 @@ GROUP BY a.symbol, b.symbol, sa.sector, sa.industry, sb.industry,
     sa.marketCap, sb.marketCap
 HAVING COUNT(*) >= {min_common_days}
   AND CORR(a.ret, b.ret) >= {min_corr}
+  AND {distinct_returns}
   AND GREATEST(sa.marketCap, sb.marketCap)
       / NULLIF(LEAST(sa.marketCap, sb.marketCap), 0) <= {max_mktcap_ratio}
 ORDER BY correlation DESC
@@ -145,7 +143,8 @@ def run_universe(cr, verbose=False):
     """Show current universe size by sector."""
     if verbose:
         print("Fetching universe stats...\n")
-    rows = cr.query(UNIVERSE_SQL, verbose=verbose)
+    sql = UNIVERSE_SQL.format(mktcap_sql=MKTCAP_SQL, us_lines=US_LINES, leave_out=other_lines_term(cr))
+    rows = cr.query(sql, verbose=verbose)
     total = sum(r["stocks"] for r in rows)
     print(f"{'Sector':<30} {'Stocks':>6}")
     print("-" * 38)
@@ -156,11 +155,20 @@ def run_universe(cr, verbose=False):
     print(f"\nMin market cap: ${MIN_MKTCAP_USD/1e9:.0f}B | Universe: US only")
 
 
-def run_sector(cr, sector, verbose=False):
-    """Run pairwise correlation screen for one sector."""
+def other_lines_term(cr):
+    """The term that keeps one line of each company, the same in a one-sector run and a --global one."""
+    where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM key_metrics WHERE {CAP_FILTER})"
+    return leave_out_sql(other_lines(cr, where, f"DATE '{LOOKBACK_DATE}'", MIN_COMMON_DAYS), "p.symbol")
+
+
+def run_sector(cr, sector, leave_out, verbose=False):
+    """Run pairwise correlation screen for one sector. leave_out: other_lines_term's."""
     sql = SECTOR_PAIRS_SQL.format(
-        sector=sector,
-        min_mktcap=MIN_MKTCAP_USD,
+        sector=sector.replace("'", "''"),
+        us_lines=US_LINES,
+        mktcap_sql=MKTCAP_SQL,
+        leave_out=leave_out,
+        distinct_returns=distinct_sql("a.ret", "b.ret"),
         lookback_date=LOOKBACK_DATE,
         min_common_days=MIN_COMMON_DAYS,
         min_corr=MIN_CORRELATION,
@@ -250,8 +258,9 @@ def main():
 
     if args.global_screen:
         all_pairs = []
+        leave_out = other_lines_term(cr)
         for sector in SECTORS:
-            rows = run_sector(cr, sector, verbose=args.verbose)
+            rows = run_sector(cr, sector, leave_out, verbose=args.verbose)
             same_ind = sum(1 for r in rows if r.get("same_industry"))
             print(f"  {sector:<30} {len(rows):>5} pairs ({same_ind} same-industry)")
             all_pairs.extend(rows)
@@ -264,7 +273,7 @@ def main():
             save_csv(all_pairs, args.output)
 
     elif args.sector:
-        rows = run_sector(cr, args.sector, verbose=args.verbose)
+        rows = run_sector(cr, args.sector, other_lines_term(cr), verbose=args.verbose)
         print(f"Sector: {args.sector}")
         print()
         print_pairs(rows)
@@ -276,7 +285,7 @@ def main():
         sector = "Energy"
         print(f"Running demo sector: {sector}")
         print("(Use --sector <name> for a specific sector, or --global for all)\n")
-        rows = run_sector(cr, sector, verbose=args.verbose)
+        rows = run_sector(cr, sector, other_lines_term(cr), verbose=args.verbose)
         print_pairs(rows)
 
 
