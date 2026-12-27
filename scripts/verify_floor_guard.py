@@ -1700,6 +1700,8 @@ def cohort_wiring(topic, source):
             problems.append(f"{fn.name} must return its output")
         # A later dict entry, subscript assignment or update would shadow the helper.
         owned = {"cash_periods", "invested_periods", "total_rebalances", "n_periods", "window_label",
+                 "window_truncated", "unmeasured_periods", "measured_start", "measured_end",
+                 "requested_start", "requested_end", "benchmark_symbol", "benchmark_first_date",
                  "cash_periods_ltp", "invested_periods_ltp"}
         for node in ast.walk(fn):
             if isinstance(node, ast.Dict):

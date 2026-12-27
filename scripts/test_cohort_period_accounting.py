@@ -269,6 +269,18 @@ class Scan(unittest.TestCase):
 
 
 class SourceGuard(unittest.TestCase):
+    def test_window_overwrites(self):
+        for topic in BOOKS:
+            src = (ROOT / topic / "backtest.py").read_text()
+            for key in ("window_truncated", "unmeasured_periods", "measured_start", "measured_end",
+                        "requested_start", "requested_end", "benchmark_symbol", "benchmark_first_date",
+                        "benchmark_name"):
+                with self.subTest(topic=topic, key=key):
+                    # Write once in the builder and once in the runner. The display name belongs to the topic.
+                    mutant = src.replace("    return output", f'    output["{key}"] = "other"\n    return output')
+                    problems = gate.cohort_wiring(topic, mutant)
+                    self.assertEqual(len(problems), 0 if key == "benchmark_name" else 2, problems)
+
     def test_wiring(self):
         self.assertFalse(gate.cohort_problems(ROOT))
         with tempfile.TemporaryDirectory() as tmp:
