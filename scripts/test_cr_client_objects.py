@@ -66,6 +66,11 @@ class Store:
         self.base = BASE
 
     def send(self, request, **options):
+        resp = self.answer(request, options)
+        resp.request, resp.url = request, request.url
+        return resp
+
+    def answer(self, request, options):
         self.requests.append(request)
         self.options.append(options)
         storage = request.url.startswith(STORAGE)
@@ -196,7 +201,7 @@ class ObjectTests(unittest.TestCase):
         self.assertEqual(self.store.files, {"a": b"from disk"})
         self.assertEqual(len(self.store.bodies), 2)
         for body in self.store.bodies:
-            self.assertEqual(body.name, path)
+            self.assertEqual(Path(body.name), path)
             self.assertTrue(body.closed)
 
     def test_put_refuses_empty_or_unknown_data_before_any_request(self):
@@ -337,7 +342,6 @@ class ObjectTests(unittest.TestCase):
                     File([b"new data"], length, status=206),
                     File([b"new data"], {**length, "Content-Encoding": "gzip"}),
                     File([b"new", requests.ConnectionError()], length),
-                    File([], {"Location": STORAGE + "elsewhere"}, status=307),
                     File([], status=403)):
             with self.subTest(status=bad.status_code, chunks=bad.chunks):
                 self.store.replies[("GET", "storage")] = bad
@@ -346,6 +350,14 @@ class ObjectTests(unittest.TestCase):
                 self.assertTrue(bad.closed)
                 self.assertEqual(path.read_bytes(), b"new data")
                 self.assertEqual(list(self.folder.iterdir()), [path])
+
+    def test_get_follows_no_redirect(self):
+        self.client.put_object("a", b"1")
+        self.store.sent.clear()
+        self.store.replies[("GET", "storage")] = response(b"1", 307, {"Location": STORAGE + "elsewhere"})
+        with self.assertRaisesRegex(CetaResearchError, "307"):
+            self.client.get_object("a")
+        self.assertEqual(self.store.sent, [("GET", "object"), ("GET", "storage")])
 
     def test_get_into_memory_refuses_a_short_body(self):
         self.client.put_object("a", b"12345678")
