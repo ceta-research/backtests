@@ -178,6 +178,8 @@ def main():
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
+    if not args.timeout > 0:   # nan too
+        parser.error("--timeout must be over 0")
     pending = plan(parser, args.tests)
     sys.stdout.reconfigure(errors="replace")   # a failed test's output may hold what this terminal can't show
     start = time.monotonic()

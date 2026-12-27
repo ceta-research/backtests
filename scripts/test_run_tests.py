@@ -182,7 +182,8 @@ def names(sources):
         code, out, marks = run(sources, tests, *args)
         if code != 0 or marks != {"test_a": [None]}:
             f.append(f"{args}: exit {code}, ran {marks}")
-    for args in (["test_a", "test_nope"], ["other/test_a.py"], [""], ["--jobs", "0"], ["--jobs", "-1"], ["--jobs", "x"]):
+    for args in (["test_a", "test_nope"], ["other/test_a.py"], [""], ["--jobs", "0"], ["--jobs", "-1"], ["--jobs", "x"],
+                 ["--timeout", "0"], ["--timeout", "nan"]):
         code, out, marks = run(sources, tests, *args)
         if code != 2 or marks:
             f.append(f"{args}: exit {code}, ran {marks}")
@@ -304,8 +305,9 @@ def summary(sources):
     if code != 1 or sorted(re.findall(r"test_\w+", end[end.find("Failed:"):])) != ["test_a", "test_b"]:
         f.append(f"the summary's failures: {end}")
     refuses = {**sources, "run_tests": sources["run_tests"].replace('\nif __name__ == "__main__":', REFUSE)}
-    code, out, marks = run(refuses, {"test_a": PASS, "test_z": PASS}, "--jobs", "1")
-    if code != 1 or not line(out, "FAIL", "test_a") or "no more processes" not in out or "test_z" not in marks:
+    code, out, _ = run(refuses, {"test_a": PASS, "test_z": PASS}, "--jobs", "1")
+    if code != 1 or not line(out, "FAIL", "test_a") or "no more processes" not in out or not line(out, "ok", "test_z") \
+            or not out.endswith("\nFailed: test_a\n"):
         f.append(f"a test that can't start: exit {code}, {out}")
     return f
 
@@ -408,6 +410,7 @@ MUTANTS = {
     "unknown names skipped": ("run_tests", 'parser.error(f"unknown test: {test!r}")', "continue", names),
     "started by name": ("run_tests", "in SHARES.items()", "in sorted(SHARES.items())", split),
     "one process called a share": ("run_tests", "if n > 1 else None", "if n else None", split),
+    "a limit that never ends": ("run_tests", "if not args.timeout > 0:", "if args.timeout <= 0:", names),
     "last share omitted": ("run_tests", "range(1, n + 1)", "range(1, n)", split),
     "caller share inherited": ("run_tests", 'env.pop("TEST_SHARE", None)', "pass", split),
     "no job limit": ("run_tests", "len(running) < jobs", "True", crowded),
