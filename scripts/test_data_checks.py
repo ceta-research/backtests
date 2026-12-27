@@ -2759,8 +2759,8 @@ RY_WIRING_MUTANTS = {
     "the screen makes its own yield rule": ("guard=guard,\n                                  yields=yields, verbose",
                                             "guard=guard,\n                                  verbose"),
     "the screen records no prior-year guard": ("dc=dc, ur=ur, guard=guard,\n", "dc=dc, ur=ur,\n"),
-    "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
-    "the hand list never checked for stale entries": ("    yields.check_hand(con)\n", ""),
+    "the yield rule on no leg's hand list": ('YieldGuard("_".join(exchanges))', "YieldGuard()"),
+    "the hand list never checked for stale entries": ("        yields.check_hand(con)\n", ""),
 }
 # rising-yield's synthetic run, at --end-year 2025: the July rebalances 2000 to 2024; every line's FY rows start in
 # 1998, so none has an FY-2 at the first. RY_GAPPY has no current row and AG_BR_ORD has no bars.

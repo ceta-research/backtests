@@ -19,7 +19,7 @@ It covers:
 - lr-3-listed's longest filing lag stays under the hops' 300-day floor;
 - the clip cut: a lookback_clip line's FY rows before its first own day leave, the five receipt listings' and a
   plain line start's stay;
-- screen.py ranks the backtest's names on one date;
+- a day whose entry window holds no bar yet;
 - the committed results: no hand_stale entry, and each leg's hand entries and sha equal the code's (checked on
   made-up files too).
 
@@ -52,7 +52,7 @@ import test_data_checks as tdc  # noqa: E402
 
 D = date(2020, 7, 1)          # the production rebalance date
 FLOOR = 5e8
-CAP = 2e9                     # over FLOOR and over NYSE's 1B threshold, which screen.py reads
+CAP = 2e9                     # over FLOOR
 EX, LEG = "NYSE", "NYSE"
 
 
@@ -238,39 +238,20 @@ def seed(uni, ex, dates):
     return src
 
 
-SCREEN_PATH = os.path.join(ROOT, "rising-yield", "screen.py")
-
-
-def screen_book(src, bars_on=D):
-    """screen.py's picks on D on the MAIN warehouse with entry bars the day after bars_on: it imports the
-    backtest built from src, check M's server query standing in as an empty cap_check, so the cap is the raw one.
-    The client returns no bytes for an empty result, as the API does, so a day with no bar yet reads none."""
-    mod = load(src)
-
-    def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg, verbose=False, require_roe=True):
-        con.execute(du.CAP_INPUTS_DDL)
-        con.execute(du.CAP_CHECK_DDL)
-        return {}
-
-    mod.load_cap_check = load_cap_check
-    saved = sys.modules.get("backtest")
-    sys.modules["backtest"] = mod
-    try:
-        scr = types.ModuleType("ry_screen")
-        scr.__file__ = SCREEN_PATH
-        exec(compile(open(SCREEN_PATH).read(), SCREEN_PATH, "exec"), scr.__dict__)
-        with contextlib.redirect_stdout(io.StringIO()):
-            return [s for s, _, _ in scr.screen(tdc.EmptyBytesClient(seed(MAIN, EX, [bars_on])), [EX], D)]
-    finally:
-        if saved is None:
-            sys.modules.pop("backtest", None)
-        else:
-            sys.modules["backtest"] = saved
-
-
 def fetch(mod, uni, ex, dates):
     with contextlib.redirect_stdout(io.StringIO()):
         return mod.fetch_data_via_api(tdc.FakeClient(seed(uni, ex, dates)), [ex], dates)
+
+
+def book_with_no_bar(mod):
+    """The picks on D on the MAIN warehouse with no bar in D's entry window. The client returns no bytes for an empty
+    result, as the API does."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        con = mod.fetch_data_via_api(tdc.EmptyBytesClient(seed(MAIN, EX, [D - timedelta(days=8)])), [EX], [D])
+    try:
+        return screen(mod, con, D)
+    finally:
+        con.close()
 
 
 def screen(mod, con, d, **kw):
@@ -342,15 +323,13 @@ def failures(src):
         clip = fetch(mod, CLIP, EX, [CLIP_T])
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
-        got_screen = screen_book(src)
-        got_screen_early = screen_book(src, bars_on=D - timedelta(days=8))   # the day's bar not in yet
+        got_no_bar = book_with_no_bar(mod)
         out += committed_check_failures(src) + lag_pin_failures(mod)
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]
     for name, got, want in (("reach c", got_c, book(IN_C)), ("reach b", got_b, book(IN_B)),
                             ("reach a", got_a, book(IN_A)),
-                            ("screen.py, reach c with no hand entry", got_screen, book(IN_A)),
-                            ("screen.py before the day's bar", got_screen_early, book(IN_A))):
+                            ("no bar in the entry window: the", got_no_bar, book(IN_A))):
         if got != want:
             out.append(f"{name} book {got} != {want}")
     g = guard.block()
@@ -383,9 +362,9 @@ def failures(src):
 
 
 def hand_list_failures(mod):
-    """YIELD_HAND as written: each entry a symbol, an ISO period end, a leg PRESETS names, a kind on HAND_KINDS, a
+    """YIELD_HAND as written: each entry a symbol, an ISO period end, a leg GLOBAL_LEGS names, a kind on HAND_KINDS, a
     positive vendor yield and raw cap, and one line of evidence that cites no tracker; no entry twice."""
-    legs, out, seen = {"_".join(ex) for _, ex in mod.PRESETS}, [], set()
+    legs, out, seen = {"_".join(ex) for _, ex in mod.GLOBAL_LEGS}, [], set()
     for e in mod.YIELD_HAND:
         if len(e) != 7:
             out.append(f"hand entry {e[:2]}: {len(e)} fields")
@@ -492,8 +471,9 @@ MUTANTS = {
     "no clip cut": ("    if cut:   # a lookback_clip", "    if False:   # a lookback_clip"),
     "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),
     "four receipt listings cut": ('CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")', 'CLIP_ROWS_KEPT = ("AU",)'),
-    # screen.py before the day's bar
-    "no typed empty price table": ("    if not count:   # no bar yet", "    if False:   # no bar yet"),
+    # an entry window with no bar
+    "no typed empty price table": (
+        '    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS + ", close DOUBLE")\n', ""),
     "every line start cut": (CUT, CUT.replace("in ur.clips if", "in ur.starts if")),
     "clip cut on ratios only": ('for t in ("ratios_cache", "metrics_cache"):', 'for t in ("ratios_cache",):'),
 }
