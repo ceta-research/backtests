@@ -1238,8 +1238,8 @@ Not fixed yet:
   has left them out.
 - The committed results of every rerun topic but 52-week-high read a fiscal-year row 45 days after
   its period end, not from a filing date, so they can use a filing before it was public. The code
-  now reads each row from the day its topic's lag rule makes it readable, its US filing date or its
-  market's deadline elsewhere (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
+  now reads each row from the day its topic's lag rule makes it readable
+  (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
   METHODOLOGY.md said the screens used a filing date until 2026-10-13.
 - The entry-price floor of 1.0 is in local quote units, so it's a different test in every
   market: it almost never binds on lines quoted in pence, South African cents, yen or won,
