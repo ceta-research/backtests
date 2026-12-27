@@ -65,11 +65,12 @@ export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; th
 
 ## Tests and CI gates
 
-There is no CI, Makefile or pre-commit hook: nothing runs on a pull request. Run these from the root before you push; neither needs a key or the network.
+There is no CI, Makefile or pre-commit hook: nothing runs on a pull request. Run this from the root before you push; it needs no key and no network.
 
 ```bash
-for t in scripts/test_*.py; do .venv/bin/python "$t" > /dev/null 2>&1 || echo "FAIL $t"; done   # offline tests, about 35 minutes
-.venv/bin/python scripts/verify_floor_guard.py                                                   # static gates over every topic
+.venv/bin/python scripts/run_tests.py                    # every offline test and the static gates, 8 at a time, about 25 minutes
+.venv/bin/python scripts/run_tests.py test_costs         # one test, or several, while you work
+.venv/bin/python scripts/run_tests.py verify_floor_guard # the static gates over every topic alone
 ```
 
 Two known failures: `scripts/CLAUDE.md`, Offline tests (`test_*.py`) and Scanners.
