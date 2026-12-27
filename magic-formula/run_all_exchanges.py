@@ -19,7 +19,6 @@ from data_utils import add_exit_method_arg, reusable
 from backtest import LAG_RULES
 
 RESULTS_DIR = Path(__file__).parent / "results"
-RESULTS_DIR.mkdir(exist_ok=True)
 
 # Each entry: (universe_name, backtest_args)
 # universe_name matches the key in exchange_comparison.json["exchanges"]
@@ -44,7 +43,7 @@ EXCHANGES = [
 
 SCRIPT = str(Path(__file__).parent / "backtest.py")
 PYTHON = sys.executable
-_ap = argparse.ArgumentParser(add_help=False)
+_ap = argparse.ArgumentParser(description="Run the Magic Formula backtest across all exchanges.")
 add_exit_method_arg(_ap)
 EXIT_METHOD = _ap.parse_known_args()[0].exit_method
 
@@ -153,6 +152,7 @@ def build_comparison(all_results):
 
 
 def main():
+    RESULTS_DIR.mkdir(exist_ok=True)
     print("Magic Formula: Running backtests across all exchanges")
     print(f"Exchanges: {', '.join(name for name, _ in EXCHANGES)}")
     print(f"Results dir: {RESULTS_DIR}")
