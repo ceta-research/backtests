@@ -10,7 +10,7 @@ leg's floor. The picks come before the entry test and cash rule: under 10 names,
 or under 10 with an entry price, the backtest would hold cash.
 
 The signal counts both twins with the same ISIN and counts a symbol twice if it
-has a second cyclical profile row. Annual figures enter on the day lag rule lr-2
+has a second cyclical profile row. Annual figures enter on the day lag rule lr-3-listed
 makes them public. ROE is a fraction. The backtest rebalances only in July.
 On another day the screen shows what a rebalance on that day's filings would decide.
 
