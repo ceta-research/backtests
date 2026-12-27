@@ -39,7 +39,7 @@ from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map, get_local_currency
 from data_utils import LagRule, LAG_RULES_V2
-from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, SCREEN_TRADED_DAYS
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, SCREEN_TRADED_DAYS, US_EXCHANGES
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -84,19 +84,14 @@ GLOBAL_LEGS = [
 ]
 
 
-US_EXCHANGES = {"NYSE", "NASDAQ", "AMEX"}
-
-
 def is_us_exchange(exchanges):
     """Check if running on US exchanges (use true Dow 30)."""
-    if exchanges is None:
-        return False
-    return set(exchanges).issubset(US_EXCHANGES) and len(set(exchanges) & US_EXCHANGES) > 0
+    return bool(exchanges) and set(exchanges).issubset(US_EXCHANGES)
 
 
 def traded_exchanges(exchanges):
     """Where a screen's traded test looks: a US leg ranks the whole Dow, whichever exchange it names."""
-    return sorted(US_EXCHANGES) if is_us_exchange(exchanges) else exchanges
+    return US_EXCHANGES if is_us_exchange(exchanges) else exchanges
 
 
 def leg_rules(exchanges):
