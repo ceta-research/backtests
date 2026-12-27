@@ -111,18 +111,12 @@ def main():
     parser = argparse.ArgumentParser(description="Dividend Coverage screen")
     add_common_args(parser)
     parser.add_argument("--cloud", action="store_true",
-                        help="Run via Code Execution API")
+                        help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
 
     if args.cloud:
-        from cr_client import CetaResearch as CR
-        cr = CR(api_key=args.api_key, base_url=args.base_url)
-        with open(__file__) as f:
-            code = f.read()
-        result = cr.execute_code(code, args=["--preset", args.preset or "us"])
-        print(result.get("stdout", ""))
-        if result.get("stderr"):
-            print(result["stderr"], file=sys.stderr)
+        from cloud_runner import run_this_screen
+        run_this_screen("dividend-coverage", args)
         return
 
     exchanges, universe_name = resolve_exchanges(args)

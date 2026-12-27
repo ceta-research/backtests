@@ -23,7 +23,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch, ExecutionError
-from cloud_runner import run_screen_on_cloud
 
 
 SIMPLE_SCREEN_SQL = """
@@ -69,7 +68,8 @@ ORDER BY s.split_date DESC, s.split_ratio DESC
 def run_screen(args):
     client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-    if args.min_mktcap or args.min_ratio > 1.0:
+    advanced = args.min_mktcap or args.min_ratio > 1.0
+    if advanced:
         sql = ADVANCED_SCREEN_SQL.format(
             days=args.days,
             min_ratio=args.min_ratio,
@@ -88,7 +88,7 @@ def run_screen(args):
         return
 
     # Print table
-    if args.min_mktcap:
+    if advanced:
         headers = ["symbol", "split_date", "split_desc", "split_ratio", "mktcap_bn"]
         print(f"\n{'Symbol':<8}  {'Split Date':<12}  {'Split':<10}  {'Ratio':<6}  {'Mktcap ($B)'}")
         print(f"{'-'*8}  {'-'*12}  {'-'*10}  {'-'*6}  {'-'*12}")
@@ -131,15 +131,11 @@ def main():
     args = parser.parse_args()
 
     if args.cloud:
-        run_screen_on_cloud(
-            script_path=__file__,
-            args=[f"--days={args.days}"] +
-                 ([f"--min-mktcap={args.min_mktcap}"] if args.min_mktcap else []) +
-                 [f"--min-ratio={args.min_ratio}"],
-            api_key=args.api_key,
-        )
-    else:
-        run_screen(args)
+        from cloud_runner import run_this_screen
+        run_this_screen("stock-split", args)
+        return
+
+    run_screen(args)
 
 
 if __name__ == "__main__":
