@@ -75,8 +75,21 @@ def get_spy_cumulative(ref_key, initial=10000):
     return benchmark_cumulative(data, ref_key, initial)
 
 
+def usable_legs(exchanges, filename):
+    """The exchanges a chart can draw. With none, the chart an earlier run left goes too, so it can't be copied."""
+    active = [e for e in exchanges if e in data and data[e]["invested_periods"] > 0
+              and not data[e].get("window_truncated", False)]
+    if not active:
+        print(f"  Skipping {filename}: no data for {exchanges}")
+        (charts_dir / filename).unlink(missing_ok=True)
+    return active
+
+
 def chart_cumulative(exchanges, filename, title, footer_universe):
     """Generate cumulative growth chart for given exchanges vs SPY."""
+    exchanges = usable_legs(exchanges, filename)
+    if not exchanges:
+        return
     fig, ax = plt.subplots(figsize=(12, 6))
 
     spy_years, spy_vals = get_spy_cumulative(exchanges[0])
@@ -88,9 +101,6 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
                 label=f"{benchmark_legend(data, exchanges[0])} ({spy_cagr}% CAGR)", linestyle="--")
 
     for ex_key in exchanges:
-        if (ex_key not in data or data[ex_key]["invested_periods"] == 0
-                or data[ex_key].get("window_truncated", False)):
-            continue
         ex = data[ex_key]
         years, vals = get_cumulative_growth(ex_key)
         cagr = ex["portfolio"]["cagr"]
@@ -129,10 +139,8 @@ def chart_cumulative(exchanges, filename, title, footer_universe):
 
 def chart_annual_bars(exchanges, filename, title, footer_universe):
     """Generate annual returns bar chart for given exchanges vs SPY."""
-    active = [e for e in exchanges if e in data and data[e]["invested_periods"] > 0
-              and not data[e].get("window_truncated", False)]
+    active = usable_legs(exchanges, filename)
     if not active:
-        print(f"  Skipping {filename}: no data for {exchanges}")
         return
 
     ex = data[active[0]]
@@ -399,6 +407,13 @@ chart_annual_bars(
     ["HKSE"], "hongkong_annual_returns.png",
     f"Low P/E Hong Kong vs {benchmark_label(data, 'HKSE')}: Year-by-Year Returns (2000-2024)",
     "HKSE (HKD pegged to USD)"
+)
+
+print("Generating charts for UK...")
+chart_cumulative(
+    ["LSE"], "uk_cumulative_growth.png",
+    f"Growth of $10,000: Low P/E UK vs {benchmark_label(data, 'LSE')} (2000-2025)",
+    "LSE (returns and benchmark in GBP)"
 )
 
 print("Generating comparison charts...")

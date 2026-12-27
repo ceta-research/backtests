@@ -350,6 +350,8 @@ SCOPE_ALLOW = {
     # results file is modified. Gate 6 flagged it correctly before this entry
     # existed -- that is the gate working, and the exemption is deliberate.
     "volume-confirmed-momentum/results/vcm_osl.json",
+    # The published India run etf-crowding's chart generator reads (etf-rebalancing's is in scope as a rerun topic's).
+    "etf-crowding/results/returns_NSE.json",
     # The published runs' market files that pead's and beat-streaks' chart generators read.
     *(f"pead/results/pead_{leg}.json" for leg in (
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",
