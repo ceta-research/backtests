@@ -310,7 +310,26 @@ def real_shares():
 
 CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, share_values, bulk]
 # what: (the file, text in it, its replacement, the check that must fail)
-MUTANTS = {}
+MUTANTS = {
+    "seconds omitted": ("run_tests", "{seconds:6.1f}s  ", "", passing),
+    "gates omitted": ("run_tests", 'names.add("verify_floor_guard")', "pass", passing),
+    "all exits pass": ("run_tests", "failure(code) if done", "None if done", failing),
+    "only positive exits fail": ("run_tests", "failure(code) if done", "failure(max(0, code)) if done", failing),
+    "stop on first failure": ("run_tests", "while (pending or running)",
+                              "while not any(r[2] for r in results) and (pending or running)", failing),
+    "unknown names skipped": ("run_tests", 'parser.error(f"unknown test: {test!r}")', "continue", names),
+    "last share omitted": ("run_tests", "range(1, n + 1)", "range(1, n)", split),
+    "caller share inherited": ("run_tests", 'env.pop("TEST_SHARE", None)', "pass", split),
+    "no job limit": ("run_tests", "len(running) < jobs", "True", crowded),
+    "one job at a time": ("run_tests", "run(pending, args.jobs,", "run(pending, 1,", crowded),
+    "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
+    "tests left running": ("run_tests", "kill_group(proc)\n            output.close()", "output.close()", stopped),
+    "bad share gives all": ("shares", 'raise ValueError(f"invalid TEST_SHARE={value!r}")', "return list(items)",
+                            share_values),
+    "one item late": ("shares", "enumerate(items)", "enumerate(list(items)[1:])", share_values),
+    "rows reversed": ("bulk_rows", "zip(*rows,", "zip(*reversed(rows),", bulk),
+    "ragged rows truncated": ("bulk_rows", ", strict=True", "", bulk),
+}
 
 
 def main():
