@@ -13,7 +13,7 @@ from collections import deque
 from shares import SHARES
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-GRACE = 2   # seconds a stopped test has to clean up
+GRACE = 5   # seconds a stopped test and its children have to clean up
 
 
 def plan(parser, tests):
@@ -40,7 +40,7 @@ def plan(parser, tests):
 
 
 def launch(name, share, output):
-    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", PYTHONUNBUFFERED="1")   # unbuffered: a killed test's output is kept
     env.pop("TEST_SHARE", None)
     if share:
         env["TEST_SHARE"] = share
@@ -56,10 +56,17 @@ def exited(proc):
 
 
 def signal_group(proc, sig):
+    """Signal the test's group; False when nobody is left in it."""
     try:
         os.killpg(proc.pid, sig)
+        return True
     except (ProcessLookupError, PermissionError):
-        pass
+        return False
+
+
+def group_left(proc):
+    proc.poll()   # an ended leader counts as left until it is collected
+    return signal_group(proc, 0)
 
 
 def kill_group(proc):
@@ -68,13 +75,14 @@ def kill_group(proc):
 
 
 def stop_groups(procs):
-    """End tests that still run: SIGTERM first, so one can end what it started in sessions of its own, then SIGKILL."""
+    """End tests that still run: SIGTERM first, so that they and their children can end what they started in sessions
+    of their own, then SIGKILL to each group that isn't empty by then."""
     for proc in procs:
         signal_group(proc, signal.SIGTERM)
-    end = time.monotonic() + GRACE
-    while time.monotonic() < end and not all(map(exited, procs)):
+    end, left = time.monotonic() + GRACE, list(procs)
+    while (left := list(filter(group_left, left))) and time.monotonic() < end:
         time.sleep(0.05)
-    for proc in procs:
+    for proc in left:
         kill_group(proc)
 
 

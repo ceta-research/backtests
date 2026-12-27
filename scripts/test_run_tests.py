@@ -12,6 +12,7 @@ Every mutant of the three files must trip a check.
 Usage:
     python scripts/test_run_tests.py
 """
+import collections
 import contextlib
 import io
 import json
@@ -47,10 +48,11 @@ def child():
 '''
 PASS = MARK + "mark(os.environ.get('TEST_SHARE'))\n"
 FAIL = MARK + "mark()\nprint('what went wrong')\nsys.exit(1)\n"
-DIES = MARK + "mark()\nos.kill(os.getpid(), signal.SIGKILL)\n"
+DIES = MARK + "mark()\nprint('last words')\nos.kill(os.getpid(), signal.SIGKILL)\n"
 SPLIT = MARK + "from shares import share\nmark([os.environ['TEST_SHARE'], share(range(7))])\n"
 SPLIT_FAILS = SPLIT + "sys.exit(os.environ['TEST_SHARE'] == '1/3')\n"
-HANGS = MARK + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\nmark([os.getpid(), child()])\ntime.sleep(120)\n")
+HANGS = MARK + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('got here')\nmark([os.getpid(), child()])\n"
+                "time.sleep(120)\n")
 LEAVES = MARK + "mark([child()])\n"
 # starts a process in a session of its own, which only its SIGTERM handler ends
 TIDIES = MARK + '''p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
@@ -62,6 +64,8 @@ signal.signal(signal.SIGTERM, stop)
 mark([p.pid])
 time.sleep(120)
 '''
+# the same in a child of the test, which itself dies at once on SIGTERM: this file's own test of the runner
+NESTS = TIDIES.replace(MARK, MARK + "if os.fork():\n    time.sleep(120)\n")
 # waits to see two tests at once, then records the most it sees in 0.4 s
 CROWD = MARK + '''live = MARKS / f"live.{os.getpid()}"
 live.touch()
@@ -84,7 +88,9 @@ mark(seen)
 @contextlib.contextmanager
 def folder(sources, tests, shares=None):
     """(the runner's path, the folder its tests leave marks in): `sources` beside made-up `tests` ({name: source}) and
-    a gate that passes, with `shares` as SHARES."""
+    a gate that passes, with `shares` as SHARES. The runner's GRACE is cut, so it ends before that of one running
+    this file does."""
+    sources = {**sources, "run_tests": sources["run_tests"].replace("GRACE = 5", "GRACE = 1")}
     with tempfile.TemporaryDirectory() as tmp:
         scripts, marks = pathlib.Path(tmp, "scripts"), pathlib.Path(tmp, "marks")
         scripts.mkdir()
@@ -158,7 +164,7 @@ def failing(sources):
     """One test that fails, or dies by a signal, or can't print text: the run fails, names it, prints what it printed
     and still runs the rest."""
     f = []
-    for name, src, said in (("exit 1", FAIL, "what went wrong"), ("a signal", DIES, ""),
+    for name, src, said in (("exit 1", FAIL, "what went wrong"), ("a signal", DIES, "last words"),
                             ("bad bytes", MARK + "mark()\nsys.stdout.buffer.write(b'\\xff no text')\nsys.exit(3)\n", "no text")):
         code, out, marks = run(sources, {"test_a": src, "test_z": PASS}, "--jobs", "1", env={"PYTHONIOENCODING": "ascii"})
         if code != 1 or not line(out, "FAIL", "test_a") or said not in out:
@@ -216,12 +222,14 @@ def leftovers(sources):
     f = []
     code, out, marks = run(sources, {"test_h": HANGS}, "--timeout", "2", "test_h")
     left = left_alive(marks["test_h"][0])
-    if code != 1 or not line(out, "FAIL", "test_h") or left:
+    if code != 1 or not line(out, "FAIL", "test_h") or "got here" not in out or left:
         f.append(f"a test over its time: exit {code}, {len(left)} processes left, {out}")
-    code, out, marks = run(sources, {"test_t": TIDIES}, "--timeout", "2", "test_t")
-    left = left_alive(marks["test_t"][0])
-    if code != 1 or left:
-        f.append(f"a test over its time that ends its own session's process: exit {code}, {len(left)} left, {out}")
+    for what, src in (("that ends its own session's process", TIDIES), ("whose child ends its own", NESTS),
+                      ("whose child ignores SIGTERM", LEAVES + "time.sleep(120)\n")):
+        code, out, marks = run(sources, {"test_t": src}, "--timeout", "2", "test_t")
+        left = left_alive(marks["test_t"][0])
+        if code != 1 or left:
+            f.append(f"a test over its time {what}: exit {code}, {len(left)} left, {out}")
     code, out, marks = run(sources, {"test_l": LEAVES}, "test_l")
     left = left_alive(marks["test_l"][0])
     if code != 0 or left:
@@ -263,6 +271,39 @@ def stopped(sources):
     return f
 
 
+def summary(sources):
+    """The run ends with its wall time, its ten slowest processes, slowest first, and every failure's name. A test
+    that can't be started is a failure, and the rest still runs."""
+    slow = {f"test_{i:02d}": MARK + f"time.sleep({0.1 * i})\nmark()\n" for i in range(11)}
+    code, out, _ = run(sources, {**slow, "test_a": FAIL, "test_b": FAIL}, "--jobs", "4")
+    f, end = [], out[out.find("Wall time: "):]
+    rows = [(float(s), name) for s, name in re.findall(r"^ +([\d.]+)s  (\S+)$", end, re.M)]
+    if not re.match(r"Wall time: \d+\.\ds\nSlowest:\n", end) or len(rows) != 10 or rows != sorted(rows, reverse=True):
+        f.append(f"the summary's slowest: {end}")
+    if code != 1 or sorted(re.findall(r"test_\w+", end[end.find("Failed:"):])) != ["test_a", "test_b"]:
+        f.append(f"the summary's failures: {end}")
+
+    mod = load(sources["run_tests"], "run_tests")
+
+    def launch(name, _share, output):
+        if name == "test_a":
+            raise OSError("no more processes")
+        return subprocess.Popen([sys.executable, "-c", ""], stdout=output, start_new_session=True)
+
+    mod.launch, said = launch, io.StringIO()
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        with contextlib.redirect_stdout(said):
+            results, _ = mod.run(collections.deque([("test_a", None), ("test_z", None)]), 1, 20)
+    finally:
+        for s, handler in handlers.items():
+            signal.signal(s, handler)
+    if [(name, bool(why)) for _, name, why in results] != [("test_a", True), ("test_z", False)] \
+            or "no more processes" not in said.getvalue():
+        f.append(f"a test that can't start: {results}, printed {said.getvalue()}")
+    return f
+
+
 def marks_of_ready(marks):
     """The pids test_h marked, or None before it has."""
     try:
@@ -275,6 +316,7 @@ def marks_of_ready(marks):
 
 def load(text, name):
     mod = types.ModuleType(name)
+    mod.__file__ = str(SCRIPTS / f"{name}.py")
     exec(compile(text, name, "exec"), mod.__dict__)
     return mod
 
@@ -349,7 +391,7 @@ def real_shares():
             if not (SCRIPTS / f"{name}.py").exists() or n < 1]
 
 
-CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, share_values, bulk]
+CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, summary, share_values, bulk]
 # what: (the file, text in it, its replacement, the check that must fail)
 MUTANTS = {
     "seconds omitted": ("run_tests", "{seconds:6.1f}s  ", "", passing),
@@ -368,7 +410,14 @@ MUTANTS = {
     "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
     "a stop not named": ("run_tests", "    if stopped:\n        print(", "    if False:\n        print(", stopped),
     "tests left running": ("run_tests", "stop_groups(running)", "pass", stopped),
-    "no time to clean up": ("run_tests", "GRACE = 2", "GRACE = 0", leftovers),
+    "no time to clean up": ("run_tests", "GRACE = 5", "GRACE = 0", leftovers),
+    "only the leader waited for": ("run_tests", "return signal_group(proc, 0)", "return proc.returncode is None", leftovers),
+    "a killed test's output lost": ("run_tests", ', PYTHONUNBUFFERED="1"', "", failing),
+    "the fastest named": ("run_tests", "sorted(results, reverse=True)", "sorted(results)", summary),
+    "every process named": ("run_tests", "[:10]", "", summary),
+    "failures not named": ("run_tests", '", ".join(failed)', "len(failed)", summary),
+    "a test that can't start passes": ("run_tests", 'results.append(report(label, start, f"couldn\'t start: {exc}"))',
+                                       "pass", summary),
     "a closed terminal leaves the tests running": ("run_tests", "signal.SIGTERM, signal.SIGHUP)", "signal.SIGTERM)", stopped),
     "nohup ignored": ("run_tests", "if sig != signal.SIGHUP or signal.getsignal(sig) != signal.SIG_IGN:", "if True:", stopped),
     "a character the terminal can't show": ("run_tests", 'sys.stdout.reconfigure(errors="replace")', "pass", failing),
