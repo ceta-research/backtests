@@ -39,11 +39,12 @@ region_keys = set(re.findall(r"['\"]([^'\"]+)['\"]\s*:", m.group(1))) if m else 
 # April per-region files for figure diff
 april = {}
 for f in glob.glob(f"{glob.escape(str(BT))}/{topic}/results/*_*.json"):
-    if "exchange_comparison" in f: continue
+    filename = os.path.basename(f)
+    if "exchange_comparison" in filename: continue
     try:
         d = json.load(open(f))
         if isinstance(d, dict) and "portfolios" in d:
-            april[os.path.basename(f)] = d
+            april[filename] = d
     except Exception:
         pass
 if not april:

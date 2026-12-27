@@ -17,6 +17,7 @@ Usage:
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -284,7 +285,7 @@ def apply_writes_only_the_named_topic(mod, tmp):
 
 
 def chart_tools_read_their_own_checkout(mod, tmp):
-    root = Path(tmp) / "other checkout"
+    root = Path(tmp) / "exchange_comparison" / "other checkout [1]"
     scripts = root / "scripts"
     scripts.mkdir(parents=True)
     topic = root / "fixture"
@@ -296,11 +297,18 @@ def chart_tools_read_their_own_checkout(mod, tmp):
         need(getattr(tool, function)("fixture")[2] == 0, f"{name} would change an empty generator")
     (root / "data_utils.py").write_text("LOCAL_INDEX_BENCHMARKS = {}\n")
     (root / "chart_utils.py").write_text("RESULT_KEY_TO_EXCHANGE = {}\n")
-    (Path(tmp) / "new.json").write_text('{"US": {}}')
     check = shutil.copy(Path(ROOT) / "scripts/check_rerun_vintage.py", scripts)
-    result = subprocess.run([sys.executable, "-I", check, "fixture", "new.json"], cwd=tmp,
-                            capture_output=True, text=True)
-    need(result.returncode == 0 and "REGION_MAP keys=['TEST']" in result.stdout, result.stderr or result.stdout)
+    results = topic / "results"
+    results.mkdir()
+    region = {"benchmark_name": "SPY", "benchmark_symbol": "SPY",
+              "portfolios": {"high": {"cagr": 5}, "sp500": {"cagr": 4}}}
+    (results / "test_region.json").write_text(json.dumps(region))
+    for cagr, code, message in ((5, 0, "REGION_MAP keys=['TEST']"), (7, 1, "HI-DRIFT +2.00pp")):
+        region["portfolios"]["high"]["cagr"] = cagr
+        (Path(tmp) / "new.json").write_text(json.dumps({"US": {}, "TEST": region}))
+        result = subprocess.run([sys.executable, "-I", check, "fixture", "new.json"], cwd=tmp,
+                                capture_output=True, text=True)
+        need(result.returncode == code and message in result.stdout, result.stderr or result.stdout)
 
 
 def cli_refusals_and_content_dir(mod, tmp):
