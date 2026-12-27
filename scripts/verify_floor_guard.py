@@ -37,7 +37,7 @@ Gates:
                (scripts/cost_conventions.py); where a topic's backtest.py writes that
                convention, each of its committed files with a cost_model states one; where it
                writes lag_rule, each of its committed data-checks files carries its version's
-               block (lr-1 or lr-2), unless scripts/lag_pins.json pins it, by its sha256, as a
+               block, unless scripts/lag_pins.json pins it, by its sha256, as a
                file from before the move; and a file or comparison node on ur-7 or later is cleared,
                by its bytes, in its topic's record of scripts/instrument_scan.py
  16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
@@ -130,7 +130,7 @@ SCOPE_ALLOW = {
     "52-week-high/screen.py",
     # The live screen runs dividend-growth's own fetch and screen: ur-5, the streak rules and check M's floor.
     "dividend-growth/screen.py",
-    # The live screen runs rising-yield's own fetch and screen: ur-6, lr-1, the yield rule and check M's floor.
+    # The live screen runs rising-yield's own fetch and screen: ur-6, lr-3-listed, the yield rule and check M's floor.
     "rising-yield/screen.py",
     # The live screens run dividend-sustainability's, price-to-sales' and dcf-discount's own fetch and screen.
     "dividend-sustainability/screen.py",
