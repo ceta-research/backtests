@@ -224,11 +224,13 @@ def stopped(sources):
                 time.sleep(0.05)
             p.send_signal(sig)
             try:
-                p.communicate(timeout=20)
+                out, _ = p.communicate(timeout=20)
             except subprocess.TimeoutExpired:
                 p.kill()
-                p.communicate()
+                out, _ = p.communicate()
                 f.append(f"{sig.name}: the runner didn't stop")
+            if "Stopped before the end" not in out:
+                f.append(f"{sig.name}: the runner doesn't say it was stopped: {out}")
             left = left_alive(pids or [])
             if not pids or left or p.returncode == 0 or "test_z" in marks_of(marks):
                 f.append(f"{sig.name}: exit {p.returncode}, {len(left)} of {pids} left, ran {sorted(marks_of(marks))}")
@@ -338,6 +340,7 @@ MUTANTS = {
     "no job limit": ("run_tests", "len(running) < jobs", "True", crowded),
     "one job at a time": ("run_tests", "run(pending, args.jobs,", "run(pending, 1,", crowded),
     "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
+    "a stop not named": ("run_tests", "    if stopped:\n        print(", "    if False:\n        print(", stopped),
     "tests left running": ("run_tests", "kill_group(proc)\n            output.close()", "output.close()", stopped),
     "bad share gives all": ("shares", 'raise ValueError(f"invalid TEST_SHARE={value!r}")', "return list(items)",
                             share_values),

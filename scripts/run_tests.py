@@ -146,6 +146,8 @@ def main():
     pending = plan(parser, args.tests)
     start = time.monotonic()
     results, stopped = run(pending, args.jobs, args.timeout)
+    if stopped:
+        print("Stopped before the end: not every test ran")
     print(f"Wall time: {time.monotonic() - start:.1f}s")
     print("Slowest:")
     for elapsed, label, _ in sorted(results, reverse=True)[:10]:
