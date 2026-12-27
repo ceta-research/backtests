@@ -23,7 +23,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Next check: 2027-03-26
 - Reported to FMP: Not yet
 - What it does: On Johannesburg (JNB) lines, mostly from 2003 to 2018, the adjusted close of some days uses another adjustment factor than the days around it, so a single day can read as a jump of up to several times the price that reverses the next day. Most of these days had no trades, and many were public holidays. FMP's live data no longer shows this on the lines checked, but the table still holds the older rows.
-- What to do: Drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. Drop a bar with no volume only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years.
+- What to do: First drop the bars with no volume, but only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years. Then drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. The other way round, the filter drops about twice as many good bars, since it takes good bars near a wrong one for the spike.
 
 ### Some Indian dividend rows are about 86 times too large
 
@@ -34,7 +34,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
 - Reported to FMP: 2026-12-26, no reply recorded
-- What it does: On some NSE and BSE lines the dividend reads about 86 times too large, as if multiplied by a US dollar to rupee rate: HINDPETRO on 2021-07-08 reads 1,972.40 for a dividend of 22.75. FMP has corrected most of the NSE lines checked, but DONEAR is still wrong there, and the table still holds the rows from before the correction. In it, adjDividend is larger than the close on 166 NSE rows, and at least 255 BSE rows on 15 lines are about 86 times the same company's NSE dividend of that date. On BSE, adjDividend is also about 1.5 to 20 times NSE's on about 5,000 rows, mostly by the factor of a later split or bonus. BSE lines weren't checked at FMP.
+- What it does: On some NSE and BSE lines the dividend reads about 86 times too large, as if multiplied by a US dollar to rupee rate: HINDPETRO on 2021-07-08 reads 1,972.40 for a dividend of 22.75. FMP has corrected most of the NSE lines checked, but DONEAR is still wrong there, and the table still holds the rows from before the correction. In it, adjDividend is larger than the close on 166 NSE rows, and at least 255 BSE rows on 15 lines are about 86 times the same company's NSE dividend of that date. On BSE, adjDividend is also about 1.5 to 20 times NSE's on about 5,000 rows, mostly by the factor of a later split or bonus. BSE lines weren't checked at FMP, and the report to FMP covers NSE lines only.
 - What to do: Either drop any row whose adjDividend is above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index. The 20% cut leaves in a few of the wrong rows, where the real dividend is tiny: the adjDividend of V-Mart's BSE line on 2022-08-18 reads 65.02 for 0.75, against a close of 2,972. It also keeps most of the BSE rows a split factor too large, so where a company has both lines, make the cut on each and take the lower adjDividend of what is left. Take the higher one instead when dividend equals adjDividend on both rows, no split or bonus followed and the two differ by less than 20 times. There, two dividends usually share the date and NSE's row has only one of them: TCS on 2023-01-16 reads 75 on BSE and 8 on NSE. Checked against the cash companies paid, this picks the right side on about 97% of the rows that could be judged. Don't cut on dividend: it isn't adjusted for later splits, so the cut would drop many good rows.
 
 ### Many income statements carry the period end as their filing date
@@ -108,6 +108,54 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Reported to FMP: 2026-12-26, no reply recorded
 - What it does: From 2020-01-02 to 2021-10-01, most one-minute bars under FISV belong to Frank's International, which traded as FI then: they sit at 1.49 to 5.44 dollars, among Fiserv's own at 75 to 127. The Fiserv bars for those minutes are missing. Daily prices on the days checked are Fiserv's.
 - What to do: In those dates leave out FISV one-minute bars under 20 dollars and expect gaps, or start a FISV intraday test on 2021-10-04.
+
+### Some US lines switch between two price scales from one day to the next
+
+- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`, `fmp.stock_prices_non_split_adjusted_daily`
+- Scope: At least HUBB, RLI, UVV, HBAN, TM and SJW, mostly 1972 to 1990, NGLOY 2005 to 2024 and HWM-P 2014 to 2017; 271 lines checked
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: Some lines jump to a second price scale for a day or some weeks and back again, often on a day without trades. RLI closes at 0.0525, 0.1050 and 0.0525 on 3, 4 and 5 September 1974, and TM at 4.85, 3.30 and 4.85 on 18, 19 and 20 March 1980. SJW shows it only in the dividend-adjusted prices, the other seven in every daily price table that holds those years.
+- What to do: On these US lines, drop days without volume first. Then look for a move over 18% that the opposite move undoes within 40 trading days, and leave that stretch out, or leave the line out of a test that covers those years.
+
+### Dividend-adjusted prices of some US lines jump far more in a day than the price itself
+
+- Data: `fmp.stock_prices_dividend_adjusted_daily`, `fmp.dividend_calendar`
+- Scope: At least BCO, DHR, FMC, HPQ, SXT, UL and WMB, one to five days each, 1984 to 2016; 271 lines checked
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: On some lines the dividend-adjusted price jumps up on a single day while the plain close hardly moves. On all of them but SXT, the dividend list holds for that day the value of a spin-off that the plain close already leaves out, or a dividend far too large. SXT has none listed. BCO rises from 4.22 to 21.84 on 3 November 2008, when its plain close goes from 27.03 to 27.34. All earlier adjusted prices of the line are then too low, and a return across that day is far too high.
+- What to do: Divide the adjusted close by the plain daily close and compare it from day to day. Where it rises by more than 15%, look up that day's adjDividend in the dividend list, and don't measure a return across the day unless the plain close fell by about that much. With no entry, don't measure it either.
+
+### Daily prices of some US lines aren't adjusted for an old split or spin-off
+
+- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`
+- Scope: At least MO 2008, NX 2008, EFX 2001, LEN 1997 and TRV 1986, one day each; 271 lines checked
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: On some lines the price falls by 40% to 70% on the day of an old split or spin-off, because the earlier prices were not adjusted for it. MO goes from 73.83 to 22.20 on 31 March 2008. The dividend-adjusted price has the same fall, except on NX.
+- What to do: Check a one-day fall over 35% against the company's own history before you use it, and read it as a loss only when no split or spin-off explains it.
+
+### The first prices of 1970 stand on another scale than later ones on four lines
+
+- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_non_split_adjusted_daily`, `fmp.stock_prices_dividend_adjusted_daily`
+- Scope: CTY.L, BGCG.L, NX and MO, 1970-01-01 to 1970-03-10; 271 lines checked; BGCG.L also up to 1995-06-08
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: Up to 10 March 1970 four lines stand on another price scale than afterwards. MO closes at 0.084 that day and at 0.333 the next. For the other three FMP has no later price until 1995 (CTY.L), 2020 (BGCG.L) and 1980 (NX). The table keeps older rows for them that start on 5 March 1973, and against those CTY.L goes from 923 to 13.13, BGCG.L from 425 to 6.52 and NX from 0.35 to 1.32. BGCG.L also doubles on 9 June 1995, from 76.75 to 153.50: a 2 for 1 split is listed that day, but the price itself didn't fall.
+- What to do: Start MO on 11 March 1970, CTY.L and NX on 5 March 1973, and BGCG.L on 9 June 1995.
 <!-- END fmp-known-defects -->
 
 ---
