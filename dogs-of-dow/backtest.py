@@ -39,6 +39,7 @@ from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map, get_local_currency
 from data_utils import LagRule, LAG_RULES_V2
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, SCREEN_TRADED_DAYS, US_EXCHANGES
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -49,6 +50,7 @@ DOGS_COUNT = 10          # Top 10 by yield
 BLUECHIP_COUNT = 30      # Blue-chip universe size (non-US)
 MIN_STOCKS = 5           # Hold cash if fewer qualify
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V2
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
@@ -58,13 +60,42 @@ SUBUNIT_CCY = {"GBp": "GBP", "ZAc": "ZAR", "ILA": "ILS"}  # quoted in 1/100 of t
 FX_MAX_STALE_DAYS = 7  # newest USDxxx close on/before the entry bar, at most this old
 SIZE_CEILING_MULT = 15000  # x the leg's floor: a larger size is a data error, no slot (largest real ~7,100x, smallest corrupt ~27,000x)
 
+# The markets run_all_exchanges.py runs, ordered by expected data quality
+# Excluded exchanges (see DATA_QUALITY_ISSUES.md):
+#   ASX, SAO — broken adjClose (unadjusted stock splits, >1000x price ratios)
+GLOBAL_LEGS = [
+    ("US_MAJOR", ["NYSE", "NASDAQ", "AMEX"]),
+    ("BSE", ["BSE"]),
+    ("NSE", ["NSE"]),
+    ("XETRA", ["XETRA"]),
+    ("HKSE", ["HKSE"]),
+    ("SHZ", ["SHZ"]),
+    ("SHH", ["SHH"]),
+    ("KSC", ["KSC"]),
+    ("TSX", ["TSX", "TSXV"]),
+    ("SET", ["SET"]),
+    ("TAI", ["TAI"]),
+    ("STO", ["STO"]),
+    ("SIX", ["SIX"]),
+    ("JPX", ["JPX"]),
+    ("LSE", ["LSE"]),
+    ("JNB", ["JNB"]),
+    ("SAU", ["SAU"]),
+]
+
 
 def is_us_exchange(exchanges):
     """Check if running on US exchanges (use true Dow 30)."""
-    if exchanges is None:
-        return False
-    us_codes = {"NYSE", "NASDAQ", "AMEX"}
-    return set(exchanges).issubset(us_codes) and len(set(exchanges) & us_codes) > 0
+    return bool(exchanges) and set(exchanges).issubset(US_EXCHANGES)
+
+
+def traded_exchanges(exchanges):
+    """Where a screen's traded test looks: a US leg ranks the whole Dow, whichever exchange it names."""
+    return US_EXCHANGES if is_us_exchange(exchanges) else exchanges
+
+
+def leg_rules(exchanges):
+    return {"mktcap_min": get_mktcap_threshold(exchanges), "use_dow": is_us_exchange(exchanges)}
 
 
 def major_ccy_sql(col):
@@ -72,7 +103,7 @@ def major_ccy_sql(col):
     return f"CASE {col} " + " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in SUBUNIT_CCY.items()) + f" ELSE {col} END"
 
 
-def fetch_fx(client, con, rebalance_dates, verbose=False):
+def fetch_fx(client, con, price_windows, verbose=False):
     """fx_cache(ccy, fx_epoch, per_usd): USDxxx closes for the leg's currency and every other one a cap or quote is in."""
     ccys = [r[0] for r in con.execute(f"""
         SELECT DISTINCT c FROM (
@@ -84,7 +115,7 @@ def fetch_fx(client, con, rebalance_dates, verbose=False):
     n = 0
     if ccys:
         wins = " OR ".join(f"(dateEpoch >= {utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))}"
-                           f" AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})" for d in rebalance_dates)
+                           f" AND dateEpoch <= {utc_epoch(end)})" for d, end in price_windows)
         # USDxxx (units per USD), not xxxUSD: EURUSD stops in 2026-02 while USDEUR runs on.
         # One row per currency and day, so the screen's ASOF pick is the same every run.
         n = query_parquet(client, f"""
@@ -100,15 +131,19 @@ def fetch_fx(client, con, rebalance_dates, verbose=False):
     return n
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None, win=None, provisional=False):
     """Fetch financial data and load into DuckDB.
 
     For US: also fetches Dow 30 membership.
     For non-US: fetches market cap data for blue-chip selection.
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
+    A provisional non-US screen also fetches recent trades and their FX for stand-in bars.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
+    win = win if win is not None else RunWindow.typed()
     # Campaign listing rule: XETRA/SIX home country, LSE pence lines.
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -124,6 +159,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     con.execute("SET memory_limit='4GB'")
 
     use_dow = is_us_exchange(exchanges)
+    # end covers get_prices' [d+1, d+11] with offset_days=1
+    lookback = timedelta(days=SCREEN_TRADED_DAYS - 1 if provisional and not use_dow else 0)
+    price_windows = [(d - lookback, win.fetch_end(d, 11)) for d in rebalance_dates]
 
     # 1. Universe
     if use_dow:
@@ -159,7 +197,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 
     if use_dow:
         sym_filter_sql = "symbol IN (SELECT symbol FROM dowjones_constituent)"
-    # symbol -> ISIN (+ live, home-currency flags) for screen_dogs' same-security dedup, every leg.
+    # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
 
     # 2. Market cap data (for blue-chip selection on non-US, and for cost tiers)
@@ -170,6 +208,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         WHERE period = 'FY' AND marketCap IS NOT NULL AND {sym_filter_sql}
     """
     count = query_parquet(client, metrics_sql, con, "metrics_cache", verbose=verbose)
+    typed_if_empty(con, "metrics_cache", count, "symbol VARCHAR, marketCap DOUBLE, reportedCurrency VARCHAR,"
+                                                " filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
 
     if not use_dow:
@@ -181,11 +221,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
             WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}
         """
         count = query_parquet(client, shares_sql, con, "shares_cache", verbose=verbose, limit=5000000)
-        if not count:  # query_parquet's empty-result placeholder has none of the columns
-            con.execute("DROP TABLE shares_cache")
-            con.execute("CREATE TABLE shares_cache(symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")
+        typed_if_empty(con, "shares_cache", count, "symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT")
         print(f"    -> {count} rows")
-        fetch_fx(client, con, rebalance_dates, verbose=verbose)
+        fetch_fx(client, con, price_windows, verbose=verbose)
 
     # 3. Dividend yield data (FY for historical screening)
     print("  Fetching financial ratios (dividend yield)...")
@@ -195,6 +233,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         WHERE period = 'FY' AND {sym_filter_sql}
     """
     count = query_parquet(client, ratios_sql, con, "ratios_cache", verbose=verbose)
+    typed_if_empty(con, "ratios_cache", count, "symbol VARCHAR, dividendYield DOUBLE, dividendPerShare DOUBLE,"
+                                               " filing_epoch BIGINT, period VARCHAR")
     print(f"    -> {count} rows")
     fy_caches = ["metrics_cache", "ratios_cache"]
     if not use_dow:
@@ -204,8 +244,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     # 4. Prices (at rebalance dates)
     print("  Fetching prices...")
     date_conditions = []
-    for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+    for d, end in price_windows:
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -236,6 +275,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     """
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS + ", close DOUBLE")
+    if lookback:
+        # Kept apart, so prices_cache holds the entry windows a run fetches and the cleaning below reads no other bar.
+        con.execute("CREATE TABLE recent_bars AS SELECT * FROM prices_cache")
+        con.execute("DELETE FROM prices_cache WHERE NOT (" + " OR ".join(
+            f"trade_epoch BETWEEN {utc_epoch(d + lookback)} AND {utc_epoch(end)}" for d, end in price_windows) + ")")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -243,7 +288,37 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch):
+def entry_bars(con, target_date, offset_days, provisional):
+    """(first, lo, hi, table): the bars the size and the dedup read, in table from lo, first days after target_date,
+    to hi, the end of the entry window.
+
+    On a provisional day the table holds one bar a line, its entry bar, buyable or not, else its last traded bar up
+    to target_date, and the window opens SCREEN_TRADED_DAYS - 1 days before target_date to take both.
+    """
+    shifted = target_date + timedelta(days=offset_days)
+    lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=10))
+    if not provisional:
+        return offset_days, lo, hi, "prices_cache"
+
+    first = 1 - SCREEN_TRADED_DAYS
+    since = utc_epoch(target_date + timedelta(days=first))
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE provisional_prices AS
+        SELECT symbol, trade_epoch, adjClose, close FROM (
+            SELECT symbol, trade_epoch, adjClose, close, trade_epoch AS entry_epoch
+            FROM prices_cache
+            WHERE trade_epoch BETWEEN {lo} AND {hi}
+            UNION ALL
+            SELECT symbol, trade_epoch, adjClose, close, NULL
+            FROM recent_bars
+            WHERE trade_epoch BETWEEN {since} AND {utc_epoch(target_date)} AND volume > 0 AND adjClose > 0)
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY entry_epoch ASC NULLS LAST,
+            trade_epoch DESC, adjClose DESC NULLS LAST, close DESC NULLS LAST) = 1
+    """)
+    return first, since, hi, "provisional_prices"
+
+
+def size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table):
     """The non-US size CTEs, ending in `sized`: one row per line with an FY market cap or share count.
 
     size is the smaller of the cap restated from its reportedCurrency and entry close x shares
@@ -253,8 +328,6 @@ def size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch):
     entry_usable(1.0). Binds the key_metrics bounds in order (rebalance epoch, earliest period end).
     Each FY row used must be readable on the rebalance date under lr-2.
     """
-    shifted = target_date + timedelta(days=offset_days)
-    lo, hi = utc_epoch(shifted), utc_epoch(shifted + timedelta(days=10))
     stale = FX_MAX_STALE_DAYS * 86400
     subunits = ", ".join(f"'{k}'" for k in SUBUNIT_CCY)
 
@@ -282,7 +355,7 @@ def size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch):
                 SELECT symbol, trade_epoch, adjClose, close,
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST,
                         close DESC NULLS LAST) AS rn
-                FROM prices_cache
+                FROM {prices_table}
                 WHERE trade_epoch >= {lo} AND trade_epoch <= {hi}
             ),
             base AS (
@@ -316,7 +389,8 @@ def size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch):
     """
 
 
-def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset_days=1, excluded=False):
+def screen_stocks(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset_days=1, excluded=False,
+                  figures=False, provisional=False):
     """Screen for Dogs (top yielders in blue-chip universe).
 
     For US (use_dow=True): Rank all Dow 30 members by yield, pick top 10.
@@ -327,6 +401,9 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
     Returns list of (symbol, market_cap) tuples; the non-US cap is the size. excluded=True (non-US)
     returns instead how many lines with a reported cap at or above the floor the size rule drops:
     (no entry price, no size, priced with a size over the ceiling).
+    With figures=True each tuple also includes the dividend yield it is ranked on, and a Dow member with no
+    readable cap has None where the backtest's cost tiers take 100 billion.
+    With provisional=True a non-US line with no entry bar stands on its last recent traded bar.
     """
     target_epoch = utc_epoch(target_date)
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
@@ -346,7 +423,7 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
                 FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?
             )
-            SELECT r.symbol, COALESCE(m.marketCap, 100000000000) as marketCap, r.dividendYield
+            SELECT r.symbol, COALESCE(m.marketCap, 100000000000) as marketCap, r.dividendYield, m.marketCap AS filed_cap
             FROM latest_ratios r
             JOIN universe u ON r.symbol = u.symbol
             LEFT JOIN latest_metrics m ON r.symbol = m.symbol AND m.rn = 1
@@ -354,14 +431,16 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
         """
         # One row per ISIN BEFORE the top-10 cut; 1.0 is the filter_returns floor this topic prices with.
         rows = con.execute(f"""
-            SELECT symbol, marketCap
+            SELECT symbol, {"filed_cap" if figures else "marketCap"}, dividendYield
             FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})
             ORDER BY dividendYield DESC, symbol
             LIMIT ?
         """, [target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
     else:
         # High Yield Blue Chips: top 30 by size, then top 10 by yield
-        lines = size_lines_sql(target_date, offset_days, target_epoch, earliest_epoch)
+        first, lo, hi, prices_table = entry_bars(con, target_date, offset_days, provisional)
+        window = offset_days + 10 - first  # days from lo to hi
+        lines = size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table)
         ceiling = mktcap_min * SIZE_CEILING_MULT  # inclusive, tested with the floor before the dedup
         if excluded:
             return con.execute(lines + """
@@ -380,7 +459,7 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
         rows = con.execute(f"""
             WITH bluechips AS (
                 SELECT symbol, marketCap
-                FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})
+                FROM ({isin_dedup_sql(candidates, target_date, first, 1.0, window_days=window, prices_table=prices_table)})
                 WHERE priced
                 ORDER BY marketCap DESC, symbol
                 LIMIT ?
@@ -391,7 +470,7 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
                 FROM ratios_cache
                 WHERE avail_epoch <= ? AND filing_epoch >= ?
             )
-            SELECT b.symbol, b.marketCap
+            SELECT b.symbol, b.marketCap, r.dividendYield
             FROM bluechips b
             JOIN latest_ratios r ON b.symbol = r.symbol AND r.rn = 1
             WHERE r.dividendYield > 0
@@ -400,14 +479,14 @@ def screen_dogs(con, target_date, use_dow=True, mktcap_min=1_000_000_000, offset
         """, [target_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,
               target_epoch, earliest_epoch, DOGS_COUNT]).fetchall()
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def size_excluded(con, rebalance_dates, mktcap_min, offset_days=1):
-    """Results block: lines per rebalance the blue-chip size rule drops (screen_dogs excluded=True)."""
+    """Results block: lines per rebalance the blue-chip size rule drops (screen_stocks excluded=True)."""
     keys = ("no_entry_price", "no_size", "over_ceiling")
-    by = {d.isoformat(): dict(zip(keys, screen_dogs(con, d, use_dow=False, mktcap_min=mktcap_min,
-                                                     offset_days=offset_days, excluded=True)))
+    by = {d.isoformat(): dict(zip(keys, screen_stocks(con, d, use_dow=False, mktcap_min=mktcap_min,
+                                                       offset_days=offset_days, excluded=True)))
           for d in rebalance_dates[:-1]}
     tot = {k: sum(p[k] for p in by.values()) for k in keys}
     return {"total": sum(tot.values()), **tot, "by_period": by}
@@ -423,8 +502,8 @@ def run_backtest(con, rebalance_dates, use_dow=True, use_costs=True, verbose=Fal
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_dogs(con, entry_date, use_dow=use_dow, mktcap_min=mktcap_min,
-                                offset_days=offset_days)
+        portfolio = screen_stocks(con, entry_date, use_dow=use_dow, mktcap_min=mktcap_min,
+                                  offset_days=offset_days)
 
         if len(portfolio) < MIN_STOCKS:
             bench_return = get_benchmark_return(
@@ -567,8 +646,9 @@ def main():
     exchanges, universe_name = resolve_exchanges(args)
     frequency = args.frequency or DEFAULT_FREQUENCY
     use_costs = not args.no_costs
-    use_dow = is_us_exchange(exchanges)
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    rules = leg_rules(exchanges)
+    use_dow = rules["use_dow"]
+    mktcap_threshold = rules["mktcap_min"]
 
     from cli_utils import get_risk_free_rate
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
@@ -594,7 +674,7 @@ def main():
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency)
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)

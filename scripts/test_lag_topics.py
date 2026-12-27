@@ -992,7 +992,6 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           # The prices pick from these scores: no FY row is read after them.
           "52-week-low": lambda mod, exchanges: (mod.compute_piotroski_scores, {}),
           "oversold-quality": lambda mod, exchanges: (mod.compute_piotroski, {}),
-          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
               "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
           "income-quality": lambda mod, exchanges: (mod.classify_stocks, {}),

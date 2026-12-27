@@ -20,7 +20,7 @@ this. Results record, per rebalance and in total, the lines whose reported cap c
 but which had no entry price, no size, or (priced) a size over the ceiling.
 
 Every case drives the topic's real fetch_data_via_api (a fake client running its SQL on a local
-DuckDB) and screen_dogs; main() is run end to end for the results. Every mutant of the topic's
+DuckDB) and screen_stocks; main() is run end to end for the results. Every mutant of the topic's
 source must trip its own named check.
 
 Usage:
@@ -160,7 +160,7 @@ def cuts(mod, bluechips, dogs):
 def sizes(mod, con, floor, offset_days=1):
     """{symbol: size} of every line the screen admits (both cuts opened wide, every line pays a dividend)."""
     with cuts(mod, 999, 999):
-        return dict(mod.screen_dogs(con, D, use_dow=False, mktcap_min=floor, offset_days=offset_days))
+        return dict(mod.screen_stocks(con, D, use_dow=False, mktcap_min=floor, offset_days=offset_days))
 
 
 # ---- Hong Kong leg (HKD), floor 2e9. USDxxx closes, dated against the entry bar (BAR = D+1). ----
@@ -425,10 +425,10 @@ def failures(mod, src):
     def the_cuts():
         con, _ = fetch(mod, source(CUT), ["SET"])
         with cuts(mod, 4, 999):
-            got = mod.screen_dogs(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
+            got = mod.screen_stocks(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
         chk(got == CUT_BLUECHIPS, f"cut blue chips {got} != {CUT_BLUECHIPS}")
         with cuts(mod, 4, 2):
-            got = mod.screen_dogs(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
+            got = mod.screen_stocks(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
         chk(got == CUT_BOOK, f"cut book {got} != {CUT_BOOK}")
 
     def counters():
@@ -463,7 +463,7 @@ def failures(mod, src):
     def us():
         src_db = source(US, dow=[ln["sym"] for ln in US], bench=["SPY"])
         con, sqls = fetch(mod, src_db, ["NYSE", "NASDAQ", "AMEX"])
-        got = mod.screen_dogs(con, D, use_dow=True, offset_days=1)
+        got = mod.screen_stocks(con, D, use_dow=True, offset_days=1)
         chk(got == US_BOOK, f"us book {got} != {US_BOOK}")
         tables = {r[0] for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
         # lr-2 reads US filing dates from income_statement. The Dow still fetches no shares or FX.
@@ -487,7 +487,7 @@ RUNNER_KEY = ('**({} if use_dow else {"size_excluded": size_excluded(con, rebala
 
 def runner_failures(text):
     """run_all_exchanges.py can't run offline: its results must carry the same block, off the Dow leg only."""
-    ok = RUNNER_KEY in text and "is_us_exchange, size_excluded," in text and "offset_days=1,\n" in text
+    ok = RUNNER_KEY in text and "leg_rules, size_excluded," in text and "offset_days=1,\n" in text
     return [] if ok else ["runner: results record size_excluded at run_backtest's offset_days"]
 
 
@@ -516,10 +516,10 @@ P_SCREEN = "mktcap_min, ceiling, BLUECHIP_COUNT,"
 P_COUNT = "[target_epoch, earliest_epoch, ceiling, mktcap_min]"
 LEG_CCY = '[get_local_currency(exchanges) or "USD"]'
 FX_FROM = "utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))"
-FX_TO = "AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})"
+FX_TO = "AND dateEpoch <= {utc_epoch(end)})"
 SHS_FETCH = "WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}"
-RETYPE = ('            con.execute("DROP TABLE shares_cache")\n            con.execute("CREATE TABLE shares_cache('
-          'symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")\n')
+RETYPE = ('        typed_if_empty(con, "shares_cache", count, '
+          '"symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT")\n')
 
 
 def cut_on(figure):
@@ -669,11 +669,11 @@ MUTANTS = {
     "quarterly share counts fetched": ([(SHS_FETCH, SHS_FETCH.replace("period = 'FY'", "period <> 'FY'"))], "hk size BSM.HK"),
     "share fetch without the leg's filter": ([(SHS_FETCH, SHS_FETCH.replace(" AND {sym_filter_sql}", ""))],
                                              "lse fetch: every query"),
-    "empty share fetch keeps the placeholder": ([(RETYPE, "            pass\n")], "sau"),
+    "empty share fetch keeps the placeholder": ([(RETYPE, "")], "sau"),
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "hk fetch: one FX query"),
     "FX fetch starts a day late": ([(FX_FROM, FX_FROM.replace("FX_MAX_STALE_DAYS)", "FX_MAX_STALE_DAYS - 1)"))],
                                    "offset 0 size DAY0.HK"),
-    "FX fetch ends a day early": ([(FX_TO, FX_TO.replace("days=11", "days=10"))], "hk size DAY11.HK"),
+    "FX fetch ends a day early": ([(FX_TO, FX_TO.replace("end", "end - timedelta(days=1)"))], "hk size DAY11.HK"),
     "FX fetch without the leg's own rate": ([("SELECT UNNEST([l.ccy, s.c]) AS c", "SELECT UNNEST([s.c]) AS c")],
                                             "hk fetch: one FX query"),
     # the counters and the results

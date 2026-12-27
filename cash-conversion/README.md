@@ -127,9 +127,10 @@ for pair in us:US_MAJOR india:India germany:XETRA china:China hongkong:HKSE japa
   python3 cash-conversion/backtest.py --preset "${pair%%:*}" --output "cash-conversion/results/ccc_metrics_${pair##*:}.json"
 done
 
-# Screen current low-CCC stocks (live TTM data)
-python3 cash-conversion/screen.py
+# Live screen of the Low CCC book (see Known limits)
 python3 cash-conversion/screen.py --preset india
+python3 cash-conversion/screen.py --exchange NYSE --date 2026-04-01 --csv    # a given day; --json, --output FILE
+python3 cash-conversion/screen.py --global                                   # every market of --global, one table each
 
 # Generate charts from the per-market results files
 python3 cash-conversion/generate_charts.py
@@ -142,10 +143,14 @@ python3 cash-conversion/generate_charts.py
 - `results/exchange_comparison.json` holds the 15 per-market results under their file names, plus France's error entry.
 - Each run reads the live data warehouse, so a rerun can differ slightly from the committed results.
 
+## Known limits
+
+- `screen.py` lists the whole Low CCC book the backtest's own fetch and screen pick on one day (through the shared `screens.py`), shortest cycle first, with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. The Mid and High CCC books aren't listed. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its cycle in days, its change on the annual filing before and `improving`, 1 when the cycle fell (the Low + Decreasing book). As in the backtest, that is the filing before in the data, so where a year is missing the change spans more than one year. The old screen tested the trailing-twelve-month cycle. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
+
 ## Files
 
 - `backtest.py` - Full historical backtest. Fetches data via API, caches in DuckDB, runs locally.
-- `screen.py` - Live screen for low-CCC stocks using current TTM data. Single API call.
+- `screen.py` - The Low CCC names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule.
 - `generate_charts.py` - Generates all charts from `results/ccc_metrics_*.json`. Cash years show as flat lines and labelled gaps.
 - `results/` - Backtest results: one `ccc_metrics_<market>.json` per market, plus `exchange_comparison.json`.
 - `charts/` - PNG charts (cumulative growth, annual returns, cross-exchange comparison).

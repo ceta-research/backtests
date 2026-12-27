@@ -1,7 +1,7 @@
 {
  "_note": "Stage B wave 2: the market legs of 12 topics, one backtest.py run per leg. A leg runs the exchange set of the live per-market file; each _source says what the legs mirror and where that differs from the topic's own multi-market runner. _outputs maps a leg to the file under <topic>/results/ its ltp run is installed as; exchange_comparison.json is rebuilt after that. Leg names are the topic's own labels. pairs = the stage A gate pairs (published CAGR path, LTP block path). See scripts/LTP_GATE.md.",
  "dogs-of-dow": {
-  "_source": "run_all_exchanges.py EXCHANGE_CONFIGS, one backtest.py run per market: run_all writes only the combined file, never the per-market files the posts and regional charts read. us (Dow 30 path) and sweden are the runs behind us.json and sweden.json; canada is --preset canada (TSX+TSXV, as EXCHANGE_CONFIGS TSX)",
+  "_source": "backtest.py GLOBAL_LEGS, one backtest.py run per market: run_all_exchanges.py writes only the combined file, never the per-market files the posts and regional charts read. us (Dow 30 path) and sweden are the runs behind us.json and sweden.json; canada is --preset canada (TSX+TSXV, as GLOBAL_LEGS TSX)",
   "pairs": [{"published_cagr_path": "portfolio.cagr", "ltp_block_path": "ltp"}],
   "legs": {
    "us": ["--preset", "us"],
