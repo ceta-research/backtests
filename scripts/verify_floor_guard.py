@@ -169,6 +169,29 @@ SCOPE_ALLOW = {
     # Seven of those screens keep ordinary shares only (screen rules sr-1, in data_utils.py), and the
     # three whose --cloud runs run_screen_cloud need data_utils.py uploaded with them.
     "cloud_runner.py",
+    # Screens whose --cloud didn't run in the cloud call cloud_runner.run_this_screen (the others are listed above).
+    "analyst-revision/screen.py",
+    "asset-light/screen.py",
+    "cash-conversion/screen.py",
+    "dividend-coverage/screen.py",
+    "ev-ebitda/screen.py",
+    "ev-ebitda-relative/screen.py",
+    "garp/screen.py",
+    "graham-timing/screen.py",
+    "high-yield/screen.py",
+    "income-quality/screen.py",
+    "interest-coverage/screen.py",
+    "margin-expansion/screen.py",
+    "net-debt-ebitda/screen.py",
+    "pe-compression/screen.py",
+    "pe-mean-revert/screen.py",
+    "peg-ratio/screen.py",
+    "roe-dupont/screen.py",
+    "sector-correlation/screen.py",
+    "sector-momentum/screen.py",
+    "sector-rotation/screen.py",
+    "stock-split/screen.py",
+    "sustained-roic/screen.py",
     # The Projects example uses the shared wrapper and fits the free plan.
     "examples/projects_example.py",
     # The root CLAUDE.md's gotchas no longer list those four screens as not parsing.
@@ -328,6 +351,8 @@ SCOPE_ALLOW = {
     "volume-confirmed-momentum/results/vcm_osl.json",
     # Domicile split of the frozen London and Frankfurt event samples.
     "post-earnings-dip/results/domicile_analysis.md",
+    # The published India run etf-crowding's chart generator reads (etf-rebalancing's is in scope as a rerun topic's).
+    "etf-crowding/results/returns_NSE.json",
     # The published runs' market files that pead's and beat-streaks' chart generators read.
     *(f"pead/results/pead_{leg}.json" for leg in (
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",

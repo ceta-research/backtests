@@ -176,7 +176,14 @@ def main():
     add_common_args(parser)
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
                         help="Max stocks to return (default: 30)")
+    parser.add_argument("--cloud", action="store_true",
+                        help="Run on Ceta Research cloud compute")
     args = parser.parse_args()
+
+    if args.cloud:
+        from cloud_runner import run_this_screen
+        run_this_screen("graham-timing", args)
+        return
 
     exchanges, _ = resolve_exchanges(args)
     screen(exchanges, limit=args.limit, verbose=args.verbose)
