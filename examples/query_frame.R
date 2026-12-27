@@ -13,7 +13,9 @@ query_frame <- function(sql, python = "python3") {
   ))
   details <- paste(output, collapse = "\n")
   if (!is.null(attr(output, "status"))) {
-    stop("Couldn't retrieve the query result. ", details, call. = FALSE)
+    message <- "Couldn't retrieve the query result."
+    if (nzchar(details)) message <- paste(message, details)
+    stop(message, call. = FALSE)
   }
   if (length(output)) warning(details, call. = FALSE)
   as.data.frame(arrow::read_parquet(path))

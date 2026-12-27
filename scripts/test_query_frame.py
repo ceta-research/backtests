@@ -60,15 +60,16 @@ class QueryFrameTests(unittest.TestCase):
             rows.write_parquet(str(artifact))
             replies.extend([response(LINK), response(artifact.read_bytes())])
 
-        err = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(sys, "argv", [str(BRIDGE), str(path)]), \
                 mock.patch.object(sys, "path", sys.path.copy()), \
                 mock.patch.object(sys, "stdin", io.StringIO(sql)), \
                 mock.patch("requests.adapters.HTTPAdapter.send", side_effect=replies) as send, \
-                contextlib.redirect_stderr(err):
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
             runpy.run_path(str(BRIDGE), run_name="__main__")
 
+        self.assertEqual(out.getvalue(), "")
         requests = [call.args[0] for call in send.call_args_list]
         self.assertEqual(len(requests), 4)
         self.assertEqual(requests[0].url, base + "/data-explorer/execute")
@@ -118,6 +119,12 @@ class QueryFrameTests(unittest.TestCase):
         self.assertFalse(output.exists())
 
     def test_clean_r_session(self):
+        examples = self.root / "examples"
+        examples.mkdir()
+        shutil.copy(BRIDGE.with_suffix(".R"), examples)
+        if not shutil.which("Rscript"):
+            self.skipTest("Rscript isn't installed")
+
         # Replay the bridge output without giving the child process any API credentials.
         path, _ = self.download("CR", self.sql, DONE, ROWS)
         path.rename(self.root / "full.parquet")
@@ -125,19 +132,14 @@ class QueryFrameTests(unittest.TestCase):
         path.rename(self.root / "empty.parquet")
         path, err = self.download("TS", self.sql, dict(DONE, rowLimitApplied=True, rowCount=2), ROWS[:2])
         path.rename(self.root / "cut.parquet")
-        examples = self.root / "examples"
-        examples.mkdir()
-        shutil.copy(BRIDGE.with_suffix(".R"), examples)
-        if not shutil.which("Rscript"):
-            self.skipTest("Rscript isn't installed")
         (examples / BRIDGE.name).write_text(f"""
 import shutil, sys
 from pathlib import Path
 sql = sys.stdin.read().strip()
 Path("destination").write_text(sys.argv[1])
-if sql == "fail":
+if sql in ("fail", "silent"):
     Path(sys.argv[1]).touch()
-    sys.exit("bad SQL")
+    sys.exit("bad SQL" if sql == "fail" else 1)
 if sql == "empty":
     shutil.copy("empty.parquet", sys.argv[1])
 elif sql == "cut":
@@ -165,10 +167,14 @@ partial <- withCallingHandlers(query_frame("cut"), warning = function(w) {
   notices <<- c(notices, conditionMessage(w))
   invokeRestart("muffleWarning")
 })
-stopifnot(clean(), identical(partial, trades[1:2, ]), length(notices) == 1L,
+expected <- trades[1:2, ]
+rownames(expected) <- NULL
+stopifnot(clean(), identical(partial, expected), length(notices) == 1L,
           grepl("row cap.*2 rows.*missing", notices))
 failure <- tryCatch(query_frame("fail"), error = conditionMessage)
-stopifnot(clean(), grepl("bad SQL", failure))
+stopifnot(clean(), identical(failure, "Couldn't retrieve the query result. bad SQL"))
+silent <- tryCatch(query_frame("silent"), error = conditionMessage)
+stopifnot(clean(), identical(silent, "Couldn't retrieve the query result."))
 """
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CR_", "TS_"))}
         result = subprocess.run(["Rscript", "--vanilla", "-"], input=code, cwd=self.root, env=env,
