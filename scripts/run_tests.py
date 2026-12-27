@@ -13,6 +13,7 @@ from collections import deque
 from shares import SHARES
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
+GRACE = 2   # seconds a stopped test has to clean up
 
 
 def plan(parser, tests):
@@ -54,12 +55,27 @@ def exited(proc):
     return proc.poll() is not None
 
 
-def kill_group(proc):
+def signal_group(proc, sig):
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        os.killpg(proc.pid, sig)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def kill_group(proc):
+    signal_group(proc, signal.SIGKILL)
     return proc.wait()
+
+
+def stop_groups(procs):
+    """End tests that still run: SIGTERM first, so one can end what it started in sessions of its own, then SIGKILL."""
+    for proc in procs:
+        signal_group(proc, signal.SIGTERM)
+    end = time.monotonic() + GRACE
+    while time.monotonic() < end and not all(map(exited, procs)):
+        time.sleep(0.05)
+    for proc in procs:
+        kill_group(proc)
 
 
 def failure(code):
@@ -92,8 +108,9 @@ def run(pending, jobs, timeout):
         nonlocal stopped
         stopped = True
 
-    signal.signal(signal.SIGINT, stop)
-    signal.signal(signal.SIGTERM, stop)
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if sig != signal.SIGHUP or signal.getsignal(sig) != signal.SIG_IGN:   # nohup ignores it: go on
+            signal.signal(sig, stop)
     running, results = {}, []
     try:
         while (pending or running) and not stopped:
@@ -121,7 +138,7 @@ def run(pending, jobs, timeout):
                 done = exited(proc)
                 if not done and time.monotonic() - start < timeout:
                     continue
-                code = kill_group(proc)
+                code = kill_group(proc) if done else stop_groups([proc])
                 del running[proc]
                 with output:
                     reason = failure(code) if done else f"timed out after {timeout}s"
@@ -129,8 +146,8 @@ def run(pending, jobs, timeout):
             if running and not stopped and (not pending or len(running) == jobs):
                 time.sleep(0.05)
     finally:
-        for proc, (_, _, output) in running.items():
-            kill_group(proc)
+        stop_groups(running)
+        for _, _, output in running.values():
             output.close()
     return results, stopped
 
@@ -144,6 +161,7 @@ def main():
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     pending = plan(parser, args.tests)
+    sys.stdout.reconfigure(errors="replace")   # a failed test's output may hold what this terminal can't show
     start = time.monotonic()
     results, stopped = run(pending, args.jobs, args.timeout)
     if stopped:

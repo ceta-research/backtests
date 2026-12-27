@@ -1641,6 +1641,9 @@ def main():
     if survived or errored:
         print("test_52wh_selection: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
+    if "TEST_SHARE" in os.environ:   # the counts below are the whole test's
+        print("test_52wh_selection: PASS (the shares of the mutants counted above)")
+        return
     n_rules = len(SAO) + len(JPX) + len(NSE_RULES) + len(ENDS) + len(CLIPS)
     print(f"test_52wh_selection: PASS ({len(SIGNAL) + len(CUT) + len(CAPS)} listings, {len(MUTANTS)} mutants caught;"
           f" universe rules ur-4 on {n_rules} listings, {len(RULE_MUTANTS)} mutants caught; the run on the synthetic"

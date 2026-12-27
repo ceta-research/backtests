@@ -52,6 +52,16 @@ SPLIT = MARK + "from shares import share\nmark([os.environ['TEST_SHARE'], share(
 SPLIT_FAILS = SPLIT + "sys.exit(os.environ['TEST_SHARE'] == '1/3')\n"
 HANGS = MARK + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\nmark([os.getpid(), child()])\ntime.sleep(120)\n")
 LEAVES = MARK + "mark([child()])\n"
+# starts a process in a session of its own, which only its SIGTERM handler ends
+TIDIES = MARK + '''p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+def stop(*_):
+    time.sleep(0.3)
+    p.kill()
+    sys.exit(1)
+signal.signal(signal.SIGTERM, stop)
+mark([p.pid])
+time.sleep(120)
+'''
 # waits to see two tests at once, then records the most it sees in 0.4 s
 CROWD = MARK + '''live = MARKS / f"live.{os.getpid()}"
 live.touch()
@@ -86,9 +96,11 @@ def folder(sources, tests, shares=None):
         yield scripts / "run_tests.py", marks
 
 
-def start(runner, marks, args, env):
+def start(runner, marks, args, env, hangup=signal.SIG_DFL):
+    """The runner, started with `hangup` as what SIGHUP does: SIG_IGN is what nohup gives it."""
     return subprocess.Popen([sys.executable, str(runner), *args], env={**os.environ, "MARKS": str(marks), **env},
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=marks)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=marks,
+                            preexec_fn=lambda: signal.signal(signal.SIGHUP, hangup))
 
 
 def marks_of(marks):
@@ -148,7 +160,7 @@ def failing(sources):
     f = []
     for name, src, said in (("exit 1", FAIL, "what went wrong"), ("a signal", DIES, ""),
                             ("bad bytes", MARK + "mark()\nsys.stdout.buffer.write(b'\\xff no text')\nsys.exit(3)\n", "no text")):
-        code, out, marks = run(sources, {"test_a": src, "test_z": PASS}, "--jobs", "1")
+        code, out, marks = run(sources, {"test_a": src, "test_z": PASS}, "--jobs", "1", env={"PYTHONIOENCODING": "ascii"})
         if code != 1 or not line(out, "FAIL", "test_a") or said not in out:
             f.append(f"{name}: exit {code}, output {out}")
         if "test_z" not in marks or "verify_floor_guard" not in marks:
@@ -206,6 +218,10 @@ def leftovers(sources):
     left = left_alive(marks["test_h"][0])
     if code != 1 or not line(out, "FAIL", "test_h") or left:
         f.append(f"a test over its time: exit {code}, {len(left)} processes left, {out}")
+    code, out, marks = run(sources, {"test_t": TIDIES}, "--timeout", "2", "test_t")
+    left = left_alive(marks["test_t"][0])
+    if code != 1 or left:
+        f.append(f"a test over its time that ends its own session's process: exit {code}, {len(left)} left, {out}")
     code, out, marks = run(sources, {"test_l": LEAVES}, "test_l")
     left = left_alive(marks["test_l"][0])
     if code != 0 or left:
@@ -214,9 +230,19 @@ def leftovers(sources):
 
 
 def stopped(sources):
-    """SIGTERM or Ctrl-C to the runner stops the test, its children and the queue."""
+    """SIGTERM, Ctrl-C or a closed terminal stops the test, its children and the queue; under nohup a closed terminal
+    stops nothing."""
     f = []
-    for sig in (signal.SIGTERM, signal.SIGINT):
+    with folder(sources, {"test_h": MARK + "mark([1])\ntime.sleep(1)\n", "test_z": PASS}) as (runner, marks):
+        p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {}, hangup=signal.SIG_IGN)
+        end = time.time() + 20
+        while not marks_of_ready(marks) and time.time() < end:
+            time.sleep(0.05)
+        p.send_signal(signal.SIGHUP)
+        out, _ = p.communicate(timeout=20)
+        if p.returncode != 0 or "test_z" not in marks_of(marks):
+            f.append(f"SIGHUP under nohup: exit {p.returncode}, {out}")
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         with folder(sources, {"test_h": HANGS, "test_z": PASS}) as (runner, marks):
             p = start(runner, marks, ["--jobs", "1", "test_h", "test_z"], {})
             end = time.time() + 20
@@ -341,7 +367,11 @@ MUTANTS = {
     "one job at a time": ("run_tests", "run(pending, args.jobs,", "run(pending, 1,", crowded),
     "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
     "a stop not named": ("run_tests", "    if stopped:\n        print(", "    if False:\n        print(", stopped),
-    "tests left running": ("run_tests", "kill_group(proc)\n            output.close()", "output.close()", stopped),
+    "tests left running": ("run_tests", "stop_groups(running)", "pass", stopped),
+    "no time to clean up": ("run_tests", "GRACE = 2", "GRACE = 0", leftovers),
+    "a closed terminal leaves the tests running": ("run_tests", "signal.SIGTERM, signal.SIGHUP)", "signal.SIGTERM)", stopped),
+    "nohup ignored": ("run_tests", "if sig != signal.SIGHUP or signal.getsignal(sig) != signal.SIG_IGN:", "if True:", stopped),
+    "a character the terminal can't show": ("run_tests", 'sys.stdout.reconfigure(errors="replace")', "pass", failing),
     "bad share gives all": ("shares", 'raise ValueError(f"invalid TEST_SHARE={value!r}")', "return list(items)",
                             share_values),
     "one item late": ("shares", "int(match[1]) - 1::", "int(match[1])::", share_values),
