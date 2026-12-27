@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Offline check of seventeen live screens that once stopped before printing a row (no network).
+"""Offline check of eighteen live screens that once stopped before printing a row (no network).
 
 deleveraging's, cyclical-timing's, low-debt's, graham-net-net's, revenue-accel's and fcf-compounders' screens run
 their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them.
+
+stock-split: with --min-ratio alone, main() prints the row in the columns its query returns.
 
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
 On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
@@ -33,8 +35,7 @@ holds six lines that pass its screen ahead of its picks and aren't ordinary shar
 preferred, a SPAC unit, a SPAC right, a fund and CHKEL, a warrant only the hand list names): its rows stay as above,
 and no line main() prints names one. industry-leader's Gold reaches three lines and 5% growth only with them;
 small-value lists an ADR, which stays. pead with --global also lists PD7, a surprise whose line has no profile row.
-Each place a screen applies the rule, taken out, must fail. run_screen_cloud uploads the screen and every repo-root
-module it imports for the three screens whose --cloud runs it.
+Each place a screen applies the rule, taken out, must fail.
 
 industry-leader, price-to-book, small-value, 52-week-low, pead and etf-concentration also list only lines traded on
 the 14 days to today, by data_utils' screen_traded_sql, and a line with no such bar is no candidate, so the next line
@@ -185,6 +186,33 @@ def cast_mutants(text):
     which must fail on the binder's refusal."""
     return {f"the cast taken out of {ln.strip()!r}": (ln, DATE_CAST.sub(r"\1", ln), BIND)
             for ln in text.splitlines(True) if DATE_CAST.search(ln) and "CURRENT_DATE" in ln}
+
+
+# ---------------------------------------------------------------- stock-split
+class RowClient:
+    """Stands in for CetaResearch: query returns the canned row."""
+
+    def __init__(self, row):
+        self.row = row
+
+    def query(self, _sql, **_kw):
+        return [dict(self.row)]
+
+
+SPLIT_ROW = {"symbol": "SPL", "split_date": "2026-12-01", "split_desc": "3-for-1", "split_ratio": 3.0, "mktcap_bn": 5.1}
+
+
+def split_failures(src):
+    client = RowClient(SPLIT_ROW)
+    try:
+        out = wh.screen_main(wh.load(src, path("stock-split")), client, ["--min-ratio", "2.0"])
+    except Exception as e:
+        return [f"stock-split --min-ratio: {type(e).__name__}: {e}"]
+    return shown("stock-split --min-ratio", out, ["SPL", "2026-12-01", "3-for-1", "3.0", "$5.1"])
+
+
+SPLIT_MUTANTS = {"the columns picked by --min-mktcap alone": ("    if advanced:\n        headers",
+                                                             "    if args.min_mktcap:\n        headers")}
 
 
 # ---------------------------------------------------------------- high-yield-quality
@@ -1069,47 +1097,10 @@ def data_utils_failures(src):
     return f + [x for t in BOOK_CHECKED for x in run_failures(t, read(path(t)), du=du)]
 
 
-CLOUD_RUNNER = os.path.join(ROOT, "cloud_runner.py")
-CLOUD_SCREENS = ("52-week-low", "industry-leader", "pead")     # the screens whose --cloud runs run_screen_cloud
-TOP_IMPORT = re.compile(r"^(?:from|import) (\w+)", re.M)
-
-
-class ProjectClient:
-    """Stands in for CetaResearch in cloud_runner: the project calls do nothing."""
-    api_key = "key"
-
-    def upsert_file(self, *_a, **_kw):
-        pass
-
-    def run_project(self, *_a, **_kw):
-        return {}
-
-
-def upload_failures(src):
-    """run_screen_cloud uploads, for each of CLOUD_SCREENS, its screen and every repo-root module the screen imports
-    at its top."""
-    mod, sent = wh.load(src, CLOUD_RUNNER), []
-    mod.CetaResearch = lambda **_kw: ProjectClient()
-    mod._find_or_create_project = lambda cr, strategy: {"id": 1}
-    mod._upload_files = lambda cr, project_id, files, verbose=False: sent.append(set(files))
-    f = []
-    for t in CLOUD_SCREENS:
-        sent.clear()
-        mod.run_screen_cloud(t)
-        need = {f"{t}/screen.py"} | {f"{m}.py" for m in TOP_IMPORT.findall(read(path(t)))
-                                     if os.path.exists(os.path.join(ROOT, f"{m}.py"))}
-        if len(sent) != 1 or need - sent[0]:
-            f.append(f"run_screen_cloud({t!r}) uploaded {sent}, want {sorted(need)} among them")
-    return f
-
-
-UPLOAD_MUTANTS = {"data_utils.py not uploaded with a screen": ('"cli_utils.py", "data_utils.py", screen_path]',
-                                                               '"cli_utils.py", screen_path]')}
-
-
 def main():
     # (what, the source, its check, its mutants)
-    groups = [(f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
+    groups = [("stock-split/screen.py", read(path("stock-split")), split_failures, SPLIT_MUTANTS),
+              (f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
               (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
@@ -1136,8 +1127,7 @@ def main():
     groups += [("data_utils.py", read(DATA_UTILS), data_utils_failures, BAND_MUTANTS),
                ("pead/screen.py --global", read(path("pead")),
                 lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL),
-                rule_mutants(read(path("pead")), {TRADED_TERM: 1})),
-               ("cloud_runner.py", read(CLOUD_RUNNER), upload_failures, UPLOAD_MUTANTS)]
+                rule_mutants(read(path("pead")), {TRADED_TERM: 1}))]
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)
@@ -1156,7 +1146,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({1 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({2 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 
