@@ -3,7 +3,7 @@ import os
 import re
 
 # {test name: n}: the tests run_tests.py splits, longest first. Each passes its mutants, topics or cases through share().
-SHARES = {"test_lag_topics": 6, "test_52wh_selection": 6}
+SHARES = {"test_data_checks": 6, "test_lag_topics": 6, "test_52wh_selection": 6}
 
 
 def share(items):
