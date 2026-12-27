@@ -2,7 +2,7 @@
 
 Known data quality issues affecting backtests. All strategies in this repo are affected unless noted otherwise.
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 ---
 
@@ -1153,6 +1153,46 @@ Not fixed yet:
   ADR) and Australia 1 (SNZ.AX 2015). That counts one side only: names the raw cap wrongly
   kept out can't be priced offline. fcf-conversion's code keeps the floor as it is, and its
   README discloses it.
+
+  **Size-floor replay, 27 December 2026.** Converting caps into the floor currency changed
+  the ranked list on 45 of 150 screens. We replayed the [earlier screens](https://github.com/ceta-research/backtests/tree/3ac2cd5b02edc2eca2705f91556b786f7ad7759a)
+  each 1 July from 2000 to 2024 on refreshed data. Both runs kept the original 45-day
+  cutoff, listing checks, same-ISIN rule and ranking, including the raw cap tie-break.
+  Only the strict size comparison changed. We used the selected fiscal year's
+  `key_metrics.reportedCurrency` and the last available daily exchange rate before
+  1 July, up to seven days old, crossing through USD. This assumes the currency label
+  is right.
+
+  Each observation is one ticker in one screen in one year. The two middle counts show
+  how many crossed the floor in each direction, with distinct tickers in parentheses.
+  The last column counts changes to the top 30 after deduplication.
+
+  | Screen | Floor | Newly eligible | No longer eligible | Lists changed out of 25 |
+  | --- | ---: | ---: | ---: | ---: |
+  | Asset growth, Hong Kong | HKD 1bn | 71 (53) | 2 (2) | 16 |
+  | Asset growth, Australia | AUD 250m | 4 (3) | 0 | 3 |
+  | Asset growth, UK | GBP 250m | 0 | 30 (20) | 9 |
+  | Asset growth, Canada | CAD 250m | 20 (11) | 0 | 10 |
+  | Asset growth, US | USD 500m | 0 | 33 (23) | 4 |
+  | Dividend growth, Hong Kong | HKD 2bn | 3 (2) | 0 | 3 |
+
+  Of 19,476 observations, 13,834 passed the original floor and 13,867 passed after
+  conversion. The ranked lists gained 57 entries and lost 52. Of 41 newly eligible
+  USD observations in Hong Kong asset growth, 18 reached the top 30. All three reached
+  it in dividend growth, 3918.HK in 2015 and 2016 and 1523.HK in 2024.
+
+  We kept the original decision where rates were missing for 22 observations. A second
+  check filled those gaps using matching dates for the Federal Reserve's [Hong Kong
+  dollar](https://fred.stlouisfed.org/series/DEXHKUS), [yuan](https://fred.stlouisfed.org/series/DEXCHUS),
+  [krone](https://fred.stlouisfed.org/series/DEXDNUS) and [pound](https://fred.stlouisfed.org/series/DEXUSUK)
+  series. Only 0316.HK in July 2000 also entered the list. It lacked an entry price.
+  The series give observation dates, so this check doesn't establish when the rates
+  were public.
+
+  Both comparisons left the same 20 screens in cash on the refreshed data. Entry counts
+  differ from the original run on 85 screens. This check measures selection only.
+  It leaves the strategy rules and published returns unchanged.
+
 - Lines of one company that carry their own ISINs are not collapsed by the same-ISIN rule
   and can hold separate slots: Thai `-R` (NVDR) lines, preference and second share-class
   lines, and mutual-fund share classes. In the rerun books: price-to-sales SET's two
