@@ -38,6 +38,8 @@ from datetime import date, datetime, timedelta, timezone
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
 
+from bulk_rows import insert_rows
+
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATH = os.path.join(ROOT, "dogs-of-dow", "backtest.py")
@@ -94,26 +96,25 @@ def source(lines, fx=(), dow=(), bench=()):
                 " close DOUBLE, volume DOUBLE)")
     src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date VARCHAR, dateEpoch INTEGER, close DOUBLE)")
     src.execute("CREATE TABLE dowjones_constituent(symbol VARCHAR)")
+    profile, caps, ratios, shares, eod = [], [], [], [], []
     for ln in lines:
         s = ln["sym"]
-        src.execute("INSERT INTO profile VALUES (?, ?, 'XX', ?, TRUE, ?)", [s, ln["ex"], ln["isin"], ln["ccy"]])
-        for d, cap, rccy in ln["caps"]:
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, ep(d), cap, rccy])
+        profile.append((s, ln["ex"], "XX", ln["isin"], True, ln["ccy"]))
+        caps += [(s, "FY", ep(d), cap, rccy) for d, cap, rccy in ln["caps"]]
         for d, n in ln["shares"]:
             filed = d + timedelta(days=60) if ln["ex"] == "NYSE" else d
-            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, ?)",
-                        [s, ep(d), n, d.isoformat(), filed.isoformat()])
-        src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0)", [s, ep(FY), ln["yld"]])
-        for d, adj, close in ln["bars"]:
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, 1e6)", [s, d.isoformat(), ep(d), adj, close])
-    for pair, d, rate in fx:
-        src.execute("INSERT INTO forex_prices_daily VALUES (?, ?, ?, ?)", [pair, d.isoformat(), ep(d), rate])
-    for s in dow:
-        src.execute("INSERT INTO dowjones_constituent VALUES (?)", [s])
+            shares.append((s, "FY", ep(d), n, d.isoformat(), filed.isoformat()))
+        ratios.append((s, "FY", ep(FY), ln["yld"], 1.0))
+        eod += [(s, d.isoformat(), ep(d), adj, close, 1e6) for d, adj, close in ln["bars"]]
     for s in bench:                     # a benchmark bar in every January window, so main() has valid periods
         for y in range(2000, 2026):
             d = date(y, 1, 2)
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 100.0, 1e6)", [s, d.isoformat(), ep(d)])
+            eod.append((s, d.isoformat(), ep(d), 100.0, 100.0, 1e6))
+    for table, rows in (("profile", profile), ("key_metrics", caps), ("financial_ratios", ratios),
+                        ("income_statement", shares), ("stock_eod", eod),
+                        ("forex_prices_daily", [(pair, d.isoformat(), ep(d), rate) for pair, d, rate in fx]),
+                        ("dowjones_constituent", [(s,) for s in dow])):
+        insert_rows(src, table, rows)
     return src
 
 
