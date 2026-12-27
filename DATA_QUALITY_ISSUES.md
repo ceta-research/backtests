@@ -13,53 +13,53 @@ These are faults in the data FMP ships, not in our code. Each has a date it was 
 <!-- BEGIN fmp-known-defects: generated -->
 Generated from our register of known defects in FMP's data. The register is kept outside this repo; edit it, not this section.
 
-### South African adjusted closes switch between two split factors on consecutive days
+### South African adjusted closes switch between two adjustment factors on consecutive days
 
 - Data: `fmp.stock_eod.adjClose`
-- Scope: JNB (Johannesburg) lines, 2004 to 2005; seen across South African stocks, not a few names
+- Scope: JNB (Johannesburg) lines, mostly 2003 to 2018; 52 lines on days without trades
 - Status: open
 - Known since: 2026-04-09
-- Last checked: 2026-04-09
-- Next check: 2027-01-31
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
 - Reported to FMP: Not yet
-- What it does: On Johannesburg (JNB) lines in 2004 and 2005, the adjusted close switches between two split-adjustment factors from one day to the next, so a single day can read as a jump of several times the price that reverses the next day.
-- What to do: Drop one-day spikes that revert (the oscillation filter in data_utils) and cap single-period returns, or start a JNB test after 2005.
+- What it does: On Johannesburg (JNB) lines, mostly from 2003 to 2018, the adjusted close of some days uses another adjustment factor than the days around it, so a single day can read as a jump of up to several times the price that reverses the next day. Most of these days had no trades, and many were public holidays. FMP's live data no longer shows this on the lines checked, but the table still holds the older rows.
+- What to do: Drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. Drop a bar with no volume only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years.
 
-### Some NSE dividend rows are several times the share price
+### Some Indian dividend rows are about 86 times too large
 
-- Data: `fmp.dividend_calendar.adjDividend`
-- Scope: NSE (.NS) lines; 53 rows above 25% of the close, holding 25.3% of all NSE dividend value
+- Data: `fmp.dividend_calendar.dividend`, `fmp.dividend_calendar.adjDividend`
+- Scope: NSE and BSE lines; 166 of 25,365 NSE rows are above the close (adjDividend), 255 or more BSE rows about 86 times NSE's
 - Status: open
 - Known since: 2026-10-10
-- Last checked: 2026-10-10
-- Next check: 2027-01-10
-- Reported to FMP: Not yet
-- What it does: On NSE lines, some adjusted dividend rows are larger than the share price: 53 rows exceed 25% of the close on their date (HINDPETRO on 2021-07-08 reads 1,314.93 against a 189.23 close), and those rows hold about a quarter of all NSE dividend value in the table.
-- What to do: Either drop any dividend row above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: On some NSE and BSE lines the dividend reads about 86 times too large, as if multiplied by a US dollar to rupee rate: HINDPETRO on 2021-07-08 reads 1,972.40 for a dividend of 22.75. FMP has corrected most of the NSE lines checked, but DONEAR is still wrong there, and the table still holds the rows from before the correction. In it, adjDividend is larger than the close on 166 NSE rows, and at least 255 BSE rows on 15 lines are about 86 times the same company's NSE dividend of that date. On BSE, adjDividend is also about 1.5 to 20 times NSE's on about 5,000 rows, mostly by the factor of a later split or bonus. BSE lines weren't checked at FMP.
+- What to do: Either drop any row whose adjDividend is above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index. The 20% cut leaves in a few of the wrong rows, where the real dividend is tiny: the adjDividend of V-Mart's BSE line on 2022-08-18 reads 65.02 for 0.75, against a close of 2,972. It also keeps most of the BSE rows a split factor too large, so where a company has both lines, make the cut on each and take the lower adjDividend of what is left. Take the higher one instead when dividend equals adjDividend on both rows, no split or bonus followed and the two differ by less than 20 times. There, two dividends usually share the date and NSE's row has only one of them: TCS on 2023-01-16 reads 75 on BSE and 8 on NSE. Checked against the cash companies paid, this picks the right side on about 97% of the rows that could be judged. Don't cut on dividend: it isn't adjusted for later splits, so the cut would drop many good rows.
 
-### NSE income statements carry the period end as their filing date
+### Many income statements carry the period end as their filing date
 
 - Data: `fmp.income_statement.filingDate`, `fmp.income_statement.acceptedDate`
-- Scope: NSE lines, 41,103 of 41,177 annual rows (99.8%), quarterly rows too; BSE lines not measured
+- Scope: Annual and quarterly rows; about 97% outside the US, 83% on US OTC, 23% on NASDAQ, NYSE and AMEX lines
 - Status: open
 - Known since: 2026-10-10
-- Last checked: 2026-10-10
-- Next check: 2027-01-10
-- Reported to FMP: Not yet
-- What it does: For NSE companies the filing date and accepted date on income statements equal the fiscal period end in 99.8% of annual rows, so they say nothing about when the numbers became public.
-- What to do: Lag from the period end instead: Indian listing rules allow 45 days for a quarter and 60 for audited annual results, and 120 days is a safe default.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: On many income statements the filing date is the fiscal period end, so it says nothing about when the numbers became public. That holds for 97.6% of annual rows outside the US (99.8% in India, 98.9% in Tokyo, 84.4% in London), 85% on US over-the-counter lines and 27% on NASDAQ, NYSE and AMEX lines. For quarterly rows it is 96.9%, 82% and 22%. The accepted date is then the period end too, or one or two evenings before it. On a few thousand more rows the filing date is 1 to 3 days after the period end, which is no real filing date either in most cases.
+- What to do: On any line, treat any filing date earlier than seven days after the period end as missing, the period end itself included, and lag from the period end instead, by the longest reporting deadline of the market. In India the listing rules allow 45 days for a quarter and 60 for audited annual results, and 120 days is a safe default.
 
 ### Profile beta for NSE lines doesn't match a beta against the NIFTY 50
 
 - Data: `fmp.profile.beta`
-- Scope: NSE (.NS) lines; measured on KOTAKBANK
+- Scope: NSE (.NS) lines; measured on the 60 largest by market cap
 - Status: open
 - Known since: 2026-10-08
-- Last checked: 2026-10-08
-- Next check: 2027-01-08
-- Reported to FMP: Not yet
-- What it does: The profile beta of NSE lines doesn't match a beta measured against the NIFTY 50: KOTAKBANK read 0.285 where 141 sessions of daily returns gave 0.96. Which index and window the figure uses is not known.
-- What to do: Compute beta from daily returns against the NIFTY 50, or an ETF that tracks it, over a window you state.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: The profile beta of NSE lines doesn't match a beta measured against the NIFTY 50. Over the 60 largest names its median is 0.37, where five years of monthly returns give 1.05 against the NIFTY 50 and 0.45 against the S&P 500; KOTAKBANK reads 0.285. Which index and window the figure uses is not known.
+- What to do: Compute beta from returns against the NIFTY 50, or an ETF that tracks it, over a window you state.
 
 ### TTM key metrics and ratios ship rows for retired tickers that repeat their successor's values
 
@@ -69,11 +69,11 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Known since: 2026-06-12
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
-- Reported to FMP: 2026-06-17, no reply recorded
+- Reported to FMP: 2026-06-17, FMP replied
 - What it does: The bulk TTM key-metrics and ratios files carry rows for tickers that stopped trading, repeating their successor's values. FMP dropped most of them in December 2026 (GLTO, which repeated DMRA, and QD, which repeated HTT), but some are still there, such as PSDV (now EYPT) and PIP (now ALT). Both tables also keep the last row they got for each dropped ticker.
 - What to do: Keep only lines the profile marks as actively trading, and drop tickers that have no profile row.
 
-### Some TTM per-share values and ratios rest on a share count far below the real one
+### Some TTM per-share values and ratios rest on a share count far below today's
 
 - Data: `fmp.key_metrics_ttm.grahamNetNetTTM`, `fmp.key_metrics_ttm.grahamNumberTTM`, `fmp.key_metrics_ttm.earningsYieldTTM`, `fmp.financial_ratios_ttm`
 - Scope: About 60 of 5,540 US-listed lines checked; seen on one ASX line, other exchanges not counted
@@ -81,21 +81,21 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Known since: 2026-06-12
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
-- Reported to FMP: 2026-06-17, no reply recorded
-- What it does: On some lines the TTM per-share values (Graham number, Graham net-net, book value, cash and the rest) divide by a share count more than 10 times too low, so they come out many times too big, positive or negative. That inflates the earnings yield the same way and pulls the ratios of price to earnings, book, fair value and operating cash flow towards zero. The stock can look far cheaper than it is: KRSA's values use about 135,000 shares against 4.7 million, and CHR's about 1.6 million against 29.8 million.
+- Reported to FMP: 2026-06-17, FMP replied
+- What it does: On some lines the TTM per-share values (Graham number, Graham net-net, book value, cash and the rest) divide by a share count more than 10 times below today's, so they come out many times too big, positive or negative. That inflates the earnings yield the same way and pulls the ratios of price to earnings, book, fair value and operating cash flow towards zero. FMP says it divides by the quarter's weighted average share count, which falls far behind after a large share issue: KRSA's values use about 135,000 shares against 4.7 million now. That doesn't explain every line: TV and ATHE divide by far fewer shares than their own quarterly average.
 - What to do: Before ranking on any of these, divide tangibleAssetValueTTM (key metrics) by tangibleBookValuePerShareTTM (ratios), which gives the share count used, and leave out lines where it is far below the profile's market cap over its price. Don't use the marketCap column of key metrics there: it is in the reporting currency, so the check would drop healthy lines such as TSM. Rank on the earnings yield rather than price to earnings, which sums four quarters' earnings per share, each on its own quarter's count, so it can be wrong where this check passes.
 
-### LSE profile market caps mix currencies, and a GBp line put its cap in pounds
+### LSE profile market caps mix currencies, and lines priced in pence put their cap in pounds
 
 - Data: `fmp.profile.marketCap`, `fmp.profile.price`, `fmp.profile.currency`
-- Scope: LSE (.L) lines; foreign secondary lines (0*.L), and one GBp line checked
+- Scope: LSE lines; foreign secondary lines (0*.L), and nearly all lines quoted in GBp
 - Status: open
 - Known since: 2026-09-12
-- Last checked: 2026-09-12
-- Next check: 2027-01-31
-- Reported to FMP: Not yet
-- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs, Swedish kronor and Canadian dollars; and on the one line quoted in pence (GBp) that was checked, the market cap is in pounds while the price is in pence.
-- What to do: Select the currency column with any LSE market cap and convert before comparing, and check the unit before deriving a share count as market cap over price on a GBp line.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs and six other currencies. On lines quoted in pence (GBp), the market cap is in pounds while the price is in pence, on nearly all of the 1,235 lines checked.
+- What to do: Select the currency column with any LSE market cap and convert before comparing, but read the market cap of a GBp line as pounds, not pence. Divide the price of such a line by 100 before deriving a share count as market cap over price.
 
 ### FISV one-minute bars mix Fiserv with Frank's International in 2020 and 2021
 
@@ -105,7 +105,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Known since: 2026-03-17
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
-- Reported to FMP: Not yet
+- Reported to FMP: 2026-12-26, no reply recorded
 - What it does: From 2020-01-02 to 2021-10-01, most one-minute bars under FISV belong to Frank's International, which traded as FI then: they sit at 1.49 to 5.44 dollars, among Fiserv's own at 75 to 127. The Fiserv bars for those minutes are missing. Daily prices on the days checked are Fiserv's.
 - What to do: In those dates leave out FISV one-minute bars under 20 dollars and expect gaps, or start a FISV intraday test on 2021-10-04.
 <!-- END fmp-known-defects -->
@@ -1453,7 +1453,8 @@ that the close mirrors.
   calendar on 05-21. The factor did not move, so only the calendar shows the split was missed.
 - 2603.TW, 2023-06-30: factor 0.453 to 0.825 with the close 155.0 to 93.5, the real NT$70
   dividend. A real step, which a flag must not be mistaken for an error.
-- JNB's split factor oscillation in 2004-2005 (noted under JNB above) is the same class.
+- JNB's split factor oscillation, mostly from 2003 to 2018 (noted under JNB above), is the same
+  class.
 Check F records these steps on every held name (drift outside 1/1.05 to 1.15, or a split of
 ratio 2 or more in the calendar during the holding), and every holding on the large-move list,
 and changes nothing. A repair that divides
