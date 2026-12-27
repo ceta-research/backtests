@@ -480,9 +480,8 @@ def failures(mod, src):
 
 
 RUNNER = os.path.join(ROOT, "dogs-of-dow", "run_all_exchanges.py")
-RUNNER_KEY = ('**({} if use_dow else {\n'
-              '                    "size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, '
-              'offset_days=1)}),')
+RUNNER_KEY = ('**({} if use_dow else {"size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold,'
+              ' offset_days=1)}),')
 
 
 def runner_failures(text):

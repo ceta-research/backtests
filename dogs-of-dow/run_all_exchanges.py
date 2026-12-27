@@ -18,8 +18,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cr_client import CetaResearch
-from data_utils import (generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg,
-                        LagRule, campaign_listing_label)
+from data_utils import generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg, LagRule
+from data_utils import campaign_listing_label
 from metrics import compute_metrics, compute_annual_returns, period_accounting
 from cli_utils import get_risk_free_rate
 
@@ -69,7 +69,7 @@ def main():
             t0 = time.time()
             rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, args.frequency)
             lag = LagRule(LAG_RULES)
-            con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag, use_dow=use_dow)
+            con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
 
             if con is None:
                 print(f"  SKIPPED: No data for {name}")
@@ -152,12 +152,10 @@ def main():
                 "listing_filter": campaign_listing_label(exchanges),
                 "isin_dedup": True,
                 "lag_rule": lag.block(),
-                **({} if use_dow else {
-                    "size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, offset_days=1)}),
+                **({} if use_dow else {"size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, offset_days=1)}),
                 "avg_stocks_when_invested": round(avg_stocks, 1),
                 **({"exit_method": args.exit_method,
-                    "ltp": ltp.results_block(args.exit_method, valid, periods_per_year, risk_free_rate)}
-                   if ltp else {}),
+                    "ltp": ltp.results_block(args.exit_method, valid, periods_per_year, risk_free_rate)} if ltp else {}),
                 "portfolio": format_series(p),
                 "spy": format_series(b),
                 "comparison": {
@@ -213,11 +211,9 @@ def main():
     print(f"{'='*65}")
 
     # Print comparison table
-    print(f"\n{'Exchange':<12} {'CAGR':>8} {'SPY':>8} {'Excess':>8} {'Sharpe':>8} "
-          f"{'MaxDD':>8} {'Cash':>6} {'Stocks':>7}")
+    print(f"\n{'Exchange':<12} {'CAGR':>8} {'SPY':>8} {'Excess':>8} {'Sharpe':>8} {'MaxDD':>8} {'Cash':>6} {'Stocks':>7}")
     print("-" * 75)
-    for name, r in sorted(all_results.items(), key=lambda x: x[1].get("portfolio", {}).get("cagr", 0) or 0,
-                          reverse=True):
+    for name, r in sorted(all_results.items(), key=lambda x: x[1].get("portfolio", {}).get("cagr", 0) or 0, reverse=True):
         if r.get("status") != "completed":
             print(f"{name:<12} {'SKIPPED':>8} ({r.get('status', 'unknown')})")
             continue

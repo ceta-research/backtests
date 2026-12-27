@@ -3,7 +3,8 @@
 A topic's screen.py hands its backtest module to screen and main. The backtest supplies leg_rules(exchanges)
 for the floor and rules shared with the backtest, GLOBAL_LEGS for --global, fetch_data_via_api and screen_stocks.
 The fetch takes win, a data_utils.RunWindow that ends its price windows. A backtest with a signal also gives
-select, which returns (signal, picks) and calls screen_stocks only when the signal is active.
+select, which returns (signal, picks) and calls screen_stocks only when the signal is active. A backtest whose
+selector needs an entry bar (dogs-of-dow) takes provisional in both and uses a stand-in bar when it is True.
 
 BACKTEST_START, DEFAULT_FREQUENCY and optional DEFAULT_REBALANCE_MONTHS set the rebalance calendar.
 Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without DATA_CHECKS the fetch

@@ -1096,11 +1096,13 @@ BENCHMARKS = tuple(sorted({"SPY", "VGK", *(du.get_local_benchmark([ex])[0] for e
 
 def priced_source(topic, mod):
     """The topic's fixture with a bar the day after each of its grid dates from 2013 to 2017, for every line and
-    BENCHMARKS, the price 2% higher each date: periods with returns, invested and not."""
+    BENCHMARKS, the price 2% higher each date but the third, where it falls: periods with returns, up and down,
+    invested and not."""
     src = cf.clone(source(topic))
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
-    add_bars(src, syms, [(d + timedelta(days=1), 50.0 * (1 + 0.02 * i)) for i, d in enumerate(grid)])
+    add_bars(src, syms, [(d + timedelta(days=1), 48.0 if i == 2 else 50.0 * (1 + 0.02 * i))
+                         for i, d in enumerate(grid)])
     return src
 
 
@@ -1389,6 +1391,8 @@ LIVE = JANUARIES[0]     # the day the stand-in bar is tested on
 # dogs-of-dow's XETRA lines for it: symbol -> (yield, its own shares or None, its key_metrics currency, its bars as
 # (days from LIVE, close, volume, adjClose)). 20M shares size a line at its bar's close; the rest at the 5B cap.
 STANDIN = {
+    "ATWN": (0.18, None, "EUR", [(-1, 50.0, 1e6, 0.5)]),                # BTWN's twin, not buyable on its last bar
+    "BTWN": (0.18, None, "EUR", [(-1, 50.0, 1e6, 50.0)]),
     "W14": (0.17, None, "EUR", [(-14, 50.0, 1e6, 50.0)]),               # a day too old
     "FX8": (0.16, None, "USD", [(-12, 50.0, 1e6, 50.0)]),               # its rate eight days old: over the ceiling
     "W13": (0.15, None, "USD", [(-13, 50.0, 1e6, 50.0)]),               # the oldest bar, its rate seven days old
@@ -1401,10 +1405,10 @@ STANDIN = {
 # on its last traded bar; a day later ENTR and UBAR have entry bars; at 12 days the entry window is over and only an
 # entry bar counts.
 STANDIN_BOOKS = {
-    1: [("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 1), ("UBAR", 5), ("NOI2", 5), ("NOI1", 5), ("HOME", 5),
+    1: [("BTWN", 5), ("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 1), ("UBAR", 5), ("NOI2", 5), ("NOI1", 5),
+        ("HOME", 5), ("ATFL", 0.5)],
+    2: [("BTWN", 5), ("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 0.8), ("NOI2", 5), ("NOI1", 5), ("HOME", 5),
         ("ATFL", 0.5), ("BBB", 5)],
-    2: [("W13", 4.5), ("ZVOL", 1), ("LDAY", 1), ("ENTR", 0.8), ("NOI2", 5), ("NOI1", 5), ("HOME", 5), ("ATFL", 0.5),
-        ("BBB", 5), ("DDD", 5)],
     12: [("ENTR", 0.8), ("NOI2", 5), ("NOI1", 5), ("HOME", 5), ("ATFL", 0.5), ("BBB", 5), ("DDD", 5), ("FFF", 5)],
 }
 
@@ -1424,6 +1428,7 @@ def standin_source():
             day = LIVE + timedelta(days=n)
             src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume, close)"
                         " VALUES (?, ?, ?, ?, ?, ?)", [line, day, cf.ep(day), adj, volume, px])
+    src.execute("UPDATE profile SET isin = 'DE00TWIN0001' WHERE symbol IN ('ATWN.DE', 'BTWN.DE')")
     rate = LIVE - timedelta(days=20)
     src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [rate, cf.ep(rate)])
     return src
@@ -3141,7 +3146,8 @@ MUTANTS = {
         lambda rows: [(*r[:3], r[3] or 0.0, r[4]) for r in rows])),
     "cash-conversion with its financials": (at_leg(CC, TYPED_LEG[CC]), keep_financials),
     "dogs-of-dow's floor halved": (at_leg(DOGS, ("XETRA", JANUARIES[0])), rules_with(mktcap_min=XETRA_FLOOR / 2)),
-    "dogs-of-dow's US screen on the size rule": (at_leg(DOGS, TYPED_LEG[DOGS]), rules_with(use_dow=False)),
+    "dogs-of-dow's US screen on the size rule": (
+        at_leg(DOGS, TYPED_LEG[DOGS]), constant("is_us_exchange", lambda exchanges: False)),
     "dogs-of-dow's blue chips cut at 31": (at_leg(DOGS, ("OSL", JANUARIES[0])), constant("BLUECHIP_COUNT", 31)),
     **{f"{t}'s empty price window's placeholder kept": (
         functools.partial(closed_day_failures, topics=[t]), constant("typed_if_empty", lambda *a: None)) for t in UNCUT},
@@ -3150,6 +3156,14 @@ MUTANTS = {
     "dogs-of-dow's stand-in prices from 12 days back": (standin_failures, fetched_from("prices_cache", "trade_epoch", 12)),
     "dogs-of-dow's stand-in FX from 19 days back": (standin_failures, fetched_from("fx_cache", "fx_epoch", 19)),
     "dogs-of-dow's stand-in reading today's bar": (standin_failures, no_cut),
+    "dogs-of-dow's stand-in bar from 14 days back": (standin_failures, constant("SCREEN_TRADED_DAYS", 15)),
+    **{f"dogs-of-dow's stand-in {name}": (standin_failures, selector_text(DOGS, old, new)) for name, old, new in (
+        ("without volume", "volume > 0 AND adjClose > 0)", "adjClose > 0)"),
+        ("at a zero price", "volume > 0 AND adjClose > 0)", "volume > 0)"),
+        ("being the oldest bar", "p.trade_epoch DESC, adjClose DESC", "p.trade_epoch ASC, adjClose DESC"),
+        ("for an entry bar under 1.00", "BETWEEN {lo} AND {hi}\n", "BETWEEN {lo} AND {hi} AND adjClose >= 1.0\n"),
+        ("on the entry window's FX", '"bar_epoch AS trade_epoch"', '"trade_epoch"'),
+        ("left out of the dedup", "1.0, prices_table=prices_table)", "1.0)"))},
     "dogs-of-dow's GLOBAL_LEGS with a leg renamed": (dogs_runall_failures, renamed_leg),
     **{f"{t} keeping a line with no recent trade": (at_leg(t, TYPED_LEG[t]), all_traded) for t in LISTED},
     **{f"{t}'s fetch over the grid alone, off the grid": (functools.partial(offgrid_failures, t), grid_only)

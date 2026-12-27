@@ -165,8 +165,8 @@ def failures(src):
     return out
 
 
-ROWNUM = ("                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,\n"
-          "                        dividendYield DESC NULLS LAST) AS rn\n                FROM ratios_cache\n"
+ROWNUM = ("                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,"
+          " dividendYield DESC NULLS LAST) AS rn\n                FROM ratios_cache\n"
           "                WHERE avail_epoch <= ? AND ")
 R_DOW = "SELECT symbol, dividendYield, filing_epoch,\n" + ROWNUM      # the Dow branch's latest_ratios
 R_XUS = "SELECT symbol, dividendYield,\n" + ROWNUM                    # the non-US branch's

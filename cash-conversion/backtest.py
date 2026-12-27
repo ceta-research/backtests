@@ -657,8 +657,8 @@ def print_summary(m):
         if lvs.get('information_ratio') is not None:
             print(f"  Information Ratio: {lvs['information_ratio']:.3f}")
         if lvs.get('up_capture') is not None:
-            down = f"{lvs['down_capture']:.1f}%" if lvs.get('down_capture') is not None else "N/A"
-            print(f"  Up Capture: {lvs['up_capture']:.1f}%  |  Down Capture: {down}")
+            print(f"  Up Capture: {lvs['up_capture']:.1f}%  |  "
+                  f"Down Capture: {lvs['down_capture']:.1f}%")
         if lvs.get('beta') is not None:
             print(f"  Beta: {lvs['beta']:.3f}  |  Alpha: {lvs['alpha']:+.2f}%")
 
