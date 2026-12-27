@@ -167,8 +167,8 @@ Generated from our register of known defects in FMP's data. The register is kept
 **Severity:** Fatal (produces 58%+ CAGR artifacts)
 
 **Excluded in code (32 topics):**
-- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
-- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
+- Excluded from `--global` via `EXCLUDED_PRESETS` (4): `capex-efficiency`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (28): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-compounders`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
 
 **Price guards relied on by remaining topics:**
 - `data_utils.filter_returns()` (75 `backtest.py` files; `earnings-surprise` mirrors the floor and cap in SQL without calling it): drops entries below `min_entry_price=1.0` (local currency units) and caps single-period returns at `max_single_return=2.0` (200% default; 300% in `graham-net-net`, `small-cap`, `small-value` and `trending-value`; disabled via `None` in the eight `DataChecks` topics; unused in `qarp`, `low-pe`, `sector-correlation`, and event studies such as `beat-streaks`, `pead` and `upgrade-cluster`, which winsorize event returns instead). The cap is upside-only, so downward split artifacts pass through.
@@ -215,8 +215,8 @@ ORDER BY price_ratio DESC
 **Severity:** Fatal (produces 3,250% single-year returns)
 
 **Excluded in code (32 topics):**
-- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
-- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
+- Excluded from `--global` via `EXCLUDED_PRESETS` (4): `capex-efficiency`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (28): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-compounders`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
 
 **Price guards relied on by remaining topics:** Same shared guards as ASX above: `data_utils.filter_returns()` (`min_entry_price=1.0`, upside-only `max_single_return=2.0` default; event studies such as `beat-streaks`, `pead`, `pre-earnings` and `upgrade-cluster` winsorize event returns instead), `data_utils.remove_price_oscillations()` (reverting spikes within 10 calendar days, not permanent one-way split steps), `data_utils.DataChecks` plus `scripts/split_check.py` on rerun legs, and `data_utils.validate_price_data()` (unused by `backtest.py` scripts).
 
@@ -1179,11 +1179,9 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- Five of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other seven,
-  `dividend-growth/screen.py`, `rising-yield/screen.py`, `deleveraging/screen.py`,
-  `dividend-sustainability/screen.py`, `low-debt/screen.py`, `price-to-sales/screen.py` and
-  `graham-number/screen.py`, run their backtest's own fetch and screen.
+- Of the 12 second-wave topics' live screens, `dogs-of-dow/screen.py` still has the pre-fix
+  shape: no listing rules, no dedup and not its topic's selection fix. The other eleven run
+  their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency

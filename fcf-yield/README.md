@@ -125,9 +125,10 @@ python3 fcf-yield/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and entry-price check still apply)
 python3 fcf-yield/backtest.py --preset uk --exit-method drop
 
-# Current screen
-python3 fcf-yield/screen.py
+# Live screen (see Known limits)
 python3 fcf-yield/screen.py --preset india
+python3 fcf-yield/screen.py --exchange NYSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 fcf-yield/screen.py --global                                   # every market of --global, one table each
 ```
 
 Don't use `--global` to reproduce the files. It runs the same 16 presets in one loop but writes a single combined file and no per-market files, and one market's error stops the loop before anything is written.
@@ -155,6 +156,10 @@ Don't use `--global` to reproduce the files. It runs the same 16 presets in one 
 
 Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClose`, South Africa (JNB) for a thin universe, France (PAR) for a gap in annual filings, and Singapore (SES) and Mexico (MEX), which were never part of this study.
 
+## Known limits
+
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so `--domicile-filter` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its free cash flow yield. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
+
 ## Data Requirements
 
 - `key_metrics` (FY): freeCashFlowYield, returnOnEquity, marketCap
@@ -167,7 +172,7 @@ Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClo
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (TTM data). Lists every line on the exchange, without the listing rules or dedup |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `value-04-fcf-yield_<market>.json` per market and `exchange_comparison.json` |
