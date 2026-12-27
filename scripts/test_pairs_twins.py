@@ -315,7 +315,7 @@ class Profiles:
         insert_rows(c, "stock_eod", [(s, str(d), *bar) for (s, d), bar in bars.items()])
         insert_rows(c, "forex_prices_daily", [
             (pair, utc_epoch(days_back(n)), rate) for pair, n, rate in (
-                ("USDGBP", 1, 0.8), ("USDKRW", 1, 800.0), ("USDKRW", 1, 1300.0), ("USDKRW", 1, 800.0),
+                ("USDGBP", 1, 0.8), ("USDGBP", 3, 10.0), ("USDKRW", 1, 800.0), ("USDKRW", 1, 1300.0), ("USDKRW", 1, 800.0),
                 ("USDKRW", 3, 0.001), ("USDXTS", 8, 0.001), ("EURXTS", 1, 0.001))])
 
     def query(self, sql, format="json", **kw):
@@ -426,6 +426,7 @@ MUTANTS = {
     "other lines: a line without a rate first": ("per_usd is None, -value", "per_usd is not None, -value"),
     "other lines: a line without a rate ranked by its quote": ("per_usd is None, -value", "-value"),
     "other lines: the oldest rate": (RATE, "ARG_MIN(close, dateEpoch)"),
+    "other lines: the largest rate, not the newest": (RATE, "ARG_MAX(close, (close, dateEpoch))"),
     "other lines: a day's first rate": (RATE, "ARG_MAX(close, dateEpoch)"),
     "other lines: a day's smaller rate": (RATE, "ARG_MAX(close, (dateEpoch, -close))"),
     "other lines: a stale rate used": (" AND dateEpoch >= {fx_from}", ""),
