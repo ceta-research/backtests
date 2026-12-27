@@ -149,12 +149,57 @@ def _snapshot_transitions(log, batches):
             if cik and len(old_lines) == len(new_lines) == 1 and new_lines[0] not in old:
                 replacement = new_lines[0]
                 lo, hi = utc_date(before), utc_date(after)
+                if log[symbol].get(hi) is True or log[replacement].get(hi) is False:
+                    raise ValueError(f"{symbol} to {replacement}: switch contradicts change on {hi}")
                 log[symbol][hi] = False
                 log[replacement][hi] = True
                 gaps.append((symbol, lo, hi))
             elif after == times[-1]:
                 raise ValueError(f"{symbol}: unexplained loss in latest snapshot {after}")
     return gaps
+
+
+def _paramount_transition(log, batches, gaps):
+    # Paramount Global stopped trading after August 6. The new parent's
+    # snapshot inherits a 1994 date, which can't establish its admission.
+    last = date(2025, 8, 6)
+    log["PARA"][last + timedelta(days=1)] = False
+    observed = min((ts for ts, batch in batches.items() if "PSKY" in batch), default=None)
+    if observed is None:
+        return
+    first_seen = utc_date(observed)
+    history = log["PSKY"]
+    known = sorted(d for d in history if d <= first_seen)
+    if first_seen <= last or (known and known[0] <= last):
+        raise ValueError("PSKY: observation or event predates the new parent")
+    if known:
+        if not history[known[0]] or not history[known[-1]]:
+            raise ValueError(f"PSKY: inconsistent admission before snapshot {first_seen}")
+        return
+    # Later removals and re-entries say nothing about this start.
+    if batches[observed]["PSKY"][0] != "2041610":
+        raise ValueError(f"PSKY: cannot verify issuer in snapshot {first_seen}")
+    history[first_seen] = True
+    gaps.append(("PARA", last, first_seen))
+
+
+def _initial_spells(log, batches, stamp):
+    """A first-add date can establish a starting point, never a re-entry."""
+    previous = None
+    for ts in sorted(batches):
+        for symbol, (_, first) in batches[ts].items():
+            history = log[symbol]
+            if not history or (first < min(history) and not history[min(history)]):
+                if previous is not None and first <= utc_date(previous) and symbol not in batches[previous]:
+                    raise ValueError(f"{symbol}: first addition {first} contradicts snapshot {previous}")
+                history[first] = True
+        previous = ts
+    # A later re-entry can hide an inferred start that an older batch rules out.
+    for symbol, history in log.items():
+        first = min(history)
+        if not history[first] and any(ts < stamp and utc_date(ts) < first and symbol not in batch
+                                      for ts, batch in batches.items()):
+            raise ValueError(f"{symbol}: inferred membership contradicts an earlier snapshot")
 
 
 def load_membership(con, changes, snapshots):
@@ -164,27 +209,10 @@ def load_membership(con, changes, snapshots):
     stamp = max(batches)
     current = batches[stamp]
     gaps = []
-    # Paramount Global stopped trading after August 6. The new parent's
-    # snapshot inherits a 1994 date, which can't establish its admission.
     if paramount:
-        last = date(2025, 8, 6)
-        log["PARA"][last + timedelta(days=1)] = False
-        observed = [utc_date(ts) for ts, batch in batches.items()
-                    if "PSKY" in batch and batch["PSKY"][0] == "2041610"]
-        if observed and not log.get("PSKY"):
-            log["PSKY"][min(observed)] = True
-            gaps.append(("PARA", last, min(observed)))
+        _paramount_transition(log, batches, gaps)
     gaps.extend(_snapshot_transitions(log, batches))
-    # A first-add date can establish a starting point, never a re-entry.
-    for ts in sorted(batches):
-        for symbol, (_, first) in batches[ts].items():
-            history = log[symbol]
-            if not history or (first < min(history) and not history[min(history)]):
-                history[first] = True
-    for symbol, history in log.items():
-        last = max((d for d in history if d <= utc_date(stamp)), default=None)
-        if (last is not None and history[last]) != (symbol in current):
-            raise ValueError(f"{symbol}: change log contradicts latest snapshot")
+    _initial_spells(log, batches, stamp)
     con.execute("CREATE TABLE current_sp500 AS SELECT UNNEST(?) AS symbol", [sorted(current)])
     con.execute("CREATE TABLE membership_source AS SELECT ? AS fetched_at, ? AS members,"
                 " ? AS first_add_epoch_mismatches, ? AS event_epoch_mismatches",
@@ -195,7 +223,11 @@ def load_membership(con, changes, snapshots):
     con.execute("CREATE TABLE uncertain_switches(symbol VARCHAR, last_seen DATE, next_seen DATE)")
     if gaps:
         con.executemany("INSERT INTO uncertain_switches VALUES (?, ?, ?)", gaps)
-    return sorted(log)
+    reconstructed, _ = _members_at(con, utc_date(stamp))
+    mismatch = reconstructed ^ current.keys()
+    if mismatch:
+        raise ValueError(f"{sorted(mismatch)}: change log contradicts latest snapshot")
+    return sorted(log), paramount
 
 
 class StrictReads:
@@ -224,7 +256,7 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
         FROM sp500_constituent_history
         WHERE fetchedAtEpoch IS NOT NULL
     """, verbose=verbose)
-    symbols = load_membership(con, changes, snapshots)
+    symbols, paramount = load_membership(con, changes, snapshots)
     sp500_sym_filter = f"symbol IN ({_sql_list(symbols)})"
     profiles = client.query(f"SELECT DISTINCT symbol, cik FROM profile WHERE {sp500_sym_filter}",
                             verbose=verbose)
@@ -237,10 +269,7 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
             raise ValueError(f"{symbol}: conflicting profile CIKs")
     # Parabolic reused PARA in August 2026. Its CIK cannot describe
     # the Paramount Global security in this study's historical window.
-    if identities.get("PARA") == "1826011" and any(
-        r["symbol"] == "PARA" and r["addedSecurity"] == "Paramount Global"
-        and _source_day(r, "dateAdded", "PARA") == date(1994, 9, 29) for r in changes
-    ):
+    if paramount and identities.get("PARA") == "1826011":
         del identities["PARA"]
     con.execute("CREATE TABLE companies(symbol VARCHAR PRIMARY KEY, company VARCHAR)")
     con.executemany("INSERT INTO companies VALUES (?, ?)",
@@ -795,9 +824,6 @@ def main():
     t0 = time.time()
     lag = LagRule(LAG_RULES)
     con = fetch_data(cr, rebalance_dates, verbose=args.verbose, lag=lag)
-    if con is None:
-        print("No data available.")
-        return
     fetch_time = time.time() - t0
     print(f"\nData fetched in {fetch_time:.0f}s")
 

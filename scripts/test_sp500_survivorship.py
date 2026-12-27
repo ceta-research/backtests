@@ -102,12 +102,51 @@ class Membership(unittest.TestCase):
     def test_rename_does_not_backdate_new_symbol_or_collapse_classes(self):
         changes = [event(DAY, "NEW", "OLD")]
         snapshots = [member("OLD", FY, DAY - timedelta(days=1), "001"),
+                     member("CLASS", FY, DAY - timedelta(days=1), "1"),
                      member("NEW", FY, cik="1"), member("CLASS", FY, cik="1")]
         con = self.load(changes, snapshots)
         self.assertEqual(study.reconstruct_sp500_at_date(con, FY), {"OLD", "CLASS"})
         self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"NEW", "CLASS"})
         with self.assertRaisesRegex(ValueError, "OLD"):
             self.load(changes, snapshots + [member("OLD", FY, cik="2")])
+
+    def test_future_removal_cannot_infer_a_member_absent_from_frozen_batch(self):
+        snapshots = [member("STAY", FY, DAY)]
+        for later in ([event(EXIT, remove="GONE")],
+                      [event(EXIT, "GONE", "GONE"), event(EXIT + timedelta(days=1), "GONE")]):
+            with self.assertRaisesRegex(ValueError, "GONE"):
+                self.load(later, snapshots)
+        # A genuine admission on the same day as a later removal wins.
+        con = self.load([event(EXIT, remove="NEW"), event(EXIT, "NEW")], snapshots)
+        self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"STAY"})
+        self.assertEqual(study.reconstruct_sp500_at_date(con, EXIT), {"STAY", "NEW"})
+
+    def test_reentry_cannot_hide_a_contradictory_first_removal(self):
+        snapshots = [member("STAY", FY, DAY), member("STAY", FY), member("BACK", EXIT)]
+        changes = [event(DAY + timedelta(days=1), remove="BACK"), event(EXIT, "BACK")]
+        with self.assertRaisesRegex(ValueError, "BACK"):
+            self.load(changes, snapshots)
+
+    def test_inherited_date_cannot_cross_an_earlier_absence(self):
+        before = DAY - timedelta(days=1)
+        for cik in ("1", "2", None):
+            for first in (FY, before):
+                snapshots = [member("OLD", FY, before, "1"), member("NEW", first, EXIT, cik)]
+                with self.assertRaisesRegex(ValueError, "NEW"):
+                    self.load([event(DAY, remove="OLD")], snapshots)
+        # An unexplained gain can also occur without a matching loss.
+        snapshots = [member("STAY", FY, before), member("STAY", FY), member("NEW", FY)]
+        with self.assertRaisesRegex(ValueError, "NEW"):
+            self.load([event(FY, "STAY"), event(EXIT + timedelta(days=1), remove="NEW")], snapshots)
+        con = self.load([event(FY, "STAY")], snapshots[:-1] + [member("NEW", DAY)])
+        self.assertEqual(study.reconstruct_sp500_at_date(con, before), {"STAY"})
+        self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"STAY", "NEW"})
+
+    def test_inferred_switch_cannot_overwrite_a_dated_change(self):
+        snapshots = [member("OLD", FY, DAY, "1"), member("NEW", FY, EXIT, "1")]
+        for conflict in (event(EXIT, "OLD"), event(EXIT, remove="NEW")):
+            with self.assertRaisesRegex(ValueError, "OLD|NEW"):
+                self.load([event(FY, "OLD"), conflict], snapshots)
 
     def test_bad_evidence_does_not_create_members(self):
         with self.assertRaisesRegex(ValueError, "MISSING"):
@@ -143,6 +182,27 @@ class Membership(unittest.TestCase):
         self.assertEqual(study.reconstruct_sp500_at_date(con, FY), set())
         self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"LATE"})
         self.assertEqual(study.reconstruct_sp500_at_date(con, EXIT), set())
+
+    def test_later_psky_exit_preserves_earliest_observation_and_gap(self):
+        base = event(date(1994, 9, 29), "PARA", addedSecurity="Paramount Global")
+        first = date(2025, 12, 3)
+        left, back = date(2026, 1, 15), date(2026, 3, 5)
+        snapshot = member("PSKY", date(1994, 9, 30), first, "0002041610")
+        changes = [base, event(left, remove="PSKY"), event(back, "PSKY")]
+        con = self.load(changes, [snapshot])
+        self.assertEqual(study.reconstruct_sp500_at_date(con, date(2008, 1, 1)), {"PARA"})
+        with self.assertRaisesRegex(ValueError, "PARA"):
+            study.reconstruct_sp500_at_date(con, date(2025, 10, 1))
+        self.assertEqual(study.reconstruct_sp500_at_date(con, first), {"PSKY"})
+        self.assertEqual(study.reconstruct_sp500_at_date(con, left), set())
+        self.assertEqual(study.reconstruct_sp500_at_date(con, back), {"PSKY"})
+        admitted = date(2025, 9, 1)
+        con = self.load([*changes, event(admitted, "PSKY")], [snapshot])
+        self.assertEqual(study.reconstruct_sp500_at_date(con, admitted), {"PSKY"})
+        with self.assertRaisesRegex(ValueError, "PSKY"):
+            self.load([base, event(first, remove="PSKY")], [snapshot])
+        with self.assertRaisesRegex(ValueError, "PSKY"):
+            self.load([base], [{**snapshot, "cik": None}])
 
 
 def source():
@@ -183,7 +243,7 @@ class Reads(unittest.TestCase):
     def test_reused_symbol_does_not_take_a_different_issuers_profile(self):
         rows = source()
         rows["historical_sp500_constituent"].append(
-            event(date(1994, 9, 29), "PARA", addedSecurity="Paramount Global"))
+            event(date(1994, 9, 29), " PARA ", addedSecurity="Paramount Global"))
         rows["sp500_constituent_history"].append(member("PARA", date(1994, 9, 30)))
         rows["profile"].append({"symbol": "PARA", "exchange": "NYSE", "cik": "0001826011"})
         con = self.fetch(rows)
