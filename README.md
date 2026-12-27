@@ -111,6 +111,46 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
 
+### Read a query into an R data frame
+
+The [R helper](examples/query_frame.R) uses the [Python client](cr_client.py)
+to download a temporary Parquet file. From the repository root, use a shell
+where `python3` has `requests` installed (see [Quick start](#quick-start)).
+Export the variables for your account before starting `R --vanilla`.
+
+| Brand | API key | Base URL |
+|---|---|---|
+| Ceta Research | `CR_API_KEY` | Leave `CR_BASE_URL` unset for the default |
+| Trading Studio | `TS_API_KEY` | Set `TS_BASE_URL=https://tradingstudio.finance/api/v1` |
+
+Unset the other brand's variables first. The client prefers each `CR_*` value
+over its `TS_*` counterpart. In R, install Arrow once with
+`install.packages("arrow", repos = "https://cloud.r-project.org")`.
+The query below uses three sample rows so you can check the types and values.
+
+```r
+source("examples/query_frame.R")
+trades <- query_frame("
+  SELECT trade_date, CAST(trade_id AS VARCHAR) AS trade_id, quantity
+  FROM (VALUES
+    (DATE '2024-02-29', 9007199254740993::BIGINT, NULL::DOUBLE),
+    (DATE '2024-03-01', 9007199254740992, 0),
+    (NULL, NULL, 12.5)
+  ) AS trades(trade_date, trade_id, quantity)
+  ORDER BY trade_date NULLS LAST
+")
+str(trades)
+```
+
+`trade_date` is a `Date`, `trade_id` is character and `quantity` is numeric.
+SQL `NULL` becomes `NA` of the column's type. Keep the `VARCHAR` cast for large
+IDs in your own queries. R doubles would round the first ID to the second one.
+
+If your plan's row cap cuts the result, R returns a partial data frame and
+warns that rows are missing. The warning includes the number of rows you
+received when the API reports it. Filter the SQL to fit the cap before using
+the result for totals. A complete result gives no cap warning.
+
 ### Resume a SQL query after a restart
 
 `task_id = client.submit_query(sql)` returns a string as soon as the server accepts
