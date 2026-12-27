@@ -326,6 +326,8 @@ SCOPE_ALLOW = {
     # results file is modified. Gate 6 flagged it correctly before this entry
     # existed -- that is the gate working, and the exemption is deliberate.
     "volume-confirmed-momentum/results/vcm_osl.json",
+    # Domicile split of the frozen London and Frankfurt event samples.
+    "post-earnings-dip/results/domicile_analysis.md",
     # The published runs' market files that pead's and beat-streaks' chart generators read.
     *(f"pead/results/pead_{leg}.json" for leg in (
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",
