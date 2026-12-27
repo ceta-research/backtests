@@ -495,7 +495,7 @@ MUTANTS = {
     "fill record names no delisting": ("[_iso(self.delisted[s]) if s in self.delisted else None for s in legs]",
                                        "[None for s in legs]"),
     # bound() and close()
-    "bound ignores the second leg": ("self.delisted)[0] for s in (a, b))", "self.delisted)[0] for s in (a,))"),
+    "bound ignores the second leg": ("on_or_before, delisted)[0] for s in (a, b))", "on_or_before, delisted)[0] for s in (a,))"),
     "close: 11 days before year end is a year-end close": ("YEAR_END_DAYS = 10 ", "YEAR_END_DAYS = 11 "),
     "close: 10 days before year end is an early close": ("YEAR_END_DAYS = 10 ", "YEAR_END_DAYS = 9 "),
     "close: every close recorded": (

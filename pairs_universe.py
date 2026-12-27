@@ -29,7 +29,7 @@ from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_
                         remove_price_oscillations, utc_date, utc_epoch)
 
 LAG_RULES = LAG_RULES_V2
-LISTED_GRACE_DAYS = 10        # a line's last formation-year bar is at most this far before year end
+LISTED_GRACE_DAYS = 10        # the last positive-volume bar is at most this far before year end
 FX_MAX_STALE_DAYS = 7         # newest USDxxx close on/before formation year end, at most this old
 ENTRY_WINDOW_DAYS = 10        # entry bar: first bar in [T + offset, T + offset + this], as get_prices
 COST_CAP_MAX_AGE_DAYS = 540   # maximum age of the FY period end on 1 January of the trading year
@@ -180,11 +180,12 @@ def _fx_window(fy):
     return utc_epoch(end - timedelta(days=FX_MAX_STALE_DAYS)), utc_epoch(end)
 
 
-def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
+def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, delist_bounds=None):
     """Fetch a leg's static universe and its per-year inputs into con. Returns {table: rows}, None if empty.
 
     lag is the leg's LagRule (default lr-2). It sets each FY row's first readable day (avail_epoch)
     and records counts for results_blocks. filing_epoch remains the FY period end.
+    Pass a dict as delist_bounds to collect each line's latest delisting date with the profiles.
 
     years are the trading years; the formation year of trading year Y is Y - 1. Tables:
         universe(symbol, sector, company, currency)   one row per line, company = company_keys()
@@ -215,6 +216,17 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
 
     print("  Fetching the universe (profile)...")
     line_cols = "symbol, sector, isin, cik, companyName, currency"
+    line_schema = "symbol VARCHAR, sector VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, currency VARCHAR"
+    join_dates = ""
+    if delist_bounds is not None:
+        # Fundamentals needs these dates for entry in every exit mode. Keep one row per line.
+        line_cols += ", delisted_on"
+        line_schema += ", delisted_on DATE"
+        join_dates = """
+        LEFT JOIN (
+            SELECT symbol, MAX(CAST(delistedDate AS DATE)) AS delisted_on
+            FROM delisted_companies WHERE delistedDate IS NOT NULL GROUP BY symbol
+        ) dates USING (symbol)"""
     _fetch(client, f"""
         WITH dedup AS (
             SELECT p.symbol, p.sector, p.isin, p.cik, p.companyName, p.currency, p.isEtf, p.isFund,
@@ -226,15 +238,17 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
             WHERE {profile_where}
         )
         SELECT {line_cols}
-        FROM dedup
+        FROM dedup{join_dates}
         WHERE rn = 1
           AND sector IS NOT NULL AND sector <> ''
           AND COALESCE(isEtf, false) = false AND COALESCE(isFund, false) = false
           AND {has_filing}
-    """, con, "_pairs_lines", "symbol VARCHAR, sector VARCHAR, isin VARCHAR, cik VARCHAR,"
-                               " companyName VARCHAR, currency VARCHAR", verbose=verbose)
+    """, con, "_pairs_lines", line_schema, verbose=verbose)
     rows = [dict(zip(line_cols.split(", "), r)) for r in
             con.execute(f"SELECT {line_cols} FROM _pairs_lines ORDER BY symbol").fetchall()]
+    if join_dates:
+        delist_bounds.clear()
+        delist_bounds.update((r["symbol"], r["delisted_on"]) for r in rows if r["delisted_on"] is not None)
     con.execute("DROP TABLE _pairs_lines")
     if not rows:
         print("  No lines with a sector and an FY filing.")
@@ -266,7 +280,8 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
     print("  Fetching formation-year bar statistics...")
     counts["bar_stats"] = _fetch(client, f"""
         SELECT symbol, CAST(YEAR(CAST(date AS DATE)) AS INTEGER) AS yr,
-               COUNT(DISTINCT dateEpoch) AS n_days, CAST(MAX(dateEpoch) AS BIGINT) AS last_epoch,
+               COUNT(DISTINCT dateEpoch) AS n_days,
+               CAST(MAX(dateEpoch) FILTER (WHERE volume > 0) AS BIGINT) AS last_epoch,
                MEDIAN(COALESCE(close * volume, 0)) AS med_tv
         FROM stock_eod
         WHERE date >= '{fys[0]}-01-01' AND date <= '{fys[-1]}-12-31' AND adjClose > 0
@@ -403,7 +418,7 @@ def candidates_sql(year, offset_days, min_leg_price, top_n, min_days):
     """Local SELECT of trading year `year`'s candidates: yr, symbol, sector, company, size_usd, cap_usd.
 
     Reads fetch_universe()'s tables; no ORDER BY. A line qualifies when it has min_days bars in the
-    formation year with the last one inside the year's final LISTED_GRACE_DAYS, a positive median
+    formation year, a positive-volume bar within LISTED_GRACE_DAYS of year end, a positive median
     daily close x volume and a USD rate. One line per ISIN (isin_dedup_sql), then per company, then
     the top_n of each sector by size_usd. cap_usd is NULL without a filing or a rate.
     """
@@ -494,6 +509,11 @@ def _leg_bound(symbol, anchor, on_or_before, bounds):
         cap = dd + timedelta(days=LTP_DELIST_GRACE_DAYS)
         return min(on_or_before, cap), "applied" if cap < on_or_before else "not_binding"
     return on_or_before, "ignored_predates_entry"   # an earlier holder of the ticker
+
+
+def pair_bound(a, b, anchor, on_or_before, delisted):
+    """Last day both legs' bars count, using the start of the trading year as their common anchor."""
+    return min(_leg_bound(s, anchor, on_or_before, delisted)[0] for s in (a, b))
 
 
 def last_common_bar(con, a, b, after, on_or_before, bounds, anchors=None):
@@ -591,7 +611,7 @@ class PairLtp(LtpExits):
 
     def bound(self, a, b, anchor, on_or_before):
         """Last date a pair's bars count in the year that starts at `anchor`: the bars query's upper bound."""
-        return min(_leg_bound(s, anchor, on_or_before, self.delisted)[0] for s in (a, b))
+        return pair_bound(a, b, anchor, on_or_before, self.delisted)
 
     def close(self, a, b, entry_date, last_bar, trading_start, trading_end):
         """Exit type of a position still open at the pair's last bar of the year.

@@ -16,9 +16,9 @@ Entry: the z-score is the spread on the pair's last common bar of the formation 
 print of a day printed twice), not the spread of the bar it trades on, and not of a later bar
 that only one leg printed, whichever leg ends the year first; |z| 1.51 enters and 1.49 does not, on
 either side; a spread flat to 1e-11 gives no signal; each leg needs a bar in the 10 days from
-the entry date priced 1.00 or more. Fewer than 3 entered pairs is a cash year: nothing is priced
-and the exit helper is asked nothing; 3 entered pairs are invested even when only 2 can be
-priced at year end.
+the entry date priced 1.00 or more and inside the pair's delisting bound. With fewer than 3
+entered pairs the year is cash and no exits are priced. With 3 the year is invested even when
+only 2 pairs can be priced at year end.
 
 The book: a leg's gain above 200% is capped and counted, leg by leg (201% capped, exactly 200%
 and 199% not), the pair stays; a round trip costs each leg's tiered rate once, on that year's
@@ -27,8 +27,8 @@ Exits: a leg with no bar in the 15 days from the exit date makes the pair a miss
 (drop), or closed at the pair's last common bar inside the delisting bound, both legs at that bar
 (ltp), where either leg's gain is capped and counted like any other, in the LTP book alone: each
 run records the capped legs of the book it publishes. drop, ltp and both agree on everything
-decided at entry, the both run publishes the drop book next to the LTP book, a drop run sends
-every query but the delisting one and writes no exit key, and scripts/gate_ltp.py's stage A
+decided at entry, the both run publishes the drop book next to the LTP book, a drop run needs
+no extra query and writes no exit key, and scripts/gate_ltp.py's stage A
 check accepts the three results files.
 
 Results: each year's universe counts and pairs, the universe rule, the listing rule, both dedups,
@@ -831,6 +831,58 @@ def cash_checks(mod):
         con.execute("UPDATE candidates SET company = 'T1B' WHERE symbol = 'T1B'")
 
 
+def entry_bound_checks(mod):
+    """Either leg can set the bound and either can be last to enter. A direct caller supplies only ltp."""
+    con = leg("ZTHREE")[0]
+    for late, other in (("T1A", "T1B"), ("T1B", "T1A")):
+        con.execute("BEGIN")
+        try:
+            con.execute("DELETE FROM prices_cache WHERE symbol = ? AND trade_date = '2020-01-02'", [late])
+            # The later entry is Jan 3. Dec 27 + 7 days reaches it, Dec 26 + 7 days doesn't.
+            for symbol, day, entered in ((other, 26, 2), (late, 26, 2), (other, 27, 3),
+                                         (other, 2, 2), (other, 1, 3)):  # 30 and 31 days before Jan 1
+                bounds = {symbol: date(2019, 12, day)}
+                records, ltp = run(mod, con, "ltp", bounds=bounds)
+                rec = records[-1]
+                if (rec["pairs_formed"], rec["pairs_entered"]) != (3, entered):
+                    yield f"{late} late, {bounds}: {rec['pairs_entered']} entered, expected {entered} of 3"
+                if entered == 2 and (rec["pairs_active"] or rec["portfolio_return"] or ltp.missing or ltp.fills):
+                    yield f"{late} late, {bounds}: a cash year priced pairs or requested fills"
+        finally:
+            con.execute("ROLLBACK")
+
+
+def entry_run_checks(mod):
+    """Follow a delisting from the warehouse through run_single in all three modes. ZG20 supplies the candidate floor."""
+    wh = WH.con
+    wh.execute("BEGIN")
+    try:
+        wh.execute("DELETE FROM stock_eod WHERE symbol = 'T1B' AND date = '2020-01-02'")
+        wh.execute("INSERT INTO delisted_companies VALUES ('T1A', '2019-12-26'), ('T1B', NULL)")
+        for entered in (2, 3):
+            if entered == 3:
+                wh.execute("INSERT INTO delisted_companies VALUES ('T1A', '2019-12-27')")
+            outs = {}
+            for mode in EXIT_METHODS:
+                sent = len(WH.sent)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    out = mod.run_single(WH, ["ZTHREE", "ZG20"], "entry", True, 0.03, False, exit_method=mode)
+                outs[mode] = out
+                rec = out["annual_returns"][-1]
+                if len(WH.sent) - sent != 6:
+                    yield f"{mode}: expected the original six warehouse requests, got {len(WH.sent) - sent}"
+                if (rec["candidates"], rec["pairs_formed"], rec["pairs_entered"]) != (26, 3, entered):
+                    yield f"{mode}: expected {entered} of 3 pairs entered from 26 lines, got {rec}"
+                if entered == 2 and (rec["pairs_active"] or rec["portfolio"] or out.get("ltp", {}).get("missing_exits")):
+                    yield f"{mode}: a cash year priced pairs or requested fills"
+                if entered == 3 and not rec["pairs_active"]:
+                    yield f"{mode}: the year was cash on the bound's own day"
+            if gate_ltp.strip_ltp(outs["both"]) != outs["drop"]:
+                yield f"{entered} entered: the both run's published book differs from drop"
+    finally:
+        wh.execute("ROLLBACK")
+
+
 def fetch_checks(mod):
     """fetch_data_via_api: what the topic asks of the universe, and the 20-candidate floor."""
     for offset, offs in ((1, ["ISB"]), (0, ["ISA"])):
@@ -881,7 +933,7 @@ def metric_blocks(records, rfr):
 def main_checks(mod):
     """run_single on the XETRA leg in the three exit methods: fetch, two years, the results JSON."""
     con, counts = leg("XETRA")
-    seen, real, outs, queries = {}, mod.run_backtest, {}, {}
+    seen, real, outs = {}, mod.run_backtest, {}
 
     def spy(con_, **kw):
         seen["books"] = {y: book(con_, y) for y in YEARS}
@@ -910,14 +962,16 @@ def main_checks(mod):
             yield f"{mode}: run_single returned nothing"
             return
         outs[mode] = json.loads(json.dumps(out))
-        asked, queries[mode] = sum("delisted_companies" in sql for sql in WH.sent[sent:]), len(WH.sent) - sent
-        if asked != (mode != "drop") or queries[mode] != queries["drop"] + asked:
-            yield f"{mode}: {asked} delisting queries, {queries[mode]} queries against the drop run's {queries['drop']}"
+        requests = WH.sent[sent:]
+        dated = [sql for sql in requests if "delisted_companies" in sql]
+        if len(requests) != 8 or len(dated) != 1 or "FROM profile" not in dated[0]:
+            yield f"{mode}: expected delisting dates in one of eight requests, with the profiles"
         kw, records = seen["kw"], seen["out"]
         if seen["books"] != {y: book(con, y) for y in YEARS}:
             yield f"{mode}: the main leg's candidates are not the module's: {seen['books']}"
         if ((kw.get("benchmark_symbol"), kw.get("offset_days"), kw.get("use_costs"), kw.get("exit_method"))
-                != (BENCH, 1, True, mode) or (kw.get("ltp") is None) != (mode == "drop")):
+                != (BENCH, 1, True, mode) or (kw.get("ltp") is None) != (mode == "drop")
+                or kw.get("entry_bounds") != BOUNDS):
             yield f"{mode}: run_backtest was called with {kw}"
         for rec in records:
             if not same_record(rec, wanted_record(con, rec["year"], mode, bench=BENCH)[0]):
@@ -1082,7 +1136,7 @@ def failures(src, first_only=False):
     out = []
     try:
         mod = load(src)
-        for check in (cli_checks, year_checks, formation_checks, cash_checks, fetch_checks, main_checks):
+        for check in (cli_checks, year_checks, formation_checks, cash_checks, fetch_checks, entry_bound_checks, main_checks):
             for f in check(mod):
                 out.append(f)
                 if first_only:
@@ -1120,6 +1174,9 @@ Z_START = "z_start = (spread_end - spread_mean) / spread_std"
 FLOOR_TEST = "if not p_a0 or not p_b0 or p_a0 < MIN_LEG_PRICE or p_b0 < MIN_LEG_PRICE:"
 SIDE = "entered.append((sym_a, sym_b, -1 if z_start > 0 else 1))"
 ENTRY = "trading_start,\n                           offset_days=offset_days, with_epochs=True)"
+BOUND = "pair_bound(sym_a, sym_b, trading_start, trading_end, entry_bounds)"
+LATE_BAR = "max(entry[sym_a][1], entry[sym_b][1])"
+PAST_BOUND = f"if utc_date({LATE_BAR}) > bound:"
 BENCH_START = "trading_start,\n                                        offset_days=offset_days)"
 BENCH_END = "window_days=15, offset_days=offset_days)"
 EXITS = "trading_end, window_days=15,\n                                          offset_days=offset_days)"
@@ -1149,7 +1206,7 @@ COUNTS = '**(per_year or {}).get(r["year"], {}),'
 LTP_ROWS = '**{k: v for k, v in r.items() if "ltp" in k},'
 RULE = '        **results_blocks(lag, TOP_N_PER_SECTOR, MIN_CORR_DAYS),\n'
 BUILD = "build_candidates(con, years, offset_days, MIN_LEG_PRICE,"
-HELPER = 'PairLtp(con, load_delist_bounds(cr), verbose=verbose) if exit_method != "drop" else None'
+HELPER = 'PairLtp(con, entry_bounds, verbose=verbose) if exit_method != "drop" else None'
 YEAR_LOOP = "results = run_backtest(con, use_costs=use_costs, verbose=verbose,\n                           offset_days=offset_days,"
 TO_LOOP = "ltp=ltp, exit_method=exit_method)"
 BLOCK = "ltp.results_block(exit_method, valid, 1, risk_free_rate)"
@@ -1247,6 +1304,15 @@ MUTANTS = {
     "entry prices from the year's end": (ENTRY, ENTRY.replace("trading_start", "trading_end")),
     "entry window of 9 days": (ENTRY, ENTRY.replace("with_epochs=True", "with_epochs=True, window_days=9")),
     "entry window of 11 days": (ENTRY, ENTRY.replace("with_epochs=True", "with_epochs=True, window_days=11")),
+    "ignore the pair's entry bound": (PAST_BOUND, "if False:"),
+    "exclude entry on the bound": (PAST_BOUND, PAST_BOUND.replace("> bound", ">= bound")),
+    "test the earlier bar": (LATE_BAR, LATE_BAR.replace("max(", "min(")),
+    "check only A's entry date": (LATE_BAR, "entry[sym_a][1]"),
+    "check only B's entry date": (LATE_BAR, "entry[sym_b][1]"),
+    "use only A's delisting": (BOUND, BOUND.replace("sym_a, sym_b", "sym_a, sym_a")),
+    "use only B's delisting": (BOUND, BOUND.replace("sym_a, sym_b", "sym_b, sym_b")),
+    "bound anchored on Jan 2": (BOUND, BOUND.replace("trading_start", "trading_start + timedelta(days=1)")),
+    "bound anchored on Dec 31": (BOUND, BOUND.replace("trading_start", "trading_start - timedelta(days=1)")),
     "trading year from 2 January": (T_START, T_START.replace("1, 1)", "1, 2)")),
     "trading year from 31 December": (T_START, "trading_start   = date(year - 1, 12, 31)"),
     "trading year to 30 December": (T_END, T_END.replace("12, 31)", "12, 30)")),
@@ -1386,7 +1452,8 @@ MUTANTS = {
     "benchmark symbol not passed": ("benchmark_symbol=benchmark_symbol,\n                       per_year=per_year,",
                                     "per_year=per_year,"),
     # one market's run
-    "exit helper built without the delisting table": (HELPER, HELPER.replace("load_delist_bounds(cr)", "{}")),
+    "drop without entry bounds": ("entry_bounds=entry_bounds, ltp=ltp", "ltp=ltp"),
+    "exit helper built without the delisting table": (HELPER, HELPER.replace("entry_bounds", "{}")),
     "exit helper built in a drop run": (HELPER, HELPER.replace(' if exit_method != "drop" else None', "")),
     "exit method not passed to the year loop": (TO_LOOP, "ltp=ltp)"),
     "exit helper not passed to the year loop": (TO_LOOP, "exit_method=exit_method)"),
@@ -1395,9 +1462,9 @@ MUTANTS = {
     "LTP block over years without a benchmark return": (BLOCK, BLOCK.replace("valid,", "results,")),
     "offset not passed to the year loop": (YEAR_LOOP, YEAR_LOOP.replace("\n                           offset_days=offset_days,", "")),
     "cost switch not passed to the year loop": (YEAR_LOOP, YEAR_LOOP.replace("use_costs=use_costs", "use_costs=True")),
-    "offset not passed to the fetch": ("verbose=verbose, offset_days=offset_days, lag=lag)", "verbose=verbose, lag=lag)"),
-    "the leg's lag not passed to the fetch": ("offset_days=offset_days, lag=lag)", "offset_days=offset_days)"),
-    "the fetch's lag not passed to the universe": ("verbose=verbose, lag=lag) is None", "verbose=verbose) is None"),
+    "offset not passed to the fetch": ("verbose=verbose, offset_days=offset_days, lag=lag,", "verbose=verbose, lag=lag,"),
+    "the leg's lag not passed to the fetch": ("offset_days=offset_days, lag=lag,", "offset_days=offset_days,"),
+    "the fetch's lag not passed to the universe": ("verbose=verbose, lag=lag, delist_bounds=", "verbose=verbose, delist_bounds="),
     # the fetch: what the topic asks of the universe
     "entry offset not passed to the universe": (BUILD, BUILD.replace("offset_days", "1")),
     "entry floor not passed to the universe": (BUILD, BUILD.replace("MIN_LEG_PRICE", "0.0")),
@@ -1434,6 +1501,7 @@ def main():
     if OVERCLAIM in SRC.lower():
         base.append("the topic's source claims survivorship is removed: it is only reduced")
     base = base or failures(SRC)
+    base = base or list(entry_run_checks(load(SRC)))
     if base:
         print("test_pairs_fundamentals: FAIL", base)
         sys.exit(1)

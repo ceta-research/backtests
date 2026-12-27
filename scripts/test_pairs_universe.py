@@ -4,7 +4,7 @@
 A stand-in client runs the module's own warehouse SQL on made-up rows, so fetch_universe,
 build_candidates, fetch_prices and check_pairs are driven end to end. Checked: a line is a
 candidate of a trading year only if it was listed through the formation year before it (200 bars
-priced above zero, the last one inside the year's final 10 days) and traded; no isActivelyTrading
+priced above zero, a positive-volume bar within 10 days of year end) and traded; no isActivelyTrading
 test, and one list per year; funds, lines with no sector and lines with no FY filing are out; the
 FY-filing test reads any date (a line first filing after both years is in both), and UNIVERSE_NOTES
 and each wired topic's docstring say so; the campaign listing rule; size is the median daily close x
@@ -72,10 +72,13 @@ def fixture():
     """Every line of the made-up warehouse, with the FX rows. Sector names label the scenario."""
     L = []
     # a, b: listed through 2019 and traded
-    L += [line("L200", "Listed", bars=[(F19_END, 200, 1000.0)]),
+    # L200's zero-volume day counts toward both the 200 bars and the median (2000, not 3000).
+    L += [line("L200", "Listed", bars=[(date(2019, 6, 1), 1, 0.0), (date(2019, 9, 22), 99, 1000.0),
+                                     (F19_END, 100, 3000.0)]),
           line("L199", "Listed", bars=[(F19_END, 199, 1000.0)]),
           line("LAST10", "Listed", bars=[(date(2019, 12, 21), 250, 1000.0)]),
-          line("LAST11", "Listed", bars=[(date(2019, 12, 20), 250, 1000.0)]),
+          line("LAST11", "Listed", bars=[(date(2019, 12, 20), 250, 1000.0), (F19_END, 11, 0.0)]),
+          line("NULL11", "Listed", bars=[(date(2019, 12, 20), 250, 1000.0), (F19_END, 11, None)]),
           line("ZEROVOL", "Listed", tv=0.0),
           line("HALFNULL", "Listed", bars=[(date(2019, 9, 22), 150, None), (F19_END, 100, 1000.0)])]
     # a bar at price 0.0 is not a formation bar: not in the count, not the last bar, not in the median
@@ -218,7 +221,7 @@ EXPECT_2019 = {"Era": ["LATEFY", "OLD", "STAY"]}
 EXPECT_2020_OFFSET0 = {"Isin": ["ISA", "RETDX", "TWIN_B"],
                        "Window": ["FALONG", "WA", "WB", "WCLONG", "WDLONG", "WZLONG"]}
 SIZES = {"GBPENCE": 100.0, "USDLINE": 150.0, "EDGEFX": 160.0, "LATEFX": 110.0, "NEWEST": 120.0, "F5": 7.0,
-         "EOYFX": 190.0, "JANFX": 70.0, "SPLIT": 260.0, "ZMED": 2000.0}
+         "EOYFX": 190.0, "JANFX": 70.0, "SPLIT": 260.0, "ZMED": 2000.0, "L200": 2000.0}
 CAPS = {"CAP104": None, "CAP105": 3e9, "CAPFILED": 6e9, "CAPLATE": 1e9, "CAP540": 4e9, "CAP541": None, "CAPNEW": 2e9, "CAPKRW": 1e10,
         "CAPNOFX": None, "CAPTIE": 7e9, "L200": 5e9, "LATEFY": None}
 COUNTS_2020 = {"listed": 153, "no_fx": 2, "same_isin": 4, "same_company": 16, "eligible": 131,
@@ -297,6 +300,8 @@ class Warehouse:
 LINES, FX = fixture()
 WH = Warehouse(LINES, FX)
 WH_REVERSED = Warehouse(LINES[::-1], FX[::-1])   # the same rows, inserted in the opposite order
+WH_REVERSED.con.execute("""INSERT INTO delisted_companies VALUES ('L200', '2019-12-27'), ('L200', '2019-12-26'),
+                           ('L200', NULL), ('LAST10', NULL)""")
 
 
 def load(src):
@@ -307,11 +312,11 @@ def load(src):
     return mod
 
 
-def run_leg(mod, wh, exchanges, top_n=TOP_N, lag=None):
+def run_leg(mod, wh, exchanges, top_n=TOP_N, lag=None, delist_bounds=None):
     """(con, fetch counts, per-year counts) of one leg, through the module's own fetches. lag: the leg's LagRule,
     which the fetch dates its FY rows through."""
     con = duckdb.connect()
-    fetched = mod.fetch_universe(wh, con, exchanges, YEARS, lag=lag)
+    fetched = mod.fetch_universe(wh, con, exchanges, YEARS, lag=lag, delist_bounds=delist_bounds)
     if fetched is None:
         return con, None, None
     return con, fetched, mod.build_candidates(con, YEARS, OFFSET, MIN_PX, top_n, MIN_DAYS)
@@ -376,7 +381,10 @@ def notes_checks(mod):
 def leg_checks(mod):
     """The NYSE leg end to end, then the other legs."""
     lag = mod.LagRule(mod.LAG_RULES)
+    before = len(WH.sent)
     con, fetched, counts = run_leg(mod, WH, ["NYSE"], lag=lag)
+    if any("delisted_companies" in sql for sql in WH.sent[before:]):
+        yield "an ordinary universe request fetched delisting dates"
     got20, got19 = book(con, 2020), book(con, 2019)
     for name, got, want in (("2020", got20, EXPECT_2020), ("2019", got19, EXPECT_2019)):
         for sector in sorted(set(got) | set(want), key=str):
@@ -504,7 +512,10 @@ def leg_checks(mod):
         WH.fail_next, WH.fail_on = 0, None
 
     # determinism: the same rows inserted in the opposite order
-    other, _, other_counts = run_leg(mod, WH_REVERSED, ["NYSE"])
+    bounds = {}
+    other, other_fetched, other_counts = run_leg(mod, WH_REVERSED, ["NYSE"], delist_bounds=bounds)
+    if bounds != {"L200": date(2019, 12, 27)} or other_fetched["universe"] != fetched["universe"]:
+        yield f"duplicate or null delisting dates changed the profile count or the latest dates: {bounds}"
     dump = lambda c: c.execute("SELECT * FROM candidates ORDER BY yr, symbol").fetchall()
     if dump(other) != dump(con) or other_counts != counts:
         yield "the same rows in another order give different candidates"
@@ -604,6 +615,11 @@ MUTANTS = {
     # a: listed through the formation year
     "200 bars not enough": ("b.n_days >= ", "b.n_days > "),
     "no last-bar test": ("\n          AND b.last_epoch >= {last_ok}", ""),
+    "earliest delisting used": ("MAX(CAST(delistedDate AS DATE))", "MIN(CAST(delistedDate AS DATE))"),
+    "empty output map ignored": ("if delist_bounds is not None:", "if delist_bounds:"),
+    "last bar includes untraded days": (" FILTER (WHERE volume > 0)", ""),
+    "last bar includes zero-volume repeats": ("FILTER (WHERE volume > 0)", "FILTER (WHERE volume >= 0)"),
+    "only traded days count for coverage and size": ("-12-31' AND adjClose > 0", "-12-31' AND adjClose > 0 AND volume > 0"),
     "last bar 11 days before year end allowed": ("LISTED_GRACE_DAYS = 10 ", "LISTED_GRACE_DAYS = 11 "),
     "last bar 10 days before year end refused": ("LISTED_GRACE_DAYS = 10 ", "LISTED_GRACE_DAYS = 9 "),
     "last-bar bound exclusive": ("b.last_epoch >= ", "b.last_epoch > "),

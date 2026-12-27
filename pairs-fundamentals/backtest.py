@@ -21,6 +21,7 @@ Return model:
     - If z > 0: A overvalued vs B → Short A, Long B
     - Pair return = -sign(z) * (Return_A - Return_B) / 2  (equal-dollar), each
       leg's gain capped at 200%, less one size-tiered cost per leg for the round trip
+    - Both entry bars must fall on or before the pair's delisting bound
     - Portfolio return = mean(pair returns), 0% if < MIN_PAIRS_ACTIVE pairs entered
     - Exits (--exit-method): a pair without a year-end price on both legs is
       dropped (drop) or closes at the last bar both legs traded (ltp)
@@ -50,14 +51,14 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (get_local_benchmark, get_prices, LOCAL_INDEX_BENCHMARKS,
-                        add_exit_method_arg, campaign_listing_label)
+                        add_exit_method_arg, campaign_listing_label, utc_date)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate)
 from pairs_universe import (LAG_RULES, LagRule, PairLtp, build_candidates, check_pairs,
-                            fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
+                            fetch_prices, fetch_universe, pair_bound, results_blocks)
 
 # ─── Strategy Parameters ──────────────────────────────────────────────────────
 TOP_N_PER_SECTOR = 30      # Candidate stocks per sector (ranked by formation-year traded value)
@@ -73,7 +74,7 @@ START_YEAR = 2005
 END_YEAR = 2024
 
 
-def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None):
+def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, delist_bounds=None):
     """Build the per-year candidate universe (pairs_universe) and fetch daily prices into DuckDB.
 
     The connection holds pairs_universe's tables, among them:
@@ -87,7 +88,7 @@ def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None):
 
     # ── Step 1: Per-year candidates (top N per sector by formation-year traded value) ──
     years = range(START_YEAR, END_YEAR + 1)
-    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag) is None:
+    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag, delist_bounds=delist_bounds) is None:
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE,
                                 TOP_N_PER_SECTOR, MIN_CORR_DAYS)
@@ -271,14 +272,17 @@ def get_price_at_date(con, symbol, target_date, window_days=10, offset_days=0):
 
 
 def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
-                 benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 benchmark_symbol="SPY", ltp=None, exit_method="drop", entry_bounds=None):
     """Run annual pairs backtest (START_YEAR to END_YEAR).
 
     Reads con's candidates (one list per trading year) and prices_cache.
     ltp: pairs_universe.PairLtp when exit_method is not "drop".
+    entry_bounds: delisting dates by symbol for every exit mode. Defaults to ltp's dates if supplied.
 
     Returns list of annual result dicts.
     """
+    if entry_bounds is None:
+        entry_bounds = ltp.delisted if ltp is not None else {}
     results = []
 
     for year in range(START_YEAR, END_YEAR + 1):
@@ -321,6 +325,9 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             p_a0 = entry.get(sym_a, (None, None))[0]
             p_b0 = entry.get(sym_b, (None, None))[0]
             if not p_a0 or not p_b0 or p_a0 < MIN_LEG_PRICE or p_b0 < MIN_LEG_PRICE:
+                continue
+            bound = pair_bound(sym_a, sym_b, trading_start, trading_end, entry_bounds)
+            if utc_date(max(entry[sym_a][1], entry[sym_b][1])) > bound:
                 continue
 
             # Z-score at formation end: the signal is known before the entry bar trades
@@ -526,12 +533,14 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
     lag = LagRule(LAG_RULES)
-    fetched = fetch_data_via_api(cr, exchanges, verbose=verbose, offset_days=offset_days, lag=lag)
+    entry_bounds = {}
+    fetched = fetch_data_via_api(cr, exchanges, verbose=verbose, offset_days=offset_days, lag=lag,
+                                 delist_bounds=entry_bounds)
     if fetched is None:
         print("No data available. Skipping.")
         return None
     con, per_year = fetched
-    ltp = PairLtp(con, load_delist_bounds(cr), verbose=verbose) if exit_method != "drop" else None
+    ltp = PairLtp(con, entry_bounds, verbose=verbose) if exit_method != "drop" else None
     print(f"Data fetched in {time.time()-t0:.0f}s")
 
     # Check if local benchmark has price data; fall back to SPY if not
@@ -548,7 +557,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
     results = run_backtest(con, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days,
                            benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           entry_bounds=entry_bounds, ltp=ltp, exit_method=exit_method)
     print(f"Backtest completed in {time.time()-t1:.0f}s")
 
     # B006: filter on BOTH keys, as the other 66 topics do. period_accounting
