@@ -4,7 +4,7 @@
 A stand-in client runs the module's own warehouse SQL on made-up rows, so fetch_universe,
 build_candidates, fetch_prices and check_pairs are driven end to end. Checked: a line is a
 candidate of a trading year only if it was listed through the formation year before it (200 bars
-priced above zero, the last one inside the year's final 10 days) and traded; no isActivelyTrading
+priced above zero, a positive-volume bar within 10 days of year end) and traded; no isActivelyTrading
 test, and one list per year; funds, lines with no sector and lines with no FY filing are out; the
 FY-filing test reads any date (a line first filing after both years is in both), and UNIVERSE_NOTES
 and each wired topic's docstring say so; the campaign listing rule; size is the median daily close x
@@ -72,10 +72,13 @@ def fixture():
     """Every line of the made-up warehouse, with the FX rows. Sector names label the scenario."""
     L = []
     # a, b: listed through 2019 and traded
-    L += [line("L200", "Listed", bars=[(F19_END, 200, 1000.0)]),
+    # L200's zero-volume day counts toward both the 200 bars and the median (2000, not 3000).
+    L += [line("L200", "Listed", bars=[(date(2019, 6, 1), 1, 0.0), (date(2019, 9, 22), 99, 1000.0),
+                                     (F19_END, 100, 3000.0)]),
           line("L199", "Listed", bars=[(F19_END, 199, 1000.0)]),
           line("LAST10", "Listed", bars=[(date(2019, 12, 21), 250, 1000.0)]),
-          line("LAST11", "Listed", bars=[(date(2019, 12, 20), 250, 1000.0)]),
+          line("LAST11", "Listed", bars=[(date(2019, 12, 20), 250, 1000.0), (F19_END, 11, 0.0)]),
+          line("NULL11", "Listed", bars=[(date(2019, 12, 20), 250, 1000.0), (F19_END, 11, None)]),
           line("ZEROVOL", "Listed", tv=0.0),
           line("HALFNULL", "Listed", bars=[(date(2019, 9, 22), 150, None), (F19_END, 100, 1000.0)])]
     # a bar at price 0.0 is not a formation bar: not in the count, not the last bar, not in the median
@@ -218,7 +221,7 @@ EXPECT_2019 = {"Era": ["LATEFY", "OLD", "STAY"]}
 EXPECT_2020_OFFSET0 = {"Isin": ["ISA", "RETDX", "TWIN_B"],
                        "Window": ["FALONG", "WA", "WB", "WCLONG", "WDLONG", "WZLONG"]}
 SIZES = {"GBPENCE": 100.0, "USDLINE": 150.0, "EDGEFX": 160.0, "LATEFX": 110.0, "NEWEST": 120.0, "F5": 7.0,
-         "EOYFX": 190.0, "JANFX": 70.0, "SPLIT": 260.0, "ZMED": 2000.0}
+         "EOYFX": 190.0, "JANFX": 70.0, "SPLIT": 260.0, "ZMED": 2000.0, "L200": 2000.0}
 CAPS = {"CAP104": None, "CAP105": 3e9, "CAPFILED": 6e9, "CAPLATE": 1e9, "CAP540": 4e9, "CAP541": None, "CAPNEW": 2e9, "CAPKRW": 1e10,
         "CAPNOFX": None, "CAPTIE": 7e9, "L200": 5e9, "LATEFY": None}
 COUNTS_2020 = {"listed": 153, "no_fx": 2, "same_isin": 4, "same_company": 16, "eligible": 131,
@@ -364,6 +367,8 @@ def notes_checks(mod):
     """The universe_rule every results JSON carries says the FY-filing test reads any date (LATEFY)."""
     if ANY_DATE not in mod.UNIVERSE_NOTES.get("rule", ""):
         yield f"UNIVERSE_NOTES rule does not say {ANY_DATE!r}"
+    if not re.search(r"volume above zero within 10 days", mod.UNIVERSE_NOTES.get("rule", "")):
+        yield "UNIVERSE_NOTES rule does not state the December volume test"
     if "after the formation year" not in mod.UNIVERSE_NOTES.get("filing", ""):
         yield "UNIVERSE_NOTES has no filing note saying a later filing admits a line"
     cap = mod.UNIVERSE_NOTES.get("cost_cap", "")
@@ -604,6 +609,9 @@ MUTANTS = {
     # a: listed through the formation year
     "200 bars not enough": ("b.n_days >= ", "b.n_days > "),
     "no last-bar test": ("\n          AND b.last_epoch >= {last_ok}", ""),
+    "last bar includes untraded days": (" FILTER (WHERE volume > 0)", ""),
+    "last bar includes zero-volume repeats": ("FILTER (WHERE volume > 0)", "FILTER (WHERE volume >= 0)"),
+    "only traded days count for coverage and size": ("-12-31' AND adjClose > 0", "-12-31' AND adjClose > 0 AND volume > 0"),
     "last bar 11 days before year end allowed": ("LISTED_GRACE_DAYS = 10 ", "LISTED_GRACE_DAYS = 11 "),
     "last bar 10 days before year end refused": ("LISTED_GRACE_DAYS = 10 ", "LISTED_GRACE_DAYS = 9 "),
     "last-bar bound exclusive": ("b.last_epoch >= ", "b.last_epoch > "),
@@ -624,6 +632,7 @@ MUTANTS = {
     "rule hides the any-date filing test": (
         '"rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "',
         '"rule": "per formation year: lines with a sector and an FY filing, "'),
+    "rule hides the December volume test": ("(a bar with volume above zero within ", "(a bar within "),
     "no filing note": ('    "filing": "operating-company test:', '    "_filing": "operating-company test:'),
     "docstring hides the any-date filing test": (
         "The operating-company test is not point-in-time: a line needs an FY filing of any date, so a line\n"
