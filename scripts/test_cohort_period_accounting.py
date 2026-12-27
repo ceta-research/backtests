@@ -162,15 +162,21 @@ class Accounting(unittest.TestCase):
             with self.subTest(topic=topic):
                 empty = load_topic(topic).build_output([], "OSL", 0.02, 1)
                 self.assertEqual(empty["total_rebalances"], 0)
+                self.assertIsNone(scan.cohort_problem(empty, books))
                 for n in (0, 1, 2):
                     result = run(topic, benchmark=(None,) * (5 - n) + (0.03, 0.04)[:n])[0]
                     self.assertEqual(result["n_periods"], n)
+                    self.assertIsNone(scan.cohort_problem(result, books))
+                    if n == 0:
+                        self.assertEqual(result["window_label"], "NO MEASURED PERIODS (requested 2011-2016; "
+                                         "benchmark ^OSEAX prices none of it; all 5 rebalances unmeasured)")
                     self.assertEqual(result["cash_periods"], dict(zip(books, (3, 1, 4))))
                     self.assertEqual("error" in result, n < 2)
                     self.assertEqual("portfolios" in result, n == 2)
                 gap = run(topic, benchmark=(0.03, None, 0.0, -0.02, 0.04))[0]
                 self.assertEqual(gap["n_periods"], 4)
-                self.assertTrue(gap["window_label"].startswith("2011-2016 ("))
+                self.assertEqual(gap["window_label"], "2011-2016 (benchmark ^OSEAX; 1 of 5 rebalances unmeasured; "
+                                 "requested 2011-2016)")
                 self.assertEqual(gap["unmeasured_periods"], 1)
 
     def test_required_count_and_zero_override(self):
@@ -204,6 +210,58 @@ class Consumers(unittest.TestCase):
 
 
 class Scan(unittest.TestCase):
+    def test_measured_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = {}
+            for topic in BOOKS:
+                folder = root / topic / "results"
+                folder.mkdir(parents=True)
+                late = run(topic, "both")[0]
+                full, periods, _, _ = run(topic, "drop", FULL)
+                gap = run(topic, "ltp", (0.03, None, 0.0, -0.02, 0.04))[0]
+                skipped = load_topic(topic).build_output(periods[:1] + periods[2:], "OSL", 0.02, 1)
+                rows = late["annual_returns"]
+                gapped = gap["annual_returns"]
+                self.assertEqual(rows[0]["spy"], 0.0)
+                records = dict(late=late, full=full, gap=gap, skipped=skipped)
+                bad = dict(null_rows=dict(late, annual_returns=[None] * 3),
+                           reverse=dict(late, measured_start="2017-04-01"),
+                           reversed_request=dict(late, requested_start="2017-04-01"),
+                           outside=dict(late, requested_end="2016-03-31"),
+                           invalid_date=dict(late, requested_start="2011-02-29"),
+                           wrong_span=dict(late, window_label="2011-2016"),
+                           wrong_count=dict(late, window_label=late["window_label"].replace("2 of 5", "1 of 5")),
+                           hidden_gap=dict(gap, window_label="2011-2016"),
+                           unordered=dict(gap, annual_returns=[gapped[i] for i in (0, 2, 1, 3)]))
+                for name, index, field, value in (
+                        ("null_price", 1, "spy", None), ("non_number", 0, "spy", "0"),
+                        ("bool_price", 0, "spy", False), ("nan", 0, "spy", float("nan")),
+                        ("infinite", 0, "spy", float("inf")), ("text_year", 1, "year", "2014"),
+                        ("float_year", 1, "year", 2014.0), ("duplicate", 1, "year", 2013),
+                        ("first_year", 0, "year", 2012), ("last_year", 2, "year", 2016)):
+                    changed = copy.deepcopy(rows)
+                    changed[index][field] = value
+                    bad[name] = dict(late, annual_returns=changed)
+                records.update(bad)
+                expected[topic] = list(bad)
+                for market, record in records.items():
+                    record["universe"] = market
+                (folder / "exchange_comparison.json").write_text(json.dumps(records))
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                ok = scan.cohort_scan(root, strict=True)
+            report = buf.getvalue()
+            for topic, markets in expected.items():
+                path = f"{topic}/results/exchange_comparison.json"
+                for market in ("late", "full", "gap", "skipped"):
+                    self.assertIn(f"{path} {market}: checked", report)
+                with self.subTest(topic=topic):
+                    self.assertEqual([m for m in markets if f"COHORT FAIL {path} {m}:" not in report], [])
+                    self.assertIn(f"cohorts {topic}: 4 checked, 0 legacy, 0 errors", report)
+            self.assertFalse(ok)
+
     def test_inventory(self):
         self.assertEqual(scan.COHORTS, BOOKS)
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,6 +327,25 @@ class Scan(unittest.TestCase):
 
 
 class SourceGuard(unittest.TestCase):
+    def test_nested_book_writes(self):
+        for topic, books in BOOKS.items():
+            src = (ROOT / topic / "backtest.py").read_text()
+            for book, suffix, anchor in (("output", "", "    return output"),
+                                         ("block", "_ltp", "    con.close()"),
+                                         ('output["ltp"]', "_ltp", "    con.close()")):
+                for field in ("cash_periods", "invested_periods"):
+                    target = f'{book}["{field}{suffix}"]'
+                    for statement, reject in (
+                            (f'count = {target}["{books[0]}"]', False),
+                            (f'{target}["{books[0]}"] = sum(p["{books[0]}_count"] == 0 for p in valid)', True),
+                            (f'del {target}["{books[0]}"]', True),
+                            (f'{target}.pop("{books[0]}")', True),
+                            (f'{target}.update({books[0]}=1)', True)):
+                        with self.subTest(topic=topic, statement=statement):
+                            mutant = src.replace(anchor, f"    {statement}\n{anchor}", 1)
+                            self.assertNotEqual(mutant, src)
+                            self.assertEqual(bool(gate.cohort_wiring(topic, mutant)), reject, statement)
+
     def test_window_overwrites(self):
         for topic in BOOKS:
             src = (ROOT / topic / "backtest.py").read_text()

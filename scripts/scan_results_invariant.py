@@ -56,11 +56,16 @@ Usage:  python scripts/scan_results_invariant.py [--naive] [--require-cohorts]
         --require-cohorts lists the rerun inventory and rejects missing coverage
         or legacy cohort records. Compare the inventory with the planned legs.
 """
+from datetime import date
 import json
+import math
 import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from metrics import period_window_label  # noqa: E402
 
 COHORTS = {
     "altman-z": ("safe", "distress"),
@@ -143,29 +148,62 @@ def check(rec, naive=False):
     return "b006", None
 
 
+def _annual_span(record, window, count):
+    """Each executed interval lasts one year. Skipped rebalances can leave gaps."""
+    start, end = record[f"{window}_start"], record[f"{window}_end"]
+    if not count and start is None and end is None:
+        return None, None
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    if (not count or first.isoformat() != start or last.isoformat() != end
+            or last.year - first.year < count or (count == 1 and last.year != first.year + 1)):
+        raise ValueError(f"invalid {window} span")
+    return first, last
+
+
+def _cohort_window_problem(record, n, total):
+    if (record.get("window_truncated") is not (n < total)
+            or type(record.get("unmeasured_periods")) is not int or record["unmeasured_periods"] != total - n):
+        return "missing or inconsistent measured window"
+    try:
+        start, end = _annual_span(record, "requested", total)
+        first, last = _annual_span(record, "measured", n)
+    except (KeyError, TypeError, ValueError):
+        return "missing or invalid annual window dates"
+    if n and not start <= first < last <= end:
+        return "measured window outside requested dates"
+    if n and (start < first) + (last < end) > total - n:
+        return "too few unmeasured periods for the omitted endpoints"
+    if record.get("window_label") != period_window_label(record):
+        return "label disagrees with the measured window"
+    if "error" in record:
+        if (record["error"], n) not in (("No valid periods", 0), ("Need at least two valid periods", 1)):
+            return f"unexpected error: {record['error']}"
+        return None
+
+    annual = record.get("annual_returns")
+    if n < 2 or not isinstance(annual, list) or len(annual) != n:
+        return "annual returns disagree with the measured count"
+    years = []
+    for row in annual:
+        if not isinstance(row, dict) or type(row.get("year")) is not int:
+            return "missing or invalid annual return year"
+        spy = row.get("spy")
+        if type(spy) is not int and not (type(spy) is float and math.isfinite(spy)):
+            return "missing or invalid annual benchmark return"
+        years.append(row["year"])
+    if (years[0] != first.year or years[-1] + 1 != last.year
+            or any(a >= b for a, b in zip(years, years[1:]))):
+        return "annual return years disagree with the measured window"
+
+
 def cohort_problem(record, names):
     """Validate a new leg's shared window and each book against the same denominator."""
     n, total = record.get("n_periods"), record.get("total_rebalances")
     if type(n) is not int or type(total) is not int or not 0 <= n <= total:
         return "invalid measured or executed count"
-    if (not isinstance(record.get("window_label"), str) or not record["window_label"].strip()
-            or record.get("window_truncated") is not (n < total)
-            or type(record.get("unmeasured_periods")) is not int or record["unmeasured_periods"] != total - n):
-        return "missing or inconsistent measured window"
-    for window, length in (("measured", n), ("requested", total)):
-        for end in ("start", "end"):
-            key = f"{window}_{end}"
-            value = record.get(key)
-            if key not in record or (not length and value is not None) or (
-                    length and not (isinstance(value, str) and value.strip())):
-                return f"missing or inconsistent {key}"
-    if "error" in record:
-        if (record["error"], n) not in (("No valid periods", 0), ("Need at least two valid periods", 1)):
-            return f"unexpected error: {record['error']}"
-    else:
-        annual = record.get("annual_returns")
-        if n < 2 or not isinstance(annual, list) or len(annual) != n:
-            return "annual returns disagree with the measured count"
+    problem = _cohort_window_problem(record, n, total)
+    if problem:
+        return problem
 
     ltp = record.get("ltp", {})
     method = record.get("exit_method", "drop")

@@ -1678,6 +1678,13 @@ def cohort_helper_problems(source):
     return []
 
 
+def _subscript_keys(target):
+    """Follow a write through nested maps, ignoring reads inside an index expression."""
+    while isinstance(target, ast.Subscript):
+        yield target.slice
+        target = target.value
+
+
 def cohort_wiring(topic, source):
     """Check the specific builder and LTP block shapes shared by the six annual topics."""
     functions = {f.name: f for f in ast.parse(source).body if isinstance(f, ast.FunctionDef)}
@@ -1708,14 +1715,19 @@ def cohort_wiring(topic, source):
                 keys = node.keys
                 published.extend((node, value) for k, value in zip(keys, node.values)
                                  if isinstance(k, ast.Constant) and k.value == "ltp")
-            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
-                keys = [node.slice]
+            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                keys = _subscript_keys(node)
                 if isinstance(node.slice, ast.Constant) and node.slice.value == "ltp":
                     problems.append(f"line {node.lineno} overwrites the LTP block")
             elif isinstance(node, ast.Call) and _callee(node) == "update":
                 keys = [ast.Constant(k.arg) for k in node.keywords]
+                if isinstance(node.func, ast.Attribute):
+                    keys.extend(_subscript_keys(node.func.value))
                 if any(k.arg == "ltp" for k in node.keywords):
                     problems.append(f"line {node.lineno} overwrites the LTP block")
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                  and node.func.attr in {"pop", "popitem", "clear", "setdefault"}):
+                keys = _subscript_keys(node.func.value)
             else:
                 continue
             if any(isinstance(k, ast.Constant) and k.value in owned for k in keys):
@@ -2312,8 +2324,8 @@ def main():
     # 2 does not catch it (the call is inside run_backtest), and the dynamic
     # harness cannot reach graham-timing, sector-momentum or sector-rotation at
     # all. This static walk is the only check that covers all 66.
-    HELPERS = {"period_accounting", "cohort_period_accounting", "cohort_period_label", "warn_if_truncated",
-               "entry_buyable", "entry_buyable_prices"}
+    HELPERS = {"period_accounting", "period_window_label", "cohort_period_accounting", "cohort_period_label",
+               "warn_if_truncated", "entry_buyable", "entry_buyable_prices"}
 
     def bound_names(tree):
         """Names bound at any scope in the file: imports, defs, assignments.

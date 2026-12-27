@@ -183,32 +183,6 @@ def period_accounting(executed, valid, cash_periods, *,
     unmeasured = total_rebalances - n_periods
     truncated = unmeasured > 0
 
-    def _yr(s):
-        return s[:4] if isinstance(s, str) and len(s) >= 4 else "?"
-
-    def _bench_phrase():
-        if benchmark_symbol and benchmark_first_date:
-            return f"benchmark {benchmark_symbol} starts {benchmark_first_date}; "
-        if benchmark_symbol:
-            return f"benchmark {benchmark_symbol}; "
-        return ""
-
-    if n_periods == 0:
-        window_label = (
-            f"NO MEASURED PERIODS (requested "
-            f"{_yr(requested_start)}-{_yr(requested_end)}; "
-            + (f"benchmark {benchmark_symbol} prices none of it; "
-               if benchmark_symbol else "benchmark prices none of it; ")
-            + f"all {total_rebalances} rebalances unmeasured)")
-    elif truncated:
-        window_label = (
-            f"{_yr(measured_start)}-{_yr(measured_end)} ("
-            + _bench_phrase()
-            + f"{unmeasured} of {total_rebalances} rebalances unmeasured; "
-              f"requested {_yr(requested_start)}-{_yr(requested_end)})")
-    else:
-        window_label = f"{_yr(measured_start)}-{_yr(measured_end)}"
-
     acct = {
         "n_periods": n_periods,
         "total_rebalances": total_rebalances,
@@ -222,11 +196,35 @@ def period_accounting(executed, valid, cash_periods, *,
         "benchmark_first_date": benchmark_first_date,
         "window_truncated": truncated,
         "unmeasured_periods": unmeasured,
-        "window_label": window_label,
     }
+    acct["window_label"] = period_window_label(acct)
     if warn:
         warn_if_truncated(acct, universe_name)
     return acct
+
+
+def period_window_label(acct):
+    """Format the measured window for both the writer and the saved-results check."""
+    def year(value):
+        return value[:4] if isinstance(value, str) and len(value) >= 4 else "?"
+
+    measured = f"{year(acct['measured_start'])}-{year(acct['measured_end'])}"
+    requested = f"{year(acct['requested_start'])}-{year(acct['requested_end'])}"
+    total = acct["total_rebalances"]
+    symbol = acct.get("benchmark_symbol")
+    first = acct.get("benchmark_first_date")
+    if acct["n_periods"] == 0:
+        benchmark = f"benchmark {symbol}" if symbol else "benchmark"
+        return (f"NO MEASURED PERIODS (requested {requested}; {benchmark} prices none of it; "
+                f"all {total} rebalances unmeasured)")
+    if not acct["window_truncated"]:
+        return measured
+    benchmark = ""
+    if symbol:
+        start = f" starts {first}" if first else ""
+        benchmark = f"benchmark {symbol}{start}; "
+    return (f"{measured} ({benchmark}{acct['unmeasured_periods']} of {total} rebalances unmeasured; "
+            f"requested {requested})")
 
 
 def cohort_period_accounting(periods, valid, cohorts, *, benchmark_symbol=None, universe_name=None, ltp=False):
