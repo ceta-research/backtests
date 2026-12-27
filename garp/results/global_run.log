@@ -1,19 +1,19 @@
 Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 516, in main
+  File "garp/backtest.py", line 516, in main
     result = run_single(cr, preset_exchanges, uni_name, frequency,
                         use_costs, rfr, mktcap_threshold, args.verbose, output_path)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 392, in run_single
+  File "garp/backtest.py", line 392, in run_single
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 163, in fetch_data_via_api
+  File "garp/backtest.py", line 163, in fetch_data_via_api
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/data_utils.py", line 84, in query_parquet
+  File "data_utils.py", line 84, in query_parquet
     con.execute(f"CREATE TABLE {table_name} AS SELECT * FROM read_parquet('{tmp_path}')")
     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-_duckdb.InvalidInputException: Invalid Input Error: No magic bytes found at end of file '/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn/T/tmpsm1spest.parquet'
+_duckdb.InvalidInputException: Invalid Input Error: No magic bytes found at end of file '<temp>/tmpsm1spest.parquet'
 
-LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn...
+LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('<temp>...
                                                    ^
 =================================================================
   GLOBAL MODE: Running all exchange presets
@@ -42,9 +42,9 @@ Phase 1: Fetching data via API...
     -> 194411 rows
   Fetching prices...
 
-  ERROR on NYSE_NASDAQ_AMEX: Invalid Input Error: No magic bytes found at end of file '/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn/T/tmpsm1spest.parquet'
+  ERROR on NYSE_NASDAQ_AMEX: Invalid Input Error: No magic bytes found at end of file '<temp>/tmpsm1spest.parquet'
 
-LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn...
+LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('<temp>...
                                                    ^
 
 #################################################################
@@ -217,21 +217,21 @@ Backtest completed in 1s
   2018           -34.4%      -5.1%     -29.2%
   2019            21.8%      32.3%     -10.5%
   2020             3.7%      15.6%     -11.9%Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 516, in main
+  File "garp/backtest.py", line 516, in main
     result = run_single(cr, preset_exchanges, uni_name, frequency,
                         use_costs, rfr, mktcap_threshold, args.verbose, output_path)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 392, in run_single
+  File "garp/backtest.py", line 392, in run_single
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 163, in fetch_data_via_api
+  File "garp/backtest.py", line 163, in fetch_data_via_api
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/data_utils.py", line 84, in query_parquet
+  File "data_utils.py", line 84, in query_parquet
     con.execute(f"CREATE TABLE {table_name} AS SELECT * FROM read_parquet('{tmp_path}')")
     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-_duckdb.InvalidInputException: Invalid Input Error: No magic bytes found at end of file '/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn/T/tmp5x2dn5at.parquet'
+_duckdb.InvalidInputException: Invalid Input Error: No magic bytes found at end of file '<temp>/tmp5x2dn5at.parquet'
 
-LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn...
+LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('<temp>...
                                                    ^
 
   2021            18.2%      31.3%     -13.0%
@@ -357,9 +357,9 @@ Phase 1: Fetching data via API...
     -> 65346 rows
   Fetching prices...
 
-  ERROR on JPX: Invalid Input Error: No magic bytes found at end of file '/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn/T/tmp5x2dn5at.parquet'
+  ERROR on JPX: Invalid Input Error: No magic bytes found at end of file '<temp>/tmp5x2dn5at.parquet'
 
-LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn...
+LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('<temp>...
                                                    ^
 
 #################################################################
@@ -440,15 +440,15 @@ Backtest completed in 1s
   2016            10.8%      14.5%      -3.7%
   2017            10.3%      21.6%     -11.4%
   2018           -19.8%      -5.1%     -14.7%Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 787, in urlopen
+  File ".venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 787, in urlopen
     response = self._make_request(
         conn,
     ...<10 lines>...
         **response_kw,
     )
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 534, in _make_request
+  File ".venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 534, in _make_request
     response = conn.getresponse()
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connection.py", line 565, in getresponse
+  File ".venv/lib/python3.13/site-packages/urllib3/connection.py", line 565, in getresponse
     httplib_response = super().getresponse()
   File "/opt/homebrew/Cellar/python@3.13/3.13.2/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/client.py", line 1430, in getresponse
     response.begin()
@@ -473,30 +473,30 @@ ConnectionResetError: [Errno 54] Connection reset by peer
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/requests/adapters.py", line 644, in send
+  File ".venv/lib/python3.13/site-packages/requests/adapters.py", line 644, in send
     resp = conn.urlopen(
         method=request.method,
     ...<9 lines>...
         chunked=chunked,
     )
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 841, in urlopen
+  File ".venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 841, in urlopen
     retries = retries.increment(
         method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
     )
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/util/retry.py", line 474, in increment
+  File ".venv/lib/python3.13/site-packages/urllib3/util/retry.py", line 474, in increment
     raise reraise(type(error), error, _stacktrace)
           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/util/util.py", line 38, in reraise
+  File ".venv/lib/python3.13/site-packages/urllib3/util/util.py", line 38, in reraise
     raise value.with_traceback(tb)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 787, in urlopen
+  File ".venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 787, in urlopen
     response = self._make_request(
         conn,
     ...<10 lines>...
         **response_kw,
     )
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 534, in _make_request
+  File ".venv/lib/python3.13/site-packages/urllib3/connectionpool.py", line 534, in _make_request
     response = conn.getresponse()
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/urllib3/connection.py", line 565, in getresponse
+  File ".venv/lib/python3.13/site-packages/urllib3/connection.py", line 565, in getresponse
     httplib_response = super().getresponse()
   File "/opt/homebrew/Cellar/python@3.13/3.13.2/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/client.py", line 1430, in getresponse
     response.begin()
@@ -521,48 +521,48 @@ urllib3.exceptions.ProtocolError: ('Connection aborted.', ConnectionResetError(5
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 516, in main
+  File "garp/backtest.py", line 516, in main
     result = run_single(cr, preset_exchanges, uni_name, frequency,
                         use_costs, rfr, mktcap_threshold, args.verbose, output_path)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 392, in run_single
+  File "garp/backtest.py", line 392, in run_single
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 163, in fetch_data_via_api
+  File "garp/backtest.py", line 163, in fetch_data_via_api
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/data_utils.py", line 74, in query_parquet
+  File "data_utils.py", line 74, in query_parquet
     parquet_bytes = client.query(sql, format="parquet", limit=limit, timeout=timeout,
                                  verbose=verbose, memory_mb=memory_mb, threads=threads)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/cr_client.py", line 122, in query
+  File "cr_client.py", line 122, in query
     task = self._poll(task_id, timeout=timeout, verbose=verbose)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/cr_client.py", line 163, in _poll
+  File "cr_client.py", line 163, in _poll
     resp = self.session.get(f"{self.base_url}/data-explorer/tasks/{task_id}")
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/requests/sessions.py", line 602, in get
+  File ".venv/lib/python3.13/site-packages/requests/sessions.py", line 602, in get
     return self.request("GET", url, **kwargs)
            ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/requests/sessions.py", line 589, in request
+  File ".venv/lib/python3.13/site-packages/requests/sessions.py", line 589, in request
     resp = self.send(prep, **send_kwargs)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/requests/sessions.py", line 703, in send
+  File ".venv/lib/python3.13/site-packages/requests/sessions.py", line 703, in send
     r = adapter.send(request, **kwargs)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/lib/python3.13/site-packages/requests/adapters.py", line 659, in send
+  File ".venv/lib/python3.13/site-packages/requests/adapters.py", line 659, in send
     raise ConnectionError(err, request=request)
 requests.exceptions.ConnectionError: ('Connection aborted.', ConnectionResetError(54, 'Connection reset by peer'))
 Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 516, in main
+  File "garp/backtest.py", line 516, in main
     result = run_single(cr, preset_exchanges, uni_name, frequency,
                         use_costs, rfr, mktcap_threshold, args.verbose, output_path)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 392, in run_single
+  File "garp/backtest.py", line 392, in run_single
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/garp/backtest.py", line 163, in fetch_data_via_api
+  File "garp/backtest.py", line 163, in fetch_data_via_api
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/data_utils.py", line 84, in query_parquet
+  File "data_utils.py", line 84, in query_parquet
     con.execute(f"CREATE TABLE {table_name} AS SELECT * FROM read_parquet('{tmp_path}')")
     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-_duckdb.InvalidInputException: Invalid Input Error: No magic bytes found at end of file '/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn/T/tmpcgey9t78.parquet'
+_duckdb.InvalidInputException: Invalid Input Error: No magic bytes found at end of file '<temp>/tmpcgey9t78.parquet'
 
-LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn...
+LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('<temp>...
                                                    ^
 
   2019            23.6%      32.3%      -8.7%
@@ -715,9 +715,9 @@ Phase 1: Fetching data via API...
     -> 22142 rows
   Fetching prices...
 
-  ERROR on KSC: Invalid Input Error: No magic bytes found at end of file '/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn/T/tmpcgey9t78.parquet'
+  ERROR on KSC: Invalid Input Error: No magic bytes found at end of file '<temp>/tmpcgey9t78.parquet'
 
-LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('/var/folders/cg/_qv74scj15z14m47m1m057sm0000gn...
+LINE 1: CREATE TABLE prices_cache AS SELECT * FROM read_parquet('<temp>...
                                                    ^
 
 #################################################################

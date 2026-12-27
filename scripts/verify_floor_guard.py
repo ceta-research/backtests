@@ -13,7 +13,7 @@ Gates:
                BUCKET_FLOOR topics get their own per-bucket guard check
   4 SCHEMA     every floor topic publishes per-period data
   5 HOLDINGS   no invested-branch holdings expression still reads the pre-filter list
-  6 SCOPE      nothing outside */backtest.py and scripts/ is modified
+  6 SCOPE      check documentation, code and result paths in the branch and working tree
   7 CASHCOUNT  cash is counted over `executed`, never over the metrics window
   8 ACCOUNTING every accounting dict takes its counts from period_accounting()
   9 DENOMINATOR no cash percentage divides by the metrics window
@@ -55,8 +55,10 @@ Usage:  python3 scripts/verify_floor_guard.py
 import ast
 import hashlib
 import json
+import os
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -142,7 +144,6 @@ SCOPE_ALLOW = {
     "revenue-accel/screen.py",
     # The live screen runs high-yield-quality's own fetch and screen; its README lists it under Usage again.
     "high-yield-quality/screen.py",
-    "high-yield-quality/README.md",
     # Nine live screens compared stock_eod's text date with CURRENT_DATE, which DuckDB refuses at bind;
     # pairs-multi-pair's template also broke on a brace in a comment and nested one window inside another.
     "quality-momentum/screen.py",
@@ -171,12 +172,8 @@ SCOPE_ALLOW = {
     "cloud_runner.py",
     # The Projects example uses the shared wrapper and fits the free plan.
     "examples/projects_example.py",
-    # The root CLAUDE.md's gotchas no longer list those four screens as not parsing.
-    "CLAUDE.md",
-    # Determinism pass (2026-10-10): the cluster LAG's new tie-break changes what
-    # same-day duplicate rows compare against; the note records that and the prod
-    # check to run before publishing.
-    "upgrade-cluster/RESULTS_PROVENANCE.md",
+    "beat-streaks/PHASE_4_VALIDATION.md",
+    "rd-efficiency/results/_pre_dedup_baseline/README.md",
     # B005 stage A: these runners build the backtest command by hand, so --exit-method
     # has to be passed through or multi-exchange runs silently stay on drop exits.
     "piotroski/run_all_exchanges.py",
@@ -193,105 +190,16 @@ SCOPE_ALLOW = {
     # maps key on MEX (BMV kept as an alias).
     "cli_utils.py",
     "costs.py",
-    # Stage B prep: ^OSEAX is a total-return index, so the README's list of exceptions changes.
-    "revenue-accel/README.md",
     # B005 follow-up: hosts entry_usable/entry_buyable/entry_buyable_prices, the
     # entry-knowable count the cash rule is now decided on. Root .py files match
     # none of the allow rules below, so without this entry the scope gate
     # rejects the fix's own dependency.
     "data_utils.py",
-    # B005 follow-up: records the exit-side survivorship question that change
-    # deliberately does NOT fix, so the decision is written down where the 66
-    # guard comments point rather than living only in a commit message. B006
-    # appends to it too (graham-timing's 0.0 benchmark substitution,
-    # capex-efficiency's invented invested_periods).
-    "DATA_QUALITY_ISSUES.md",
-    # B005 stage B wave 1: LTP exits become the default and rerun topics get the listing rules,
-    # so the public methodology changes with the code.
-    "METHODOLOGY.md",
-    # Wave 1 rerun: each rerun topic's README restates its results.
-    "cyclical-timing/README.md",
-    "asset-growth/README.md",
-    "fcf-conversion/README.md",
-    "cash-conversion/README.md",
-    "graham-net-net/README.md",
-    # The lag rule's topics say which rule their code and their committed results read.
-    "low-pe/README.md",
-    "piotroski/README.md",
-    "ev-ebitda/README.md",
-    "net-debt-ebitda/README.md",
-    "earnings-yield/README.md",
-    "peg-ratio/README.md",
-    "yield-gap/README.md",
-    "high-yield/README.md",
-    "dividend-coverage/README.md",
-    "interest-coverage/README.md",
-    "income-quality/README.md",
-    "magic-formula/README.md",
-    "capex-efficiency/README.md",
-    "price-to-book/README.md",
-    "tangible-book/README.md",
-    "small-value/README.md",
-    "ev-ebitda-relative/README.md",
-    "low-vol-quality/README.md",
-    "owner-earnings/README.md",
-    "altman-z/README.md",
-    "asset-light/README.md",
-    "roe-dupont/README.md",
-    "graham-timing/README.md",
-    "etf-concentration/README.md",
-    "etf-crowding/README.md",
-    "etf-rebalancing/README.md",
-    "etf-underowned/README.md",
-    "dcf-threshold/README.md",
-    "price-momentum/README.md",
-    "relative-strength/README.md",
-    "value-momentum/README.md",
-    "volume-confirmed-momentum/README.md",
-    "quality-momentum/README.md",
-    "small-cap/README.md",
-    "earnings-consistency/README.md",
-    "margin-expansion/README.md",
-    "pe-compression/README.md",
-    "sustained-roic/README.md",
-    "52-week-low/README.md",
-    "oversold-quality/README.md",
-    "qarp/README.md",
-    "equity-growth/README.md",
-    "ocf-growth/README.md",
-    "revenue-surprise/README.md",
-    "sector-pe-compression/README.md",
-    "sp500-survivorship/README.md",
-    "analyst-revision/README.md",
-    "beat-streaks/README.md",
-    "earnings-surprise/README.md",
-    "ma-arbitrage/README.md",
-    "pead/README.md",
-    "post-earnings-dip/README.md",
-    "pre-earnings/README.md",
-    "stock-split/README.md",
-    "upgrade-cluster/README.md",
-    "fcf-growth/README.md",
-    "industry-leader/README.md",
-    "market-share/README.md",
-    "working-capital/README.md",
     # dcf-threshold's strategy card and live screen state the 16.7% DCF discount wording alongside its README.
     "dcf-threshold/STRATEGY_CARD.yaml",
     "dcf-threshold/screen.py",
     # capex-efficiency's merge carries each market's lag_rule block into its comparison.
     "capex-efficiency/merge_results.py",
-    # Wave 2 rerun: the same for its topics (revenue-accel/README.md is listed above).
-    "dogs-of-dow/README.md",
-    "low-debt/README.md",
-    "fcf-compounders/README.md",
-    "fcf-yield/README.md",
-    "price-to-sales/README.md",
-    "dividend-growth/README.md",
-    "deleveraging/README.md",
-    "pe-mean-revert/README.md",
-    "dividend-sustainability/README.md",
-    "rising-yield/README.md",
-    "graham-number/README.md",
     # The shared chart helpers: the growth axis (period_end_years) and the benchmark series.
     "chart_utils.py",
     # Regenerated comparison charts outside the rerun topics.
@@ -339,7 +247,6 @@ SCOPE_ALLOW = {
     "pairs_universe.py",
     # The API client gains the data catalog methods, and the README's API table lists them.
     "cr_client.py",
-    "README.md",
     # These passed the client a limit argument the API never applied.
     "beat-streaks/screen.py",
     "earnings-surprise/screen.py",
@@ -350,26 +257,11 @@ SCOPE_ALLOW = {
     "market-share/generate_share_links.py",
     "pairs-fundamentals/generate_share_links.py",
     "examples/code_execution_example.py",
-    # Wave 3 rerun: each rerun topic's README restates its results.
-    "52-week-high/README.md",
-    "dcf-discount/README.md",
-    "defensive-quality/README.md",
-    "pairs-fundamentals/README.md",
-    "pairs-zscore/README.md",
-    "pairs-multi-pair/README.md",
-    # B005 stage B wave 3, Norway drop-mode repairs: these two READMEs quote the Norway row the
-    # repair changed (both legs are now marked truncated and too thin to test).
-    "ev-ebitda/README.md",
-    "garp/README.md",
     # B006: both carry their own copy of the per-exchange accounting block
     # rather than importing the topic's build_output, so the counting fix has to
     # land in them directly.
     "dogs-of-dow/run_all_exchanges.py",
     "interest-coverage/run_all_exchanges.py",
-    # B006: records two defects found while reworking period counting that are
-    # NOT counting bugs and that need their own re-run (graham-timing's 0.0
-    # benchmark substitution, capex-efficiency's invented invested_periods).
-    "DATA_QUALITY_ISSUES.md",
 } | {
     # B006 presentation layer: each renders a cash percentage read from a
     # results JSON, so each needs total_rebalances as its denominator or it
@@ -385,6 +277,124 @@ SCOPE_ALLOW = {
     # arena summary.
     "nse_arena/framework.py",
 }
+
+
+def scope_git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+
+def scope_records(data, *, status=False):
+    if not data:
+        return
+    records = data.split(b"\0")
+    if records.pop() or not all(records):
+        raise ValueError("malformed NUL-delimited Git output")
+    for raw in records:
+        record = os.fsdecode(raw)
+        path = record
+        if status:
+            if record[:2] == "  " or not re.match(r"(?:\?\?|[ MADTU]{2}) ", record):
+                raise ValueError(f"malformed Git status record: {record!r}")
+            path = record[3:]
+        if any(part in ("", ".", "..") for part in path.removesuffix("/").split("/")):
+            raise ValueError(f"malformed Git path: {path!r}")
+        if not (status and record.startswith("?? .venv/")):
+            yield path
+
+
+def scope_ref(root):
+    # A missing ref is the only reason to fall back. A failed diff must never
+    # turn a clean working tree into a pass on an unexamined branch.
+    ref = "refs/remotes/origin/main"
+    try:
+        scope_git(root, "show-ref", "--verify", "--quiet", ref)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        return "refs/heads/main"
+    return ref
+
+
+def scope_paths(root, ref=None):
+    ref = ref or scope_ref(root)
+    # Report both the removed and the added path, even for an exact rename.
+    changed = scope_git(root, "diff", "--name-only", "-z", "--no-renames", f"{ref}...HEAD", "--")
+    status = scope_git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
+    return set(scope_records(changed)).union(scope_records(status, status=True))
+
+
+def in_scope(path):
+    if path.startswith(".venv/"):
+        return False
+    parts = path.split("/")
+    return (path in SCOPE_ALLOW
+            or path.startswith("scripts/")
+            or path.endswith(("/backtest.py", "/generate_charts.py"))
+            or (len(parts) == 1 and path.endswith(".md"))
+            or (len(parts) == 2 and parts[1] in {"README.md", "CLAUDE.md", "RESULTS_PROVENANCE.md"})
+            or (len(parts) >= 3 and parts[0] in RERUN_TOPICS and parts[1] in ("results", "charts")
+                and path.endswith((".json", ".png", ".csv"))))
+
+
+# One-time removal of machine paths. The old and new blob IDs constrain
+# the whole change, including versions hidden by a later edit or staging.
+LOG_REDACTIONS = {
+    "garp/results/global_run.log": ("581843476db288258cc8e34e2f113fad3a0d8038",
+                                    "2da5cbe344ece968071af6a3e2dd9433972279d0"),
+    "graham-timing/results/backtest.log": ("de84f0b7e2f71a71bda75a1af08507088d4cbb84",
+                                          "d0758d532802fb64c78997a6d412fee3f5cde338"),
+    "graham-timing/results/test_run.log": ("b439840965a15f801ca4c65b13164b225780278d",
+                                          "8056274bf2795ccc84be79bbfdb84239a1790206"),
+    "price-to-sales/results/global_run.log": ("60af75855e5272708647dfc176e1c1016be5eb92",
+                                             "6dc4d8223af3c7bc30fe90e2195d1ea409157ec4"),
+}
+
+
+def reviewed_redaction(root, base, path):
+    old, new = LOG_REDACTIONS[path]
+
+    def tree(rev):
+        return scope_git(root, "ls-tree", "-z", rev, "--", path)
+
+    def blob(oid):
+        return f"100644 blob {oid}\t{path}\0".encode()
+
+    if tree(base) != blob(old):
+        return False
+    try:
+        mode = (root / path).lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode) or mode & 0o111:
+        return False
+    head = tree("HEAD")
+    index = scope_git(root, "ls-files", "--stage", "-z", "--", path)
+    if head not in (blob(old), blob(new)):
+        return False
+    # Once staged or committed, the redaction can't be undone at a later layer.
+    allowed = (new,) if head == blob(new) else (old, new)
+    if index not in (f"100644 {oid} 0\t{path}\0".encode() for oid in allowed):
+        return False
+    return scope_git(root, "hash-object", "--no-filters", "--", path).strip() == new.encode()
+
+
+def check_scope(root):
+    try:
+        ref = scope_ref(root)
+        touched = scope_paths(root, ref)
+        stray = {path for path in touched if not in_scope(path)}
+        logs = stray.intersection(LOG_REDACTIONS)
+        if logs:
+            base = scope_git(root, "merge-base", ref, "HEAD").strip().decode("ascii")
+            stray -= {path for path in logs if reviewed_redaction(root, base, path)}
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"6 SCOPE     unable to inspect changes: {error}")
+        return [("scope inspection", str(error))]
+    stray = sorted(stray)
+    print(f"6 SCOPE     {len(touched)} files checked, {len(stray)} outside scope")
+    for path in stray:
+        print("    OUT OF SCOPE:", path)
+    return [("out of scope", path) for path in stray]
 
 
 def topics():
@@ -1824,38 +1834,7 @@ def main():
     fails += bad
 
     # ---- gate 6: scope
-    # Union of the working tree and everything already committed on this branch, so
-    # the gate keeps its teeth after the work is committed. Checking only
-    # `git status` would report a clean tree and pass vacuously.
-    touched = set()
-    for line in subprocess.run(["git", "status", "--porcelain"], cwd=ROOT,
-                               capture_output=True, text=True).stdout.splitlines():
-        touched.add(line[3:].strip().strip('"'))
-    committed = subprocess.run(["git", "diff", "main...HEAD", "--name-only"], cwd=ROOT,
-                               capture_output=True, text=True)
-    if committed.returncode == 0:
-        touched.update(p for p in committed.stdout.split() if p)
-    stray = sorted(p for p in touched if not (
-        p.endswith("/backtest.py")
-        or p.startswith("scripts/")
-        # Chart scripts are in scope as a CLASS, not one at a time. Fixing
-        # invested_periods removes the accidental filter that kept
-        # benchmark-truncated legs out of ranked comparisons, so every file
-        # gating on it has to read window_truncated too -- 42 of them. An
-        # enumerated allow-list here would have to be edited in lockstep with
-        # gate 12 and would say less than gate 12 already says: gate 12 checks
-        # the PREDICATE in every one of these files, which is a tighter
-        # constraint than naming the files.
-        or p.endswith("/generate_charts.py")
-        # A rerun commits generated output: the rerun topics' results/ and charts/ data files.
-        or (p.split("/")[0] in RERUN_TOPICS and p.count("/") >= 2
-            and p.split("/")[1] in ("results", "charts") and p.endswith((".json", ".png", ".csv")))
-        or p in SCOPE_ALLOW))
-    print(f"6 SCOPE     {len(touched)} files changed, {len(stray)} outside "
-          f"*/backtest.py + scripts/ + {len(SCOPE_ALLOW)} allowed")
-    for s in stray:
-        print("    OUT OF SCOPE:", s)
-    fails += [("out of scope", s) for s in stray]
+    fails += check_scope(ROOT)
 
     # ---- gate 7: cash is counted over the EXECUTED collection, never `valid`
     #

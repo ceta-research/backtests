@@ -8,15 +8,17 @@ Checks, per non-US entry:
   3. the entry key is one the topic's generate_charts.py REGION_MAP looks up
   4. headline figures vs the April per-region file (sub-0.05pp = noise)
 
-usage: check_rerun.py <topic-dir> <new.json>
+usage: python3 scripts/check_rerun_vintage.py <topic-dir> <new.json>
 """
 import json, re, sys, glob, os
-sys.path.insert(0, "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests")
+from pathlib import Path
+
+BT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BT))
 from data_utils import LOCAL_INDEX_BENCHMARKS  # noqa
 from chart_utils import RESULT_KEY_TO_EXCHANGE  # noqa
 
 topic, new_path = sys.argv[1], sys.argv[2]
-BT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"
 new = json.load(open(new_path))
 US = re.compile(r"NYSE|US_MAJOR|AMEX|^US$", re.I)
 
@@ -36,12 +38,13 @@ region_keys = set(re.findall(r"['\"]([^'\"]+)['\"]\s*:", m.group(1))) if m else 
 
 # April per-region files for figure diff
 april = {}
-for f in glob.glob(f"{BT}/{topic}/results/*_*.json"):
-    if "exchange_comparison" in f: continue
+for f in glob.glob(f"{glob.escape(str(BT))}/{topic}/results/*_*.json"):
+    filename = os.path.basename(f)
+    if "exchange_comparison" in filename: continue
     try:
         d = json.load(open(f))
         if isinstance(d, dict) and "portfolios" in d:
-            april[os.path.basename(f)] = d
+            april[filename] = d
     except Exception:
         pass
 if not april:

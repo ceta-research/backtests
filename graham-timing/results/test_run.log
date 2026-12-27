@@ -42,10 +42,10 @@ Universe: AMEX+NASDAQ+NYSE
 CAGR: 0.00% (vs SPY 0.08%)
 Excess: -0.08%
 Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/graham-timing/backtest.py", line 480, in <module>
+  File "graham-timing/backtest.py", line 480, in <module>
     main()
     ~~~~^^
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/graham-timing/backtest.py", line 472, in main
+  File "graham-timing/backtest.py", line 472, in main
     print(f"Sharpe: {result['portfolio']['sharpe_ratio']:.3f}")
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 TypeError: unsupported format string passed to NoneType.__format__

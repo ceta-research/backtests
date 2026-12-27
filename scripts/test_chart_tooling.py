@@ -445,7 +445,7 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
      'float(pair["spread_mean"])', zscore_failures),
     ("classifier on a fixed machine path", CL,
      "ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))",
-     'ROOT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"', classify_failures),
+     'ROOT = "wrong-checkout"', classify_failures),
     ("classifier has no NO_BENCH_LINE topics", CL, "NO_BENCH_LINE = {", "NO_BENCH_LINE = {} and {",
      classify_failures),
     ("classifier checks its allowlist first", CL, "def classify(topic):\n",

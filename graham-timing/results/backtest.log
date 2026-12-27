@@ -41,18 +41,18 @@ Running backtest (104 periods)...
 
   Period 1/103: 2000-01-01 -> 2000-04-01
 Traceback (most recent call last):
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/graham-timing/backtest.py", line 464, in <module>
+  File "graham-timing/backtest.py", line 464, in <module>
     main()
     ~~~~^^
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/graham-timing/backtest.py", line 411, in main
+  File "graham-timing/backtest.py", line 411, in main
     result = run_backtest(
         preset_exchanges,
     ...<5 lines>...
         verbose=args.verbose
     )
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/graham-timing/backtest.py", line 274, in run_backtest
+  File "graham-timing/backtest.py", line 274, in run_backtest
     stocks = screen_stocks(con, target_date, mktcap_min)
-  File "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests/graham-timing/backtest.py", line 203, in screen_stocks
+  File "graham-timing/backtest.py", line 203, in screen_stocks
     int(target_date.timestamp()),
         ^^^^^^^^^^^^^^^^^^^^^
 AttributeError: 'datetime.date' object has no attribute 'timestamp'. Did you mean: 'fromtimestamp'?

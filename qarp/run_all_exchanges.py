@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Run QARP backtest across all exchanges and merge into exchange_comparison.json.
 
-Usage:
-    source /Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/bin/activate
-    cd /Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests
+Usage from the repository root:
     python3 qarp/run_all_exchanges.py
     python3 qarp/run_all_exchanges.py --exit-method ltp
 """
