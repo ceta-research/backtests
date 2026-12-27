@@ -395,6 +395,47 @@ class Reads(unittest.TestCase):
                 self.assertEqual(p[key + "_count"], 0)
                 self.assertEqual(p[key + "_return"], 0)
 
+    def test_default_costs_apply_to_each_contributor_before_averaging(self):
+        con = self.fetch(source())
+        con.execute("""UPDATE metrics_cache SET marketCap = CASE symbol
+                       WHEN 'STAY' THEN 1e9 WHEN 'OLD' THEN 2e9 ELSE 10e9 END""")
+        con.execute("""UPDATE prices_cache SET adjClose = CASE
+                       WHEN trade_epoch = ? THEN 10 WHEN symbol = 'STAY' THEN 11
+                       WHEN symbol = 'OLD' THEN 6 ELSE 12 END""", [ep(DAY)])
+        with contextlib.redirect_stdout(io.StringIO()):
+            period, = study.run_backtest(con, [DAY, EXIT], offset_days=0, exit_method="drop")
+        # Round trips cost 1%, 0.6% and 0.2% in the three tiers.
+        for name, expected in (("biased", {"FUTURE": 0.198, "STAY": 0.09}),
+                               ("unbiased", {"OLD": -0.406, "STAY": 0.09})):
+            holdings = period[name + "_book"]["holdings"]
+            self.assertEqual([r["symbol"] for r in holdings], list(expected))
+            for row in holdings:
+                self.assertAlmostEqual(row["net_return"], expected[row["symbol"]], places=10)
+            self.assertAlmostEqual(period[name + "_return"], sum(expected.values()) / 2, places=10)
+
+    def test_missing_spy_prices_block_partial_and_too_short_summaries(self):
+        con = self.fetch(source())
+        october = date(2020, 10, 1)
+        dates = [DAY, EXIT, october, date(2021, 1, 1)]
+        con.execute("INSERT INTO prices_cache VALUES ('SPY', ?, 10)", [ep(october)])
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            dest = Path(tmp) / "summary.json"
+            previous = {"quarterly_returns": [{"spy": 1.0}]}
+            study.save_output(dest, previous, 1)
+            for n in (2, 1, 0):
+                periods = study.run_backtest(con, dates, offset_days=0, exit_method="drop")
+                self.assertEqual([p["spy_return"] is None for p in periods], [False] * n + [True] * (3 - n))
+                summary = study.build_output(periods)
+                if n == 2:
+                    self.assertEqual([p["entry"] for p in summary["quarterly_returns"]],
+                                     [DAY.isoformat(), EXIT.isoformat()])
+                else:
+                    self.assertIn("error", summary)
+                with self.assertRaises(ValueError):
+                    study.save_output(dest, summary, 3)
+                self.assertEqual(json.loads(dest.read_text()), previous)
+                con.execute("DELETE FROM prices_cache WHERE symbol = 'SPY' AND trade_epoch = ?", [ep(dates[n])])
+
     def test_incomplete_or_unserializable_run_preserves_previous_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "summary.json"
@@ -410,24 +451,41 @@ class Reads(unittest.TestCase):
     def test_cli_writes_one_snapshot_and_reproducible_audits(self):
         rows = source()
         last = date(2020, 10, 1)
+        last_old = EXIT - timedelta(days=2)
+        # OLD's last trade is outside both sparse price windows. Only the
+        # shared LTP lookup through the offline client can find it.
+        rows["stock_eod"] = [r for r in rows["stock_eod"]
+                             if (r["symbol"], r["dateEpoch"]) != ("OLD", ep(EXIT))]
+        rows["stock_eod"].append({"symbol": "OLD", "date": last_old.isoformat(), "dateEpoch": ep(last_old)})
         rows["stock_eod"] += [{"symbol": s, "date": last.isoformat(), "dateEpoch": ep(last)}
                               for s in ("STAY", "FUTURE", "SPY")]
         wh = Warehouse(rows)
         self.addCleanup(wh.con.close)
+        wh.con.execute("UPDATE stock_eod SET adjClose = IF(dateEpoch = ?, 8, 10) WHERE symbol = 'OLD'",
+                       [ep(last_old)])
         runs = {}
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
                 patch.object(study, "generate_rebalance_dates", return_value=[DAY, EXIT, last]), \
                 patch.object(study, "CetaResearch", return_value=FakeClient(wh)):
             for mode in ("drop", "both", "ltp"):
                 dest = Path(tmp) / (mode + ".json")
-                args = ["backtest.py", "--output", str(dest), "--exit-method", mode,
-                        "--no-costs", "--no-next-day", "--verbose"]
+                args = ["backtest.py", "--output", str(dest), "--exit-method", mode, "--no-next-day", "--verbose"]
+                if mode != "ltp":
+                    args.append("--no-costs")
                 with patch("sys.argv", args):
                     study.main()
                 runs[mode] = json.loads(dest.read_text())
         self.assertEqual(strip_ltp(runs["both"]), runs["drop"])
         self.assertEqual(runs["ltp"]["exit_method"], "ltp")
-        self.assertEqual(runs["ltp"]["transaction_costs"], "none")
+        self.assertEqual(runs["ltp"]["transaction_costs"], "0.1-0.5% per trade (size-tiered)")
+        self.assertEqual(runs["both"]["transaction_costs"], "none")
+        for mode, key, expected in (("both", "unbiased_book_ltp", -0.20), ("ltp", "unbiased_book", -0.21)):
+            fill, = runs[mode]["ltp"]["fills"]
+            self.assertEqual((fill["symbol"], fill["last_bar"], fill["ltp"]), ("OLD", last_old.isoformat(), 8))
+            holding = runs[mode]["quarterly_returns"][0][key]["holdings"][0]
+            self.assertEqual(holding["symbol"], "OLD")
+            self.assertAlmostEqual(holding["net_return"], expected, places=10)
+        self.assertEqual(runs["drop"]["quarterly_returns"][0]["unbiased_book"]["missing_exit"], ["OLD"])
         self.assertEqual(runs["both"]["membership"]["fetched_at"], ep(EXIT))
         self.assertEqual(runs["both"]["membership"]["members"], 2)
         self.assertEqual(runs["both"]["period"], "2020-04-01 to 2020-10-01 (2 quarters)")
