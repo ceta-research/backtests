@@ -217,6 +217,10 @@ def self_test():
         ("rule text from before the any-date wording", lambda n: n["universe_rule"].__setitem__(
             "rule", "per formation year: lines with a sector and an FY filing, funds out, listed through the "
                     "year and traded; one line per security and per company; top N per sector by size"), "UNIVERSE_NOTES: rule"),
+        ("rule text from before the December volume test", lambda n: n["universe_rule"].__setitem__(
+            "rule", "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "
+                    "funds out, listed through the year and traded; one line per security and per company; "
+                    "top N per sector by size"), "UNIVERSE_NOTES: rule"),
         ("no filing note", lambda n: n["universe_rule"].pop("filing"), "UNIVERSE_NOTES: filing"),
         ("no lag_rule block", lambda n: n.pop("lag_rule"), "no lag_rule block"),
         ("a lag_rule block of only its version", lambda n: n.__setitem__("lag_rule", {"version": "lr-2"}), "lag_rule"),

@@ -50,7 +50,8 @@ SUB_UNITS = {"GBp": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
 # results_blocks adds the run's top_n_per_sector and min_formation_bars to the universe_rule block.
 UNIVERSE_NOTES = {
     "rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "
-            f"funds out, listed through the year, size floor of {MIN_SIZE_USD:,.0f} USD, one line per "
+            "funds out, listed through the year (a bar with volume above zero within "
+            f"{LISTED_GRACE_DAYS} days of its end), size floor of {MIN_SIZE_USD:,.0f} USD, one line per "
             "security and per company, top N per sector by size, then twins removed without replacement",
     "filing": "operating-company test: at least one FY key_metrics row with a market cap, dated at any "
               "time, so a filing first made after the formation year admits a line to that year",
@@ -231,12 +232,11 @@ def _fx_window(fy):
     return utc_epoch(end - timedelta(days=FX_MAX_STALE_DAYS)), utc_epoch(end)
 
 
-def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, delist_bounds=None):
+def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
     """Fetch a leg's static universe and its per-year inputs into con. Returns {table: rows}, None if empty.
 
     lag is the leg's LagRule (default lr-2). It sets each FY row's first readable day (avail_epoch)
     and records counts for results_blocks. filing_epoch remains the FY period end.
-    Pass a dict as delist_bounds to collect each line's latest delisting date with the profiles.
 
     years are the trading years; the formation year of trading year Y is Y - 1. Tables:
         universe(symbol, sector, company, currency)   one row per line, company = company_keys()
@@ -267,17 +267,6 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, delis
 
     print("  Fetching the universe (profile)...")
     line_cols = "symbol, sector, isin, cik, companyName, currency"
-    line_schema = "symbol VARCHAR, sector VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, currency VARCHAR"
-    join_dates = ""
-    if delist_bounds is not None:
-        # Fundamentals needs these dates for entry in every exit mode. Keep one row per line.
-        line_cols += ", delisted_on"
-        line_schema += ", delisted_on DATE"
-        join_dates = """
-        LEFT JOIN (
-            SELECT symbol, MAX(CAST(delistedDate AS DATE)) AS delisted_on
-            FROM delisted_companies WHERE delistedDate IS NOT NULL GROUP BY symbol
-        ) dates USING (symbol)"""
     _fetch(client, f"""
         WITH dedup AS (
             SELECT p.symbol, p.sector, p.isin, p.cik, p.companyName, p.currency, p.isEtf, p.isFund,
@@ -286,17 +275,15 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, delis
             WHERE {profile_where}
         )
         SELECT {line_cols}
-        FROM dedup{join_dates}
+        FROM dedup
         WHERE rn = 1
           AND sector IS NOT NULL AND sector <> ''
           AND COALESCE(isEtf, false) = false AND COALESCE(isFund, false) = false
           AND {has_filing}
-    """, con, "_pairs_lines", line_schema, verbose=verbose)
+    """, con, "_pairs_lines", "symbol VARCHAR, sector VARCHAR, isin VARCHAR, cik VARCHAR,"
+                               " companyName VARCHAR, currency VARCHAR", verbose=verbose)
     rows = [dict(zip(line_cols.split(", "), r)) for r in
             con.execute(f"SELECT {line_cols} FROM _pairs_lines ORDER BY symbol").fetchall()]
-    if join_dates:
-        delist_bounds.clear()
-        delist_bounds.update((r["symbol"], r["delisted_on"]) for r in rows if r["delisted_on"] is not None)
     con.execute("DROP TABLE _pairs_lines")
     if not rows:
         print("  No lines with a sector and an FY filing.")
@@ -625,11 +612,6 @@ def _leg_bound(symbol, anchor, on_or_before, bounds):
     return on_or_before, "ignored_predates_entry"   # an earlier holder of the ticker
 
 
-def pair_bound(a, b, anchor, on_or_before, delisted):
-    """Last day both legs' bars count, using the start of the trading year as their common anchor."""
-    return min(_leg_bound(s, anchor, on_or_before, delisted)[0] for s in (a, b))
-
-
 def last_common_bar(con, a, b, after, on_or_before, bounds, anchors=None):
     """(bar date, price_a, price_b) of the last day both legs traded, or None.
 
@@ -665,7 +647,7 @@ class PairLtp(LtpExits):
     LtpExits fills one leg at a time, which would price a dead leg in June and its partner in
     December. This keeps LtpExits' results block (results_block, read unchanged by
     scripts/gate_ltp.py) and counts everything in pairs. bounds: load_delist_bounds()'s map.
-    pairs-fundamentals uses fill(); pairs-zscore and pairs-multi-pair use bound() and close().
+    pairs-fundamentals uses bound() at entry and fill(); pairs-zscore and pairs-multi-pair use bound() and close().
     """
 
     SOURCE = "last common bar of the pair"
@@ -725,7 +707,7 @@ class PairLtp(LtpExits):
 
     def bound(self, a, b, anchor, on_or_before):
         """Last date a pair's bars count in the year that starts at `anchor`: the bars query's upper bound."""
-        return pair_bound(a, b, anchor, on_or_before, self.delisted)
+        return min(_leg_bound(s, anchor, on_or_before, self.delisted)[0] for s in (a, b))
 
     def close(self, a, b, entry_date, last_bar, trading_start, trading_end):
         """Exit type of a position still open at the pair's last bar of the year.

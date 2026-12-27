@@ -59,7 +59,7 @@ from costs import tiered_cost
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate)
 from pairs_universe import (LAG_RULES, LagRule, PairLtp, build_candidates, check_pairs,
-                            drop_twins, fetch_prices, fetch_universe, pair_bound, results_blocks)
+                            drop_twins, fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
 
 # ─── Strategy Parameters ──────────────────────────────────────────────────────
 TOP_N_PER_SECTOR = 30      # Candidate stocks per sector (ranked by formation-year traded value)
@@ -75,7 +75,7 @@ START_YEAR = 2005
 END_YEAR = 2024
 
 
-def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, delist_bounds=None):
+def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None):
     """Build the per-year candidate universe (pairs_universe) and fetch daily prices into DuckDB.
 
     The connection holds pairs_universe's tables, among them:
@@ -89,7 +89,7 @@ def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, de
 
     # ── Step 1: Per-year candidates (top N per sector by formation-year traded value) ──
     years = range(START_YEAR, END_YEAR + 1)
-    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag, delist_bounds=delist_bounds) is None:
+    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag) is None:
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE,
                                 TOP_N_PER_SECTOR, MIN_CORR_DAYS)
@@ -275,17 +275,14 @@ def get_price_at_date(con, symbol, target_date, window_days=10, offset_days=0):
 
 
 def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
-                 benchmark_symbol="SPY", ltp=None, exit_method="drop", entry_bounds=None):
+                 benchmark_symbol="SPY", exit_method="drop", *, ltp):
     """Run annual pairs backtest (START_YEAR to END_YEAR).
 
     Reads con's candidates (one list per trading year) and prices_cache.
-    ltp: pairs_universe.PairLtp when exit_method is not "drop".
-    entry_bounds: delisting dates by symbol for every exit mode. Defaults to ltp's dates if supplied.
+    ltp: pairs_universe.PairLtp. Its delisting bound decides entry in every exit mode; "drop" asks it for no fill.
 
     Returns list of annual result dicts.
     """
-    if entry_bounds is None:
-        entry_bounds = ltp.delisted if ltp is not None else {}
     results = []
 
     for year in range(START_YEAR, END_YEAR + 1):
@@ -329,7 +326,7 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             p_b0 = entry.get(sym_b, (None, None))[0]
             if not p_a0 or not p_b0 or p_a0 < MIN_LEG_PRICE or p_b0 < MIN_LEG_PRICE:
                 continue
-            bound = pair_bound(sym_a, sym_b, trading_start, trading_end, entry_bounds)
+            bound = ltp.bound(sym_a, sym_b, trading_start, trading_end)
             if utc_date(max(entry[sym_a][1], entry[sym_b][1])) > bound:
                 continue
 
@@ -354,7 +351,7 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             exits = {s: get_price_at_date(con, s, trading_end, window_days=15,
                                           offset_days=offset_days)
                      for s in sorted({s for p in entered for s in p[:2]})}
-            if ltp is not None:
+            if exit_method != "drop":
                 # A pair without both exit prices closes at the last bar both legs traded.
                 fills = ltp.fill(year, [(p[0], p[1]) for p in entered], entry, exits,
                                  trading_end, MIN_PAIRS_ACTIVE)
@@ -536,14 +533,12 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
     print("\nPhase 1: Fetching data via API...")
     t0 = time.time()
     lag = LagRule(LAG_RULES)
-    entry_bounds = {}
-    fetched = fetch_data_via_api(cr, exchanges, verbose=verbose, offset_days=offset_days, lag=lag,
-                                 delist_bounds=entry_bounds)
+    fetched = fetch_data_via_api(cr, exchanges, verbose=verbose, offset_days=offset_days, lag=lag)
     if fetched is None:
         print("No data available. Skipping.")
         return None
     con, per_year = fetched
-    ltp = PairLtp(con, entry_bounds, verbose=verbose) if exit_method != "drop" else None
+    ltp = PairLtp(con, load_delist_bounds(cr), verbose=verbose)
     print(f"Data fetched in {time.time()-t0:.0f}s")
 
     # Check if local benchmark has price data; fall back to SPY if not
@@ -560,7 +555,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
     results = run_backtest(con, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days,
                            benchmark_symbol=benchmark_symbol,
-                           entry_bounds=entry_bounds, ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method)
     print(f"Backtest completed in {time.time()-t1:.0f}s")
 
     # B006: filter on BOTH keys, as the other 66 topics do. period_accounting
@@ -583,7 +578,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
 
     m = compute_metrics(port_returns, spy_returns, 1, risk_free_rate=risk_free_rate)
     print(format_metrics(m, "Pairs", benchmark_name))
-    ltp_block = ltp.results_block(exit_method, valid, 1, risk_free_rate) if ltp else None
+    ltp_block = ltp.results_block(exit_method, valid, 1, risk_free_rate) if exit_method != "drop" else None
 
     # B006: scope unchanged (every year the strategy ran). `executed` drops any
     # record the strategy never actually ran; this topic writes none.
