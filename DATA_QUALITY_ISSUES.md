@@ -826,7 +826,7 @@ over three consecutive fiscal years, and a zero or missing yield breaks the run.
 also read only fiscal years ending in the calendar year before the rebalance or earlier; the
 rerun read the latest year end at least 45 days old, so it screened a March year-end company in
 July on the year that ended three months earlier, not fifteen (the code now reads under lag rule
-lr-1: METHODOLOGY.md, Filing Lag). In the
+lr-3-listed: METHODOLOGY.md, Filing Lag). In the
 rerun cash years went from 65 to 227 of 425 market-years over 17 markets, 181 of them on
 the screen count and 46 on the entry-side guard, and CAGR fell in 15 markets (it rose in
 the US and China). Nine markets became too thin to test. Of the eight still invested in at
@@ -1715,7 +1715,7 @@ factor step and no inflated cap, and the data checks keep them.
 (`profile.isFund`). Market caps stay in the reporting currency. The committed results can use a
 fiscal year before its filing date, because their 45-day lag runs from the period end (ZEST's
 FY2019, period end 2019-03-31, filed 2019-08-19, entered the 2019-07-01 screen); the code now reads
-under lag rule lr-2 (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
+under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
 the larger of two rows for the same fiscal year. Preferred lines can be held beside their common
 line (TSX, US). LTP fills have no per-date holiday test. Twelve other topics with SET legs still
 hold NVDR lines beside their ordinary lines until their own reruns.
@@ -2208,7 +2208,7 @@ read for both faults:
   income in Australian dollars.
 
 The November 2026 rerun read all four rows from one window, a period end in (T-410, T-45] days, which
-drops the five. The code now keeps one window for the four, counted from the day lag rule lr-2 makes
+drops the five. The code now keeps one window for the four, counted from the day lag rule lr-3-listed makes
 each row public: the 400 days to T (METHODOLOGY.md, Filing Lag). Both pair the income row with the
 cash-flow row: the latest income row in the window whose
 period end is within 31 days of the cash-flow row's, in the same `reportedCurrency`. A company with
