@@ -132,6 +132,9 @@ SCOPE_ALLOW = {
     "price-to-sales/screen.py",
     "dcf-discount/screen.py",
     "graham-number/screen.py",
+    # The live screens run fcf-yield's and pe-mean-revert's own fetch and screen.
+    "fcf-yield/screen.py",
+    "pe-mean-revert/screen.py",
     # Three live screens stopped on a lone f-string brace in their --cloud code before running anything,
     # and deleveraging's SQL read its own date alias in place of CURRENT_DATE.
     "deleveraging/screen.py",

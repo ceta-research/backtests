@@ -36,11 +36,12 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates,
+from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
+                        get_prices, generate_rebalance_dates, RunWindow,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
@@ -82,6 +83,7 @@ EXCHANGE_COUNTRY = {
     "SHH": ("CN",), "SHZ": ("CN",),
     "SET": ("TH",),
 }
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V2
 DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-2)
@@ -99,8 +101,15 @@ EXCLUDED_PRESETS = {
     "nasdaq",       # Covered by "us" preset
 }
 
+GLOBAL_LEGS = [(p["name"], p["exchanges"]) for key, p in EXCHANGE_PRESETS.items() if key not in EXCLUDED_PRESETS]
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
+
+def leg_rules(exchanges, domicile=False):
+    """The market cap floor and optional listing filter for this leg."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges), "domicile": domicile}
+
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None, win=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
@@ -116,8 +125,11 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
             uses it. See --domicile-filter.
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
+    win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; profile_where feeds the universe and sym_filter_sql.
     listing_cond = campaign_listing_condition(exchanges)
     conds = []
@@ -183,13 +195,16 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 11-day window, extra day for MOC execution offset)
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)
+        end = win.fetch_end(d, 11)
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -215,6 +230,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     """
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -222,8 +238,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
-    """Screen for high FCF yield stocks. Returns list of (symbol, market_cap) tuples."""
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
+    """Screen for high FCF yield stocks.
+
+    Returns list of (symbol, market_cap) tuples sorted by FCF yield descending.
+    With figures=True each tuple also includes the FCF yield.
+    """
     target_epoch = utc_epoch(target_date)
 
     candidates = """
@@ -253,14 +273,14 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
-        SELECT symbol, marketCap
+        SELECT symbol, marketCap, freeCashFlowYield
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY freeCashFlowYield DESC, symbol
         LIMIT ?
     """, [target_epoch, target_epoch,
           FCF_YIELD_MIN, FCF_YIELD_MAX, ROE_MIN, IC_MIN, OPM_MIN, mktcap_min, MAX_STOCKS]).fetchall()
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -423,33 +443,11 @@ def main():
     exchanges, universe_name = resolve_exchanges(args)
     frequency = args.frequency or DEFAULT_FREQUENCY
     use_costs = not args.no_costs
-    risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
-    mktcap_threshold = get_mktcap_threshold(exchanges)
-
-    freq_map = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}
-    periods_per_year = freq_map[frequency]
-
-    signal_desc = (f"FCF Yield {FCF_YIELD_MIN*100:.0f}-{FCF_YIELD_MAX*100:.0f}%, ROE > {ROE_MIN*100:.0f}%, "
-                   f"IC > {IC_MIN:.0f}x, OPM > {OPM_MIN*100:.0f}%, "
-                   f"MCap > {mktcap_threshold/1e9:.0f}B local, top {MAX_STOCKS}")
-    print_header("FCF YIELD BACKTEST", universe_name, exchanges, signal_desc)
-    print(f"  Frequency: {frequency}, Costs: {'size-tiered' if use_costs else 'none'}")
-    print(f"  Risk-free rate: {risk_free_rate*100:.1f}%")
-    print("=" * 65)
 
     # Handle global mode: loop over all eligible exchanges individually
     if exchanges is None:
         all_results = {}
-        for preset_name, preset in EXCHANGE_PRESETS.items():
-            ex_list = preset["exchanges"]
-            key = preset["name"]
-            # Skip excluded presets and duplicates
-            if preset_name in EXCLUDED_PRESETS:
-                print(f"\nSkipping {key} ({', '.join(ex_list)}) - excluded")
-                continue
-            if key in all_results:
-                continue
-
+        for key, ex_list in GLOBAL_LEGS:
             print(f"\n{'='*65}")
             print(f"  Running: {key} ({', '.join(ex_list)})")
             print(f"{'='*65}")
@@ -471,9 +469,17 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
                 verbose=False, output_path=None):
     """Run backtest for a single exchange set. Returns result dict or None."""
     risk_free_rate = get_risk_free_rate(exchanges, getattr(args, 'risk_free_rate', None))
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
     freq_map = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}
     periods_per_year = freq_map[frequency]
+
+    signal_desc = (f"FCF Yield {FCF_YIELD_MIN*100:.0f}-{FCF_YIELD_MAX*100:.0f}%, ROE > {ROE_MIN*100:.0f}%, "
+                   f"IC > {IC_MIN:.0f}x, OPM > {OPM_MIN*100:.0f}%, "
+                   f"MCap > {mktcap_threshold/1e9:.0f}B local, top {MAX_STOCKS}")
+    print_header("FCF YIELD BACKTEST", universe_name, exchanges, signal_desc)
+    print(f"  Frequency: {frequency}, Costs: {'size-tiered' if use_costs else 'none'}")
+    print(f"  Risk-free rate: {risk_free_rate*100:.1f}%")
+    print("=" * 65)
 
     offset_days = 0 if getattr(args, 'no_next_day', False) else 1
     exec_model = "next-day close (MOC)" if offset_days == 1 else "same-day close"
@@ -484,7 +490,7 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
                       base_url=getattr(args, 'base_url', None))
 
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
