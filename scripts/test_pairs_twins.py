@@ -27,6 +27,8 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from bulk_rows import insert_rows  # noqa: E402
+from data_utils import utc_epoch  # noqa: E402
 from pairs_math import correlated_returns, pearson, span  # noqa: E402
 
 MIN_DAYS, MIN_PX = 200, 1.0
@@ -245,8 +247,41 @@ def named_checks(mod):
             yield f"{a} or {b} alone in a leg is not its own company"
 
 
+PROFILES = [   # symbol, isin, cik, name, actively trading, fetched at
+    ("ISB", "X1", None, "One", True, 9), ("ISAA", "X1", None, "Two", True, 9),       # one ISIN
+    ("CKA", "X2", "0042", "Three", True, 9), ("CKB", "X3", "42", "Four", True, 9),   # one cik
+    ("NMA", "X4", None, "Same Name (A)", True, 9), ("NMBB", "X5", None, "Same Name", True, 9),
+    ("BHP", "X6", None, "Five", True, 9), ("BBL", "X7", None, "Six", True, 9),       # named
+    ("O'X", "X8", None, "Seven", True, 9), ("O'XX", "X8", None, "Eight", True, 9),   # a quote
+    ("OLD", "X9", None, "Nine", True, 9), ("OLDER", "X10", None, "Ten", True, 9),
+    ("OLDER", "X9", None, "Ten", True, 1),                                           # an ISIN it had
+    ("DE", "X11", None, "Eleven", False, 9), ("DEAD", "X11", None, "Twelve", True, 9),   # outside `where`
+    ("ALONE", "X12", None, "Thirteen", True, 9)]
+# One company a row, its lines by one ISIN, the one to keep first; "-" marks a line with too few bars to pair,
+# which is neither kept nor left out. {line: (close, adjClose, volume, currency, last bar's days back)}
+LINE = (5.0, 5.0, 10, "USD", 0)
+CHOICES = [
+    {"SHORT": LINE, "SHORTER": LINE, "-SH": LINE, "-SHO": LINE},
+    {"PRICED": LINE, "-PR": LINE},                                                  # a bar priced 0.0
+    {"EARLY": LINE, "-EA": LINE},                                                   # a bar before the window
+    {"RTLIVE": (*LINE[:4], 13), "RT": (*LINE[:4], 14)},                             # no trade in the last 14 days
+    {"ZVLIVE": LINE, "ZV": LINE},                                                   # a recent bar without volume
+    {"LN": LINE, "LNMORE": (5.0, 5.0, 9e6, "USD", 0)},                              # shorter before more traded
+    {"TLB": LINE, "TLA": LINE},                                                     # TLA trades on one day alone
+    {"DVB": (101.0, 98.0, 10, "USD", 0), "DVA": (100.0, 100.0, 10, "USD", 0)},      # close, not adjClose
+    {"UNB": (5.0, 5.0, 10, "GBP", 0), "UNA": (5.0, 5.0, 200, "GBp", 0)},            # pounds before pence
+    {"UPB": (5.0, 5.0, 9000, "GBp", 0), "UPA": LINE},                               # 450 pounds before 50 dollars
+    {"FXB": LINE, "FXA": (5.0, 5.0, 9000, "KRW", 0)},                               # 1,300 won a dollar
+    {"NRB": LINE, "NRA": (5.0, 5.0, 9000, "XTS", 0), "NRC": (5.0, 5.0, 9000, None, 0)},   # no rate in 7 days
+    {"NSB": (5.0, 5.0, 20, "XTS", 0), "NSA": (5.0, 5.0, 10, "XTS", 0)}]             # neither has one
+
+
+def days_back(n):
+    return datetime.now(timezone.utc).date() - timedelta(days=n)
+
+
 class Profiles:
-    """A client over a made-up profile table."""
+    """A client over a made-up profile table, its lines' bars and today's exchange rates."""
 
     def __init__(self):
         c = self.con = duckdb.connect()
@@ -254,38 +289,33 @@ class Profiles:
         c.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, sector VARCHAR, country VARCHAR, currency VARCHAR,"
                   " isin VARCHAR, cik VARCHAR, companyName VARCHAR, isActivelyTrading BOOLEAN, isEtf BOOLEAN,"
                   " isFund BOOLEAN, fetchedAtEpoch BIGINT)")
-        for sym, isin, cik, name, live, at in (
-                ("ISB", "X1", None, "One", True, 9), ("ISAA", "X1", None, "Two", True, 9),       # one ISIN
-                ("CKA", "X2", "0042", "Three", True, 9), ("CKB", "X3", "42", "Four", True, 9),   # one cik
-                ("NMA", "X4", None, "Same Name (A)", True, 9), ("NMBB", "X5", None, "Same Name", True, 9),
-                ("BHP", "X6", None, "Five", True, 9), ("BBL", "X7", None, "Six", True, 9),       # named
-                ("O'X", "X8", None, "Seven", True, 9), ("O'XX", "X8", None, "Eight", True, 9),   # a quote
-                ("OLD", "X9", None, "Nine", True, 9), ("OLDER", "X10", None, "Ten", True, 9),
-                ("OLDER", "X9", None, "Ten", True, 1),                                           # an ISIN it had
-                ("DE", "X11", None, "Eleven", False, 9), ("DEAD", "X11", None, "Twelve", True, 9),   # outside `where`
-                ("ALONE", "X12", None, "Thirteen", True, 9),
-                ("SH", "X13", None, "Fourteen", True, 9), ("SHO", "X13", None, "Fifteen", True, 9),   # too few bars
-                ("SHORT", "X13", None, "Sixteen", True, 9), ("SHORTER", "X13", None, "Seventeen", True, 9),
-                ("PR", "X14", None, "Eighteen", True, 9), ("PRICED", "X14", None, "Nineteen", True, 9),
-                ("EA", "X15", None, "Twenty", True, 9), ("EARLY", "X15", None, "Twenty-one", True, 9),
-                ("RT", "X16", None, "Retired", True, 9), ("RTLIVE", "X16", None, "Live", True, 9),
-                ("ZV", "X17", None, "Repeats", True, 9), ("ZVLIVE", "X17", None, "Trades", True, 9),
-                ("TLA", "X18", None, "Thin", True, 9), ("TLB", "X18", None, "Thick", True, 9)):
-            c.execute("INSERT INTO profile VALUES (?, 'NYSE', 'Tech', 'US', 'USD', ?, ?, ?, ?, false, false, ?)",
-                      [sym, isin, cik, name, live, at])
-        # four bars a line from 2 January, but for SHO (three), SH (none), PR (one unpriced) and EA (one before then)
-        c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE, volume DOUBLE)")
-        c.execute("INSERT INTO stock_eod SELECT symbol, '2020-01-0' || i, CASE WHEN symbol = 'PR' AND i = 5 THEN 0.0 ELSE 5.0 END, 10"
-                  " FROM (SELECT DISTINCT symbol FROM profile) p, range(2, 6) r(i)"
-                  " WHERE symbol <> 'SH' AND NOT (symbol = 'SHO' AND i = 5)")
-        c.execute("UPDATE stock_eod SET date = '2020-01-01' WHERE symbol = 'EA' AND date = '2020-01-02'")
-        # RT and ZV have no trade in the last 14 days: RT's last bar is 14 days back, ZV's of today has no volume.
-        # TLA trades less than TLB but for one day
-        ago = lambda n: str(datetime.now(timezone.utc).date() - timedelta(days=n))
-        c.executemany("INSERT INTO stock_eod VALUES (?, ?, 5.0, ?)", [
-            ("RT", ago(14), 10), ("RTLIVE", ago(13), 10), ("ZV", ago(0), 0), ("ZVLIVE", ago(0), 10),
-            ("TLA", ago(0), 9e9), ("TLB", ago(0), 10)])
-        c.execute("UPDATE stock_eod SET volume = NULL WHERE symbol = 'TLA' AND date < '2020-01-05'")
+        c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, close DOUBLE, adjClose DOUBLE, volume DOUBLE)")
+        c.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, dateEpoch BIGINT, close DOUBLE)")
+        lines = {p[0]: LINE for p in PROFILES}
+        profiles = [(s, "USD", isin, cik, name, live, at) for s, isin, cik, name, live, at in PROFILES]
+        for i, company in enumerate(CHOICES):
+            for s, spec in company.items():
+                s = s.lstrip("-")
+                lines[s] = spec
+                profiles.append((s, spec[3], f"Y{i}", None, f"{s} own name", True, 9))
+        insert_rows(c, "profile", [(s, "NYSE", "Tech", "US", ccy, isin, cik, name, live, False, False, at)
+                                   for s, ccy, isin, cik, name, live, at in profiles])
+        # three bars from 2 January 2020, and a recent one
+        bars = {(s, d): [close, adj, volume] for s, (close, adj, volume, _, last) in lines.items()
+                for d in (JAN(2), JAN(3), JAN(4), days_back(last))}
+        del bars["SHO", JAN(4)]
+        for d in [d for s, d in bars if s == "SH"]:
+            del bars["SH", d]
+        bars["PR", JAN(4)][1] = 0.0
+        bars["EA", JAN(1)] = bars.pop(("EA", JAN(2)))
+        bars["ZV", days_back(0)][2] = 0
+        for d in (JAN(2), JAN(3)):
+            bars["TLA", d][2] = None
+        bars["TLA", days_back(0)][2] = 9e9
+        insert_rows(c, "stock_eod", [(s, str(d), *bar) for (s, d), bar in bars.items()])
+        insert_rows(c, "forex_prices_daily", [
+            (pair, utc_epoch(days_back(n)), rate) for pair, n, rate in (
+                ("USDGBP", 1, 0.8), ("USDKRW", 1, 1300.0), ("USDKRW", 3, 0.001), ("USDXTS", 8, 0.001), ("EURXTS", 1, 0.001))])
 
     def query(self, sql, format="json", **kw):
         self.strict = kw.get("strict")
@@ -297,7 +327,7 @@ class Profiles:
 
 
 CLIENT = Profiles()
-OTHERS = ["BHP", "CKB", "ISAA", "NMBB", "O'XX", "RT", "SHORTER", "TLA", "ZV"]
+OTHERS = sorted(["BHP", "CKB", "ISAA", "NMBB", "O'XX"] + [s for c in CHOICES for s in list(c)[1:] if s[0] != "-"])
 
 
 def screen_checks(mod):
@@ -319,8 +349,7 @@ def screen_checks(mod):
     for term, table in ((mod.leave_out_sql(OTHERS), "profile p"),
                         (mod.leave_out_sql(OTHERS, "p.symbol"), "profile p JOIN profile m ON p.symbol = m.symbol")):
         left = [s for (s,) in CLIENT.con.execute(f"SELECT DISTINCT p.symbol FROM {table} WHERE true {term} ORDER BY 1").fetchall()]
-        if left != ["ALONE", "BBL", "CKA", "DE", "DEAD", "EA", "EARLY", "ISB", "NMA", "O'X", "OLD", "OLDER", "PR", "PRICED",
-                    "RTLIVE", "SH", "SHO", "SHORT", "TLB", "ZVLIVE"]:
+        if left != sorted(({p[0] for p in PROFILES} | {s.lstrip("-") for c in CHOICES for s in c}) - set(OTHERS)):
             yield f"leave_out_sql on {table}: left {left}"
 
 
@@ -328,6 +357,7 @@ DUP_ORDER = "ORDER BY p.trade_date, p.adjClose DESC NULLS LAST)"
 WINDOW = "p.trade_date >= '{year - 1}-01-01' AND p.trade_date < '{year}-01-01'"
 KEPT_TEST = "if a not in dropped and b not in dropped:"
 BUYABLE = "CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,"
+VALUE = "MEDIAN(COALESCE(close * volume, 0))"
 BARS_TEST = "HAVING COUNT(*) > {int(min_days)}"
 MUTANTS = {
     # the test itself
@@ -385,10 +415,20 @@ MUTANTS = {
     "other lines: unpriced bars counted": (">= {since} AND adjClose > 0", ">= {since}"),
     "other lines: the first symbol kept, not the shortest": ('len(r["symbol"]), ', ""),
     "other lines: a line that stopped trading kept": ('not r["traded"], ', ""),
-    "other lines: a thin line kept": ('-r["traded_value"], ', ""),
-    "other lines: one big day decides": ("MEDIAN(COALESCE(adjClose * volume, 0))", "MAX(COALESCE(adjClose * volume, 0))"),
-    "other lines: untraded days left out of the traded value": ("MEDIAN(COALESCE(adjClose * volume, 0))",
-                                                                "MEDIAN(adjClose * volume)"),
+    "other lines: a thin line kept": ("per_usd is None, -value,", "per_usd is None,"),
+    "other lines: the most traded kept, not the shortest": ('len(r["symbol"]), per_usd is None, -value,',
+                                                            'per_usd is None, -value, len(r["symbol"]),'),
+    "other lines: pence read as pounds": ('r["traded_value"] * unit /', 'r["traded_value"] /'),
+    "other lines: pence without a rate": ("CASE p.currency {majors} ELSE p.currency END", "p.currency"),
+    "other lines: value in the quote currency": ("* unit / (per_usd or 1.0)", "* unit"),
+    "other lines: a line without a rate first": ("per_usd is None, -value", "per_usd is not None, -value"),
+    "other lines: a line without a rate ranked by its quote": ("per_usd is None, -value", "-value"),
+    "other lines: the oldest rate": ("ARG_MAX(close, dateEpoch)", "ARG_MIN(close, dateEpoch)"),
+    "other lines: a stale rate used": (" AND dateEpoch >= {fx_from}", ""),
+    "other lines: another base currency's rate": ("symbol LIKE 'USD___'", "symbol LIKE '______'"),
+    "other lines: one big day decides": (VALUE, VALUE.replace("MEDIAN", "MAX")),
+    "other lines: untraded days left out of the traded value": (VALUE, "MEDIAN(close * volume)"),
+    "other lines: traded value on dividend-adjusted closes": (VALUE, VALUE.replace("close", "adjClose")),
     "other lines: the kept lines returned": ("sorted(set(keys) - set(kept.values()))", "sorted(kept.values())"),
     "leave-out term on no line": ('    if not symbols:\n        return ""\n    names', '    names'),
     "quote not doubled": ('",".join(symbols).replace("\'", "\'\'")', '",".join(symbols)'),

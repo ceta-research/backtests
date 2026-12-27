@@ -24,7 +24,7 @@ Usage:
 import math
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LagRule, LtpExits,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map, query_parquet,
@@ -45,6 +45,8 @@ COST_CAP_MAX_AGE_DAYS = 540   # maximum age of the FY period end on 1 January of
 YEAR_END_DAYS = 10            # a position closed more than this before year end is a "last_bar" close
 PRICES_FROM = "2004-01-01"    # first bar of prices_cache: the formation year of 2005
 MAX_IN_CHARS = 30000          # literal IN-list budget of one query (the API rejects SQL over 50,000)
+# a line's median daily traded value, a day without volume counting as zero
+TRADED_VALUE_SQL = "MEDIAN(COALESCE(close * volume, 0))"
 # profile.currency of a sub-unit quote: (major currency, majors per quoted unit)
 SUB_UNITS = {"GBp": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
 # results_blocks adds the run's top_n_per_sector and min_formation_bars to the universe_rule block.
@@ -178,23 +180,37 @@ def active_lines_sql(exchange_filter, mktcap):
 
 def other_lines(client, where, since, min_days):
     """Screen symbols to omit: of a company's lines that can pair, all but one. It keeps a line that still trades,
-    then the shortest symbol, the largest median traded value (in the lines' own currencies) and the first symbol.
+    then the shortest symbol, the largest median traded value in USD (a line with no rate last) and the first symbol.
 
     A line can pair with more than min_days bars from `since` (a SQL date) on: min_days common returns need one
     bar more. The rest reach no pair, so they neither stand for their company nor need leaving out.
     """
+    majors = " ".join(f"WHEN '{q}' THEN '{m}'" for q, (m, _) in SUB_UNITS.items())
+    fx_from = utc_epoch(datetime.now(timezone.utc).date() - timedelta(days=FX_MAX_STALE_DAYS))
     rows = _waiting(client).query(f"""
-        SELECT p.symbol, p.isin, p.cik, p.companyName, traded_value, {screen_traded_sql("p.symbol")} AS traded
+        SELECT p.symbol, p.isin, p.cik, p.companyName, p.currency, fx.per_usd, traded_value,
+               {screen_traded_sql("p.symbol")} AS traded
         FROM profile p JOIN (
-            SELECT symbol, MEDIAN(COALESCE(adjClose * volume, 0)) AS traded_value
+            SELECT symbol, {TRADED_VALUE_SQL} AS traded_value
             FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
             GROUP BY symbol HAVING COUNT(*) > {int(min_days)}) USING (symbol)
+        LEFT JOIN (
+            SELECT SUBSTR(symbol, 4, 3) AS ccy, ARG_MAX(close, dateEpoch) AS per_usd FROM forex_prices_daily
+            WHERE symbol LIKE 'USD___' AND close > 0 AND dateEpoch >= {fx_from}
+            GROUP BY 1) fx ON fx.ccy = CASE p.currency {majors} ELSE p.currency END
         WHERE {where}
         QUALIFY {_PROFILE_RANK} = 1
     """, strict=True)
+
+    def order(r):
+        major, unit = SUB_UNITS.get(r["currency"], (r["currency"], 1.0))
+        per_usd = 1.0 if major == "USD" else r["per_usd"]
+        value = r["traded_value"] * unit / (per_usd or 1.0)
+        return not r["traded"], len(r["symbol"]), per_usd is None, -value, r["symbol"]
+
     keys = company_keys(rows)
     kept = {}
-    for r in sorted(rows, key=lambda r: (not r["traded"], len(r["symbol"]), -r["traded_value"], r["symbol"])):
+    for r in sorted(rows, key=order):
         kept.setdefault(keys[r["symbol"]], r["symbol"])
     return sorted(set(keys) - set(kept.values()))
 
@@ -326,7 +342,7 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
         SELECT symbol, CAST(YEAR(CAST(date AS DATE)) AS INTEGER) AS yr,
                COUNT(DISTINCT dateEpoch) AS n_days,
                CAST(MAX(dateEpoch) FILTER (WHERE volume > 0) AS BIGINT) AS last_epoch,
-               MEDIAN(COALESCE(close * volume, 0)) AS med_tv
+               {TRADED_VALUE_SQL} AS med_tv
         FROM stock_eod
         WHERE date >= '{fys[0]}-01-01' AND date <= '{fys[-1]}-12-31' AND adjClose > 0
           AND {sym_filter}

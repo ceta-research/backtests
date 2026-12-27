@@ -87,6 +87,7 @@ ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
 import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
+from bulk_rows import insert_rows  # noqa: E402
 import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
 from campaign_fixture import odd_kinds  # noqa: E402
@@ -169,8 +170,9 @@ SCHEMA = {
                 "country": "VARCHAR", "fetchedAtEpoch": "BIGINT"},
     "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "date": "VARCHAR",
                     "dateEpoch": "INTEGER", "period": "VARCHAR"},
-    "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "adjClose": "DOUBLE",
-                  "volume": "DOUBLE"},
+    "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "close": "DOUBLE",
+                  "adjClose": "DOUBLE", "volume": "DOUBLE"},
+    "forex_prices_daily": {"symbol": "VARCHAR", "dateEpoch": "INTEGER", "close": "DOUBLE"},
     "etf_holder": {"symbol": "VARCHAR", "asset": "VARCHAR", "weightPercentage": "DOUBLE"},
     "earnings_surprises": {"symbol": "VARCHAR", "date": "VARCHAR", "epsActual": "DOUBLE", "epsEstimated": "DOUBLE"},
     "earnings_calendar": {"symbol": "VARCHAR", "date": "VARCHAR", "epsEstimated": "DOUBLE"},
@@ -198,10 +200,9 @@ def typed_warehouse(rows):
     """SCHEMA's tables, empty but for rows [(table, row)], with CURRENT_DATE taken in UTC like TODAY."""
     con = duckdb.connect()
     con.execute("SET TimeZone = 'UTC'")
-    for t in SCHEMA:
+    for t, cols in SCHEMA.items():
         create(con, t)
-    for t, row in rows:
-        con.execute(f"INSERT INTO {t} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        insert_rows(con, t, [tuple(row.get(c) for c in cols) for table, row in rows if table == t])
     return con
 
 
@@ -357,7 +358,7 @@ def warehouse(day):
             filed = str(day - timedelta(days=v["filed"])) if "filed" in v else None
             con.execute("INSERT INTO income_statement VALUES (?, ?, ?, ?, 'FY')",
                         [s, str(day - timedelta(days=back)), e, filed])
-        con.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 1e6)", [s, str(day), utc_epoch(day)])
+        con.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 100.0, 1e6)", [s, str(day), utc_epoch(day)])
     return con
 
 
@@ -486,7 +487,7 @@ def listed(sym, sector="Technology", ttm=None, ratios=None, bars=(), fy_cap=Fals
 def eod(sym, bars):
     """sym's stock_eod bars [(days back, adjClose, volume)]."""
     return [("stock_eod", {"symbol": sym, "date": str(day(back)), "dateEpoch": utc_epoch(day(back)),
-                           "adjClose": px, "volume": vol}) for back, px, vol in bars]
+                           "close": px, "adjClose": px, "volume": vol}) for back, px, vol in bars]
 
 
 def closes(points):
@@ -561,7 +562,7 @@ FROZEN = ({d: 20.0 for d in PA}, beside(2.9, lambda i, r: r)[0])
 # PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would rank first
 PAIRS = sum((listed(s, sector=sector, bars=[((TODAY - d).days, px, 1.0 if s == "OA" else 1e6)
                                              for d, px in px_by_day.items()],
-                    fy_cap=True, country="US", industry="Software", isin=f"US{s}", cik=cik)
+                    fy_cap=True, country="US", currency="USD", industry="Software", isin=f"US{s}", cik=cik)
              for s, sector, px_by_day, cik in (
                  ("PA", "Technology", PA, "55"), ("P", "Technology", dict(sorted(PA.items())[-10:]), "55"),
                  ("O", "Technology", {d: px for d, px in PA.items() if d <= day(20)}, "55"), ("OA", "Technology", PA, "55"),
