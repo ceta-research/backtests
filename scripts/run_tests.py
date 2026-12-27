@@ -33,7 +33,7 @@ def plan(parser, tests):
     pending = deque()
     for name, n in SHARES.items():
         if name in selected:
-            pending.extend((name, f"{i}/{n}") for i in range(1, n + 1))
+            pending.extend((name, f"{i}/{n}" if n > 1 else None) for i in range(1, n + 1))
     pending.extend((name, None) for name in sorted(selected - SHARES.keys()))
     return pending
 

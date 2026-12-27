@@ -174,14 +174,18 @@ def names(sources):
 
 
 def split(sources):
-    """A split test runs as its shares, each item in one; one failing share fails the run; no other test gets one."""
-    code, out, marks = run(sources, {"test_a": PASS, "test_s": SPLIT}, "--jobs", "1", shares={"test_s": 3},
-                           env={"TEST_SHARE": "1/3"})
+    """A split test runs as its shares, each item in one; one failing share fails the run; no other test gets one.
+    The tests in SHARES start first, in its order."""
+    code, out, marks = run(sources, {"test_a": PASS, "test_s": SPLIT, "test_z": PASS}, "--jobs", "1",
+                           shares={"test_z": 1, "test_s": 3}, env={"TEST_SHARE": "1/3"})
     f = [] if code == 0 else [f"a split test exits {code}: {out}"]
     if sorted(marks.get("test_s", [])) != [["1/3", [0, 3, 6]], ["2/3", [1, 4]], ["3/3", [2, 5]]]:
         f.append(f"the shares ran {marks.get('test_s')}")
-    if marks.get("test_a") != [None]:
-        f.append(f"a test that isn't split got the share {marks.get('test_a')}")
+    if marks.get("test_a") != [None] or marks.get("test_z") != [None]:
+        f.append(f"a test that isn't split got the share {marks.get('test_a')}, {marks.get('test_z')}")
+    order = re.findall(r"^ok +[\d.]+s +(.+)$", out, re.M)
+    if order != ["test_z", "test_s 1/3", "test_s 2/3", "test_s 3/3", "test_a", "verify_floor_guard"]:
+        f.append(f"started in the order {order}")
     code, out, marks = run(sources, {"test_s": SPLIT_FAILS}, "--jobs", "1", shares={"test_s": 3})
     if code != 1 or len(marks.get("test_s", [])) != 3 or not line(out, "FAIL", "test_s 1/3"):
         f.append(f"a failing first share: exit {code}, {out}")
@@ -312,10 +316,9 @@ def bulk(sources):
 
 
 def real_shares():
-    """Each test shares.SHARES splits is in this folder, in two or more shares."""
-    split_tests = load(SOURCES["shares"], "shares").SHARES
-    return [f"shares.SHARES has {name}: {n}" for name, n in split_tests.items()
-            if not (SCRIPTS / f"{name}.py").exists() or n < 2]
+    """Each test in shares.SHARES is in this folder, in one or more shares."""
+    return [f"shares.SHARES has {name}: {n}" for name, n in load(SOURCES["shares"], "shares").SHARES.items()
+            if not (SCRIPTS / f"{name}.py").exists() or n < 1]
 
 
 CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, share_values, bulk]
@@ -328,6 +331,8 @@ MUTANTS = {
     "stop on first failure": ("run_tests", "while (pending or running)",
                               "while not any(r[2] for r in results) and (pending or running)", failing),
     "unknown names skipped": ("run_tests", 'parser.error(f"unknown test: {test!r}")', "continue", names),
+    "started by name": ("run_tests", "in SHARES.items()", "in sorted(SHARES.items())", split),
+    "one process called a share": ("run_tests", "if n > 1 else None", "if n else None", split),
     "last share omitted": ("run_tests", "range(1, n + 1)", "range(1, n)", split),
     "caller share inherited": ("run_tests", 'env.pop("TEST_SHARE", None)', "pass", split),
     "no job limit": ("run_tests", "len(running) < jobs", "True", crowded),

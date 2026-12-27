@@ -2,8 +2,10 @@
 import os
 import re
 
-# {test name: n}: the tests run_tests.py splits, longest first. Each passes its mutants, topics or cases through share().
-SHARES = {"test_data_checks": 6, "test_lag_topics": 6, "test_52wh_selection": 6}
+# {test name: n}: the tests run_tests.py starts first, longest process first, so none is left running alone at the end.
+# It runs each as n processes; a test over 1 passes its mutants, topics or cases through share().
+SHARES = {"test_latest_window_topics": 1, "test_fcf_conversion_selection": 1, "test_pairs_fundamentals": 1,
+          "test_52wh_selection": 4, "test_pairs_multi_pair": 1, "test_data_checks": 4, "test_lag_topics": 4}
 
 
 def share(items):
