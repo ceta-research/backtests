@@ -359,8 +359,13 @@ def reviewed_redaction(root, base, path):
     def blob(oid):
         return f"100644 blob {oid}\t{path}\0".encode()
 
-    mode = (root / path).lstat().st_mode
-    if not stat.S_ISREG(mode) or mode & 0o111 or tree(base) != blob(old):
+    if tree(base) != blob(old):
+        return False
+    try:
+        mode = (root / path).lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode) or mode & 0o111:
         return False
     head = tree("HEAD")
     index = scope_git(root, "ls-files", "--stage", "-z", "--", path)
