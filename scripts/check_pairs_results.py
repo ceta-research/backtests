@@ -33,7 +33,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from data_utils import LAG_RULES_BY_VERSION  # noqa: E402
-from pairs_universe import LAG_RULES, UNIVERSE_NOTES  # noqa: E402
+from pairs_universe import LAG_RULES, MIN_SIZE_USD, TWIN_CORR, UNIVERSE_NOTES  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from verify_floor_guard import lag_results_problem  # noqa: E402
 
@@ -52,6 +52,10 @@ def exit_methods(x):
 
 def count(v):
     return type(v) is int and v >= 0
+
+
+def finite(v):
+    return type(v) in (int, float) and math.isfinite(v)
 
 
 def problems(node):
@@ -82,16 +86,31 @@ def problems(node):
             out.append(f"{y}: no candidates/sectors count")
         elif c > TOP_N * s:
             out.append(f"{y}: {c} candidates in {s} sectors, over {TOP_N} per sector")
+        for key in ("below_floor", "same_series"):
+            if not count(r.get(key)):
+                out.append(f"{y}: no {key} count")
+        twins = r.get("twins")
+        if not isinstance(twins, list):
+            out.append(f"{y}: no twins list")
+        elif count(r.get("same_series")) and len(twins) != r["same_series"]:
+            out.append(f"{y}: twins list length {len(twins)} disagrees with same_series {r['same_series']}")
+        size = r.get("min_size_usd")
+        if count(c) and c and (not finite(size) or size < MIN_SIZE_USD):
+            out.append(f"{y}: min_size_usd must be finite and at least {MIN_SIZE_USD}")
         if not count(r.get("same_company_pairs")) or r["same_company_pairs"] != 0:
             out.append(f"{y}: same_company_pairs is {r.get('same_company_pairs')!r}, not 0")
         pairs = r.get("pairs")
         if not isinstance(pairs, list):
             out.append(f"{y}: pairs not recorded")
             continue
-        bad = [p for p in pairs if not isinstance(p, dict) or not isinstance(p.get("corr"), (int, float))
-               or not math.isfinite(p["corr"])]
+        corrs = [p.get("corr") if isinstance(p, dict) else None for p in pairs]
+        valid = [v for v in corrs if finite(v)]
+        bad = len(corrs) - len(valid)
+        high = sum(v >= TWIN_CORR for v in valid)
         if bad:
-            out.append(f"{y}: {len(bad)} recorded pair(s) without a finite correlation")
+            out.append(f"{y}: {bad} recorded pair(s) without a finite correlation")
+        if high:
+            out.append(f"{y}: {high} recorded pair(s) with correlation >= {TWIN_CORR}")
     return out
 
 

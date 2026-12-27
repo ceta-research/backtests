@@ -1,8 +1,9 @@
 """Per-year candidate universe and pair-level exits for the three pairs backtests.
 
 pairs-fundamentals, pairs-zscore and pairs-multi-pair take their candidates from here: for each
-trading year, the lines listed and traded through the formation year before it, one line per
-security and per company, the top N of each sector by that year's median daily traded value in USD.
+trading year, lines listed through the formation year need a median daily traded value of at
+least 100,000 USD. After one line per security and per company, take the top N of each sector
+by traded value, then remove twins by formation-year returns without filling the freed slots.
 The size look-ahead of a fixed "largest today" list is gone. Survivorship is reduced, not removed:
 stock_eod holds almost no name that stopped trading before 2015 (US) or 2020 (elsewhere).
 The operating-company test is not point-in-time: a line needs an FY filing of any date, so a line
@@ -11,12 +12,13 @@ Trading costs use the latest FY market cap readable on 1 January under the line'
 rule (lr-2), with a period end at most 540 days old.
 
 Usage:
-    from pairs_universe import fetch_universe, build_candidates, fetch_prices
+    from pairs_universe import fetch_universe, build_candidates, fetch_prices, drop_twins
 
     if fetch_universe(cr, con, exchanges, years) is None:
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE, TOP_N_PER_SECTOR, MIN_CORR_DAYS)
-    fetch_prices(cr, con, None, bench_symbols)
+    if fetch_prices(cr, con, None, bench_symbols):
+        drop_twins(con, per_year, offset_days, MIN_LEG_PRICE, MIN_CORR_DAYS)
 """
 
 import math
@@ -29,6 +31,12 @@ from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_
                         remove_price_oscillations, utc_date, utc_epoch)
 
 LAG_RULES = LAG_RULES_V2
+MIN_SIZE_USD = 100_000.0
+TWIN_CORR = 0.995
+TWIN_SAME_SHARE = 0.9
+TWIN_SAME_TOL = 1e-4
+SAME_COMPANY = (("BBL", "BHP"), ("CCL", "CUK"), ("BEP-UN.TO", "BEPC.TO"), ("QSP-UN.TO", "QSR.TO"),
+                ("TATAMTRDVR.NS", "TMPV.NS"), ("BHARTIARTL.NS", "E1AIRTELPP.NS"))
 LISTED_GRACE_DAYS = 10        # the last positive-volume bar is at most this far before year end
 FX_MAX_STALE_DAYS = 7         # newest USDxxx close on/before formation year end, at most this old
 ENTRY_WINDOW_DAYS = 10        # entry bar: first bar in [T + offset, T + offset + this], as get_prices
@@ -41,11 +49,15 @@ SUB_UNITS = {"GBp": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
 # results_blocks adds the run's top_n_per_sector and min_formation_bars to the universe_rule block.
 UNIVERSE_NOTES = {
     "rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "
-            "funds out, listed through the year and traded; one line per security and per company; "
-            "top N per sector by size",
+            f"funds out, listed through the year, size floor of {MIN_SIZE_USD:,.0f} USD, one line per "
+            "security and per company, top N per sector by size, then twins removed without replacement",
     "filing": "operating-company test: at least one FY key_metrics row with a market cap, dated at any "
               "time, so a filing first made after the formation year admits a line to that year",
-    "size": "formation-year median of daily close x volume, in USD at the year-end rate",
+    "size": f"formation-year median of daily close x volume, at least {MIN_SIZE_USD:,.0f} USD at the year-end rate",
+    "same_series": "same-sector twins have a finite formation-year return correlation over at least the minimum "
+                   f"common days and either a correlation of at least {TWIN_CORR} rounded to four decimals "
+                   f"or returns differing by less than {TWIN_SAME_TOL} on at least {TWIN_SAME_SHARE:.0%} "
+                   "of days when either moves",
     "cost_cap": f"latest FY market cap readable on the trading year's first day under the lag rule (lag_rule), "
                 f"its period end at most {COST_CAP_MAX_AGE_DAYS} days before it, in USD at the same rate; "
                 "none: the smallest-cap cost tier",
@@ -81,7 +93,8 @@ def company_keys(rows):
 
     Two lines are one company when their normalised ISINs match, their ciks match, their
     normalised names match and at most one of them carries a cik (18 US names carry two ciks),
-    or they share a ticker root on the same suffix. rows: dicts with symbol, isin, cik, companyName.
+    they share a ticker root on the same suffix, or SAME_COMPANY links them.
+    rows: dicts with symbol, isin, cik, companyName.
     """
     lines = {r["symbol"]: r for r in rows}
     parent = {s: s for s in lines}
@@ -119,6 +132,9 @@ def company_keys(rows):
             union([s for s, _ in group])
     for group in by_root.values():
         union(group)
+    for a, b in SAME_COMPANY:
+        if a in lines and b in lines:
+            union((a, b))
     return {s: find(s) for s in sorted(lines)}
 
 
@@ -144,6 +160,41 @@ class _Waiting:
 
 def _waiting(client):
     return client if isinstance(client, _Waiting) else _Waiting(client)
+
+
+_PROFILE_RANK = """ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
+                       p.sector DESC NULLS LAST, p.isin DESC NULLS LAST, p.cik DESC NULLS LAST,
+                       p.companyName DESC NULLS LAST, p.currency DESC NULLS LAST,
+                       p.isEtf DESC NULLS LAST, p.isFund DESC NULLS LAST)"""
+
+
+def active_lines_sql(exchange_filter, mktcap):
+    """Z-score and multi-pair screens accept any FY cap above the threshold."""
+    return f"""sector IS NOT NULL AND sector != '' AND isActivelyTrading = true
+        {exchange_filter}
+        AND symbol IN (SELECT symbol FROM key_metrics WHERE period = 'FY' AND marketCap > {mktcap})"""
+
+
+def other_lines(client, where):
+    """Screen symbols to omit, keeping each eligible company's shortest, then first, symbol."""
+    rows = _waiting(client).query(f"""
+        SELECT p.symbol, p.isin, p.cik, p.companyName
+        FROM profile p WHERE {where}
+        QUALIFY {_PROFILE_RANK} = 1
+    """, strict=True)
+    keys = company_keys(rows)
+    kept = {}
+    for s in sorted(keys, key=lambda s: (len(s), s)):
+        kept.setdefault(keys[s], s)
+    return sorted(set(keys) - set(kept.values()))
+
+
+def leave_out_sql(symbols, column="symbol"):
+    """Compact exclusion term for a screen's line filter."""
+    if not symbols:
+        return ""
+    names = ",".join(symbols).replace("'", "''")
+    return f" AND {column} NOT IN (SELECT UNNEST(string_split('{names}', ',')))"
 
 
 def _fetch(cr, sql, con, table, schema, verbose=False, **kw):
@@ -230,10 +281,7 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, delis
     _fetch(client, f"""
         WITH dedup AS (
             SELECT p.symbol, p.sector, p.isin, p.cik, p.companyName, p.currency, p.isEtf, p.isFund,
-                   ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
-                       p.sector DESC NULLS LAST, p.isin DESC NULLS LAST, p.cik DESC NULLS LAST,
-                       p.companyName DESC NULLS LAST, p.currency DESC NULLS LAST,
-                       p.isEtf DESC NULLS LAST, p.isFund DESC NULLS LAST) AS rn
+                   {_PROFILE_RANK} AS rn
             FROM profile p
             WHERE {profile_where}
         )
@@ -338,15 +386,21 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, delis
     return counts
 
 
-def _entry_bar_sql(year, offset_days):
-    """Each line's first entry_px bar in get_prices' entry window of trading year `year`."""
+def _entry_bar_sql(year, offset_days, table="entry_px"):
+    """Each line's first bar in get_prices' entry window, from entry_px or prices_cache."""
     first = date(year, 1, 1) + timedelta(days=offset_days)
     lo, hi = utc_epoch(first), utc_epoch(first + timedelta(days=ENTRY_WINDOW_DAYS))
     return f"""
-                SELECT symbol, adjClose FROM entry_px
+                SELECT symbol, adjClose FROM {table}
                 WHERE trade_epoch >= {lo} AND trade_epoch <= {hi}
                 QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol
                     ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST) = 1"""
+
+
+def _line_order_sql(min_leg_price):
+    """Prefer a buyable line, then a shorter symbol, larger traded value and earlier symbol."""
+    return f"""ORDER BY CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,
+                         LENGTH(d.symbol), d.size_usd DESC, d.symbol"""
 
 
 def _ranked_sql(sql):
@@ -363,7 +417,7 @@ def _cut_sql(sql, top_n):
 
 
 def _stages(year, offset_days, min_leg_price, top_n, min_days):
-    """One trading year's candidate pipeline as nested SELECTs: listed, sized, isin, company, final."""
+    """One trading year's candidate pipeline as nested SELECTs: listed, sized, floored, isin, company, final."""
     fy, t = year - 1, date(year, 1, 1)
     last_ok = utc_epoch(date(fy, 12, 31) - timedelta(days=LISTED_GRACE_DAYS))
     cap_lo = utc_epoch(t - timedelta(days=COST_CAP_MAX_AGE_DAYS))
@@ -380,16 +434,17 @@ def _stages(year, offset_days, min_leg_price, top_n, min_days):
           AND b.med_tv > 0"""
     s["sized"] = f"""
         SELECT * FROM ({s["listed"]}) _l WHERE size_usd IS NOT NULL"""
+    s["floored"] = f"""
+        SELECT * FROM ({s["sized"]}) _s WHERE size_usd >= {MIN_SIZE_USD}"""
     # d: one line per security, the campaign's rule.
-    s["isin"] = isin_dedup_sql(s["sized"], t, offset_days, min_leg_price,
+    s["isin"] = isin_dedup_sql(s["floored"], t, offset_days, min_leg_price,
                                window_days=ENTRY_WINDOW_DAYS, prices_table="entry_px")
-    # e: one line per company: buyable at entry, then the shorter symbol, the larger size, the symbol.
+    # e: one line per company.
     s["company"] = f"""
         SELECT * EXCLUDE (_co_rn) FROM (
             SELECT d.*, ROW_NUMBER() OVER (
                 PARTITION BY d.company
-                ORDER BY CASE WHEN px.adjClose > 0 AND px.adjClose >= {float(min_leg_price)} THEN 0 ELSE 1 END,
-                         LENGTH(d.symbol), d.size_usd DESC, d.symbol) AS _co_rn
+                {_line_order_sql(min_leg_price)}) AS _co_rn
             FROM ({s["isin"]}) d
             LEFT JOIN ({_entry_bar_sql(year, offset_days)}) px ON px.symbol = d.symbol
         ) _e WHERE _co_rn = 1"""
@@ -418,20 +473,28 @@ def candidates_sql(year, offset_days, min_leg_price, top_n, min_days):
     """Local SELECT of trading year `year`'s candidates: yr, symbol, sector, company, size_usd, cap_usd.
 
     Reads fetch_universe()'s tables; no ORDER BY. A line qualifies when it has min_days bars in the
-    formation year, a positive-volume bar within LISTED_GRACE_DAYS of year end, a positive median
-    daily close x volume and a USD rate. One line per ISIN (isin_dedup_sql), then per company, then
-    the top_n of each sector by size_usd. cap_usd is NULL without a filing or a rate.
+    formation year, a positive-volume bar within LISTED_GRACE_DAYS of year end and median daily
+    close x volume worth at least MIN_SIZE_USD. Take one line per ISIN (isin_dedup_sql), then per
+    company, then the top_n of each sector by size_usd. cap_usd is NULL without a filing or a rate.
     """
     return _stages(year, offset_days, min_leg_price, top_n, min_days)["final"]
+
+
+def _candidate_counts(con, year):
+    n, sectors, smallest, missing = con.execute("""
+        SELECT COUNT(*), COUNT(DISTINCT sector), MIN(size_usd), COUNT(*) - COUNT(cap_usd)
+        FROM candidates WHERE yr = ?
+    """, [year]).fetchone()
+    return {"candidates": n, "sectors": sectors, "min_size_usd": smallest, "no_cost_cap": missing}
 
 
 def build_candidates(con, years, offset_days, min_leg_price, top_n, min_days):
     """Create candidates(yr, symbol, sector, company, size_usd, cap_usd), one list per trading year.
 
-    Returns {year: counts}: listed (rules a and b), no_fx, same_isin and same_company (lines each
-    step removed), eligible (lines before the cut), candidates, sectors, min_size_usd (smallest
-    admitted size), sector_cut_usd ({sector: size of its top_n-th line}, sectors that reached the
-    cut only) and no_cost_cap (candidates with a NULL cap_usd).
+    Returns {year: counts} with listed, no_fx, below_floor, same_isin and same_company (lines
+    removed at each step after listing), eligible (before the cut), sector_cut_usd (size of each
+    sector's top_n-th line where reached), candidates, sectors, min_size_usd and no_cost_cap.
+    After prices are fetched, drop_twins updates the last four counts and records the twins.
     """
     if offset_days not in (0, 1):
         raise ValueError("entry_px covers offset_days 0 and 1 only")
@@ -446,17 +509,68 @@ def build_candidates(con, years, offset_days, min_leg_price, top_n, min_days):
             INSERT INTO candidates SELECT {y}, symbol, sector, company, size_usd, cap_usd
             FROM ({candidates_sql(y, offset_days, min_leg_price, top_n, min_days)}) _c ORDER BY symbol""")
         s = _stages(y, offset_days, min_leg_price, top_n, min_days)
-        listed, sized, isin, eligible = n(s["listed"]), n(s["sized"]), n(s["isin"]), n(s["company"])
+        listed, sized, floored = n(s["listed"]), n(s["sized"]), n(s["floored"])
+        isin, eligible = n(s["isin"]), n(s["company"])
         cut = con.execute(f"""
             SELECT sector, size_usd FROM ({_ranked_sql(s["company"])}) _r
             WHERE rnk = {int(top_n)} ORDER BY sector""").fetchall()
-        got = con.execute("SELECT COUNT(*), COUNT(DISTINCT sector), MIN(size_usd), COUNT(*) - COUNT(cap_usd)"
-                          " FROM candidates WHERE yr = ?", [y]).fetchone()
-        counts[y] = {"listed": listed, "no_fx": listed - sized, "same_isin": sized - isin,
-                     "same_company": isin - eligible, "eligible": eligible, "candidates": got[0],
-                     "sectors": got[1], "min_size_usd": got[2], "sector_cut_usd": dict(cut),
-                     "no_cost_cap": got[3]}
+        counts[y] = {"listed": listed, "no_fx": listed - sized, "below_floor": sized - floored,
+                     "same_isin": floored - isin, "same_company": isin - eligible, "eligible": eligible,
+                     "sector_cut_usd": dict(cut), **_candidate_counts(con, y)}
     return counts
+
+
+def twin_sql(a, b):
+    """Aggregate test for a shared return series on aligned days, false for undefined correlations."""
+    return f"""COALESCE(isfinite(CORR({a}, {b})) AND (
+        ROUND(CORR({a}, {b}), 4) >= {TWIN_CORR}
+        OR AVG(CASE WHEN ABS({a} - {b}) < {TWIN_SAME_TOL} THEN 1 ELSE 0 END)
+           FILTER (WHERE {a} <> 0 OR {b} <> 0) >= {TWIN_SAME_SHARE}), false)"""
+
+
+def distinct_sql(a, b):
+    """Screen pairs need a finite correlation and two distinct return series."""
+    return f"(isfinite(CORR({a}, {b})) AND NOT {twin_sql(a, b)})"
+
+
+def _twin_pairs(con, year, offset_days, min_leg_price, min_days):
+    """Same-sector twins in preference order, with the preferred line first in each pair."""
+    return con.execute(f"""
+        WITH ranked AS (
+            SELECT d.symbol, d.sector,
+                   ROW_NUMBER() OVER (PARTITION BY d.sector {_line_order_sql(min_leg_price)}) AS rnk
+            FROM candidates d
+            LEFT JOIN ({_entry_bar_sql(year, offset_days, "prices_cache")}) px ON px.symbol = d.symbol
+            WHERE d.yr = {year}
+        ), daily_ret AS (
+            SELECT p.symbol, c.sector, c.rnk, p.trade_date,
+                   (p.adjClose - LAG(p.adjClose) OVER w) / NULLIF(LAG(p.adjClose) OVER w, 0) AS ret
+            FROM prices_cache p JOIN ranked c ON c.symbol = p.symbol
+            WHERE p.trade_date >= '{year - 1}-01-01' AND p.trade_date < '{year}-01-01'
+            WINDOW w AS (PARTITION BY p.symbol ORDER BY p.trade_date, p.adjClose DESC NULLS LAST)
+        )
+        SELECT a.symbol, b.symbol, ROUND(CORR(a.ret, b.ret), 4)
+        FROM daily_ret a JOIN daily_ret b
+          ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.rnk < b.rnk
+        WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
+        GROUP BY a.symbol, b.symbol, a.rnk, b.rnk
+        HAVING COUNT(*) >= {int(min_days)} AND {twin_sql("a.ret", "b.ret")}
+        ORDER BY a.rnk, b.rnk
+    """).fetchall()
+
+
+def drop_twins(con, per_year, offset_days, min_leg_price, min_days):
+    """After the sector cut, drop twins of earlier survivors in rank order without refilling slots."""
+    for year, counts in per_year.items():
+        dropped = {}
+        for a, b, corr in _twin_pairs(con, year, offset_days, min_leg_price, min_days):
+            if a not in dropped and b not in dropped:
+                dropped[b] = {"kept": a, "dropped": b, "corr": corr}
+        if dropped:
+            con.execute("DELETE FROM candidates WHERE yr = ? AND symbol IN (SELECT UNNEST(?))",
+                        [year, list(dropped)])
+        twins = sorted(dropped.values(), key=lambda t: (t["kept"], t["dropped"]))
+        counts.update(same_series=len(twins), twins=twins, **_candidate_counts(con, year))
 
 
 def check_pairs(con, year, pairs):

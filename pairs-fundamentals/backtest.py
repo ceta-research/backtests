@@ -7,10 +7,11 @@ Top 20 pairs per exchange (same sector, corr > 0.70). Spread z-score entry
 filter: only trade pairs where spread is extended (|z| > 1.5) at formation end.
 Equal-dollar weighting across active pairs. Annual rebalance.
 
-Universe (pairs_universe.py): for each trading year, the lines listed and traded
-through the formation year before it, one per security and per company, the top
-30 of each sector by that year's median daily traded value in USD. No size
-look-ahead. A line needs an FY filing of any date, a later one included: that
+Each trading year's universe (pairs_universe.py) starts with lines listed
+through the formation year with median daily traded value of at least
+100,000 USD. Keep one line per security and per company, take the top 30
+per sector by that year's traded value, then remove return-series twins
+without replacement. A line needs an FY filing of any date. That filing
 test is not point-in-time. Survivorship is reduced, not removed: the price data
 holds almost no name that stopped trading before 2015 (US) or 2020 (elsewhere).
 
@@ -58,7 +59,7 @@ from costs import tiered_cost
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate)
 from pairs_universe import (LAG_RULES, LagRule, PairLtp, build_candidates, check_pairs,
-                            fetch_prices, fetch_universe, pair_bound, results_blocks)
+                            drop_twins, fetch_prices, fetch_universe, pair_bound, results_blocks)
 
 # ─── Strategy Parameters ──────────────────────────────────────────────────────
 TOP_N_PER_SECTOR = 30      # Candidate stocks per sector (ranked by formation-year traded value)
@@ -81,7 +82,7 @@ def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, de
         candidates(yr, symbol, sector, company, size_usd, cap_usd)   one list per trading year
         prices_cache(symbol VARCHAR, trade_date DATE, trade_epoch BIGINT, adjClose DOUBLE)
 
-    Returns (connection, {year: build_candidates' counts}) or None.
+    Returns (connection, {year: counts after drop_twins}) or None.
     """
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
@@ -92,13 +93,6 @@ def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, de
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE,
                                 TOP_N_PER_SECTOR, MIN_CORR_DAYS)
-    sizes = [c["candidates"] for c in per_year.values()]
-    print(f"  Candidates: {min(sizes)}-{max(sizes)} stocks a year "
-          f"(top {TOP_N_PER_SECTOR}/sector by formation-year traded value)")
-
-    if max(sizes) < MIN_CANDIDATES:
-        print("  Too few candidates for pairs trading.")
-        return None
 
     # ── Step 2: Fetch daily prices (2004 onward) for candidates + benchmarks ──
     print("  Fetching daily prices (2004-present)...")
@@ -111,6 +105,15 @@ def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, de
     count = fetch_prices(cr, con, None, bench_symbols, verbose=verbose)
     if count == 0:
         print("  No price data found.")
+        return None
+
+    drop_twins(con, per_year, offset_days, MIN_LEG_PRICE, MIN_CORR_DAYS)
+    sizes = [c["candidates"] for c in per_year.values()]
+    print(f"  Candidates: {min(sizes)}-{max(sizes)} stocks a year "
+          f"(top {TOP_N_PER_SECTOR}/sector by formation-year traded value)")
+
+    if max(sizes) < MIN_CANDIDATES:
+        print("  Too few candidates for pairs trading.")
         return None
 
     print(f"  Price rows: {count:,}")
