@@ -20,6 +20,7 @@ from gate_ltp import strip_ltp
 study = load_topic("sp500-survivorship")
 DAY = date(2020, 4, 1)
 EXIT = date(2020, 7, 1)
+LAST = date(2020, 10, 1)
 FY = date(2019, 12, 31)
 
 
@@ -83,6 +84,17 @@ class Membership(unittest.TestCase):
         self.assertEqual(study.reconstruct_sp500_at_date(con, EXIT), {"NEW"})
         with self.assertRaisesRegex(ValueError, "OLD"):
             study.reconstruct_sp500_at_date(con, DAY + timedelta(days=1))
+
+    def test_placeholder_cik_cannot_establish_a_ticker_switch(self):
+        snapshots = [member("OLD", FY, DAY, "N/A"), member("NEW", FY, EXIT, "N/A")]
+        with self.assertRaisesRegex(ValueError, "OLD"):
+            self.load([event(FY, "OLD")], snapshots)
+
+    def test_conflicting_company_ids_on_one_calendar_day_are_ambiguous(self):
+        snapshots = [member("A", FY, DAY, "1"), member("A", FY, DAY, "2", fetchedAtEpoch=ep(DAY) + 1)]
+        for order in (1, -1):
+            with self.assertRaisesRegex(ValueError, "A"):
+                self.load([event(FY, "A")], snapshots[::order])
 
     def test_snapshot_is_a_batch_and_cannot_restart_a_spell(self):
         early = member("LEFT", FY, DAY)
@@ -222,6 +234,21 @@ class Membership(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "PSKY"):
             self.load([base], [{**snapshot, "cik": None}])
 
+    def test_unobserved_psky_needs_a_bounded_admission(self):
+        base = event(date(1994, 9, 29), "PARA", addedSecurity="Paramount Global")
+        snapshot = [member("STAY", FY, date(2026, 1, 1))]
+        removal = event(date(2025, 9, 30), remove="PSKY")
+        for changes in ([removal], [event(date(2025, 8, 6), "PSKY"), removal]):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "PSKY"):
+                self.load([base, *changes], snapshot)
+        admitted = date(2025, 8, 7)
+        con = self.load([base, removal, event(admitted, "PSKY")], snapshot)
+        self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"STAY", "PARA"})
+        self.assertEqual(study.reconstruct_sp500_at_date(con, admitted), {"STAY", "PSKY"})
+        self.assertEqual(study.reconstruct_sp500_at_date(con, date(2025, 9, 30)), {"STAY"})
+        con = self.load([base], snapshot)
+        self.assertEqual(study.reconstruct_sp500_at_date(con, admitted), {"STAY"})
+
 
 def source():
     rows = universe(["STAY", "FUTURE", "OLD"], "NYSE", [FY], lambda s, d: DAY,
@@ -230,17 +257,20 @@ def source():
         row["cik"] = None
     rows["historical_sp500_constituent"] = [event(DAY + timedelta(days=1), "FUTURE", "OLD")]
     rows["sp500_constituent_history"] = [member("STAY", FY), member("FUTURE", DAY + timedelta(days=1))]
-    for d in (DAY, EXIT):
+    for d in (DAY, EXIT, LAST):
         rows["stock_eod"] += [{"symbol": s, "date": d.isoformat(), "dateEpoch": ep(d)}
                               for s in ("STAY", "OLD", "FUTURE", "SPY")]
     return rows
 
 
 class Reads(unittest.TestCase):
-    def fetch(self, rows):
+    def warehouse(self, rows):
         wh = Warehouse(rows)
         self.addCleanup(wh.con.close)
-        client = FakeClient(wh)
+        return wh
+
+    def fetch(self, rows):
+        client = FakeClient(self.warehouse(rows))
         with contextlib.redirect_stdout(io.StringIO()):
             con = study.fetch_data(client, [DAY, EXIT])
         self.addCleanup(con.close)
@@ -249,8 +279,9 @@ class Reads(unittest.TestCase):
     def test_actual_fetch_keeps_departed_names_and_does_not_read_current_again(self):
         con = self.fetch(source())
         self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"STAY", "OLD"})
-        self.assertEqual(study.screen_low_pe(con, DAY, {"STAY", "OLD"}),
+        self.assertEqual(study.screen_low_pe(con, DAY, {"STAY", "OLD", "UNLISTED"}),
                          [("OLD", 5.0, 1e9), ("STAY", 5.0, 1e9)])
+        self.assertEqual(study.screen_low_pe(con, DAY, {"UNLISTED"}), [])
 
     def test_conflicting_profile_ids_abort(self):
         rows = source()
@@ -287,6 +318,76 @@ class Reads(unittest.TestCase):
         self.assertEqual([s for s, _, _ in study.screen_low_pe(con, DAY, {"STAY", "FUTURE", "OLD"})],
                          ["FUTURE", "OLD"])
 
+    def test_nonnumeric_profile_ids_leave_unrelated_names_eligible(self):
+        rows = source()
+        for r in rows["profile"]:
+            r["cik"] = " N/A "
+        con = self.fetch(rows)
+        self.assertEqual([s for s, _, _ in study.screen_low_pe(con, DAY, {"STAY", "OLD"})],
+                         ["OLD", "STAY"])
+        for value in ("000", "-1", "1.0", "１２", "X42", "12345678901"):
+            self.assertIsNone(study._cik(value), value)
+
+    def test_dated_classes_group_in_both_screens_and_saved_holdings(self):
+        rows = source()
+        rows["sp500_constituent_history"] = [
+            member("FUTURE", DAY + timedelta(days=1), EXIT, "22"), member("STAY", FY, EXIT, "22"),
+            member("STAY", FY, DAY, " 00017 "), member("OLD", FY, DAY, "17")]
+        saved, _ = self.run_cli(self.warehouse(rows), "both")
+        first, second = saved["quarterly_returns"]
+        for suffix in ("", "_ltp"):
+            for period, book, expected in (
+                    (first, "unbiased", [("OLD", "cik:17")]),
+                    (first, "biased", [("FUTURE", "symbol:FUTURE"), ("STAY", "cik:17")]),
+                    (second, "unbiased", [("FUTURE", "cik:22")]),
+                    (second, "biased", [("FUTURE", "cik:22")])):
+                holdings = period[book + "_book" + suffix]["holdings"]
+                self.assertEqual([(h["symbol"], h["company"]) for h in holdings], expected)
+        self.assertEqual(first["historical_screen_only"], 0)
+
+    def test_dated_company_does_not_carry_across_reentry(self):
+        rows = source()
+        gap = DAY + timedelta(days=2)
+        rows["historical_sp500_constituent"] = [event(gap, remove="OLD"), event(EXIT, "OLD")]
+        rows["sp500_constituent_history"] = [
+            member("STAY", FY, DAY, "17"), member("OLD", FY, DAY, "17"),
+            member("STAY", FY, gap, "17"), member("OLD", FY, gap, "17"),
+            member("STAY", FY, EXIT), member("OLD", EXIT, EXIT)]
+        con = self.fetch(rows)
+
+        def picks(day):
+            return [s for s, _, _ in study.screen_low_pe(con, day, {"STAY", "OLD"})]
+
+        self.assertEqual(picks(DAY + timedelta(days=1)), ["OLD"])
+        self.assertEqual(picks(gap), ["OLD", "STAY"])
+        self.assertEqual(picks(EXIT), ["OLD", "STAY"])
+
+    def test_later_profile_does_not_relabel_a_previous_spell(self):
+        rows = source()
+        for row in rows["profile"]:
+            row["cik"] = "17"
+        rows["historical_sp500_constituent"] = [event(DAY + timedelta(days=1), remove="OLD"),
+                                                event(EXIT, "OLD")]
+        rows["sp500_constituent_history"] = [
+            member("STAY", FY, DAY, "17"), member("OLD", FY, DAY),
+            member("STAY", FY, EXIT, "17"), member("OLD", EXIT, EXIT, "17")]
+        saved, _ = self.run_cli(self.warehouse(rows), "drop")
+        first, second = saved["quarterly_returns"]
+        for book in ("biased_book", "unbiased_book"):
+            self.assertEqual([h["company"] for h in first[book]["holdings"]], ["symbol:OLD", "cik:17"])
+            self.assertEqual([h["company"] for h in second[book]["holdings"]], ["cik:17"])
+
+    def test_conflicting_profile_cannot_merge_names_before_first_observation(self):
+        rows = source()
+        for row in rows["profile"]:
+            row["cik"] = "17"
+        rows["sp500_constituent_history"] = [
+            member("STAY", FY, EXIT, "17"), member("FUTURE", DAY + timedelta(days=1), EXIT, "22")]
+        saved, _ = self.run_cli(self.warehouse(rows), "drop")
+        first, second = saved["quarterly_returns"]
+        for period, expected in ((first, ["symbol:FUTURE", "cik:17"]), (second, ["cik:22", "cik:17"])):
+            self.assertEqual([h["company"] for h in period["biased_book"]["holdings"]], expected)
+
     def test_strict_reads_include_the_lag_lookups_and_reject_a_cut(self):
         class CutClient(FakeClient):
             def query(self, sql, **kw):
@@ -294,8 +395,7 @@ class Reads(unittest.TestCase):
                     raise ValueError("cut filing rows")
                 return super().query(sql, **kw)
 
-        wh = Warehouse(source())
-        self.addCleanup(wh.con.close)
+        wh = self.warehouse(source())
         with self.assertRaisesRegex(ValueError, "cut filing rows"), contextlib.redirect_stdout(io.StringIO()):
             study.fetch_data(CutClient(wh), [DAY, EXIT])
 
@@ -448,33 +548,44 @@ class Reads(unittest.TestCase):
                 self.assertEqual(json.loads(dest.read_text()), baseline)
                 self.assertEqual(list(Path(tmp).iterdir()), [dest])
 
+    def run_cli(self, wh, mode):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as output, \
+                patch.object(study, "generate_rebalance_dates", return_value=[DAY, EXIT, LAST]), \
+                patch.object(study, "CetaResearch", return_value=FakeClient(wh)):
+            dest = Path(tmp) / "summary.json"
+            args = ["backtest.py", "--output", str(dest), "--exit-method", mode, "--no-next-day", "--verbose"]
+            if mode != "ltp":
+                args.append("--no-costs")
+            with patch("sys.argv", args):
+                study.main()
+            return json.loads(dest.read_text()), output.getvalue()
+
+    def test_one_sided_spy_returns_print_the_available_capture_and_save(self):
+        wh = self.warehouse(source())
+        for start, end, available, missing in ((10, 12, "Up", "Down"), (12, 10, "Down", "Up")):
+            with self.subTest(available=available):
+                wh.con.execute("UPDATE stock_eod SET adjClose = CASE dateEpoch WHEN ? THEN ? "
+                               "WHEN ? THEN ? ELSE 11 END", [ep(DAY), start, ep(LAST), end])
+                saved, text = self.run_cli(wh, "drop")
+                self.assertEqual(len(saved["quarterly_returns"]), 2)
+                for key in ("biased_vs_spy", "unbiased_vs_spy"):
+                    self.assertEqual(saved[key][available.lower() + "_capture"], 100.0)
+                    self.assertIsNone(saved[key][missing.lower() + "_capture"])
+                self.assertEqual(text.count(available + " Capture: 100.0%"), 2)
+                self.assertEqual(text.count(missing + " Capture: N/A"), 2)
+
     def test_cli_writes_one_snapshot_and_reproducible_audits(self):
         rows = source()
-        last = date(2020, 10, 1)
         last_old = EXIT - timedelta(days=2)
         # OLD's last trade is outside both sparse price windows. Only the
         # shared LTP lookup through the offline client can find it.
         rows["stock_eod"] = [r for r in rows["stock_eod"]
                              if (r["symbol"], r["dateEpoch"]) != ("OLD", ep(EXIT))]
         rows["stock_eod"].append({"symbol": "OLD", "date": last_old.isoformat(), "dateEpoch": ep(last_old)})
-        rows["stock_eod"] += [{"symbol": s, "date": last.isoformat(), "dateEpoch": ep(last)}
-                              for s in ("STAY", "FUTURE", "SPY")]
-        wh = Warehouse(rows)
-        self.addCleanup(wh.con.close)
+        wh = self.warehouse(rows)
         wh.con.execute("UPDATE stock_eod SET adjClose = IF(dateEpoch = ?, 8, 10) WHERE symbol = 'OLD'",
                        [ep(last_old)])
-        runs = {}
-        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
-                patch.object(study, "generate_rebalance_dates", return_value=[DAY, EXIT, last]), \
-                patch.object(study, "CetaResearch", return_value=FakeClient(wh)):
-            for mode in ("drop", "both", "ltp"):
-                dest = Path(tmp) / (mode + ".json")
-                args = ["backtest.py", "--output", str(dest), "--exit-method", mode, "--no-next-day", "--verbose"]
-                if mode != "ltp":
-                    args.append("--no-costs")
-                with patch("sys.argv", args):
-                    study.main()
-                runs[mode] = json.loads(dest.read_text())
+        runs = {mode: self.run_cli(wh, mode)[0] for mode in ("drop", "both", "ltp")}
         self.assertEqual(strip_ltp(runs["both"]), runs["drop"])
         self.assertEqual(runs["ltp"]["exit_method"], "ltp")
         self.assertEqual(runs["ltp"]["transaction_costs"], "0.1-0.5% per trade (size-tiered)")

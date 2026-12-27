@@ -54,7 +54,8 @@ OTHER_ISSUER_EXITS = {
 
 
 def _cik(value):
-    return str(value or "").strip().lstrip("0") or None
+    cik = str(value or "").strip().lstrip("0")
+    return cik if cik.isascii() and cik.isdigit() and len(cik) <= 10 else None
 
 
 def _source_day(row, field, symbol):
@@ -169,15 +170,17 @@ def _paramount_transition(log, batches, gaps):
     last = date(2025, 8, 6)
     _derived_change(log, "PARA", last + timedelta(days=1), False)
     observed = min((ts for ts, batch in batches.items() if "PSKY" in batch), default=None)
+    history = log.get("PSKY", {})
+    first_seen = utc_date(observed) if observed is not None else None
+    known = sorted(d for d in history if first_seen is None or d <= first_seen)
+    if known and (known[0] <= last or not history[known[0]]):
+        raise ValueError("PSKY: missing or invalid admission for the new parent")
     if observed is None:
         return
-    first_seen = utc_date(observed)
-    history = log["PSKY"]
-    known = sorted(d for d in history if d <= first_seen)
-    if first_seen <= last or (known and known[0] <= last):
-        raise ValueError("PSKY: observation or event predates the new parent")
+    if first_seen <= last:
+        raise ValueError("PSKY: observation predates the new parent")
     if known:
-        if not history[known[0]] or not history[known[-1]]:
+        if not history[known[-1]]:
             raise ValueError(f"PSKY: inconsistent admission before snapshot {first_seen}")
         return
     # Later removals and re-entries say nothing about this start.
@@ -206,6 +209,20 @@ def _initial_spells(log, batches, stamp):
             raise ValueError(f"{symbol}: inferred membership contradicts an earlier snapshot")
 
 
+def _load_observed_companies(con, batches):
+    observed = {}
+    for stamp, batch in batches.items():
+        day = utc_date(stamp)
+        for symbol, (cik, _) in batch.items():
+            if cik and observed.setdefault((symbol, day), cik) != cik:
+                raise ValueError(f"{symbol}: conflicting snapshot CIKs on {day}")
+    con.execute("CREATE TABLE observed_companies(symbol VARCHAR, seen DATE, company VARCHAR)")
+    if observed:
+        symbols, days = zip(*observed)
+        con.execute("INSERT INTO observed_companies SELECT UNNEST(?), UNNEST(?), UNNEST(?)",
+                    [symbols, days, [f"cik:{cik}" for cik in observed.values()]])
+
+
 def load_membership(con, changes, snapshots):
     """Freeze the survivor set and construct one dated history per symbol."""
     batches, snapshot_errors = _snapshot_batches(snapshots)
@@ -224,6 +241,7 @@ def load_membership(con, changes, snapshots):
     con.execute("CREATE TABLE changes(symbol VARCHAR, changed DATE, added BOOLEAN)")
     con.executemany("INSERT INTO changes VALUES (?, ?, ?)",
                     [(s, d, a) for s, history in log.items() for d, a in history.items()])
+    _load_observed_companies(con, batches)
     con.execute("CREATE TABLE uncertain_switches(symbol VARCHAR, last_seen DATE, next_seen DATE)")
     if gaps:
         con.executemany("INSERT INTO uncertain_switches VALUES (?, ?, ?)", gaps)
@@ -368,7 +386,33 @@ def reconstruct_sp500_at_date(con, target_date):
     return _members_at(con, target_date)[0]
 
 
-def screen_low_pe(con, target_date, universe_symbols):
+def _companies_at(con, target_date):
+    """Prefer the most recent identifier observed in this membership spell.
+
+    A current profile is only a fallback. It can't identify a prior spell
+    before a re-entry or contradict a known issuer in the same spell.
+    """
+    return dict(con.execute("""
+        WITH spells AS (
+            SELECT symbol, MIN(changed) AS first_event,
+                   MAX(changed) FILTER (WHERE added) AS last_start,
+                   MAX(changed) FILTER (WHERE changed <= $1) AS boundary,
+                   ARG_MAX(added, changed) FILTER (WHERE changed <= $1) AS active
+            FROM changes GROUP BY symbol
+        )
+        SELECT c.symbol, COALESCE(
+            ARG_MAX(o.company, o.seen) FILTER (WHERE s.active AND o.seen <= $1),
+            CASE WHEN (s.last_start > s.first_event AND s.last_start > $1)
+                       OR BOOL_OR(o.company <> c.company)
+                 THEN 'symbol:' || c.symbol ELSE c.company END)
+        FROM companies c
+        LEFT JOIN spells s USING (symbol)
+        LEFT JOIN observed_companies o ON o.symbol = c.symbol AND o.seen >= COALESCE(s.boundary, s.first_event)
+        GROUP BY c.symbol, c.company, s.last_start, s.first_event
+    """, [target_date]).fetchall())
+
+
+def screen_low_pe(con, target_date, universe_symbols, companies=None):
     """Screen for low P/E stocks within a given universe.
 
     Reads each FY row from the day lag rule lr-2 makes it public.
@@ -379,12 +423,16 @@ def screen_low_pe(con, target_date, universe_symbols):
 
     target_epoch = utc_epoch(target_date)
 
-    con.execute("CREATE OR REPLACE TEMP TABLE _screen_universe AS SELECT UNNEST(?) AS symbol",
-                [sorted(universe_symbols)])
+    if companies is None:
+        companies = _companies_at(con, target_date)
+    symbols = sorted(companies.keys() & universe_symbols)
+    con.execute("CREATE OR REPLACE TEMP TABLE _screen_universe AS "
+                "SELECT UNNEST(?) AS symbol, UNNEST(?) AS company",
+                [symbols, [companies[s] for s in symbols]])
 
     rows = con.execute(f"""
         WITH latest_pe AS (
-            SELECT r.symbol, r.priceToEarningsRatio AS pe,
+            SELECT r.symbol, u.company, r.priceToEarningsRatio AS pe,
                    r.filing_epoch,
                    ROW_NUMBER() OVER (
                        PARTITION BY r.symbol ORDER BY r.filing_epoch DESC, r.priceToEarningsRatio DESC NULLS LAST
@@ -405,12 +453,11 @@ def screen_low_pe(con, target_date, universe_symbols):
         SELECT p.symbol, p.pe, COALESCE(c.marketCap, 1e9) AS mcap
         FROM latest_pe p
         JOIN first_price d ON d.symbol = p.symbol AND d.first_epoch <= p.filing_epoch
-        JOIN companies i ON i.symbol = p.symbol
         LEFT JOIN latest_mcap c ON p.symbol = c.symbol AND c.rn = 1
         WHERE p.rn = 1
           AND p.pe > {PE_MIN}
           AND p.pe < {PE_MAX}
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY i.company ORDER BY p.pe ASC, p.symbol ASC) = 1
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY p.company ORDER BY p.pe ASC, p.symbol ASC) = 1
         ORDER BY p.pe ASC, p.symbol ASC
         LIMIT {TOP_N}
     """, [target_epoch, target_epoch]).fetchall()
@@ -473,7 +520,6 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_day
         r[0] for r in con.execute("SELECT symbol FROM current_sp500").fetchall()
     )
     print(f"  Current S&P 500: {len(current_members)} members (biased universe)")
-    companies = dict(con.execute("SELECT symbol, company FROM companies").fetchall())
 
     periods = []
 
@@ -485,8 +531,9 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_day
         pit_members, inferred = _members_at(con, entry_date)
 
         # Screen both universes
-        biased_stocks = screen_low_pe(con, entry_date, current_members)
-        unbiased_stocks = screen_low_pe(con, entry_date, pit_members)
+        companies = _companies_at(con, entry_date)
+        biased_stocks = screen_low_pe(con, entry_date, current_members, companies)
+        unbiased_stocks = screen_low_pe(con, entry_date, pit_members, companies)
 
         # Price the union once: ONE LTP fill per period serves both tracks (this topic has no cash guard).
         syms = list(dict.fromkeys(s[0] for s in biased_stocks + unbiased_stocks))
@@ -759,9 +806,10 @@ def print_summary(m):
             if vs.get('beta') is not None:
                 print(f"  Beta: {vs['beta']:.3f}  |  "
                       f"Alpha: {vs['alpha']:+.2f}%")
-            if vs.get('up_capture') is not None:
-                print(f"  Up Capture: {vs['up_capture']:.1f}%  |  "
-                      f"Down Capture: {vs['down_capture']:.1f}%")
+            for direction in ("Up", "Down"):
+                capture = vs.get(direction.lower() + "_capture")
+                value = f"{capture:.1f}%" if capture is not None else "N/A"
+                print(f"  {direction} Capture: {value}")
 
     if m.get("decade_breakdown"):
         print(f"\n{'Period':<12} {'Biased':>10} {'Unbiased':>10} "
