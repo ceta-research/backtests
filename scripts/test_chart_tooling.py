@@ -35,7 +35,7 @@ import tempfile
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chart_record import ROOT, run_topics, use_chart_utils   # noqa: E402
+from chart_record import ROOT, run_stock_python, run_topics, use_chart_utils   # noqa: E402
 
 BASE = "b782251"   # the classifier before NO_BENCH_LINE
 MOVED = {   # topic: the verdict BASE's classifier gets wrong
@@ -380,13 +380,12 @@ def classify_failures(src):
 
 
 def stock_python_failures(src):
-    """The script runs by path on a Python with no site packages, from any folder."""
+    """The script runs by path on a Python with no site packages."""
     with tempfile.TemporaryDirectory() as tmp:
         for name in (CU, "data_utils.py"):
             os.symlink(os.path.join(ROOT, name), os.path.join(tmp, name))
         script = write(os.path.join(tmp, "scripts", "classify_chart_bug.py"), src)
-        run = subprocess.run([sys.executable, "-I", "-S", script], cwd=os.path.dirname(script), capture_output=True,
-                             text=True)
+        run = run_stock_python(script)
     return [f"CLASSIFY: exits {run.returncode} on a stock Python: {run.stderr[-300:]}"] if run.returncode else []
 
 
