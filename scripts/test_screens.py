@@ -259,10 +259,10 @@ BIND = "values of type VARCHAR and"   # DuckDB's refusal of a text date against 
 
 
 def cast_mutants(text):
-    """One mutant per line that casts the text date in a CURRENT_DATE bound: that line with the cast taken out,
+    """One mutant per line that casts the text date in a CURRENT_DATE bound, or in one named {since}: that line with the cast taken out,
     which must fail on the binder's refusal."""
     return {f"the cast taken out of {ln.strip()!r}": (ln, DATE_CAST.sub(r"\1", ln), BIND)
-            for ln in text.splitlines(True) if DATE_CAST.search(ln) and "CURRENT_DATE" in ln}
+            for ln in text.splitlines(True) if DATE_CAST.search(ln) and ("CURRENT_DATE" in ln or "{since}" in ln)}
 
 
 BRACE_MUTANTS = {
@@ -556,11 +556,13 @@ NEAR_ONE = beside(1.1, lambda i, r: r + (0.005 if i == LAST_BAR else 0.0003 * (-
 SAME_DAYS = beside(1.7, lambda i, r: r + (0.02 if i == LAST_BAR else 0.012 * (-1) ** (i // 19) if i % 19 == 0 else 0.0))
 COMPANY = beside(2.3, lambda i, r: r + (0.02 if i == LAST_BAR else 0.002 * (-1) ** i))
 FROZEN = ({d: 20.0 for d in PA}, beside(2.9, lambda i, r: r)[0])
+# P is PA's company under a shorter ticker with ten bars, too few to pair: it must not stand for PA.
 # PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would rank first
 PAIRS = sum((listed(s, sector=sector, bars=closes({(TODAY - d).days: px for d, px in px_by_day.items()}),
                     fy_cap=True, country="US", industry="Software", isin=f"US{s}", cik=cik)
              for s, sector, px_by_day, cik in (
-                 ("PA", "Technology", PA, None), ("PB", "Technology", PB, None), ("PC", "Energy", PB, None),
+                 ("PA", "Technology", PA, "55"), ("P", "Technology", dict(sorted(PA.items())[-10:]), "55"),
+                 ("PB", "Technology", PB, None), ("PC", "Energy", PB, None),
                  ("NA", "Technology", NEAR_ONE[0], None), ("NB", "Technology", NEAR_ONE[1], None),
                  ("SA", "Technology", SAME_DAYS[0], None), ("SB", "Technology", SAME_DAYS[1], None),
                  ("CA", "Technology", COMPANY[0], "0077"), ("CB", "Technology", COMPANY[1], "77"),
@@ -637,6 +639,8 @@ DATED = {
           "mktcap_b_bn": 5.0, "mktcap_ratio": 1.0}],
         ["PA", "PB", "Software", "1.0x"]),
 }
+# pairs-screening --universe: PC, and the eleven Technology lines less CB, whose company CA stands for
+PAIRS_UNIVERSE = ([{"sector": "Technology", "stocks": 10}, {"sector": "Energy", "stocks": 1}], ["Technology", "10"])
 # The date bounds each screen casts, one mutant each
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
          "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
@@ -1260,6 +1264,9 @@ def main():
                ("pead/screen.py --global", read(path("pead")),
                 lambda s: run_failures("pead", s, ["--global"], PEAD_GLOBAL),
                 rule_mutants(read(path("pead")), {TRADED_TERM: 1}))]
+    groups.append(("pairs-screening/screen.py --universe", read(path("pairs-screening")),
+                   lambda s: run_failures("pairs-screening", s, ["--universe"], PAIRS_UNIVERSE),
+                   {"a company's other lines counted": ("WHERE {us_lines} {leave_out}", "WHERE {us_lines}")}))
     survived, errored = [], []
     for what, text, check, mutants in groups:
         base = check(text)

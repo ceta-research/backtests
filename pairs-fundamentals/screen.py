@@ -28,6 +28,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from pairs_universe import distinct_sql, leave_out_sql, other_lines
 
+# The formation window and the common return days a pair needs in it
+SINCE = "(CURRENT_DATE - INTERVAL '365 days')"
+MIN_COMMON_DAYS = 200
+
 PAIRS_SCREEN_SQL = """
 WITH large_caps AS (
     SELECT DISTINCT symbol, sector
@@ -43,7 +47,7 @@ daily_ret AS (
             / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '365 days')
+    WHERE CAST(eod.date AS DATE) >= {since}
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 pair_corr AS (
@@ -58,7 +62,7 @@ pair_corr AS (
         ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.symbol < b.symbol
     WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
     GROUP BY a.symbol, b.symbol, a.sector
-    HAVING COUNT(*) >= 200
+    HAVING COUNT(*) >= {min_common_days}
       AND {distinct_returns}
 )
 SELECT
@@ -142,7 +146,9 @@ def main():
         )"""
     sql = PAIRS_SCREEN_SQL.format(
         where=where,
-        leave_out=leave_out_sql(other_lines(cr, where)),
+        leave_out=leave_out_sql(other_lines(cr, where, SINCE, MIN_COMMON_DAYS)),
+        since=SINCE,
+        min_common_days=MIN_COMMON_DAYS,
         distinct_returns=distinct_sql("a.ret", "b.ret"),
         min_corr=args.min_corr,
         top_n=args.top_n,

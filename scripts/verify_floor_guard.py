@@ -155,6 +155,9 @@ SCOPE_ALLOW = {
     "pairs-fundamentals/screen.py",
     "pairs-zscore/screen.py",
     "pairs-multi-pair/screen.py",
+    # The pairs screen keeps one line per company and price series, as the pairs backtests do.
+    "pairs-screening/screen.py",
+    "pairs-screening/README.md",
     # Ten live screens named a column or table the warehouse doesn't hold; fcf-compounders' FCF window took its
     # backtest's rule, and cyclical-timing's screen now runs its backtest's own fetch, signal and screen.
     "52-week-low/screen.py",

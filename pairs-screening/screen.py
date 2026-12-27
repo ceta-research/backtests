@@ -76,13 +76,13 @@ MKTCAP_SQL = f"""
     FROM key_metrics
     WHERE {CAP_FILTER}"""
 
-UNIVERSE_SQL = f"""
-WITH mktcap AS ({MKTCAP_SQL}
+UNIVERSE_SQL = """
+WITH mktcap AS ({mktcap_sql}
 ),
 universe AS (
     SELECT p.symbol, p.sector, p.industry
     FROM profile p JOIN mktcap m ON p.symbol = m.symbol AND m.rn = 1
-    WHERE {US_LINES}
+    WHERE {us_lines} {leave_out}
 )
 SELECT sector, COUNT(*) AS stocks
 FROM universe
@@ -143,7 +143,8 @@ def run_universe(cr, verbose=False):
     """Show current universe size by sector."""
     if verbose:
         print("Fetching universe stats...\n")
-    rows = cr.query(UNIVERSE_SQL, verbose=verbose)
+    sql = UNIVERSE_SQL.format(mktcap_sql=MKTCAP_SQL, us_lines=US_LINES, leave_out=other_lines_term(cr))
+    rows = cr.query(sql, verbose=verbose)
     total = sum(r["stocks"] for r in rows)
     print(f"{'Sector':<30} {'Stocks':>6}")
     print("-" * 38)
@@ -157,7 +158,7 @@ def run_universe(cr, verbose=False):
 def other_lines_term(cr):
     """The term that keeps one line of each company, the same in a one-sector run and a --global one."""
     where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM key_metrics WHERE {CAP_FILTER})"
-    return leave_out_sql(other_lines(cr, where), "p.symbol")
+    return leave_out_sql(other_lines(cr, where, f"DATE '{LOOKBACK_DATE}'", MIN_COMMON_DAYS), "p.symbol")
 
 
 def run_sector(cr, sector, leave_out, verbose=False):

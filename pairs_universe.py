@@ -176,11 +176,17 @@ def active_lines_sql(exchange_filter, mktcap):
         AND symbol IN (SELECT symbol FROM key_metrics WHERE period = 'FY' AND marketCap > {mktcap})"""
 
 
-def other_lines(client, where):
-    """Screen symbols to omit, keeping each eligible company's shortest, then first, symbol."""
+def other_lines(client, where, since, min_days):
+    """Screen symbols to omit: of a company's lines that can pair, all but the shortest, then first, symbol.
+
+    A line can pair with more than min_days bars from `since` (a SQL date) on: min_days common returns need one
+    bar more. The rest reach no pair, so they neither stand for their company nor need leaving out.
+    """
     rows = _waiting(client).query(f"""
         SELECT p.symbol, p.isin, p.cik, p.companyName
-        FROM profile p WHERE {where}
+        FROM profile p WHERE {where} AND p.symbol IN (
+            SELECT symbol FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
+            GROUP BY symbol HAVING COUNT(*) > {int(min_days)})
         QUALIFY {_PROFILE_RANK} = 1
     """, strict=True)
     keys = company_keys(rows)

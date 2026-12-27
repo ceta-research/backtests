@@ -58,6 +58,10 @@ MKTCAP_DEFAULTS = {
 # Formation window: 252 trading days (≈ 1 year)
 # Z-score window: 40 trading days
 # Spread vol window: 60 trading days (for inverse-vol weight display)
+# The formation window and the common return days a pair needs in it
+SINCE = "(CURRENT_DATE - INTERVAL '380 days')"
+MIN_COMMON_DAYS = 200
+
 SCREEN_SQL = """
 WITH large_caps AS (
     SELECT DISTINCT symbol, sector
@@ -73,7 +77,7 @@ daily_ret AS (
                / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '380 days')
+    WHERE CAST(eod.date AS DATE) >= {since}
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 -- Same-sector correlation pairs (corr >= 0.70, >= 200 common days)
@@ -88,7 +92,7 @@ pair_corr AS (
         ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.symbol < b.symbol
     WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
     GROUP BY a.symbol, b.symbol, a.sector
-    HAVING COUNT(*) >= 200
+    HAVING COUNT(*) >= {min_common_days}
       AND {distinct_returns}
       AND CORR(a.ret, b.ret) >= 0.70
 ),
@@ -291,7 +295,9 @@ def main():
     where = active_lines_sql(exchange_filter, mktcap)
     sql = SCREEN_SQL.format(
         where=where,
-        leave_out=leave_out_sql(other_lines(cr, where)),
+        leave_out=leave_out_sql(other_lines(cr, where, SINCE, MIN_COMMON_DAYS)),
+        since=SINCE,
+        min_common_days=MIN_COMMON_DAYS,
         distinct_returns=distinct_sql("a.ret", "b.ret"),
         top_n=top_n,
     )
