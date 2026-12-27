@@ -36,7 +36,7 @@ Trades the price spread between two stocks of the same sector that moved togethe
 Built separately for each trading year from the lines on the market's exchanges:
 
 1. The line has a sector, isn't flagged as an ETF or fund, and has at least one fiscal-year `key_metrics` row with a market cap. That row can be dated at any time, so a company whose first filing came later can still be a candidate in an earlier year: this test isn't point-in-time.
-2. It was listed through the formation year: at least 200 daily bars in that year, the last one no more than 10 days before year end. A name that stopped trading before then is out, and a name that listed during the year waits for the next one.
+2. It has at least 200 daily bars in the formation year. The [listing test](../METHODOLOGY.md#pairs-universe-rerun-topics) now requires positive volume on a bar within 10 days of year end. The committed run counted zero-volume bars for this test.
 3. It traded: its formation-year median of daily close x volume is above zero. That median, in USD at the year-end rate, is its size. A line whose currency has no rate in the last 7 days of the year is out.
 4. One line per security (same ISIN) and one per company (lines linked by ISIN, CIK, normalised name or ticker root), keeping a line that can be bought at entry, then the shortest symbol, then the larger size. The key misses a company carried under two tickers with different ISINs and names, so some pairs are one company twice (see Known limits).
 5. The 30 largest by size in each sector. There is no size floor: a sector with fewer than 30 lines admits them all.

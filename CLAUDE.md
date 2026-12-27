@@ -20,7 +20,7 @@ Ceta Research's reproducible quantitative strategy backtests (MIT). Each topic f
 ## Layout
 
 - `cr_client.py`: the API client `CetaResearch`, with Data Explorer SQL (`query()`, formats json, csv, parquet), the data catalog (`list_schemas()`, `get_table()`, `search_tables()`, `list_groups()`, `get_llm_context()`), Code Execution (`execute_code()`) and Projects (`create_project()`, `upsert_file()`, `run_project()`). The README's "API surface" table lists the main methods; `cr_client.py` holds the rest and the endpoint paths.
-- `data_utils.py` (300 KB, search it): data loading, prices, rebalance dates and the run window (`RunWindow`), benchmarks, `DEFAULT_EXIT_METHOD`, `LtpExits`, the data checks (`DataChecks`) and the universe rules (`UniverseRules`: ur-1 for defensive-quality, ur-2 for asset-growth, ur-3 for fcf-conversion, ur-4 for 52-week-high, ur-5 for dividend-growth, ur-6 for rising-yield, ur-7 for the next reruns; each is frozen once its topic's committed results store it, so a new list entry goes in a new version: METHODOLOGY.md, "Universe Rules"), and screen rules sr-1 (`SCREEN_RULES_V1`, pasted through `screen_ordinary_sql`), which seven live screens apply where their backtests have no ordinary-share rule, the shell and P/B-band terms price-to-book's and small-value's screens paste (`screen_not_shell_sql`, `screen_pb_band_sql`; METHODOLOGY.md, "sr-1"), and the lag rules (`LagRule`: lr-1 dates a leg's FY rows with one count, lr-2 each row by its line's exchange; METHODOLOGY.md, "Filing Lag").
+- `data_utils.py` (300 KB, search it): data loading, prices, rebalance dates and the run window (`RunWindow`), benchmarks, `DEFAULT_EXIT_METHOD`, `LtpExits`, the data checks (`DataChecks`) and the universe rules (`UniverseRules`: ur-1 for defensive-quality, ur-2 for asset-growth, ur-3 for fcf-conversion, ur-4 for 52-week-high, ur-5 for dividend-growth, ur-6 for rising-yield, ur-7 for the next reruns; each is frozen once its topic's committed results store it, so a new list entry goes in a new version: METHODOLOGY.md, "Universe Rules"), and screen rules sr-1 (`SCREEN_RULES_V1`, pasted through `screen_ordinary_sql`), which seven live screens apply where their backtests have no ordinary-share rule, the shell and P/B-band terms price-to-book's and small-value's screens paste (`screen_not_shell_sql`, `screen_pb_band_sql`; METHODOLOGY.md, "sr-1"), the listing rules (`ListingGuard`: lg-1 for rising-yield; `FirstBarRule`: fb-1 for the library-wide rerun; METHODOLOGY.md, "Listing Date"), and the lag rules (`LagRule`: lr-1 dates a leg's FY rows with one count, lr-2 each row by its line's exchange; METHODOLOGY.md, "Filing Lag").
 - `metrics.py` (`compute_metrics`, stdlib only), `costs.py` (transaction costs), `cli_utils.py` (shared flags, `EXCHANGE_PRESETS`, `save_results`), `cloud_runner.py` (`--cloud` through the Projects API), `chart_utils.py` (chart benchmark helpers, the growth axis, which `period_end_years` and `growth_x` end at a short final year's last period when given the entry, and the partial-year helpers that read a run-window topic's window from its results).
 - `dividend_yield.py`: why a fiscal-year vendor `dividendYield` is wrong (`fy_sql`), and the handling of each cause that a yield topic opts into at its rerun (`YieldHandling`; METHODOLOGY.md, "Dividend Yield Handling").
 - `pairs_universe.py`: the per-year universe and pair exits of pairs-fundamentals, pairs-zscore and pairs-multi-pair.
@@ -65,11 +65,12 @@ export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; th
 
 ## Tests and CI gates
 
-There is no CI, Makefile or pre-commit hook: nothing runs on a pull request. Run these from the root before you push; neither needs a key or the network.
+There is no CI, Makefile or pre-commit hook: nothing runs on a pull request. Run this from the root before you push; it needs no key and no network.
 
 ```bash
-for t in scripts/test_*.py; do .venv/bin/python "$t" > /dev/null 2>&1 || echo "FAIL $t"; done   # offline tests, about 35 minutes
-.venv/bin/python scripts/verify_floor_guard.py                                                   # static gates over every topic
+.venv/bin/python scripts/run_tests.py                    # every offline test and the static gates, 8 at a time, about 25 minutes
+.venv/bin/python scripts/run_tests.py test_costs         # one test, or several, while you work
+.venv/bin/python scripts/run_tests.py verify_floor_guard # the static gates over every topic alone
 ```
 
 Two known failures: `scripts/CLAUDE.md`, Offline tests (`test_*.py`) and Scanners.
