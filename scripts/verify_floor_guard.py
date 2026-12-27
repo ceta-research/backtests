@@ -135,6 +135,9 @@ SCOPE_ALLOW = {
     # The live screens run fcf-yield's and pe-mean-revert's own fetch and screen.
     "fcf-yield/screen.py",
     "pe-mean-revert/screen.py",
+    # The live screens run cash-conversion's and dogs-of-dow's own fetch and screen.
+    "cash-conversion/screen.py",
+    "dogs-of-dow/screen.py",
     # Three live screens stopped on a lone f-string brace in their --cloud code before running anything,
     # and deleveraging's SQL read its own date alias in place of CURRENT_DATE.
     "deleveraging/screen.py",
@@ -175,7 +178,6 @@ SCOPE_ALLOW = {
     # Screens whose --cloud didn't run in the cloud call cloud_runner.run_this_screen (the others are listed above).
     "analyst-revision/screen.py",
     "asset-light/screen.py",
-    "cash-conversion/screen.py",
     "dividend-coverage/screen.py",
     "ev-ebitda/screen.py",
     "ev-ebitda-relative/screen.py",
@@ -187,7 +189,6 @@ SCOPE_ALLOW = {
     "margin-expansion/screen.py",
     "net-debt-ebitda/screen.py",
     "pe-compression/screen.py",
-    "pe-mean-revert/screen.py",
     "peg-ratio/screen.py",
     "roe-dupont/screen.py",
     "sector-correlation/screen.py",
@@ -365,9 +366,11 @@ SCOPE_ALLOW = {
     "metrics.py",
     # B041: the three pairs topics' shared per-year universe and pair-level exits (a root .py file).
     "pairs_universe.py",
-    # The Python API client, its README and the example that resumes a SQL task.
+    # The Python API client, its README and the SQL query examples.
     "cr_client.py",
     "examples/resume_query.py",
+    "examples/query_frame.R",
+    "examples/query_frame.py",
     "README.md",
     # These passed the client a limit argument the API never applied.
     "beat-streaks/screen.py",

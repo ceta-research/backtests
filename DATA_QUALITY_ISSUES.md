@@ -1179,9 +1179,6 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- Of the 12 second-wave topics' live screens, `dogs-of-dow/screen.py` still has the pre-fix
-  shape: no listing rules, no dedup and not its topic's selection fix. The other eleven run
-  their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
@@ -1858,7 +1855,7 @@ checked). They reach `commonDividendsPaid`, which the coverage topics and the yi
 | defensive-quality | yield (ranks); dividends paid in the yield rule | every cause; the yield rule drops yields above 25% and most cross-currency errors, but not `cap_currency`, whose yield agrees with its own inputs |
 | dividend-coverage | yield (floor), dividends paid (FCF coverage) | every cause; `paid_basis` also understates coverage |
 | dividend-sustainability | yield (floor, tie order), dividends paid (coverage), payout | every cause; `paid_basis` also lowers the score |
-| dogs-of-dow | yield (ranks); its screen reads `dividendYieldTTM` | every cause; the trailing field isn't measured here |
+| dogs-of-dow | yield (ranks) | every cause |
 | high-yield, high-yield-quality | yield (ranks, with a cap), payout | every cause; `paid_basis` also overstates payout |
 | rising-yield | yield in three years, dividend per share, payout; dividends paid in the yield rule | every cause, and `reads_low` through the earlier years; its hand list covers the reviewed rows |
 | dividend-growth | payout; calendar dividends for the streak | `paid_basis` and minority dividends, through payout only |

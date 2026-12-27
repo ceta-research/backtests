@@ -128,7 +128,7 @@ def price(cr, strategy, exchanges, uni, widen=4):
     # hardcoding the name makes the harness ERROR rather than silently mis-measure - but it
     # still means no result. Resolve it the same way the detector does.
     sname = next((n for n in ('screen_stocks', 'screen_and_score', 'screen_quality',
-                              'screen_value', 'screen_low_pe', 'screen_dogs')
+                              'screen_value', 'screen_low_pe')
                   if hasattr(m, n)), None)
     if sname is None:
         raise AttributeError(f'{strategy}: no recognised screen function to patch')

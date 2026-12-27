@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline check of dogs-of-dow's selection: yield from each company's LATEST FY filing (no network).
 
-screen_dogs takes the latest financial_ratios row readable on the rebalance date under lr-2.
+screen_stocks takes the latest financial_ratios row readable on the rebalance date under lr-2.
 It limits age to MAX_FILING_AGE_DAYS before ranking and tests dividendYield > 0 only after.
 Testing yield first (inside the window, then rn = 1) kept a dividend cutter ranking on its last
 paying filing, however old: UBSG.SW stayed a top-10 yielder on SIX at the 2010-2012 rebalances on
@@ -150,10 +150,10 @@ def failures(src):
     try:
         mod = load(src)
         got = {
-            "Dow": mod.screen_dogs(db(FILINGS), D, use_dow=True, offset_days=1),
-            "non-US": mod.screen_dogs(db(FILINGS), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
-            "Dow top 10": mod.screen_dogs(db(US_CUT), D, use_dow=True, offset_days=1),
-            "non-US top 10 of 30": mod.screen_dogs(db(XUS_CUT), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
+            "Dow": mod.screen_stocks(db(FILINGS), D, use_dow=True, offset_days=1),
+            "non-US": mod.screen_stocks(db(FILINGS), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
+            "Dow top 10": mod.screen_stocks(db(US_CUT), D, use_dow=True, offset_days=1),
+            "non-US top 10 of 30": mod.screen_stocks(db(XUS_CUT), D, use_dow=False, mktcap_min=FLOOR, offset_days=1),
         }
         sent = fetch_sql(load(src))
     except Exception as e:  # a mutant that breaks the module fails loudly
@@ -178,6 +178,7 @@ P_DOW = "[target_epoch, earliest_epoch, target_epoch, earliest_epoch, DOGS_COUNT
 P_XUS = ("[target_epoch, earliest_epoch, mktcap_min, ceiling, BLUECHIP_COUNT,\n"
          "              target_epoch, earliest_epoch, DOGS_COUNT]")
 WRAP = "FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})\n"
+WRAP_XUS = "FROM ({isin_dedup_sql(candidates, target_date, first, 1.0, window_days=window, prices_table=prices_table)})\n"
 PRICED = "                WHERE priced\n"   # the non-US entry-price test sits between the dedup and the cut
 CUT_DOW, CUT_XUS = "ORDER BY dividendYield DESC, symbol", "ORDER BY marketCap DESC, symbol"
 FETCH = "WHERE period = 'FY' AND {sym_filter_sql}"
@@ -209,10 +210,10 @@ MUTANTS = {
     "metrics bounds swapped (non-US)": (P_XUS, P_XUS.replace("[target_epoch, earliest_epoch", "[earliest_epoch, target_epoch")),
     # the same-security dedup: gone, or after the top-N cut
     "no dedup (Dow)": ("\n            " + WRAP, "\n            FROM ({candidates})\n"),
-    "no dedup (non-US)": ("\n                " + WRAP, "\n                FROM ({candidates})\n"),
+    "no dedup (non-US)": ("\n                " + WRAP_XUS, "\n                FROM ({candidates})\n"),
     "cut before dedup (Dow)": (WRAP + "            " + CUT_DOW, WRAP.replace(
         "candidates,", f"'SELECT * FROM (' + candidates + ') {CUT_DOW} LIMIT 10',") + "            " + CUT_DOW),
-    "cut before dedup (non-US)": (WRAP + PRICED + "                " + CUT_XUS, WRAP.replace(
+    "cut before dedup (non-US)": (WRAP_XUS + PRICED + "                " + CUT_XUS, WRAP_XUS.replace(
         "candidates,", f"'SELECT * FROM (' + candidates + ') {CUT_XUS} LIMIT 30',") + PRICED + "                " + CUT_XUS),
     # the old bug's other half, were it added: only paying (or non-missing) filings loaded into the cache
     "yield-passing-only fetch": (FETCH, FETCH.replace("AND", "AND dividendYield > 0 AND")),
