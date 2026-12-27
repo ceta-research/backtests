@@ -2,7 +2,11 @@
 import contextlib
 from datetime import date, timedelta
 import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import duckdb_threads  # noqa: F401
 import duckdb
@@ -10,6 +14,7 @@ import duckdb
 from test_data_checks import FakeClient, load_topic
 from data_utils import utc_epoch as ep
 from lag_fixture import Warehouse, universe
+from gate_ltp import strip_ltp
 
 
 study = load_topic("sp500-survivorship")
@@ -237,6 +242,120 @@ class Reads(unittest.TestCase):
         self.assertEqual([s for s, _, _ in got], [names[0], *names[3:]])
         next_day = study.screen_low_pe(con, DAY + timedelta(days=1), set(names))
         self.assertEqual([s for s, _, _ in next_day], [names[0], *names[4:]])
+
+    def test_return_contributors_match_each_book_and_method(self):
+        con = self.fetch(source())
+        for symbol in ("CAP", "NOENTRY", "MISSED"):
+            con.execute("INSERT INTO current_sp500 VALUES (?)", [symbol])
+            con.execute("INSERT INTO changes VALUES (?, ?, TRUE)", [symbol, FY])
+            con.execute("INSERT INTO companies VALUES (?, ?)", [symbol, "symbol:" + symbol])
+            con.execute("INSERT INTO ratios_cache VALUES (?, 5, ?, ?)", [symbol, ep(FY), ep(DAY)])
+            con.execute("INSERT INTO first_price VALUES (?, ?)", [symbol, ep(FY)])
+        con.execute("DELETE FROM prices_cache")
+        for symbol in ("CAP", "NOENTRY", "MISSED", "STAY", "FUTURE", "OLD", "SPY"):
+            con.execute("INSERT INTO prices_cache VALUES (?, ?, ?)",
+                        [symbol, ep(DAY) + 86400, 0.5 if symbol == "NOENTRY" else 10])
+        for symbol, price in (("STAY", 5), ("FUTURE", 12), ("SPY", 10)):
+            con.execute("INSERT INTO prices_cache VALUES (?, ?, ?)", [symbol, ep(EXIT) + 86400, price])
+
+        calls = []
+
+        class Fill:
+            def fill(self, symbols, *args, **kwargs):
+                calls.append(symbols)
+                return {"OLD": 20, "CAP": 40}
+
+        def period(method):
+            with contextlib.redirect_stdout(io.StringIO()):
+                return study.run_backtest(con, [DAY, EXIT], use_costs=False,
+                                          ltp=Fill() if method != "drop" else None, exit_method=method)[0]
+
+        drop, both, ltp = (period(m) for m in ("drop", "both", "ltp"))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], ["CAP", "FUTURE", "MISSED", "NOENTRY", "STAY", "OLD"])
+        self.assertEqual(strip_ltp(both), drop)
+        self.assertEqual(both["ltp_audit"]["unbiased"]["filled"], ["CAP", "OLD"])
+        for name in ("biased", "unbiased"):
+            self.assertEqual(both[name + "_book_ltp"], ltp[name + "_book"])
+            for p in (drop, ltp):
+                book = p[name + "_book"]
+                self.assertEqual((book["screened"], book["entered"]), (5, 4))
+                self.assertEqual(book["unusable_entry"], ["NOENTRY"])
+                self.assertEqual(book["rejected_return"], ["CAP"] if p is ltp else [])
+                missing = ["MISSED"] if p is ltp else ["CAP", "MISSED"] + (["OLD"] if name == "unbiased" else [])
+                self.assertEqual(book["missing_exit"], missing)
+                holdings = book["holdings"]
+                expected = (["FUTURE"] if name == "biased" else ["OLD"] if p is ltp else []) + ["STAY"]
+                self.assertEqual([r["symbol"] for r in holdings], expected)
+                self.assertEqual([r["company"] for r in holdings], ["symbol:" + s for s in expected])
+                self.assertEqual(len(holdings), p[name + "_count"])
+                self.assertEqual(holdings[-1]["net_return"], -0.5)
+                self.assertAlmostEqual(sum(r["net_return"] for r in holdings) / len(holdings),
+                                       p[name + "_return"], places=10)
+        self.assertEqual(both["survivorship_victims"], 1)
+        self.assertEqual(ltp["unbiased_return"], 0.25)
+        second = {**both, "entry": EXIT.isoformat(), "exit": "2020-10-01", "quarter": 3,
+                  "spy_return": 0.02}
+        summary = study.build_output([both, second])
+        row = summary["quarterly_returns"][0]
+        self.assertEqual(row["spy"], 0.0)
+        self.assertEqual(row["unbiased"], -50.0)
+        self.assertEqual(row["biased"], -15.0)
+        self.assertEqual(row["unbiased_book_ltp"], ltp["unbiased_book"])
+        self.assertEqual(row["biased_book"], drop["biased_book"])
+        self.assertEqual(row["entry"], DAY.isoformat())
+        self.assertEqual(row["exit"], EXIT.isoformat())
+
+    def test_empty_books_have_no_imputed_losses(self):
+        con = self.fetch(source())
+        con.execute("DELETE FROM ratios_cache")
+        for method in ("drop", "both", "ltp"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                p, = study.run_backtest(con, [DAY, EXIT], offset_days=0, exit_method=method)
+            for key in ("biased", "unbiased"):
+                self.assertEqual(p[key + "_book"]["holdings"], [])
+                self.assertEqual(p[key + "_count"], 0)
+                self.assertEqual(p[key + "_return"], 0)
+
+    def test_incomplete_or_unserializable_run_preserves_previous_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "summary.json"
+            baseline = {"quarterly_returns": [{"spy": 0.0}]}
+            study.save_output(dest, baseline, 1)
+            for result in ({"error": "No valid periods"}, {"quarterly_returns": []},
+                           {"quarterly_returns": [{"spy": float("nan")}]}):
+                with self.assertRaises(ValueError):
+                    study.save_output(dest, result, 1)
+                self.assertEqual(json.loads(dest.read_text()), baseline)
+                self.assertEqual(list(Path(tmp).iterdir()), [dest])
+
+    def test_cli_writes_one_snapshot_and_reproducible_audits(self):
+        rows = source()
+        last = date(2020, 10, 1)
+        rows["stock_eod"] += [{"symbol": s, "date": last.isoformat(), "dateEpoch": ep(last)}
+                              for s in ("STAY", "FUTURE", "SPY")]
+        wh = Warehouse(rows)
+        self.addCleanup(wh.con.close)
+        runs = {}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                patch.object(study, "generate_rebalance_dates", return_value=[DAY, EXIT, last]), \
+                patch.object(study, "CetaResearch", return_value=FakeClient(wh)):
+            for mode in ("drop", "both", "ltp"):
+                dest = Path(tmp) / (mode + ".json")
+                args = ["backtest.py", "--output", str(dest), "--exit-method", mode,
+                        "--no-costs", "--no-next-day", "--verbose"]
+                with patch("sys.argv", args):
+                    study.main()
+                runs[mode] = json.loads(dest.read_text())
+        self.assertEqual(strip_ltp(runs["both"]), runs["drop"])
+        self.assertEqual(runs["ltp"]["exit_method"], "ltp")
+        self.assertEqual(runs["ltp"]["transaction_costs"], "none")
+        self.assertEqual(runs["both"]["membership"]["fetched_at"], ep(EXIT))
+        self.assertEqual(runs["both"]["membership"]["members"], 2)
+        self.assertEqual(runs["both"]["period"], "2020-04-01 to 2020-10-01 (2 quarters)")
+        for period, audit in zip(runs["both"]["quarterly_returns"], runs["both"]["period_ltp_audit"]):
+            for key in ("biased", "unbiased"):
+                self.assertEqual(len(period[key + "_book_ltp"]["holdings"]), audit[key + "_count_ltp"])
 
 
 if __name__ == "__main__":

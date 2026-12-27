@@ -21,6 +21,7 @@ import duckdb
 import json
 import os
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -402,33 +403,30 @@ def get_price(con, symbol, target_date, offset_days=1):
     return row[0] if row else None
 
 
-def compute_portfolio_return(stock_list, entry_prices, exit_prices, use_costs=True):
-    """Compute equal-weighted return for a list of (symbol, pe, mcap) from {symbol: price} maps."""
-    if not stock_list:
-        return 0.0, 0, 0
+def _portfolio(stocks, entry_prices, exit_prices, companies, use_costs):
+    """Keep the exact ordered rows that contribute to the equal-weight return."""
+    rows = [(s, entry_prices.get(s), exit_prices.get(s), cap or 1e9) for s, _, cap in stocks]
+    clean, _ = filter_returns(rows)
+    holdings = []
+    for symbol, gross, cap in clean:
+        net = apply_costs(gross, tiered_cost(cap)) if use_costs else gross
+        holdings.append({"symbol": symbol, "company": companies[symbol], "net_return": net})
 
-    symbol_returns = []
-    for sym, pe, mcap in stock_list:
-        ep = entry_prices.get(sym)
-        xp = exit_prices.get(sym)
-        symbol_returns.append((sym, ep, xp, mcap or 1e9))
+    included = {r["symbol"] for r in holdings}
+    unusable, missing, rejected = [], [], []
+    for symbol, entry, exit_price, _ in rows:
+        if not entry_usable(entry, 1.0):
+            unusable.append(symbol)
+        elif exit_price is None:
+            missing.append(symbol)
+        elif symbol not in included:
+            rejected.append(symbol)
 
-    clean, skipped = filter_returns(symbol_returns)
-
-    if not clean:
-        return 0.0, 0, len(symbol_returns)
-
-    returns = []
-    for sym, raw_ret, mcap in clean:
-        if use_costs:
-            cost = tiered_cost(mcap)
-            net_ret = apply_costs(raw_ret, cost)
-        else:
-            net_ret = raw_ret
-        returns.append(net_ret)
-
-    mean_ret = sum(returns) / len(returns)
-    return mean_ret, len(returns), len(symbol_returns) - len(clean)
+    book = {"screened": len(rows), "entered": len(rows) - len(unusable),
+            "unusable_entry": unusable, "missing_exit": missing,
+            "rejected_return": rejected, "holdings": holdings}
+    mean = sum(r["net_return"] for r in holdings) / len(holdings) if holdings else 0.0
+    return mean, book
 
 
 def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_days=1,
@@ -442,6 +440,7 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_day
         r[0] for r in con.execute("SELECT symbol FROM current_sp500").fetchall()
     )
     print(f"  Current S&P 500: {len(current_members)} members (biased universe)")
+    companies = dict(con.execute("SELECT symbol, company FROM companies").fetchall())
 
     periods = []
 
@@ -450,7 +449,7 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_day
         exit_date = rebalance_dates[i + 1]
 
         # Reconstruct point-in-time S&P 500 (unbiased)
-        pit_members = reconstruct_sp500_at_date(con, entry_date)
+        pit_members, inferred = _members_at(con, entry_date)
 
         # Screen both universes
         biased_stocks = screen_low_pe(con, entry_date, current_members)
@@ -466,39 +465,36 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_day
         xps_ltp = {**xps, **ltp_fill}
         xmap = xps_ltp if exit_method == "ltp" else xps
 
-        # Compute returns
-        b_ret, b_cnt, b_skip = compute_portfolio_return(biased_stocks, eps, xmap, use_costs)
-        u_ret, u_cnt, u_skip = compute_portfolio_return(unbiased_stocks, eps, xmap, use_costs)
-
         # SPY benchmark
         spy_ep = get_price(con, "SPY", entry_date, offset_days=offset_days)
         spy_xp = get_price(con, "SPY", exit_date, offset_days=offset_days)
         spy_ret = ((spy_xp - spy_ep) / spy_ep
                    if spy_ep and spy_xp and spy_ep > 0 else None)
 
-        # Survivorship victims: in unbiased screen but not biased screen
-        biased_syms = set(s[0] for s in biased_stocks)
-        unbiased_syms = set(s[0] for s in unbiased_stocks)
-        victims = unbiased_syms - biased_syms
-
-        periods.append({
+        # The legacy field counts screen differences, including unpriced
+        # selections. It doesn't establish a loss or even a holding.
+        only_historical = ({companies[s] for s, _, _ in unbiased_stocks}
+                           - {companies[s] for s, _, _ in biased_stocks})
+        period = {
             "year": entry_date.year,
             "quarter": (entry_date.month - 1) // 3 + 1,
             "entry": entry_date.isoformat(),
             "exit": exit_date.isoformat(),
-            "biased_return": b_ret,
-            "unbiased_return": u_ret,
             "spy_return": spy_ret,
-            "biased_count": b_cnt,
-            "unbiased_count": u_cnt,
             "pit_member_count": len(pit_members),
-            "survivorship_victims": len(victims),
-        })
+            "pit_inferred": inferred,
+            "survivorship_victims": len(only_historical),
+        }
+        methods = [("", xmap)]
         if exit_method == "both":
-            b_ltp, b_n, _ = compute_portfolio_return(biased_stocks, eps, xps_ltp, use_costs)
-            u_ltp, u_n, _ = compute_portfolio_return(unbiased_stocks, eps, xps_ltp, use_costs)
-            periods[-1].update({"biased_return_ltp": b_ltp, "unbiased_return_ltp": u_ltp,
-                                "biased_count_ltp": b_n, "unbiased_count_ltp": u_n})
+            methods.append(("_ltp", xps_ltp))
+        for name, stocks in (("biased", biased_stocks), ("unbiased", unbiased_stocks)):
+            for suffix, prices in methods:
+                mean, book = _portfolio(stocks, eps, prices, companies, use_costs)
+                period[f"{name}_book{suffix}"] = book
+                period[f"{name}_return{suffix}"] = mean
+                period[f"{name}_count{suffix}"] = len(book["holdings"])
+        periods.append(period)
         if ltp:
             # The union fill counts a name once: attribute missing/filled to each track.
             audit = {}
@@ -510,10 +506,10 @@ def run_backtest(con, rebalance_dates, use_costs=True, verbose=False, offset_day
         if verbose:
             spy_pct = spy_ret * 100 if spy_ret else 0
             print(f"  {entry_date}: "
-                  f"B={b_ret*100:+.1f}% ({b_cnt}), "
-                  f"U={u_ret*100:+.1f}% ({u_cnt}), "
+                  f"B={period['biased_return']*100:+.1f}% ({period['biased_count']}), "
+                  f"U={period['unbiased_return']*100:+.1f}% ({period['unbiased_count']}), "
                   f"SPY={spy_pct:+.1f}%, "
-                  f"PIT={len(pit_members)}, victims={len(victims)}")
+                  f"PIT={len(pit_members)}, historical screen only={len(only_historical)}")
 
     print(f"Phase 2 complete: {len(periods)} periods.\n")
     return periods
@@ -523,8 +519,8 @@ def build_output(periods):
     """Build output dict with metrics and analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
-    if n == 0:
-        return {"error": "No valid periods"}
+    if n < 2:
+        return {"error": "Need at least two priced benchmark periods"}
 
     periods_per_year = 4  # quarterly
 
@@ -631,7 +627,7 @@ def build_output(periods):
     output = {
         "strategy": "S&P 500 Survivorship Bias Analysis",
         "signal": f"Low P/E screen (0 < P/E < {PE_MAX}), top {TOP_N} by lowest P/E",
-        "period": f"{valid[0]['year']}-{valid[-1]['year'] + 1} ({n} quarters)",
+        "period": f"{valid[0]['entry']} to {valid[-1]['exit']} ({n} quarters)",
         "rebalancing": "quarterly (Jan/Apr/Jul/Oct)",
         "weighting": "equal weight",
         "transaction_costs": "0.1-0.5% per trade (size-tiered)",
@@ -654,13 +650,19 @@ def build_output(periods):
             {
                 "year": p["year"],
                 "quarter": p["quarter"],
+                "entry": p["entry"],
+                "exit": p["exit"],
                 "biased": round(p["biased_return"] * 100, 2),
                 "unbiased": round(p["unbiased_return"] * 100, 2),
-                "spy": (round(p["spy_return"] * 100, 2)
-                        if p["spy_return"] else None),
+                "spy": round(p["spy_return"] * 100, 2),
                 "biased_count": p["biased_count"],
                 "unbiased_count": p["unbiased_count"],
                 "pit_members": p["pit_member_count"],
+                "pit_inferred": p["pit_inferred"],
+                "historical_screen_only": p["survivorship_victims"],
+                "biased_book": p["biased_book"],
+                "unbiased_book": p["unbiased_book"],
+                **{k: v for k, v in p.items() if k.endswith("_book_ltp")},
             }
             for p in valid
         ],
@@ -690,7 +692,7 @@ def print_summary(m):
     print(f"Avg portfolio: Biased={counts['biased_portfolio']:.0f}, "
           f"Unbiased={counts['unbiased_portfolio']:.0f}")
     print(f"Avg PIT S&P 500 members: {counts['pit_sp500_members']:.0f}")
-    print(f"Avg survivorship victims/period: "
+    print(f"Avg companies only in the historical screen per period: "
           f"{counts['survivorship_victims_per_period']:.1f}")
     print("-" * 85)
 
@@ -738,6 +740,22 @@ def print_summary(m):
                   f"{d['gap']:>+9.1f}% {d['spy']:>9.1f}%")
 
     print("=" * 85)
+
+
+def save_output(path, output, expected_periods):
+    """Replace the old file only after a complete run serializes successfully."""
+    if "error" in output or len(output["quarterly_returns"]) != expected_periods:
+        raise ValueError("Incomplete study, preserving previous results")
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as staged:
+        try:
+            json.dump(output, staged, indent=2, allow_nan=False)
+            staged.close()
+            os.replace(staged.name, path)
+        finally:
+            if os.path.exists(staged.name):
+                os.remove(staged.name)
 
 
 def main():
@@ -792,7 +810,11 @@ def main():
     bt_time = time.time() - t1
 
     output = build_output(periods)
-    output.update({"lag_rule": lag.block()})
+    source = con.execute("SELECT * FROM membership_source")
+    output["membership"] = dict(zip([c[0] for c in source.description], source.fetchone()))
+    output["lag_rule"] = lag.block()
+    if args.no_costs:
+        output["transaction_costs"] = "none"
     print_summary(output)
     if ltp and "error" not in output:
         # Top-level block = point-in-time (unbiased) book; the biased book rides under biased_track.
@@ -810,17 +832,14 @@ def main():
             block[f"{t}_track_filled"] = sum(len(p["ltp_audit"][t]["filled"]) for p in periods)
         output.update({"exit_method": args.exit_method, "ltp": block, "period_ltp_audit": [
             {"year": p["year"], "quarter": p["quarter"], **p["ltp_audit"],
-             **{k: v for k, v in p.items() if k.endswith("_ltp")}} for p in periods]})
+             **{k: v for k, v in p.items() if k.endswith(("_count_ltp", "_return_ltp"))}} for p in periods]})
 
     total_time = time.time() - t0
     print(f"\nTotal time: {total_time:.0f}s "
           f"(fetch: {fetch_time:.0f}s, backtest: {bt_time:.0f}s)")
 
     if args.output:
-        out_dir = os.path.dirname(args.output) or "."
-        os.makedirs(out_dir, exist_ok=True)
-        with open(args.output, "w") as f:
-            json.dump(output, f, indent=2)
+        save_output(args.output, output, len(rebalance_dates) - 1)
         print(f"Results saved to {args.output}")
 
     con.close()
