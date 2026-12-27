@@ -178,7 +178,6 @@ SCOPE_ALLOW = {
     # Screens whose --cloud didn't run in the cloud call cloud_runner.run_this_screen (the others are listed above).
     "analyst-revision/screen.py",
     "asset-light/screen.py",
-    "cash-conversion/screen.py",
     "dividend-coverage/screen.py",
     "ev-ebitda/screen.py",
     "ev-ebitda-relative/screen.py",
@@ -190,7 +189,6 @@ SCOPE_ALLOW = {
     "margin-expansion/screen.py",
     "net-debt-ebitda/screen.py",
     "pe-compression/screen.py",
-    "pe-mean-revert/screen.py",
     "peg-ratio/screen.py",
     "roe-dupont/screen.py",
     "sector-correlation/screen.py",
