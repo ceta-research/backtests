@@ -1,13 +1,18 @@
-"""Classify chart benchmark bugs in backtest topics with local benchmarks.
+"""Classify chart benchmark bugs by severity across all backtest topics.
 
-A topic qualifies if a successful result names a non-SPY benchmark or a
-non-US series differs from the US series in a shared year. The latter
-requires equal numbers of annual return rows.
+Two severities:
+  WRONG_SERIES - a regional chart plots a benchmark series taken from a
+                 hardcoded US exchange key, so the line itself is the wrong
+                 data (readers of the India blog see a US index).
+  MISLABEL     - the series is the charted exchange's own benchmark, but the
+                 legend/title calls it "S&P 500".
 
-WRONG_SERIES flags a regional chart that draws a hardcoded US series.
-MISLABEL flags a local benchmark labelled as the S&P 500. Reviewed event
-studies with no regional benchmark line get NO_BENCH_LINE. A US-only
-chart can correctly label its benchmark as the S&P 500.
+NO_BENCH_LINE marks reviewed event studies with no regional benchmark line to label.
+
+Affected = the topic's results prove at least one non-US exchange was measured
+against a non-SPY benchmark (its stored benchmark series differs from the US
+one, or it records a non-SPY benchmark name). A failed market's entry proves
+nothing. An entry is read as the charts read it, through chart_utils.
 """
 import ast
 import glob
@@ -18,24 +23,29 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from chart_utils import (  # noqa: E402
-    _US_RESULT_KEYS,
-    _benchmark_names,
-    _benchmark_series,
-    _recorded_benchmark_is_spy,
-)
+from chart_utils import (_US_RESULT_KEYS, _benchmark_names, _benchmark_series,   # noqa: E402
+                         _recorded_benchmark_is_spy)
 
 US_KEYS = {*_US_RESULT_KEYS, "NASDAQ"}
+# Benchmark-awareness is spelled at least eight different ways across topics.
+# Every spelling missing from this list becomes a FALSE POSITIVE: the topic is
+# already correct but gets reported MISLABEL, and "fixing" it wastes a rerun.
+# graham-net-net and earnings-consistency were both misreported for exactly
+# this reason (BENCHMARK_LABELS / bench_label were absent).
 AWARE = re.compile(
     r"benchmark_name|benchmark_label|benchmark_legend|BENCHMARK_LABELS|bench_label"
     r"|BENCH_NAMES|bench_name|BENCHMARK_NAMES|local_bench|benchmark_from")
 HARDCODED_LABEL = re.compile(r'["\']S&P 500|["\']SPY["\']|label\s*=\s*["\']SPY')
 
 
-# These charts use local benchmarks for single markets and SPY for comparisons.
+# Confirmed legitimate by hand: both branch deliberately between a local
+# benchmark for single-exchange charts and SPY as a cross-market reference.
+# Listed here so the classifier can reach a clean zero instead of a standing
+# count that everyone has to remember to ignore.
 REVIEW_ALLOWLIST = {"fcf-compounders", "high-yield-quality"}
 
-# These exceptions depend on which charts each generator actually draws.
+# Checked by hand: event studies that chart abnormal returns (CAR), with no benchmark line or index
+# name on a regional chart, so no label is missing.
 CAR_BARS = "event study: abnormal returns (CAR), no benchmark line on a regional chart"
 NO_BENCH_LINE = {
     "beat-streaks": CAR_BARS + "; its comparison chart's TAI_TWO and SET legs ran against SPY (RESULTS_PROVENANCE.md)",
@@ -44,33 +54,45 @@ NO_BENCH_LINE = {
     "pre-earnings": CAR_BARS,
     "upgrade-cluster": CAR_BARS,
 }
-US_ONLY = {
-    "pairs-zscore": "Only the US has per-market charts, so the S&P 500 label is correct.",
-}
+# Checked by hand: the only per-market charts are the US's, so their "S&P 500" is right.
+US_ONLY = {"pairs-zscore": "per-market charts for the US alone"}
 
 
 def bench_series(entry):
+    """{year: benchmark return in percent}, without the years that record none."""
     return {year: round(v, 2) for year, v in _benchmark_series(entry).items()}
 
 
 def market_entries(d):
+    """A results file's market entries; a failed market's holds an `error`."""
     return {k: v for k, v in d.items() if isinstance(v, dict) and "error" not in v}
 
 
 def us_entry(entries):
+    """The first US entry with a benchmark series."""
     return next((v for k, v in entries.items() if k in US_KEYS and bench_series(v)), None)
 
 
 def series_differ(a, b):
+    """Whether two series differ in a year both have; None when they share none."""
     shared = a.keys() & b.keys()
     return any(a[year] != b[year] for year in shared) if shared else None
 
 
 def comparison_is_stale(topic):
-    """Return (stale, n_local, n_identical) based on the plotted returns.
+    """Is the file generate_charts.py reads a pre-local-benchmark run?
 
-    A local name can accompany US returns. Flag the file if at least one
-    non-US series matches the US and matches equal or outnumber differences.
+    Returns (stale, n_local, n_identical). A topic can carry benchmark_name
+    stamps that were backfilled by hand onto results whose series were never
+    re-run (commit 9f4303f did exactly that to income-quality and
+    sustained-roic; both were re-run on 2026-10-08 and now carry genuine
+    local series). On those, "S&P 500" is the TRUTHFUL label and relabelling
+    prints a local index over a genuine S&P 500 line, which is worse than
+    leaving it alone. So the series decides, never the stamp.
+
+    One identical series is normal and not evidence of staleness: JNB has no
+    entry in LOCAL_INDEX_BENCHMARKS and genuinely ran against SPY. The test is
+    whether US-identical series OUTNUMBER genuinely local ones.
     """
     f = f"{ROOT}/{topic}/results/exchange_comparison.json"
     if not os.path.exists(f):
@@ -79,7 +101,7 @@ def comparison_is_stale(topic):
         d = json.load(open(f))
     except Exception:
         return False, 0, 0
-    if not isinstance(d, dict) or "universe" in d:
+    if not isinstance(d, dict):
         return False, 0, 0
     entries = market_entries(d)
     us = us_entry(entries)
@@ -99,7 +121,7 @@ def comparison_is_stale(topic):
 
 
 def topic_is_affected(topic):
-    """Return evidence of local benchmarks and up to four recorded names."""
+    """True if some non-US exchange was measured against a non-SPY benchmark."""
     names, differs = set(), set()
     for rf in glob.glob(f"{ROOT}/{topic}/results/*.json"):
         try:
@@ -110,11 +132,8 @@ def topic_is_affected(topic):
             continue
         entries = market_entries({topic: d} if "universe" in d else d)
         for v in entries.values():
-            recorded = _benchmark_names(v)
-            if not recorded:
-                continue
-            name = recorded[0]
-            if not _recorded_benchmark_is_spy({"benchmark_name": name}):
+            name = next(iter(_benchmark_names(v)), None)
+            if name and not _recorded_benchmark_is_spy({"benchmark_name": name}):
                 names.add(name)
         us = us_entry(entries)
         if us is None:
@@ -139,7 +158,8 @@ def chart_functions(tree, src):
 
 
 def classify(topic):
-    # Stale results need a rerun before the labels can be judged.
+    # Data first. A stale comparison file means the labels are currently
+    # honest and the fix is a rerun, not an edit, whatever the code shape says.
     stale, n_local, n_ident = comparison_is_stale(topic)
     if stale:
         return "STALE_RESULTS", [f"{n_ident} of {n_local + n_ident} non-US series are "
@@ -150,8 +170,12 @@ def classify(topic):
         tree = ast.parse(src)
     except SyntaxError:
         return "PARSE_ERROR", []
-    # A chart with both lookups may use SPY only for comparisons.
-    # A bare data[ex_key] can also fetch the portfolio line.
+    # A per-charted-exchange benchmark lookup, e.g. data[exchanges[0]]["spy"]
+    # or get_benchmark_cumulative(exchange_key). If a function has one of these
+    # AND a hardcoded US ref, it is probably branching single vs multi exchange
+    # deliberately (legitimate), so it needs eyeballing rather than condemning.
+    # Must be a per-exchange BENCHMARK lookup. A bare data[ex_key] does not
+    # count: that is how every script fetches the PORTFOLIO line.
     VAR = r"(exchanges\s*\[\s*0\s*\]|ex_key|exchange_key|ref_key|bench_key)"
     PER_EX = re.compile(
         r"data\s*\[\s*" + VAR + r"\s*\]\s*\[\s*[\"']spy[\"']\s*\]"
