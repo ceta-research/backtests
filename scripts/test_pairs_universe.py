@@ -300,8 +300,6 @@ class Warehouse:
 LINES, FX = fixture()
 WH = Warehouse(LINES, FX)
 WH_REVERSED = Warehouse(LINES[::-1], FX[::-1])   # the same rows, inserted in the opposite order
-WH_REVERSED.con.execute("""INSERT INTO delisted_companies VALUES ('L200', '2019-12-27'), ('L200', '2019-12-26'),
-                           ('L200', NULL), ('LAST10', NULL)""")
 
 
 def load(src):
@@ -312,11 +310,11 @@ def load(src):
     return mod
 
 
-def run_leg(mod, wh, exchanges, top_n=TOP_N, lag=None, delist_bounds=None):
+def run_leg(mod, wh, exchanges, top_n=TOP_N, lag=None):
     """(con, fetch counts, per-year counts) of one leg, through the module's own fetches. lag: the leg's LagRule,
     which the fetch dates its FY rows through."""
     con = duckdb.connect()
-    fetched = mod.fetch_universe(wh, con, exchanges, YEARS, lag=lag, delist_bounds=delist_bounds)
+    fetched = mod.fetch_universe(wh, con, exchanges, YEARS, lag=lag)
     if fetched is None:
         return con, None, None
     return con, fetched, mod.build_candidates(con, YEARS, OFFSET, MIN_PX, top_n, MIN_DAYS)
@@ -369,6 +367,8 @@ def notes_checks(mod):
     """The universe_rule every results JSON carries says the FY-filing test reads any date (LATEFY)."""
     if ANY_DATE not in mod.UNIVERSE_NOTES.get("rule", ""):
         yield f"UNIVERSE_NOTES rule does not say {ANY_DATE!r}"
+    if not re.search(r"volume above zero within 10 days", mod.UNIVERSE_NOTES.get("rule", "")):
+        yield "UNIVERSE_NOTES rule does not state the December volume test"
     if "after the formation year" not in mod.UNIVERSE_NOTES.get("filing", ""):
         yield "UNIVERSE_NOTES has no filing note saying a later filing admits a line"
     cap = mod.UNIVERSE_NOTES.get("cost_cap", "")
@@ -381,10 +381,7 @@ def notes_checks(mod):
 def leg_checks(mod):
     """The NYSE leg end to end, then the other legs."""
     lag = mod.LagRule(mod.LAG_RULES)
-    before = len(WH.sent)
     con, fetched, counts = run_leg(mod, WH, ["NYSE"], lag=lag)
-    if any("delisted_companies" in sql for sql in WH.sent[before:]):
-        yield "an ordinary universe request fetched delisting dates"
     got20, got19 = book(con, 2020), book(con, 2019)
     for name, got, want in (("2020", got20, EXPECT_2020), ("2019", got19, EXPECT_2019)):
         for sector in sorted(set(got) | set(want), key=str):
@@ -512,10 +509,7 @@ def leg_checks(mod):
         WH.fail_next, WH.fail_on = 0, None
 
     # determinism: the same rows inserted in the opposite order
-    bounds = {}
-    other, other_fetched, other_counts = run_leg(mod, WH_REVERSED, ["NYSE"], delist_bounds=bounds)
-    if bounds != {"L200": date(2019, 12, 27)} or other_fetched["universe"] != fetched["universe"]:
-        yield f"duplicate or null delisting dates changed the profile count or the latest dates: {bounds}"
+    other, _, other_counts = run_leg(mod, WH_REVERSED, ["NYSE"])
     dump = lambda c: c.execute("SELECT * FROM candidates ORDER BY yr, symbol").fetchall()
     if dump(other) != dump(con) or other_counts != counts:
         yield "the same rows in another order give different candidates"
@@ -615,8 +609,6 @@ MUTANTS = {
     # a: listed through the formation year
     "200 bars not enough": ("b.n_days >= ", "b.n_days > "),
     "no last-bar test": ("\n          AND b.last_epoch >= {last_ok}", ""),
-    "earliest delisting used": ("MAX(CAST(delistedDate AS DATE))", "MIN(CAST(delistedDate AS DATE))"),
-    "empty output map ignored": ("if delist_bounds is not None:", "if delist_bounds:"),
     "last bar includes untraded days": (" FILTER (WHERE volume > 0)", ""),
     "last bar includes zero-volume repeats": ("FILTER (WHERE volume > 0)", "FILTER (WHERE volume >= 0)"),
     "only traded days count for coverage and size": ("-12-31' AND adjClose > 0", "-12-31' AND adjClose > 0 AND volume > 0"),
@@ -640,6 +632,7 @@ MUTANTS = {
     "rule hides the any-date filing test": (
         '"rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "',
         '"rule": "per formation year: lines with a sector and an FY filing, "'),
+    "rule hides the December volume test": ("(a bar with volume above zero within ", "(a bar within "),
     "no filing note": ('    "filing": "operating-company test:', '    "_filing": "operating-company test:'),
     "docstring hides the any-date filing test": (
         "The operating-company test is not point-in-time: a line needs an FY filing of any date, so a line\n"
