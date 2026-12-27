@@ -44,12 +44,12 @@ cyclical-timing has a signal as well as picks: its backtest's select(con, day, f
 and run_backtest and the screen (screens.run_day's signal) both call it. Its fixture (cyc_source) is july_source's
 NYSE lines, CAPL and shrinkers (Energy lines whose revenue fell, ROE 0.02: counted, never picked) on NYSE and XETRA,
 with no CAP_DIV: check M finds CAPM's and CAPL's divisor (10) from their bars, so CAPM's 8B FY cap is 0.8B, under
-the floor, and out of both the signal and the picks, and CAPL's 20B is 2B. On D NYSE's signal is 17 of 34 rows,
-exactly the 50% threshold (SHR17's filing goes public on D itself); XETRA's is 10 of 21, off, though six lines
+the floor, and out of both the signal and the picks, and CAPL's 20B is 2B. On D NYSE's signal is 13 of 26 securities,
+at the 50% threshold (SHR13's filing goes public on D itself). XETRA's is 6 of 17, off, though six lines
 would be picked; LSE's is on with 7 picks, too few to invest. run_single on each leg must call select once a grid
 date, the signal inside it on the same connection, day, floor and checks, the picks only when it's on, and leg_rules
 once; the signal, its rows and check M's events for CAPM must be the hand ones, and run_day's picks and signal
-must equal select's. run_backtest's rows on the fixture are those of the code before select (OLD_CYC) on each leg,
+must equal select's. On a control with one line per security, run_backtest's rows match the code before select (OLD_CYC)
 and between them reach the four branches (off, too few picked, too few buyable, invested); with select faked to
 report the signal off everywhere, every row is that cash row. The old screen's witnesses (cyc_rules_source) give
 the backtest's rules: CAPLOW (FY cap under the floor) and CAPEQ (on it) out, ROE 5% in, BOOM picked but past the
@@ -2370,8 +2370,7 @@ CYC = "cyclical-timing"
 CYC_LEGS = ("NYSE", "XETRA", "LSE")
 CYC_GRID = du.generate_rebalance_dates(2001, TYPED_END, "annual", [7])
 OLD_CYC = "9321cf6"     # main before cyclical-timing's backtest gave select
-# git show reads it, so a shallow clone fails here, and a later change that moves cyclical-timing's rows on purpose
-# must move OLD_CYC to its own parent.
+# git show reads this pre-select version for the control and the own_gate mutant.
 _CYC = {}
 
 
@@ -2395,20 +2394,20 @@ def shrinker(src, sym, ex, country, ccy):
 
 def cyc_source():
     """campaign_fixture's warehouse for cyclical-timing: JULY_LINES and CAPL (FY cap 20B) on NYSE, CAPM's and CAPL's
-    check M evidence (cap_used 0.8B and 2B), shrinkers SHR01 to SHR17 on NYSE and SHK01.DE to SHK11.DE on XETRA,
-    SHR17's FY2014 rows public on D itself (105 days: no filing date) and its FY2013 ones 425 days older, every line
+    check M evidence (cap_used 0.8B and 2B), shrinkers SHR01 to SHR13 on NYSE and SHK01.DE to SHK11.DE on XETRA,
+    SHR13's FY2014 rows public on D itself (105 days: no filing date) and its FY2013 ones 425 days older, every line
     trading the day before D and PRIOR_JULY, BBB's NYSE entry bar on D + 1 with no volume (check T moves it), and
     BUMPS' lines' FY2014 ROE a step (0.01) higher."""
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES + (("CAPL", 20e9, "USD", True),):
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
-    for i in range(1, 18):
+    for i in range(1, 14):
         shrinker(src, f"SHR{i:02d}", "NYSE", "US", "USD")
     for i in range(1, 12):
         shrinker(src, f"SHK{i:02d}.DE", "XETRA", "DE", "EUR")
     for table in ("income_statement", "key_metrics"):
         for fy, back in ((cf.FYS[-1], 105), (cf.FYS[-2], 530)):
-            src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?",
+            src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR13' AND date = ?",
                         [cf.ep(D - timedelta(days=back)), fy])
     trade_before(src, (PRIOR_JULY - timedelta(days=1), D - timedelta(days=1)))
     src.execute("UPDATE stock_eod SET volume = 0 WHERE symbol = 'BBB' AND date = ?", [cf.BAR])
@@ -2423,12 +2422,15 @@ def cyc_source():
 
 
 def cyc_results_source():
-    """cyc_source with SHR17's rows on their period ends, as every other line's: public on D, they'd still be a
+    """One profile and ISIN per symbol, so OLD_CYC's ticker count equals the security count.
+    Put SHR13's rows on their period ends, as every other line's: public on D, they'd still be a
     current year on the next July's grid date, where OLD_CYC read them as their own year before and dropped them."""
     src = cyc_source()
+    src.execute("DELETE FROM profile WHERE symbol LIKE 'NOI1%' AND sector = 'Energy'")
+    src.execute("UPDATE profile SET isin = symbol")
     for table in ("income_statement", "key_metrics"):
         for fy in cf.FYS[-2:]:
-            src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR17' AND date = ?", [cf.ep(fy), fy])
+            src.execute(f"UPDATE {table} SET dateEpoch = ? WHERE symbol = 'SHR13' AND date = ?", [cf.ep(fy), fy])
     return src
 
 
@@ -2489,24 +2491,23 @@ def same_signal(got, want):
 
 
 CYC_NYSE = ["NOI2", "NOI1", "HOME", "AAA", "CAPL", "DDD", "FFF", "FLOR", "FRGN", "JP", "NULLY", "TKO", "XCCY"]
-# (leg, day) -> (the signal, the picks). NYSE D: 17 of 34 rows grow, the threshold itself; XETRA D: 10 of 21, off,
+# (leg, day) -> (the signal, the picks). NYSE D: 13 of 26 securities grow, the threshold itself; XETRA D: 6 of 17, off,
 # though six growers would be selectable; PRIOR_JULY: every row grows and every pick ties on ROE.
 CYC_BOOKS = {
-    ("NYSE", D): (signal(True, 0.5, 34), CYC_NYSE),
-    ("NYSE", PRIOR_JULY): (signal(True, 1.0, 34), sorted(CYC_NYSE)),
-    ("XETRA", D): (signal(False, 10 / 21, 21), []),
-    ("LSE", D): (signal(True, 1.0, 10), JULY_LSE),
+    ("NYSE", D): (signal(True, 0.5, 26), CYC_NYSE),
+    ("NYSE", PRIOR_JULY): (signal(True, 1.0, 26), sorted(CYC_NYSE)),
+    ("XETRA", D): (signal(False, 6 / 17, 17), []),
+    ("LSE", D): (signal(True, 1.0, 7), JULY_LSE),
 }
 CYC_CAPS = {"CAPL": 2e9, "FLOR": 1.2 * NYSE_FLOOR}      # check M's cap_used for CAPL; every other pick 5e9
-TWINS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
-# The signal's rows on D: NOI1 twice (its second profile row), the twins and the retired CCC counted, CAPM (check M),
-# UNDR and LOWW (the floor) out; on XETRA FRGN.DE out by the listing rule, on LSE EEE.L (quoted in dollars).
+SIGNAL_TWINS = ["AAA", "CCC", "EEE"]   # same fiscal year, first symbol, even for the retired CCC
+# NOI1's two profiles count once. CAPM, UNDR and LOWW fail the floor. XETRA excludes FRGN.DE and LSE excludes EEE.L.
 CYC_ROWS = {
-    "NYSE": sorted(TWINS + ["CAPL", "FLOR", "FRGN", "HOME", "JP", "NOI1", "NOI1", "NOI2", "NULLY", "TKO", "XCCY"]
-                   + [f"SHR{i:02d}" for i in range(1, 18)]),
-    "XETRA": sorted([f"{s}.DE" for s in TWINS + ["HOME", "NOI1", "NOI1", "NOI2"]]
+    "NYSE": sorted(SIGNAL_TWINS + ["CAPL", "FLOR", "FRGN", "HOME", "JP", "NOI1", "NOI2", "NULLY", "TKO", "XCCY"]
+                   + [f"SHR{i:02d}" for i in range(1, 14)]),
+    "XETRA": sorted([f"{s}.DE" for s in SIGNAL_TWINS + ["HOME", "NOI1", "NOI2"]]
                     + [f"SHK{i:02d}.DE" for i in range(1, 12)]),
-    "LSE": sorted(f"{s}.L" for s in ["AAA", "BBB", "CCC", "DDD", "FFF", "FRGN", "HOME", "NOI1", "NOI1", "NOI2"]),
+    "LSE": sorted(f"{s}.L" for s in ["AAA", "CCC", "FFF", "FRGN", "HOME", "NOI1", "NOI2"]),
 }
 # check M's events on NYSE on D: CAPM out of the signal, then out of the picks; CAPL, over the floor at 2B, none
 CAPM_EVENTS = [(check, "CAPM", "2014-12-31", 8e9, "cap_over_pf", 10.0, 8e8, NYSE_FLOOR)
@@ -2543,6 +2544,76 @@ def cyc_old():
     text = subprocess.run(["git", "-C", ROOT, "show", f"{OLD_CYC}:{CYC}/backtest.py"], capture_output=True, text=True,
                           check=True).stdout
     return cyc_load("cyc_old", text=text)
+
+
+def cyc_signal_failures(loader=cyc_load):
+    """A and B share one ISIN. Count the freshest eligible FY once without looking at entry prices."""
+    bt, out = loader("cyc_signal"), []
+    day, fy = cf.ep(D), cf.ep(D - timedelta(days=120))
+    one_grower = (False, 1 / 3, 3)
+    with duckdb.connect() as con:
+        def check(label, want, dc=None):
+            got = bt.compute_expansion_signal(con, D, 1e9, dc=dc)
+            if got != want:
+                out.append(f"{CYC} {label}: {got}, want {want}")
+
+        con.execute("CREATE TABLE lines(symbol VARCHAR, isin VARCHAR, rev DOUBLE)")
+        con.execute("INSERT INTO lines VALUES ('A', ' xx01 ', 120), ('B', 'XX01', 120), ('C', NULL, 90), ('D', ' ', 100)")
+        con.execute("CREATE TABLE profile_cache AS SELECT symbol FROM lines")
+        con.execute("CREATE TABLE isin_map AS SELECT symbol, isin, symbol = 'B' AS isActivelyTrading,"
+                    " symbol = 'B' AS home_ccy FROM lines")
+        con.execute("CREATE TABLE metrics_cache AS SELECT symbol, 5e9 AS marketCap, ? AS filing_epoch,"
+                    " ? AS avail_epoch FROM lines", [fy, day])
+        con.execute("CREATE TABLE revenue_cache AS SELECT symbol, rev AS revenue, ? AS filing_epoch, ? AS avail_epoch"
+                    " FROM lines UNION ALL SELECT symbol, 100, ?, ? FROM lines",
+                    [fy, day, fy - 365 * 86400, day - 365 * 86400])
+        du.empty_cap_check(con)
+        check("two growing tickers, one security", one_grower)
+        con.execute("INSERT INTO profile_cache VALUES ('A')")
+        con.execute("INSERT INTO isin_map VALUES ('A', 'ZZ', FALSE, FALSE), ('A', '', FALSE, FALSE),"
+                    " ('B', 'XX01', TRUE, TRUE)")
+        check("extra profile and map rows", one_grower)
+        con.execute("BEGIN")
+        con.execute("DELETE FROM profile_cache WHERE symbol = 'C'")
+        check("half grow", (True, 0.5, 2))
+        con.execute("ROLLBACK")
+        con.execute("BEGIN")
+        con.execute("DELETE FROM isin_map")
+        check("empty map, four distinct symbols", (True, 0.5, 4))
+        con.execute("INSERT INTO isin_map VALUES ('A', 'C', FALSE, FALSE), ('B', ' c ', TRUE, TRUE)")
+        check("a missing-ISIN symbol spells another security's ISIN", one_grower)
+        con.execute("ROLLBACK")
+
+        con.execute("UPDATE revenue_cache SET revenue = 90 WHERE symbol = 'A' AND filing_epoch = ?", [fy])
+        check("equal years, declining A before growing B", (False, 0.0, 3))
+        con.execute("CREATE OR REPLACE TABLE revenue_cache AS FROM revenue_cache ORDER BY symbol DESC")
+        con.execute("CREATE TABLE prices_cache AS SELECT 'B' AS symbol, ? AS trade_epoch, 5.0 AS adjClose", [day + 86400])
+        con.execute("CREATE TABLE traded_symbols AS SELECT 'B' AS symbol")
+        with du.dedup_prefer_traded("traded_symbols"):
+            check("same year, only B trades", (False, 0.0, 3))
+        con.execute("BEGIN")
+        con.execute("INSERT INTO revenue_cache VALUES ('B', 120, ?, ?)", [fy + 86400, day + 86400])
+        check("B's newer year isn't public yet", (False, 0.0, 3))
+        con.execute("UPDATE revenue_cache SET avail_epoch = ? WHERE avail_epoch > ?", [day, day])
+        check("B's newer year is public", one_grower)
+        con.execute("ROLLBACK")
+        for label, change in (
+                ("A on the cap floor", "UPDATE metrics_cache SET marketCap = 1e9 WHERE symbol = 'A'"),
+                ("A below the growth floor", "UPDATE revenue_cache SET revenue = 0.5 WHERE symbol = 'A' AND revenue = 90"),
+                ("A without a prior FY", "DELETE FROM revenue_cache WHERE symbol = 'A' AND revenue = 100")):
+            con.execute("BEGIN")
+            con.execute(change)
+            check(label, one_grower)
+            con.execute("ROLLBACK")
+
+        dc = du.DataChecks("on", bt.DATA_CHECKS)
+        tdc.cap_insert(con, [{"symbol": sym, "filing_epoch": fy, "rule": "cap_over_pf", "cap_div": 10}
+                             for sym in ("A", "B")], table="cap_check")
+        check("both twins fail check M", (False, 0.0, 2), dc)
+        events = [(e["check"], e["symbol"], e["cap_used"]) for e in dc.events]
+        if events != [("signal_cap", "A", 5e8), ("signal_cap", "B", 5e8)]:
+            out.append(f"{CYC} check M must report both lines once, got {events}")
+    return out
 
 
 def cyc_reference(ex, loader=cyc_load):
@@ -3335,7 +3406,8 @@ def main():
     checks += [(f"{t} {what}", functools.partial(fn, t)) for t in GRAHAM for what, fn in (
         ("the cut", graham_cut_failures), ("off the grid", graham_offgrid_failures),
         ("run_all", graham_runall_failures))]
-    checks += [(CYC, cyc_failures), (f"{CYC}'s rules", cyc_rules_failures), (f"{CYC}'s results", cyc_results_failures),
+    checks += [(f"{CYC}'s signal", cyc_signal_failures),
+               (CYC, cyc_failures), (f"{CYC}'s rules", cyc_rules_failures), (f"{CYC}'s results", cyc_results_failures),
                (f"{CYC} on empty data", cyc_empty_failures), (f"{CYC} main", cyc_main_failures),
                (f"{CYC} --global", functools.partial(global_failures, CYC))]
     for what, check in checks:

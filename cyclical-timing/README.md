@@ -5,7 +5,7 @@ Buy quality cyclicals only when corporate revenues confirm economic expansion.
 ## Strategy Summary
 
 **Universe:** Basic Materials + Industrials + Energy + Consumer Cyclical
-**Signal (timing):** ≥50% of cyclical stocks with positive YoY revenue growth (FY data)
+**Signal (timing):** ≥50% of qualifying cyclical securities with positive YoY revenue growth (FY data)
 **Selection (when signal is on):** Top 30 by ROE, with positive revenue growth and ROE ≥ 5%
 **Cash rule:** Cash when the signal is off, or when fewer than 10 names pass the screen or have a usable entry price
 **Rebalancing:** Annual (July). Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The current year must have become public in the 400 days to the rebalance, and the year before it ends 300 to 430 days earlier. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
@@ -22,8 +22,11 @@ Sector rotation research (Fama & French, 1997; Moskowitz & Grinblatt, 1999) show
 The expansion/contraction switch works as follows:
 
 1. At each July rebalance, compute YoY revenue growth for every qualifying cyclical stock (Basic Materials, Industrials, Energy, Consumer Cyclical) with market cap above the exchange threshold
-2. If ≥50% show positive YoY growth → **expansion confirmed → invest**
-3. If <50% → **contraction signal → hold cash**
+2. Count each ISIN once. A missing or blank ISIN falls back to the symbol. Among qualifying lines for one ISIN, take the newest eligible fiscal year, breaking ties by symbol in alphabetical order. The signal uses no entry prices.
+3. If ≥50% show positive YoY growth → **expansion confirmed → invest**
+4. If <50% → **contraction signal → hold cash**
+
+The committed results predate step 2. They count both tickers for a shared ISIN and count a symbol twice when it has two cyclical profile rows. The holdings screen already kept one line per security.
 
 When invested, select top 30 by ROE (return on equity) among stocks with positive revenue growth. Quality-within-cyclicals approach avoids commodity peak-cycle concentration that pure revenue-momentum selection creates. If fewer than 10 names qualify, or fewer than 10 of them have a usable entry price, the period is held in cash even with the signal on.
 
@@ -73,7 +76,11 @@ python3 cyclical-timing/generate_charts.py
 
 The other markets use the same pattern (with `--end-year 2025` for the committed window) with `--exchange NSE`, `TSX`, `SHZ,SHH`, `HKSE`, `JPX`, `KSC`, `ASX`, `TAI,TWO`, `STO`, `SAO`, `JNB` or `SAU`. Use `--exchange`, not `--preset`, to match the committed files. Five presets write a different universe name from the committed one (`us` writes US_MAJOR, `canada` Canada, `china` China, `taiwan` Taiwan and `southafrica` JSE), and `--preset canada` also adds TSXV.
 
-`screen.py` prints the backtest's expansion signal on one day (on or off, the share of rows that grew and their count) and, when it is on, the 30 names the backtest's own screen picks, with its listing rules, dedup and data checks, both market-cap floors on check M's checked cap. It lists them before the entry test and the cash rule, which need an entry bar the day doesn't have yet: under 10 names, or under 10 with an entry price, the backtest would hold cash. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July; on another day the screen shows what a rebalance on that day's filings would decide. Its day is the market's latest good day unless `--date` names one before today, its picks are marked provisional when it chose the day or the day's entry window isn't over, and it reads no bar from today. `scripts/test_screen_parity.py` checks its signal and picks against the backtest's own run. On a live day the dedup has no entry bar to read, so it prefers a line that traded on the 14 days to the day before its other tie-breakers; where no twin traded, the security leaves the list. The signal counts same-ISIN twins, and a symbol with a second cyclical profile row, twice (DATA_QUALITY_ISSUES.md), as the backtest does. The screen no longer has `run_screen()`, its median-growth line or `--cloud`: `screen()` returns the picks, and `--json` carries the signal.
+`screen.py` prints the backtest's expansion signal, the share and count of qualifying securities whose revenue grew, and, when the signal is on, up to 30 picks. Both market-cap floors use check M's checked cap. The screen applies the backtest's listing rules and data checks. It shows the picks before the entry test and cash rule. The backtest holds cash if fewer than 10 qualify or fewer than 10 have a usable entry price.
+
+The backtest rebalances in July. On another day the screen shows what a rebalance on that day's filings would decide. It uses the market's latest good day unless `--date` names one before today. Picks are provisional when the screen chose the day or the entry window is still open. The screen reads no bar from today.
+
+For picks on a live day, the screen prefers a line that traded in the 14 days through that day. It drops a pick with no such bar, without a replacement. This preference never changes the expansion signal. `scripts/test_screen_parity.py` checks the signal and picks against the backtest's own run. The screen no longer has `run_screen()`, its median-growth line or `--cloud`. Use `screen()` for the picks or `--json` to include the signal.
 
 ## Key Results (US, 2001–2025)
 
