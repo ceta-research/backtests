@@ -355,6 +355,8 @@ FAKE_REPOS = [   # {topic: (exchange_comparison.json, generate_charts.py, verdic
         "spy-with-symbol": ({"PAR": {"benchmark_name": "S&P 500 (SPY)"}}, LABELLED, None),
         "failed-name": ({"PAR": {"benchmark_name": "CAC 40", "error": "no data"}}, LABELLED, None),
         "failed-file": ({"universe": "PAR", "benchmark_name": "CAC 40", "error": "no data"}, LABELLED, None),
+        "us-name": ({"US_MAJOR": {"benchmark": {"name": "NASDAQ 100"}}}, LABELLED, None),
+        "us-file": ({"universe": "US_MAJOR", "benchmark_name": "NASDAQ 100"}, LABELLED, None),
         "failed-markets": (FAILED, LABELLED, "OK"),
         "stale": ({**STALE, "JPX": market([4, 6], start=2001)}, SP500, "STALE_RESULTS"),
         "stale-tie": ({**STALE, "JPX": market([9, 9], start=2001)}, SP500, "STALE_RESULTS"),
@@ -430,6 +432,7 @@ BT = "pairs-cointegration/backtest.py"
 SC = "pairs-cointegration/screen.py"
 CL = "scripts/classify_chart_bug.py"
 CASH = "cash-conversion/generate_charts.py"
+ONE_MARKET = 'market_entries({str(d["universe"]): d} if "universe" in d else d)'
 SERIES = "_benchmark_series(entry).items()"   # what the classifier's bench_series reads
 OLD_CONTENT = '"..", "ts-content-creator", "content", "_current", '
 
@@ -535,8 +538,12 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
     ("classifier takes the first US entry, priced or not", CL, "k in US_KEYS and bench_series(v)", "k in US_KEYS",
      classify_failures),
     ("classifier reads failed markets", CL, ' and "error" not in v', "", classify_failures),
-    ("classifier reads a failed one-market file", CL, 'market_entries({topic: d} if "universe" in d else d)',
-     '({topic: d} if "universe" in d else market_entries(d))', classify_failures),
+    ("classifier reads a failed one-market file", CL, ONE_MARKET,
+     '({str(d["universe"]): d} if "universe" in d else market_entries(d))', classify_failures),
+    ("classifier reads a one-market file under no market", CL, ONE_MARKET,
+     'market_entries({topic: d} if "universe" in d else d)', classify_failures),
+    ("classifier takes a US entry's name", CL, "for k, v in entries.items() if k not in US_KEYS}",
+     "for k, v in entries.items()}", classify_failures),
     ("classifier reads string names alone", CL, "_benchmark_names(v)",
      '[n for n in (v.get("benchmark_name"), v.get("benchmark")) if isinstance(n, str)]', classify_failures),
     ("classifier ignores a dict's symbol", CL, "_benchmark_names(v)",

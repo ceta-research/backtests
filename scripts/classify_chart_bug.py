@@ -68,9 +68,10 @@ def market_entries(d):
     return {k: v for k, v in d.items() if isinstance(v, dict) and "error" not in v}
 
 
-def us_entry(entries):
-    """The first US entry with a benchmark series."""
-    return next((v for k, v in entries.items() if k in US_KEYS and bench_series(v)), None)
+def split_markets(entries):
+    """(the first US entry with a benchmark series, or None; the non-US entries)."""
+    us = next((v for k, v in entries.items() if k in US_KEYS and bench_series(v)), None)
+    return us, {k: v for k, v in entries.items() if k not in US_KEYS}
 
 
 def series_differ(a, b):
@@ -103,15 +104,12 @@ def comparison_is_stale(topic):
         return False, 0, 0
     if not isinstance(d, dict):
         return False, 0, 0
-    entries = market_entries(d)
-    us = us_entry(entries)
+    us, regional = split_markets(market_entries(d))
     if us is None:
         return False, 0, 0
     us_series = bench_series(us)
     local = ident = 0
-    for k, v in entries.items():
-        if k in US_KEYS:
-            continue
+    for v in regional.values():
         differs = series_differ(bench_series(v), us_series)
         if differs:
             local += 1
@@ -130,18 +128,15 @@ def topic_is_affected(topic):
             continue
         if not isinstance(d, dict):
             continue
-        entries = market_entries({topic: d} if "universe" in d else d)
-        for v in entries.values():
+        us, regional = split_markets(market_entries({str(d["universe"]): d} if "universe" in d else d))
+        for v in regional.values():
             name = next(iter(_benchmark_names(v)), None)
             if name and not _recorded_benchmark_is_spy({"benchmark_name": name}):
                 names.add(name)
-        us = us_entry(entries)
         if us is None:
             continue
         us_series = bench_series(us)
-        for k, v in entries.items():
-            if k in US_KEYS:
-                continue
+        for k, v in regional.items():
             if (series_differ(bench_series(v), us_series)
                     and len(v["annual_returns"]) == len(us["annual_returns"])):
                 differs.add(k)
