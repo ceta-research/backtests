@@ -5153,6 +5153,57 @@ class ListingGuard:
 
 
 # ---------------------------------------------------------------------------
+# First-bar rule fb-1 (METHODOLOGY.md, Listing Date): a screen ranks only the lines with a stock_eod row on or before
+# its date. No topic runs it yet: every topic takes it in one library-wide rerun.
+
+class FirstBarRule(RowGuard):
+    """The first-bar rule on one pool of lines (a book's, or a signal's). Apply pool_sql before every step that sets one
+    line against another or counts lines, inside the ranked query too: METHODOLOGY.md, Listing Date, "Where it goes"."""
+
+    VERSION = "fb-1"
+    RULE = ("At each rebalance, lines with no stock_eod row dated on or before that date leave the pool before "
+            "ranking. The next names hold their slots.")
+    REASONS = ("no_bar_yet", "no_bars")
+
+    def __init__(self):
+        super().__init__(self.RULE, self.REASONS)
+        self.first, self.left = {}, {}
+
+    def load(self, client, con, sym_filter_sql, verbose=False):
+        """Read each line's first dated bar into this object, whatever its price or volume. Return the line count."""
+        self.first, self.left, self.periods = {}, {}, {}
+        con.execute("DROP TABLE IF EXISTS _first_bars")
+        n = query_parquet(client, f"""
+            SELECT symbol, MIN(dateEpoch) AS first_epoch
+            FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL
+            GROUP BY symbol""", con, "_first_bars", verbose=verbose)
+        if not n:
+            raise RuntimeError("The first-bar query returned no dated bars.")
+        if getattr(client, "last_query_cut", None):
+            raise RuntimeError("The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
+        self.first = dict(con.execute("SELECT symbol, first_epoch FROM _first_bars").fetchall())
+        con.execute("DROP TABLE _first_bars")
+        return n
+
+    def pool_sql(self, con, pool, params, target_date):
+        """Record and exclude lines with no dated bar by target_date, replacing any earlier record for the date."""
+        if not self.first:
+            raise RuntimeError("Load first bars before screening.")
+        symbols = con.execute(f"SELECT DISTINCT symbol FROM ({pool}) _pool ORDER BY symbol", params).fetchall()
+        cut = utc_epoch(target_date)
+        dropped = [s for s, in symbols if s not in self.first or self.first[s] > cut]
+        self.left[target_date.isoformat()] = dropped
+        self.record([(s, "no_bar_yet" if s in self.first else "no_bars") for s in dropped], target_date)
+        return without_lines_sql(pool, dropped)
+
+    def block(self):
+        periods = Counter(s for dropped in self.left.values() for s in dropped)
+        lines = [{"symbol": s, "first_bar": utc_date(self.first[s]).isoformat() if s in self.first else None,
+                  "periods": n} for s, n in sorted(periods.items())]
+        return {"version": self.VERSION, **super().block(), "lines": lines}
+
+
+# ---------------------------------------------------------------------------
 # Lag rules (METHODOLOGY.md, Filing Lag): the day a fiscal-year row becomes readable. Each version is frozen once a
 # topic's committed results store it: lr-1 dates a leg's rows with one count, lr-2 each row by its line's exchange.
 

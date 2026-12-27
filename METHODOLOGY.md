@@ -400,7 +400,9 @@ Known limits:
 
 ### Listing Date
 
-A company's fiscal-year rows can start years before its shares trade on the leg's exchange: from a prospectus, from a parent, or from its line on another market. A China A-share line of a company listed only in Hong Kong is one example, and so is Tokyo Metro, which listed in 2024. A screen that reads those rows picks a line nobody could buy, and its slot stays empty. Rising-yield runs listing guard `lg-1` (`ListingGuard` in `data_utils.py`); every other topic screens as before until its own rerun.
+A company's fiscal-year rows can start years before its shares trade on the leg's exchange: from a prospectus, from a parent, or from its line on another market. A China A-share line of a company listed only in Hong Kong is one example, and so is Tokyo Metro, which listed in 2024. A screen that reads those rows picks a line nobody could buy, and its slot stays empty. Rising-yield runs listing guard `lg-1` (`ListingGuard` in `data_utils.py`); every other topic screens as before. One rerun of the whole library will put every topic on the first-bar rule `fb-1` below.
+
+**lg-1 (rising-yield).**
 
 - **The rule.** At each rebalance, a line of the screen's ranked pool leaves the pool before the top-N cut when both hold:
   - its first fetched bar comes after the rebalance's entry window (the window `get_prices` reads);
@@ -412,6 +414,16 @@ A company's fiscal-year rows can start years before its shares trade on the leg'
   - a line on `RELISTED_V1`, the hand list of relisted lines and successors. Each of those carries a later listing's ipoDate, while the company, or the predecessor whose rows the line carries, traded on the exchange before it; a line whose sources leave that open stays on the list too. Each entry names the predecessor line, its span and a source.
 - **Bound.** `max_years` can keep a line whose ipoDate is that many years or more after the date. It is None (no bound), since most such lines are real later listings.
 - **Record.** The results file's `listing_guard` block holds the rule, the relisted list, and per rebalance each line that left, with its ipoDate and first bar, and each relisted line kept. Being a screen input, the block is equal in drop, ltp and both. The rule reads only the fetched windows, so a line that lists after the last one shows no bar and stays.
+
+**fb-1 (the library-wide rerun).** First-bar rule `fb-1` (`FirstBarRule` in `data_utils.py`) replaces lg-1 with a plainer test, and no topic runs it yet: every topic takes it in one library-wide rerun, not at a rerun of its own before that, and rising-yield drops lg-1 then.
+
+- **The rule.** A screen ranks only the lines with a `stock_eod` row on or before the rebalance date. A line whose first row is later, or that has none, leaves the pool, and the next names hold their slots. Whether a line passes is known on the rebalance date itself. Any row counts, whatever its price or volume. A line that has stopped trading stays, and the entry test decides on it as before.
+- **The first row** comes from its own query over the full price history (`load`), since a topic's price cache holds only the rebalance windows. An empty result, or one the plan's row cap cut, stops the leg: a missing line would read as one with no bars.
+- **Where it goes.** `pool_sql` comes before every step that sets one line against another or counts lines: the same-security dedup, any rank, percentile or quantile, any median, average or count over a sector, an industry or the market, the minimum-name count and the top-N cut. Many screens take such a step inside their ranked query, and there the rule goes on the lines that feed the step, not on the query's result. Examples are magic-formula's two ranks, asset-light's three percentiles, pe-mean-revert's sector medians, and industry-leader's industry average and count. A signal worked out from a query of its own, such as cyclical-timing's share of growing companies, needs the rule on that query too. A company whose preferred line isn't listed yet is then held through its listed one. The same pool goes to `DataChecks.twins`. A topic that puts two pools through the rule on one date (two books, or a signal and a book) uses one rule object for each. A live screen that runs its own SQL needs the rule there too.
+- **Record.** The `first_bar_rule` block holds the rule's text, the lines that left with their first bar and the number of rebalances, and the counts per rebalance under `no_bar_yet` and `no_bars`. It counts every line the pool lost, not only those that would have made the cut.
+- **Limits.** A hole in the vendor's history reads like a late listing: 159 TSX, 84 NASDAQ, 64 JNB, 57 JPX, 51 IST and 21 NYSE lines with fiscal-year rows and an ipoDate before 2026 had a first bar on or after 2026-04-01 when counted on 2026-12-26. Under lg-1 such a line keeps an empty slot, and under fb-1 only the record shows it, so read the block's `lines` at a rerun. A reused ticker's older bars count as the line's own unless the universe rules start it later.
+
+Gate 20 of `scripts/verify_floor_guard.py` lists the topics on the rule (none yet) and the 18 it doesn't apply to: event studies, sector ETF books, pairs and the intraday scalp. It counts the rest as pending.
 
 ### Dividend Yield Handling
 
