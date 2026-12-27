@@ -96,6 +96,7 @@ import argparse
 import ast
 import contextlib
 import copy
+import functools
 import glob
 import hashlib
 import importlib.util
@@ -124,8 +125,10 @@ from data_utils import (DATA_CHECKS_V1, DataChecks, clean_price_cache, mark_nvdr
                         isin_dedup_sql, nvdr_twins_sql, apply_cap_rule, cap_check_sql, empty_cap_check,
                         filter_returns, get_prices, get_benchmark_return, remove_price_oscillations,
                         utc_epoch as ep, utc_date, CAP_INPUTS_DDL)
+from bulk_rows import insert_rows   # noqa: E402
 from gate_ltp import check_stage_a, has_ltp_keys, strip_ltp, first_diff   # noqa: E402
 import scan_results_invariant as sri   # noqa: E402
+from shares import share   # noqa: E402
 from verify_floor_guard import (dc_wiring, dc_uses, dc_results_problem, dc_committed_problems,  # noqa: E402
                                 writes_turnover, writes_lag_rule, lag_block, DATA_CHECKS_TOPICS)
 from test_floor_guard import NO_RETURN_CAP   # noqa: E402
@@ -2376,29 +2379,27 @@ def synthetic_source():
     names = FILLERS + SPECIAL
     # one FY cap per company: an NVDR shares its ordinary line's, every other line has its own
     cap_of = {s: 5e10 + 1e7 * names.index(s.replace("-R.BK", ".BK")) for s in names}
+    profile, ratios, metrics, income, eod, raw = [], [], [], [], [], []
     for s in names:
-        src.execute("INSERT INTO profile VALUES (?, 'SET', 'TH', ?, 'Industrials', 5e10, TRUE, 'THB')", [s, ISIN[s]])
+        profile.append((s, "SET", "TH", ISIN[s], "Industrials", 5e10, True, "THB"))
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
             k = y - 1998
-            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, ?)", [s, fy.isoformat(), ep(fy), 20.0 * 0.85 ** k])
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap_of[s]])
+            key = (s, "FY", fy.isoformat(), ep(fy))
+            ratios.append((*key, 20.0 * 0.85 ** k))
+            metrics.append((*key, 0.2, 0.1, cap_of[s]))
             ni, eps, sh = (1.47e6, 124.0, 593233.0) if s == "INFL.BK" else (2e9, 2.0, 1e9)
-            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, ?, ?, ?, ?)",
-                        [s, fy.isoformat(), ep(fy), 1000.0 * 1.05 ** k, ni, eps, sh, (fy + timedelta(days=60)).isoformat()])
+            income.append((*key, 1000.0 * 1.05 ** k, ni, eps, sh, (fy + timedelta(days=60)).isoformat()))
             if s == "INFL.BK":   # the 20 bars before each period end: pf 750, u 1.9e-4, k 50
                 for day in weekdays(fy - timedelta(days=29), fy):
-                    src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 2767.5, 2767.5, ?)",
-                                [s, day.isoformat(), ep(day), 1.9e-4 * 5e10 / 2767.5])
-                    src.execute("INSERT INTO stock_prices_non_split_adjusted_daily VALUES (?, ?, ?, 3.69, 1)",
-                                [s, day.isoformat(), ep(day)])
+                    eod.append((s, day.isoformat(), ep(day), 2767.5, 2767.5, 1.9e-4 * 5e10 / 2767.5))
+                    raw.append((s, day.isoformat(), ep(day), 3.69, 1.0))
     src.execute("INSERT INTO splits_calendar VALUES ('A05.BK', '2019-03-01', ?, 2, 1)", [ep(date(2019, 3, 1))])
     src.execute("INSERT INTO splits_calendar VALUES ('A07.BK', '2019-06-03', ?, 1, 5)", [ep(date(2019, 6, 3))])
     fy10 = date(2010, 12, 31)
     for day in weekdays(fy10 - timedelta(days=29), fy10):
-        src.execute("INSERT INTO stock_eod VALUES ('A07.BK', ?, ?, 50.0, 50.0, 10.0)", [day.isoformat(), ep(day)])
-        src.execute("INSERT INTO stock_prices_non_split_adjusted_daily VALUES ('A07.BK', ?, ?, 50.0, 10)",
-                    [day.isoformat(), ep(day)])
+        eod.append(("A07.BK", day.isoformat(), ep(day), 50.0, 50.0, 10.0))
+        raw.append(("A07.BK", day.isoformat(), ep(day), 50.0, 10.0))
     rows = []
     for d in du.generate_rebalance_dates(2000, 2025, "quarterly"):
         for day in weekdays(d, d + timedelta(days=11)):
@@ -2417,8 +2418,11 @@ def synthetic_source():
     for day in weekdays(date(2018, 4, 13), date(2018, 5, 15)):    # DLST.BK trades until its delisting
         rows.append(("DLST.BK", day, price("DLST.BK", day) * 0.8, 1e5))
     rows.append(("DLST.BK", date(2018, 5, 16), price("DLST.BK", date(2018, 4, 2)) * 1.5, 0.0))   # a stale print
-    src.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)",
-                    [(s, day.isoformat(), ep(day), p, p, v) for s, day, p, v in rows])
+    eod += [(s, day.isoformat(), ep(day), p, p, v) for s, day, p, v in rows]
+    for table, new in (("profile", profile), ("financial_ratios", ratios), ("key_metrics", metrics),
+                       ("income_statement", income), ("stock_eod", eod),
+                       ("stock_prices_non_split_adjusted_daily", raw)):
+        insert_rows(src, table, new)
     return src
 
 
@@ -2446,11 +2450,9 @@ def rule_columns(src):
 
 def window_bars(src, s):
     """A line's bars in every quarterly rebalance window, with no volume on the leg's closed days."""
-    for d in du.generate_rebalance_dates(2000, 2025, "quarterly"):
-        for day in weekdays(d, d + timedelta(days=11)):
-            p = price(s, day)
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)",
-                        [s, day.isoformat(), ep(day), p, p, 0.0 if day in CLOSED else 1e5])
+    insert_rows(src, "stock_eod", [(s, day.isoformat(), ep(day), price(s, day), price(s, day), 0.0 if day in CLOSED else 1e5)
+                                   for d in du.generate_rebalance_dates(2000, 2025, "quarterly")
+                                   for day in weekdays(d, d + timedelta(days=11))])
 
 
 def defensive_source():
@@ -4176,8 +4178,8 @@ HAND_TOPIC_MUTANTS = {
 }
 
 
-def hand_mutant_failures(tmp, srcs):
-    """Each hand-list mutant (HAND_*, DC4_DU, JOINT_FR and VERSION_FR_MUTANTS) must fail its check."""
+def hand_mutant_failures(tmp):
+    """Each hand-list mutant (HAND_DU, HAND_FR, DC4_DU, JOINT_FR and VERSION_FR_MUTANTS) must fail its check."""
     f = []
     review = os.path.join("scripts", "factor_review.py")
     for g, (name, muts, check) in enumerate((("data_utils.py", HAND_DU_MUTANTS, hand_unit_failures),
@@ -4196,13 +4198,6 @@ def hand_mutant_failures(tmp, srcs):
                     f.append(f"hand mutant {label} passes every check")
             except Exception as e:   # a crash proves nothing about the check
                 f.append(f"hand mutant {label} crashes the check: {type(e).__name__}: {e}")
-    for label, (topic, old, new) in HAND_TOPIC_MUTANTS.items():
-        src = open(os.path.join(ROOT, topic, "backtest.py")).read()
-        if src.count(old) != 1:
-            f.append(f"hand mutant {label}: anchor found {src.count(old)} times")
-            continue
-        if not hand_topic_failures(topic, srcs.get(topic, srcs[None]), tmp, mod_src=src.replace(old, new, 1)):
-            f.append(f"hand mutant {label} passes every check")
     return f
 
 
@@ -4669,20 +4664,8 @@ def gate15_results_mutant_failures(tmp):
     return f
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--base", default=BASE, help=f"commit the shared code is compared against (default {BASE})")
-    args = ap.parse_args()
-    ran = []
-
-    def expect(name, failures):
-        check(failures == [], f"{name}: {failures}")
-        ran.append(name)
-
-    def expect_fail(name, failures):
-        check(failures != [], f"must-fail mutant passed: {name}")
-        ran.append(f"mutant {name}")
-
+def unit_checks(expect, expect_fail):
+    """Every check on made-up rows, without a topic's run."""
     # T
     expect("T EASTW-R entry", eastw_failures())
     expect_fail("T stubbed (EASTW-R books +250.9%)", eastw_failures(no_clean))
@@ -4765,12 +4748,15 @@ def main():
     clean, _ = filter_returns([("A", 10.0, 35.0, 1e9), ("B", 10.0, 56.2, 1e9), ("C", 0.5, 9.0, 1e9),
                                ("D", 10.0, None, 1e9)], max_single_return=None)
     check([s for s, _, _ in clean] == ["A", "B"], "None keeps +250% and +462%, entry and exit rules still apply")
-    ran.append("filter_returns None")
-    # shared code against BASE
-    stale = (f"data_utils differs from the base {args.base} outside the data-checks surface. If that change "
+    expect("filter_returns None", [])
+
+
+def base_checks(expect, ref):
+    """The shared code against the commit ref."""
+    stale = (f"data_utils differs from the base {ref} outside the data-checks surface. If that change "
              "is intended and has had its own review, pass --base <the commit that made it> or move BASE there")
     with tempfile.TemporaryDirectory() as tmp:
-        base, base_src = load_base(tmp, args.base)
+        base, base_src = load_base(tmp, ref)
         for name, failures in (("ast identity", ast_failures(base_src)),
                                ("isin_dedup_sql(twin_key=False) identity", dedup_identity_failures(base)),
                                ("filter_returns default identity (10,000 random books)", filter_identity_failures(base)),
@@ -4778,59 +4764,115 @@ def main():
             expect(name, failures + ([stale] if failures else []))
         retries = ast_failures(base_src.replace("max_retries=3):", "max_retries=1):"))
         check("query_parquet changed" in retries, f"another query_parquet edit fails ast identity: {retries}")
-    # every opted-in topic end to end, and gate 15
-    srcs = {"defensive-quality": defensive_source(), "asset-growth": asset_growth_source(),
-            "fcf-conversion": fcf_source(), "52-week-high": wh52_source(), "dividend-growth": dg_source(),
-            "rising-yield": ry_source()}
-    src = synthetic_source()
-    with tempfile.TemporaryDirectory() as tmp:
-        for t in DATA_CHECKS_TOPICS:
-            expect(f"{t} end to end", topic_failures(t, srcs.get(t, src), tmp))
-            expect(f"{t} full holdings", holdings_full_failures(t, srcs.get(t, src), tmp))
+
+
+SOURCES = {"defensive-quality": defensive_source, "asset-growth": asset_growth_source, "fcf-conversion": fcf_source,
+           "52-week-high": wh52_source, "dividend-growth": dg_source, "rising-yield": ry_source}
+built = functools.cache(lambda make: make())
+
+
+def leg(topic):
+    """The topic's made-up leg, built once."""
+    return built(SOURCES.get(topic, synthetic_source))
+
+
+def topic_cases(expect, expect_fail):
+    """Every opted-in topic end to end, and gate 15: a list of calls that take a temp folder, which share() splits."""
+    cases = []
+
+    def add(run, *args):
+        cases.append(lambda tmp: run(tmp, *args))
+
+    def whole(tmp, name, failures, topic):
+        expect(name, failures(topic, leg(topic), tmp))
+
+    def rules(tmp, name, failures, topic):
+        expect(name, failures(leg(topic), tmp))
+
+    def older_rules(tmp, name, failures, topic, v):
+        mod = load_topic(topic)
+        mod.UNIVERSE_RULES = getattr(du, f"UNIVERSE_RULES_V{v}")
+        expect_fail(name, failures(leg(topic), tmp, mod=mod, tag=f".ur{v}"))
+
+    def mutant_of(tmp, topic, old, new, name):
+        text = open(os.path.join(ROOT, topic, "backtest.py")).read()
+        check(text.count(old) == 1, f"{topic} mutant's anchor once: {old}")
+        return topic_from_text(text.replace(old, new), tmp, name)
+
+    def older_checks(tmp):
         dc1 = load_topic("fcf-conversion")
         dc1.DATA_CHECKS = du.DATA_CHECKS_V1
-        header = topic_failures("fcf-conversion", srcs["fcf-conversion"], tmp, mod=dc1, tag=".dc1")
+        header = topic_failures("fcf-conversion", leg("fcf-conversion"), tmp, mod=dc1, tag=".dc1")
         expect_fail("fcf-conversion on dc-1's data checks", header)
         check(any("header" in x for x in header), f"fcf-conversion on dc-1 fails for its header: {header}")
-        expect("defensive-quality universe rules end to end", defensive_rules_failures(srcs["defensive-quality"], tmp))
-        expect("asset-growth universe rules ur-2 and prior-year guard end to end",
-               asset_growth_rules_failures(srcs["asset-growth"], tmp))
-        ur1 = load_topic("asset-growth")
-        ur1.UNIVERSE_RULES = du.UNIVERSE_RULES_V1
-        expect_fail("asset-growth on ur-1's rules (GUD.AX held, JUP.L and A12.BK removed)",
-                    asset_growth_rules_failures(srcs["asset-growth"], tmp, mod=ur1, tag=".ur1"))
-        expect("fcf-conversion universe rules ur-3 and statement pair guard end to end",
-               fcf_rules_failures(srcs["fcf-conversion"], tmp))
-        ur2 = load_topic("fcf-conversion")
-        ur2.UNIVERSE_RULES = du.UNIVERSE_RULES_V2
-        expect_fail(f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)",
-                    fcf_rules_failures(srcs["fcf-conversion"], tmp, mod=ur2, tag=".ur2"))
-        expect("rising-yield universe rules ur-6, its SAO class twin, prior-year guard, yield rule and listing guard "
-               "end to end",
-               ry_rules_failures(srcs["rising-yield"], tmp))
-        for v, held in ((5, "APOS"), (4, "APOS and MFIC")):
-            older = load_topic("rising-yield")
-            older.UNIVERSE_RULES = getattr(du, f"UNIVERSE_RULES_V{v}")
-            expect_fail(f"rising-yield on ur-{v}'s rules ({held} held)",
-                        ry_rules_failures(srcs["rising-yield"], tmp, mod=older, tag=f".ur{v}"))
-        ry_text = open(os.path.join(ROOT, "rising-yield", "backtest.py")).read()
-        for i, (label, (old, new)) in enumerate(RY_WIRING_MUTANTS.items()):
-            check(ry_text.count(old) == 1, f"rising-yield wiring mutant anchor once: {label}")
-            m = topic_from_text(ry_text.replace(old, new), tmp, f"ry_wiring_{i}")
-            expect_fail(f"rising-yield, {label}", ry_rules_failures(srcs["rising-yield"], tmp, mod=m, tag=f".w{i}"))
-        # without the call a run with data checks on still completes (the uncapped arm raises): its book must fail
-        call, text = "ur.mark_twins(con)", open(os.path.join(ROOT, "fcf-conversion", "backtest.py")).read()
-        check(text.count(call) == 1, f"fcf-conversion calls {call} once (the mutant's anchor)")
-        no_twins = topic_from_text(text.replace(call, "None"), tmp, "no_twins_fcf_conversion")
+
+    def wiring(tmp, i, label, old, new):
+        m = mutant_of(tmp, "rising-yield", old, new, f"ry_wiring_{i}")
+        expect_fail(f"rising-yield, {label}", ry_rules_failures(leg("rising-yield"), tmp, mod=m, tag=f".w{i}"))
+
+    # without the call a run with data checks on still completes (the uncapped arm raises): its book must fail
+    def no_twins(tmp):
+        call = "ur.mark_twins(con)"
+        m = mutant_of(tmp, "fcf-conversion", call, "None", "no_twins_fcf_conversion")
         expect_fail(f"fcf-conversion with {call} removed ({AG_BR_PREF} not standing in)",
-                    stand_in_failures(run_topic("fcf-conversion", srcs["fcf-conversion"], "drop", "on", tmp,
-                                                tag=".notwins", mod=no_twins)[0]))
-        for t in DATA_CHECKS_TOPICS:
-            expect(f"H {t} on a dc-3 hand list end to end", hand_topic_failures(t, srcs.get(t, src), tmp))
-        expect("H mutants each fail a check", hand_mutant_failures(tmp, {None: src, **srcs}))
-        expect("gate 15 results mutants each fail a check", gate15_results_mutant_failures(tmp))
-        expect("dc-3 same_bars end to end and gate 15 refusal", same_bars_e2e_failures(tmp))
-    expect("gate 15 on the real topics and mutants", gate15_failures())
+                    stand_in_failures(run_topic("fcf-conversion", leg("fcf-conversion"), "drop", "on", tmp,
+                                                tag=".notwins", mod=m)[0]))
+
+    def hand_mutant(tmp, label, topic, old, new):
+        src = open(os.path.join(ROOT, topic, "backtest.py")).read()
+        check(src.count(old) == 1, f"hand mutant {label}: anchor found {src.count(old)} times")
+        expect_fail(f"H {label}", hand_topic_failures(topic, leg(topic), tmp, mod_src=src.replace(old, new, 1)))
+
+    for t in DATA_CHECKS_TOPICS:
+        add(whole, f"{t} end to end", topic_failures, t)
+    for t in DATA_CHECKS_TOPICS:
+        add(whole, f"{t} full holdings", holdings_full_failures, t)
+    add(older_checks)
+    add(rules, "defensive-quality universe rules end to end", defensive_rules_failures, "defensive-quality")
+    add(rules, "asset-growth universe rules ur-2 and prior-year guard end to end", asset_growth_rules_failures,
+        "asset-growth")
+    add(older_rules, "asset-growth on ur-1's rules (GUD.AX held, JUP.L and A12.BK removed)",
+        asset_growth_rules_failures, "asset-growth", 1)
+    add(rules, "fcf-conversion universe rules ur-3 and statement pair guard end to end", fcf_rules_failures,
+        "fcf-conversion")
+    add(older_rules, f"fcf-conversion on ur-2's rules ({FCF_RECEIPT[0]} held)", fcf_rules_failures, "fcf-conversion", 2)
+    add(rules, "rising-yield universe rules ur-6, its SAO class twin, prior-year guard, yield rule and listing guard "
+        "end to end", ry_rules_failures, "rising-yield")
+    for v, held in ((5, "APOS"), (4, "APOS and MFIC")):
+        add(older_rules, f"rising-yield on ur-{v}'s rules ({held} held)", ry_rules_failures, "rising-yield", v)
+    for i, (label, (old, new)) in enumerate(RY_WIRING_MUTANTS.items()):
+        add(wiring, i, label, old, new)
+    add(no_twins)
+    for t in DATA_CHECKS_TOPICS:
+        add(whole, f"H {t} on a dc-3 hand list end to end", hand_topic_failures, t)
+    for label, (topic, old, new) in HAND_TOPIC_MUTANTS.items():
+        add(hand_mutant, label, topic, old, new)
+    for name, failures in (("H mutants each fail a check", hand_mutant_failures),
+                           ("gate 15 results mutants each fail a check", gate15_results_mutant_failures),
+                           ("dc-3 same_bars end to end and gate 15 refusal", same_bars_e2e_failures),
+                           ("gate 15 on the real topics and mutants", lambda tmp: gate15_failures())):
+        cases.append(lambda tmp, name=name, failures=failures: expect(name, failures(tmp)))
+    return cases
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--base", default=BASE, help=f"commit the shared code is compared against (default {BASE})")
+    args = ap.parse_args()
+    ran = []
+
+    def expect(name, failures):
+        check(failures == [], f"{name}: {failures}")
+        ran.append(name)
+
+    def expect_fail(name, failures):
+        check(failures != [], f"must-fail mutant passed: {name}")
+        ran.append(f"mutant {name}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for case in share([lambda tmp: unit_checks(expect, expect_fail), lambda tmp: base_checks(expect, args.base),
+                           *topic_cases(expect, expect_fail)]):
+            case(tmp)
     print("\n".join(f"ok {r}" for r in ran))
     print(f"test_data_checks: PASS ({len(ran)} checks)")
 

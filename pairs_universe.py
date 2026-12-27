@@ -29,7 +29,7 @@ from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_
                         remove_price_oscillations, utc_date, utc_epoch)
 
 LAG_RULES = LAG_RULES_V2
-LISTED_GRACE_DAYS = 10        # a line's last formation-year bar is at most this far before year end
+LISTED_GRACE_DAYS = 10        # the last positive-volume bar is at most this far before year end
 FX_MAX_STALE_DAYS = 7         # newest USDxxx close on/before formation year end, at most this old
 ENTRY_WINDOW_DAYS = 10        # entry bar: first bar in [T + offset, T + offset + this], as get_prices
 COST_CAP_MAX_AGE_DAYS = 540   # maximum age of the FY period end on 1 January of the trading year
@@ -41,7 +41,8 @@ SUB_UNITS = {"GBp": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
 # results_blocks adds the run's top_n_per_sector and min_formation_bars to the universe_rule block.
 UNIVERSE_NOTES = {
     "rule": "per formation year: lines with a sector and an FY filing of any date (not point-in-time), "
-            "funds out, listed through the year and traded; one line per security and per company; "
+            "funds out, listed through the year (a bar with volume above zero within "
+            f"{LISTED_GRACE_DAYS} days of its end) and traded; one line per security and per company; "
             "top N per sector by size",
     "filing": "operating-company test: at least one FY key_metrics row with a market cap, dated at any "
               "time, so a filing first made after the formation year admits a line to that year",
@@ -266,7 +267,8 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
     print("  Fetching formation-year bar statistics...")
     counts["bar_stats"] = _fetch(client, f"""
         SELECT symbol, CAST(YEAR(CAST(date AS DATE)) AS INTEGER) AS yr,
-               COUNT(DISTINCT dateEpoch) AS n_days, CAST(MAX(dateEpoch) AS BIGINT) AS last_epoch,
+               COUNT(DISTINCT dateEpoch) AS n_days,
+               CAST(MAX(dateEpoch) FILTER (WHERE volume > 0) AS BIGINT) AS last_epoch,
                MEDIAN(COALESCE(close * volume, 0)) AS med_tv
         FROM stock_eod
         WHERE date >= '{fys[0]}-01-01' AND date <= '{fys[-1]}-12-31' AND adjClose > 0
@@ -403,7 +405,7 @@ def candidates_sql(year, offset_days, min_leg_price, top_n, min_days):
     """Local SELECT of trading year `year`'s candidates: yr, symbol, sector, company, size_usd, cap_usd.
 
     Reads fetch_universe()'s tables; no ORDER BY. A line qualifies when it has min_days bars in the
-    formation year with the last one inside the year's final LISTED_GRACE_DAYS, a positive median
+    formation year, a positive-volume bar within LISTED_GRACE_DAYS of year end, a positive median
     daily close x volume and a USD rate. One line per ISIN (isin_dedup_sql), then per company, then
     the top_n of each sector by size_usd. cap_usd is NULL without a filing or a rate.
     """
@@ -482,7 +484,10 @@ def fetch_prices(cr, con, symbols, bench_symbols, verbose=False):
 
 def load_delist_bounds(cr):
     """{symbol: delisted date} from delisted_companies: LtpExits' query, retries and latest-row rule."""
-    return LtpExits(cr, None).delisted
+    delisted = LtpExits(cr, None).delisted
+    if getattr(cr, "last_query_cut", None):
+        raise RuntimeError("The plan's row cap cut the delisting dates. Missing lines would look like listed ones.")
+    return delisted
 
 
 def _leg_bound(symbol, anchor, on_or_before, bounds):
@@ -531,7 +536,7 @@ class PairLtp(LtpExits):
     LtpExits fills one leg at a time, which would price a dead leg in June and its partner in
     December. This keeps LtpExits' results block (results_block, read unchanged by
     scripts/gate_ltp.py) and counts everything in pairs. bounds: load_delist_bounds()'s map.
-    pairs-fundamentals uses fill(); pairs-zscore and pairs-multi-pair use bound() and close().
+    pairs-fundamentals uses bound() at entry and fill(); pairs-zscore and pairs-multi-pair use bound() and close().
     """
 
     SOURCE = "last common bar of the pair"
