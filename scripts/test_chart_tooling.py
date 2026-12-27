@@ -358,6 +358,9 @@ FAKE_REPOS = [   # {topic: (exchange_comparison.json, generate_charts.py, verdic
         "us-name": ({"US_MAJOR": {"benchmark": {"name": "NASDAQ 100"}}}, LABELLED, None),
         "us-file": ({"universe": "US_MAJOR", "benchmark_name": "NASDAQ 100"}, LABELLED, None),
         "failed-markets": (FAILED, LABELLED, "OK"),
+        "failed-and-stale": ({**FAILED, "US_MAJOR": market([2, 4], error="no data")}, LABELLED, "OK"),
+        "unpriced-markets": ({"US_MAJOR": market([2, 4]), "NSE": market([5, 7]), "JPX": market(), "LSE": market()},
+                             LABELLED, "OK"),
         "stale": ({**STALE, "JPX": market([4, 6], start=2001)}, SP500, "STALE_RESULTS"),
         "stale-tie": ({**STALE, "JPX": market([9, 9], start=2001)}, SP500, "STALE_RESULTS"),
     },
@@ -552,6 +555,9 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
      "_recorded_benchmark_is_spy(v)", classify_failures),
     ("classifier spells the S&P 500 two ways", CL, '_recorded_benchmark_is_spy({"benchmark_name": name})',
      'name in ("S&P 500", "SPY")', classify_failures),
+    ("classifier counts failed markets as stale", CL, "split_markets(market_entries(d))",
+     "split_markets({k: v for k, v in d.items() if isinstance(v, dict)})", classify_failures),
+    ("classifier counts unpriced markets as stale", CL, "elif differs is False:", "else:", classify_failures),
     ("classifier needs a stale majority", CL, "ident >= max(local, 1)", "ident > max(local, 1)", classify_failures),
 ]
 
