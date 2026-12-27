@@ -2,19 +2,12 @@
 
 Every scripts/test_*.py imports this module before anything outside the standard library.
 OpenBLAS reads its limit when NumPy loads, and DuckDB starts threads when a connection opens.
-
-DuckDB also tries to import pandas for every value bound to a query, and Python searches all of sys.path again
-each time it isn't installed. Marking it absent stops the search: 1.9 ms to 0.2 ms for a four-value insert.
 """
 import functools
-import importlib.util
 import os
-import sys
 
 THREADS = 4
 os.environ.setdefault("OPENBLAS_NUM_THREADS", str(THREADS))
-if importlib.util.find_spec("pandas") is None:
-    sys.modules["pandas"] = None
 
 import duckdb  # noqa: E402
 

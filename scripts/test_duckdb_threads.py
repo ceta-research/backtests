@@ -9,7 +9,6 @@ import and at most 8 more for each open connection, and the settings read back a
 which starts no threads, the config of each open is read: 2.x gets both caps, 1.x, which refuses async_threads,
 gets threads alone and has its default connection shrunk, a caller's own config wins, and the database and
 read_only go through by position and by keyword. OPENBLAS_NUM_THREADS is set only when the user hasn't.
-pandas is marked absent only where it isn't installed.
 
 Every scripts/test_*.py imports the helper before anything outside the standard library, and so does the
 child test_latest_window_topics.py starts.
@@ -20,7 +19,6 @@ Usage:
     python scripts/test_duckdb_threads.py
 """
 import ast
-import importlib.util
 import json
 import os
 import pathlib
@@ -81,9 +79,6 @@ def connect(database=":memory:", read_only=False, config=None):
 
 fake = types.SimpleNamespace(connect=connect, execute=ran.append, __version__=sys.argv[1])
 sys.modules["duckdb"] = fake
-if "pandas" in sys.argv:    # a pandas to find, beside this script
-    with open("pandas.py", "w") as fh:
-        fh.write("here = True\n")
 import duckdb_threads
 at_import = len(opened)
 fake.connect()
@@ -91,8 +86,7 @@ fake.connect("a.duckdb", True)
 fake.connect(database="b.duckdb", read_only=True, config={})
 fake.connect(":memory:", False, {"threads": 2, "memory_limit": "1GB"})
 print(json.dumps({"at_import": at_import, "opened": opened, "ran": ran,
-                  "blas": os.environ.get("OPENBLAS_NUM_THREADS"),
-                  "pandas_absent": sys.modules.get("pandas", "not marked") is None}))
+                  "blas": os.environ.get("OPENBLAS_NUM_THREADS")}))
 '''
 
 
@@ -142,9 +136,6 @@ def stand_in_problems(helper):
     blas = child(helper, STAND_IN, "2.0.1", blas="2")["blas"]
     if blas != "2":
         f.append(f"the user's OPENBLAS_NUM_THREADS=2 became {blas}")
-    for args, want in ((), importlib.util.find_spec("pandas") is None), (("pandas",), False):
-        if child(helper, STAND_IN, "2.0.1", *args)["pandas_absent"] != want:
-            f.append(f"pandas marked absent is {not want} with {args or 'nothing'} added, not {want}")
     return f
 
 
@@ -160,10 +151,7 @@ HELPER_MUTANTS = [
     ("async_threads isn't capped on 2.x", 'CAP["async_threads"] = THREADS', "pass"),
     ("the version is compared as text", 'int(duckdb.__version__.split(".")[0]) < 2', 'duckdb.__version__ < "2"'),
     ("1.x's default connection isn't shrunk", 'duckdb.execute(f"SET threads = {THREADS}")', "pass"),
-    ("an installed pandas is marked absent", 'if importlib.util.find_spec("pandas") is None:', "if True:"),
 ]
-if importlib.util.find_spec("pandas") is None:
-    HELPER_MUTANTS.append(("a missing pandas isn't marked absent", 'sys.modules["pandas"] = None', "pass"))
 
 # ---------------------------------------------------------------- who imports it
 
