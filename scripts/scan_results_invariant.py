@@ -51,14 +51,25 @@ record, n=11, cash=9, invested=2, into one with n=11, cash=8, invested=17, which
 trips `c + i != n` alone.) 84 > 50 fires because cash is a full-window count and
 n_periods is a metrics-window count. They are different populations on purpose.
 
-Usage:  python scripts/scan_results_invariant.py [--naive]
+Usage:  python scripts/scan_results_invariant.py [--naive] [--require-cohorts]
         --naive runs mutation M5 and is expected to FAIL the self-test.
+        --require-cohorts lists the rerun inventory and rejects missing coverage
+        or legacy cohort records. Compare the inventory with the planned legs.
 """
 import json
 import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+COHORTS = {
+    "altman-z": ("safe", "distress"),
+    "asset-light": ("light", "heavy"),
+    "income-quality": ("high",),
+    "margin-expansion": ("expanding", "contracting", "consecutive"),
+    "roe-dupont": ("quality_roe", "margin_driven"),
+    "sustained-roic": ("sustained",),
+}
 
 # The known-bad node, as (topic-relative path, json pointer): 1 node, 1 topic.
 # qarp's JNB leg is the separate 100%-cash class (no local index, nothing priced).
@@ -130,6 +141,114 @@ def check(rec, naive=False):
     if not 0 <= n <= tr:
         return "b006", f"n_periods({n}) > total_rebalances({tr})"
     return "b006", None
+
+
+def cohort_problem(record, names):
+    """Validate a new leg's shared window and each book against the same denominator."""
+    n, total = record.get("n_periods"), record.get("total_rebalances")
+    if type(n) is not int or type(total) is not int or not 0 <= n <= total:
+        return "invalid measured or executed count"
+    if (not isinstance(record.get("window_label"), str) or not record["window_label"].strip()
+            or record.get("window_truncated") is not (n < total)
+            or type(record.get("unmeasured_periods")) is not int or record["unmeasured_periods"] != total - n):
+        return "missing or inconsistent measured window"
+    for window, length in (("measured", n), ("requested", total)):
+        for end in ("start", "end"):
+            key = f"{window}_{end}"
+            value = record.get(key)
+            if key not in record or (not length and value is not None) or (
+                    length and not (isinstance(value, str) and value.strip())):
+                return f"missing or inconsistent {key}"
+    if "error" in record:
+        if (record["error"], n) not in (("No valid periods", 0), ("Need at least two valid periods", 1)):
+            return f"unexpected error: {record['error']}"
+    else:
+        annual = record.get("annual_returns")
+        if n < 2 or not isinstance(annual, list) or len(annual) != n:
+            return "annual returns disagree with the measured count"
+
+    ltp = record.get("ltp", {})
+    method = record.get("exit_method", "drop")
+    if (not isinstance(ltp, dict) or method not in ("drop", "ltp", "both")
+            or (method == "drop" and "ltp" in record)
+            or (method != "drop" and ltp.get("exit_method") != method)):
+        return "missing or inconsistent exit method"
+    books = [(record, "")]
+    if method == "both":
+        books.append((ltp, "_ltp"))
+    elif "cash_periods_ltp" in ltp or "invested_periods_ltp" in ltp:
+        return "unexpected alternate counts"
+    for book, suffix in books:
+        cash, invested = (book.get(k + suffix) for k in ("cash_periods", "invested_periods"))
+        if any(not isinstance(m, dict) or set(m) != set(names) for m in (cash, invested)):
+            return f"incomplete cash or invested map{suffix}"
+        for key in names:
+            if type(cash[key]) is not int or type(invested[key]) is not int:
+                return f"invalid {key}{suffix} count"
+            _, problem = check(dict(n_periods=n, cash_periods=cash[key], invested_periods=invested[key],
+                                    total_rebalances=total))
+            if problem:
+                return f"{key}{suffix}: {problem}"
+
+
+def cohort_scan(root, strict=False):
+    """Read both standalone and comparison files. Only a verified success supplies coverage."""
+    problems = []
+    for topic, names in COHORTS.items():
+        checked = legacy = errors = 0
+        for path in sorted((root / topic / "results").glob("*.json")):
+            rel = path.relative_to(root)
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError) as exc:
+                problems.append(f"{rel}: {exc}")
+                continue
+            if not isinstance(data, dict) or not data:
+                problems.append(f"{rel}: missing leg records")
+                continue
+            standalone = path.name != "exchange_comparison.json" and isinstance(data.get("universe"), str)
+            legs = {data["universe"]: data} if standalone else data
+            for market, record in legs.items():
+                where = f"{rel} {market}"
+                if not market.strip() or not isinstance(record, dict) or record.get("universe") != market:
+                    problems.append(f"{where}: malformed leg")
+                    continue
+                if record == dict(universe=market, error="No data"):
+                    status = "no data"
+                    errors += 1
+                elif not {"total_rebalances", "invested_periods", "n_periods", "window_label",
+                          "window_truncated", "unmeasured_periods", "measured_start", "measured_end",
+                          "requested_start", "requested_end"}.intersection(record):
+                    if record.get("error") == "No valid periods" and "cash_periods" not in record:
+                        errors += 1
+                    elif ("error" not in record and isinstance(record.get("cash_periods"), dict)
+                          and set(record["cash_periods"]) == set(names) and record.get("annual_returns")):
+                        legacy += 1
+                    else:
+                        problems.append(f"{where}: missing accounting or unexpected error {record.get('error')!r}")
+                        continue
+                    status = "legacy"
+                    if strict:
+                        problems.append(f"{where}: rerun required")
+                else:
+                    problem = cohort_problem(record, names)
+                    if problem:
+                        problems.append(f"{where}: {problem}")
+                        continue
+                    if "error" in record:
+                        status = record["error"]
+                        errors += 1
+                    else:
+                        status = "checked"
+                        checked += 1
+                if strict:
+                    print(f"  {where}: {status}")
+        print(f"cohorts {topic}: {checked} checked, {legacy} legacy, {errors} errors")
+        if strict and not checked:
+            problems.append(f"{topic}: no verified successful legs")
+    for problem in problems:
+        print(f"  COHORT FAIL {problem}")
+    return not problems
 
 
 def walk(obj, ptr, rel, hits, counts, naive):
@@ -535,6 +654,7 @@ def main(argv):
               "then.")
 
     print()
+    ok = cohort_scan(ROOT, strict="--require-cohorts" in argv) and ok
     print("SELF-TEST PASS" if ok else "SELF-TEST FAILED")
     return 0 if ok else 1
 

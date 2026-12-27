@@ -3177,29 +3177,26 @@ unpublishes first, and a 5xx mid-flight strands a post as a 404). B006
 deliberately touched no post. Relabel-versus-drop for each Oslo leg is also an
 editorial call and is deliberately not made here.
 
-### Six cohort topics still count cash over the metrics window
+### Cash periods in six annual cohort studies
 
-(Seven until 2026-10: cash-conversion now has a per-bucket floor and emits `cash_periods` and
-`invested_periods` for all four buckets, with cash + invested equal to the years measured.)
+The older results for `altman-z`, `asset-light`, `income-quality`, `margin-expansion`,
+`roe-dupont` and `sustained-roic` count cash only when the benchmark priced the
+period. That misses cash years before a local index starts. None of those
+published runs included Oslo, where `^OSEAX` starts on 2013-03-05.
 
-`altman-z`, `asset-light`, `income-quality`, `margin-expansion`, `roe-dupont` and
-`sustained-roic` emit `"cash_periods": {"high": n, "low": m}` from sites that all read
-`sum(1 for p in valid if ...)`. That is convention (A), the rejected one: on a
-truncated leg it understates the cash rate, and these records carry no window
-provenance at all.
+On a new run each reported cohort counts a cash year when no priced holdings
+survive. For each cohort, `cash_periods` plus `invested_periods` equals
+`total_rebalances`, including years the benchmark couldn't price. A date
+skipped for lack of scores doesn't count as a rebalance. All cohorts share the
+measured `window_label`. Metrics and annual returns use its `n_periods` priced
+rows. In `--exit-method both`, the main counts describe drop exits and
+`ltp.cash_periods_ltp` and `ltp.invested_periods_ltp` describe last-price exits.
 
-They are excluded from gate 8 by structure, with a documented rationale: a
-cohort mapping has no single `invested_periods` to derive and no single measured
-window. That rationale covers the DERIVATION but is silent on the SCOPE, and the
-scope half still applies. Gate 7 cannot see them either, because they bind to
-`high_cash`/`low_cash` rather than `cash_periods`.
-
-Latent, not live: none of the seven has an OSL or Norway results file, and
-`^OSEAX` is the only `LOCAL_INDEX_BENCHMARKS` symbol starting after 2000
-(verified: `^OSEAX` 2013-03-05, `^TWII` 1997-07-02, `^SET.BK` 1982-01-04).
-
-Flipping the 14 counts needs per-topic verification that each cohort predicate's
-keys exist on unpriced rows, which is not a mechanical edit, so B006 left them.
+Gate 7b in `scripts/verify_floor_guard.py` checks the six scripts.
+`scripts/test_cohort_period_accounting.py` exercises both books offline.
+After rerunning the six, run `python3 scripts/scan_results_invariant.py --require-cohorts`
+and reconcile its files, markets and no-data entries with the planned legs.
+The ordinary scan lists legacy results separately until they're rerun.
 
 ### Truncated legs would have re-entered every ranked comparison chart
 

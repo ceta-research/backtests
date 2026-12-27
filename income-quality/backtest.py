@@ -38,7 +38,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch,
                         LagRule, LAG_RULES_V2)
-from metrics import compute_metrics as _compute_metrics
+from metrics import cohort_period_accounting, cohort_period_label, compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, get_risk_free_rate,
@@ -357,8 +357,10 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
     """Build output dict with all tracks + analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
-    if n == 0:
-        return {"universe": universe_name, "error": "No valid periods"}
+    acct = cohort_period_accounting(periods, valid, ("high",),
+                                    benchmark_symbol=benchmark_symbol, universe_name=universe_name)
+    if "error" in acct:
+        return {"universe": universe_name, **acct}
 
     spy_returns = [p["spy_return"] for p in valid]
 
@@ -455,8 +457,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
     avg_low = sum(p["low_count"] for p in valid) / n
     avg_total = sum(p["total_count"] for p in valid) / n
 
-    high_cash = sum(1 for p in valid if p["high_count"] == 0)
-
     # High IQ percentage
     high_pcts = []
     for p in valid:
@@ -472,7 +472,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
         "signal": f"Income Quality (OCF/NI): High > {IQ_HIGH_THRESHOLD}, Low < {IQ_LOW_THRESHOLD}",
         "signal_formula": "Operating Cash Flow / Net Income",
         "benchmark_name": benchmark_name,
-        "benchmark_symbol": benchmark_symbol,
         "portfolios": {
             "high": results["high"],
             "medium": results["medium"],
@@ -487,7 +486,7 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
             "low": round(avg_low, 0),
             "total": round(avg_total, 0),
         },
-        "cash_periods": {"high": high_cash},
+        **acct,
         "avg_high_pct": round(
             sum(high_pcts) / len(high_pcts), 1
         ) if high_pcts else 0,
@@ -530,7 +529,7 @@ def print_summary(m):
     print("\n" + "=" * 95)
     print(f"INCOME QUALITY BACKTEST: {m['universe']}")
     print("=" * 95)
-    print(f"Period: {m['period']}")
+    print(f"Period: {cohort_period_label(m)}")
     print(f"Signal: {m['signal']}")
     print(f"Formula: {m['signal_formula']}")
     print(f"Rebalancing: {m['rebalancing']}")
@@ -580,7 +579,7 @@ def print_summary(m):
             print(f"  Win Rate: {hvs['win_rate']:.1f}%")
         if hvs.get('information_ratio') is not None:
             print(f"  Information Ratio: {hvs['information_ratio']:.3f}")
-        if hvs.get('up_capture') is not None:
+        if hvs.get('up_capture') is not None and hvs.get('down_capture') is not None:
             print(f"  Up Capture: {hvs['up_capture']:.1f}%  |  "
                   f"Down Capture: {hvs['down_capture']:.1f}%")
         if hvs.get('beta') is not None:
@@ -678,6 +677,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
                     "both", valid, periods_per_year, risk_free_rate, key=f"{t}_return")
                 sub.update({"drop_portfolio": m["drop_portfolio"], "ltp_portfolio": m["ltp_portfolio"]})
             block[f"{t}_track"] = sub
+        if args.exit_method == "both":
+            block.update(cohort_period_accounting(periods, valid, output["cash_periods"], ltp=True))
         output.update({"exit_method": args.exit_method, "ltp": block})
 
     total_time = time.time() - t0

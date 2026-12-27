@@ -229,6 +229,38 @@ def period_accounting(executed, valid, cash_periods, *,
     return acct
 
 
+def cohort_period_accounting(periods, valid, cohorts, *, benchmark_symbol=None, universe_name=None, ltp=False):
+    """All books share a benchmark window. Each has its own zero-survivor years.
+
+    In both mode an empty book can omit its alternate count. The primary
+    result already carries the window, so the LTP block needs only the maps.
+    """
+    cash, invested = {}, {}
+    for name in cohorts:
+        key = name + "_count"
+        count = sum((p.get(key + "_ltp", p[key]) if ltp else p[key]) == 0 for p in periods)
+        acct = period_accounting(periods, valid, count, date_key="entry", end_key="exit",
+                                 benchmark_symbol=benchmark_symbol, warn=False)
+        cash[name] = acct["cash_periods"]
+        invested[name] = acct["invested_periods"]
+    if not cash:
+        raise ValueError("at least one cohort is required")
+    if ltp:
+        return {"cash_periods_ltp": cash, "invested_periods_ltp": invested}
+    acct.update(cash_periods=cash, invested_periods=invested)
+    if len(valid) < 2:  # compute_metrics has no performance figures for a single period
+        acct["error"] = "No valid periods" if not valid else "Need at least two valid periods"
+    warn_if_truncated(acct, universe_name)
+    return acct
+
+
+def cohort_period_label(record):
+    """Keep the original period heading unless the cash and metric windows differ."""
+    if record.get("window_truncated"):
+        return f"{record['window_label']}. Cash counts cover all {record['total_rebalances']} rebalances."
+    return record["period"]
+
+
 def span_years(fractions, periods_per_year):
     """Years a run spans: its periods' fractions (1 for a full period) added up, over periods_per_year."""
     return sum(fractions) / periods_per_year

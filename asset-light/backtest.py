@@ -40,7 +40,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
                          utc_epoch, LagRule, LAG_RULES_V2)
-from metrics import compute_metrics as _compute_metrics
+from metrics import cohort_period_accounting, cohort_period_label, compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, get_risk_free_rate,
@@ -411,12 +411,14 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
 
 
 def build_output(periods, universe_name, risk_free_rate, periods_per_year,
-                 benchmark_name="S&P 500"):
+                 benchmark_name="S&P 500", benchmark_symbol=None):
     """Build output dict with all tracks + analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
-    if n == 0:
-        return {"universe": universe_name, "error": "No valid periods"}
+    acct = cohort_period_accounting(periods, valid, ("light", "heavy"),
+                                    benchmark_symbol=benchmark_symbol, universe_name=universe_name)
+    if "error" in acct:
+        return {"universe": universe_name, **acct}
 
     spy_returns = [p["spy_return"] for p in valid]
 
@@ -469,9 +471,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
     avg_light = sum(p["light_count"] for p in valid) / n
     avg_heavy = sum(p["heavy_count"] for p in valid) / n
     avg_total = sum(p["total_scored"] for p in valid) / n
-
-    light_cash = sum(1 for p in valid if p["light_count"] == 0)
-    heavy_cash = sum(1 for p in valid if p["heavy_count"] == 0)
 
     # Decade breakdown
     decades = {}
@@ -530,10 +529,7 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
             "heavy": round(avg_heavy, 0),
             "total_universe": round(avg_total, 0),
         },
-        "cash_periods": {
-            "light": light_cash,
-            "heavy": heavy_cash,
-        },
+        **acct,
         "decade_breakdown": decade_results,
     }
 
@@ -563,7 +559,7 @@ def print_summary(m):
     print("\n" + "=" * 95)
     print(f"ASSET-LIGHT BACKTEST: {m['universe']}")
     print("=" * 95)
-    print(f"Period: {m['period']}")
+    print(f"Period: {cohort_period_label(m)}")
     print(f"Rebalancing: {m['rebalancing']}")
     print(f"Costs: {m['transaction_costs']}")
     print(f"Excluded: {m['sector_exclusions']}")
@@ -607,7 +603,7 @@ def print_summary(m):
             print(f"  Win Rate: {lvs['win_rate']:.1f}%")
         if lvs.get('information_ratio') is not None:
             print(f"  Information Ratio: {lvs['information_ratio']:.3f}")
-        if lvs.get('up_capture') is not None:
+        if lvs.get('up_capture') is not None and lvs.get('down_capture') is not None:
             print(f"  Up Capture: {lvs['up_capture']:.1f}%  |  "
                   f"Down Capture: {lvs['down_capture']:.1f}%")
         if lvs.get('beta') is not None:
@@ -685,7 +681,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
 
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
-                          benchmark_name=benchmark_name)
+                          benchmark_name=benchmark_name, benchmark_symbol=benchmark_symbol)
     output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
@@ -700,6 +696,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
         if args.exit_method == "both":
             sub = ltp.results_block("both", valid, periods_per_year, risk_free_rate, key="heavy_return")
             block["heavy_track"].update({k: sub[k] for k in ("drop_portfolio", "ltp_portfolio")})
+            block.update(cohort_period_accounting(periods, valid, output["cash_periods"], ltp=True))
         output.update({"exit_method": args.exit_method, "ltp": block, "period_ltp_audit": [
             {"year": p["year"], **{k: v for k, v in p.items() if k.endswith("_ltp")}, **p["ltp_audit"]}
             for p in periods]})

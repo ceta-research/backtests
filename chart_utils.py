@@ -620,9 +620,11 @@ def leg_excess(entry):
     return round(entry["portfolio"]["cagr"] - entry["spy"]["cagr"], 2)
 
 
-def leg_invested(entry):
+def leg_invested(entry, cohort=None):
     """(invested, total) periods, or None if the file doesn't record them."""
     invested = entry.get("invested_periods")
+    if isinstance(invested, dict):
+        invested = invested.get(cohort)
     total = entry.get("total_rebalances") or entry.get("n_periods")
     if invested is None or not total:
         return None
@@ -726,9 +728,11 @@ def portfolio_verdict(data, key, name, excess_key):
     portfolios = entry["portfolios"]
     leg = {"portfolio": portfolios[name], "spy": portfolios["sp500"],
            "excess_cagr": entry.get(excess_key)}
-    cash = (entry.get("cash_periods") or {}).get(name)
-    total = len(entry.get("annual_returns") or [])
-    invested = None if cash is None else (total - cash, total)
+    invested = leg_invested(entry, name)
+    if invested is None:
+        cash = (entry.get("cash_periods") or {}).get(name)
+        total = len(entry.get("annual_returns") or [])
+        invested = None if cash is None else (total - cash, total)
     return own_index_verdict(data, key, excess=leg_excess(leg), invested=invested)
 
 
@@ -814,7 +818,7 @@ def usd_proxy_note(names):
     return f"; {_join_names(names)} against the S&P 500 in USD" if names else ""
 
 
-def not_ranked_lines(data, keys, verdicts):
+def not_ranked_lines(data, keys, verdicts, cohort=None):
     """Footnote lines naming the unranked legs and why."""
     stand_ins, thin, stale = [], [], []
     for key, verdict in zip(keys, verdicts):
@@ -825,7 +829,7 @@ def not_ranked_lines(data, keys, verdicts):
                 stand_ins.append(market_name(exchange_code(key), short=True))
         elif verdict == "thin":
             name = market_name(key, short=True)
-            counts = leg_invested(data[key])
+            counts = leg_invested(data[key], cohort)
             thin.append(f"{name} ({counts[0]} of {counts[1]})" if counts else name)
     lines = []
     if stand_ins:
