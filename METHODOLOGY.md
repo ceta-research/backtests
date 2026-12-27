@@ -410,7 +410,7 @@ A company's fiscal-year rows can start years before its shares trade on the leg'
 - **What still sees every line.** The rule decides which lines are compared. It doesn't touch the steps that say what a line is or whether its data can be trusted: check M (which reads a company's other lines to repair a market cap), check T (which finds closed days from every line's bars), and the share-class rules on `profile`. sp500-survivorship's member count is index membership, listed or not.
 - **Limits.** A hole in the vendor's history reads like a late listing: 159 TSX, 84 NASDAQ, 64 JNB, 57 JPX, 51 IST and 21 NYSE lines with fiscal-year rows and an ipoDate before 2026 had a first bar on or after 2026-04-01 when counted on 2026-12-26. Only the record shows it, so read the block's `late_lines` at a rerun. A reused ticker's older bars count as the line's own unless the universe rules start it later.
 
-rising-yield's committed results were made under an earlier test, listing guard `lg-1`: a line left when its first fetched bar came after the entry window and its profile `ipoDate` was after the rebalance date, unless a hand list named it as relisted. Their `listing_guard` block records each line that left and each relisted line kept. The next rerun replaces it.
+The committed results of these topics predate the rule, so they can hold a line before it listed until each topic's rerun.
 
 ### Dividend Yield Handling
 

@@ -189,7 +189,7 @@ The first points describe the code; the rest describe the committed October 2026
 - `cash_flow_statement` (FY): commonDividendsPaid, else netDividendsPaid, and reportedCurrency (the yield rule)
 - `income_statement` (FY, US legs): filingDate (the lag rule)
 - `stock_eod`: adjClose and close after each rebalance date, and the last traded price for exits
-- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), ipoDate (the listing guard), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
+- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
 - check M's and check F's inputs (data checks dc-3, METHODOLOGY.md)
 
 ## Files

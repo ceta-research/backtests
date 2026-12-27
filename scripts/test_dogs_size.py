@@ -417,7 +417,7 @@ def failures(mod, src):
         con, sqls = leg("sau", SAU, (), ["SAU"], 1e9, "SAR")
         chk(not any("forex_prices_daily" in s for s in sqls), "sau fetch: no foreign currency, no FX query")
         chk([c[0] for c in con.execute("DESCRIBE shares_cache").fetchall()]
-            == ["symbol", "weightedAverageShsOut", "filing_epoch", "avail_epoch"]
+            == ["symbol", "weightedAverageShsOut", "filing_epoch", "avail_epoch", "public_epoch"]
             and [c[1] for c in con.execute("DESCRIBE fx_cache").fetchall()] == ["VARCHAR", "BIGINT", "DOUBLE"],
             "sau fetch: empty share and FX results leave typed tables")
 
