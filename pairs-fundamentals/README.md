@@ -139,8 +139,9 @@ python3 pairs-fundamentals/generate_charts.py
 python3 pairs-fundamentals/backtest.py --exchange LSE --exit-method drop
 python3 pairs-fundamentals/backtest.py --exchange LSE --exit-method both
 
-# Current pairs screen (see Known limits)
-python3 pairs-fundamentals/screen.py
+# The pairs formed for the current year, or for a day's year (see Known limits)
+python3 pairs-fundamentals/screen.py --preset germany
+python3 pairs-fundamentals/screen.py --exchange XETRA --date 2024-07-01 --csv
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -175,7 +176,7 @@ Use `--exchange` as shown: the exchange list sets the universe name written into
 - **Missing cost caps.** In the committed results, a candidate without a fiscal-year market cap whose year ended 45 to 540 days before the trading year pays the 0.5% tier. In Korea 2005-2008 that is 194 to 234 of 243 to 245 candidates a year, in Taiwan 2005-2007 183 to 219 of 225 to 229, in India 2005 177 of 259 and in Japan 2005 174 of 311.
 - **Annual signal.** One z-score check a year misses most of the year's divergences. A daily rule would trade differently and pay more in costs.
 - **Short selling and borrow costs** aren't modelled; China and India restrict short selling.
-- `screen.py` (the current-day screen) ranks today's actively trading names with a latest fiscal-year market cap above a fixed floor. It doesn't use the per-year universe or the listing rules. It keeps one line per company and lists no pair of one price series. The backtest doesn't use it.
+- `screen.py` lists the pairs this backtest forms for the screen day's year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). Its z-score is the one the backtest enters on, from the pair's last common bar of the year before, so it doesn't change during the year.
 
 ## Data Requirements
 
@@ -190,7 +191,7 @@ Use `--exchange` as shown: the exchange list sets the universe name written into
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2005-2024) |
-| `screen.py` | Current-day pairs screen (see Known limits) |
+| `screen.py` | The pairs formed for a day's year, from the backtest's own code (see Known limits) |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `generate_share_links.py` | Share links for the posts' queries |
 | `README.md` | This file |

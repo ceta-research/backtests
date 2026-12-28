@@ -171,13 +171,6 @@ _PROFILE_RANK = """ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAt
                        p.isEtf DESC NULLS LAST, p.isFund DESC NULLS LAST)"""
 
 
-def active_lines_sql(exchange_filter, mktcap):
-    """Z-score and multi-pair screens accept any FY cap above the threshold."""
-    return f"""sector IS NOT NULL AND sector != '' AND isActivelyTrading = true
-        {exchange_filter}
-        AND symbol IN (SELECT symbol FROM key_metrics WHERE period = 'FY' AND marketCap > {mktcap})"""
-
-
 def other_lines(client, where, since, min_days):
     """Screen symbols to omit: of a company's lines that can pair, all but one. It keeps a line that still trades,
     then the shortest symbol, the largest median traded value in USD (a line with no rate last) and the first symbol.
@@ -257,7 +250,12 @@ def _fx_window(fy):
     return utc_epoch(end - timedelta(days=FX_MAX_STALE_DAYS)), utc_epoch(end)
 
 
-def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
+def _price_end_sql(win):
+    """Leave the backtest's price queries unchanged unless the window has an end date."""
+    return f" AND date <= '{win.end_date.isoformat()}'" if win and win.end_date is not None else ""
+
+
+def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, win=None):
     """Fetch a leg's static universe and its per-year inputs into con. Returns {table: rows}, None if empty.
 
     lag is the leg's LagRule (default lr-3). It sets each FY row's first readable day (avail_epoch)
@@ -394,7 +392,7 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None):
                                    lambda in_list: f"""
         SELECT symbol, CAST(dateEpoch AS BIGINT) AS trade_epoch, adjClose
         FROM stock_eod
-        WHERE symbol IN ({in_list}) AND adjClose > 0 AND ({wins})""", shared, verbose=verbose)
+        WHERE symbol IN ({in_list}) AND adjClose > 0 AND ({wins}){_price_end_sql(win)}""", shared, verbose=verbose)
     return counts
 
 
@@ -599,7 +597,7 @@ def check_pairs(con, year, pairs):
     return 0
 
 
-def fetch_prices(cr, con, symbols, bench_symbols, verbose=False):
+def fetch_prices(cr, con, symbols, bench_symbols, verbose=False, win=None):
     """Daily bars from PRICES_FROM for `symbols` (None: every candidate) and the benchmarks. Returns rows.
 
     Creates prices_cache(symbol, trade_date DATE, trade_epoch BIGINT, adjClose), indexed on
@@ -612,7 +610,7 @@ def fetch_prices(cr, con, symbols, bench_symbols, verbose=False):
                       lambda in_list: f"""
         SELECT symbol, CAST(date AS DATE) AS trade_date, CAST(dateEpoch AS BIGINT) AS trade_epoch, adjClose
         FROM stock_eod
-        WHERE symbol IN ({in_list}) AND date >= '{PRICES_FROM}' AND adjClose > 0""",
+        WHERE symbol IN ({in_list}) AND date >= '{PRICES_FROM}' AND adjClose > 0{_price_end_sql(win)}""",
                       sorted(set(symbols) | set(bench_symbols or ())), verbose=verbose,
                       limit=10_000_000, timeout=600, memory_mb=16384, threads=6)
     if count:

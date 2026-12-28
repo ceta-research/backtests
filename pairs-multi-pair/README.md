@@ -173,7 +173,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 
 `--global` runs the same 12 exchange sets and writes `returns_<KEY>.json` next to whatever path `--output` gives, plus that file as the combined comparison. It isn't how the committed files were made: a market that fails inside the loop is recorded as an error entry and its old file stays on disk, so run the rebuild and both checks above afterwards.
 
-Current pairs: `python3 pairs-multi-pair/screen.py` (US) or `python3 pairs-multi-pair/screen.py --preset japan --top-n 30`. The screen predates the per-year universe and the listing rules, and the backtest doesn't use it. It keeps one line per company and lists no pair of one price series.
+Current pairs: `python3 pairs-multi-pair/screen.py --preset germany`, or `--exchange XETRA --date 2024-07-01 --csv` for a day's year. The screen lists the pairs this backtest forms for that year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). Its z-score is the 40-bar one on the pair's last common bar. `spread_vol` is the formation-year volatility the inverse-volatility weights use. The screen gives no weights, since a book holds the first N pairs entered, not formed.
 
 ## Known limits
 
@@ -208,7 +208,7 @@ Current pairs: `python3 pairs-multi-pair/screen.py` (US) or `python3 pairs-multi
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2005-2024) |
-| `screen.py` | Current pairs screen; predates the per-year universe |
+| `screen.py` | The pairs formed for a day's year, their z-scores and spread volatility, from the backtest's own code |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/returns_<KEY>.json` | One per market: the 20-pair inverse-volatility book, per-year universe counts, formed pairs, trade stats and `diversification_analysis` |

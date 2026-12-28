@@ -1388,7 +1388,7 @@ Not fixed yet, found in the third wave:
   `scripts/verify_floor_guard.py` doesn't cover them. peg-ratio's charts leave out its Norway
   leg, which is testable (+2.62 points), because their filter drops every truncated window.
   Leaving it unranked is the rule, but no footnote names it.
-- The pairs screens don't match the reruns: they rank today's actively trading names.
+- The three pairs topics' screens list the pairs their backtests form for the screen day's year.
   `dcf-discount/screen.py` runs the backtest's own fetch and screen (the currency, fund, cap,
   listing and dedup rules).
   `52-week-high/screen.py` now runs the backtest's own fetch and screen on the day it runs (ur-4,

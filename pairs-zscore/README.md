@@ -128,6 +128,10 @@ python3 pairs-zscore/generate_charts.py
 
 # Without transaction costs (not committed)
 python3 pairs-zscore/backtest.py --exchange NYSE,NASDAQ,AMEX --no-costs
+
+# The pairs formed for the current year, or for a day's year (see Known limits)
+python3 pairs-zscore/screen.py --preset germany
+python3 pairs-zscore/screen.py --exchange XETRA --date 2024-07-01 --csv
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -168,7 +172,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 - **Short selling** is assumed in every market with no borrow cost. China and India restrict it in practice.
 - **Hedge ratio and half-life:** the ratio is fixed for the year, and the AR(1) half-life filter isn't a formal cointegration test.
 - **Charts:** the convergence chart prints a fixed note, "All exchanges: 77-87% convergence"; the seven markets it draws run from 76.3% to 87.9%. It labels both the US and the UK "United". The CAGR chart draws one dashed line at SPY's 9.81%, though each market has its own benchmark.
-- `screen.py` (the current-day screen) predates the per-year universe: it takes today's active listings above a local-currency market cap floor. It keeps one line per company, and lists no pair of one price series or with an undefined correlation. The backtest doesn't use it.
+- `screen.py` lists the pairs this backtest forms for the screen day's year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). Its z-score is the 40-bar one on the pair's last common bar.
 
 ## Data Requirements
 
@@ -183,7 +187,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2005-2024); the universe comes from `pairs_universe.py` at the repository root |
-| `screen.py` | Current z-score screen (see Known limits) |
+| `screen.py` | The pairs formed for a day's year and their z-scores, from the backtest's own code (see Known limits) |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

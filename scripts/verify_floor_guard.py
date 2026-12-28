@@ -120,6 +120,7 @@ SCOPE_ALLOW = {
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
     "window_backtest.py",   # the shared period loop and leg reporting
+    "pairs_screens.py",   # the three pairs topics' live screens: the backtest's own fetch and pairs for a year
     # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
     "defensive-quality/screen.py",
     "asset-growth/screen.py",
