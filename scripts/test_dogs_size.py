@@ -124,7 +124,8 @@ def source(lines, fx=(), dow=(), bench=()):
 
 class FakeClient:
     """Stands in for CetaResearch: runs the topic's own SQL on a source DB. An empty parquet result
-    comes back as no bytes, so query_parquet's column-less placeholder table is what the fetch sees."""
+    comes back as no bytes, which the API never sends, so query_parquet's column-less placeholder table is what the
+    fetch sees."""
 
     def __init__(self, src):
         self.src, self.sqls = src, []

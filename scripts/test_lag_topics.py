@@ -1134,8 +1134,8 @@ def scenario(mod, topic, name, exchanges, markets, day=D, verbose=False):
 
 
 def no_fy(mod, topic):
-    """A topic of NO_FY_NONE: its fetch on a NYSE leg with no FY rows, each empty query answered with no bytes as the
-    API does, returns None (the lag rule dates typed empty caches) rather than raising."""
+    """A topic of NO_FY_NONE: its fetch on a NYSE leg with no FY rows, each empty query answered with no bytes
+    (EmptyBytesClient), returns None (the lag rule dates typed empty caches) rather than raising."""
     rows = {t: rs for t, rs in leg(topic, [("NYSE", "USD", None)], D).items() if t not in FY_TABLES}
     rules = {"mktcap_min": get_mktcap_threshold(["NYSE"])}
     try:
