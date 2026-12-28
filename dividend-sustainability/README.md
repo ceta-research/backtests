@@ -22,7 +22,7 @@ Each component scores 0, 1 or 2. The total runs from 0 to 10.
 
 On each rebalance date, for every company on the market's exchanges:
 
-1. Take the latest fiscal-year row of each table that is public on the rebalance date (lag rule lr-2, below). For the F-Score's current year, the income, balance sheet and cash flow rows must also have become public in the 400 days to the rebalance date. Its year before is the company's own latest row ending 300 to 430 days before that one.
+1. Take the latest fiscal-year row of each table that is readable on the rebalance date (lag rule lr-3-listed, below). For the F-Score's current year, the income, balance sheet and cash flow rows must also have become public in the 400 days to the rebalance date. Its year before is the company's own latest row ending 300 to 430 days before that one.
 2. Keep the company if it paid a dividend (payout ratio above 0, dividends paid in the cash flow statement), its dividend yield is above 2% and its market cap is above the market's floor in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, ₹20B on NSE, ¥100B on JPX, €500M on XETRA.
 3. Score it. The F-Score is computed from the income statement, balance sheet and cash flow statement of that year and the year before (9 yes/no signals), not read from a snapshot table.
 4. Keep scores of 7 or more, and one line per ISIN.
@@ -36,7 +36,7 @@ On each rebalance date, for every company on the market's exchanges:
 - **Weighting:** Equal weight
 - **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). No current-year row made public 400 days or more before the rebalance is used. The committed results predate the rule and read each row 45 days after the fiscal year end.
+- **Data lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). No current-year row made public 400 days or more before the rebalance is used. The committed results predate the rule and read each row 45 days after the fiscal year end.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. South Africa and France have no local index configured and are measured against the S&P 500 (SPY) in USD.
@@ -149,7 +149,7 @@ python3 dividend-sustainability/screen.py --global                              
 
 ## Known limits
 
-- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. They also took the F-Score's year before as the latest row that ended 445 or more days before the rebalance date, not the company's own previous year. The code now reads under lr-2, and the next rerun replaces them.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. They also took the F-Score's year before as the latest row that ended 445 or more days before the rebalance date, not the company's own previous year. The code now reads under lr-3-listed, and the next rerun replaces them.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency.
 - The screen has no maximum filing age: a company that stopped filing keeps its last fiscal-year row.
 - The screen has no fund filter. A fund whose ticker carries company fundamentals in the data can pass and be held. Each period record lists the first 10 names held, and in the US file those include mutual-fund-style tickers (five letters ending in X) in 4 of the 25 years: FTEMX in 2014, 2016 and 2018, TGABX in 2016 and 2018, FLCSX in 2017 and PRGTX in 2018. In 2018 they are 3 of the 10 recorded names. The LSE file records the listed investment funds PSH.L (2020), TFIF.L (2021), NESF.L (2022) and UKW.L (2023). These were picked out by ticker, not by a fund flag in the data. The backtest has no option to leave funds out, so their effect on the results isn't measured.

@@ -38,7 +38,7 @@ import cr_client
 
 RUNNER = "cloud_runner.py"
 ENTRY = "_run_screen.py"
-OFFERED = 57                                  # the screens that named --cloud when this test was written
+OFFERED = 51                                 # the screens that name --cloud: lower it when one moves to screens.py
 STDOUT = "what the cloud run printed"
 STDERR = "what the cloud run warned"
 REASON = "why the run died outside the script"

@@ -7,7 +7,7 @@ Fetches data via configurable provider, caches in DuckDB, runs locally.
 
 Signal: P/S 0-1.0, Gross Margin > 20%, Operating Margin > 5%,
         ROE > 10%, Market Cap > local currency threshold
-The screen reads each FY row from the day lag rule lr-2 makes it public.
+The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
 Portfolio: Top 30 by lowest P/S, equal weight. Cash if < 10 qualify.
 Rebalancing: Quarterly (Jan/Apr/Jul/Oct), 2000-2025.
 
@@ -51,7 +51,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, domicile_sql_condition, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -69,7 +69,7 @@ MIN_STOCKS = 10            # Hold cash if fewer qualify
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
@@ -236,7 +236,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for low P/S stocks with quality filters.
 
     Returns list of (symbol, market_cap) tuples sorted by P/S ascending.
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     With figures=True each tuple also includes the P/S ratio.
     """
     target_epoch = utc_epoch(target_date)

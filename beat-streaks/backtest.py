@@ -51,13 +51,13 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_local_benchmark, LagRule, LAG_RULES_V2,
+from data_utils import (query_parquet, get_local_benchmark, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 MIN_ESTIMATE = 0.01           # |epsEstimated| > $0.01 (avoid extreme ratios)
 MIN_STREAK = 2                # Minimum streak length to include as event
 MAX_RETURN = 2.0              # Cap individual event returns at 200%

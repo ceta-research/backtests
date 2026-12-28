@@ -45,7 +45,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -64,7 +64,7 @@ MAX_STOCKS = 30            # Top 30 by compression score, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [1]  # January
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
@@ -191,13 +191,13 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for P/E compressed stocks with stable fundamentals.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
 
     Returns list of (symbol, market_cap) tuples sorted by compression ratio ascending.
 
     Logic:
     - For each symbol, compute the average P/E from the 3-5 prior annual filings
-    - Current P/E = P/E for the latest fiscal year public by the rebalance date
+    - Current P/E = P/E for the latest fiscal year readable by the rebalance date
     - Compression ratio = current_PE / avg_prior_PE
     - Screen for stocks where compression >= 15% (ratio < 0.85)
     - Apply quality filters: ROE > 10%, D/E < 2.0, market cap threshold
@@ -206,7 +206,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
     rows = con.execute("""
         WITH pe_history AS (
-            -- Average prior P/E values per symbol using rows public by the rebalance date
+            -- Average prior P/E values per symbol using rows readable by the rebalance date
             SELECT
                 symbol,
                 priceToEarningsRatio AS pe,
@@ -232,7 +232,7 @@ def screen_stocks(con, target_date, mktcap_min):
             )
         ),
         m AS (
-            -- Latest quality metrics (ROE, market cap) public by the rebalance date
+            -- Latest quality metrics (ROE, market cap) readable by the rebalance date
             SELECT symbol, returnOnEquity, marketCap,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn

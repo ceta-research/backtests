@@ -32,7 +32,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -50,7 +50,7 @@ DE_MAX = 2.0               # Debt to equity < 2.0
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks

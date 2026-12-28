@@ -8,7 +8,7 @@ mixed or global leg):
      restated from its reportedCurrency;
   B  the entry bar's close x weightedAverageShsOut of the latest FY income statement (same bounds),
      x0.01 on sub-unit quotes (GBp, ZAc, ILA), restated from the line's own quote currency.
-Each FY row must be readable on the rebalance date under lr-2.
+Each FY row must be readable on the rebalance date under lr-3-listed.
 Restating uses the newest USDxxx close on or before the entry bar, at most FX_MAX_STALE_DAYS old;
 a figure with no currency or no fresh rate does not exist. With one figure missing the other is
 the size; a line with neither is out. A line takes a blue-chip slot only if the first bar in
@@ -20,7 +20,7 @@ this. Results record, per rebalance and in total, the lines whose reported cap c
 but which had no entry price, no size, or (priced) a size over the ceiling.
 
 Every case drives the topic's real fetch_data_via_api (a fake client running its SQL on a local
-DuckDB) and screen_dogs; main() is run end to end for the results. Every mutant of the topic's
+DuckDB) and screen_stocks; main() is run end to end for the results. Every mutant of the topic's
 source must trip its own named check.
 
 Usage:
@@ -37,6 +37,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
+
+from bulk_rows import insert_rows
 
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -55,6 +57,9 @@ NEXT, LAST = date(2021, 1, 1), date(2022, 1, 1)
 
 def day(n):
     return D + timedelta(days=n)
+
+
+LISTED = date(1995, 1, 3)       # every line's first bar, before the first rebalance
 
 
 def ep(d):
@@ -94,26 +99,26 @@ def source(lines, fx=(), dow=(), bench=()):
                 " close DOUBLE, volume DOUBLE)")
     src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date VARCHAR, dateEpoch INTEGER, close DOUBLE)")
     src.execute("CREATE TABLE dowjones_constituent(symbol VARCHAR)")
+    profile, caps, ratios, shares, eod = [], [], [], [], []
     for ln in lines:
         s = ln["sym"]
-        src.execute("INSERT INTO profile VALUES (?, ?, 'XX', ?, TRUE, ?)", [s, ln["ex"], ln["isin"], ln["ccy"]])
-        for d, cap, rccy in ln["caps"]:
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, ep(d), cap, rccy])
+        profile.append((s, ln["ex"], "XX", ln["isin"], True, ln["ccy"]))
+        caps += [(s, "FY", ep(d), cap, rccy) for d, cap, rccy in ln["caps"]]
         for d, n in ln["shares"]:
             filed = d + timedelta(days=60) if ln["ex"] == "NYSE" else d
-            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, ?)",
-                        [s, ep(d), n, d.isoformat(), filed.isoformat()])
-        src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0)", [s, ep(FY), ln["yld"]])
-        for d, adj, close in ln["bars"]:
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, 1e6)", [s, d.isoformat(), ep(d), adj, close])
-    for pair, d, rate in fx:
-        src.execute("INSERT INTO forex_prices_daily VALUES (?, ?, ?, ?)", [pair, d.isoformat(), ep(d), rate])
-    for s in dow:
-        src.execute("INSERT INTO dowjones_constituent VALUES (?)", [s])
+            shares.append((s, "FY", ep(d), n, d.isoformat(), filed.isoformat()))
+        ratios.append((s, "FY", ep(FY), ln["yld"], 1.0))
+        eod.append((s, LISTED.isoformat(), ep(LISTED), 1.0, 1.0, 1e6))
+        eod += [(s, d.isoformat(), ep(d), adj, close, 1e6) for d, adj, close in ln["bars"]]
     for s in bench:                     # a benchmark bar in every January window, so main() has valid periods
         for y in range(2000, 2026):
             d = date(y, 1, 2)
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 100.0, 100.0, 1e6)", [s, d.isoformat(), ep(d)])
+            eod.append((s, d.isoformat(), ep(d), 100.0, 100.0, 1e6))
+    for table, rows in (("profile", profile), ("key_metrics", caps), ("financial_ratios", ratios),
+                        ("income_statement", shares), ("stock_eod", eod),
+                        ("forex_prices_daily", [(pair, d.isoformat(), ep(d), rate) for pair, d, rate in fx]),
+                        ("dowjones_constituent", [(s,) for s in dow])):
+        insert_rows(src, table, rows)
     return src
 
 
@@ -159,7 +164,7 @@ def cuts(mod, bluechips, dogs):
 def sizes(mod, con, floor, offset_days=1):
     """{symbol: size} of every line the screen admits (both cuts opened wide, every line pays a dividend)."""
     with cuts(mod, 999, 999):
-        return dict(mod.screen_dogs(con, D, use_dow=False, mktcap_min=floor, offset_days=offset_days))
+        return dict(mod.screen_stocks(con, D, use_dow=False, mktcap_min=floor, offset_days=offset_days))
 
 
 # ---- Hong Kong leg (HKD), floor 2e9. USDxxx closes, dated against the entry bar (BAR = D+1). ----
@@ -232,7 +237,7 @@ HK = {
     "CORRUPT.HK": (L("CORRUPT.HK", 3.8e18, 6.7e7), None),
     "CORRLO.HK": (L("CORRLO.HK", 1.5e13, 6.7e7), None),                 # inflated but under the ceiling: out on B
     "INFL.HK": (L("INFL.HK", 9e15, 2.7e9), 2.7e10),
-    # The latest share count readable under lr-2 on D, at most 540 days old.
+    # The latest share count readable under lr-3-listed on D, at most 540 days old.
     "SHS540.HK": (L("SHS540.HK", 9.5e10, shares=[(day(-540), 2.1e9)]), 2.1e10),
     "SHS541.HK": (L("SHS541.HK", 9.6e10, shares=[(day(-541), 2e9)]), 9.6e10),
     "LAG90.HK": (L("LAG90.HK", 9.7e10, shares=[(FY, 8e9), (day(-90), 2.2e9)]), 2.2e10),
@@ -417,17 +422,17 @@ def failures(mod, src):
         con, sqls = leg("sau", SAU, (), ["SAU"], 1e9, "SAR")
         chk(not any("forex_prices_daily" in s for s in sqls), "sau fetch: no foreign currency, no FX query")
         chk([c[0] for c in con.execute("DESCRIBE shares_cache").fetchall()]
-            == ["symbol", "weightedAverageShsOut", "filing_epoch", "avail_epoch"]
+            == ["symbol", "weightedAverageShsOut", "filing_epoch", "avail_epoch", "public_epoch"]
             and [c[1] for c in con.execute("DESCRIBE fx_cache").fetchall()] == ["VARCHAR", "BIGINT", "DOUBLE"],
             "sau fetch: empty share and FX results leave typed tables")
 
     def the_cuts():
         con, _ = fetch(mod, source(CUT), ["SET"])
         with cuts(mod, 4, 999):
-            got = mod.screen_dogs(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
+            got = mod.screen_stocks(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
         chk(got == CUT_BLUECHIPS, f"cut blue chips {got} != {CUT_BLUECHIPS}")
         with cuts(mod, 4, 2):
-            got = mod.screen_dogs(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
+            got = mod.screen_stocks(con, D, use_dow=False, mktcap_min=CUT_FLOOR, offset_days=1)
         chk(got == CUT_BOOK, f"cut book {got} != {CUT_BOOK}")
 
     def counters():
@@ -462,10 +467,10 @@ def failures(mod, src):
     def us():
         src_db = source(US, dow=[ln["sym"] for ln in US], bench=["SPY"])
         con, sqls = fetch(mod, src_db, ["NYSE", "NASDAQ", "AMEX"])
-        got = mod.screen_dogs(con, D, use_dow=True, offset_days=1)
+        got = mod.screen_stocks(con, D, use_dow=True, offset_days=1)
         chk(got == US_BOOK, f"us book {got} != {US_BOOK}")
         tables = {r[0] for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
-        # lr-2 reads US filing dates from income_statement. The Dow still fetches no shares or FX.
+        # The lag rule reads US filing dates from income_statement. The Dow still fetches no shares or FX.
         chk(not tables & SIZE_TABLES and not any("weightedAverageShsOut" in s or "forex_prices_daily" in s
                                                 or ("income_statement" in s and "filingDate" not in s) for s in sqls),
             f"us fetch: no size inputs ({sorted(tables & SIZE_TABLES)})")
@@ -486,7 +491,7 @@ RUNNER_KEY = ('**({} if use_dow else {"size_excluded": size_excluded(con, rebala
 
 def runner_failures(text):
     """run_all_exchanges.py can't run offline: its results must carry the same block, off the Dow leg only."""
-    ok = RUNNER_KEY in text and "is_us_exchange, size_excluded," in text and "offset_days=1,\n" in text
+    ok = RUNNER_KEY in text and "leg_rules, size_excluded," in text and "offset_days=1,\n" in text
     return [] if ok else ["runner: results record size_excluded at run_backtest's offset_days"]
 
 
@@ -515,10 +520,10 @@ P_SCREEN = "mktcap_min, ceiling, BLUECHIP_COUNT,"
 P_COUNT = "[target_epoch, earliest_epoch, ceiling, mktcap_min]"
 LEG_CCY = '[get_local_currency(exchanges) or "USD"]'
 FX_FROM = "utc_epoch(d - timedelta(days=FX_MAX_STALE_DAYS))"
-FX_TO = "AND dateEpoch <= {utc_epoch(d + timedelta(days=11))})"
+FX_TO = "AND dateEpoch <= {utc_epoch(end)})"
 SHS_FETCH = "WHERE period = 'FY' AND weightedAverageShsOut > 0 AND {sym_filter_sql}"
-RETYPE = ('            con.execute("DROP TABLE shares_cache")\n            con.execute("CREATE TABLE shares_cache('
-          'symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT)")\n')
+RETYPE = ('        typed_if_empty(con, "shares_cache", count, '
+          '"symbol VARCHAR, weightedAverageShsOut DOUBLE, filing_epoch BIGINT")\n')
 
 
 def cut_on(figure):
@@ -668,11 +673,11 @@ MUTANTS = {
     "quarterly share counts fetched": ([(SHS_FETCH, SHS_FETCH.replace("period = 'FY'", "period <> 'FY'"))], "hk size BSM.HK"),
     "share fetch without the leg's filter": ([(SHS_FETCH, SHS_FETCH.replace(" AND {sym_filter_sql}", ""))],
                                              "lse fetch: every query"),
-    "empty share fetch keeps the placeholder": ([(RETYPE, "            pass\n")], "sau"),
+    "empty share fetch keeps the placeholder": ([(RETYPE, "")], "sau"),
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "hk fetch: one FX query"),
     "FX fetch starts a day late": ([(FX_FROM, FX_FROM.replace("FX_MAX_STALE_DAYS)", "FX_MAX_STALE_DAYS - 1)"))],
                                    "offset 0 size DAY0.HK"),
-    "FX fetch ends a day early": ([(FX_TO, FX_TO.replace("days=11", "days=10"))], "hk size DAY11.HK"),
+    "FX fetch ends a day early": ([(FX_TO, FX_TO.replace("end", "end - timedelta(days=1)"))], "hk size DAY11.HK"),
     "FX fetch without the leg's own rate": ([("SELECT UNNEST([l.ccy, s.c]) AS c", "SELECT UNNEST([s.c]) AS c")],
                                             "hk fetch: one FX query"),
     # the counters and the results

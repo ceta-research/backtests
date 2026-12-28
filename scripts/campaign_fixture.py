@@ -7,13 +7,16 @@ line and LSE's 0-lines, each passing every topic's screen on its latest filing a
 ranked securities and a twin. The rows_* functions add what one topic's fetch reads beyond it. Imported by
 test_domicile_dedup.py, test_screen_parity.py and (odd_kinds) test_screens.py; builds nothing on import.
 """
+import functools
 import os
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bulk_rows import insert_rows  # noqa: E402
 from data_utils import get_local_currency  # noqa: E402
 
 
@@ -100,16 +103,58 @@ FY_TABLES = {
 N_DEAR = {"Industrials": 20, "Energy": 5}     # dear names per leg: each sector's median P/E stays 30.0 under every mutant
 
 
+def fy_values(sym, table, **over):
+    """One row of `table` per FYS filing: FY_TABLES' values, `over` replacing columns by name."""
+    return [(sym, "FY", fy, ep(fy), *(over.get(c, v[k] if isinstance(v, tuple) else v)
+                                      for c, v in FY_TABLES[table].items())) for k, fy in enumerate(FYS)]
+
+
 def fy_rows(src, sym, tables, **over):
-    """One row per FYS filing in each table: FY_TABLES' values, `over` replacing columns by name."""
+    """fy_values' rows inserted in each table."""
     for table in tables:
-        for k, fy in enumerate(FYS):
-            vals = [over.get(c, v[k] if isinstance(v, tuple) else v) for c, v in FY_TABLES[table].items()]
-            src.execute(f"INSERT INTO {table} VALUES (?, 'FY', ?, ?{', ?' * len(vals)})", [sym, fy, ep(fy), *vals])
+        insert_rows(src, table, fy_values(sym, table, **over))
+
+
+# pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads are filled, so
+# they pass no screen and rank below every line in dogs-of-dow's size cut.
+DEAR = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
+        "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
+
+
+def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
+    """DEAR<sector's letter><id><sfx> on ex for each of ids: a line at P/E 30 and FY cap `cap`, with one bar, on
+    FYS[0], and no price."""
+    syms = [f"DEAR{sector[0]}{i:02d}{sfx}" for i in ids]
+    src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency, isAdr)"
+                " SELECT unnest(?::VARCHAR[]), ?, ?, ?, ?, TRUE, ?, FALSE", [syms, ex, country, sector, cap, ccy])
+    for table in ("key_metrics", "financial_ratios"):
+        insert_rows(src, table, [r for sym in syms for r in fy_values(sym, table, **{**DEAR, "marketCap": cap})])
+    src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch) SELECT unnest(?::VARCHAR[]), ?, ?",
+                [syms, FYS[0], ep(FYS[0])])
+
+
+def clone(src):
+    """A new in-memory warehouse with src's tables and rows."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "src.db")
+        src.execute(f"ATTACH '{path}' AS snap")
+        src.execute("COPY FROM DATABASE memory TO snap")
+        src.execute("DETACH snap")
+        new = duckdb.connect()
+        new.execute(f"ATTACH '{path}' AS snap (READ_ONLY)")
+        new.execute("COPY FROM DATABASE snap TO memory")
+        new.execute("DETACH snap")
+    return new
 
 
 def source_db():
-    """The FMP tables the topics' fetches read, with every line passing every topic's screen."""
+    """The FMP tables the topics' fetches read, with every line passing every topic's screen: a copy a caller may
+    change, since building the rows takes seconds and copying them doesn't."""
+    return clone(_base())
+
+
+@functools.lru_cache(maxsize=None)
+def _base():
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
@@ -128,32 +173,27 @@ def source_db():
         (sym, SLOT_LEG, "NO", f"NO00SLOT{int(k):02d}", 50.0, True, "NOK",
          {"marketCap": 1e12 * (40 - k), "grahamNumber": 1000.0 - 10 * k, "dividendYield": 0.01 * (k + 1)})
         for sym, k in SLOT_LINES]
-    for sym, ex, country, isin, px, live, ccy, over in lines:
-        src.execute("INSERT INTO profile VALUES (?, ?, ?, ?, 'Industrials', 5e9, ?, ?, FALSE)",
-                    [sym, ex, country, isin, live, ccy])
+    insert_rows(src, "profile", [(sym, ex, country, isin, "Industrials", 5e9, live, ccy, False)
+                                 for sym, ex, country, isin, _, live, ccy, _ in lines])
+    fy = {table: [] for table in FY_TABLES}
+    for sym, _, _, _, _, _, ccy, over in lines:
         # reports in its quote currency (pence -> pounds): no FX fetch, graham-net-net's x100 only
-        fy_rows(src, sym, FY_TABLES, reportedCurrency="GBP" if ccy == "GBp" else ccy, **over)
-        for y in range(FYS[0].year - 1, FYS[-1].year + 1):     # one payment a year, raised every year
-            src.execute("INSERT INTO dividend_calendar VALUES (?, ?, ?)", [sym, date(y, 5, 15), 1.0 + 0.1 * (y - 2000)])
-        if ex == "NYSE":                                        # dogs-of-dow's US universe
-            src.execute("INSERT INTO dowjones_constituent VALUES (?)", [sym])
-        for day in (BAR, date(2016, 7, 5)):
-            src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6, ?)", [sym, day, ep(day), px, px])
+        for table in FY_TABLES:
+            fy[table] += fy_values(sym, table, reportedCurrency="GBP" if ccy == "GBp" else ccy, **over)
+    insert_rows(src, "dividend_calendar", [(line[0], date(y, 5, 15), 1.0 + 0.1 * (y - 2000)) for line in lines
+                                           for y in range(FYS[0].year - 1, FYS[-1].year + 1)])   # raised every year
+    insert_rows(src, "dowjones_constituent", [(line[0],) for line in lines if line[1] == "NYSE"])   # dogs-of-dow's US
+    insert_rows(src, "stock_eod", [(line[0], day, ep(day), line[4], 1e6, line[4]) for line in lines
+                                   for day in (FYS[0], BAR, date(2016, 7, 5))])   # listed before the first screen
     # A second profile row in another (cyclical) sector: cyclical-timing's and pe-mean-revert's profile_cache
     # joins fan NOI1 out.
     src.execute("INSERT INTO profile SELECT symbol, exchange, country, isin, 'Energy', marketCap,"
                 " isActivelyTrading, currency, isAdr FROM profile WHERE symbol LIKE 'NOI1%'")
-    # pe-mean-revert: dear home lines set each sector's median P/E. Only the three columns its median reads
-    # are filled, so they pass no screen and rank below every line in dogs-of-dow's size cut.
-    dear = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABLES[t]},
-            "returnOnEquity": 0.2, "marketCap": 1e9, "priceToEarningsRatio": 30.0}
+    for table, rows in fy.items():
+        insert_rows(src, table, rows)
     for ex, sfx in LEGS.items():
         for sector, n in N_DEAR.items():
-            for i in range(n):
-                sym = f"DEAR{sector[0]}{i:02d}{sfx}"
-                src.execute("INSERT INTO profile VALUES (?, ?, ?, NULL, ?, 1e9, TRUE, ?, FALSE)",
-                            [sym, ex, HOME[ex], sector, QUOTE[ex]])
-                fy_rows(src, sym, ("key_metrics", "financial_ratios"), **dear)
+            dear_lines(src, ex, sfx, HOME[ex], QUOTE[ex], sector, range(n))
     return src
 
 
@@ -166,8 +206,7 @@ def rows_52wh(src, bars=HISTORY_BARS):
     tie-break (larger market cap, then symbol). adjClose runs lower, by more on S29, where it also stood twice
     as high early on: a signal read from adjClose ranks S29 last. Plus the
     columns its universe rules (ur-4) read, industry among them, none of which removes a line here."""
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    rule_columns(src, version=4)
     src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume)"
                 " SELECT symbol, date - CAST(i AS INTEGER), dateEpoch - 86400 * i, adjClose, volume"
                 f" FROM stock_eod, range(2, {bars + 2}) t(i) WHERE date = ?", [BAR])
@@ -187,10 +226,14 @@ def leg_currency(src, table):
                     " (SELECT symbol FROM profile WHERE exchange = ?)", [get_local_currency([ex]), ex])
 
 
-def rule_columns(src):
-    """The profile columns the universe rules read, all NULL: no line is removed."""
+def rule_columns(src, version=1):
+    """Add the columns read by this universe rules version, keeping any existing ADR flags."""
     for col, typ in (("companyName", "VARCHAR"), ("cik", "VARCHAR"), ("isFund", "BOOLEAN"), ("isEtf", "BOOLEAN")):
         src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+    if version >= 2:
+        src.execute("ALTER TABLE profile ADD COLUMN IF NOT EXISTS isAdr BOOLEAN")
+    if version >= 4:
+        src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
 
 
 def odd_kinds(stem):
@@ -247,8 +290,7 @@ def rows_dg(src, flat=False):
     """The columns dividend-growth's fetch reads that the shared fixture lacks: ur-4's profile columns, the raw
     dividend beside adjDividend (equal), an empty splits_calendar and the cash-flow rows' reportedCurrency. flat:
     the last complete year's dividend down to the year before's, so no line's streak reaches the rebalance."""
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    rule_columns(src, version=4)
     leg_currency(src, "cash_flow_statement")
     src.execute("ALTER TABLE dividend_calendar ADD COLUMN dividend DOUBLE")
     if flat:
@@ -262,9 +304,7 @@ def rows_ry(src, latest_ccy=None):
     """The columns rising-yield's universe rules (ur-6) read, ratios and cash-flow rows in the leg's currency, and
     each FY's dividends paid at its yield times its cap, so a line quoted in another currency agrees with the yield
     rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
-    src.execute("ALTER TABLE profile ADD COLUMN ipoDate VARCHAR")   # the listing guard's; none set, so none leaves
+    rule_columns(src, version=4)
     leg_currency(src, "financial_ratios")
     leg_currency(src, "cash_flow_statement")
     src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")

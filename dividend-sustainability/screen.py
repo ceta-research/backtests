@@ -2,8 +2,8 @@
 """List the picks a dividend sustainability rebalance would make before the entry test and cash rule.
 
 The backtest scores payout, debt to equity, free cash flow coverage, return on equity
-and the historical Piotroski F-score using annual figures read from the day lag rule lr-2
-makes them public (METHODOLOGY.md, Filing Lag). It requires a positive payout ratio,
+and the historical Piotroski F-score using annual figures read from the day lag rule lr-3-listed
+makes them readable (METHODOLOGY.md, Filing Lag). It requires a positive payout ratio,
 common dividends paid, a score of at least 7 out of 10, yield above 2% and market cap
 above the leg's floor. It ranks up to 30 securities
 by score, breaking ties by higher yield and then symbol.

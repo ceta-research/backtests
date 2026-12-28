@@ -39,7 +39,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
-                         utc_epoch, LagRule, LAG_RULES_V2)
+                         utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import cohort_period_accounting, cohort_period_label, compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -49,7 +49,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 QUINTILE_TOP = 0.80     # Asset-Light threshold (top 20%)
 QUINTILE_BOTTOM = 0.20  # Asset-Heavy threshold (bottom 20%)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 EXCLUDED_SECTORS = ("Financial Services", "Utilities")
 START_YEAR = 2000
 END_YEAR = 2025
@@ -195,7 +195,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def compute_asset_light_scores(con, target_date, mktcap_min):
     """Compute composite asset-light scores for all qualifying stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns dict: {symbol: (composite_score, classification, market_cap)}
     where classification is "asset_light", "asset_heavy", or "middle".
     """

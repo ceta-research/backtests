@@ -42,7 +42,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, LagRule, LAG_RULES_V2,
+                        remove_price_oscillations, LagRule, LAG_RULES_V3_LISTED,
                         PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
@@ -59,16 +59,15 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [6]  # June
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # a current year made public longer ago is not used
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates tables:
         universe(symbol VARCHAR)
         bs_cache(symbol, workingCapital, filing_epoch, period, avail_epoch)
         inc_cache(symbol, revenue, filing_epoch, period, avail_epoch)
@@ -194,7 +193,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for low WC/Revenue quality stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
     own latest row ending 300 to 430 days before it (PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS).
 
@@ -213,10 +212,10 @@ def screen_stocks(con, target_date, mktcap_min):
         inc AS (
             SELECT symbol, revenue, filing_epoch
             FROM inc_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Each income year with its own balance sheet (the nearest within 180 days), newest first:
-        -- the two can become public on different days, and a year counts once both have.
+        -- the two can become readable on different days, and a year counts once both have.
         years AS (
             SELECT inc.symbol, inc.revenue, inc.filing_epoch, bs.workingCapital,
                 ROW_NUMBER() OVER (PARTITION BY inc.symbol ORDER BY inc.filing_epoch DESC,

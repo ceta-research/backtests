@@ -18,8 +18,7 @@ outside the US do, and a period end its market's days before the day (readable) 
 scenarios, on every topic:
   US: NYSE.
   NSE: NSE, 60 days (SEBI's).
-and on a topic of lr-2 (its LAG_RULES dates each row by its line's exchange; a topic with no LAG_RULES yet is
-held to lr-2):
+and on a per-row rule (lr-2 or later):
   TSX+TSXV: one leg of TSX lines (90 days) and TSXV lines (120).
   pooled: the --global book (exchanges None) over NYSE and NSE lines.
   HKSE 2009: HKSE on 15 Apr 2010, a period end before 2010-12-31, so lr-2's HKSE era of 120 days (not 90);
@@ -27,9 +26,13 @@ held to lr-2):
 An event topic (EVENTS) has no selection on a day: its book is its fetch's table of the events that pass its cap
 filter, on lines with an event every two weeks up to the day. Each must also size out a line whose FY caps lr-2 can't
 date (undated).
+A topic on lr-3-listed runs `listed` too, on a NYSE leg: a line whose first bar is the day after D, with rows that
+would be picked, scored or averaged, leaves the book as it is without those rows, in its order and with every figure,
+even with a listed twin. No cache holds a row of the line readable on D. Listed on D, its rows change the book,
+except for LONG_HISTORY topics that need an earlier price. Listing on D cannot refresh an expired row.
 LAG_TOPICS' pairs_universe.py is no topic folder: test_pairs_universe.py checks its reads, on the day and a day late.
-A pending topic (gate 16's LAG_PENDING) can be named with --topic to see it fail. Each of MUTANTS (a topic's read
-moved off its availability day) must fail its scenario; --no-mutants skips them. --verbose prints each book.
+Each mutant must fail its scenario, including age limits moved from publication to availability in `listed`.
+--no-mutants skips them. --verbose prints each book.
 
 Usage:
     python scripts/test_lag_topics.py [--topic a,b] [--no-mutants] [--verbose]
@@ -53,6 +56,8 @@ import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
+from window_mutants import fy_source  # noqa: E402
+from shares import share   # noqa: E402
 from test_data_checks import EmptyBytesClient, FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
 from verify_floor_guard import LAG_TOPICS   # noqa: E402
 
@@ -99,13 +104,13 @@ YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
               "deleveraging": ("ratios_cache",), "cyclical-timing": ("revenue_cache",)}
 # The FY reads of a topic that reads the rows made public in the 400 days to the rebalance: {cache: its cut's text}.
 AGE_READS = {
-    "asset-growth": {"balance_cache": "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
-                     "metrics_cache": "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?",
-                     "ratios_cache": "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?"},
-    "fcf-conversion": {"cashflow_cache": "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
-                       "income_cache": "WHERE i.avail_epoch <= ? AND i.avail_epoch > ?",
-                       "metrics_cache": "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?",
-                       "ratios_cache": "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?"}}
+    "asset-growth": {"balance_cache": "FROM balance_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
+                     "metrics_cache": "WHERE m.avail_epoch <= ? AND m.public_epoch > ?",
+                     "ratios_cache": "FROM ratios_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?"},
+    "fcf-conversion": {"cashflow_cache": "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
+                       "income_cache": "WHERE i.avail_epoch <= ? AND i.public_epoch > ?",
+                       "metrics_cache": "WHERE m.avail_epoch <= ? AND m.public_epoch > ?",
+                       "ratios_cache": "FROM ratios_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?"}}
 # The topics that score an F-Score on data_utils.fiscal_year_pair_sql's two years, as piotroski does: the FY caches each
 # reads beside it, and what stands between the table's name and its WHERE.
 F_SCORES = {"52-week-low": {"metrics_cache": "\n            "}, "oversold-quality": {"metrics_cache": " "},
@@ -129,7 +134,14 @@ RANKED = " " * 16 + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoc
 EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events", "earnings-surprise": "unique_events",
           "ma-arbitrage": "events", "pead": "unique_events", "post-earnings-dip": "beats_mcap",
           "pre-earnings": "filtered_events", "stock-split": "events", "upgrade-cluster": "unique_events"}
+# Number of age limits in the topic's own SQL. The shared F-Score limit is changed at its call.
+AGE_LIMITS = {**dict.fromkeys(CURRENT_YEAR, 1), **{t: len(reads) for t, reads in AGE_READS.items()},
+              "graham-timing": 3, "dividend-sustainability": 3, "revenue-accel": 2, "earnings-consistency": 2}
+SHARED_AGE = ("piotroski", *F_SCORES)
 MUTANTS = [
+    *[(topic, "listed", "age measured from availability", "public_epoch >", "avail_epoch >") for topic in AGE_LIMITS],
+    *[(topic, "listed", "income age measured from availability", F_SCORE_YEARS,
+       F_SCORE_YEARS + '.replace("public_epoch >", "avail_epoch >")') for topic in SHARED_AGE],
     *[(topic, "undated", label, anchor, new) for topic in EVENTS for label, anchor, new in (
         ("a line lr-2 can't date kept", "AND NOT {undated_cap_sql(", "AND NOT {'FALSE' or undated_cap_sql("),
         ("a cap from after the event counted", '"EPOCH(', '"1e10 + EPOCH('),
@@ -143,8 +155,8 @@ MUTANTS = [
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
     ("dividend-growth", "us", "the cap read cut on the period end", "            WHERE m.avail_epoch <= ?\n",
      "            WHERE m.filing_epoch <= ?\n"),
-    ("dividend-growth", "us", "the cash-flow read cut on the period end", "FROM cashflow_cache WHERE avail_epoch <= ?",
-     "FROM cashflow_cache WHERE filing_epoch <= ?"),
+    ("dividend-growth", "us", "the cash-flow read cut on the period end", "FROM cashflow_cache\n            WHERE avail_epoch <= ?",
+     "FROM cashflow_cache\n            WHERE filing_epoch <= ?"),
     ("rising-yield", "nse", "the current yield row read a day late", "WHERE avail_epoch <= ? AND filing_epoch >= ?",
      "WHERE avail_epoch <= ? + 86400 AND filing_epoch >= ?"),
     ("rising-yield", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?",
@@ -157,8 +169,8 @@ MUTANTS = [
      "FROM ratios_cache WHERE filing_epoch <= ?"),
     ("piotroski", "hkse_2009", "every read a day late", DAY, DAY + " + 86400"),
     *[(topic, "hkse_2009", "the current year anchored on the rebalance date", F_SCORE_YEARS,
-       F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND filing_epoch + 45 * 86400 > ")')
-      for topic in ("piotroski", *F_SCORES)],
+       F_SCORE_YEARS + '.replace("AND public_epoch > ", "AND filing_epoch + 45 * 86400 > ")')
+      for topic in SHARED_AGE],
     *[(topic, "us", "the current income read cut on the period end", F_SCORE_YEARS,
        F_SCORE_YEARS + '.replace("WHERE avail_epoch <= ", "WHERE filing_epoch <= ", 1)') for topic in F_SCORES],
     *[(topic, "us", f"the {table.split('_')[0]} read cut on the period end", f"FROM {table}{gap}WHERE avail_epoch <= ?",
@@ -169,9 +181,9 @@ MUTANTS = [
        "SELECT DISTINCT symbol FROM income_statement WHERE period = 'FY' AND {sym_filter_sql})", f"{sql})")
       for label, sql in (("profit", EARNED), ("cash", CASH), ("profit and one of cash", f"{EARNED} INTERSECT {CASH}"))],
     ("52-week-low", "age_bound", "the current year without the age bound", F_SCORE_YEARS,
-     F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND 0 < ")'),
+     F_SCORE_YEARS + '.replace("AND public_epoch > ", "AND 0 < ")'),
     ("52-week-low", "age_bound", "a 401-day age bound", F_SCORE_YEARS,
-     F_SCORE_YEARS + '.replace("AND avail_epoch > ", "AND avail_epoch + 86400 > ")'),
+     F_SCORE_YEARS + '.replace("AND public_epoch > ", "AND public_epoch + 86400 > ")'),
     ("dogs-of-dow", "us", "the Dow yield read cut on the period end", DOW_YIELD,
      DOW_YIELD.replace("avail_epoch", "filing_epoch")),
     ("dogs-of-dow", "nse", "every read a day late", DAY, DAY + " + 86400"),
@@ -312,13 +324,13 @@ MUTANTS = [
      'FROM metrics_cache\n            WHERE filing_epoch <= ?'),
     ("graham-timing", "nse", "every read a day late", DAY, DAY + " + 86400"),
     ("graham-timing", "age_bound", "the income read without the age bound",
-     "FROM income_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM income_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
      "FROM income_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
     ("graham-timing", "age_bound", "the balance read without the age bound",
-     "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM balance_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
      "FROM balance_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
     ("graham-timing", "age_bound", "the metrics read without the age bound",
-     "FROM metrics_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+     "FROM metrics_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
      "FROM metrics_cache\n            WHERE avail_epoch <= ? AND ? IS NOT NULL"),
     ("graham-timing", "age_bound", "a 365-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 365"),
     ("graham-timing", "age_bound", "a 401-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 401"),
@@ -352,9 +364,9 @@ MUTANTS = [
        f"FROM {table} WHERE filing_epoch <= ?{tail}")
       for leg, name, table, tail in (("us", "ratios", "ratios_cache", ""), ("us", "cash-flow", "cashflow_cache", "\n"),
                                      ("us", "metrics", "metrics_cache", ""),
-                                     ("nse", "current cash-flow", "cashflow_cache", " AND avail_epoch > ?"),
-                                     ("nse", "current income", "income_cache", " AND avail_epoch > ?"),
-                                     ("nse", "current balance", "balance_cache", " AND avail_epoch > ?"))],
+                                     ("nse", "current cash-flow", "cashflow_cache", " AND public_epoch > ?"),
+                                     ("nse", "current income", "income_cache", " AND public_epoch > ?"),
+                                     ("nse", "current balance", "balance_cache", " AND public_epoch > ?"))],
     ("dividend-sustainability", "nse", "every read a day late", DAY, DAY + " + 86400"),
     *[("low-debt", "us", f"the {name} read cut on the period end", f"FROM {table}\n            WHERE avail_epoch <= ?",
        f"FROM {table}\n            WHERE filing_epoch <= ?")
@@ -402,7 +414,7 @@ MUTANTS = [
       for topic, tables in (("revenue-accel", ("metrics_cache", *STALE_READS)), ("cash-conversion", ("metrics_cache",)),
                             ("earnings-consistency", ("metrics_cache", *STALE_READS))) for table in tables],
     *[(topic, "stale", f"the {table.split('_')[0]} read's window counted from the period end",
-       f"FROM {table}\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+       f"FROM {table}\n            WHERE avail_epoch <= ? AND public_epoch > ?",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND filing_epoch > ?")
       for topic in ("revenue-accel", "earnings-consistency") for table in STALE_READS],
     *[(topic, "split_year" if table in SPLIT_YEAR.get(topic, ()) else "us",
@@ -418,7 +430,7 @@ MUTANTS = [
     *[(topic, "prior_year", "the oldest row in the window taken as the year before", f"{figure},\n{RANKED} DESC",
        f"{figure},\n{RANKED} ASC") for topic, figure in PRIOR_FIGURE.items()],
     *[(topic, "age_bound", "the current year read without the age bound",
-       f"FROM {table}\n            WHERE avail_epoch <= ? AND avail_epoch > ?",
+       f"FROM {table}\n            WHERE avail_epoch <= ? AND public_epoch > ?",
        f"FROM {table}\n            WHERE avail_epoch <= ? AND ? IS NOT NULL") for topic, table in CURRENT_YEAR.items()],
     *[(topic, "age_bound", f"a {days}-day age bound", "MAX_PUBLIC_AGE_DAYS = 400", f"MAX_PUBLIC_AGE_DAYS = {days}")
       for topic in CURRENT_YEAR for days in (365, 401)],
@@ -489,10 +501,10 @@ def fetch_events(mod, topic, client, exchanges, rules):
     return con
 
 
-def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
+def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False, every=False, cached=None):
     """The topic's selection on day from a warehouse of rows: its rows as tuples, figures rounded to 9 places. An
     event topic's: the events its cap filter keeps. whole runs the topic's screen_stocks where SELECT names a part
-    of it."""
+    of it. every keeps the rows in their order, a topic's signal first; cached is called with the filled caches."""
     rules = {"mktcap_min": get_mktcap_threshold(exchanges)}
     if topic in EVENTS:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -520,12 +532,15 @@ def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False):
             con = mod.fetch_data_via_api(client, exchanges, dates, **screens._accepted_kwargs(mod.fetch_data_via_api, rules))
         if con is None:
             return []
+        if cached:
+            cached(con)
         result = selector(con, day, **screens._accepted_kwargs(selector, {**rules, "offset_days": 1, **extra}))
     if hasattr(mod, "select"):
-        result = result[1]
+        result = [("signal", *result[0].values()), *(result[1] or [])] if every else result[1]
     if isinstance(result, dict):   # {symbol: (figures) or {name: figure}}
         result = [(k, *(v.values() if isinstance(v, dict) else v)) for k, v in result.items()]
-    got = sorted(tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result)
+    got = [tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result or []]
+    got = got if every else sorted(got)
     if verbose:
         print(f"      seed {seed}: {got}")
     return got
@@ -543,7 +558,8 @@ def rising_yield(table, symbol, period_end):
     """FY columns whose vendor yield agrees with dividends paid over the cap and rises each year, faster each year, from
     a cap of the line's own, as does the dividend per share, with a payout and ROE that pass rising-yield's
     screen."""
-    k, i = period_end.year - D.year + 5, int(symbol[1:])
+    # The two grids are ten years apart. Use the same rising series on both.
+    k, i = (period_end.year - D.year + 5) % 10, int(symbol[1:])
     cap, y = 1e10 * (1 + i) * (1 + 0.1 * k), 0.02 + (0.003 + 0.001 * i) * k * k
     return {"key_metrics": {"marketCap": cap, "returnOnEquity": 0.15},
             "financial_ratios": {"dividendYield": y, "dividendPerShare": 0.2 * 1.1 ** k, "dividendPayoutRatio": 0.4},
@@ -977,7 +993,6 @@ SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           # The prices pick from these scores: no FY row is read after them.
           "52-week-low": lambda mod, exchanges: (mod.compute_piotroski_scores, {}),
           "oversold-quality": lambda mod, exchanges: (mod.compute_piotroski, {}),
-          "dogs-of-dow": lambda mod, exchanges: (mod.screen_dogs, {"use_dow": mod.is_us_exchange(exchanges)}),
           "yield-gap": lambda mod, exchanges: (mod.screen_stocks, {
               "ey_threshold": mod.get_effective_ey_threshold(get_risk_free_rate(exchanges))}),
           "income-quality": lambda mod, exchanges: (mod.classify_stocks, {}),
@@ -1001,6 +1016,11 @@ def picks_and_signal(mod):
         signal, picks = mod.select(con, day, mktcap_min)
         return signal, picks and [*picks, ("signal", signal["expansion_ratio"], signal["n_signal_stocks"])]
     return selector
+
+
+# Topics whose picks need a price from long before the day: a line listed that day can't enter the book.
+LONG_HISTORY = {"52-week-high", "low-vol-quality", "price-momentum", "quality-momentum", "relative-strength",
+                "value-momentum", "volume-confirmed-momentum"}
 
 
 SELECT["cyclical-timing"] = lambda mod, exchanges: (picks_and_signal(mod), {})
@@ -1316,7 +1336,83 @@ def later_profit(mod, topic):
     print(f"  {topic}: a line that has never made a profit or cash is priced and picked, and a later year of both changes nothing")
 
 
-# name: (exchanges, None for the pooled --global book; markets; day; True for a scenario of lr-2 alone)
+def readable_rows(con, symbol, day):
+    """{cache: symbol's rows readable on day} of the caches the lag rule dated."""
+    dated = [t for t, in con.execute("SELECT table_name FROM information_schema.columns"
+                                     " WHERE column_name = 'avail_epoch'").fetchall()]
+    check(dated, "no cache carries avail_epoch")
+    counts = {t: con.execute(f"SELECT COUNT(*) FROM {t} WHERE symbol = ? AND (? IS NULL OR avail_epoch <= ?)",
+                             [symbol, *[day and ep(day)] * 2]).fetchone()[0] for t in dated}
+    return {t: n for t, n in counts.items() if n}
+
+
+def listed(mod, topic):
+    """A topic on lr-3-listed, on a NYSE leg (see the module's docstring)."""
+    full, saw = leg(topic, [("NYSE", "USD", None)], D), None
+    if topic == "dividend-growth":   # cash_turning blocks every line in the latest year
+        for row in full["cash_flow_statement"]:
+            row["freeCashFlow"] = 1e9
+    out_of_age = topic in AGE_LIMITS or topic in SHARED_AGE or topic in STALE
+    for seed, probe in ((s, p) for s in SEEDS for p in LINES):
+        if saw and seed:
+            break
+        twin = LINES[(LINES.index(probe) + 1) % len(LINES)]
+
+        def run_on(first_bar, fy="own", shared=False, day=D):
+            """The book and the probe's rows readable on day (None: every cached row), the probe listed on first_bar,
+            with its own, absent or stale rows and optionally its twin's ISIN."""
+            rows = {t: list(rs) for t, rs in full.items()}
+            rows["stock_eod"] = [r for r in rows["stock_eod"]
+                                 if r["symbol"] != probe or r["date"] >= first_bar.isoformat()]
+            for t in FY_TABLES:
+                mine = [r for r in rows[t] if r["symbol"] == probe and r.get("period") == "FY"]
+                rows[t] = [r for r in rows[t] if r["symbol"] != probe or r.get("period") != "FY"]
+                if fy and not (fy == "old_no_income" and t == "income_statement"):
+                    rows[t] += [r if fy == "own" else years_older(r, 6) for r in mine]
+            if shared:
+                isin = next(r["isin"] for r in rows["profile"] if r["symbol"] == twin)
+                rows["profile"] = [{**r, "isin": isin} if r["symbol"] == probe else r for r in rows["profile"]]
+            left = {}
+            got = book(mod, topic, rows, ["NYSE"], seed, every=True,
+                       cached=lambda con: left.update(readable_rows(con, probe, day)))
+            return got, left
+        for shared in (False, True):
+            (got, left), (want, _) = (run_on(D + timedelta(days=1), fy, shared) for fy in ("own", None))
+            check(not left, f"{topic}: {probe}, first bar the day after {D}, has rows readable on {D}: {left}")
+            check(got == want, f"{topic}: {probe}, first bar the day after {D}{', with a listed twin' * shared}, "
+                               f"changes the book (seed {seed}):\n  without its rows {want}\n  with them        {got}")
+        without, _ = run_on(D, None)
+        on_the_day, left = run_on(D)
+        if not left:     # the topic's fetch leaves the line out, for its sector say, so no cache holds a row of it
+            check(not run_on(D, day=None)[1], f"{topic}: {probe}, first bar on {D}, has no row readable that day")
+            continue
+        if on_the_day != without:
+            saw = saw or (seed, probe)
+        if out_of_age:
+            old, _ = run_on(D, "old")
+            # An old P/B still sets the value ranks, and a dividend can qualify without an F-Score.
+            if topic in ("piotroski", "dividend-sustainability"):
+                without, _ = run_on(D, "old_no_income")
+            check(old == without, f"{topic}: {probe}, listed on {D} with rows six years old, changes the book (seed "
+                                  f"{seed}):\n  baseline {without}\n  with old rows {old}")
+    check(saw or topic in LONG_HISTORY, f"{topic}: no line listed on {D} changes the book, so an unlisted one can't "
+                                        "be seen there: give the topic rows it selects from")
+    check(not (saw and topic in LONG_HISTORY), f"{topic}: a line listed on {D} changes the book, so it isn't one of "
+                                               "LONG_HISTORY")
+    print(f"  {topic}: a line not listed on the day leaves the book alone"
+          + (f"; listed that day it changes it (seed {saw[0]}, {saw[1]})" if saw else ", and holds no readable row"))
+
+
+def years_older(row, years):
+    """An FY row with its period end and filing dates `years` earlier."""
+    back = lambda d: (date.fromisoformat(d) - timedelta(days=365 * years)).isoformat()
+    out = {**row, "date": back(row["date"])}
+    out["dateEpoch"] = ep(date.fromisoformat(out["date"]))
+    out.update({c: back(row[c]) for c in ("filingDate", "acceptedDate") if row.get(c)})
+    return out
+
+
+# name: (exchanges, None for the pooled --global book; markets; day; True for a per-row scenario)
 SCENARIOS = {
     "us": (["NYSE"], [("NYSE", "USD", None)], D, False),
     "nse": (["NSE"], [("NSE", "INR", 60)], D, False),
@@ -1333,8 +1429,7 @@ def run(mod, topic, name, verbose=False):
 
 
 def scenarios_of(mod):
-    """The scenarios a topic runs: all of them on lr-2 (or no LAG_RULES yet), the lr-1 ones on lr-1, but for one
-    before its START_YEAR."""
+    """The scenarios a topic runs: all applicable scenarios from its START_YEAR."""
     per_row = bool(getattr(mod, "LAG_RULES", du.LAG_RULES_V2).get("per_row"))
     return [n for n, (_, _, day, lr2) in SCENARIOS.items()
             if (per_row or not lr2) and day.year >= getattr(mod, "START_YEAR", 0)]
@@ -1347,13 +1442,14 @@ def mutants(topics):
             if topic not in topics:
                 continue
             with open(os.path.join(ROOT, topic, "backtest.py")) as fh:
-                src = fh.read()
-            check(src.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in {topic}/backtest.py")
+                src = fy_source(fh.read())
+            expected = AGE_LIMITS[topic] if anchor == "public_epoch >" else 1
+            check(src.count(anchor) == expected, f"expected {expected} of {anchor!r} in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
                 {"no_fy": no_fy, "undated": undated, "age_bound": age_bound, "stale": stale, "split_year": split_year,
                  "negative_wc": negative_wc, "prior_year": prior_year, "later_profit": later_profit,
-                 "quarter_lag": quarter_lag}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                 "quarter_lag": quarter_lag, "listed": listed}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -1366,13 +1462,16 @@ def main():
     ap.add_argument("--no-mutants", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
-    topics = args.topic.split(",") if args.topic else sorted(t for t in LAG_TOPICS if os.path.isdir(os.path.join(ROOT, t)))
+    topics = share(args.topic.split(",") if args.topic
+                   else sorted(t for t in LAG_TOPICS if os.path.isdir(os.path.join(ROOT, t))))
     for topic in topics:
         mod = load_topic(topic)
         for name in scenarios_of(mod):
             seen = run(mod, topic, name, args.verbose)
             saw = "; ".join(f"seed {s}, {p} on {ex}" for ex, (s, p) in seen.items())
             print(f"  {topic} {name}: a late probe left the book alone; a readable one changed it ({saw})")
+        if getattr(mod, "LAG_RULES", {}).get("first_bar"):
+            listed(mod, topic)
         if topic in NO_FY_NONE:
             no_fy(mod, topic)
         if topic in AGE_BOUND:

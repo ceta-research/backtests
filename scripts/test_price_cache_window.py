@@ -67,13 +67,14 @@ def _bar(sym, d, px, vol=100000.0):
 
 
 def _boundary_bars(fillers, d0, d1, day11_exit_px):
-    """Benchmarks, filler bars on d+1, day-11 entry/exit names, and a day-12 outlier."""
+    """Benchmarks, filler bars on d+1, day-11 entry/exit names, and a day-12 outlier, each line listed in 2019."""
     bars = [
         _bar("SPY", d0 + timedelta(days=1), 100.0),
         _bar("SPY", d1 + timedelta(days=1), 110.0),
         _bar("^GDAXI", d0 + timedelta(days=1), 100.0),
         _bar("^GDAXI", d1 + timedelta(days=1), 110.0),
     ]
+    bars += [_bar(s, date(2019, 1, 2), 100.0) for s in (*fillers, "DAY11_IN.DE", "DAY11_OUT.DE", "DAY12.DE")]
     for s in fillers:
         bars.append(_bar(s, d0 + timedelta(days=1), 100.0))
         bars.append(_bar(s, d1 + timedelta(days=1), 100.0))

@@ -79,15 +79,15 @@ def db():
     """The leg: each line's statements for its years, filed on the period end and readable 90 days on."""
     con = duckdb.connect()
     for t, (cols, vals) in TABLES.items():
-        con.execute(f"CREATE TABLE {t}(symbol VARCHAR, {cols}, filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT)")
+        con.execute(f"CREATE TABLE {t}(symbol VARCHAR, {cols}, filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT, public_epoch BIGINT)")
     for s, (inc, bal, cf) in LINES.items():
         for t, years in zip(TABLES, (inc, bal, cf, YEARS, YEARS)):
             vals = TABLES[t][1]
-            marks = ", ".join("?" * (len(vals) + 4))
+            marks = ", ".join("?" * (len(vals) + 5))
             for y in years:
                 end = date(y, 12, 31) if isinstance(y, int) else y
                 con.execute(f"INSERT INTO {t} VALUES ({marks})",
-                            [s, *[v * (1 + 0.1 * (end.year - 2017)) for v in vals], ep(end), "FY", ep(end + LAG)])
+                            [s, *[v * (1 + 0.1 * (end.year - 2017)) for v in vals], ep(end), "FY", ep(end + LAG), ep(end + LAG)])
     return con
 
 

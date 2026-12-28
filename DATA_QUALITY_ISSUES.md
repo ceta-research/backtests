@@ -167,8 +167,8 @@ Generated from our register of known defects in FMP's data. The register is kept
 **Severity:** Fatal (produces 58%+ CAGR artifacts)
 
 **Excluded in code (32 topics):**
-- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
-- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
+- Excluded from `--global` via `EXCLUDED_PRESETS` (4): `capex-efficiency`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (28): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-compounders`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
 
 **Price guards relied on by remaining topics:**
 - `data_utils.filter_returns()` (75 `backtest.py` files; `earnings-surprise` mirrors the floor and cap in SQL without calling it): drops entries below `min_entry_price=1.0` (local currency units) and caps single-period returns at `max_single_return=2.0` (200% default; 300% in `graham-net-net`, `small-cap`, `small-value` and `trending-value`; disabled via `None` in the eight `DataChecks` topics; unused in `qarp`, `low-pe`, `sector-correlation`, and event studies such as `beat-streaks`, `pead` and `upgrade-cluster`, which winsorize event returns instead). The cap is upside-only, so downward split artifacts pass through.
@@ -215,8 +215,8 @@ ORDER BY price_ratio DESC
 **Severity:** Fatal (produces 3,250% single-year returns)
 
 **Excluded in code (32 topics):**
-- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
-- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
+- Excluded from `--global` via `EXCLUDED_PRESETS` (4): `capex-efficiency`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (28): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-compounders`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
 
 **Price guards relied on by remaining topics:** Same shared guards as ASX above: `data_utils.filter_returns()` (`min_entry_price=1.0`, upside-only `max_single_return=2.0` default; event studies such as `beat-streaks`, `pead`, `pre-earnings` and `upgrade-cluster` winsorize event returns instead), `data_utils.remove_price_oscillations()` (reverting spikes within 10 calendar days, not permanent one-way split steps), `data_utils.DataChecks` plus `scripts/split_check.py` on rerun legs, and `data_utils.validate_price_data()` (unused by `backtest.py` scripts).
 
@@ -764,7 +764,7 @@ moved TSX from 12.83% to 5.72% a year (2001-2006 go to cash: only
 2-4 genuine net-nets a year), Hong Kong rose from -2.31% to 3.19%, the US from 4.62% to
 7.11% and India from 8.19% to 11.11%. The rerun's 45-day lag counts from the fiscal year end, not
 the filing date, so these results can use a filing before it was public. The code now takes the
-latest row that is public under lag rule lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
+latest row that is readable under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
@@ -791,8 +791,8 @@ and 87% of top-30 slot-periods were held by a name whose latest filing fails the
 62%, 1,927 of 3,090). The rerun took the latest FY filing on or before the 45-day cutoff and
 no older than 540 days, then applied the six tests. The US leg went from 11.66% to 14.41% a
 year with no cash quarter in either file, but the fix is one of six changes between the two
-files and no run isolates it. The code now takes the latest row that is public under lag rule
-lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
+files and no run isolates it. The code now takes the latest row that is readable under lag rule
+lr-3-listed (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **graham-number: Graham number in the price's unit, and the latest filing (fixed 2026-10,
 #11; rerun).** The screen compared `adjClose` (the listing's quote currency) with
@@ -826,7 +826,7 @@ over three consecutive fiscal years, and a zero or missing yield breaks the run.
 also read only fiscal years ending in the calendar year before the rebalance or earlier; the
 rerun read the latest year end at least 45 days old, so it screened a March year-end company in
 July on the year that ended three months earlier, not fifteen (the code now reads under lag rule
-lr-1: METHODOLOGY.md, Filing Lag). In the
+lr-3-listed: METHODOLOGY.md, Filing Lag). In the
 rerun cash years went from 65 to 227 of 425 market-years over 17 markets, 181 of them on
 the screen count and 46 on the entry-side guard, and CAGR fell in 15 markets (it rose in
 the US and China). Nine markets became too thin to test. Of the eight still invested in at
@@ -846,7 +846,7 @@ calendar year, so a fiscal-year change could pair two rows from one year or skip
 read the vendor's dividend yield unchecked. The port pairs each year with the latest row 300
 to 430 days before it in the same reporting currency, counting a line with none in
 `prior_year_guard`, and runs the yield rule on all three rows, recorded in `yield_guard`
-(rising-yield's README, Signal). It also takes lag rule lr-1, data checks dc-3, universe rules
+(rising-yield's README, Signal). It also takes a lag rule, data checks dc-3, universe rules
 ur-5 and the trades cost convention. The committed files stay the October ones until the
 rerun.
 
@@ -1179,11 +1179,6 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- Five of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other seven,
-  `dividend-growth/screen.py`, `rising-yield/screen.py`, `deleveraging/screen.py`,
-  `dividend-sustainability/screen.py`, `low-debt/screen.py`, `price-to-sales/screen.py` and
-  `graham-number/screen.py`, run their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
@@ -1238,8 +1233,8 @@ Not fixed yet:
   has left them out.
 - The committed results of every rerun topic but 52-week-high read a fiscal-year row 45 days after
   its period end, not from a filing date, so they can use a filing before it was public. The code
-  now reads each row from the day lag rule lr-1 or lr-2 makes it public, its US filing date or its
-  market's deadline elsewhere (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
+  now reads each row from the day its topic's lag rule makes it readable
+  (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
   METHODOLOGY.md said the screens used a filing date until 2026-10-13.
 - The entry-price floor of 1.0 is in local quote units, so it's a different test in every
   market: it almost never binds on lines quoted in pence, South African cents, yen or won,
@@ -1304,19 +1299,13 @@ Not fixed yet:
   South Africa (JNB) in the five that run it, Shenzhen and Saudi Arabia in dogs-of-dow,
   and France in graham-number. Their excess figures aren't verdicts on the screen.
 
-Not fixed yet, found in the third wave:
-- Pairs universe: a delisted leg's zero-volume repeat bars can keep it in the formation-year
-  universe until about 30 days before the year end (rare, #16).
-- pairs-fundamentals counts a pair as entered on its entry prices alone, while pairs-zscore and
-  pairs-multi-pair also require each leg to be inside its delisting bound.
-- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
-  high's window. The window orders a day's rows by close, then high (both lowest first), then
-  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
-  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
-  which needs volume above zero.
+Four pairs fixes followed the third wave's rerun. The [pairs rules](METHODOLOGY.md#pairs-universe-rerun-topics)
+cover them all, and their effect on the committed results hasn't been measured:
+- Zero-volume repeat bars could keep a delisted line in the formation universe.
+- pairs-fundamentals could count a pair as entered after one leg's delisting cutoff.
 - The pairs company key (ISIN, CIK, normalised name, ticker root) misses lines of one company,
-  or one price series, under different names and ISINs, so `check_pairs_results.py` passes
-  them. Named from the tickers and formation-year correlations, not from a data field:
+  or one price series, under different names and ISINs, so the committed results hold them.
+  Named from the tickers and formation-year correlations, not from a data field:
   6501.T/9086.T in Japan (Hitachi against Hitachi Transport System's code, correlated at 0.996
   or more in 14 years: a price-data fault; formed in 16 to 18 years in each topic, and the top
   pair of pairs-multi-pair's Japan book in 17 of 20), 5844.T/8369.T (Kyoto Financial Group and
@@ -1328,13 +1317,23 @@ Not fixed yet, found in the third wave:
   earns about nothing before costs and pays the cost on every trade, and inverse-volatility
   weighting gives it a large weight (an estimate: per-pair weights aren't stored). Japan's
   inverse-volatility CAGR in pairs-multi-pair trails its equal-weight CAGR by 0.67 to 0.72
-  points at every book size, against 0.03 to 0.25 in the US. Whether to extend the key and
-  rerun is an open decision.
+  points at every book size, against 0.03 to 0.25 in the US.
+  The universe now keeps one line of a price series and joins six more pairs of lines by ticker.
+- The pairs universe had no size floor beyond the top 30 of a sector: the smallest admitted
+  median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
+  Canada in 2020. The floor is now 100,000 USD a day.
+
+Not fixed yet, found in the third wave:
+- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
+  high's window. The window orders a day's rows by close, then high (both lowest first), then
+  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
+  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
+  which needs volume above zero.
 - The pairs topics' Taiwan leg runs TAI and TWO, but no formed pair holds a TWO line in any
   year (0 of 296 formed pairs in pairs-fundamentals, 0 of 115 lines in pairs-multi-pair).
-- The pairs universe has no size floor beyond the top 30 of a sector: the smallest admitted
-  median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
-  Canada in 2020. In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
+  `profile` holds 1,158 TWO lines (checked in December 2026) and none has a fiscal-year
+  `key_metrics` row, so none passes the operating-company test.
+- In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
   before the trading year pays the 0.5% cost tier, which covers most early candidates in Korea (234 of 243 in 2005), Taiwan (219 of 225),
   Japan (174 of 311) and India (177 of 259).
 - A last-traded-price fill can be a suspension's last price, not a delisting. China Vanke
@@ -1714,7 +1713,7 @@ factor step and no inflated cap, and the data checks keep them.
 (`profile.isFund`). Market caps stay in the reporting currency. The committed results can use a
 fiscal year before its filing date, because their 45-day lag runs from the period end (ZEST's
 FY2019, period end 2019-03-31, filed 2019-08-19, entered the 2019-07-01 screen); the code now reads
-under lag rule lr-2 (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
+under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
 the larger of two rows for the same fiscal year. Preferred lines can be held beside their common
 line (TSX, US). LTP fills have no per-date holiday test. Twelve other topics with SET legs still
 hold NVDR lines beside their ordinary lines until their own reruns.
@@ -1856,7 +1855,7 @@ checked). They reach `commonDividendsPaid`, which the coverage topics and the yi
 | defensive-quality | yield (ranks); dividends paid in the yield rule | every cause; the yield rule drops yields above 25% and most cross-currency errors, but not `cap_currency`, whose yield agrees with its own inputs |
 | dividend-coverage | yield (floor), dividends paid (FCF coverage) | every cause; `paid_basis` also understates coverage |
 | dividend-sustainability | yield (floor, tie order), dividends paid (coverage), payout | every cause; `paid_basis` also lowers the score |
-| dogs-of-dow | yield (ranks); its screen reads `dividendYieldTTM` | every cause; the trailing field isn't measured here |
+| dogs-of-dow | yield (ranks) | every cause |
 | high-yield, high-yield-quality | yield (ranks, with a cap), payout | every cause; `paid_basis` also overstates payout |
 | rising-yield | yield in three years, dividend per share, payout; dividends paid in the yield rule | every cause, and `reads_low` through the earlier years; its hand list covers the reviewed rows |
 | dividend-growth | payout; calendar dividends for the streak | `paid_basis` and minority dividends, through payout only |
@@ -1883,16 +1882,16 @@ ur-6 holds none of them; a topic on an earlier version keeps them.
 
 ## Profile ipoDate: later listings, relistings and successors (2026-12)
 
-Rising-yield's listing guard (METHODOLOGY.md, "Listing Date") reads `profile.ipoDate`. In the December 2026 gate on 17 legs, 1,032 screened slots had no entry price. For 363 of them (241 lines), the line's first bar and its ipoDate both came after the rebalance.
+The listing rule (METHODOLOGY.md, "Listing Date") reads a line's first bar, not `profile.ipoDate`, because that date is often a later listing's. In rising-yield's December 2026 gate on 17 legs, 1,032 screened slots had no entry price. For 363 of them (241 lines), the line's first bar and its ipoDate both came after the rebalance.
 
 - **Most are real later listings,** where the fundamentals predate the leg's line: China A-share lines of companies first listed in Hong Kong (600938.SS, 600941.SS); Hong Kong lines of companies first listed elsewhere (6690.HK, 9961.HK, 6030.HK, 0300.HK); and IPOs that filed accounts for years first (Tokyo Metro 9023.T, 2024).
-- **23 lines stay, on `RELISTED_V1`, each with its predecessor and a public source.** Their ipoDate is a later listing's, while the company, or the one whose rows the screen read, already traded on the exchange:
+- **23 lines aren't, by public sources.** Their ipoDate is a later listing's, while the company, or the one whose rows the screen read, already traded on the exchange:
   - relistings after a take-private or a bankruptcy: Hexaware HEXT.NS (2025-02-19), Nordnet SAVE.ST (2020-11-25), HCA, DBD, DAN (Dana Corporation's successor);
   - holding companies and successors: Sawai Group Holdings 4887.T (from 4555.T), Blue Zones Holdings 417A.T (from Yaoko 8279.T), BancorpSouth Bank BXS, Nutrien NTR and NTR.TO (PotashCorp's figures), Old Mutual OMU.L, Gujarat Gas GUJGASLTD.NS, Wilson Sons PORT3.SA (from its depositary receipts);
   - renamed or converted lines: SML Mahindra SMLMAH.NS (formerly SML Isuzu), Bystronic BYS.SW (Conzzeta's bearer shares), Newmont NGT.TO (from its exchangeable shares);
   - reused tickers, where the screen read a former holder's rows under a ticker a later listing took: PX (Praxair's), IFN.AX (Infigen's), 0068.HK (Lee Hing Development's), 3378.HK (Xiamen International Port's H shares), and OSG (the profile is Octave, formerly Ambac, while the bars point to Overseas Shipholding Group);
   - two the sources leave open: Canadian Utilities CU-X.TO (its Class B line shows TSX closes from 2011, none found for 2003) and NOVARTIND.NS (Novartis India traded on the NSE as a permitted-to-trade line until 2023-10-25, from a date no source gives).
-- **One is wrong outright.** ICA.ST's ipoDate reads 2021-10-06, but ICA Gruppen traded from 2013-05-27 until it delisted on 2022-01-13. The data holds no bar for it, so the guard's first-bar test keeps it screened.
+- **One is wrong outright.** ICA.ST's ipoDate reads 2021-10-06, but ICA Gruppen traded from 2013-05-27 until it delisted on 2022-01-13. The data holds no bar for it, so the listing rule never reads its rows.
 
 ## Asset growth's data fixes (2026-11)
 
@@ -2207,7 +2206,7 @@ read for both faults:
   income in Australian dollars.
 
 The November 2026 rerun read all four rows from one window, a period end in (T-410, T-45] days, which
-drops the five. The code now keeps one window for the four, counted from the day lag rule lr-2 makes
+drops the five. The code now keeps one window for the four, counted from the day lag rule lr-3-listed makes
 each row public: the 400 days to T (METHODOLOGY.md, Filing Lag). Both pair the income row with the
 cash-flow row: the latest income row in the window whose
 period end is within 31 days of the cash-flow row's, in the same `reportedCurrency`. A company with

@@ -47,7 +47,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, remove_price_oscillations,
-                        domicile_sql_condition, utc_epoch, LagRule, LAG_RULES_V2)
+                        domicile_sql_condition, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -70,7 +70,7 @@ SMALL_CAP_MAX_FACTOR = 2.0    # Upper: 200% of standard threshold (small-cap cei
 
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 
 
 def get_small_cap_bounds(exchanges):
@@ -234,19 +234,19 @@ def screen_stocks(con, target_date, small_cap_min, small_cap_max):
 
     Computes YoY revenue growth from two consecutive FY income statements.
     Returns list of (symbol, market_cap) tuples sorted by revenue growth DESC.
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     """
     target_epoch = utc_epoch(target_date)
 
     rows = con.execute("""
-        WITH -- Current FY income (latest period public by the rebalance)
+        WITH -- Current FY income (latest period readable by the rebalance)
         inc_curr AS (
             SELECT symbol, revenue, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST,
                     netIncome DESC NULLS LAST) AS rn
             FROM income_cache WHERE avail_epoch <= ?
         ),
-        -- Prior FY income (second-latest period public by the rebalance)
+        -- Prior FY income (second-latest period readable by the rebalance)
         inc_prev AS (
             SELECT symbol, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn

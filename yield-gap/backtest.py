@@ -60,7 +60,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         domicile_sql_condition,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -76,7 +76,7 @@ DE_MAX = 2.0                 # Debt-to-equity < 2.0 (avoid dangerous leverage)
 MAX_STOCKS = 30              # Top 30 by earnings yield, equal weight
 MIN_STOCKS = 10              # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [1]  # January
 MAX_SINGLE_RETURN = 2.0      # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0        # Skip stocks with entry price < $1 (price data artifact)
@@ -215,7 +215,7 @@ def screen_stocks(con, target_date, mktcap_min, ey_threshold):
     Returns list of (symbol, market_cap) tuples sorted by earnings yield DESC.
 
     Logic:
-    - Most recent FY row available on the target date under lag rule lr-2
+    - Most recent FY row available on the target date under lag rule lr-3-listed
     - Earnings yield > ey_threshold (exchange-specific, based on rfr + spread)
     - Earnings yield < 50% (data quality cap)
     - ROE > 8% (profitability quality)

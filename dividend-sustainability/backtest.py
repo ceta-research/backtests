@@ -44,7 +44,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2, PRIOR_FY_MAX_DAYS, PRIOR_FY_MIN_DAYS)
+                        LagRule, LAG_RULES_V3_LISTED, PRIOR_FY_MAX_DAYS, PRIOR_FY_MIN_DAYS)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -60,7 +60,7 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 
@@ -89,7 +89,7 @@ leg_rules = floor_rules
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=None, lag=None):
     """Fetch financial statements, ratios, and price data into DuckDB.
 
-    Caches five FY tables plus prices for the sustainability score:
+    The five FY tables also include public_epoch.
       - financial_ratios: payout, D/E, yield, avail_epoch
       - cash_flow_statement: FCF, dividends paid, operating cash flow, avail_epoch
       - key_metrics: ROE, market cap, avail_epoch
@@ -223,7 +223,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for high-sustainability dividend stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     Computes 5-component sustainability score:
     1. Payout ratio (<50%=2, 50-80%=1, >80%=0)
     2. Debt/Equity (<0.5=2, 0.5-1.5=1, >1.5=0)
@@ -259,7 +259,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
-            FROM cashflow_cache WHERE avail_epoch <= ? AND avail_epoch > ?
+            FROM cashflow_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Latest public key metrics
         km AS (
@@ -273,7 +273,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE avail_epoch <= ? AND avail_epoch > ?
+            FROM income_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Previous-year income (for Piotroski YoY comparisons)
         inc_prev AS (
@@ -292,7 +292,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                     totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
                     totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache WHERE avail_epoch <= ? AND avail_epoch > ?
+            FROM balance_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Previous-year balance sheet (for Piotroski YoY comparisons)
         bal_prev AS (

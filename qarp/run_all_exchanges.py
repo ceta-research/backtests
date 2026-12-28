@@ -20,7 +20,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_utils import add_exit_method_arg
 
 RESULTS_DIR = Path(__file__).parent / "results"
-RESULTS_DIR.mkdir(exist_ok=True)
 
 # Excluded exchanges (see DATA_QUALITY_ISSUES.md):
 #   ASX, SAO — broken adjClose (unadjusted stock splits, >1000x price ratios)
@@ -43,7 +42,7 @@ EXCHANGES = [
 
 SCRIPT = str(Path(__file__).parent / "backtest.py")
 PYTHON = sys.executable
-_ap = argparse.ArgumentParser(add_help=False)
+_ap = argparse.ArgumentParser(description="Run the QARP backtest across all exchanges.")
 add_exit_method_arg(_ap)
 EXIT_METHOD = _ap.parse_known_args()[0].exit_method
 
@@ -86,6 +85,7 @@ def merge_results(all_results):
 
 
 def main():
+    RESULTS_DIR.mkdir(exist_ok=True)
     print("QARP: Running backtests across all exchanges")
     print(f"Exchanges: {', '.join(name for name, _ in EXCHANGES)}")
     print(f"Results dir: {RESULTS_DIR}")

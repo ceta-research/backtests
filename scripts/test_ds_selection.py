@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline check of which FY rows dividend-sustainability's screen reads under its lag rule (no network).
 
-Each row's avail_epoch, the day the lag rule makes it public, is set by hand. The payout, D/E, FCF and ROE reads
+Each row's public and availability days are set by hand. The payout, D/E, FCF and ROE reads
 take the latest row readable on the rebalance date. The Piotroski F-score's current year is the latest row made
 public in the MAX_PUBLIC_AGE_DAYS to it, and its year before is the latest row ending 300 to 430 days before that one,
 for income and balance alike. Every company scores 8 on the first four components, so its score shows its F-score
@@ -143,9 +143,9 @@ EXPECT = sorted(((s, 5e9, score) for s, (_, score) in COMPANIES.items()), key=la
 
 
 def db(companies):
-    """The caches screen_stocks reads, with each row's avail_epoch."""
+    """The caches screen_stocks reads, with publication and availability on the same day."""
     con = duckdb.connect()
-    e = "filing_epoch UINTEGER, period VARCHAR, avail_epoch BIGINT"
+    e = "filing_epoch UINTEGER, period VARCHAR, avail_epoch BIGINT, public_epoch BIGINT"
     con.execute(f"CREATE TABLE ratios_cache(symbol VARCHAR, dividendPayoutRatio DOUBLE, debtToEquityRatio DOUBLE,"
                 f" dividendYield DOUBLE, {e})")
     con.execute(f"CREATE TABLE cashflow_cache(symbol VARCHAR, freeCashFlow DOUBLE, commonDividendsPaid DOUBLE,"
@@ -162,7 +162,7 @@ def db(companies):
         for t, end, public, v in rows:
             vals = [v, 5e9] if t == "roe" else list(v)
             marks = ", ".join("?" * len(vals))
-            con.execute(f"INSERT INTO {cache[t]} VALUES (?, {marks}, ?, 'FY', ?)", [s, *vals, ep(end), ep(public)])
+            con.execute(f"INSERT INTO {cache[t]} VALUES (?, {marks}, ?, 'FY', ?, ?)", [s, *vals, ep(end), ep(public), ep(public)])
         con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(NEXT)])
         con.execute("INSERT INTO isin_map VALUES (?, NULL, TRUE, TRUE)", [s])
     return con
@@ -192,7 +192,7 @@ BAL_LATEST = ("ORDER BY filing_epoch DESC,\n"
               "                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,\n"
               "                    totalStockholdersEquity DESC NULLS LAST) AS rn\n"
               "            FROM balance_cache\n" + BAL_JOIN)
-CURR = "FROM {} WHERE avail_epoch <= ? AND avail_epoch > ?"
+CURR = "FROM {} WHERE avail_epoch <= ? AND public_epoch > ?"
 
 
 def cut(table, curr=False):
@@ -221,7 +221,7 @@ MUTANTS = {
     "every read a day early": [(DAY, DAY + " - 86400")],
     "every read a day late": [(DAY, DAY + " + 86400")],
     **{f"the current {t} read without its age bound": [(CURR.format(f"{t}_cache"),
-                                                        CURR.format(f"{t}_cache").replace("avail_epoch > ?",
+                                                        CURR.format(f"{t}_cache").replace("public_epoch > ?",
                                                                                           "? IS NOT NULL"))]
        for t in ("income", "balance", "cashflow")},
     "a 365-day age bound": [("MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 365")],

@@ -9,26 +9,25 @@ Counting the increase-years after the last recorded decrease let a company that 
 keep its streak for good and a skipped year count as an increase: 13 of Sweden's top 30 in
 July 2021 had paid nothing in 2020.
 
-The screen runs on the topic's own fetch over a made-up NYSE warehouse: lag rule lr-1 on each of its three
+The screen runs on the topic's own fetch over a made-up NYSE warehouse: lr-3-listed on each of its three
 fiscal-year tables (LATE: a row filed after the July 2021 screen stays out), ur-5's hand list (AAC, MFIC), the
 payout, cash-flow and size tests, the tie order and the same-security dedup. The streak rules run one line at a
 time (STREAK_CASES: the rise tolerance, the one-off list, re-basing a missed split, the clip, the factor-only
-rule, the raw-row repair, the flags), StreakRecord on a made-up leg (REC_LINES), the results file on the
-synthetic SET leg (its keys, cost_model, a no-costs run, the same verdicts with the data checks on and off), and
-screen.py on the backtest's fetch and screen. Every mutant of the topic's source, or of screen.py, must trip a
-check by a wrong answer, not an error.
+rule, the raw-row repair, the flags), StreakRecord on a made-up leg (REC_LINES), and the results file on the
+synthetic SET leg (its keys, cost_model, a no-costs run, the same verdicts with the data checks on and off). Every
+mutant of the topic's source must trip a check by a wrong answer, not an error. test_screen_parity.py covers
+screen.py.
 
 Usage:
     python scripts/test_dividend_growth_selection.py [repo root]
 """
-import contextlib
 import hashlib
-import io
 import json
 import os
 import sys
 import tempfile
 import types
+from unittest.mock import patch
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -40,9 +39,10 @@ PATH = os.path.join(ROOT, "dividend-growth", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from window_mutants import fy_source, mutated  # noqa: E402
 import test_data_checks as tdc  # noqa: E402
-import test_52wh_selection as wh  # noqa: E402  (NoWalk, WalkCalled, bound, load, screen_main)
-from cli_utils import get_mktcap_threshold  # noqa: E402
+import test_52wh_selection as wh  # noqa: E402  (NoWalk, WalkCalled)
+from data_utils import UniverseRules  # noqa: E402
 from costs import get_fx_per_usd  # noqa: E402
 
 TOPIC = "dividend-growth"
@@ -96,7 +96,7 @@ COMPANIES = {
     # 1 / 0 under the rules, 11 / 10 on the vendor's rows: its 2019 rise is under the tolerance
     "ROUNDED": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: up(2009, 2018)[2018] * 1.1}, 8.5e9, *OK),
     # 5 / 4, fiscal years ending 31 March (LATE_FY): each one's FY2021 row fails one test (LATE) and is filed on
-    # 15 July 2021, after the July 2021 screen, so lag rule lr-1 reads its FY2020 row there, in all three tables
+    # 15 July 2021, after the July 2021 screen, so lr-3-listed reads its FY2020 row there, in all three tables
     "LATE_PAYOUT": (up(2015, 2020), 2.4e9, *OK),
     "LATE_FCF": (up(2015, 2020), 2.3e9, *OK),
     "LATE_CAP": (up(2015, 2020), 2.2e9, *OK),
@@ -119,8 +119,8 @@ BOOK_2020 = [("STOPPED_2020", 8e9), ("FLAT_2020", 7e9), ("CUT_2020", 6e9), ("CLE
 def warehouse():
     """A DuckDB stand-in for the warehouse holding COMPANIES on NYSE: profile (ur-5's columns, every line an
     ordinary share), FY rows for 2018 to 2020 filed 60 days after the year end (LATE's: LATE_FY, each filed 106
-    days after it ends, the last with LATE's values; EARLY's values on every row but the last), dividend_calendar (both columns equal), no splits, and a bar
-    the day after each rebalance date."""
+    days after it ends, the last with LATE's values; EARLY's values on every row but the last), dividend_calendar (both columns equal), no splits, and bars
+    before the first rebalance and after each one."""
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR, "
                 "sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, companyName VARCHAR, "
@@ -150,8 +150,7 @@ def warehouse():
                         [s, d.isoformat(), ep(d), v["fcf"]])
             src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?)",
                         [s, d.isoformat(), ep(d), (d + timedelta(days=lag)).isoformat()])
-        for d in (D20, D21):
-            day = d + timedelta(days=1)
+        for day in (D20 - timedelta(days=365), D20 + timedelta(days=1), D21 + timedelta(days=1)):
             src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 50.0, 50.0, 1e6)", [s, day.isoformat(), ep(day)])
     return src
 
@@ -213,11 +212,11 @@ MUTANTS = {
     "cut before the dedup": ("FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol\n",
                              "FROM streak s JOIN ({passing_sql}) p ON p.symbol = s.symbol ORDER BY"
                              f" s.consecutive_years DESC, p.marketCap DESC, s.symbol LIMIT {CUT}\n"),
-    "the payout read without the lag rule": ("FROM ratios_cache WHERE avail_epoch <= ?",
-                                             "FROM ratios_cache WHERE ? IS NOT NULL"),
+    "the payout read without the lag rule": ("FROM ratios_cache\n            WHERE avail_epoch <= ?",
+                                             "FROM ratios_cache\n            WHERE ? IS NOT NULL"),
     "the market cap read without the lag rule": ("WHERE m.avail_epoch <= ?", "WHERE ? IS NOT NULL"),
-    "the cash flow read without the lag rule": ("FROM cashflow_cache WHERE avail_epoch <= ?",
-                                                "FROM cashflow_cache WHERE ? IS NOT NULL"),
+    "the cash flow read without the lag rule": ("FROM cashflow_cache\n            WHERE avail_epoch <= ?",
+                                                "FROM cashflow_cache\n            WHERE ? IS NOT NULL"),
     "the universe on ur-3's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V5",
                                      "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V3"),
     "the universe on ur-4's rules": ("UNIVERSE_RULES = UNIVERSE_RULES_V5",
@@ -468,8 +467,11 @@ REC_LINES = {
 }
 
 
-class _Rules:
-    starts, clips = {"CLIP": ("2016-01-01", "a line start"), "START": ("2016-01-01", "a line start")}, ["CLIP"]
+def clip_rules():
+    ur = UniverseRules()
+    ur.starts = {s: ("2016-01-01", "a line start") for s in ("CLIP", "START")}
+    ur.clips = ["CLIP"]
+    return ur
 
 
 def record_con(lines=REC_LINES, prices=REC_PRICES, days=(D21,)):
@@ -507,7 +509,7 @@ LAG_FLAGS = {"LAGGED": [f"{y}-05-15" for y in range(2014, 2021)], "DROPPED": ["2
 def flag_failures(mod):
     rec = mod.StreakRecord()
     con = record_con(LAG_LINES, {"LAGGED": (7.25, 7.25), ("DROPPED", D21): (7.25, 7.25)}, (D20, D21))
-    rec.build(con, _Rules())
+    rec.build(con, clip_rules())
     rec.record(con, D20, ["CLEAN"], 1)
     rec.record(con, D21, sorted(LAG_LINES), 1)
     lines = {x["symbol"]: x for x in rec.periods[1]["lines"]}
@@ -520,7 +522,7 @@ def record_failures(src):
         mod = load(src)
         rec = mod.StreakRecord()
         con = record_con()
-        rec.build(con, _Rules())
+        rec.build(con, clip_rules())
         rec.record(con, D21, sorted(REC_LINES), 1)
         blk = rec.block()
         out = flag_failures(mod)
@@ -611,9 +613,9 @@ def results_failures(src):
                 if tdc.run_topic(TOPIC, dg_leg(), method, "on", tmp, mod=mod)[0]["dividend_streak"] != on["dividend_streak"]:
                     return [f"dividend_streak differs between exit methods ltp and {method}"]
             tdc.run_topic(TOPIC, dg_leg(), "ltp", "uncapped", tmp, mod=mod)
-            mod.TradeWalk = wh.NoWalk
             try:
-                free = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod, use_costs=False, tag=".free")[0]
+                with patch.object(mod.window_backtest, "TradeWalk", wh.NoWalk):
+                    free = tdc.run_topic(TOPIC, dg_leg(), "ltp", "on", tmp, mod=mod, use_costs=False, tag=".free")[0]
             except wh.WalkCalled:
                 return ["a no-costs run walks a series"]
     except Exception as e:
@@ -634,8 +636,10 @@ RESULTS_MUTANTS = {
         "    load_splits(client, con, sym_filter_sql if checks else '1=0', verbose=verbose)"),
     "a no-costs run walks the series": ("TradeWalk.for_run(exit_method, use_costs)", "TradeWalk.for_run(exit_method, True)"),
     "cost_model written on a no-costs run": ('"turnover": "trades"} if use_costs else None,', '"turnover": "trades"},'),
-    "dividend_streak depends on the exit method": ('        "dividend_streak": sb,',
-                                                   '        "dividend_streak": {**sb, "exit_method": exit_method},'),
+    "dividend_streak depends on the exit method": (
+        'report=partial(_report, ur, streak, lag, fx, use_costs),',
+        'report=lambda: dict(_report(ur, streak, lag, fx, use_costs),'
+        ' dividend_streak={**streak.block(), "exit_method": exit_method}),'),
     "dividend_streak after lag_rule": (
         '        "dividend_streak": sb,           # the screen only: equal in drop, ltp and both\n'
         '        "lag_rule": lag.block(),         # the screen\'s FY reads: equal in drop, ltp and both\n',
@@ -644,82 +648,11 @@ RESULTS_MUTANTS = {
 }
 
 
-# ---------------------------------------------------------------- the live screen (screen.py)
-SCREEN_PATH = os.path.join(ROOT, "dividend-growth", "screen.py")
-with open(SCREEN_PATH) as fh:
-    SCREEN_SRC = fh.read()
-SCREEN_DAY = date(2001, 7, 1)   # every line's streak there: the rises of 1991 to 2000
-NO_STREAK_DAY = date(2027, 1, 1)   # the leg's dividends end in 2025, so no streak ends the year before this
-
-
-def clock(day):
-    """A datetime whose now() is day at midnight in the zone asked: screen.py's clock in the test."""
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(day.year, day.month, day.day, tzinfo=tz)
-    return Clock
-
-
 def dg_leg():
     """test_data_checks.dg_source(), built once: the fake client only reads it."""
     if "leg" not in _SHARED:
         _SHARED["leg"] = tdc.dg_source()
     return _SHARED["leg"]
-
-
-def backtest_picks():
-    """The real backtest's own fetch and screen on the synthetic SET leg on SCREEN_DAY, data checks on (once)."""
-    if "picks" not in _SHARED:
-        bt, floor = load(SRC), get_mktcap_threshold(["SET"])
-        dc, ur = bt.DataChecks("on", bt.DATA_CHECKS), bt.UniverseRules(bt.UNIVERSE_RULES)
-        with contextlib.redirect_stdout(io.StringIO()):
-            con = bt.fetch_data_via_api(tdc.FakeClient(dg_leg()), ["SET"], [SCREEN_DAY], mktcap_min=floor, dc=dc, ur=ur)
-        _SHARED["picks"] = bt.screen_stocks(con, SCREEN_DAY, floor, dc=dc, ur=ur)
-    return _SHARED["picks"]
-
-
-def screen_failures(src):
-    """screen.py on the backtest's rules: on the synthetic SET leg on SCREEN_DAY its picks are the backtest's own
-    fetch and screen with data checks on (INFL.BK out on check M, TWN-R.BK folded into TWN.BK), each line at a
-    streak of 10, whatever its clock says (NO_STREAK_DAY). main(), its clock on SCREEN_DAY, prints them as CSV,
-    ranked, and only them, with the fetch's progress on stderr. Neither reads the day the test runs."""
-    err = io.StringIO()
-    try:
-        with wh.bound("backtest", load(SRC)):
-            mod = wh.load(src, SCREEN_PATH)
-        mod.datetime = clock(NO_STREAK_DAY)
-        with contextlib.redirect_stdout(io.StringIO()):
-            got = mod.screen(tdc.FakeClient(dg_leg()), ["SET"], SCREEN_DAY)
-        want = backtest_picks()
-        mod.datetime = clock(SCREEN_DAY)
-        out = wh.screen_main(mod, tdc.FakeClient(dg_leg()), ["--exchange", "SET", "--csv"], err)
-    except (Exception, SystemExit) as e:
-        return [f"error: {type(e).__name__}: {e}"]
-    f = []
-    if got != want or not got or {s for s, _, _ in got} & {"INFL.BK", "TWN-R.BK"} or {n for _, _, n in got} != {10}:
-        f.append(f"the screen's picks {got}, want the backtest's {want}, without INFL.BK or TWN-R.BK, at 10")
-    rows = [f"{i},{s},{cap},{n}" for i, (s, cap, n) in enumerate(want, 1)]
-    if out.splitlines() != ["rank,symbol,market_cap,streak", *rows]:
-        f.append(f"main --csv printed {out.splitlines()[:3]}..., want the header and the backtest's {len(rows)} picks")
-    if "Fetching dividend calendar" not in err.getvalue():
-        f.append("main: the fetch's progress belongs on stderr")
-    return f
-
-
-SCREEN_MUTANTS = {
-    "the screen with data checks off": ('DataChecks("on", DATA_CHECKS)', 'DataChecks("uncapped", DATA_CHECKS)'),
-    "the screen with no floor": ("mktcap_min = get_mktcap_threshold(exchanges)\n", "mktcap_min = 0\n"),
-    "the screen ignores its day": ("day = day or datetime.now(timezone.utc).date()",
-                                   "day = datetime.now(timezone.utc).date()"),
-    "main ignores --exchange": ('exchanges = [e.strip().upper() for e in args.exchange.split(",")]',
-                                'exchanges = ["NYSE", "NASDAQ", "AMEX"]'),
-    "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
-    "main's progress thrown away": ("with contextlib.redirect_stdout(sys.stderr):",
-                                    'with contextlib.redirect_stdout(open(os.devnull, "w")):'),
-    "main --csv prints the top 10": ('enumerate(book, 1):\n            print(f"{i},{s},{cap},{streak}")',
-                                     'enumerate(book[:10], 1):\n            print(f"{i},{s},{cap},{streak}")'),
-}
 
 
 RECORD_MUTANTS = {
@@ -746,8 +679,8 @@ RECORD_MUTANTS = {
     "a line with no flagged row left untested": ("FROM p LEFT JOIN div_calendar d", "FROM p JOIN div_calendar d"),
     "a flagged row outside the window listed": ("for x in self.flagged.get(s, []) if read(x)]",
                                                 "for x in self.flagged.get(s, [])]"),
-    "the lookback clips not passed": ("clips = {s: ur.starts[s][0] for s in ur.clips}", "clips = {}"),
-    "every line start clipped": ("for s in ur.clips}", "for s in ur.starts}"),
+    "the lookback clips not passed": ("clips = ur.clip_days()", "clips = {}"),
+    "every line start clipped": ("ur.clip_days()", "{s: d for s, (d, _) in ur.starts.items()}"),
     "only the screen's last year tested for flags": ("int(str(d)[:4]) > self.read_to.get(s, 0)",
                                                      "int(str(d)[:4]) == max_year"),
     "each screen tests every year again": ("self.read_to.update((s, max_year) for s, *_ in rows)", "pass"),
@@ -820,21 +753,19 @@ def checks(src):
 
 
 def main():
-    # (what, the source, its check, its mutants): the results runs and the screen take their own mutants only
-    groups = [("the screen and the streak rules", SRC, checks, {**MUTANTS, **STREAK_MUTANTS, **RECORD_MUTANTS}),
-              ("the results file", SRC, results_failures, RESULTS_MUTANTS),
-              ("the live screen", SCREEN_SRC, screen_failures, SCREEN_MUTANTS)]
+    # (what, its check, its mutants): the results runs take their own mutants only
+    groups = [("the screen and the streak rules", checks, {**MUTANTS, **STREAK_MUTANTS, **RECORD_MUTANTS}),
+              ("the results file", results_failures, RESULTS_MUTANTS)]
     survived, errored = [], []
-    for what, text, check, mutants in groups:
-        base = check(text)
+    for what, check, mutants in groups:
+        base = check(SRC)
         if base:
             print(f"test_dividend_growth_selection: FAIL ({what})", base)
             sys.exit(1)
+        source = fy_source(SRC)
         for name, (old, new) in mutants.items():
-            if text.count(old) != 1:
-                print(f"test_dividend_growth_selection: FAIL (mutant anchor not unique: {name})")
-                sys.exit(1)
-            got = check(text.replace(old, new))
+            with mutated(source, [(old, new)], "window_backtest") as changed:
+                got = check(changed)
             if not got:
                 survived.append(name)
             elif all(f.startswith("error:") for f in got):
@@ -844,8 +775,7 @@ def main():
               errored, ")")
         sys.exit(1)
     print(f"test_dividend_growth_selection: PASS ({len(COMPANIES)} companies, {len(STREAK_CASES)} streak cases, "
-          f"{len(REC_LINES)} recorded lines, the results file, the live screen; "
-          f"{sum(len(g[3]) for g in groups)} mutants caught)")
+          f"{len(REC_LINES)} recorded lines, the results file; {sum(len(g[2]) for g in groups)} mutants caught)")
 
 
 if __name__ == "__main__":

@@ -15,14 +15,14 @@ This section describes `backtest.py` as it stands. The committed results below c
 
 On each rebalance date, for every ordinary-share line on the market's exchanges (universe rules ur-6, METHODOLOGY.md "Universe Rules"):
 
-1. **The current row.** The company's latest fiscal-year row in `financial_ratios` readable on the rebalance date under lag rule lr-1 (METHODOLOGY.md "Filing Lag": on US exchanges the filing date, else 105 days after the period end; on other markets their deadline), with a period end at most 540 days before the rebalance date. A company with no such row is out for the year.
+1. **The current row.** The company's latest fiscal-year row in `financial_ratios` readable on the rebalance date under lag rule lr-3-listed (METHODOLOGY.md "Filing Lag": on US exchanges the filing date, else 105 days after the period end; on other markets their deadline; never before the line's first bar), with a period end at most 540 days before the rebalance date. A company with no such row is out for the year.
 2. **The two years before it.** FY-1 is the latest row ending 300 to 430 days before the current row, in the same reporting currency; FY-2 is the latest ending as far before FY-1. A company with no FY-1 or FY-2 is not ranked, and `prior_year_guard` in the results counts it, per year (`currency_switch` when the window holds rows only in another currency, `no_prior_in_window` when it holds none).
 3. **Rising yield.** The current yield must be above FY-1's, and FY-1's above FY-2's, and FY-2's above zero, so a zero or missing yield breaks the run.
 4. **Driver.** The current dividend per share must be above FY-1's.
 5. **Payout.** The current row's payout ratio must be between 0% and 75%.
 6. **Quality and size.** On the latest `key_metrics` row readable the same way and within the same 540 days, return on equity must be above 10% and the checked market cap (data checks dc-3's check M) above the market's floor in `MKTCAP_THRESHOLD_MAP` (`cli_utils.py`): $1B in the US, ₹20B on NSE, ¥100B on JPX, £500M on LSE, C$500M on TSX, €500M on XETRA.
 7. **Yield rule.** Each of the three rows passes `data_utils.yield_rule_sql`: a yield above 25% drops the line, and so does a row whose trading and reporting currencies differ when its yield disagrees with dividends paid over the raw market cap (outside 0.8 to 1.25) or has none to check against. `YIELD_REACH` "c", the default, also drops a row on the leg's reviewed hand list (`YIELD_HAND`); "b" instead drops a same-currency row outside 0.5 to 2. `yield_guard` in the results records every drop. The list holds 68 rows of 34 lines on 11 legs, each checked against the company's own filings, whose source it quotes: 35 `scale` (a cap whose price or share count is on another basis), 17 `paid_basis` (dividends paid that count interest, minority holders' dividends or another year's), 7 `predecessor` (another company's figures), 6 `currency` (a sterling cap filed as lari) and 3 `class_cap` (one class of an Up-C company). The comment above `YIELD_HAND` in `backtest.py` says which rows are listed. KDP's rows match its filings and take no entry.
-8. **Listing date.** A line whose first bar comes after the entry window and whose profile ipoDate is after the rebalance date hadn't listed yet, so it leaves before the top-N cut and the next name takes its slot (listing guard lg-1, METHODOLOGY.md "Listing Date"). A line listed before the date, one with no bar at all, and a relisted line on the guard's hand list stay, so missing prices show as an empty slot. `listing_guard` in the results records each line that left.
+8. **Listing date.** A line with no `stock_eod` bar on or before the rebalance date isn't listed yet: the lag rule reads none of its rows, so it takes no slot and moves no rank (METHODOLOGY.md "Listing Date").
 9. Keep one line per security (ISIN, and on SAO a company's share classes as one).
 10. Rank by the two-year change in dividend yield (the current yield minus FY-2's), largest first, then symbol, and buy the top 30 at equal weight.
 
@@ -34,7 +34,7 @@ On each rebalance date, for every ordinary-share line on the market's exchanges 
 - **Weighting:** Equal weight
 - **Return cap:** None. Data checks dc-3 check the bars, security keys and market caps a return is built from, and the results list every kept move over +100% or under -50%. The committed files left out a holding's yearly return above 200%.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, on each booked name's checked cap, the tiers converted to the leg's currency (`costs.get_fx_per_usd`). Only real trades pay: an entry, an exit, a kept name's drift back to equal weight and a cash year's sale (`costs.TradeWalk`, `cost_model.turnover = "trades"`). The committed files charged entry and exit on every booked name, at tiers in dollars.
-- **Data lag:** lag rule lr-1 (above). The committed files used 45 days after the fiscal year end.
+- **Data lag:** lag rule lr-3-listed (above). The committed files used 45 days after the fiscal year end.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. China (SHZ + SHH) is measured against the SSE Composite. South Africa has no local index configured and is measured against the S&P 500 (SPY) in USD.
@@ -136,9 +136,10 @@ python3 rising-yield/generate_charts.py
 # The old exit rule on the old window (doesn't reproduce old results: every rule above still applies)
 python3 rising-yield/backtest.py --end-year 2025 --exchange LSE --exit-method drop
 
-# Today's picks: the backtest's own fetch and screen on today's date, before the entry test
-python3 rising-yield/screen.py
+# Live screen (see Known limits)
 python3 rising-yield/screen.py --preset india
+python3 rising-yield/screen.py --exchange XETRA --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 rising-yield/screen.py --global                                     # every market of --global, one table each
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -161,7 +162,7 @@ python3 rising-yield/screen.py --preset india
 | South Africa | `JNB` | `returns_JNB.json` | |
 | Singapore | `SES` | `returns_SES.json` | |
 
-Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect. The yield rule's hand list keys each entry to a leg by its `--exchange` name (`found_in`, the output file's name in the table). `backtest.py` names five legs otherwise and applies none of their entries: no flag and `--preset us` (`US_MAJOR`), `china` (`China`), `southafrica` (`JSE`), `canada` (`Canada`) and `taiwan` (`Taiwan`). Its other presets name the leg as `--exchange` does. `screen.py` names a leg by its exchanges, so it applies them on every preset but `canada` (`TSX_TSXV`) and `taiwan` (`TAI_TWO`).
+Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect. The yield rule's hand list keys each entry to a leg by its `--exchange` name (`found_in`, the output file's name in the table). `backtest.py` and `screen.py` key a leg by its exchanges whatever flag names it, so a preset applies its leg's entries, with three exceptions. `canada`'s leg is `TSX_TSXV`, and the one Canadian entry is keyed `TSX`. `nyse` and `nasdaq` are legs of their own, and the US entries are keyed `NYSE_NASDAQ_AMEX`.
 
 `--global` isn't how these files are made. It loops over the same 17 exchange sets and writes the per-market files next to whatever path `--output` gives, so from the repository root it needs `--output rising-yield/results/exchange_comparison.json`. A market that raises an error in the loop is recorded in the combined file and its earlier per-market file stays on disk.
 
@@ -171,7 +172,8 @@ The committed charts were drawn with matplotlib's default backend on macOS. Unde
 
 The first points describe the code; the rest describe the committed October 2026 files, until the rerun.
 
-- Lag rule lr-1 dates a US row from its filing date when the vendor holds one; a US row with none waits 105 days, which can be later or earlier than it was really public. Other markets' rows wait their deadline, not their real publication day.
+- `screen.py` lists up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries `yield_change_2yr`, the two-year rise in dividend yield as a fraction (0.01 is one percentage point); the old screen's CSV gave it in points. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
+- Lag rule lr-3-listed dates a US row from its filing date when the vendor holds one; a US row with none waits 105 days, which can be later or earlier than it was really public. Other markets' rows wait their deadline, not their real publication day.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency.
 - The ranking key is the absolute two-year change in yield with no cap. The yield rule catches a yield over 25% and a cross-currency row that disagrees with dividends paid; a wrong yield under 25% in a row whose currencies match, and which the hand list doesn't name, can still take a top slot. Reach "c" relies on that list being reviewed at each rerun. A random sample of the screens' top-30 rows with a vendor yield under 15% (two per leg, its method and seed fixed before the draw) found the yield wrong against the filings in 9 of 33 rows: 27%, with a 95% interval of 15% to 44%, or 33% with each leg weighted by its share of the rows. One of the nine is AN3PG.AX, a capital notes line that ur-5 now removes. Both of China's sampled rows were wrong, from histories rebuilt after mergers. For several mainland banks and builders, the data's dividends paid adds the interest paid on their bonds or borrowings (an A-share cash flow statement reports the two on one line); 3698.HK and 6881.HK are mainland companies listed in Hong Kong with the same defect.
 - The universe rules read today's profile: a line's exchange, name and flags as they are now, carried back to every year.
@@ -187,9 +189,9 @@ The first points describe the code; the rest describe the committed October 2026
 - `financial_ratios` (FY): dividendYield, dividendPerShare, dividendPayoutRatio, reportedCurrency (every fiscal-year row, paying or not)
 - `key_metrics` (FY): returnOnEquity, marketCap (the floor, check M and the yield rule's raw cap)
 - `cash_flow_statement` (FY): commonDividendsPaid, else netDividendsPaid, and reportedCurrency (the yield rule)
-- `income_statement` (FY, US legs): filingDate (lag rule lr-1)
+- `income_statement` (FY, US legs): filingDate (the lag rule)
 - `stock_eod`: adjClose and close after each rebalance date, and the last traded price for exits
-- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), ipoDate (the listing guard), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
+- `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the yield rule's trading currency), isin and isActivelyTrading (dedup), and the universe rules' columns (companyName, cik, isFund, isEtf, isAdr, industry)
 - check M's and check F's inputs (data checks dc-3, METHODOLOGY.md)
 
 ## Files
@@ -197,7 +199,7 @@ The first points describe the code; the rest describe the committed October 2026
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest, July 2000 to the latest close |
-| `screen.py` | Today's picks: the backtest's fetch and screen on one date |
+| `screen.py` | Up to 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

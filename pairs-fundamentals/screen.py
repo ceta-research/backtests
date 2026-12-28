@@ -26,27 +26,17 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from pairs_universe import distinct_sql, leave_out_sql, other_lines
+
+# The formation window and the common return days a pair needs in it
+SINCE = "(CURRENT_DATE - INTERVAL '365 days')"
+MIN_COMMON_DAYS = 200
 
 PAIRS_SCREEN_SQL = """
-WITH sector_map AS (
+WITH large_caps AS (
     SELECT DISTINCT symbol, sector
     FROM profile
-    WHERE sector IS NOT NULL
-      AND isActivelyTrading = true
-      {exchange_filter}
-),
-recent_mktcap AS (
-    SELECT km.symbol, km.marketCap,
-        ROW_NUMBER() OVER (PARTITION BY km.symbol ORDER BY km.dateEpoch DESC) AS rn
-    FROM key_metrics km
-    JOIN sector_map sm ON km.symbol = sm.symbol
-    WHERE km.period = 'FY' AND km.marketCap IS NOT NULL
-),
-large_caps AS (
-    SELECT rm.symbol, sm.sector
-    FROM recent_mktcap rm
-    JOIN sector_map sm ON rm.symbol = sm.symbol
-    WHERE rm.rn = 1 AND rm.marketCap > {mktcap_threshold}
+    WHERE {where} {leave_out}
 ),
 daily_ret AS (
     SELECT
@@ -57,7 +47,7 @@ daily_ret AS (
             / NULLIF(LAG(eod.adjClose) OVER (PARTITION BY eod.symbol ORDER BY eod.date), 0) AS ret
     FROM stock_eod eod
     JOIN large_caps lc ON eod.symbol = lc.symbol
-    WHERE CAST(eod.date AS DATE) >= (CURRENT_DATE - INTERVAL '365 days')
+    WHERE CAST(eod.date AS DATE) >= {since}
       AND eod.adjClose IS NOT NULL AND eod.adjClose > 0
 ),
 pair_corr AS (
@@ -72,7 +62,8 @@ pair_corr AS (
         ON a.trade_date = b.trade_date AND a.sector = b.sector AND a.symbol < b.symbol
     WHERE a.ret IS NOT NULL AND b.ret IS NOT NULL
     GROUP BY a.symbol, b.symbol, a.sector
-    HAVING COUNT(*) >= 200
+    HAVING COUNT(*) >= {min_common_days}
+      AND {distinct_returns}
 )
 SELECT
     symbol_a,
@@ -145,14 +136,23 @@ def main():
     else:
         exchange_filter = ""
 
+    cr = CetaResearch(api_key=args.api_key)
+    where = f"""sector IS NOT NULL AND isActivelyTrading = true {exchange_filter}
+        AND symbol IN (
+            SELECT symbol FROM key_metrics
+            WHERE period = 'FY' AND marketCap IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) = 1
+                AND marketCap > {mktcap}
+        )"""
     sql = PAIRS_SCREEN_SQL.format(
-        exchange_filter=exchange_filter,
-        mktcap_threshold=mktcap,
+        where=where,
+        leave_out=leave_out_sql(other_lines(cr, where, SINCE, MIN_COMMON_DAYS)),
+        since=SINCE,
+        min_common_days=MIN_COMMON_DAYS,
+        distinct_returns=distinct_sql("a.ret", "b.ret"),
         min_corr=args.min_corr,
         top_n=args.top_n,
     )
-
-    cr = CetaResearch(api_key=args.api_key)
 
     print(f"Pairs Screen: {label}")
     print(f"Filters: corr >= {args.min_corr}, min 200 common days, same sector, MCap > {mktcap:,}")

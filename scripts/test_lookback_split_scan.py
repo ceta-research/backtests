@@ -483,7 +483,7 @@ def check_lookback_clip_and_duplicates(mod, bt):
     con.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?, ?)", rows)
     ur = du.UniverseRules(bt.UNIVERSE_RULES)
     ur.sector_rows([{"symbol": "GETY", "non_ordinary": None, "cik": None}])
-    clips = {s: ur.starts[s][0] for s in ur.clips}
+    clips = ur.clip_days()
     frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END"], bt, clips=clips)
     dup_seqs = mod.daily_sequences(con, ["DUP_SPLIT"], set())
     dup_tested = mod.test_split_rows(dup_seqs, [{"symbol": "DUP_SPLIT", "date": split_d, "numerator": 2, "denominator": 1}])
@@ -813,7 +813,7 @@ def check_queries_and_main(mod, src, res, splits, bt, run_cli_checks=True):
     if not run_cli_checks:
         return out
 
-    def run_cli(flags=(), max_sql=None):
+    def run_cli(flags=(), max_sql=None, res=res):
         client = tdc.FakeClient(src)
         keep = mod.MAX_SQL
         if max_sql is not None:
@@ -840,6 +840,16 @@ def check_queries_and_main(mod, src, res, splits, bt, run_cli_checks=True):
     leg_base = base["legs"][EX]
     if "OVER THE BAR:" not in stdout:
         out.append("report_lines: missing OVER THE BAR line")
+
+    for version, first_bar in (("lr-1", False), ("lr-3-listed", True)):   # replayed under the file's own lag rule
+        _, code, _, sqls = run_cli(res={**res, "lag_rule": {"version": version}})
+        if code is not None or any("AS first_epoch" in q for q in sqls) != first_bar:
+            out.append(f"a file made under {version} was replayed under another lag rule (exit {code})")
+    try:
+        run_cli(res={**res, "lag_rule": {"version": "lr-x"}})
+        out.append("a file with an unknown lag rule version was replayed")
+    except ValueError:
+        pass
 
     grouped_rec, gcode, _, gsqls = run_cli(max_sql=lone)
     if gcode is not None or grouped_rec is None:
@@ -1057,6 +1067,7 @@ MUTANTS = {
     "closed_day keeps benchmarks": [("WHERE {keep}", "WHERE TRUE")],
     "closed days ignored in scan_leg": [("closed = closed_days(con, exclude_symbols=bench)", "closed = set()")],
     "exchanges_for ignores lag_rule.markets": [("if isinstance(markets, dict) and markets:", "if False:")],
+    "the topic's lag rule for a file made under another": [('lag=saved_lag(res, rules["lag"])', 'lag=rules["lag"]')],
     "exchanges_for ignores EXCHANGE_PRESETS": [("if low in _PRESET_BY_NAME:", "if False:")],
     "min_pf_log lowered": [("MIN_PF_LOG = 0.05", "MIN_PF_LOG = 0.03")],
     "clear_pf_log lowered": [("CLEAR_PF_LOG = 0.18", "CLEAR_PF_LOG = 0.08")],
@@ -1173,7 +1184,7 @@ MUTANTS = {
                                         "return [build([(s,) for s in syms])[0]]")],
 }
 
-CLI_MUTANTS = {"unmatched --not-artifact accepted"}
+CLI_MUTANTS = {"unmatched --not-artifact accepted", "the topic's lag rule for a file made under another"}
 
 
 def main():

@@ -37,7 +37,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
-                         utc_epoch, LagRule, LAG_RULES_V2)
+                         utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import cohort_period_accounting, cohort_period_label, compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -47,7 +47,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 Z_SAFE = 2.99
 Z_DISTRESS = 1.81
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 EXCLUDED_SECTORS = ("Financial Services", "Utilities")
 START_YEAR = 2000
 END_YEAR = 2025
@@ -201,7 +201,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
 def compute_z_scores(con, target_date, mktcap_min):
     """Compute Altman Z-Scores for all qualifying stocks at a rebalance date.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns dict: {symbol: (z_score, zone, market_cap)}
     """
     target_epoch = utc_epoch(target_date)
