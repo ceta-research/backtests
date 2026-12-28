@@ -4,6 +4,7 @@ Primary client for the Ceta Research platform. Used by default in backtest
 scripts. Provides access to:
   - SQL execution API (data queries, backtests)
   - Data catalog API (find schemas, tables, columns and table groups; compact schema context for LLM prompts)
+  - File store (keep named files in your account, and share them between runs)
   - Code Execution API (run code on cloud compute)
   - Projects API (manage multi-file projects, run on cloud)
 
@@ -26,6 +27,10 @@ Usage:
     groups = cr.list_groups("fmp")
     context = cr.get_llm_context(["fmp.profile", "fmp.stock_eod"])
 
+    # File store
+    cr.put_object("signals.csv", "symbol,score\nAAPL,8\n")
+    data = cr.get_object("signals.csv")
+
     # Code Execution API
     result = cr.execute_code("import pandas as pd; print(pd.__version__)", dependencies=["pandas"])
     print(result["stdout"])
@@ -46,6 +51,8 @@ import time
 import json
 import base64
 import warnings
+from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -56,6 +63,7 @@ DEFAULT_POLL_INTERVAL = 5.0  # seconds (keep low to avoid 1000 req/hr rate limit
 DEFAULT_TIMEOUT = 300  # seconds
 REQUEST_TIMEOUT = 60  # seconds per HTTP API request
 CATALOG_TIMEOUT = REQUEST_TIMEOUT  # alias kept for callers importing CATALOG_TIMEOUT
+STORAGE_TIMEOUT = 300  # seconds without progress on a storage upload or download
 _DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 
@@ -97,6 +105,16 @@ def _query_task_segment(task_id):
     return quote(task_id, safe="")
 
 
+def _path_segments(what, *segments):
+    path = ""
+    for segment in segments:
+        segment = str(segment)
+        if segment in ("", ".", ".."):
+            raise ValueError(f"Invalid {what} path segment: {segment!r}")
+        path += "/" + quote(segment, safe="")
+    return path
+
+
 def _query_body(timeout, memory_mb, threads, format=None):
     """Build query options and include only explicitly requested resources."""
     options = {"timeout": DEFAULT_TIMEOUT}
@@ -116,6 +134,15 @@ def _query_body(timeout, memory_mb, threads, format=None):
     return body
 
 
+def _json_object(resp):
+    """Return the JSON object in a response, or an empty dict when it holds none."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 # Each setting's sentence in the API's refusal, and its name and unit in our messages.
 _RESOURCE_LIMITS = {
     "executionTimeoutSeconds": ("execution timeout {} seconds exceeds tier limit of {} seconds", "timeout", "s"),
@@ -128,11 +155,8 @@ def _resource_limit(resp, resources):
     """Return the setting a refusal names and the plan's lower limit for it, or None."""
     if resp.status_code != 400:
         return None
-    try:
-        data = resp.json()
-    except ValueError:
-        return None
-    if not isinstance(data, dict) or data.get("error") != "BAD_REQUEST":
+    data = _json_object(resp)
+    if data.get("error") != "BAD_REQUEST":
         return None
     message = data.get("message")
     if not isinstance(message, str):
@@ -219,6 +243,10 @@ class RowLimitError(CetaResearchError):
     """The plan's row cap cut the query result."""
 
 
+class ObjectNotFoundError(CetaResearchError):
+    """No file is stored under this name."""
+
+
 class ExecutionError(CetaResearchError):
     """Error from Code Execution or Projects API."""
     pass
@@ -235,27 +263,69 @@ def _check_parquet(size, start, end):
             )
 
 
+def _signed_link_auth(request):
+    """Add nothing: the link carries its own signature, and without this requests would add a .netrc login."""
+    return request
+
+
+def _open_presigned(url, headers, **options):
+    """Stream from storage without the API session's credentials."""
+    return requests.get(url, timeout=STORAGE_TIMEOUT, stream=True, headers=headers, auth=_signed_link_auth, **options)
+
+
+@contextmanager
+def _storage_errors(what):
+    """Report a lost storage connection without its text, which can hold the signed link."""
+    try:
+        yield
+    except requests.RequestException as exc:
+        raise CetaResearchError(f"{what} failed ({type(exc).__name__})") from None
+
+
+def _check_storage(what, resp):
+    if resp.status_code != 200:
+        raise CetaResearchError(f"{what} failed ({resp.status_code})")
+
+
+@contextmanager
+def _atomic_file(path):
+    """Replace the destination only after the temporary file closes successfully."""
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False)
+    try:
+        with tmp:
+            yield tmp
+        os.replace(tmp.name, path)
+    except BaseException:
+        Path(tmp.name).unlink(missing_ok=True)
+        raise
+
+
 def _download_length(resp):
     """Use storage byte offsets only for an unencoded response."""
     if resp.status_code == 200 and "Content-Range" in resp.headers:
-        raise CetaResearchError("Unexpected Content-Range on a full Parquet download")
+        raise CetaResearchError("Unexpected Content-Range on a full download")
     if resp.headers.get("Content-Encoding", "identity").lower() != "identity":
-        raise CetaResearchError("Expected an unencoded Parquet download")
+        raise CetaResearchError("Expected an unencoded download")
     length = resp.headers.get("Content-Length")
     if length is None:
         return None
     if not re.fullmatch(r"[0-9]+", length):
-        raise CetaResearchError("Invalid Content-Length for Parquet download")
+        raise CetaResearchError("Invalid Content-Length for download")
     return int(length)
 
 
-def _write_parquet(resp, tmp, size):
+def _write_body(resp, tmp, size, unit="bytes"):
     for chunk in resp.iter_content(chunk_size=_DOWNLOAD_CHUNK_SIZE):
         tmp.write(chunk)
 
     written = tmp.tell()
     if size is not None and written != size:
-        raise CetaResearchError(f"Expected {size} Parquet bytes, received {written}")
+        raise CetaResearchError(f"Expected {size} {unit}, received {written}")
+    return written
+
+
+def _write_parquet(resp, tmp, size):
+    written = _write_body(resp, tmp, size, "Parquet bytes")
     tmp.seek(0)
     start = tmp.read(4)
     tmp.seek(max(0, written - 8))
@@ -407,14 +477,8 @@ class CetaResearch:
         path = Path(path)
         task = self._completed_query(task_id, timeout, verbose, strict)
         url = self._artifact_url(task, "parquet")
-        tmp = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False)
-        try:
-            with tmp:
-                self._stream_parquet(url, tmp)
-            os.replace(tmp.name, path)
-        except BaseException:
-            Path(tmp.name).unlink(missing_ok=True)
-            raise
+        with _atomic_file(path) as tmp:
+            self._stream_parquet(url, tmp)
         return path
 
     def _completed_query(self, task_id, timeout, verbose, strict):
@@ -472,12 +536,7 @@ class CetaResearch:
             raise CetaResearchError(f"Rate limited. Retry after {resp.headers.get('Retry-After', '60')}s")
         if resp.status_code not in (200, 201, 202):
             raise CetaResearchError(f"Submit failed ({resp.status_code}): {resp.text[:500]}")
-        try:
-            data = resp.json()
-        except ValueError:
-            data = {}
-        task_id = data.get("taskId") if isinstance(data, dict) else None
-        task_id = task_id or resp.headers.get("X-Task-ID")
+        task_id = _json_object(resp).get("taskId") or resp.headers.get("X-Task-ID")
         if not _valid_query_task_id(task_id):
             raise CetaResearchError("No task ID in query submission response")
         if lowered:
@@ -600,8 +659,7 @@ class CetaResearch:
             body = resp.json()
 
             if body.get("available") and body.get("url"):
-                # Keep the API session's credentials off the storage request.
-                file_resp = requests.get(body["url"], timeout=300, stream=True, headers=headers)
+                file_resp = _open_presigned(body["url"], headers)
                 partial = headers and "Range" in headers and file_resp.status_code == 206
                 if file_resp.status_code != 200 and not partial:
                     file_resp.close()
@@ -837,13 +895,7 @@ class CetaResearch:
         return self._catalog_get("Get LLM context", "llm-context", params={"tables": joined})
 
     def _catalog_url(self, *segments):
-        url = f"{self.base_url}/data-explorer/catalog"
-        for segment in segments:
-            segment = str(segment)
-            if segment in ("", ".", ".."):
-                raise ValueError(f"Invalid catalog path segment: {segment!r}")
-            url += "/" + quote(segment, safe="")
-        return url
+        return f"{self.base_url}/data-explorer/catalog" + _path_segments("catalog", *segments)
 
     def _catalog_get(self, what, *segments, params=None):
         resp = self.session.get(self._catalog_url(*segments), params=params)
@@ -854,6 +906,140 @@ class CetaResearch:
         if resp.status_code != 200:
             raise CetaResearchError(f"{what} failed ({resp.status_code}): {resp.text[:500]}")
         return resp.json()
+
+    # ------------------------------------------------------------------ #
+    # File store
+    # ------------------------------------------------------------------ #
+
+    def put_object(self, name, data):
+        """Store a file under a name, replacing any file already there.
+
+        A failed call may already have replaced the old file: call it again to recover.
+        When two uploads use one name, the last to finish wins.
+
+        Args:
+            name: ASCII letters, digits, spaces, '.', '-' and '_', up to 255 characters.
+            data: Bytes, a string (stored as UTF-8 text), or a Path to a local file, which
+                  is streamed and must not change during the upload. Never empty.
+
+        Returns:
+            dict with name, size and storedAt.
+        """
+        url = self._object_url(name)
+        if isinstance(data, Path):
+            with data.open("rb") as file:
+                before = os.fstat(file.fileno())
+                size = before.st_size
+                self._upload_object(url, file, size)
+                after = os.fstat(file.fileno())
+            if (after.st_size, after.st_mtime_ns) != (size, before.st_mtime_ns):
+                raise CetaResearchError(f"{data} changed during the upload. Upload it again.")
+        else:
+            if isinstance(data, str):
+                data = data.encode("utf-8")
+            elif isinstance(data, (bytes, bytearray, memoryview)):
+                data = bytes(data)
+            else:
+                raise TypeError(f"data must be bytes, str or Path, got {type(data).__name__}")
+            size = len(data)
+            # Sent in blocks, as a file is: the timeout would cover a bytes body as a whole.
+            self._upload_object(url, BytesIO(data), size)
+
+        resp = self._post_with_csrf(f"{url}/confirm")
+        stored = self._object_json("Confirm upload", resp, name=str, size=int, storedAt=str)
+        if stored["size"] != size:
+            raise CetaResearchError(f"Sent {size} bytes but {name!r} holds {stored['size']}. "
+                                    "Another upload replaced it.")
+        return stored
+
+    def _upload_object(self, url, file, size):
+        if not size:
+            raise ValueError("Can't store an empty file")
+        resp = self._put_with_csrf(url, json={"size": size})
+        link = self._object_json("Get upload link", resp, url=str, headers=dict)
+        with _storage_errors("Upload"):
+            resp = requests.put(link["url"], data=file, headers=link["headers"],
+                                timeout=STORAGE_TIMEOUT, allow_redirects=False, auth=_signed_link_auth)
+        _check_storage("Upload", resp)
+
+    def get_object(self, name, path=None):
+        """Read a stored file, or raise ObjectNotFoundError if there is none.
+
+        Args:
+            name: The file's name in the store.
+            path: Local destination. It changes only once the whole file has arrived.
+
+        Returns:
+            bytes, or the destination Path if path is given.
+        """
+        resp = self.session.get(self._object_url(name))
+        url = self._object_json("Get download link", resp, missing=name, url=str)["url"]
+        if path is None:
+            tmp = BytesIO()
+            self._download_object(url, tmp)
+            return tmp.getvalue()
+        path = Path(path)
+        with _atomic_file(path) as tmp:
+            self._download_object(url, tmp)
+        return path
+
+    @staticmethod
+    def _download_object(url, tmp):
+        with _storage_errors("Download"), \
+                _open_presigned(url, {"Accept-Encoding": "identity"}, allow_redirects=False) as resp:
+            _check_storage("Download", resp)
+            size = _download_length(resp)
+            if size is None:
+                raise CetaResearchError("Download failed: storage sent no Content-Length to check the file against")
+            _write_body(resp, tmp, size)
+
+    def list_objects(self):
+        """List every stored file in name order.
+
+        Returns:
+            dict with objects (each with name, size and storedAt), usedBytes and limitBytes.
+            usedBytes also counts recent uploads for about an hour, even deleted ones.
+        """
+        objects = []
+        params = {"limit": 1000}
+        while True:
+            resp = self.session.get(f"{self.base_url}/objects", params=params)
+            page = self._object_json("List objects", resp, objects=list, usedBytes=int, limitBytes=int)
+            objects += page["objects"]
+            after = page.get("nextAfter")
+            if after is None:
+                return {**page, "objects": objects}
+            if not isinstance(after, str) or after <= params.get("after", ""):
+                raise CetaResearchError(f"List objects can't go on from {after!r}")
+            params["after"] = after
+
+    def delete_object(self, name):
+        """Delete a stored file, or raise ObjectNotFoundError if there is none."""
+        self._check_object("Delete object", self._delete_with_csrf(self._object_url(name)), 204, missing=name)
+
+    def _object_url(self, name):
+        if not isinstance(name, str):
+            raise TypeError(f"name must be a string, got {type(name).__name__}")
+        return f"{self.base_url}/objects" + _path_segments("object", name)
+
+    @staticmethod
+    def _check_object(what, resp, success, missing=None):
+        """Raise unless the call succeeded. A NOT_FOUND names the missing file, if the call reads one."""
+        if resp.status_code == success:
+            return
+        if resp.status_code == 429:
+            raise CetaResearchError(f"{what} rate limited (429). Retry after {resp.headers.get('Retry-After', '60')}s")
+        if resp.status_code == 404 and missing is not None and _json_object(resp).get("error") == "NOT_FOUND":
+            raise ObjectNotFoundError(f"No file named {missing!r} in the store")
+        raise CetaResearchError(f"{what} failed ({resp.status_code}): {resp.text[:500]}")
+
+    def _object_json(self, what, resp, missing=None, **fields):
+        """Return the response body, which must hold each field with its type."""
+        self._check_object(what, resp, 200, missing)
+        body = _json_object(resp)
+        if not all(isinstance(body.get(key), kind) for key, kind in fields.items()):
+            raise CetaResearchError(f"{what}: unexpected response")
+        return body
 
     # ------------------------------------------------------------------ #
     # Code Execution API

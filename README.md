@@ -85,12 +85,13 @@ See `examples/` for complete working examples.
 
 ## API surface
 
-The `cr_client.py` client provides four API groups:
+The `cr_client.py` client provides five API groups:
 
 | API | Methods | Use case |
 |-----|---------|----------|
 | **Data Explorer** | `query()`, `query_saved()`, `submit_query()`, `get_query_status()`, `get_query_result()`, `cancel_query()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
 | **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()` | Find schemas, tables, columns and table groups without downloading the whole catalog; compact table schemas for LLM prompts |
+| **File store** | `put_object()`, `get_object()`, `list_objects()`, `delete_object()` | Keep named files in your account and share them between runs |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
@@ -110,6 +111,37 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 `True`, `False`, or `None` when no query has run or the last one didn't complete.
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
+
+### Keep files between runs
+
+Store a file under a name from your laptop or from code that runs on the platform, and
+read it anywhere else you use the same account:
+
+```python
+from pathlib import Path
+from cr_client import CetaResearch, ObjectNotFoundError
+
+cr = CetaResearch()
+cr.put_object("signals.csv", "symbol,score\nAAPL,8\n")       # text or bytes
+cr.put_object("prices.parquet", Path("prices.parquet"))      # a local file, streamed
+
+try:
+    data = cr.get_object("signals.csv")                      # bytes
+except ObjectNotFoundError:
+    data = None
+cr.get_object("prices.parquet", "copy.parquet")              # saved to a local path
+
+store = cr.list_objects()
+print([f["name"] for f in store["objects"]], store["usedBytes"], store["limitBytes"])
+cr.delete_object("signals.csv")
+```
+
+A string is always stored as text. To upload a local file, pass a `Path`. Storing under a
+name you already use replaces the file. Names take ASCII letters, digits, spaces, `.`, `-`
+and `_`, so there are no folders.
+
+On your laptop the client reads your key from `CR_API_KEY`. In a run that has `CR_API_KEY`
+and `CR_BASE_URL` set, `CetaResearch()` needs no arguments. The key must be allowed to write.
 
 ### Read a query into an R data frame
 
