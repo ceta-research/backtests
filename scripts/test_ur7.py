@@ -2,15 +2,15 @@
 """Offline tests for the universe rules ur-7 (UNIVERSE_RULES_V7), on test_universe_rules.py's helpers.
 
 ur-7 is ur-6 with a KOSDAQ listing rule (kosdaq_line: a KSC line that no longer trades and whose code has a KOSDAQ
-line, trading or not), one more hand-list line, the six companies that moved to KOSPI on the keep list, BCE-PY.TO off
-it and off the line ends (BCE.TO holds BCE's history now), six line starts, two line ends, four lookback clips and its
-own line-end text. PROFILE_V7 holds rows for each reason and for the lines beside them that stay: companies that moved
-to KOSPI, still trading or stopped, a line with its flag missing, a code on a third exchange. A name rule
-(us_note_name) removes US notes whose name says NT, abbreviates or misspells debentures or ends in a coupon: NOTES_V7
-holds real and made-up names it reads and names it must leave alone, and the hand-list lines in BY_NAME read it with no
-hand list. sr-1's finds join the hand list, on test_universe_rules.py's rows. ur-1 to ur-6 and sr-1 are compared with
-data_utils.py at BASE, the commit ur-7 was added on: their configs and their SQL text. Each check also runs on mutants
-and has to fail.
+line, trading or not), sixteen more hand-list lines (BNY, and the notes and units in PLAIN_NAMED, each beside its
+issuer's common), the six companies that moved to KOSPI on the keep list, BCE-PY.TO off it and off the line ends
+(BCE.TO holds BCE's history now), six line starts, two line ends, four lookback clips and its own line-end text.
+PROFILE_V7 holds rows for each reason and for the lines beside them that stay: companies that moved to KOSPI, still
+trading or stopped, a line with its flag missing, a code on a third exchange. A name rule (us_note_name) removes US
+notes whose name says NT, abbreviates or misspells debentures or ends in a coupon: NOTES_V7 holds real and made-up
+names it reads and names it must leave alone, and the hand-list lines in BY_NAME read it with no hand list. sr-1's
+finds join the hand list, on test_universe_rules.py's rows. ur-1 to ur-6 and sr-1 are compared with data_utils.py at
+BASE, the commit ur-7 was added on: their configs and their SQL text. Each check also runs on mutants and has to fail.
 
 Usage: python scripts/test_ur7.py
 """
@@ -33,7 +33,13 @@ from test_universe_rules import (PROFILE_SR1, REFS, SCREEN_FINDS, added_mutants,
                                  hand_list_failures, leg_row, line_end_mutants, line_start_mutants, listed_for, without)
 
 BASE = "87508d6"   # the commit ur-7 was added on
-NEW_KNOWN = {"BNY": "reused ticker", **SCREEN_FINDS}
+# notes and units under the issuer's plain name, each with its kind and its issuer's common, which stays
+PLAIN_NAMED = {"METCI": ("notes", "METC"), "NSLRL": ("notes", "NSLR"), "OXSQG": ("notes", "OXSQ"),
+               "OXSQH": ("notes", "OXSQ"), "TPGXL": ("notes", "TPG"), "TRNI": ("notes", "TRIN"),
+               "BOKFL": ("notes", "BOKF"), "CPTAG": ("notes", "LRFC"), "CPTAL": ("notes", "LRFC"),
+               "ELAT": ("units", "ELAN"), "GFZ": ("debentures", "AFG"), "NMFCL": ("notes", "NMFC"),
+               "RILYH": ("notes", "RILY"), "TCBIL": ("notes", "TCBI"), "TPVY": ("notes", "TPVG")}
+NEW_KNOWN = {**{s: kind for s, (kind, _) in PLAIN_NAMED.items()}, "BNY": "reused ticker", **SCREEN_FINDS}
 # hand-list lines the name rule removes with no hand list: ur-6's and sr-1's
 BY_NAME = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
            "KKRS", "HGH", "ZIONL", "FGSN", "TANNL")
@@ -114,6 +120,35 @@ NOTES_V7 = [
     ("KKRS", "NYSE", "KKR Group Finance Co. IX LLC 4.", "Asset Management", KNOWN, KNOWN),
     ("HGH", "NYSE", "The Hartford Financial Services Group, Inc. DEB FIX/FLT 42", "Insurance - Diversified",
      KNOWN, KNOWN),
+    # ur-7's plain-named notes and units, which no name rule reads, each beside its issuer's common
+    ("METCI", "NASDAQ", "Ramaco Resources, Inc.", "Coal", KNOWN, None),
+    ("METC", "NASDAQ", "Ramaco Resources, Inc.", "Coal", None, None),
+    ("NSLRL", "NASDAQ", "Neostellar Capital Corp.", "Asset Management", KNOWN, None),
+    ("NSLR", "NASDAQ", "Neostellar Capital Corp.", "Asset Management", None, None),
+    ("OXSQG", "NASDAQ", "Oxford Square Capital Corp.", "Asset Management", KNOWN, None),
+    ("OXSQH", "NASDAQ", "Oxford Square Capital Corp.", "Asset Management", KNOWN, None),
+    ("OXSQ", "NASDAQ", "Oxford Square Capital Corp.", "Asset Management", None, None),
+    ("TPGXL", "NASDAQ", "TPG Inc.", "Asset Management", KNOWN, None),
+    ("TPG", "NASDAQ", "TPG Inc.", "Asset Management", None, None),
+    ("TRNI", "NYSE", "Trinity Capital Inc.", "Financial - Credit Services", KNOWN, None),
+    ("TRIN", "NYSE", "Trinity Capital Inc.", "Asset Management", None, None),
+    ("BOKFL", "NASDAQ", "BOK Financial Corporation", "Banks - Regional", KNOWN, None),
+    ("BOKF", "NASDAQ", "BOK Financial Corporation", "Banks - Regional", None, None),
+    ("CPTAG", "NASDAQ", "Capitala Finance Corp.", "Asset Management", KNOWN, None),
+    ("CPTAL", "NASDAQ", "Capitala Finance Corp.", "Asset Management", KNOWN, None),
+    ("LRFC", "NASDAQ", "Logan Ridge Finance Corporation", "Asset Management", None, None),
+    ("ELAT", "NYSE", "Elanco Animal Health Inc", "Drug Manufacturers - Specialty & Generic", KNOWN, None),
+    ("ELAN", "NYSE", "Elanco Animal Health Incorporated", "Drug Manufacturers - Specialty & Generic", None, None),
+    ("GFZ", "NYSE", "American Financial Group", "Insurance - Property & Casualty", KNOWN, None),
+    ("AFG", "NYSE", "American Financial Group, Inc.", "Insurance - Property & Casualty", None, None),
+    ("NMFCL", "NASDAQ", "New Mountain Finance Corporation", "Asset Management", KNOWN, None),
+    ("NMFC", "NASDAQ", "New Mountain Finance Corporation", "Asset Management", None, None),
+    ("RILYH", "NASDAQ", "B. Riley Financial, Inc.", "Financial - Conglomerates", KNOWN, None),
+    ("RILY", "NASDAQ", "BRC Group Holdings, Inc.", "Financial - Conglomerates", None, None),
+    ("TCBIL", "NASDAQ", "Texas Capital Bancshares, Inc.", "Banks - Regional", KNOWN, None),
+    ("TCBI", "NASDAQ", "Texas Capital Bancshares, Inc.", "Banks - Regional", None, None),
+    ("TPVY", "NYSE", "TriplePoint Venture Growth BDC Corp.", "Asset Management", KNOWN, None),
+    ("TPVG", "NYSE", "TriplePoint Venture Growth BDC Corp.", "Asset Management", None, None),
     # notes on no version's hand list
     ("PBB", "NYSE", "Prospect Capital Corporation NT 061524", "Asset Management", NOTE, None),
     ("PBC", "NYSE", "Prospect Capital Corporation 6.", "Asset Management", NOTE, None),
@@ -387,7 +422,8 @@ def config_mutants():
     move = lambda s, n: lambda es: ((s, (date.fromisoformat(d) + timedelta(days=n)).isoformat(), e) if x == s
                                     else (x, d, e) for x, d, e in es)
     out = added_mutants(7, (shape_failures,), (reason_failures,), {
-        **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK")})
+        **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK"),
+        **{f"{common} listed for {s}": listed_for(s, common) for s, (_, common) in PLAIN_NAMED.items()}})
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:
             out[f"{s} off the {key}"] = (lines(key, name, without(s)), (shape_failures, day_failures))
