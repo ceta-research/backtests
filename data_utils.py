@@ -3338,9 +3338,9 @@ def _sql_list(values):
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None)
     the line is not a company's ordinary share, else NULL; a cfg whose `index_rule` is False has no us_adr,
-    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1). `profile` is the table the
-    German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
-    keep ordinary lines only (the share-link SQL)."""
+    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1), and one with `us_note_terms` ends with us_note_name.
+    `profile` is the table the German and Brazil sibling tests read; `known` replaces cfg's hand list (tests).
+    Paste as `AND (<this>) IS NULL` to keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
     known = cfg["known"] if known is None else known
     whens = [f"WHEN {p}.symbol IN ({_sql_list(s for s, _ in cfg['keep'])}) THEN NULL"] if cfg["keep"] else []
@@ -3382,6 +3382,13 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     if index and cfg.get("jpx_reit"):
         whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
     whens.append(f"WHEN regexp_matches(COALESCE({p}.companyName, ''), '{cfg['name_terms']}', 'i') THEN 'name_term'")
+    if cfg.get("us_note_terms"):
+        terms, coupon = cfg["us_note_terms"]
+        name = f"TRIM(COALESCE({p}.companyName, ''))"
+        whens.append(
+            f"WHEN {p}.exchange IN ({_sql_list(US_EXCHANGES)}) AND (regexp_matches({name}, '{terms}', 'i')"
+            f" OR (COALESCE({p}.industry, '') <> 'Shell Companies' AND regexp_matches({name}, '{coupon}')))"
+            f" THEN 'us_note_name'")
     return "CASE " + " ".join(whens) + " END"
 
 
@@ -3482,7 +3489,7 @@ def cik_shared(rows):
 
 
 class UniverseRules:
-    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V5): the
+    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V7): the
     ordinary-shares removals and, when cfg has the yield rule, the yield drops, for the results file's universe_rules
     block (screen inputs only: equal in drop, ltp and both). clips: the leg's lookback_clip lines (ur-4), whose price
     lookback starts on their first own day (starts)."""
@@ -4650,54 +4657,6 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
-# Universe rules ur-7. BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
-# price and the preferred's from 2025-11-28. The six Korean lines would read kosdaq_line once they stop trading.
-ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") + tuple(
-    (code + ".KS", f"{name} moved from KOSDAQ to KOSPI. On 2026-12-25 {code}.KS trades and {code}.KQ's last bar is "
-                   f"{day}")
-    for code, name, day in (("022100", "Posco DX", "2024-01-25"), ("030190", "NICE Information Service", "2023-09-01"),
-                            ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
-                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
-NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
-    ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
-                             "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
-                             "2026-05-21. BK holds the bank to 2026-06-25."),
-)
-LINE_STARTS_V7 = LINE_STARTS_V6 + (
-    ("1186.HK", "2008-03-13", "China Railway Construction listed on 2008-03-13. The bars to 2007-03-20 are another "
-                              "line's, at 19.60 on about 10 shares a day."),
-    ("3636.HK", "2026-01-09", "Jinxun Resource listed on 2026-01-09. The bars to 2023-11-06 are another company's."),
-    ("MIND.L", "2018-06-28", "Mind Gym listed on 2018-06-28. Another line's bars to 2017-06-08 have no volume."),
-    ("B", "2024-03-15", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's, and those to "
-                        "FY2023 carry its filing dates. Barrick filed FY2023, its third year of its own and the most "
-                        "a topic reads, on 2024-03-15."),
-    ("TEN", "2024-07-01", "Tsakos changed its NYSE ticker from TNP to TEN on 2024-07-01, and TNP holds it before, with "
-                          "its own rows. TEN has the same bars, but its rows to FY2015 are Tenneco's and those of "
-                          "FY2016, FY2017 and FY2020 carry Tenneco's share counts."),
-    ("GOLD", "2025-12-08", "Gold.com's first bar is 2025-12-08. The bars to 2025-07-10 and their dividends "
-                           "are Barrick's."),
-)
-LINE_ENDS_V7 = tuple(e for e in LINE_ENDS_V6 if e[0] != "BCE-PY.TO") + (
-    ("PARA", "2025-08-08", "Paramount's last bar is 2025-08-08. Parabolic Technologies' bars start 2026-08-11."),
-    ("SUPN", "2026-02-25", "2026-02-25 was the day before Indivior's FY2025 row was filed. Supernus "
-                           "Pharmaceuticals' bars run to 2026-10-30."),
-)
-LOOKBACK_CLIP_V7 = UNIVERSE_RULES_V6["lookback_clip"] + ("1186.HK", "3636.HK", "MIND.L", "GOLD")
-LINE_END_RULE_V7 = LINE_END_RULE + (
-    ". A line also ends at its last bar before another company uses the ticker, or on the day before another "
-    "company's fiscal-year row is filed under it.")
-ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
-                     "order": {**{k: ORDINARY_RULES_V6["order"][k] for k in ("fund_flag", "known", "korean_preferred")},
-                               "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
-                                              "has a KOE line with the .KQ suffix, trading or not",
-                               **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below"},
-                     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
-                     "keep": [{"symbol": s, "evidence": e} for s, e in ORDINARY_KNOWN_V7]}
-UNIVERSE_RULES_V7 = {**UNIVERSE_RULES_V6, "version": "ur-7", "ordinary": ORDINARY_RULES_V7,
-                     "known": NON_ORDINARY_KNOWN_V7, "keep": ORDINARY_KNOWN_V7, "kosdaq_line": True,
-                     "line_starts": LINE_STARTS_V7, "line_ends": LINE_ENDS_V7, "line_end_rule": LINE_END_RULE_V7,
-                     "lookback_clip": LOOKBACK_CLIP_V7}
-
 # Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines: seven the
 # live lists held (closes from 2026-10-15 to 2026-12-11), then fifteen METHODOLOGY.md and DATA_QUALITY_ISSUES.md
 # document (closes from 2026-10-12 to 2026-12-18, or over the 60 days to the line's last bar), then WHLRD, found
@@ -4765,6 +4724,64 @@ SCREEN_FINDS_SR1 = (
                            "its own ISIN on WHLR's CIK, listed 2017-07-21: closes 32.00 to 36.23 on a median 4 shares "
                            "a day against WHLR's 0.2359 to 1.54 on 855,266"),
 )
+
+# Universe rules ur-7. BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
+# price and the preferred's from 2025-11-28. The six Korean lines would read kosdaq_line once they stop trading.
+# us_note_name's terms: NT, SNT or DEB after the name's first word, or a name the vendor cut off at " - Senior".
+US_NOTE_TERMS_V7 = r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\s-\ssenior$"
+# A coupon ending a name, whole (5.95) or cut short (6. or a lone 6). Blank-check companies number their names too.
+US_COUPON_END_V7 = r"\s([4-9]|\d{1,2}[.]\d*)$"
+ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") + tuple(
+    (code + ".KS", f"{name} moved from KOSDAQ to KOSPI. On 2026-12-25 {code}.KS trades and {code}.KQ's last bar is "
+                   f"{day}")
+    for code, name, day in (("022100", "Posco DX", "2024-01-25"), ("030190", "NICE Information Service", "2023-09-01"),
+                            ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
+                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
+NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
+    ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
+                             "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
+                             "2026-05-21. BK holds the bank to 2026-06-25."),
+) + SCREEN_FINDS_SR1
+LINE_STARTS_V7 = LINE_STARTS_V6 + (
+    ("1186.HK", "2008-03-13", "China Railway Construction listed on 2008-03-13. The bars to 2007-03-20 are another "
+                              "line's, at 19.60 on about 10 shares a day."),
+    ("3636.HK", "2026-01-09", "Jinxun Resource listed on 2026-01-09. The bars to 2023-11-06 are another company's."),
+    ("MIND.L", "2018-06-28", "Mind Gym listed on 2018-06-28. Another line's bars to 2017-06-08 have no volume."),
+    ("B", "2024-03-15", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's, and those to "
+                        "FY2023 carry its filing dates. Barrick filed FY2023, its third year of its own and the most "
+                        "a topic reads, on 2024-03-15."),
+    ("TEN", "2024-07-01", "Tsakos changed its NYSE ticker from TNP to TEN on 2024-07-01, and TNP holds it before, with "
+                          "its own rows. TEN has the same bars, but its rows to FY2015 are Tenneco's and those of "
+                          "FY2016, FY2017 and FY2020 carry Tenneco's share counts."),
+    ("GOLD", "2025-12-08", "Gold.com's first bar is 2025-12-08. The bars to 2025-07-10 and their dividends "
+                           "are Barrick's."),
+)
+LINE_ENDS_V7 = tuple(e for e in LINE_ENDS_V6 if e[0] != "BCE-PY.TO") + (
+    ("PARA", "2025-08-08", "Paramount's last bar is 2025-08-08. Parabolic Technologies' bars start 2026-08-11."),
+    ("SUPN", "2026-02-25", "2026-02-25 was the day before Indivior's FY2025 row was filed. Supernus "
+                           "Pharmaceuticals' bars run to 2026-10-30."),
+)
+LOOKBACK_CLIP_V7 = UNIVERSE_RULES_V6["lookback_clip"] + ("1186.HK", "3636.HK", "MIND.L", "GOLD")
+LINE_END_RULE_V7 = LINE_END_RULE + (
+    ". A line also ends at its last bar before another company uses the ticker, or on the day before another "
+    "company's fiscal-year row is filed under it.")
+ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
+                     "order": {**{k: ORDINARY_RULES_V6["order"][k] for k in ("fund_flag", "known", "korean_preferred")},
+                               "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
+                                              "has a KOE line with the .KQ suffix, trading or not",
+                               **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below",
+                               "us_note_name": "On NYSE, NASDAQ or AMEX, companyName, trimmed, matches a note term "
+                                               f"({US_NOTE_TERMS_V7}, ignoring case) or ends in a coupon "
+                                               f"({US_COUPON_END_V7}) when industry is not Shell Companies"},
+                     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
+                     "keep": [{"symbol": s, "evidence": e} for s, e in ORDINARY_KNOWN_V7]}
+UNIVERSE_RULES_V7 = {**UNIVERSE_RULES_V6, "version": "ur-7", "ordinary": ORDINARY_RULES_V7,
+                     "known": NON_ORDINARY_KNOWN_V7, "keep": ORDINARY_KNOWN_V7, "kosdaq_line": True,
+                     "us_note_terms": (US_NOTE_TERMS_V7, US_COUPON_END_V7),
+                     "line_starts": LINE_STARTS_V7, "line_ends": LINE_ENDS_V7, "line_end_rule": LINE_END_RULE_V7,
+                     "lookback_clip": LOOKBACK_CLIP_V7}
+
+# sr-1's config: ur-6's hand list without its ADR lines, then the finds above.
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
     "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "
