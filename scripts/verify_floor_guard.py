@@ -50,7 +50,7 @@ Gates:
  19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
                yield SQL in its live screen, or is listed in YIELD_PENDING
  20 FIRSTBAR   every backtest is in FIRST_BAR_TOPICS, on lag rule lr-3-listed, or in FIRST_BAR_EXEMPT, on lr-3 or on
-               none. Age limits use public_epoch.
+               none; pairs_universe.py runs lr-3. Age limits use public_epoch.
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -1725,6 +1725,12 @@ def first_bar_census(files, opted, exempt, pair_sql=""):
     return out
 
 
+def first_bar_problems(files, pairs_src):
+    """Gate 20's census over the backtests and pairs_universe.py, whose lag rule the pairs backtests import."""
+    return first_bar_census({**files, "pairs_universe.py": pairs_src}, FIRST_BAR_TOPICS,
+                            {**FIRST_BAR_EXEMPT, "pairs_universe.py": "Pair strategies"}, data_utils.fiscal_year_pair_sql(0))
+
+
 def main():
     fails = []
     all_topics = topics()
@@ -3233,7 +3239,7 @@ def main():
             fails.append(("gate 19 census probe", label))
 
     # ---- gate 20: first-bar rule adoption
-    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT, data_utils.fiscal_year_pair_sql(0))
+    bad20 = first_bar_problems(files19, (ROOT / "pairs_universe.py").read_text())
     print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, {len(bad20)} problems")
     for b in bad20:
         print("    FIRSTBAR:", b)
@@ -3260,6 +3266,9 @@ def main():
             ("topic in neither list", first_bar_census({**clean20, "new": plain}, opted20, exempt20)),
             *[(f"exempt on {rule}", first_bar_census({**clean20, "event": f"LAG_RULES = {rule}\n"}, opted20, exempt20))
               for rule in ("LAG_RULES_V2", "LAG_RULES_V1", "fixture()")],
+            *[(f"pairs_universe.py on {rule}", [n for n, _ in first_bar_problems(files19, f"LAG_RULES = {rule}\n")
+                                                if n == "pairs_universe.py"])
+              for rule in ("LAG_RULES_V2", "LAG_RULES_V3_LISTED")],
             ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
             ("listed twice", [why for _, why in first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})
                               if "in both" in why]),
