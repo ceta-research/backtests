@@ -283,8 +283,9 @@ def compute_expansion_signal(con, target_date, mktcap_min, dc=None, guard=None):
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     params = [target_epoch, oldest_epoch, target_epoch, mktcap_min]
-    rows = con.execute(_signal_sql("km.cap_used > ?"), params).fetchall()
-    record_unpaired(guard, con, _signal_sql("km.cap_used > ?", unpaired=True), params, target_date)
+    floor = "km.cap_used > ?"
+    rows = con.execute(_signal_sql(floor), params).fetchall()
+    record_unpaired(guard, con, _signal_sql(floor, unpaired=True), params, target_date)
     if dc is not None:
         dc.caps(con, _signal_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min,
                 check="signal_cap")

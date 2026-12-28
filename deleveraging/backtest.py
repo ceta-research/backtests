@@ -272,7 +272,8 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    candidates = _candidates_sql("km.cap_used > ?")
+    floor = "km.cap_used > ?"
+    candidates = _candidates_sql(floor)
     dates = [target_epoch, oldest_epoch, target_epoch]
     filters = [DE_CURRENT_MIN, ROE_MIN, mktcap_min]
     params = dates + [DE_PRIOR_MIN, DE_CHANGE_THRESHOLD] + filters
@@ -285,7 +286,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
         LIMIT ?
     """, params + [MAX_STOCKS]).fetchall()
 
-    record_unpaired(guard, con, _candidates_sql("km.cap_used > ?", unpaired=True), dates + filters, target_date)
+    record_unpaired(guard, con, _candidates_sql(floor, unpaired=True), dates + filters, target_date)
     if dc is not None:
         dc.twins(con, candidates, params, target_date, offset_days, MIN_ENTRY_PRICE, [row[0] for row in rows])
         dc.caps(con, _candidates_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min)

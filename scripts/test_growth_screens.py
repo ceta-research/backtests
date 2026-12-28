@@ -6,8 +6,9 @@ through a client that answers with DuckDB's rows. Each line passes every other f
 the latest row 300 to 430 days before its newest in the same reportedCurrency (NULL matches NULL), as
 data_utils.prior_fy_sql pairs it. A line up from 800 to 1,000 is listed with its growth. One with no year before, a
 skipped year, a row 299 or 431 days back or a year before in another currency is not, and neither is a flat or falling
-one, or one under the cap floor. Of two rows in the window the later is read, of two on one day the larger, and a second row of the newest year a
-day off is not the year before. The output keeps its columns. Every mutant of a screen must fail.
+one, or one under the cap floor. Of two rows in the window the later is read, of two on one day the larger, and a
+second row of the newest year a day off is not the year before. The output keeps its columns. Every mutant of a screen
+must fail.
 
 Usage:
     python scripts/test_growth_screens.py
@@ -179,7 +180,7 @@ def main():
             src = fh.read()
         for f in failures(topic, src):
             check(False, f)
-        if not check(src.count("prior_fy_sql(") == 1, f"{topic}: screen.py calls prior_fy_sql {src.count('prior_fy_sql(')} times"):
+        if not check(src.count("prior_fy_sql(") == 1, f"{topic}: screen.py doesn't call prior_fy_sql once"):
             continue
         for name, new in MUTANTS.items():
             try:

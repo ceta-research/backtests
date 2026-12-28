@@ -4642,9 +4642,10 @@ def gate15_failures():
         if dc_wiring(ast.parse(src), n):
             f.append(f"gate 15 flags the real {t}: {dc_wiring(ast.parse(src), n)}")
         shared = pathlib.Path(ROOT, "window_backtest.py").read_text()
+        floor = 'floor = ' if 'floor = "km.cap_used' in src else 'sql('
         mutants = {
             "cap restored": ("max_single_return=None", "max_single_return=2.0"),
-            "a floor on the raw cap": ('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")'),
+            "a floor on the raw cap": (f'{floor}"km.cap_used > ?"', f'{floor}"km.marketCap > ?"'),
             "M not loaded": ("load_cap_check(client", "print(client"),
             "M not joined": ("{checked_metrics_sql(", "{unchecked_metrics_sql("),
             "dc dropped": ("exit_method=exit_method, dc=dc)", "exit_method=exit_method)"),
