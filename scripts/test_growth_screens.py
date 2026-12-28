@@ -7,7 +7,8 @@ the latest row 300 to 430 days before its newest in the same reportedCurrency (N
 data_utils.prior_fy_sql pairs it. A line up from 800 to 1,000 is listed with its growth. One with no year before, a
 skipped year, a row 299 or 431 days back or a year before in another currency is not, and neither is a flat or falling
 one, or one under the cap floor. Of two rows in the window the later is read, of two on one day the larger, and a
-second row of the newest year a day off is not the year before. The output keeps its columns. Every mutant of a screen
+second row of the newest year a day off is not the year before. Of two rows of the newest day, USD is read before EUR.
+The output keeps its columns. Every mutant of a screen
 must fail.
 
 Usage:
@@ -25,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from bulk_rows import insert_rows  # noqa: E402
 from data_utils import utc_epoch as ep  # noqa: E402
-from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, prior_edit  # noqa: E402
+from window_mutants import ANY_CURRENCY, EARLIEST, FLIPPED, NULLS_APART, TIE, prior_edit  # noqa: E402
 
 NEWEST = date(2025, 12, 31)
 FLOOR = 1e9
@@ -51,6 +52,8 @@ LINES = {
     "SECOND": (line((1, 1000.0, "USD"), (365, 800.0, "USD")), True),
     "TIED": (line((365, 700.0, "USD"), (365, 800.0, "USD")), True),
     "TIED_TOO": (line((365, 800.0, "USD"), (365, 700.0, "USD")), True),
+    "TWO_CCY": (line((0, 1000.0, "EUR"), (365, 800.0, "USD")), True),
+    "TWO_CCY_TOO": (line((0, 1000.0, "USD"), (365, 800.0, "USD"), ccy="EUR"), True),
     # a newest year in the epoch's first weeks, which an unsigned epoch can't go 300 days back from
     "EARLY": ({"rows": [(date(1970, 1, 11), 1000.0, "USD")], "cap": 5e9}, False),
     "ALONE": (line(), False),
@@ -164,6 +167,7 @@ def failures(topic, src):
     return out
 
 
+PRIOR_CALL = "prior_fy_sql("
 MUTANTS = {
     "a year before up to 431 days back": prior_edit(max_days=431),
     "a year before under 430 days back": prior_edit(max_days=429),
@@ -173,6 +177,8 @@ MUTANTS = {
     "the currency ignored": prior_edit(ANY_CURRENCY),
     "a NULL currency never matched": prior_edit(NULLS_APART),
 }
+MUTANTS = {name: (PRIOR_CALL, new) for name, new in MUTANTS.items()}
+MUTANTS["the newest year's currency tie-break flipped"] = (TIE, FLIPPED)
 
 
 def main():
@@ -181,11 +187,11 @@ def main():
             src = fh.read()
         for f in failures(topic, src):
             check(False, f)
-        if not check(src.count("prior_fy_sql(") == 1, f"{topic}: screen.py doesn't call prior_fy_sql once"):
-            continue
-        for name, new in MUTANTS.items():
+        for name, (old, new) in MUTANTS.items():
+            if not check(src.count(old) == 1, f"{topic}: screen.py doesn't hold {old} once"):
+                continue
             try:
-                caught = failures(topic, src.replace("prior_fy_sql(", new))
+                caught = failures(topic, src.replace(old, new))
             except Exception as e:   # a mutant must change the list, not raise
                 check(False, f"{topic}: mutant {name} raises {type(e).__name__}: {e}")
                 continue

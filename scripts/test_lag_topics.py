@@ -57,7 +57,8 @@ import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
-from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, fy_source, prior_edit  # noqa: E402
+from window_mutants import (ANY_CURRENCY, EARLIEST, FLIPPED, NULLS_APART, PRIOR_WINDOW, TIE, SeenGuard, fy_source,  # noqa: E402
+                            prior_edit)
 from shares import share   # noqa: E402
 from test_data_checks import EmptyBytesClient, FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
 from verify_floor_guard import LAG_TOPICS   # noqa: E402
@@ -110,6 +111,8 @@ COUNTED = {"fcf-growth": "02356", "industry-leader": "01234567", "market-share":
            "deleveraging": "01234567", "cyclical-timing": "12457"}
 # The topics that need a group of three before they compare a line with it, and the test that keeps unpaired lines out.
 GROUPS = {"industry-leader": "p.prior_revenue > 0", "market-share": "rp.prior_revenue > 0"}
+# The tests besides the cap floor that a line fails with one figure of its newest year: (table, column, failing value).
+FLOORS = {"deleveraging": (("financial_ratios", "debtToEquityRatio", 0.001), ("key_metrics", "returnOnEquity", 0.0))}
 # The FY reads of a topic that reads the rows made public in the 400 days to the rebalance: {cache: its cut's text}.
 AGE_READS = {
     "asset-growth": {"balance_cache": "FROM balance_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
@@ -435,6 +438,9 @@ MUTANTS = [
     *[(topic, "prior_year", label, PRIOR_CALL, prior_edit(edit)) for topic in YEAR_PAIRS for label, edit in (
         ("the oldest row in the window taken as the year before", EARLIEST),
         ("a year before in any currency taken", ANY_CURRENCY), ("a year before in no currency never taken", NULLS_APART))],
+    *[(topic, "prior_year", "the newest year's currency tie-break flipped", TIE, FLIPPED) for topic in YEAR_PAIRS],
+    *[("deleveraging", "prior_year", f"the {name} test dropped", f"AND {test} ?", "AND ? IS NOT NULL")
+      for name, test in (("D/E", "cf.de_current >="), ("ROE", "km.returnOnEquity >"))],
     *[(topic, "prior_year", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,") for topic in YEAR_PAIRS],
     *[(topic, "prior_year", "a line with no year before counted in its group", f"AND {test}",
        f"AND ({test} OR {test.split('.')[0]}.prior_guard IS NOT NULL)") for topic, test in GROUPS.items()],
@@ -1308,7 +1314,8 @@ def prior_year(mod, topic):
     """A YEAR_PAIRS topic, on a NYSE leg. A second row of every line's newest year, dated a day before it, changes
     nothing. The year before is read when it ends 300 or 430 days before the newest, and at 299 or 431 no line has a
     growth, since the year before that is too old. Of two rows in the window the later one in the newest year's
-    currency is read, and no currency matches no currency alone. The guard counts each line that passes the tests on
+    currency is read, and no currency matches no currency alone. Of two rows of the newest day the USD one is read before
+    the EUR one. The guard counts each line that passes the tests on
     its own newest year, whatever stops its pair, and a line with no pair moves no figure of the others'."""
     rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     before = fy_end("NYSE", D.year - 2)
@@ -1354,6 +1361,9 @@ def prior_year(mod, topic):
     check(bare == (got, {}), f"{topic}: with no currency on any row the book and guard are {bare}, not {got}")
     later = with_rows(before, 330, True, 1000, reportedCurrency="EUR")
     check(later == (got, {}), f"{topic}: with a later row in the window in EUR the book and guard are {later}, not {got}")
+    euro = {t: [{**r, "reportedCurrency": "EUR"} for r in rows[t] if r["date"] == newest.isoformat()] for t in FY_TABLES}
+    both = screened({**rows, **{t: euro[t] + rows[t] for t in FY_TABLES}})
+    check(both == (got, {}), f"{topic}: with each newest row in EUR too the book and guard are {both}, not {got}")
     for line in sorted(held):
         switched, seen = screened(in_currency("EUR", (line,)), every=True)     # with cyclical-timing's signal
         without = screened(edited(lambda r: None if r["symbol"] == line else r), every=True)[0]
@@ -1367,11 +1377,12 @@ def prior_year(mod, topic):
             two = in_currency("EUR", (line,))
             at = screened({**two, **{t: [r for r in two[t] if r["symbol"] in three] for t in FY_TABLES}})
             check(at == ([], {line: "currency_switch"}), f"{topic}: {line} of {three} in EUR gives the book and guard {at}")
-    small = counted[0]
-    low = in_currency("EUR")
-    low["key_metrics"] = [{**r, "marketCap": 1.0} if r["symbol"] == small else r for r in low["key_metrics"]]
-    seen = screened(low)[1]
-    check(set(seen) == set(counted) - {small}, f"{topic}: with {small} under the cap floor the guard counts {sorted(seen)}")
+    failing = counted[0]
+    for table, column, value in (("key_metrics", "marketCap", 1.0), *FLOORS.get(topic, ())):
+        low = in_currency("EUR")
+        low[table] = [{**r, column: value} if r["symbol"] == failing else r for r in low[table]]
+        seen = screened(low)[1]
+        check(set(seen) == set(counted) - {failing}, f"{topic}: with {failing}'s {column} at {value} the guard counts {sorted(seen)}")
     print(f"  {topic}: the year before ends 300 to 430 days before the newest in its currency, never the same year a day off; "
           f"the guard counts {len(counted)} of {len(LINES)} lines")
 

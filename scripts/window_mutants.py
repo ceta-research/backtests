@@ -51,6 +51,8 @@ PRIOR_WINDOW = "t.filing_epoch <= cur.curr_epoch - 25920000 AND t.filing_epoch >
 EARLIEST = '.replace("ORDER BY w.filing_epoch DESC", "ORDER BY w.filing_epoch ASC")'
 ANY_CURRENCY = '.replace("WHERE w.reportedCurrency IS NOT DISTINCT FROM w.curr_ccy", "")'
 NULLS_APART = '.replace("IS NOT DISTINCT FROM", "=")'
+# The last tie-break between two rows of a newest year, and its flip
+TIE, FLIPPED = "reportedCurrency DESC NULLS LAST", "reportedCurrency ASC NULLS LAST"
 
 
 def prior_edit(edit="", **days):
@@ -61,6 +63,12 @@ def prior_edit(edit="", **days):
 def prior_call(cache, edit="", **days):
     """The mutant edits of a source's one prior_fy_sql call on cache."""
     return [(f'prior_fy_sql("{cache}",', f'{prior_edit(edit, **days)}"{cache}",')]
+
+
+def tie_flipped(figures):
+    """The mutant edits of an F-Score topic's current read whose tie-break on `figures` ends with the currency."""
+    order = f"{{largest_first({figures})}}, "
+    return [(order + TIE, order + FLIPPED)]
 
 
 class SeenGuard(data_utils.RowGuard):

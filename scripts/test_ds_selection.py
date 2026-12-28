@@ -5,9 +5,10 @@ Each row's public and availability days are set by hand. The payout, D/E, FCF an
 take the latest row readable on the rebalance date. The Piotroski F-score's current year is the latest row made
 public in the MAX_PUBLIC_AGE_DAYS to it, and its year before is the latest row ending 300 to 430 days before that one
 in the same reportedCurrency (data_utils.prior_fy_sql), for income and balance alike. A line with no year before
-still ranks on its other components, and the guard counts it by reason and statement, income first. Every company scores 8 on the first four components, so its score shows its F-score
-component: 8 without one, 9 for an F of 5 or 6, 10 for 7 or more. Every mutant of the topic's source must trip a
-check, by changing the book and not by raising.
+still ranks on its other components, and the guard counts it by reason and statement, income first. Every company
+scores 8 on the first four components, so its score shows its F-score component: 8 without one, 9 for an F of 5 or 6,
+10 for 7 or more. Every mutant of the topic's source must trip a check, by changing the book or the guard's count and
+not by raising.
 
 Usage:
     python scripts/test_ds_selection.py [repo root]
@@ -28,7 +29,8 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 from bulk_rows import insert_rows  # noqa: E402
 from test_low_debt_selection import REASONS, mutant_results  # noqa: E402
-from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call  # noqa: E402
+from window_mutants import (ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call,  # noqa: E402
+                            tie_flipped)
 
 D = date(2020, 7, 1)
 FLOOR = 1e9
@@ -57,7 +59,7 @@ PRIOR_B, CURR_B = (1000, 400, 200, 100, 500), (1050, 500, 200, 50, 600)
 # rows BETTER than CURR: taken as the year before, either one alone drops F to 6
 DECOY_I, DECOY_B = (300, 900, 2000), (1000, 900, 200, 10, 900)
 BAD_I, BAD_B = (-50, 100, 500), (2000, 100, 400, 1500, 100)
-# ratios (payout, D/E, yield), cash flow (FCF, dividends paid, OCF), metrics ROE: 2 points each
+# ratios (payout, D/E, yield), cash flow (FCF, dividends paid, OCF), metrics ROE (or ROE and cap): 2 points each
 GOOD_FR, GOOD_CF, GOOD_ROE = (0.3, 0.2, 0.03), (300.0, -100.0, 150.0), 0.2
 BAD_FR, BAD_CF, BAD_ROE = (0.9, 2.0, 0.03), (-10.0, -100.0, -500.0), 0.0
 TABLES = ("inc", "bal", "fr", "cf", "roe")
@@ -111,9 +113,9 @@ def older_pair(table):
 
 
 def second(table):
-    """DEC with a second current row of table in EUR, the same figures."""
+    """DEC with a second current row of table, in EUR and loaded first, the same figures."""
     alone = {**dict.fromkeys(TABLES), table: {"inc": CURR_I, "bal": CURR_B}[table]}
-    return year(public=date(2020, 3, 1)) + row(date(2019, 12, 31), date(2020, 3, 1), **alone, ccy="EUR")
+    return row(date(2019, 12, 31), date(2020, 3, 1), **alone, ccy="EUR") + year(public=date(2020, 3, 1))
 
 
 def aged(table, days):
@@ -158,9 +160,13 @@ COMPANIES = {
                  + row(date(2019, 12, 31), date(2020, 3, 1), ccy=None), 10),
     **{f"OLDER_{t.upper()}": (older_pair(t), 10) for t in ("inc", "bal")},
     **{f"SECOND_{t.upper()}": (second(t), 10) for t in ("inc", "bal")},
-    # no year before and too few points: out of the book, and counted; under the yield floor: out, and not counted
+    # no year before and too few points: out of the book, and counted; failing a test on its own newest year: not counted
     "GAP_WEAK": (before("inc", 431, fr=(0.9, 2.0, 0.03)), None),
     "GAP_LOW_YIELD": (before("inc", 431, fr=(0.3, 0.2, 0.01)), None),
+    "GAP_SMALL": (before("inc", 431, roe=(GOOD_ROE, 1e6)), None),
+    "GAP_NO_PAYOUT": (before("inc", 431, fr=(0.0, 0.2, 0.03)), None),
+    "GAP_NO_DIVIDENDS": (before("inc", 431, cf=(300.0, 0.0, 150.0)), None),
+    "GAP_OLD_CASH": (before("inc", 431, at={"cf": back(400)}), 8),
     # a stub row ending between the two years but public after the day is not the year before
     "STUB_INC": (stub("inc", DECOY_I), 10),
     "STUB_BAL": (stub("bal", DECOY_B), 10),
@@ -198,7 +204,7 @@ def db(companies):
     filed = {t: [] for t in cache}
     for s, (rows, _) in companies.items():
         for t, end, public, v in rows:
-            filed[t].append((s, *([v, 5e9] if t == "roe" else v), ep(end), "FY", ep(public), ep(public)))
+            filed[t].append((s, *((v, 5e9) if isinstance(v, float) else v), ep(end), "FY", ep(public), ep(public)))
     for t, rows in filed.items():
         insert_rows(con, cache[t], rows)
     insert_rows(con, "prices_cache", [(s, ep(NEXT), 5.0, 1e6) for s in companies])
@@ -264,6 +270,12 @@ MUTANTS = {
     **{f"the {t} year before {label}": prior_call(f"{t}_cache", **days) for t in ("income", "balance") for label, days in (
         ("a day or more back", {"min_days": 1}), ("over 300 days back", {"min_days": 301}),
         ("under 430 days back", {"max_days": 429}), ("up to 860 days back", {"max_days": 860}))},
+    **{f"the current {t} year's currency tie-break flipped": tie_flipped(f)
+       for t, f in (("income", "INCOME_FIGURES"), ("balance", "BALANCE_FIGURES"))},
+    "the guard counting lines that fail the other tests": [
+        ("FROM eligible e\n        JOIN inc_prev", "FROM (SELECT symbol FROM inc_curr WHERE rn = 1) e\n        JOIN inc_prev")],
+    "the guard counting lines with no current cash flow": [
+        ("        JOIN cf_curr cf ON e.symbol = cf.symbol AND cf.rn = 1\n", "")],
 }
 
 

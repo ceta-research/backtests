@@ -31,7 +31,8 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 from lag_fixture import readable_after  # noqa: E402
-from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call  # noqa: E402
+from window_mutants import (ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call,  # noqa: E402
+                            tie_flipped)
 
 D = date(2020, 7, 1)
 FLOOR = 1e9
@@ -105,7 +106,7 @@ TWO_BACK, ONE_BACK = date(2018, 11, 30), date(2019, 1, 31)     # 396 and 334 day
 def currencies(kind, decoy):
     """One statement's currency cases, its current year on FY19. SWITCH: the year before in EUR (out). NULLUSD: in no
     currency (out). OLDER: the later of two rows in the window in EUR, so the earlier one is the prior year (in).
-    TWICE: a second current row in EUR with the same figures, the USD one read (in)."""
+    TWICE: a second current row, in EUR and loaded first, with the same figures: the USD one is read (in)."""
     other = {"inc": "bal", "bal": "inc"}[kind]
     return {f"SWITCH_{kind.upper()}": year(FY19, ccy={kind: {FY18: "EUR"}}),
             f"NULLUSD_{kind.upper()}": year(FY19, ccy={kind: {FY18: None}}),
@@ -200,8 +201,8 @@ def db(companies, epoch_type="UINTEGER"):
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     for s, c in companies.items():
         for d in c["days"]:
-            paired = {f"{t}_cache": [[*c[k][d], ccy] for ccy in (c["ccy"].get(k, {}).get(d, "USD"),
-                                                                 *([c["twice"][k][d]] if d in c["twice"].get(k, {}) else []))]
+            paired = {f"{t}_cache": [[*c[k][d], ccy] for ccy in (*([c["twice"][k][d]] if d in c["twice"].get(k, {}) else []),
+                                                                 c["ccy"].get(k, {}).get(d, "USD"))]
                       if c[k][d] else [] for t, k in (("income", "inc"), ("balance", "bal"))}
             rows = {**paired,
                     "cashflow_cache": [[c["ocf"].get(d, OCF)]],
@@ -306,6 +307,8 @@ MUTANTS = {
     **{f"{label} ({t})": prior_call(f"{t}_cache", edit) for t in PAIRED for label, edit in (
         ("earliest row in the window", EARLIEST), ("the currency ignored", ANY_CURRENCY),
         ("a NULL currency never matched", NULLS_APART))},
+    **{f"the newest year's currency tie-break flipped ({t})": tie_flipped(f)
+       for t, f in zip(PAIRED, ("INCOME_FIGURES", "BALANCE_FIGURES"))},
     "no maximum age for current rows": [("stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))",
                                          "stale_cutoff_epoch = 0")],
     **{f"no maximum age ({t})": aged(t, " AND ? IS NOT NULL") for t in AGED},
