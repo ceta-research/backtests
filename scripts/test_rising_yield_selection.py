@@ -238,20 +238,10 @@ def seed(uni, ex, dates):
     return src
 
 
-def fetch(mod, uni, ex, dates):
+def fetch(mod, uni, ex, dates, client=tdc.FakeClient, bars=None):
+    """The fetch over dates on uni's warehouse, its entry bars the day after each of bars (dates when None)."""
     with contextlib.redirect_stdout(io.StringIO()):
-        return mod.fetch_data_via_api(tdc.FakeClient(seed(uni, ex, dates)), [ex], dates)
-
-
-def book_with_no_bar(mod):
-    """The picks on D on the MAIN warehouse with no bar in D's entry window. The client returns no bytes for an empty
-    result, as the API does."""
-    with contextlib.redirect_stdout(io.StringIO()):
-        con = mod.fetch_data_via_api(tdc.EmptyBytesClient(seed(MAIN, EX, [D - timedelta(days=8)])), [EX], [D])
-    try:
-        return screen(mod, con, D)
-    finally:
-        con.close()
+        return mod.fetch_data_via_api(client(seed(uni, ex, bars or dates)), [ex], dates)
 
 
 def screen(mod, con, d, **kw):
@@ -323,7 +313,10 @@ def failures(src):
         clip = fetch(mod, CLIP, EX, [CLIP_T])
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
-        got_no_bar = book_with_no_bar(mod)
+        # no bar in D's entry window, which the API sends as no bytes
+        no_bar = fetch(mod, MAIN, EX, [D], client=tdc.EmptyBytesClient, bars=[D - timedelta(days=8)])
+        got_no_bar = screen(mod, no_bar, D)
+        no_bar.close()
         out += committed_check_failures(src) + lag_pin_failures(mod)
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]

@@ -39,7 +39,7 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import test_data_checks as tdc  # noqa: E402
-import test_52wh_selection as wh  # noqa: E402  (NoWalk, WalkCalled, bound, load, screen_main)
+import test_52wh_selection as wh  # noqa: E402  (NoWalk, WalkCalled)
 from costs import get_fx_per_usd  # noqa: E402
 
 TOPIC = "dividend-growth"
