@@ -39,6 +39,8 @@ PLAIN_NAMED = {"METCI": ("notes", "METC"), "NSLRL": ("notes", "NSLR"), "OXSQG": 
                "BOKFL": ("notes", "BOKF"), "CPTAG": ("notes", "LRFC"), "CPTAL": ("notes", "LRFC"),
                "ELAT": ("units", "ELAN"), "GFZ": ("debentures", "AFG"), "NMFCL": ("notes", "NMFC"),
                "RILYH": ("notes", "RILY"), "TCBIL": ("notes", "TCBI"), "TPVY": ("notes", "TPVG")}
+# those lines and commons that no longer trade
+STOPPED = {"BOKFL", "CPTAG", "CPTAL", "LRFC", "ELAT", "GFZ", "NMFCL", "RILYH", "TCBIL", "TCBI", "TPVY"}
 NEW_KNOWN = {**{s: kind for s, (kind, _) in PLAIN_NAMED.items()}, "BNY": "reused ticker", **SCREEN_FINDS}
 # hand-list lines the name rule removes with no hand list: ur-6's and sr-1's
 BY_NAME = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
@@ -207,7 +209,8 @@ NOTES_V7 = [
 
 
 # every row as symbol, exchange, companyName, isActivelyTrading, industry, isAdr, ur-7 reason, ur-6 reason
-ROWS = [(*r[:4], None, F, *r[4:]) for r in PROFILE_V7] + [(*r[:3], T, r[3], F, *r[4:]) for r in NOTES_V7] + \
+ROWS = [(*r[:4], None, F, *r[4:]) for r in PROFILE_V7] + \
+       [(*r[:3], r[0] not in STOPPED, r[3], F, *r[4:]) for r in NOTES_V7] + \
        [(*r[:3], T, r[8], r[7], KNOWN if r[0] in SCREEN_FINDS else r[10], r[10]) for r in PROFILE_SR1]
 
 
@@ -274,6 +277,8 @@ def with_note(first=False, **terms):
 
 
 CLAUSE_MUTANTS = {
+    "a US hand-list line that no longer trades kept": lambda sql: sql.replace(
+        ") THEN 'known'", ") AND (p.isActivelyTrading OR p.exchange NOT IN ('NYSE', 'NASDAQ', 'AMEX')) THEN 'known'"),
     "the rule off": with_clause(""),
     "the KSC exchange not read": with_clause(clause(ksc="TRUE")),
     "a trading KSC line removed": with_clause(clause(inactive="TRUE")),
@@ -421,9 +426,18 @@ def config_mutants():
 
     move = lambda s, n: lambda es: ((s, (date.fromisoformat(d) + timedelta(days=n)).isoformat(), e) if x == s
                                     else (x, d, e) for x, d, e in es)
-    out = added_mutants(7, (shape_failures,), (reason_failures,), {
+    def swapped(es):
+        entry, other = {e[0]: e for e in es}, {"METCI": "NSLRL", "NSLRL": "METCI"}
+        return tuple(entry[other.get(e[0], e[0])] for e in es)
+
+    out = added_mutants(7, (shape_failures,), (), {
+        "METCI's kind changed": lambda es: tuple((s, "preferred" if s == "METCI" else k, e) for s, k, e in es),
+        "METCI and NSLRL swapped": swapped,
+        "an issue cited": lambda es: tuple((s, k, e + " #123" if s == "METCI" else e) for s, k, e in es)})
+    out.update(added_mutants(7, (shape_failures,), (reason_failures,), {
         **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK"),
-        **{f"{common} listed for {s}": listed_for(s, common) for s, (_, common) in PLAIN_NAMED.items()}})
+        **{f"{common} listed for {s}": listed_for(s, common) for s, (_, common) in PLAIN_NAMED.items()},
+        "METC listed beside METCI": lambda es: (*es, ("METC", "notes", "x"))}))
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:
             out[f"{s} off the {key}"] = (lines(key, name, without(s)), (shape_failures, day_failures))
