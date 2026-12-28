@@ -57,6 +57,8 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 PROXIMITY_THRESHOLD = 0.15   # Within 15% of 52-week low: (price - low) / low <= 0.15
 PIOTROSKI_MIN = 7            # Minimum Piotroski F-score (0-9 scale)
 MAX_STOCKS = 30
+COUNTED_LINES = (            # the lines prior_year_guard counts
+    "lines with every current statement at or above the market-cap floor, before the F-Score and price tests")
 MIN_STOCKS = 5               # Lower threshold: strategy has sparse universe by design
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan, Apr, Jul, Oct
@@ -273,6 +275,12 @@ def compute_piotroski_scores(con, target_date, mktcap_min, guard=None):
 
 def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen for quality stocks near 52-week lows.
+
+    Steps:
+    1. Score each stock with a market cap >= mktcap_min and keep Piotroski F-score >= PIOTROSKI_MIN
+    2. Get current price and 52-week low per stock
+    3. Filter: (current_price - low_52w) / low_52w <= PROXIMITY_THRESHOLD
+    4. Sort by proximity to 52-week low (most depressed first)
 
     Returns list of (symbol, market_cap, pct_above_low) sorted by pct_above_low ASC.
     """
@@ -567,8 +575,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
-    guard = fiscal_year_pair_guard(
-        "lines with every current statement at or above the market-cap floor, before the F-Score and price tests")
+    guard = fiscal_year_pair_guard(COUNTED_LINES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")

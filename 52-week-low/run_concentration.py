@@ -27,8 +27,7 @@ rebalance_dates = bt.generate_rebalance_dates(2002, 2025, "quarterly",
                                               months=bt.DEFAULT_REBALANCE_MONTHS)
 print("Fetching US data once...")
 lag = LagRule(bt.LAG_RULES)
-guard = fiscal_year_pair_guard(
-    "lines with every current statement at or above the market-cap floor, before the F-Score and price tests")
+guard = fiscal_year_pair_guard(bt.COUNTED_LINES)
 con = bt.fetch_data_via_api(cr, EXCHANGES, rebalance_dates, verbose=False, lag=lag)
 mktcap = bt.get_mktcap_threshold(EXCHANGES)
 rfr = bt.get_risk_free_rate(EXCHANGES, None)

@@ -5536,7 +5536,8 @@ def fiscal_year_pair_sql(target_epoch):
         bal_window AS (
             SELECT symbol, {", ".join(BALANCE_FIGURES)}, filing_epoch, reportedCurrency, y.prev_epoch, b.bal_ccy
             FROM balance_cache JOIN years y USING (symbol)
-            JOIN (SELECT symbol, filing_epoch AS bal_epoch, reportedCurrency AS bal_ccy FROM bal_curr WHERE rn = 1) b USING (symbol)
+            JOIN (SELECT symbol, filing_epoch AS bal_epoch, reportedCurrency AS bal_ccy
+                  FROM bal_curr WHERE rn = 1) b USING (symbol)
             WHERE {readable} AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
               AND filing_epoch BETWEEN b.bal_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND b.bal_epoch - {PRIOR_FY_MIN_DAYS * 86400}
         ),
