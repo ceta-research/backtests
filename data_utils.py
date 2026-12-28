@@ -844,7 +844,8 @@ class LtpExits:
     LTP = last adjClose with entry_bar_date < trade_date <= min(exit_date, delistedDate + grace).
     The delisted bound is ignored only when delistedDate is more than LTP_EARLIER_HOLDER_DAYS
     before the entry bar (an earlier holder of the ticker). No bar in the window -> the name stays
-    dropped. Fills feed filter_returns unchanged, so max_single_return etc. still apply.
+    dropped. Fills feed filter_returns unchanged. From dc-4, DataChecks.hand can then rebuild a
+    reviewed fill's return before costs without changing its price.
     Every fill passes remove_price_oscillations, like the topic's own exit prices.
     local=True reads the topic's own prices_cache, which must use the trade_epoch schema.
     traded_only=True (data check T, rule 2): the remote query also reads close and volume; a symbol
@@ -1735,9 +1736,8 @@ def validate_price_data(con, max_price_ratio=1000, verbose=True):
 #                   LtpExits(traded_only=True) applies rule 2 to fills.
 #   N NVDR twins    mark_nvdr_twins() and isin_dedup_sql(twin_key=True).
 #   M market cap    load_cap_check() and cap_used_sql() at every market-cap floor.
-#   F factor flags  DataChecks records stage-1 drift and split events; it changes no price. dc-3 adds a hand
-#                   list (FACTOR_HAND, DataChecks.hand): reviewed returns for the flags that move a leg. dc-4
-#                   bounds the flags left off it together (FACTOR_HAND_V4 holds the entries only it books).
+#   F factor flags  DataChecks records drift and splits. dc-3 books reviewed window exits from FACTOR_HAND.
+#                   dc-4 bounds unlisted window flags together and adds FACTOR_HAND_V4 and FILL_HAND.
 #   L large moves   DataChecks lists every kept window-bar holding with |ln(1+r)| >= ln 2.
 #   S stale repeats dc-2 on (DATA_CHECKS_V2): a run of identical traded rows keeps its first row, in
 #                   clean_price_cache() and in LtpExits(traded_only=True, cfg=...) fills.
@@ -2124,10 +2124,16 @@ FACTOR_HAND = (
      "printed them), the split not applied; per original share 79.10 on 2026-07-02 to 4 x 17.85 on 2026-10-02, no cash "
      "going ex in the window by B3's marks"),
 )
-# Entries only dc-4 books, in FACTOR_HAND's form: flags under review_min_pp reviewed to bring a leg's joint swap
-# under joint_max_pp. In FACTOR_HAND they would fault every committed dc-3 file that holds their span. A span sits
-# in one of the two lists.
+# Window entries only dc-4 books: in FACTOR_HAND they would fault each committed dc-3 file that holds their span.
 FACTOR_HAND_V4 = ()
+FILL_HAND = (
+    ("ACO-Y.TO", "2005-07-01", "2006-07-01", "rebuilt", 0.029946, None, -0.485027, ("dividend-growth/TSX",),
+     "ATCO split each share in two effective 2005-08-29 (its investor page, Stock Split History). The vendor's "
+     "split calendar shows 2:1 on 2005-08-25. ACO-Y.TO's close and adjClose both halve on 2005-08-26 (39.74 to "
+     "19.79 and 22.27 to 11.09), the split unapplied. The vendor applied it to sister class ACO-X.TO, whose "
+     "close on 2005-07-05 was 18.16, about half ACO-Y.TO's 36.35, and ran flat across the split. Per original "
+     "share, 20.37 on 2005-07-05 to 2 x 10.49 on 2006-06-28, the last traded bar, with dividends in adjClose"),
+)
 _HAND_BOOKING = ("reviewed by hand and listed by holding span (symbol, rebalance date, exit date): rebuilt (book "
                  "the traded close plus the cash paid, on the close's basis, reinvested at the ex-date close; a "
                  "range books its midpoint), real (the adjClose return stands) or kept (reviewed, can't be "
@@ -2142,7 +2148,14 @@ FACTOR_HAND_RULE_V4 = ("each band flag on window bars whose close-basis swap mov
                        "it by less than joint_max_pp, is " + _HAND_BOOKING +
                        "an entry with no band flag rests on a large_moves listing (check L) or on the leg's "
                        "split_check record (scripts/split_check.py); flags left off the list book adjClose; LTP "
-                       "fills sit outside this bound, each on the basis its fill records")
+                       "fills sit outside this bound: fill_hand books the reviewed ones, the rest book the basis "
+                       "their fill records")
+FILL_HAND_RULE = ("each LTP fill whose holding spans a split or consolidation adjClose missed, once the correction "
+                  "moves its leg's excess by review_min_pp or more, is " + _HAND_BOOKING +
+                  "a fill's adjClose return is its ltp over the entry price; a rebuilt fill may book its ltp "
+                  "times the missed ratio over the entry price, since adjClose carries the dividends; the fill keeps "
+                  "its prices and flags, and its hand key holds what it booked; fills left off the list book the basis "
+                  "their fill records")
 
 
 def _hand_entries(rows):
@@ -2163,9 +2176,10 @@ def _hand_config(rows, rule=FACTOR_HAND_RULE, **bounds):
 
 
 DATA_CHECKS_V3 = {**DATA_CHECKS_V2, "version": "dc-3", "factor_hand": _hand_config(FACTOR_HAND)}
-# dc-4: dc-3 with the flags left off the hand list bounded together (scripts/factor_review.py)
-DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "version": "dc-4", "factor_hand": _hand_config(
-    FACTOR_HAND + FACTOR_HAND_V4, FACTOR_HAND_RULE_V4, joint_max_pp=0.15)}
+# dc-4 bounds unlisted window flags together and reviews LTP fills separately.
+DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "version": "dc-4",
+                  "factor_hand": _hand_config(FACTOR_HAND + FACTOR_HAND_V4, FACTOR_HAND_RULE_V4, joint_max_pp=0.15),
+                  "fill_hand": _hand_config(FILL_HAND, FILL_HAND_RULE)}
 DATA_CHECKS_BY_VERSION = {c["version"]: c for c in (DATA_CHECKS_V1, DATA_CHECKS_V2, DATA_CHECKS_V3, DATA_CHECKS_V4)}
 
 
@@ -2832,14 +2846,39 @@ def _event_key(e):
             json.dumps(e, sort_keys=True, default=str))
 
 
+def _hand_by_span(entries):
+    return {(e["symbol"], e["rebalance_date"], e["exit_date"]): e for e in entries}
+
+
+def _fill_span(fill):
+    return fill["symbol"], fill["entry_date"], fill["exit_date"]
+
+
+def _hand_counts(events, prefix):
+    kinds = Counter(e["kind"] if e["check"] == "hand" else "stale"
+                    for e in events if e["check"] in ("hand", "hand_stale"))
+    return {f"{prefix}_{k}": kinds[k] for k in ("rebuilt", "real", "kept", "stale")}
+
+
+def hand_events(res):
+    """The main book's hand and hand_stale records. In a both run the fills belong to the second book."""
+    events = (res.get("data_checks") or {}).get("events") or []
+    out = [e for e in events if e.get("check") in ("hand", "hand_stale")]
+    if res.get("exit_method") == "ltp":
+        fills = (res.get("ltp") or {}).get("fills") or []
+        out.extend({"symbol": f["symbol"], "rebalance_date": f["entry_date"], **f["hand"]}
+                   for f in fills if f.get("hand"))
+    return out
+
+
 class DataChecks:
     """One leg's data checks (dc-1 to dc-4 by cfg): collects what T, N, M, F and L did, for the results file.
 
     mode "on" runs every check. mode "uncapped" runs none: it exists for the same-day attribution
     arm, issues no query and leaves every count at 0. Both modes book with max_single_return=None.
     A topic's run_backtest builds an "uncapped" instance when it is called without one.
-    Window bars only: nothing here reads an LTP fill, so a drop run and a both run write the same
-    block (annotate_ltp writes F and L for the fills into the ltp block, which strip_ltp removes).
+    The data_checks events and counts cover window bars only, so drop and both write the same block.
+    annotate_ltp writes F and L for fills, including dc-4's hand bookings, into the ltp block.
     full_holdings=True (opt-in, either mode): holdings_full() gives each invested period row every
     booked name with its bars, prices and return (the holdings string may list only the first names).
     """
@@ -2858,7 +2897,9 @@ class DataChecks:
                       "closed_dates": [], "sibling_gap_rows": 0, "sibling_gaps": []}
         self.cap = {"cap_rows_checked": 0, "cap_rows_flagged": 0, "cap_unchecked": []}
         hand = cfg.get("factor_hand")
-        self._hand = {(e["symbol"], e["rebalance_date"], e["exit_date"]): e for e in hand["entries"]} if hand else None
+        self._hand = _hand_by_span(hand["entries"]) if hand else None
+        self._fill_hand = _hand_by_span(cfg.get("fill_hand", {}).get("entries", ()))
+        self._fill_booked = {}
         self._hand_pending, self._hand_booked = {}, {}
         self.twins_linked = self.factor_checked = 0
         self.events, self.large_moves, self.periods = [], [], {}
@@ -2973,40 +3014,47 @@ class DataChecks:
         return out
 
     def hand(self, clean, entry_date, exit_date, filled=(), record=True):
-        """Check F's hand list (dc-3 on) on filter_returns' (symbol, raw return, mcap) list, before costs: a listed
-        holding of this span books its entry's return when the entry is "rebuilt", and every match logs a
-        `hand` event (the booked return, the adjClose return beside it); a match whose adjClose return is more
-        than log_tolerance from the listed one logs `hand_stale` and books as given. Names in `filled` (an LTP
-        fill's exit) are left alone. The events wait for prices(): a held period commits them, a cash one drops
-        them; record=False (the second book of --exit-method both) logs nothing. Without the list, or in the
-        uncapped mode, returns `clean` itself."""
+        """Apply check F to filter_returns' (symbol, raw return, mcap) rows before costs. Window exits
+        use factor_hand from dc-3 and names in filled use fill_hand from dc-4. Only a rebuilt match within
+        its list's log_tolerance changes the return. A stale match books as given and records hand_stale.
+        Window events wait for prices() to confirm a held period. A fill records its match immediately,
+        even on the second book of --exit-method both (record=False)."""
         if self._hand is None or not self.on:
             return clean
-        tol = self.cfg["factor_hand"]["log_tolerance"]
         span = (entry_date.isoformat(), exit_date.isoformat())
         out, pend = [], []
         for s, ret, mc in clean:
-            e = self._hand.get((s, *span)) if s not in filled else None
+            key = (s, *span)
+            is_fill = s in filled
+            e = self._fill_hand.get(key) if is_fill else self._hand.get(key)
             if e is None:
                 out.append((s, ret, mc))
                 continue
+            tol = self.cfg["fill_hand" if is_fill else "factor_hand"]["log_tolerance"]
             near = ret > -1 and e["return_adj"] > -1 and abs(math.log1p(ret) - math.log1p(e["return_adj"])) <= tol
             booked = e["booked"] if near and e["kind"] == "rebuilt" else ret
-            pend.append((s, "hand" if near else "hand_stale",
-                         {"kind": e["kind"], "booked": _sig(booked), "return_adj": _sig(ret),
-                          "listed_return_adj": e["return_adj"], "range": e["range"]}, ret))
+            fields = {"check": "hand" if near else "hand_stale", "kind": e["kind"], "booked": _sig(booked),
+                      "return_adj": _sig(ret), "listed_return_adj": e["return_adj"], "range": e["range"]}
+            if is_fill:
+                self._fill_booked[key] = fields
+                self._remember_rebuilt(key, fields, ret)
+            else:
+                pend.append((key, fields, ret))
             out.append((s, booked, mc))
         if record:
             self._hand_pending[span[0]] = pend
         return out
 
+    def _remember_rebuilt(self, key, fields, ret):
+        if fields["check"] == "hand" and fields["kind"] == "rebuilt":
+            self._hand_booked[key] = round(ret, 6)   # holdings_full's rounding
+
     def _commit_hand(self, entry_date, held):
-        """prices()'s first step: the period's waiting hand events go to the events when it is held."""
+        """Commit the period's window hand events only when it is held."""
         pend = self._hand_pending.pop(entry_date.isoformat(), [])
-        for s, check, fields, ret in pend if held else []:
-            self._event(entry_date, s, check, **fields)
-            if check == "hand" and fields["kind"] == "rebuilt":
-                self._hand_booked[(entry_date.isoformat(), s)] = round(ret, 6)   # holdings_full's rounding
+        for key, fields, ret in pend if held else []:
+            self._event(entry_date, key[0], **fields)
+            self._remember_rebuilt(key, fields, ret)
 
     def prices(self, con, entry_date, exit_date, symbol_data, offset_days, min_entry_price, held=True,
                exit_offset_days=None):
@@ -3071,10 +3119,8 @@ class DataChecks:
                             splits=splits.get(s, []), reasons=sorted(reasons))
 
     def annotate_ltp(self, con, ltp, block):
-        """F and L on each LTP fill (traded_only), written into the ltp block: the drift from the entry
-        bar to the fill's adjClose, the splits between, and the booked fill's return against
-        large_move_log (listed in the block's large_moves). Changes no fill and adds nothing to the
-        window-bar block."""
+        """Write F and L into the ltp block. Drift reads the fill's original adjClose and large_moves
+        reads its ltp. From dc-4 the fill also carries its hand booking, which changes neither test."""
         if not (self.on and getattr(ltp, "traded_only", False)):
             return
         lo, hi = self.cfg["factor"]["band"]
@@ -3100,6 +3146,10 @@ class DataChecks:
             f["factor_check"] = {"drift": _sig(drift), "splits": sp, "reasons": sorted(reasons),
                                  "flagged": bool(reasons)}
             n += bool(reasons)
+            if self._fill_booked and (hand := self._fill_booked.get(_fill_span(f))):
+                f["hand"] = hand
+        if "fill_hand" in self.cfg:
+            block.update(_hand_counts((f["hand"] for f in ltp.fills if "hand" in f), "fill_hand"))
         block["factor_flagged"] = n
         block["large_move_fills"] = len(moves)
         block["large_moves"] = sorted(moves, key=lambda m: (m["rebalance_date"], m["symbol"]))
@@ -3109,8 +3159,9 @@ class DataChecks:
         """{} unless full_holdings, else {"holdings_full": [...]}: one item per booked name of `clean`
         (filter_returns' (symbol, return, mcap), in its order) with the entry bar and price, the exit
         bar and price ("window": the exit window's bar; "last_traded": an LTP fill, with its last bar)
-        and the booked return before costs. `exit_prices` is the map the book read, `filled` the
-        names whose exit came from an LTP fill (ltp holds the fills). exit_offset_days as in prices().
+        and the booked return before costs. A rebuilt exit also carries its original return_adj.
+        `exit_prices` is the map the book read. `filled` names the LTP exits (ltp holds the fills).
+        exit_offset_days as in prices().
         cost_rates: {symbol: its one-way cost tier at this rebalance, None on a no-costs run}, written as each
         item's cost_rate; None (the default) writes no cost_rate. What the name pays at that rate is the
         topic's cost convention (METHODOLOGY.md, "Transaction Costs"): under "trades", what it trades at
@@ -3138,7 +3189,7 @@ class DataChecks:
                         "exit": src, "return": round(ret, 6)})
             if cost_rates is not None:
                 out[-1]["cost_rate"] = cost_rates.get(s)
-            adj = self._hand_booked.get((entry_date.isoformat(), s))
+            adj = self._hand_booked.get((s, entry_date.isoformat(), exit_date.isoformat()))
             if adj is not None:   # a rebuilt holding: the booked return, its adjClose return beside it
                 out[-1]["return_adj"] = adj
         return {"holdings_full": out}
@@ -3154,7 +3205,7 @@ class DataChecks:
         return out
 
     def block(self):
-        """The results file's data_checks block (sorted, no run-time field, no key naming LTP)."""
+        """The results file's data_checks block, with both lists in the rules and only window events."""
         ev = sorted(self.events, key=_event_key)
         n = lambda check: sum(1 for e in ev if e["check"] == check)
         counts = {
@@ -3173,9 +3224,7 @@ class DataChecks:
             "large_moves": len(self.large_moves),
         }
         if self._hand is not None:   # dc-3 on, so a dc-1 or dc-2 block stays as it was
-            kinds = Counter(e["kind"] for e in ev if e["check"] == "hand")
-            counts.update({f"hand_{k}": kinds.get(k, 0) for k in ("rebuilt", "real", "kept")},
-                          hand_stale=n("hand_stale"))
+            counts.update(_hand_counts(ev, "hand"))
         return {"version": self.cfg["version"], "mode": self.mode, "max_single_return": None,
                 "rules": {k: v for k, v in self.cfg.items() if k != "version"}, "counts": counts,
                 "closed_dates": list(self.clean["closed_dates"]), "events": ev,

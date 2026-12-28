@@ -63,7 +63,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from cli_utils import EXCHANGE_PRESETS   # noqa: E402
 from data_utils import (DATA_CHECKS_V1, LAG_RULES_BY_VERSION, LOCAL_INDEX_BENCHMARKS, LagRule, RunWindow,   # noqa: E402
-                        entry_usable, get_prices, utc_epoch)
+                        entry_usable, get_prices, hand_events, utc_epoch)
 from factor_review import PPY, _cagr_excess, _rows   # noqa: E402
 from split_check import (BAR, MAX_SQL, REVERSAL_BARS, ROUND, SPLIT_DAYS, STEP, epoch,   # noqa: E402
                          grouped, invested, leg_key, plus, sql_list)
@@ -507,7 +507,7 @@ def _reconstructed_maps(res):
     """`(hand_rebuilt, ltp_fills)` keyed by `(symbol, rebalance_date_iso)` for reconstructing booked returns
     when a results file omits `holdings_full`."""
     hand = {}
-    for e in (res.get("data_checks") or {}).get("events", []):
+    for e in hand_events(res):
         if e.get("check") == "hand" and e.get("kind") == "rebuilt" and e.get("booked") is not None:
             hand[(e["symbol"], str(e["rebalance_date"])[:10])] = float(e["booked"])
     fills = {}

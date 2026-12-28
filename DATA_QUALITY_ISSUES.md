@@ -173,7 +173,7 @@ Generated from our register of known defects in FMP's data. The register is kept
 **Price guards relied on by remaining topics:**
 - `data_utils.filter_returns()` (75 `backtest.py` files; `earnings-surprise` mirrors the floor and cap in SQL without calling it): drops entries below `min_entry_price=1.0` (local currency units) and caps single-period returns at `max_single_return=2.0` (200% default; 300% in `graham-net-net`, `small-cap`, `small-value` and `trending-value`; disabled via `None` in the eight `DataChecks` topics; unused in `qarp`, `low-pe`, `sector-correlation`, and event studies such as `beat-streaks`, `pead` and `upgrade-cluster`, which winsorize event returns instead). The cap is upside-only, so downward split artifacts pass through.
 - `data_utils.remove_price_oscillations()` (82 `backtest.py` files): deletes 1-to-2-day spikes that revert (tier 1 >= 2.0x; tier 2 >= 1.3x with >= 5 occurrences per symbol, restricted since 2026-08-21 to neighbours within 10 calendar days). It catches reverting spikes, not permanent one-way split steps.
-- `data_utils.DataChecks` (8 topics' code: `dc-1` in `asset-growth`, `cyclical-timing`, `defensive-quality` and `deleveraging`; `dc-3` in `52-week-high`, `dividend-growth`, `fcf-conversion` and `rising-yield`): replaces the 200% cap with holiday-row, zero-volume, market-cap, adjustment-factor drift, and large-move checks (`dc-3` adds the stale-repeat rule and reviewed hand list). When both `adjClose` and `close` step together by the split ratio, `adjClose / close` stays 1 so check F can't see it, which is why rerun legs run `scripts/split_check.py`.
+- `data_utils.DataChecks` (8 topics' code: `dc-1` in `asset-growth`, `cyclical-timing`, `defensive-quality` and `deleveraging`; `dc-3` in `52-week-high`, `fcf-conversion` and `rising-yield`; `dc-4` in `dividend-growth`): replaces the 200% cap with holiday-row, zero-volume, market-cap, adjustment-factor drift, and large-move checks (`dc-3` adds the stale-repeat rule and reviewed hand list). When both `adjClose` and `close` step together by the split ratio, `adjClose / close` stays 1 so check F can't see it, which is why rerun legs run `scripts/split_check.py`.
 - `data_utils.validate_price_data()` (non-blocking warning when max/min `adjClose` exceeds 1,000x): defined in `data_utils.py`, currently called by zero `backtest.py` scripts.
 
 **Evidence:**
@@ -1440,7 +1440,7 @@ still hold every listed line; read them with the measurements earlier in this se
 topics' committed results were rerun with it in October 2026; defensive-quality joined in November
 2026 (see "Lines that aren't ordinary shares" below), asset-growth with its November 2026 rerun,
 and fcf-conversion and 52-week-high, both on data checks dc-3, with their own November 2026 reruns.
-dividend-growth's and rising-yield's code run dc-3 since their ports; their committed results keep the 200% cap
+dividend-growth's code runs dc-4 and rising-yield's runs dc-3 since their ports; their committed results keep the 200% cap
 until their reruns.
 The other topics keep their existing cap (200%, 300% in three; qarp, low-pe and sector-correlation have none) until their
 own rerun.

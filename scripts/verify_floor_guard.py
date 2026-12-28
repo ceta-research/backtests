@@ -69,6 +69,7 @@ import chart_utils   # noqa: E402  (gate 18)
 import cost_conventions   # noqa: E402  (gate 15 on a results file that states its cost convention)
 import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
 import factor_review   # noqa: E402  (gate 15 on results with a hand list)
+from factor_review import held_symbols   # noqa: E402
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 from rebuild_comparison import lean   # noqa: E402  (gate 15 on a comparison's nodes)
 
@@ -912,7 +913,7 @@ INSTRUMENT_RECORD = "instrument_scan/legs.json"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
 DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
-DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
+DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "FILL_HAND", "DataChecks",
             "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
             "window_backtest", "checked_metrics_sql", "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql",
             "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
@@ -953,12 +954,6 @@ def dc_uses(tree):
               and isinstance(n.args[2], ast.Constant) and n.args[2].value is None):
             out.append((n.lineno, "filter_returns positional None"))
     return out
-
-
-def held_symbols(row):
-    """Every symbol a period row says it held: the holdings string, which some topics cut to their first names,
-    and the holdings_full rows when the file carries them."""
-    return set((row.get("holdings") or "").split(",")) | {h.get("symbol") for h in row.get("holdings_full") or []}
 
 
 def writes_turnover(tree):
@@ -2873,8 +2868,9 @@ def main():
                 for d, x, p in (("2024-07-01", "2024-10-01", 0.095), ("2024-10-01", "2025-01-01", 0.1),
                                 ("2025-01-01", "2025-04-01", 0.1))]
         res = {"frequency": "quarterly", "period_data": rows, "cost_model": {"turnover": "trades"},
-               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {"factor_hand": {
-                   **data_utils.DATA_CHECKS_BY_VERSION[version]["factor_hand"], "entries": []}}}}
+               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {
+                   k: {**v, "entries": []} for k, v in data_utils.DATA_CHECKS_BY_VERSION[version].items()
+                   if k in ("factor_hand", "fill_hand")}}}
         c, x = factor_review._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
         return {**res, "portfolio": {"cagr": round(c, 2)}, "comparison": {"excess_cagr": round(x, 2)}}
 

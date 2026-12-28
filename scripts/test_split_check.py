@@ -458,6 +458,15 @@ def with_hand(fx, events=HAND_EVENTS):
     return res, bar_rows, split_rows
 
 
+def with_fill_hand(fx, symbol, reb, check, kind):
+    """A fixture whose results file, an ltp run, books the span through the hand key of its LTP fill."""
+    res, bar_rows, split_rows = fx
+    res["exit_method"] = "ltp"
+    res["ltp"]["fills"] = [{"symbol": symbol, "entry_date": reb, "hand": {
+        "check": check, "kind": kind, "booked": 0.0, "return_adj": 1.0, "listed_return_adj": 1.0, "range": None}}]
+    return res, bar_rows, split_rows
+
+
 # report_lines' word for each hand-booked kind: C's real entry reads as a person's call, as the not_artifact lines do
 REPORT_LABEL = {"rebuilt": "left out", "real": "a person's call", "kept": "a candidate"}
 
@@ -469,7 +478,8 @@ def hand_failures(mod):
     in them as any candidate; E's hand_stale span, B's event on a span B
     doesn't hold and D's on a span with no rebuild change nothing. V, the only artifact of its leg, booked
     rebuilt or real leaves the leg under the bar, and booked kept leaves it over the bar until a person calls it
-    no change. A --not-artifact key on H or C matches no candidate."""
+    no change. A --not-artifact key on H or C matches no candidate. V booked through its LTP fill's hand key counts
+    as through an event; a hand_stale fill, or a drop file's fill, changes nothing."""
     res, bar_rows, split_rows = with_hand(fixture())
     leg = mod.check_leg(res, bar_rows, split_rows, RATIO)
     out = case_failures("TEST", leg, hand=HAND_KINDS)
@@ -488,6 +498,16 @@ def hand_failures(mod):
             out.append(f"V booked {kind}: verdict {v['verdict']}, over {v['over_bar']}, rebuilds {len(v['rebuilds'])}, "
                        f"net {v['net_move']} (every candidate {v['net_move_every_candidate']}), hand_booked "
                        f"{v.get('hand_booked')}")
+    for kind, check, method in (("rebuilt", "hand", "ltp"), ("real", "hand", "ltp"), ("rebuilt", "hand_stale", "ltp"),
+                                ("rebuilt", "hand", "drop"), ("rebuilt", "hand", "both")):
+        res_v, bars_v, splits_v = with_fill_hand(fixture(V_LEG), "V", P1[0], check, kind)
+        res_v["exit_method"] = method
+        v = mod.check_leg(res_v, bars_v, splits_v, [])
+        on = check == "hand" and method == "ltp"
+        if not (v["verdict"] == ("under the bar" if on else "over the bar") and v["net_move"] == (0 if on else alone)
+                and [(e["key"], e.get("hand_kind")) for e in v["hand_booked"]] == ([(V_KEY, kind)] if on else [])):
+            out.append(f"V's fill booked {check} {kind} on a {method} file: verdict {v['verdict']}, net "
+                       f"{v['net_move']}, hand_booked {v['hand_booked']}")
     for calls in ((), {V_KEY}):
         v = mod.check_leg(*with_hand(fixture(V_LEG), [("V", P1[0], "hand", "kept")]), [], calls)
         listed = [(e["key"], e.get("hand_kind")) for e in v["not_artifact" if calls else "rebuilds"]]
@@ -821,9 +841,10 @@ MUTANTS = {
         ("raise ValueError(f\"{s}'s windows alone need a query over {max_len} characters\")", "pass")],
     "a hand-booked span rebuilt": [("hand, every, booked = hand_booked(res), [], []",
                                     "hand, every, booked = {}, [], []")],
-    "a hand_stale span left out too": [('if e["check"] == "hand"}', 'if e["check"].startswith("hand")}')],
-    "a hand event matched on its symbol alone": [('{(e["symbol"], e["rebalance_date"][:10]): e["kind"]',
-                                                  '{e["symbol"]: e["kind"]'),
+    "hand bookings on fills ignored": [("hand_events(res)", '(res.get("data_checks") or {}).get("events", [])')],
+    "a hand_stale span left out too": [('hand_events(res) if e["check"] == "hand"', 'hand_events(res)')],
+    "a hand event matched on its symbol alone": [('(e["symbol"], e["rebalance_date"][:10]): e["kind"] for e in hand_events',
+                                                  'e["symbol"]: e["kind"] for e in hand_events'),
                                                  ('hand.get((i["symbol"], i["rebalance"]))', 'hand.get(i["symbol"])')],
     "a real entry left among the candidates": [('calls = set(not_artifact) | real', "calls = set(not_artifact)")],
     "a real entry left out of the every-candidate net": [('if kind != "rebuilt":', 'if kind in (None, "kept"):')],
