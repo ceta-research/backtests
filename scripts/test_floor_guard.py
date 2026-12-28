@@ -942,8 +942,8 @@ def main():
     # the crash the correction made reachable. S7 joins them: the funnel is the
     # only thing that makes a committed cash period attributable, and a field
     # that quietly stops describing its period is worse than no field, because a
-    # scan would then report a confident wrong answer. This repo has no CI, and
-    # a test nobody's exit status depends on is a comment.
+    # scan would then report a confident wrong answer. A test
+    # nobody's exit status depends on is a comment.
     return 0 if not (s1_fail or s2_fail or s4_fail or s5_fail or s6_fail
                      or s7_fail or tie_bad) else 1
 

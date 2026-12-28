@@ -113,6 +113,7 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    ".github/workflows/tests.yml",
     # requirements.txt names every package the scripts import.
     "requirements.txt",
     # The audit and topic backtests share the cause and handling of a wrong vendor dividend yield.
