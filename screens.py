@@ -20,6 +20,7 @@ the sr-1 ordinary-share rule on the screen day without filling their places.
 import argparse
 import contextlib
 import csv
+import functools
 import inspect
 import json
 import sys
@@ -287,7 +288,7 @@ def _print_table(doc, title, figures, rules_text, signal_text=None):
 
 
 def setup(title, global_legs, first_day=None):
-    """Parse screen flags and choose a single day for all requested legs."""
+    """Parse screen flags and choose a single day for all requested legs. A result the plan's row cap cuts raises."""
     parser = argparse.ArgumentParser(description=f"{title} screen")
     cli_utils.add_common_args(parser)
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")
@@ -305,6 +306,7 @@ def setup(title, global_legs, first_day=None):
         parser.error(f"--date must be on or after {first_day}")
 
     client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    client.query = functools.partial(client.query, strict=True)   # part of the data ranks the wrong lines
     if args.global_bt:
         legs = global_legs
     else:

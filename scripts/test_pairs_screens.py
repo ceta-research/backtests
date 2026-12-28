@@ -47,6 +47,7 @@ import pairs_screens  # noqa: E402
 import pairs_universe  # noqa: E402
 import screens  # noqa: E402
 from bulk_rows import insert_rows  # noqa: E402
+from cr_client import RowLimitError  # noqa: E402
 from lag_fixture import fixture_lag  # noqa: E402
 from pairs_math import ols_beta, spread_vol, zscore  # noqa: E402
 from source_text import from_text, git_text  # noqa: E402
@@ -529,6 +530,26 @@ class Boom:
         return self.wh.query(sql, **kw)
 
 
+class Capped(Boom):
+    """A client on a plan whose row cap cuts the price history."""
+
+    def query(self, sql, strict=False, **kw):
+        if strict and "trade_date" in sql and "FROM stock_eod" in sql:
+            raise RowLimitError("Your plan's row cap cut this result")
+        return self.wh.query(sql, **kw)
+
+
+def capped_checks():
+    """A result the plan's row cap cut stops the screen: no list comes from part of the prices."""
+    out = io.StringIO()
+    try:
+        run_main("pairs-zscore", ["--exchange", "ZWIN", "--date", "2020-07-01"], client=Capped(Z.WH), out=out)
+        yield f"a screen ran on a cut price history: {out.getvalue()[:200]}"
+    except RowLimitError:
+        if out.getvalue():
+            yield f"stdout before the cut result stopped the screen: {out.getvalue()[:200]}"
+
+
 def old_legs(topic):
     """The --global legs main() held at BEFORE."""
     for node in ast.walk(ast.parse(git_text(ROOT, BEFORE, f"{topic}/backtest.py"))):
@@ -606,7 +627,7 @@ def screens_checks():
     today = D(2020, 7, 20)
     for mod in (_OLD_OUTPUT["old"], screens):
         got = []
-        with (put(mod, "CetaResearch", lambda **k: None), put(mod, "utc_today", lambda: today),
+        with (put(mod, "CetaResearch", lambda **k: mock.Mock()), put(mod, "utc_today", lambda: today),
               put(mod, "screen_day", lambda *a, **k: D(2020, 7, 17)),
               put(mod, "names", lambda client, symbols: {"AAA": "Alpha"}),
               put(mod, "run_day", lambda m, client, ex, day, verbose, offset, now, **k:
@@ -688,16 +709,15 @@ def form_with(change, topics=TOPICS):
 
 
 def text(path, name, old, new):
-    """A module of the repo root reloaded from its source with one text change, its names put over the real one's."""
+    """A module of the repo root run again in place from its source with one text change."""
     @contextlib.contextmanager
     def patch():
         src, real = file_text(path), sys.modules[name]
         if src.count(old) != 1:
             raise AssertionError(f"mutant anchor not unique in {path}: {old!r}")
         saved = dict(real.__dict__)
-        real.__dict__.update({k: v for k, v in from_text(src.replace(old, new), os.path.join(ROOT, path), name).__dict__.items()
-                              if not k.startswith("__")})
         try:
+            exec(compile(src.replace(old, new), real.__file__, "exec"), real.__dict__)
             yield
         finally:
             real.__dict__.clear()
@@ -816,6 +836,8 @@ MUTANTS = {
         "with contextlib.redirect_stdout(sys.stderr):", "with contextlib.nullcontext():")),
     "--output written after each leg": (failing_leg_checks, runner(
         "    screens.emit_json(documents, args)", "            screens.emit_json(documents, args)")),
+    "a cut result taken as whole": (capped_checks, text(
+        "screens.py", "screens", "functools.partial(client.query, strict=True)", "client.query")),
     "entry bars past the window": (window_checks, universe("({wins}){_price_end_sql(win)}", "({wins})")),
     "prices past the window": (window_checks, universe("adjClose > 0{_price_end_sql(win)}", "adjClose > 0")),
     "the first year's window for every year": (window_checks, universe(
@@ -823,7 +845,7 @@ MUTANTS = {
 }
 
 CHECKS = (book_checks, cut_checks, spread_none_checks, rolling_checks, fundamentals_checks, side_checks, last_bar_checks,
-          day_checks, run_checks, window_checks, provisional_checks, main_checks, global_checks, failing_leg_checks,
+          day_checks, run_checks, window_checks, provisional_checks, main_checks, global_checks, failing_leg_checks, capped_checks,
           no_pairs_checks, screens_checks)
 
 
