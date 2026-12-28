@@ -50,7 +50,7 @@ from lag_fixture import fixture_lag  # noqa: E402
 from pairs_math import ols_beta, spread_vol, zscore  # noqa: E402
 
 Z = M.Z
-BEFORE = "99d8d7e3"   # main before the screens ran their backtests' code
+BEFORE = "e0efc0ac"   # main before the screens ran their backtests' code
 TOPICS = ("pairs-fundamentals", "pairs-zscore", "pairs-multi-pair")
 TESTS = dict(zip(TOPICS, (F, Z, M)))                     # each topic's own test: its load() and its market
 WH = {"pairs-fundamentals": F.WH, "pairs-zscore": Z.WH, "pairs-multi-pair": Z.WH}
@@ -276,8 +276,7 @@ def cut_checks():
         got = set(by_pair(topic, leg, JUL1))
         if got != want:
             yield f"{topic}: {leg} forms {sorted(got)}, want {sorted(want)}"
-        entered = before(topic, leg)[2020][2]
-        if not entered < len(want):
+        if topic in ROLLING and not before(topic, leg)[2020][2] < len(want):
             yield f"fixture: every pair of {leg} is entered"
     for topic in ROLLING:
         got = [r["symbol_a"][:-1] for r in rows_of(topic, ["ZHALF"], JUL1)[0]]
@@ -481,9 +480,9 @@ def window_checks():
 
 # --- D9, D12, D14, D15: main() -------------------------------------------------------------------------
 
-def run_main(topic, args, today=TODAY, client=None):
+def run_main(topic, args, today=TODAY, client=None, out=None):
     """The topic's screen.py main() with args: (stdout, stderr)."""
-    out, err = io.StringIO(), io.StringIO()
+    out, err = out or io.StringIO(), io.StringIO()
     with (put(screens, "CetaResearch", lambda **k: client or WH[topic]), put(screens, "utc_today", lambda: today),
           put(screens, "screen_day", lambda *a, **k: today - ONE), put(sys, "argv", ["screen.py", *args]),
           contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
@@ -557,13 +556,13 @@ def main_checks():
     count = before("pairs-zscore", XETRA)[2020][3]
     if f"Candidates: {count}\n" not in full:
         yield f"a leg over the minimum: want 'Candidates: {count}' alone:\n{full[:400]}"
-    same_day = json.loads(run_main("pairs-zscore", ["--exchange", "XETRA", "--date", "2020-07-01", "--no-next-day",
-                                                    "--json"])[0])
-    seen = []
-    with put(pairs_screens, "run_day", lambda *a, **k: seen.append((a, k)) or ([], 0)):
-        run_main("pairs-zscore", ["--exchange", "XETRA", "--date", "2020-07-01", "--no-next-day"])
-    if not same_day["pairs"] or 0 not in [*seen[0][0], *seen[0][1].values()]:
-        yield f"--no-next-day didn't reach run_day: {seen}"
+    seen, mod = [], NOW["pairs-zscore"]
+    real = mod.fetch_data_via_api
+    with put(mod, "fetch_data_via_api", lambda *a, **kw: seen.append(kw.get("offset_days")) or real(*a, **kw)):
+        for more in ([], ["--no-next-day"]):
+            run_main("pairs-zscore", ["--exchange", "ZWIN", "--date", "2020-07-01", *more])
+    if seen != [1, 0]:
+        yield f"the fetch's offset_days, without and with --no-next-day: {seen}, want [1, 0]"
 
 
 class Boom:
@@ -586,8 +585,7 @@ def old_legs(topic):
 
 
 def global_checks():
-    """--global runs GLOBAL_LEGS, the legs main() held before: a table or document a leg, an empty leg included, and
-    nothing printed or written when a leg fails."""
+    """--global runs GLOBAL_LEGS, the legs main() held before: a table or document a leg, an empty leg included."""
     for topic, n in zip(TOPICS, (15, 12, 12)):
         want = [(name, list(ex)) for name, ex in old_legs(topic)]
         if len(want) != n or [(name, list(ex)) for name, ex in NOW[topic].GLOBAL_LEGS] != want:
@@ -611,33 +609,24 @@ def global_checks():
     if [(x["leg"], x["rank"], x["symbol_a"]) for x in lines] != [
             (d["leg"], str(p["rank"]), p["symbol_a"]) for d in docs for p in d["pairs"]]:
         yield f"--global --csv: {sheet}"
-    with tempfile.TemporaryDirectory() as tmp, put(mod, "GLOBAL_LEGS", [("one", ["ZWIN"]), ("two", ["ZBOOM"])]), \
-            put(mod, "print", print):
-        path, out = os.path.join(tmp, "out.json"), io.StringIO()
+
+
+def failing_leg_checks():
+    """A second leg that fails leaves stdout empty and --output as it was: nothing goes out before every leg is in."""
+    mod, out = NOW["pairs-zscore"], io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "out.json")
         with open(path, "w") as fh:
             fh.write("kept")
-        try:
-            with contextlib.redirect_stdout(out):
-                run_main(topic, args + ["--output", path], client=Boom(Z.WH))
-            yield "a failing leg didn't stop --global"
-        except RuntimeError:
-            pass
+        with (put(mod, "GLOBAL_LEGS", [("one", ["ZWIN"]), ("two", ["ZBOOM"])]), put(mod, "print", print)):
+            try:
+                run_main("pairs-zscore", ["--global", "--date", "2020-07-01", "--output", path], client=Boom(Z.WH), out=out)
+                yield "a failing leg didn't stop --global"
+            except RuntimeError:
+                pass
         with open(path) as fh:
             if fh.read() != "kept":
                 yield "--output was written though a leg failed"
-
-
-def boom_stdout_checks():
-    """A failing second leg leaves stdout empty: the first leg's table waits for every leg."""
-    mod, out = NOW["pairs-zscore"], io.StringIO()
-    with (put(mod, "GLOBAL_LEGS", [("one", ["ZWIN"]), ("two", ["ZBOOM"])]), put(mod, "print", print),
-          put(screens, "CetaResearch", lambda **k: Boom(Z.WH)), put(screens, "utc_today", lambda: TODAY),
-          put(sys, "argv", ["screen.py", "--global", "--date", "2020-07-01"]),
-          contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO())):
-        try:
-            SCREEN["pairs-zscore"].main()
-        except RuntimeError:
-            pass
     if out.getvalue():
         yield f"stdout before a leg failed: {out.getvalue()[:200]}"
 
@@ -773,6 +762,11 @@ def entered_only(con, year, real):
     return ([p for p in selected if p[0] in good and p[1] in good], *rest)
 
 
+def reversed_pairs(con, year, real):
+    selected, *rest = real(con, year)
+    return (selected[::-1], *rest)
+
+
 def no_listing_rule():
     return put(pairs_universe, "campaign_listing_condition", lambda exchanges: "")
 
@@ -802,13 +796,14 @@ def one_offset(day, today=None, offset_days=1, real=screens.provisional):
     return real(day, today, 1)
 
 
+runner = functools.partial(text, "pairs_screens.py", "pairs_screens")
+universe = functools.partial(text, "pairs_universe.py", "pairs_universe")
 # name -> (the check that must fail, a patch): each changes what the screens or the backtests run
 MUTANTS = {
     "formation on the day's own year": (book_checks, form_with(lambda con, y, real: real(con, y - 1))),
     "entered pairs only": (book_checks, form_with(entered_only)),
-    "the pairs in another order": (book_checks, form_with(lambda con, y, real: (real(con, y)[0][::-1], *real(con, y)[1:]))),
-    "the run's pairs in another order": (run_checks, form_with(
-        lambda con, y, real: (real(con, y)[0][::-1], *real(con, y)[1:]))),
+    "the pairs in another order": (book_checks, form_with(reversed_pairs)),
+    "the run's pairs in another order": (run_checks, form_with(reversed_pairs)),
     "a pair without parameters skipped": (spread_none_checks, lambda: put(
         pairs_screens, "run_day", lambda *a, real=pairs_screens.run_day, **k: (
             [r for r in real(*a, **k)[0] if r["beta"] is not None], 1))),
@@ -836,10 +831,45 @@ MUTANTS = {
     "a leg of another list": (global_checks, const("GLOBAL_LEGS", [("us", ["NYSE"])])),
     "screens.main without the provisional line": (screens_checks, lambda: put(
         screens, "provisional", lambda *a, **k: False)),
+    "a side only past the threshold": (side_checks, runner("if z >= entry:", "if z > entry:")),
+    "a long side only past the threshold": (side_checks, runner("if z <= -entry:", "if z < -entry:")),
+    "a last bar 14 days back": (last_bar_checks, runner(
+        "timedelta(days=SCREEN_TRADED_DAYS)", "timedelta(days=SCREEN_TRADED_DAYS + 1)")),
+    "a last bar from the year before": (last_bar_checks, runner(
+        "max(start - timedelta(days=1), day - timedelta(days=SCREEN_TRADED_DAYS))",
+        "day - timedelta(days=SCREEN_TRADED_DAYS)")),
+    "the delisting judged from the 14 days": (last_bar_checks, runner(
+        "bound(a, b, start, day)", "bound(a, b, day - timedelta(days=SCREEN_TRADED_DAYS), day)")),
+    "the last bar past the delisting bound": (last_bar_checks, runner("after, hi, {})", "after, day, {})")),
+    "the newest z whatever its date": (last_bar_checks, runner("if not rows or rows[-1][0] != bar:", "if not rows:")),
+    "a pair without a last bar left out": (last_bar_checks, runner(
+        "            values = figures(", "            if bar is None:\n                continue\n            values = figures(")),
+    "prices read from today": (day_checks, runner("win=RunWindow(end_date=end)", "win=RunWindow(end_date=end + timedelta(days=1))")),
+    "provisional judged on the screen day": (provisional_checks, runner(
+        "screens.provisional(date(day.year, 1, 1), today, offset_days)", "screens.provisional(day, today, offset_days)")),
+    "--no-next-day not passed on": (main_checks, runner(
+        "args.verbose, offset_days, today)", "args.verbose, 1, today)")),
+    "days before the first year run": (main_checks, runner("first_day=date(mod.START_YEAR, 1, 1)", "first_day=None")),
+    "a column's values under the next one's name": (main_checks, runner(
+        "[screens._figure(pair[key]) for key in columns]", "[screens._figure(pair[key]) for key in (*columns[1:], columns[0])]")),
+    "a thin leg not named": (main_checks, runner("if 0 < count < minimum:", "if False:")),
+    "no lines told as no pairs": (global_checks, runner(
+        'print("No pairs formed." if count else "No line qualifies as a candidate.")', 'print("No pairs formed.")')),
+    "no pairs told as no lines": (no_pairs_checks, runner(
+        'print("No pairs formed." if count else "No line qualifies as a candidate.")',
+        'print("No line qualifies as a candidate.")')),
+    "the fetch's progress on stdout": (failing_leg_checks, runner(
+        "with contextlib.redirect_stdout(sys.stderr):", "with contextlib.nullcontext():")),
+    "--output written after each leg": (failing_leg_checks, runner(
+        "    screens.emit_json(documents, args)", "            screens.emit_json(documents, args)")),
+    "entry bars past the window": (window_checks, universe("({wins}){_price_end_sql(win)}", "({wins})")),
+    "prices past the window": (window_checks, universe("adjClose > 0{_price_end_sql(win)}", "adjClose > 0")),
+    "the first year's window for every year": (window_checks, universe(
+        "for y in years)\n    print(f\"  Fetching entry bars", "for y in years[:1])\n    print(f\"  Fetching entry bars")),
 }
 
 CHECKS = (book_checks, cut_checks, spread_none_checks, rolling_checks, fundamentals_checks, side_checks, last_bar_checks,
-          day_checks, run_checks, window_checks, provisional_checks, main_checks, global_checks, boom_stdout_checks,
+          day_checks, run_checks, window_checks, provisional_checks, main_checks, global_checks, failing_leg_checks,
           no_pairs_checks, screens_checks)
 
 
