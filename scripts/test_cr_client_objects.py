@@ -216,9 +216,11 @@ class ObjectTests(unittest.TestCase):
         self.assertEqual(self.store.requests, [])
 
     def test_storage_never_sees_the_api_credentials(self):
-        self.client.put_object("a", b"1")
-        self.client.get_object("a")
-        self.client.get_object("a", self.folder / "a")
+        netrc = self.local(b"default login someone password private")
+        with mock.patch.dict(os.environ, NETRC=str(netrc)):
+            self.client.put_object("a", b"1")
+            self.client.get_object("a")
+            self.client.get_object("a", self.folder / "a")
         sent = self.storage_requests()
         self.assertEqual([r.method for r, _ in sent], ["PUT", "GET", "GET"])
         for request, options in sent:
@@ -280,6 +282,7 @@ class ObjectTests(unittest.TestCase):
     def test_put_checks_what_the_confirm_says(self):
         other = {"name": "a", "size": 99, "storedAt": STORED_AT}
         for reply in (response(other), response(b"null"), response(b"<html>"), response({}),
+                      response({"size": 1}),
                       requests.ConnectionError("lost")):
             with self.subTest(reply=reply):
                 self.store.replies = {("POST", "confirm"): reply}
@@ -338,7 +341,7 @@ class ObjectTests(unittest.TestCase):
         self.assertEqual(self.client.get_object("a", str(path)), path)
         self.assertEqual(path.read_bytes(), b"new data")
         self.assertTrue(file.closed)
-        for bad in (File([b"new"], length),
+        for bad in (File([b"new"], length), File([b"new"]),
                     File([b"new data"], length, status=206),
                     File([b"new data"], {**length, "Content-Encoding": "gzip"}),
                     File([b"new", requests.ConnectionError()], length),
@@ -398,7 +401,7 @@ class ObjectTests(unittest.TestCase):
 
     def test_list_stops_on_a_cursor_that_does_not_advance(self):
         page = {"objects": [], "usedBytes": 0, "limitBytes": 0}
-        for cursors in (["b", "b"], ["b", "a"]):
+        for cursors in (["b", "b"], ["b", "a"], [5]):
             answers = [response({**page, "nextAfter": c}) for c in cursors]
             with self.subTest(cursors=cursors), mock.patch.object(self.store, "get_list", side_effect=answers), \
                     self.assertRaises(CetaResearchError):

@@ -257,9 +257,14 @@ def _check_parquet(size, start, end):
             )
 
 
+def _signed_link_auth(request):
+    """Add nothing: the link carries its own signature, and without this requests would add a .netrc login."""
+    return request
+
+
 def _open_presigned(url, headers, **options):
     """Stream from storage without the API session's credentials."""
-    return requests.get(url, timeout=STORAGE_TIMEOUT, stream=True, headers=headers, **options)
+    return requests.get(url, timeout=STORAGE_TIMEOUT, stream=True, headers=headers, auth=_signed_link_auth, **options)
 
 
 @contextmanager
@@ -948,7 +953,7 @@ class CetaResearch:
             self._upload_object(url, data, size)
 
         resp = self._post_with_csrf(f"{url}/confirm")
-        stored = self._object_json("Confirm upload", resp, size=int)
+        stored = self._object_json("Confirm upload", resp, name=str, size=int, storedAt=str)
         if stored["size"] != size:
             raise CetaResearchError(f"Sent {size} bytes but {name!r} holds {stored['size']}. "
                                     "Another upload replaced it.")
@@ -961,7 +966,7 @@ class CetaResearch:
         link = self._object_json("Get upload link", resp, url=str, headers=dict)
         with _storage_errors("Upload"):
             resp = requests.put(link["url"], data=data, headers=link["headers"],
-                                timeout=STORAGE_TIMEOUT, allow_redirects=False)
+                                timeout=STORAGE_TIMEOUT, allow_redirects=False, auth=_signed_link_auth)
         _check_storage("Upload", resp)
 
     def get_object(self, name, path=None):
@@ -990,7 +995,10 @@ class CetaResearch:
         with _storage_errors("Download"), \
                 _open_presigned(url, {"Accept-Encoding": "identity"}, allow_redirects=False) as resp:
             _check_storage("Download", resp)
-            _write_body(resp, tmp, _download_length(resp))
+            size = _download_length(resp)
+            if size is None:
+                raise CetaResearchError("Download failed: storage sent no Content-Length to check the file against")
+            _write_body(resp, tmp, size)
 
     def list_objects(self):
         """List every stored file in name order.
@@ -1008,8 +1016,8 @@ class CetaResearch:
             after = page.get("nextAfter")
             if after is None:
                 return {**page, "objects": objects}
-            if after <= params.get("after", ""):
-                raise CetaResearchError(f"List objects went back to {after!r}")
+            if not isinstance(after, str) or after <= params.get("after", ""):
+                raise CetaResearchError(f"List objects can't go on from {after!r}")
             params["after"] = after
 
     def delete_object(self, name):
