@@ -41,7 +41,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
-                        fiscal_year_pair_guard, guarded_sql, record_unpaired)
+                        fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
 from metrics import compute_metrics as _compute_metrics, compute_annual_returns, format_metrics, period_accounting
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
 
@@ -228,14 +228,9 @@ def screen_stocks(con, target_date, mktcap_min, guard=None):
                 CASE WHEN ic.netIncome > 0
                      THEN cf.operatingCashFlow * 1.0 / ic.netIncome
                      ELSE NULL END AS income_quality
-            FROM inc_curr ic
-            JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
-            JOIN cf_curr cf ON ic.symbol = cf.symbol AND cf.rn = 1
+            FROM {FISCAL_YEAR_ROWS}
             JOIN m ON ic.symbol = m.symbol AND m.rn = 1
             JOIN r ON ic.symbol = r.symbol AND r.rn = 1
-            JOIN year_guard g ON ic.symbol = g.symbol
-            LEFT JOIN inc_prev ip ON ic.symbol = ip.symbol
-            LEFT JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1
             WHERE ic.rn = 1
               AND m.returnOnEquity > ?
               AND r.debtToEquityRatio >= 0

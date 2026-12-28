@@ -243,7 +243,7 @@ def f_warehouse():
     return con
 
 
-def f_failures(src):
+def f_failures(topic, src):
     """What is wrong with 52-week-low's screen from src."""
     client = Client(f_warehouse())
     got = [r["symbol"] for r in load("52-week-low", src).run_screen(client, ["NYSE"], FLOOR)]
@@ -263,6 +263,8 @@ F_MUTANTS = {
                  '.replace("ORDER BY ABS(filing_epoch - y.curr_epoch)", "ORDER BY filing_epoch DESC")',
 }
 
+F_MUTANTS = {name: (F_CALL, new) for name, new in F_MUTANTS.items()}
+
 
 PRIOR_CALL = "prior_fy_sql("
 MUTANTS = {
@@ -279,27 +281,20 @@ MUTANTS["the newest year's currency tie-break flipped"] = (TIE, FLIPPED)
 
 
 def main():
-    for topic in COLUMNS:
+    for topic, wrong, mutants in (*((t, failures, MUTANTS) for t in COLUMNS), ("52-week-low", f_failures, F_MUTANTS)):
         with open(os.path.join(ROOT, topic, "screen.py")) as fh:
             src = fh.read()
-        for f in failures(topic, src):
+        for f in wrong(topic, src):
             check(False, f)
-        for name, (old, new) in MUTANTS.items():
+        for name, (old, new) in mutants.items():
             if not check(src.count(old) == 1, f"{topic}: screen.py doesn't hold {old} once"):
                 continue
             try:
-                caught = failures(topic, src.replace(old, new))
+                caught = wrong(topic, src.replace(old, new))
             except Exception as e:   # a mutant must change the list, not raise
                 check(False, f"{topic}: mutant {name} raises {type(e).__name__}: {e}")
                 continue
             check(caught, f"{topic}: mutant survived: {name}")
-    with open(os.path.join(ROOT, "52-week-low", "screen.py")) as fh:
-        src = fh.read()
-    for f in f_failures(src):
-        check(False, f)
-    if check(src.count(F_CALL) == 1, f"52-week-low: screen.py doesn't hold {F_CALL} once"):
-        for name, new in F_MUTANTS.items():
-            check(f_failures(src.replace(F_CALL, new)), f"52-week-low: mutant survived: {name}")
     if FAIL:
         print("test_growth_screens: FAIL", *FAIL, sep="\n  ")
         sys.exit(1)

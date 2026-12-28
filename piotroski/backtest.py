@@ -39,7 +39,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits,
                         add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
-                        fiscal_year_pair_guard, guarded_sql, record_unpaired)
+                        fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
@@ -228,13 +228,9 @@ def screen_and_score(con, target_date, mktcap_min, guard=None):
                 CASE WHEN ic.grossProfit > 0 AND ip.grossProfit > 0 AND ic.revenue > 0 AND ip.revenue > 0
                      AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue) THEN 1 ELSE 0 END AS f9_margin,
                 vs.marketCap
-            FROM value_stocks vs
-            JOIN inc_curr ic ON vs.symbol = ic.symbol AND ic.rn = 1
-            JOIN bal_curr bc ON vs.symbol = bc.symbol AND bc.rn = 1
-            JOIN cf_curr cf ON vs.symbol = cf.symbol AND cf.rn = 1
-            JOIN year_guard g ON vs.symbol = g.symbol
-            LEFT JOIN inc_prev ip ON vs.symbol = ip.symbol
-            LEFT JOIN bal_prev bp ON vs.symbol = bp.symbol AND bp.rn = 1
+            FROM {FISCAL_YEAR_ROWS}
+            JOIN value_stocks vs ON ic.symbol = vs.symbol
+            WHERE ic.rn = 1
         )
         SELECT symbol,
             (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity

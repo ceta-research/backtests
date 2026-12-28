@@ -25,7 +25,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
-from data_utils import fiscal_year_pair_sql, screen_ordinary_sql, screen_traded_sql
+from data_utils import FISCAL_YEAR_ROWS, fiscal_year_pair_sql, screen_ordinary_sql, screen_traded_sql
 
 # Signal parameters (match backtest.py)
 PROXIMITY_THRESHOLD = 0.15   # Within 15% of 52-week low
@@ -64,12 +64,12 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         piotroski AS (
             SELECT ic.symbol,
                 CASE WHEN ic.netIncome > 0 THEN 1 ELSE 0 END
-                + CASE WHEN cfc.operatingCashFlow > 0 THEN 1 ELSE 0 END
+                + CASE WHEN cf.operatingCashFlow > 0 THEN 1 ELSE 0 END
                 + CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
                        AND (ic.netIncome / bc.totalAssets) > (ip.netIncome / bp.totalAssets)
                        THEN 1 ELSE 0 END
                 + CASE WHEN bc.totalAssets > 0
-                       AND cfc.operatingCashFlow / bc.totalAssets > ic.netIncome / bc.totalAssets
+                       AND cf.operatingCashFlow / bc.totalAssets > ic.netIncome / bc.totalAssets
                        THEN 1 ELSE 0 END
                 + CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
                        AND (COALESCE(bc.longTermDebt,0) / bc.totalAssets)
@@ -90,12 +90,8 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
                        AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue)
                        THEN 1 ELSE 0 END
                 AS f_score
-            FROM inc_curr ic
-            JOIN inc_prev ip ON ic.symbol = ip.symbol AND ip.prior_guard IS NULL
-            JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
-            JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1
-            JOIN cf_curr cfc ON ic.symbol = cfc.symbol AND cfc.rn = 1
-            WHERE ic.rn = 1
+            FROM {FISCAL_YEAR_ROWS}
+            WHERE ic.rn = 1 AND g.prior_guard IS NULL
         ),
         -- Current price and 52-week low from recent EOD data
         recent_prices AS (

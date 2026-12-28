@@ -5153,18 +5153,16 @@ class RowGuard:
                 "by_period": by_period}
 
 
-def prior_year_guard(counted, statements=(), pairing=""):
-    """Count unpaired lines by reason, optionally split by statement.
-
-    pairing adds whole sentences after '(NULL matches NULL). ' and before 'Among'.
-    """
+def prior_year_guard(counted, statements=()):
+    """Count unpaired lines by reason, optionally split by statement."""
     rule = (f"The prior FY is the latest row {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current one "
             "in the same reportedCurrency (NULL matches NULL). "
-            f"{pairing}Among {counted}, currency_switch means the window holds only rows in another currency "
+            f"Among {counted}, currency_switch means the window holds only rows in another currency "
             "and no_prior_in_window means it holds no rows.")
     reasons = PRIOR_GUARD_REASONS
     if statements:
         reasons = [f"{reason}_{statement}" for statement in statements for reason in PRIOR_GUARD_REASONS]
+        rule += f" A line with no pair in either statement counts once, for its {statements[0]} statement."
     return RowGuard(rule, reasons)
 
 
@@ -5561,12 +5559,22 @@ def fiscal_year_pair_sql(target_epoch):
         )"""
 
 
+# fiscal_year_pair_sql's rows joined: one a line WHERE ic.rn = 1, paired where g.prior_guard is NULL
+FISCAL_YEAR_ROWS = """inc_curr ic
+            JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
+            JOIN cf_curr cf ON ic.symbol = cf.symbol AND cf.rn = 1
+            JOIN year_guard g ON ic.symbol = g.symbol
+            LEFT JOIN inc_prev ip ON ic.symbol = ip.symbol
+            LEFT JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1"""
+
+
 def fiscal_year_pair_guard(counted):
     """The prior_year_guard of a topic on fiscal_year_pair_sql."""
-    return prior_year_guard(counted, ("income", "balance"), (
-        "That is the income statement's rule: the prior balance sheet is the one nearest the prior income row, under 180 "
-        f"days from it and {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current sheet, in the current sheet's "
-        "currency. A line with neither counts once, for its income statement. "))
+    guard = prior_year_guard(counted, ("income", "balance"))
+    guard.rule += (" The latest-row rule is the income statement's: the prior balance sheet is the one nearest the prior income "
+                   f"row, under 180 days from it and {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current sheet, "
+                   "in the current sheet's currency.")
+    return guard
 
 
 def reusable(result, exit_method, lag_rules):

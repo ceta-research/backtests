@@ -31,7 +31,9 @@ import duckdb
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_utils import fiscal_year_pair_sql, utc_epoch as ep   # noqa: E402
+from bulk_rows import insert_rows   # noqa: E402
 from test_data_checks import ROOT, check, load_topic, topic_from_text   # noqa: E402
+from test_low_debt_selection import REASONS   # noqa: E402
 from window_mutants import SeenGuard   # noqa: E402
 
 R = date(2020, 4, 1)
@@ -113,7 +115,6 @@ UNPAIRED = {**dict.fromkeys(("NO_INC_2018", "TWO_INC_2019", "GAP_299", "GAP_431"
                             "no_prior_in_window_balance"),
             **dict.fromkeys(("INC_EUR", "INC_NULL", "BOTH_EUR", "INC_EUR_LARGER"), "currency_switch_income"),
             **dict.fromkeys(("BAL_EUR", "BAL_NULL", "BAL_EUR_LARGER"), "currency_switch_balance")}
-REASONS = [f"{why}_{kind}" for kind in ("income", "balance") for why in ("currency_switch", "no_prior_in_window")]
 SCORED = (sorted(["FULL", "GAP_300", "GAP_430", "PAIR", "SHEETS_300", "SHEETS_430", "TIED_11_FIRST", "TIED_9_FIRST", "NO_CCY",
                   "TWO_CCY", "INC_FARTHER", "BAL_FARTHER", "INC_USD_FIRST", "INC_EUR_FIRST", "BAL_USD_FIRST", "BAL_EUR_FIRST",
                   "SHEET_179", "CASH_179", "OLD_SHEET_179", "NEAREST"]),
@@ -133,15 +134,17 @@ def db():
     con = duckdb.connect()
     for t, (cols, vals) in TABLES.items():
         con.execute(f"CREATE TABLE {t}(symbol VARCHAR, {cols}, filing_epoch BIGINT, period VARCHAR, avail_epoch BIGINT, public_epoch BIGINT)")
+    rows = {t: [] for t in TABLES}
     for s, (inc, bal, cf) in LINES.items():
         for t, years in zip(TABLES, (inc, bal, cf, YEARS, YEARS)):
             cols, vals = TABLES[t]
             for entry in years:
                 y, ccy, times = (*(entry if isinstance(entry, tuple) else (entry, "USD")), 1)[:3]
                 end = date(y, 12, 31) if isinstance(y, int) else y
-                row = [s, *[v * times * (1 + 0.1 * (end.year - 2017)) for v in vals], *([ccy] if "reportedCurrency" in cols else []),
-                       ep(end), "FY", ep(end + LAG), ep(end + LAG)]
-                con.execute(f"INSERT INTO {t} VALUES ({', '.join('?' * len(row))})", row)
+                rows[t].append((s, *[v * times * (1 + 0.1 * (end.year - 2017)) for v in vals], *([ccy] if "reportedCurrency" in cols else []),
+                                ep(end), "FY", ep(end + LAG), ep(end + LAG)))
+    for t, made in rows.items():
+        insert_rows(con, t, made)
     return con
 
 

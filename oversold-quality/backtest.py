@@ -50,7 +50,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
-                        fiscal_year_pair_guard, guarded_sql, record_unpaired)
+                        fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -240,13 +240,8 @@ def compute_piotroski(con, target_date, mktcap_min, guard=None):
                      AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue)
                      THEN 1 ELSE 0 END AS f9_margin,
                 met.marketCap
-            FROM inc_curr ic
-            JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
-            JOIN cf_curr cf ON ic.symbol = cf.symbol AND cf.rn = 1
+            FROM {FISCAL_YEAR_ROWS}
             JOIN met ON ic.symbol = met.symbol AND met.rn = 1
-            JOIN year_guard g ON ic.symbol = g.symbol
-            LEFT JOIN inc_prev ip ON ic.symbol = ip.symbol
-            LEFT JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1
             WHERE ic.rn = 1
               AND met.marketCap > ?
         )

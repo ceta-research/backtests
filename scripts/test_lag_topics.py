@@ -1351,7 +1351,7 @@ def prior_year(mod, topic):
     the EUR one. The guard counts each line that passes the tests on
     its own newest year, whatever stops its pair, and a line with no pair moves no figure of the others'. An F-Score's
     reason names the statement, the income statement's first."""
-    said = (lambda why: f"{why}_income") if topic in SHARED_AGE else (lambda why: why)
+    statement = "_income" if topic in SHARED_AGE else ""
     rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     before = fy_end("NYSE", D.year - 2)
 
@@ -1385,12 +1385,12 @@ def prior_year(mod, topic):
     counted, held = [f"L{n}" for n in COUNTED[topic]], {r[0] for r in got} - {"signal"}
     for days, paired in ((299, False), (300, True), (430, True), (431, False)):
         at, seen = with_rows(before, days)
-        want = (got, {}) if paired else ([], dict.fromkeys(counted, said("no_prior_in_window")))
+        want = (got, {}) if paired else ([], dict.fromkeys(counted, "no_prior_in_window" + statement))
         check((at, seen) == want, f"{topic}: with the year before ending {days} days before the newest the book is {at} and "
                                   f"the guard {seen}, not {want}")
     for ccy in ("EUR", None):
         at, seen = screened(in_currency(ccy))
-        check((at, seen) == ([], dict.fromkeys(counted, said("currency_switch"))),
+        check((at, seen) == ([], dict.fromkeys(counted, "currency_switch" + statement)),
               f"{topic}: with the year before in {ccy} the book is {at} and the guard {seen}")
     bare = screened(edited(lambda r: {**r, "reportedCurrency": None}))
     check(bare == (got, {}), f"{topic}: with no currency on any row the book and guard are {bare}, not {got}")
@@ -1399,12 +1399,13 @@ def prior_year(mod, topic):
     euro = {t: [{**r, "reportedCurrency": "EUR"} for r in rows[t] if r["date"] == newest.isoformat()] for t in FY_TABLES}
     both = screened({**rows, **{t: euro[t] + rows[t] for t in FY_TABLES}})
     check(both == (got, {}), f"{topic}: with each newest row in EUR too the book and guard are {both}, not {got}")
+    whole = screened(rows, every=True)[0] if topic in SHARED_AGE else None
     for line in sorted(held):
         switched, seen = screened(in_currency("EUR", (line,)), every=True)     # with cyclical-timing's signal
         # an F-Score line keeps its place in piotroski's P/B ranking, so there the others are the whole book's
-        without = ([r for r in screened(rows, every=True)[0] if r[0] != line] if topic in SHARED_AGE else
+        without = ([r for r in whole if r[0] != line] if topic in SHARED_AGE else
                    screened(edited(lambda r: None if r["symbol"] == line else r), every=True)[0])
-        check(switched == without and seen == {line: said("currency_switch")},
+        check(switched == without and seen == {line: "currency_switch" + statement},
               f"{topic}: with {line}'s year before in EUR the book is {switched} and the guard {seen}; without {line} it is {without}")
     if topic in GROUPS:   # a group of three with a book has none once one of the three has no pair
         three = next((g for g in itertools.combinations(counted, 3)
