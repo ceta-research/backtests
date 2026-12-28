@@ -4185,7 +4185,7 @@ def fill_review_failures(fr=None):
     that aren't the code's; a hand_stale fill; a listed fill left unbooked, booked at another value or kind, checked
     against another reviewed return, booked otherwise in holdings_full, or off the file's own list; a booking whose span
     left the code's list or moved its exit date; a fill booked by hand on a version with no fill list; and a listed
-    fill's span that a file holds or flags on a window exit, unless the window list has it too."""
+    fill's span that a file holds or flags on a window exit, unless the file books it from the window list."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -4225,6 +4225,13 @@ def fill_review_failures(fr=None):
                                          "check": "factor_flag", "reasons": ["split"], "r_adj": -0.5, "r_close": -0.5}]
     both_lists = {**listed, "factor_hand": du._hand_config((fill_row(*GONE, -0.5),), du.FACTOR_HAND_RULE_V4,
                                                            joint_max_pp=0.15)}
+    on_window_list = copy.deepcopy(named)
+    on_window_list["data_checks"]["events"] = [{"rebalance_date": GONE[1].isoformat(), "symbol": GONE[0], "side": None,
+                                                "check": "hand", "kind": "rebuilt", "booked": 0.01, "return_adj": -0.5,
+                                                "listed_return_adj": -0.5, "range": None}]
+    lost = fill_file(listed, method="drop")   # as a drop run writes a listed fill: not held, its exit bar lost
+    lost["data_checks"]["events"] = [{"rebalance_date": GONE[1].isoformat(), "symbol": GONE[0], "side": "exit",
+                                      "check": "exit_lost"}]
     prices = (10.24, 11.44)   # (last - entry) / entry and last / entry - 1 round apart at six digits
     gain = (prices[1] - prices[0]) / prices[0]
     edge = fill_cfg((fill_row(*GONE, gain, kind="real"),))
@@ -4246,7 +4253,10 @@ def fill_review_failures(fr=None):
             ("named in holdings alone", listed, named, "fill list entry GONE.ST 2012-07-01 left on a window bar"),
             ("a fill named in holdings", listed, filled, None),
             ("flagged on a window bar", listed, flagged, "fill list entry GONE.ST 2012-07-01 left on a window bar"),
-            ("on both lists", both_lists, on_bar["drop"], None),
+            ("booked from the window list", both_lists, on_window_list, None),
+            ("written before its window entry", both_lists, named, "fill list entry GONE.ST 2012-07-01 left on a window bar"),
+            ("a drop file that lost the exit", listed, lost, None),
+            ("held to another exit date", moved, named, None),
             ("a dc-3 file with a booked fill", listed, as_version("dc-3", True, False), "with a fill booked by hand"),
             ("a dc-1 file with a booked fill", listed, as_version("dc-1", False, False), "with a fill booked by hand"),
             ("no fill list", listed, edited(lambda dcb: dcb["rules"].pop("fill_hand")), "without its fill list"),
@@ -4528,12 +4538,19 @@ FILL_FR_MUTANTS = {
         ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
     "a fill held at another return passes": (
         " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
-    "a listed fill held to a window bar passes": ("(flagged | held)", "flagged"),
-    "a listed fill flagged on a window bar passes": ("(flagged | held)", "held"),
+    "a listed fill held to a window bar passes": ('(spans("factor_flag") | held)', 'spans("factor_flag")'),
+    "a listed fill flagged on a window bar passes": ('(spans("factor_flag") | held)', "held"),
     "a name in holdings alone passes": ("for s in held_symbols(r)}",
                                         'for s in [h["symbol"] for h in r.get("holdings_full", ())]}'),
     "a filled span read as a window exit": (" - {_fill_span(f) for f in fills}", ""),
-    "the window list ignored for a listed fill": (' - _keys(cfg["factor_hand"]["entries"])', ""),
+    "a window booking ignored for a listed fill": (' - spans("hand")', ""),
+    "a window entry passes a file written before it": (
+        "sorted(entries.keys() & _window_spans(res, fills))",
+        'sorted((entries.keys() & _window_spans(res, fills)) - _keys(cfg["factor_hand"]["entries"]))'),
+    "a lost exit read as a window exit": ('(spans("factor_flag") | held)', '(spans("factor_flag") | spans("exit_lost") | held)'),
+    "a listed fill matched without its exit date": (
+        "sorted(entries.keys() & _window_spans(res, fills))",
+        "sorted(k for k in entries if k[:2] in {w[:2] for w in _window_spans(res, fills)})"),
     "an older version's booked fill passes": ('if any(f.get("hand") for f in fills) else []', "if False else []"),
     "a fill missing from the file's list passes": ("if span not in own:", "if False:"),
     "a fill removed from the code's list passes": ("if hand:", "if False:"),
