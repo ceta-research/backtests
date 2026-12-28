@@ -203,8 +203,7 @@ def rows_52wh(src, bars=HISTORY_BARS):
     tie-break (larger market cap, then symbol). adjClose runs lower, by more on S29, where it also stood twice
     as high early on: a signal read from adjClose ranks S29 last. Plus the
     columns its universe rules (ur-4) read, industry among them, none of which removes a line here."""
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    rule_columns(src, version=4)
     src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch, adjClose, volume)"
                 " SELECT symbol, date - CAST(i AS INTEGER), dateEpoch - 86400 * i, adjClose, volume"
                 f" FROM stock_eod, range(2, {bars + 2}) t(i) WHERE date = ?", [BAR])
@@ -224,10 +223,14 @@ def leg_currency(src, table):
                     " (SELECT symbol FROM profile WHERE exchange = ?)", [get_local_currency([ex]), ex])
 
 
-def rule_columns(src):
-    """The profile columns the universe rules read, all NULL: no line is removed."""
+def rule_columns(src, version=1):
+    """Add the columns read by this universe rules version, keeping any existing ADR flags."""
     for col, typ in (("companyName", "VARCHAR"), ("cik", "VARCHAR"), ("isFund", "BOOLEAN"), ("isEtf", "BOOLEAN")):
         src.execute(f"ALTER TABLE profile ADD COLUMN {col} {typ}")
+    if version >= 2:
+        src.execute("ALTER TABLE profile ADD COLUMN IF NOT EXISTS isAdr BOOLEAN")
+    if version >= 4:
+        src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
 
 
 def odd_kinds(stem):
@@ -284,8 +287,7 @@ def rows_dg(src, flat=False):
     """The columns dividend-growth's fetch reads that the shared fixture lacks: ur-4's profile columns, the raw
     dividend beside adjDividend (equal), an empty splits_calendar and the cash-flow rows' reportedCurrency. flat:
     the last complete year's dividend down to the year before's, so no line's streak reaches the rebalance."""
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    rule_columns(src, version=4)
     leg_currency(src, "cash_flow_statement")
     src.execute("ALTER TABLE dividend_calendar ADD COLUMN dividend DOUBLE")
     if flat:
@@ -299,8 +301,7 @@ def rows_ry(src, latest_ccy=None):
     """The columns rising-yield's universe rules (ur-6) read, ratios and cash-flow rows in the leg's currency, and
     each FY's dividends paid at its yield times its cap, so a line quoted in another currency agrees with the yield
     rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
-    rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    rule_columns(src, version=4)
     leg_currency(src, "financial_ratios")
     leg_currency(src, "cash_flow_statement")
     src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")

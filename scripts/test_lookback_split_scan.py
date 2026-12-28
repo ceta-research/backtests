@@ -487,7 +487,7 @@ def check_lookback_clip_and_duplicates(mod, bt):
     insert_rows(con, "prices_cache", rows)
     ur = du.UniverseRules(bt.UNIVERSE_RULES)
     ur.sector_rows([{"symbol": "GETY", "non_ordinary": None, "cik": None}])
-    clips = {s: ur.starts[s][0] for s in ur.clips}
+    clips = ur.clip_days()
     frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END", "DAILY"], bt, clips=clips)
     legacy = types.SimpleNamespace(HIGH_WINDOW_FETCH=bt.HIGH_WINDOW_FETCH,
                                    SIGNAL_TOLERANCE_DAYS=bt.SIGNAL_TOLERANCE_DAYS)

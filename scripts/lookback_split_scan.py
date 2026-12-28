@@ -768,7 +768,7 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
     arms["all"] = _dedup_events_by_step([e for k in ALL_ARMS for e in arms[k]])
 
     event_syms = {e["symbol"] for evs in arms.values() for e in evs}
-    clips = {s: ur.starts[s][0] for s in ur.clips} if ur is not None else {}
+    clips = ur.clip_days() if ur is not None else {}
     dates = [p["rebalance_date"][:10] for p in pdata]
     frames = lookback_frames(con, dates, event_syms, bt, closed=closed, clips=clips)
 

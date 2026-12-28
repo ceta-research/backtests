@@ -103,6 +103,7 @@ import os
 import sys
 import tempfile
 import types
+from unittest.mock import patch
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -119,6 +120,7 @@ from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold   # noqa: E402
 from costs import get_fx_per_usd, TradeWalk   # noqa: E402
 import cost_conventions   # noqa: E402
 from shares import share   # noqa: E402
+from window_mutants import fy_source, mutated  # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 import test_latest_window_topics as tlw   # noqa: E402  (its 2026 bars, pinned window and partial period)
 from test_costs import WALK_REFUSAL   # noqa: E402
@@ -622,14 +624,14 @@ def results_failures(src):
         with tempfile.TemporaryDirectory() as tmp:
             plain, sqls = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod)
             full = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod, full_holdings=True)[0]
-            walk, mod.TradeWalk = mod.TradeWalk, NoWalk
+            walk, mod.window_backtest.TradeWalk = mod.window_backtest.TradeWalk, NoWalk
             try:
                 free = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod, full_holdings=True,
                                      use_costs=False, tag=".free")[0]
             except WalkCalled:
                 return ["a no-costs run calls the cost walk"]
             finally:
-                mod.TradeWalk = walk
+                mod.window_backtest.TradeWalk = walk
             drop = tdc.run_topic(TOPIC, set_leg(), "drop", "on", tmp, mod=mod)[0]
     except Exception as e:  # reported as an error: main() does not count it as a caught mutant
         return [f"error: {type(e).__name__}: {e}"]
@@ -703,7 +705,7 @@ def results_failures(src):
 GUARD_KEY = '        "signal_guard": gb,              # the screen only: equal in drop, ltp and both\n'
 LAG_KEY = '        "lag_rule": lag.block(),         # the screen\'s FY reads: equal in drop, ltp and both\n'
 RESULT_MUTANTS = {
-    "holdings cut to 10 names": ('"holdings": ",".join(sym for sym, _, _ in clean),',
+    "holdings cut to 10 names": ('"holdings": ",".join(sym for sym, _, _ in (clean[:10] if expansion else clean)),',
                                  '"holdings": ",".join(sym for sym, _, _ in clean[:10]),'),
     "--full-holdings ignored": ("DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)",
                                 "DataChecks(data_checks, DATA_CHECKS, full_holdings=False)"),
@@ -712,7 +714,7 @@ RESULT_MUTANTS = {
     "stand-ins not recorded": ("ur.stand_ins([s for s, _, _ in picked], target_date)", "None"),
     "costs ignore the leg's FX rate": ("tiered_cost(mc, fx_per_usd=fx)", "tiered_cost(mc)"),
     "costs at one unit a dollar": ("fx = get_fx_per_usd(exchanges)", "fx = 1.0"),
-    "run_single doesn't pass the FX rate": ("win=win, fx=fx,", "win=win,"),
+    "run_single doesn't pass the FX rate": ("guard=guard, fx=fx)", "guard=guard)"),
     "a name with no cap charged nothing": ("tiered_cost(mc, fx_per_usd=fx) if use_costs else None",
                                            "(tiered_cost(mc, fx_per_usd=fx) if mc else 0.0) if use_costs else None"),
     "cost_model not written": (
@@ -727,8 +729,8 @@ RESULT_MUTANTS = {
     "every item records the first name's rate": ("cost_rates=rates)",
                                                  "cost_rates={s: next(iter(rates.values())) for s in rates})"),
     "data_checks after the other blocks": (
-        '    output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both\n',
-        ""),
+        '        output["data_checks"] = dc.block()\n        output.update(blocks)',
+        '        output.update(blocks)\n        output["data_checks"] = dc.block()'),
     "no unpriced names": ("unpriced = sorted(s for s in symbols if not entry_usable(entry_prices.get(s), MIN_ENTRY_PRICE))",
                           "unpriced = []"),
     "the signal guard's block not written": ('        "signal_guard": gb,', ""),
@@ -1005,9 +1007,8 @@ def walk_failures(src):
             runs["ltp"] = walk_run(load(src), "ltp", verbose=True)
         tail = {mode: walk_run(load(src), mode, tail=True) for mode in ("drop", "ltp", "both")}
         free = load(src)
-        free.TradeWalk = NoWalk
         try:
-            with contextlib.redirect_stdout(said[False]):
+            with patch.object(free.window_backtest, "TradeWalk", NoWalk), contextlib.redirect_stdout(said[False]):
                 gross = {mode: walk_run(free, mode, use_costs=False, verbose=mode == "both") for mode in runs}
         except WalkCalled:
             return ["a no-costs run calls the cost walk"]
@@ -1032,7 +1033,7 @@ def walk_failures(src):
 
 
 CASH_SCREEN = ('            walk.cash()\n            if verbose:\n'
-               '                print(f"    {entry_date}: {len(portfolio)} passed')
+               '                print(f"    {entry_date}: {message}')
 CASH_BUYABLE = ('            walk.cash()\n            if verbose:\n'
                 '                print(f"    {entry_date}: only {buyable} of')
 FOR_RUN = "TradeWalk.for_run(exit_method, use_costs)"
@@ -1066,7 +1067,7 @@ WALK_MUTANTS = {
     "the LTP series left out of the walk under both": (FOR_RUN, 'TradeWalk.for_run("drop", use_costs)'),
     "the costs never taken off": ("    walk.apply()", "    pass"),
     "the verbose line's excess not labelled before costs": (':+.1f}%{note}"', ':+.1f}%"'),
-    "the verbose line labelled before costs on a no-costs run": ('note = " before costs" if use_costs else ""',
+    "the verbose line labelled before costs on a no-costs run": ('note = " before costs" if use_costs and trades else ""',
                                                                  'note = " before costs"'),
 }
 
@@ -1137,7 +1138,7 @@ def rules_failures(src):
     return [f"{k}: {got[k]} != {want}" for k, want in RULES_EXPECT.items() if got[k] != want]
 
 
-CLIPPED = "for s in ur.clips}"
+CLIPPED = "ur.clip_days()"
 RULE_MUTANTS = {
     "ur-3 in place of ur-4": ("UNIVERSE_RULES = UNIVERSE_RULES_V4",
                               "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V3"),
@@ -1148,8 +1149,8 @@ RULE_MUTANTS = {
     "no line ends": ("gone = ur.ended(target_date) if ur is not None else []", "gone = []"),
     "line ends read a day late": ("ur.ended(target_date)", "ur.ended(target_date - timedelta(days=1))"),
     "line ends read a day early": ("ur.ended(target_date)", "ur.ended(target_date + timedelta(days=1))"),
-    "no lookback clip": (CLIPPED, "for s in ()}"),
-    "every line start clipped": (CLIPPED, "for s in ur.starts}"),
+    "no lookback clip": (CLIPPED, "{}"),
+    "every line start clipped": (CLIPPED, "{s: d for s, (d, _) in ur.starts.items()}"),
     "the clipped frame starts a day after the first own day": ("trade_epoch >= CASE symbol", "trade_epoch > CASE symbol"),
 }
 
@@ -1322,6 +1323,16 @@ def screen_client(uni, ex):
     src = seed(uni, ex)
     src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, dateEpoch BIGINT, numerator DOUBLE, denominator DOUBLE)")
     return tdc.FakeClient(src)
+
+
+# The single-date screens (screens.live_screen and live_main).
+PROGRESS = "with contextlib.redirect_stdout(sys.stderr):\n        book = screen"
+LIVE_MUTANTS = {
+    "the screen with no floor": ("floor = cli_utils.get_mktcap_threshold(exchanges)\n", "floor = 0\n"),
+    "the screen ignores its day": ("day = day or utc_today()", "day = utc_today()"),
+    "main's progress on stdout": (PROGRESS, "if True:\n        book = screen"),
+    "main prints the top 10": ("in enumerate(book, 1)]", "in enumerate(book[:10], 1)]"),
+}
 
 
 def screen_main(mod, client, args, err=None):
@@ -1556,7 +1567,7 @@ WINDOW_MUTANTS = {   # each must fail partial_failures, by a wrong row or by an 
                                     "exit_prices = get_prices(con, symbols, exit_date, offset_days=offset_days)"),
     "the benchmark's exit priced next day": ("offset_days=offset_days, exit_offset_days=x_off)",
                                              "offset_days=offset_days)"),
-    "rows unmarked": ("    win.mark(results)\n", "\n"),
+    "rows unmarked": ("        win.mark(results)\n", "\n"),
     "CAGR over the period count": ("risk_free_rate=risk_free_rate, fractions=fractions)",
                                    "risk_free_rate=risk_free_rate)"),
     "the run window's keys not written": (
@@ -1570,10 +1581,8 @@ def mutant_results(mutants, check, must_book=(), src=SRC):
     """(survived, errored): the mutants of src no check catches, and those in must_book caught only by an error."""
     survived, errored = [], []
     for name, (old, new) in share(mutants.items()):
-        if src.count(old) != 1:
-            print(f"test_52wh_selection: FAIL (mutant anchor not unique: {name})")
-            sys.exit(1)
-        got = check(src.replace(old, new))
+        with mutated(src, [(old, new)]) as text:
+            got = check(text)
         if not got:
             survived.append(name)
         elif name in must_book and all(f.startswith("error:") for f in got):
@@ -1588,7 +1597,7 @@ def main():
     if base:
         print("test_52wh_selection: FAIL", base)
         sys.exit(1)
-    survived, errored = mutant_results(MUTANTS, failures, {**TRADED_MUTANTS, **LAG_MUTANTS})
+    survived, errored = mutant_results(MUTANTS, failures, {**TRADED_MUTANTS, **LAG_MUTANTS}, src=fy_source(SRC))
     s1, e1 = mutant_results(RULE_MUTANTS, rules_failures, RULE_MUTANTS)
     s2, e2 = mutant_results(RESULT_MUTANTS, run_failures, RESULT_MUTANTS)
     s3, _ = mutant_results(WINDOW_MUTANTS, partial_failures)
