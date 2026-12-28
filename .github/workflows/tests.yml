@@ -1,17 +1,26 @@
 name: Tests
 
+# No branch, path or draft filter: a required check that never starts blocks the merge
 on:
-  push:
-    branches: [claude/8a2db83c]
+  pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  tests:
+  part:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
+      # In full: some tests read files at older commits and at origin/main
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -21,5 +30,16 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: nproc; free -g; df -h .; pip list | grep -i duckdb; git status --short | head
-      - run: python scripts/run_tests.py
+      - run: python scripts/run_tests.py --timeout 1800 --part ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The check a ruleset on main requires by this name. always(): a skipped required check counts as passed
+  tests:
+    name: tests
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.part.result }}

@@ -5,7 +5,7 @@ longest ones over several processes, and scripts/bulk_rows.py, which fills the f
 The runner runs in a temp folder on made-up tests, never on the real ones: it runs every test_*.py it finds and the
 static gates, prints each one's seconds, fails when any fails, dies or runs over its time, starts nothing when a name
 is unknown, keeps to --jobs, and leaves no process behind when it ends or is stopped. A split test's shares give each
-item once. On the real folder: every test shares.SHARES splits exists.
+item once, and so do the runner's own parts (--part). On the real folder: every test shares.SHARES splits exists.
 
 Every mutant of the three files must trip a check.
 
@@ -212,6 +212,40 @@ def split(sources):
     return f
 
 
+def parts(sources):
+    """--part i/n runs every n-th process of the queue from the i-th, in its order, and says how many: a split test's
+    shares count one by one, and named tests are split alone. A failure fails the part that holds it, no other."""
+    tests, f = {"test_a": PASS, "test_s": SPLIT, "test_z": PASS}, []
+    queue = ["test_s 1/3", "test_s 2/3", "test_s 3/3", "test_a", "test_z", "verify_floor_guard"]
+
+    def check(want, bad, tests, *args):
+        code, out, _ = run(sources, tests, "--jobs", "1", *args, shares={"test_s": 3})
+        ran = re.findall(r"^(?:ok|FAIL) +[\d.]+s +(.+)$", out, re.M)
+        if code != int(bad in want) or ran != want:
+            f.append(f"{args}: exit {code}, ran {ran}")
+        return out
+
+    for n in (1, 4, 7):
+        for i in range(n):
+            out = check(queue[i::n], None, tests, "--part", f"{i + 1}/{n}")
+            if f"Part: {len(queue[i::n])} of 6 processes\n" not in out:
+                f.append(f"part {i + 1}/{n} doesn't say its size: {out}")
+    for i in range(2):
+        check(queue[i::2], "test_a", {**tests, "test_a": FAIL}, "--part", f"{i + 1}/2")
+        check([("test_a", "test_z")[i]], None, tests, "--part", f"{i + 1}/2", "test_z", "test_a")
+    return f
+
+
+def bad_parts(sources):
+    """A --part that isn't i/n starts nothing, also before a good one."""
+    f = []
+    for args in (*([f"--part={bad}"] for bad in BAD_PARTS), ["--part=x", "--part=1/3"]):
+        code, _, marks = run(sources, {"test_a": PASS}, *args)
+        if code != 2 or marks:
+            f.append(f"{args}: exit {code}, ran {marks}")
+    return f
+
+
 def crowded(sources):
     """--jobs 2: two tests at once, never three."""
     code, out, marks = run(sources, {f"test_{c}": CROWD for c in "abcd"}, "--jobs", "2", *(f"test_{c}" for c in "abcd"))
@@ -329,6 +363,10 @@ def load(text, name):
     return mod
 
 
+BAD_PARTS = ("", "x", "1", "0/3", "4/3", "1/0", "+1/3", " 1/3", "1/3 ", "1/3\n", "1_0/20", "1/3/3", "-1/3", "١/٣",
+             "01/3", "1/03", "1/" + "9" * 5000)
+
+
 def share_values(sources):
     """share() by TEST_SHARE: unset gives all, i/n every n-th from the i-th as a list, which it prints, anything else
     raises."""
@@ -351,7 +389,7 @@ def share_values(sources):
                 f.append(f"{n} shares: {got}")
         if "share 2/3: 2 of 5\n" not in said.getvalue():
             f.append(f"a part isn't printed as one: {said.getvalue()!r}")
-        for bad in ("", "x", "1", "0/3", "4/3", "1/0", "+1/3", " 1/3", "1/3 ", "1/3\n", "1_0/20", "1/3/3", "-1/3", "١/٣"):
+        for bad in BAD_PARTS:
             os.environ["TEST_SHARE"] = bad
             try:
                 f.append(f"TEST_SHARE={bad!r} gives {share('abc')}")
@@ -399,7 +437,7 @@ def real_shares():
             if not (SCRIPTS / f"{name}.py").exists() or n < 1]
 
 
-CHECKS = [passing, failing, names, split, crowded, leftovers, stopped, summary, share_values, bulk]
+CHECKS = [passing, failing, names, split, parts, bad_parts, crowded, leftovers, stopped, summary, share_values, bulk]
 # what: (the file, text in it, its replacement, the check that must fail)
 MUTANTS = {
     "seconds omitted": ("run_tests", "{seconds:6.1f}s  ", "", passing),
@@ -414,6 +452,12 @@ MUTANTS = {
     "a limit that never ends": ("run_tests", "if not args.timeout > 0:", "if args.timeout <= 0:", names),
     "last share omitted": ("run_tests", "range(1, n + 1)", "range(1, n)", split),
     "caller share inherited": ("run_tests", 'env.pop("TEST_SHARE", None)', "pass", split),
+    "--part ignored": ("run_tests", "every[args.part]", "every", parts),
+    "a part of another queue": ("run_tests", "every = list(pending)", "every = sorted(pending, key=str)", parts),
+    "a part's size not said": ("run_tests", 'print(f"Part: ', 'str(f"Part: ', parts),
+    "a failing part passes": ("run_tests", "bool(failed))", "bool(failed and not args.part))", parts),
+    "a part of every test": ("run_tests", "plan(parser, args.tests)", "plan(parser, [] if args.part else args.tests)", parts),
+    "a bad part means everything": ("run_tests", "type=part_slice", "type=lambda value: None", bad_parts),
     "no job limit": ("run_tests", "len(running) < jobs", "True", crowded),
     "one job at a time": ("run_tests", "run(pending, args.jobs,", "run(pending, 1,", crowded),
     "only the leader killed": ("run_tests", "os.killpg(", "os.kill(", leftovers),
@@ -440,9 +484,9 @@ MUTANTS = {
     "a closed terminal leaves the tests running": ("run_tests", "signal.SIGTERM, signal.SIGHUP)", "signal.SIGTERM)", stopped),
     "nohup ignored": ("run_tests", "if sig != signal.SIGHUP or signal.getsignal(sig) != signal.SIG_IGN:", "if True:", stopped),
     "a character the terminal can't show": ("run_tests", 'sys.stdout.reconfigure(errors="replace")', "pass", failing),
-    "bad share gives all": ("shares", 'raise ValueError(f"invalid TEST_SHARE={value!r}")', "return list(items)",
-                            share_values),
-    "one item late": ("shares", "int(match[1]) - 1::", "int(match[1])::", share_values),
+    "bad share gives all": ("shares", 'raise ValueError(f"not a part i/n: {value!r}")', "return slice(None)", share_values),
+    "a leading zero taken": ("shares", 'r"([1-9][0-9]*)/', 'r"0?([1-9][0-9]*)/', share_values),
+    "one item late": ("shares", "int(match[1]) - 1,", "int(match[1]),", share_values),
     "a part not named": ("shares", 'print(f"  share {value}: {len(part)} of {len(items)}")', "pass", share_values),
     "rows reversed": ("bulk_rows", "zip(*rows,", "zip(*reversed(rows),", bulk),
     "ragged rows truncated": ("bulk_rows", ", strict=True", "", bulk),
