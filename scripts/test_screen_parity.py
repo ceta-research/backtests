@@ -1411,6 +1411,13 @@ def dogs_runall_failures(patch=None):
         except Exception as e:
             return out + [f"error: {DOGS}: run_all: {type(e).__name__}: {e}"]
     done = [leg for leg, node in got[0].items() if node["status"] == "completed"]
+    if old_bt.LAG_RULES["version"] != bt.LAG_RULES["version"]:    # moved since TYPED_MAIN
+        for mod, legs in zip((old_bt, bt), got):
+            for leg in set(done) & legs.keys():
+                text, problem = without_lag_block(mod, json.dumps(legs[leg]))
+                legs[leg] = json.loads(text)
+                if problem:
+                    out.append(f"{DOGS} {leg}: {problem}")
     if done != ["US_MAJOR", "XETRA", "STO", "SIX", "LSE"]:
         out.append(f"{DOGS}: run_all on {TYPED_MAIN[DOGS]} completed {done}")
     if list(got[0]) != list(got[1]) or got[0] != got[1]:
@@ -1456,7 +1463,7 @@ def standin_source():
     for sym, (dy, shares, ccy, bars) in STANDIN.items():
         line = f"{sym}.DE"
         copy_line(src, "HOME.DE", line, f"DE00{sym:0<5}01")
-        src.execute("DELETE FROM stock_eod WHERE symbol = ?", [line])
+        src.execute("DELETE FROM stock_eod WHERE symbol = ? AND date > ?", [line, cf.FYS[0]])
         src.execute("UPDATE financial_ratios SET dividendYield = ? WHERE symbol = ?", [dy, line])
         src.execute("UPDATE key_metrics SET reportedCurrency = ? WHERE symbol = ?", [ccy, line])
         if shares:
@@ -1475,7 +1482,7 @@ def standin_failures(patch=None):
     """dogs-of-dow outside the US on LIVE while its entry window is open: STANDIN_BOOKS through the screen, the day
     after LIVE also from the fetch and the selector themselves, without the screen's traded test; the same selector
     not told the day is provisional lists nothing; the same-day window ends a day earlier (STANDIN_SAME_DAY); the
-    other legs' live books are their finished ones; and a leg with no price at all lists nothing, whether the API
+    other legs' live books are their finished ones; and a leg with no price since 2009 lists nothing, whether the API
     sends an empty table or no bytes. patch: as parity_failures'."""
     scr, bt = screen_module(DOGS)
     src, out, leg = standin_source(), [], ["XETRA"]
@@ -1495,7 +1502,7 @@ def standin_failures(patch=None):
                 others = {ex: [t[0] for t in scr.screen(tdc.FakeClient(src), [ex], LIVE, today=tomorrow)]
                           for ex in ("LSE", "SAO", "OSL")}
                 bare = cf.clone(src)
-                bare.execute("DELETE FROM stock_eod")
+                bare.execute("DELETE FROM stock_eod WHERE date > ?", [cf.FYS[0]])
                 empty = [scr.screen(client(bare), leg, LIVE, today=tomorrow)
                          for client in (tdc.FakeClient, tdc.EmptyBytesClient)]
         except Exception as e:
@@ -1512,7 +1519,7 @@ def standin_failures(patch=None):
     if others != want:
         out.append(f"{DOGS} on {LIVE}, today + 1: {others}, want {want}")
     if empty != [[], []]:
-        out.append(f"{DOGS} XETRA with no price: {empty}, want no pick")
+        out.append(f"{DOGS} XETRA with no price since 2009: {empty}, want no pick")
     return out
 
 

@@ -331,7 +331,7 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
         f.append(f"the AMEX picks on {DAY}: {amex}, want {AMEX_WANT}")
     if none != []:
         f.append(f"XETRA, with no lines, picked {none}")
-    if any("stock_eod" in s for c in clients for s in c.sqls):
+    if any("adjClose" in s for c in clients for s in c.sqls):     # the lag rule reads each line's first bar, no price
         f.append("the screen fetched prices, which screen_stocks never reads")
     want = [(str(i), s, f"{y * 100:.2f}", "5.00") for i, (s, y, _) in enumerate(AMEX_WANT, 1)]
     if ranked(out) != want:

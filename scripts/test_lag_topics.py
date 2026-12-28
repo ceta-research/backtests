@@ -1381,7 +1381,9 @@ def listed(mod, topic):
                                f"changes the book (seed {seed}):\n  without its rows {want}\n  with them        {got}")
         without, _ = run_on(D, None)
         on_the_day, left = run_on(D)
-        check(left, f"{topic}: {probe}, first bar on {D}, has no row readable that day")
+        if not left:     # the topic's fetch leaves the line out, for its sector say, whenever it lists
+            check(not run_on(date.min)[1], f"{topic}: {probe}, first bar on {D}, has no row readable that day")
+            continue
         if on_the_day != without:
             saw = saw or (seed, probe)
         if out_of_age:

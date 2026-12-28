@@ -11,7 +11,7 @@ and each wired topic's docstring say so; the campaign listing rule; size is the 
 volume (close, not adjClose) in USD at a rate dated on or before year end and at most 7 days old, and lines under
 100,000 USD are out before one is picked per ISIN or company; one line per ISIN, then per company (ISIN,
 cik, name, ticker root), both before the top-30 cut and both on the entry window of offset_days 0
-and 1; the cost cap is the latest FY row readable on the year's first day under lag rule lr-2 (each line by
+and 1; the cost cap is the latest FY row readable on the year's first day under lag rule lr-3 (each line by
 its own exchange: a US filing date, else the US or market days after the period end; none on an exchange the
 rule has no entry for), its period end at most 540 days before the year, in USD, and the leg's lag block is
 what results_blocks writes; same inputs in another order give the same lists. Every mutant of the module's source must trip a check.
@@ -39,7 +39,7 @@ PATH = os.path.join(ROOT, "pairs_universe.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
-from data_utils import LAG_RULES_V2, LagRule  # noqa: E402
+from data_utils import LAG_RULES_V3, LagRule  # noqa: E402
 
 YEARS = [2019, 2020]
 T20 = date(2020, 1, 1)
@@ -165,7 +165,7 @@ def fixture():
           line("EOYFX", "Fx", currency="EOY", tv=380.0), line("JANFX", "Fx", currency="JAN", tv=280.0),
           # size is close x volume: adjClose is half the close after a later 2:1 split
           line("SPLIT", "Fx", tv=260.0, adj=0.5)]
-    # cost cap: the latest FY row readable on T under lr-2 (US: the filing date, else 105 days after the period
+    # cost cap: the latest FY row readable on T under lr-3 (US: the filing date, else 105 days after the period
     # end), its period end at most 540 days before T, in USD
     back = lambda days: T20 - timedelta(days=days)
     L += [line("CAP104", "Cap", caps=[(back(104), 3e9, "USD", "FY")]),
@@ -190,7 +190,7 @@ def fixture():
           line("GBX.L", "Banks", exchange="LSE", country="GB", currency="GBp", tv=8000.0),
           line("USX.L", "Banks", exchange="LSE", country="GB", currency="USD"),
           line("ZZZ1.SI", "Reits", exchange="SES", country="SG", currency="ZZZ")]
-    # lr-2 by each line's own exchange on a pooled leg (LSE 120 days, NSE 60; GBP lines, so the LSE leg's pence
+    # lr-3 by each line's own exchange on a pooled leg (LSE 120 days, NSE 60; GBP lines, so the LSE leg's pence
     # rule keeps them out of it), and an exchange it has no entry for
     L += [line(sym, "CapL", exchange=ex, country=cc, currency=ccy, caps=[(back(days), 2e9, "USD", "FY")])
           for sym, ex, cc, ccy, days in (("L119.L", "LSE", "GB", "GBP", 119), ("L120.L", "LSE", "GB", "GBP", 120),
@@ -533,11 +533,11 @@ def leg_checks(mod):
 
 
 def lag_checks(mod, con, lag):
-    """The NYSE leg's lag block, the results blocks, a pooled LSE+NSE leg and an exchange lr-2 has no entry for."""
-    if mod.LAG_RULES is not LAG_RULES_V2:
-        yield "pairs_universe does not run lag rule lr-2"
+    """The NYSE leg's lag block, the results blocks, a pooled LSE+NSE leg and an exchange lr-3 has no entry for."""
+    if mod.LAG_RULES is not LAG_RULES_V3:
+        yield "pairs_universe does not run lag rule lr-3"
     rows = con.execute("SELECT COUNT(*) FROM (SELECT DISTINCT symbol, filing_epoch FROM metrics_cache)").fetchone()[0]
-    want = LagRule(LAG_RULES_V2, exchanges=("NYSE",), rows=rows, us_dated=3, unread={}).block()
+    want = LagRule(LAG_RULES_V3, exchanges=("NYSE",), rows=rows, us_dated=3, unread={}).block()
     if lag.block() != want:
         yield f"NYSE leg lag block: {lag.block()['counts']} != {want['counts']}"
     rule = {**mod.UNIVERSE_NOTES, "top_n_per_sector": 30, "min_formation_bars": 200}
@@ -553,9 +553,9 @@ def lag_checks(mod, con, lag):
     odd = mod.LagRule(mod.LAG_RULES)
     leg = run_leg(mod, WH, ["ZZX"], lag=odd)[0]
     if leg.execute("SELECT symbol, cap_usd FROM candidates WHERE yr = 2020").fetchall() != [("ODD1", None)]:
-        yield "a line on an exchange with no lr-2 entry has a cost cap"
+        yield "a line on an exchange with no lr-3 entry has a cost cap"
     if odd.block()["counts"]["unread"] != {"ZZX": 1}:
-        yield f"the unread rows of an exchange with no lr-2 entry: {odd.block()['counts']}"
+        yield f"the unread rows of an exchange with no lr-3 entry: {odd.block()['counts']}"
 
 
 def failures(src, first_only=False):

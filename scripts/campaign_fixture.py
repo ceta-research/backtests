@@ -122,12 +122,15 @@ DEAR = {**{c: None for t in ("key_metrics", "financial_ratios") for c in FY_TABL
 
 
 def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
-    """DEAR<sector's letter><id><sfx> on ex for each of ids: a line at P/E 30 and FY cap `cap`, with no price."""
+    """DEAR<sector's letter><id><sfx> on ex for each of ids: a line at P/E 30 and FY cap `cap`, with one bar, on
+    FYS[0], and no price."""
     syms = [f"DEAR{sector[0]}{i:02d}{sfx}" for i in ids]
     src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency, isAdr)"
                 " SELECT unnest(?::VARCHAR[]), ?, ?, ?, ?, TRUE, ?, FALSE", [syms, ex, country, sector, cap, ccy])
     for table in ("key_metrics", "financial_ratios"):
         insert_rows(src, table, [r for sym in syms for r in fy_values(sym, table, **{**DEAR, "marketCap": cap})])
+    src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch) SELECT unnest(?::VARCHAR[]), ?, ?",
+                [syms, FYS[0], ep(FYS[0])])
 
 
 def clone(src):
