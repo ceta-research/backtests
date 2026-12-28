@@ -126,7 +126,7 @@ def in_order(line, tokens):
 # The warehouse's types for each column the screens read (the data-explorer schema, 10 and 11 Dec 2026)
 SCHEMA = {
     "income_statement": {"symbol": "VARCHAR", "revenue": "DOUBLE", "netIncome": "DOUBLE", "grossProfit": "DOUBLE",
-                         "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR"},
+                         "date": "VARCHAR", "dateEpoch": "INTEGER", "period": "VARCHAR", "reportedCurrency": "VARCHAR"},
     "balance_sheet": {"symbol": "VARCHAR", "totalAssets": "DOUBLE", "totalCurrentAssets": "DOUBLE",
                       "totalCurrentLiabilities": "DOUBLE", "longTermDebt": "DOUBLE",
                       "totalStockholdersEquity": "DOUBLE", "dateEpoch": "INTEGER", "period": "VARCHAR",

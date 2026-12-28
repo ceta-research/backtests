@@ -4,10 +4,12 @@
 screen_stocks takes the latest FY row readable on the rebalance date (avail_epoch, which a stand-in
 for the lag rule sets 45 days after each period end here) and ending less than 595 days before it,
 then pairs it with the same company's previous fiscal year: the latest row 300-430 days before
-THAT row. The prior row used to come from a window off the rebalance date (410-595 days back,
+THAT row in the same reportedCurrency (NULL matches NULL), through data_utils.prior_fy_sql, for the
+income statement and the balance sheet each. The prior row used to come from a window off the rebalance date (410-595 days back,
 185 days wide), which no fiscal year ending between May 18 and Nov 13 can fall in at a July
 rebalance, so June, September and October year-ends were never screened on any market. A company
-that skipped a year has no prior row and stays out. Every mutant of the topic's source must trip
+that skipped a year has no prior row and stays out. The guard counts the lines that pass the D/E and
+size tests with no prior row, by reason and statement, the income statement's first. Every mutant of the topic's source must trip
 a check, by changing the book and not by raising.
 
 Usage:
@@ -29,6 +31,7 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 from lag_fixture import readable_after  # noqa: E402
+from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call  # noqa: E402
 
 D = date(2020, 7, 1)
 FLOOR = 1e9
@@ -65,18 +68,21 @@ DILUTED_B = PRIOR_B[:4] + (700,)        # a prior year with more equity: CURR sc
 OCF = 150.0
 
 
-def co(*days, inc=None, bal=None, de=None, ocf=None, mcaps=None, mcap=5e9, px=5.0, isin=None, skip=None):
+def co(*days, inc=None, bal=None, de=None, ocf=None, mcaps=None, mcap=5e9, px=5.0, isin=None, skip=None, ccy=None,
+       twice=None):
     """One FY row per day in every table: the last day gets the CURR values, earlier days PRIOR.
 
     inc/bal override a day's income/balance values (None drops that statement's row), de its D/E,
     ocf its operating cash flow and mcaps its market cap; skip maps a table to the days it has no row for.
+    ccy maps "inc" or "bal" to {day: reportedCurrency} (USD otherwise), and twice to {day: the currency of a second
+    row with the same figures}.
     """
     i = {d: (CURR_I if d == days[-1] else PRIOR_I) for d in days}
     b = {d: (CURR_B if d == days[-1] else PRIOR_B) for d in days}
     i.update(inc or {})
     b.update(bal or {})
     return {"days": days, "inc": i, "bal": b, "de": de or {}, "ocf": ocf or {}, "mcaps": mcaps or {}, "mcap": mcap,
-            "px": px, "isin": isin, "skip": skip or {}}
+            "px": px, "isin": isin, "skip": skip or {}, "ccy": ccy or {}, "twice": twice or {}}
 
 
 def year(curr, gap=365, **kw):
@@ -91,6 +97,21 @@ def stale_in(table):
     old = (back(TOO_OLD, 365), TOO_OLD)
     skip = {t: ({FY18, FY19} if t == table else set(old)) for t in AGED + ("metrics_cache",)}
     return co(*old, FY18, FY19, inc={TOO_OLD: CURR_I}, bal={TOO_OLD: CURR_B}, skip=skip)
+
+
+TWO_BACK, ONE_BACK = date(2018, 11, 30), date(2019, 1, 31)     # 396 and 334 days before FY19
+
+
+def currencies(kind, decoy):
+    """One statement's currency cases, its current year on FY19. SWITCH: the year before in EUR (out). NULLUSD: in no
+    currency (out). OLDER: the later of two rows in the window in EUR, so the earlier one is the prior year (in).
+    TWICE: a second current row in EUR with the same figures, the USD one read (in)."""
+    other = {"inc": "bal", "bal": "inc"}[kind]
+    return {f"SWITCH_{kind.upper()}": year(FY19, ccy={kind: {FY18: "EUR"}}),
+            f"NULLUSD_{kind.upper()}": year(FY19, ccy={kind: {FY18: None}}),
+            f"OLDER_{kind.upper()}": co(TWO_BACK, ONE_BACK, FY19, **{kind: {ONE_BACK: decoy}, other: {TWO_BACK: None}},
+                                        ccy={kind: {ONE_BACK: "EUR"}}),
+            f"TWICE_{kind.upper()}": year(FY19, twice={kind: {FY19: "EUR"}})}
 
 
 STALE_IN = {f"STALE_{t.split('_')[0].upper()}": stale_in(t) for t in AGED}
@@ -140,12 +161,24 @@ COMPANIES = {
     "WORSE": co(FY18, FY19, inc={FY18: CURR_I, FY19: PRIOR_I}, bal={FY18: CURR_B, FY19: PRIOR_B}),
     "LEVERED": year(FY19, de={FY19: 0.9}),
     "SMALL": year(FY19, mcap=1e6),
+    # the reporting currency
+    **currencies("inc", DECOY_I), **currencies("bal", DECOY_B),
+    "SWITCH_BOTH": year(FY19, ccy={"inc": {FY18: "EUR"}, "bal": {FY18: "EUR"}}),
+    "NULLNULL": year(FY19, ccy={"inc": {FY18: None, FY19: None}, "bal": {FY18: None, FY19: None}}),
+    # no prior row, and a test that doesn't read it failed: out, and not counted by the guard
+    "GAP_LEVERED": co(FY17, FY19, de={FY19: 0.9}),
+    "GAP_SMALL": co(FY17, FY19, mcap=1e6),
     # same ISIN: the line with an entry price is kept
     "TWIN_A": year(FY19, px=None, isin="US0000000001"),
     "TWIN_B": year(FY19, isin="US0000000001"),
 }
-OUT = {"GAP", "GAP_JUN", "GAP_INC", "GAP_BAL", "UNDER_MIN", "OVER_MAX", "EDGE_LATE", "EDGE_STALE", "STALE",
-       *STALE_IN, "WORSE", "LEVERED", "SMALL", "TWIN_A"}
+# The lines the guard counts. EDGE_LATE's current row is the year before's, which has none before it.
+UNPAIRED = {**dict.fromkeys(("GAP", "GAP_JUN", "GAP_INC", "UNDER_MIN", "OVER_MAX", "EDGE_LATE"),
+                            "no_prior_in_window_income"), "GAP_BAL": "no_prior_in_window_balance",
+            **dict.fromkeys(("SWITCH_INC", "NULLUSD_INC", "SWITCH_BOTH"), "currency_switch_income"),
+            **dict.fromkeys(("SWITCH_BAL", "NULLUSD_BAL"), "currency_switch_balance")}
+REASONS = [f"{why}_{kind}" for kind in ("income", "balance") for why in ("currency_switch", "no_prior_in_window")]
+OUT = {*UNPAIRED, "EDGE_STALE", "STALE", *STALE_IN, "WORSE", "LEVERED", "SMALL", "GAP_LEVERED", "GAP_SMALL", "TWIN_A"}
 EXPECT = sorted(((s, c["mcap"]) for s, c in COMPANIES.items() if s not in OUT),
                 key=lambda r: (-r[1], r[0]))            # marketCap DESC, symbol
 
@@ -155,10 +188,11 @@ def db(companies, epoch_type="UINTEGER"):
     is unsigned 32-bit."""
     con = duckdb.connect()
     e = f"filing_epoch {epoch_type}, period VARCHAR"
-    con.execute(f"CREATE TABLE income_cache(symbol VARCHAR, netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE, {e})")
+    con.execute("CREATE TABLE income_cache(symbol VARCHAR, netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE,"
+                f" reportedCurrency VARCHAR, {e})")
     con.execute("CREATE TABLE balance_cache(symbol VARCHAR, totalAssets DOUBLE, totalCurrentAssets DOUBLE,"
                 " totalCurrentLiabilities DOUBLE, longTermDebt DOUBLE, totalStockholdersEquity DOUBLE,"
-                f" {e})")
+                f" reportedCurrency VARCHAR, {e})")
     con.execute(f"CREATE TABLE cashflow_cache(symbol VARCHAR, operatingCashFlow DOUBLE, {e})")
     con.execute(f"CREATE TABLE ratios_cache(symbol VARCHAR, debtToEquityRatio DOUBLE, {e})")
     con.execute(f"CREATE TABLE metrics_cache(symbol VARCHAR, marketCap DOUBLE, {e})")
@@ -166,13 +200,15 @@ def db(companies, epoch_type="UINTEGER"):
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     for s, c in companies.items():
         for d in c["days"]:
-            rows = {"income_cache": c["inc"][d] and [*c["inc"][d]],
-                    "balance_cache": c["bal"][d] and [*c["bal"][d]],
-                    "cashflow_cache": [c["ocf"].get(d, OCF)],
-                    "ratios_cache": [c["de"].get(d, 0.2)],
-                    "metrics_cache": [c["mcaps"].get(d, c["mcap"])]}
-            for table, vals in rows.items():
-                if vals and d not in c["skip"].get(table, ()):
+            paired = {f"{t}_cache": [[*c[k][d], ccy] for ccy in (c["ccy"].get(k, {}).get(d, "USD"),
+                                                                 *([c["twice"][k][d]] if d in c["twice"].get(k, {}) else []))]
+                      if c[k][d] else [] for t, k in (("income", "inc"), ("balance", "bal"))}
+            rows = {**paired,
+                    "cashflow_cache": [[c["ocf"].get(d, OCF)]],
+                    "ratios_cache": [[c["de"].get(d, 0.2)]],
+                    "metrics_cache": [[c["mcaps"].get(d, c["mcap"])]]}
+            for table, vals in ((t, v) for t, vs in rows.items() for v in vs):
+                if d not in c["skip"].get(table, ()):
                     marks = ", ".join("?" * (len(vals) + 2))
                     con.execute(f"INSERT INTO {table} VALUES ({marks}, 'FY')", [s, *vals, ep(d)])
         if c["px"]:
@@ -207,8 +243,13 @@ def sweep_companies():
     out["GAPPY_JUN"] = {d: v for d, v in out["JUN"].items() if d.year % 2 == 0}
     return {s: {"days": tuple(rows), "inc": {d: v[0] for d, v in rows.items()},
                 "bal": {d: v[1] for d, v in rows.items()}, "ocf": {d: v[2] for d, v in rows.items()},
-                "de": {}, "mcaps": {}, "mcap": 5e9, "px": None, "isin": None, "skip": {}}
+                "de": {}, "mcaps": {}, "mcap": 5e9, "px": None, "isin": None, "skip": {}, "ccy": {}, "twice": {}}
             for s, rows in out.items()}
+
+
+def dated(first, last):
+    """The year before read from a window off the rebalance date, not the current row."""
+    return f'.replace("{PRIOR_WINDOW}", "t.filing_epoch <= {ep(back(D, first))} AND t.filing_epoch > {ep(back(D, last))}")'
 
 
 def sweep(mod):
@@ -225,7 +266,9 @@ def failures(src, epoch_types=("UINTEGER",)):
         mod = load(src)
         out = []
         for t in epoch_types:
-            got = [(r[0], r[1]) for r in mod.screen_stocks(db(COMPANIES, t), D, FLOOR, offset_days=1)]
+            guard = SeenGuard(REASONS)
+            got = [(r[0], r[1]) for r in mod.screen_stocks(db(COMPANIES, t), D, FLOOR, offset_days=1, guard=guard)]
+            out += guard.failures(UNPAIRED, D)
             if got != EXPECT:
                 names, want = [r[0] for r in got], [r[0] for r in EXPECT]
                 out.append(f"book ({t}): missing {sorted(set(want) - set(names))},"
@@ -236,25 +279,6 @@ def failures(src, epoch_types=("UINTEGER",)):
         return [f"error: {type(e).__name__}: {e}"]
 
 
-INC_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol\n"
-BAL_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol\n"
-GAP_WHERE = "            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?\n"
-NO_MAX = "            WHERE ? IS NOT NULL AND filing_epoch <= curr_epoch - ?\n"
-NO_MIN = "            WHERE filing_epoch >= curr_epoch - ? AND filing_epoch < curr_epoch AND ? IS NOT NULL\n"
-INC_ARGS = "        prior_gap_max, prior_gap_min,          # inc_prev\n"
-BAL_ARGS = "        prior_gap_max, prior_gap_min,            # bal_prev\n"
-# the old bug: the prior row taken from a window off the rebalance date
-DATE_WHERE = "            WHERE filing_epoch <= ? AND filing_epoch > ?\n"
-DATE_ARGS = "        utc_epoch(target_date - timedelta(days=410)), stale_cutoff_epoch,\n"
-WIDE_ARGS = "        utc_epoch(target_date - timedelta(days=410)), utc_epoch(target_date - timedelta(days=5 * 365)),\n"
-INC_LATEST = ("ORDER BY filing_epoch DESC,\n"
-              "                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn\n"
-              "            FROM income_cache\n" + INC_JOIN)
-BAL_LATEST = ("ORDER BY filing_epoch DESC,\n"
-              "                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,\n"
-              "                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,\n"
-              "                    totalStockholdersEquity DESC NULLS LAST) AS rn\n"
-              "            FROM balance_cache\n" + BAL_JOIN)
 DAY = "target_epoch = utc_epoch(target_date)"
 CURR = "FROM {}\n            WHERE avail_epoch <= ?"
 
@@ -269,25 +293,19 @@ def aged(table, term):
     return [(CURR.format(table) + " AND filing_epoch > ?", CURR.format(table) + term)]
 
 
+PAIRED = ("income", "balance")
 # name: [(old, new), ...]; every `old` must occur once in the source
 MUTANTS = {
-    "old date window (income)": [(INC_JOIN + GAP_WHERE, DATE_WHERE), (INC_ARGS, DATE_ARGS)],
-    "old date window (balance)": [(BAL_JOIN + GAP_WHERE, DATE_WHERE), (BAL_ARGS, DATE_ARGS)],
-    "old date window (both)": [(INC_JOIN + GAP_WHERE, DATE_WHERE), (INC_ARGS, DATE_ARGS),
-                               (BAL_JOIN + GAP_WHERE, DATE_WHERE), (BAL_ARGS, DATE_ARGS)],
-    # the old comment's "5 years max lookback": every calendar is screened, and so is a skipped year
-    "date window, 5-year lookback": [(INC_JOIN + GAP_WHERE, DATE_WHERE), (INC_ARGS, WIDE_ARGS),
-                                     (BAL_JOIN + GAP_WHERE, DATE_WHERE), (BAL_ARGS, WIDE_ARGS)],
-    "no upper gap bound (income)": [(INC_JOIN + GAP_WHERE, INC_JOIN + NO_MAX)],
-    "no upper gap bound (balance)": [(BAL_JOIN + GAP_WHERE, BAL_JOIN + NO_MAX)],
-    "no lower gap bound (income)": [(INC_JOIN + GAP_WHERE, INC_JOIN + NO_MIN)],
-    "no lower gap bound (balance)": [(BAL_JOIN + GAP_WHERE, BAL_JOIN + NO_MIN)],
-    "earliest row in the window (income)": [(INC_LATEST, INC_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
-    "earliest row in the window (balance)": [(BAL_LATEST, BAL_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
-    "gap bounds swapped": [(INC_ARGS, "        prior_gap_min, prior_gap_max,\n")],
-    "lower gap bound 301 days": [("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 301 ")],
-    "upper gap bound 429 days": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 429 ")],
-    "upper gap bound admits a skipped year": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 800 ")],
+    # the old bug: the prior row taken from a window off the rebalance date
+    **{f"old date window ({t})": prior_call(f"{t}_cache", dated(410, 595)) for t in PAIRED},
+    **{f"date window, 5-year lookback ({t})": prior_call(f"{t}_cache", dated(410, 5 * 365)) for t in PAIRED},
+    **{f"{label} ({t})": prior_call(f"{t}_cache", **days) for t in PAIRED for label, days in (
+        ("no upper gap bound", {"max_days": 9999}), ("no lower gap bound", {"min_days": 1}),
+        ("lower gap bound 301 days", {"min_days": 301}), ("upper gap bound 429 days", {"max_days": 429}),
+        ("upper gap bound admits a skipped year", {"max_days": 800}))},
+    **{f"{label} ({t})": prior_call(f"{t}_cache", edit) for t in PAIRED for label, edit in (
+        ("earliest row in the window", EARLIEST), ("the currency ignored", ANY_CURRENCY),
+        ("a NULL currency never matched", NULLS_APART))},
     "no maximum age for current rows": [("stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))",
                                          "stale_cutoff_epoch = 0")],
     **{f"no maximum age ({t})": aged(t, " AND ? IS NOT NULL") for t in AGED},

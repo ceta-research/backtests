@@ -10,7 +10,9 @@ reportedCurrency (NULL matches NULL). On typed rows, with UINTEGER and BIGINT ep
 currency doesn't stop an earlier one in the current row's currency from pairing; a window holding rows only in another
 currency is currency_switch, an empty one no_prior_in_window; a NULL currency pairs with NULL and not with USD; a tie on
 one day goes to the `order` argument; each current line gives one row, carrying the asked columns; and a second hop
-from the first hop's prior row reaches the year before it.
+from the first hop's prior row reaches the year before it. Without min_days and max_days the window is 300 to 430.
+prior_year_guard names each reason per statement, in order, and states its count's population; record_unpaired writes
+the lines whose prior_guard holds a reason, once each, and does nothing without a guard.
 
 load_paid_cache reads each FY row's dividends paid (commonDividendsPaid, else netDividendsPaid when that is zero or
 null) with its reportedCurrency, and leaves a typed empty table when the query returns no bytes. load_line_ccy keeps
@@ -109,6 +111,32 @@ def pair_failures(mod, epoch_type):
     two = con.execute(f"SELECT symbol, prior_epoch, v, prior_guard FROM ({hop2}) WHERE symbol = 'AT300'").fetchall()
     if two != [("AT300", ep(back(665)), 7.0, None)]:
         f.append(f"{epoch_type}: second hop {two}")
+    if mod.prior_fy_sql("fy", CURRENT, ("v",), "v DESC") != mod.prior_fy_sql("fy", CURRENT, ("v",), "v DESC", 300, 430):
+        f.append("the default window isn't 300 to 430 days")
+    return f
+
+
+def guard_failures(mod):
+    f, day = [], date(2020, 7, 1)
+    plain, both = mod.prior_year_guard("the lines POP"), mod.prior_year_guard("the lines POP", ("income", "balance"))
+    want = {"currency_switch": 0, "no_prior_in_window": 0}
+    if plain.block()["by_reason"] != want or list(both.reasons) != [f"{w}_{s}" for s in ("income", "balance") for w in want]:
+        f.append(f"guard reasons {plain.reasons} {both.reasons}")
+    for g in (plain, both):
+        rule = g.block()["rule"]
+        if any(t not in rule for t in ("the lines POP", "300", "430", "reportedCurrency", *want)):
+            f.append(f"guard rule {rule!r}")
+    con = duckdb.connect()
+    rows = "SELECT * FROM (VALUES ('A', NULL), ('B', 'currency_switch'), ('B', 'currency_switch'), " \
+           "('C', 'no_prior_in_window'), ('D', 'currency_switch')) t(symbol, prior_guard) WHERE symbol <> ?"
+    for other in ("A", "D"):   # a date screened again replaces its count: 2 switches, then 1
+        mod.record_unpaired(plain, con, rows, [other], day)
+    if plain.block()["by_period"] != [{"rebalance_date": "2020-07-01", "currency_switch": 1, "no_prior_in_window": 1}]:
+        f.append(f"record_unpaired {plain.block()['by_period']}")
+    mod.record_unpaired(plain, con, rows + " AND symbol = 'A'", ["D"], day)   # none left: a count of 0, not the old one
+    if plain.block()["by_period"] != [{"rebalance_date": "2020-07-01", "currency_switch": 0, "no_prior_in_window": 0}]:
+        f.append(f"record_unpaired with no line {plain.block()['by_period']}")
+    mod.record_unpaired(None, None, "not SQL", [], day)
     return f
 
 
@@ -258,7 +286,7 @@ def unit_failures(mod):
     f = []
     for t in ("UINTEGER", "BIGINT"):
         f += pair_failures(mod, t)
-    return f + latest_failures(mod) + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
+    return f + guard_failures(mod) + latest_failures(mod) + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
 
 
 # name: (old, new); every `old` must occur once in data_utils.py

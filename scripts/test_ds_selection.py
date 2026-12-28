@@ -3,8 +3,9 @@
 
 Each row's public and availability days are set by hand. The payout, D/E, FCF and ROE reads
 take the latest row readable on the rebalance date. The Piotroski F-score's current year is the latest row made
-public in the MAX_PUBLIC_AGE_DAYS to it, and its year before is the latest row ending 300 to 430 days before that one,
-for income and balance alike. Every company scores 8 on the first four components, so its score shows its F-score
+public in the MAX_PUBLIC_AGE_DAYS to it, and its year before is the latest row ending 300 to 430 days before that one
+in the same reportedCurrency (data_utils.prior_fy_sql), for income and balance alike. A line with no year before
+still ranks on its other components, and the guard counts it by reason and statement, income first. Every company scores 8 on the first four components, so its score shows its F-score
 component: 8 without one, 9 for an F of 5 or 6, 10 for 7 or more. Every mutant of the topic's source must trip a
 check, by changing the book and not by raising.
 
@@ -25,7 +26,8 @@ PATH = os.path.join(ROOT, "dividend-sustainability", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
-from test_low_debt_selection import mutant_results  # noqa: E402
+from test_low_debt_selection import REASONS, mutant_results  # noqa: E402
+from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call  # noqa: E402
 
 D = date(2020, 7, 1)
 FLOOR = 1e9
@@ -60,11 +62,13 @@ BAD_FR, BAD_CF, BAD_ROE = (0.9, 2.0, 0.03), (-10.0, -100.0, -500.0), 0.0
 TABLES = ("inc", "bal", "fr", "cf", "roe")
 
 
-def row(end, public, inc=CURR_I, bal=CURR_B, fr=GOOD_FR, cf=GOOD_CF, roe=GOOD_ROE, at=None):
+def row(end, public, inc=CURR_I, bal=CURR_B, fr=GOOD_FR, cf=GOOD_CF, roe=GOOD_ROE, at=None, ccy="USD"):
     """One FY row per table at period end `end`, made public on `public`; at={table: day} makes one table's row
-    public on another day, and a None value drops that table's row."""
+    public on another day, and a None value drops that table's row. ccy: the
+    reportedCurrency of the income and balance rows."""
     vals = dict(zip(TABLES, (inc, bal, fr, cf, roe)))
-    return [(t, end, (at or {}).get(t, public), v) for t, v in vals.items() if v is not None]
+    return [(t, end, (at or {}).get(t, public), (*v, ccy) if t in ("inc", "bal") else v)
+            for t, v in vals.items() if v is not None]
 
 
 def year(prev_inc=PRIOR_I, prev_bal=PRIOR_B, **kw):
@@ -86,15 +90,29 @@ def twice(table):
     return year(public=date(2020, 3, 1)) + row(date(2019, 12, 30), date(2020, 3, 1), **alone)
 
 
-def before(table, days, older=False):
-    """DEC with table's year before ending `days` before the current one; older=True puts one DEC would lose on 429 back."""
-    rows = year(public=date(2020, 3, 1), **{{"inc": "prev_inc", "bal": "prev_bal"}[table]: None})
+def before(table, days, older=False, ccy="USD", **kw):
+    """DEC with table's year before ending `days` before the current one, in ccy; older=True puts one DEC would lose on
+    429 back."""
+    rows = year(**kw, public=date(2020, 3, 1), **{{"inc": "prev_inc", "bal": "prev_bal"}[table]: None})
     alone = {"inc": None, "bal": None, "fr": None, "cf": None, "roe": None}
     ends = [(days, {"inc": PRIOR_I, "bal": PRIOR_B})] + [(429, {"inc": DECOY_I, "bal": DECOY_B})] * older
     for gap, figures in ends:
         end = date(2019, 12, 31) - timedelta(days=gap)
-        rows += row(end, end + timedelta(days=60), **{**alone, table: figures[table]})
+        rows += row(end, end + timedelta(days=60), **{**alone, table: figures[table]}, ccy=ccy)
     return rows
+
+
+def older_pair(table):
+    """DEC with two rows of table in the window: the later, which DEC would lose on, in EUR."""
+    end, alone = date(2019, 12, 31) - timedelta(days=334), dict.fromkeys(TABLES)
+    decoy = {"inc": DECOY_I, "bal": DECOY_B}[table]
+    return before(table, 396) + row(end, end + timedelta(days=60), **{**alone, table: decoy}, ccy="EUR")
+
+
+def second(table):
+    """DEC with a second current row of table in EUR, the same figures."""
+    alone = {**dict.fromkeys(TABLES), table: {"inc": CURR_I, "bal": CURR_B}[table]}
+    return year(public=date(2020, 3, 1)) + row(date(2019, 12, 31), date(2020, 3, 1), **alone, ccy="EUR")
 
 
 def aged(table, days):
@@ -132,6 +150,16 @@ COMPANIES = {
     **{f"GAP_{days}_{t.upper()}": (before(t, days), score) for t in ("inc", "bal")
        for days, score in ((299, 8), (300, 10), (430, 10), (431, 8), (730, 8))},
     **{f"PAIR_{t.upper()}": (before(t, 301, older=True), 10) for t in ("inc", "bal")},
+    # the reporting currency: another one doesn't pair, nor does none with USD; none pairs with none
+    **{f"SWITCH_{t.upper()}": (before(t, 365, ccy="EUR"), 8) for t in ("inc", "bal")},
+    **{f"NULLUSD_{t.upper()}": (before(t, 365, ccy=None), 8) for t in ("inc", "bal")},
+    "NULLNULL": (row(date(2018, 12, 31), date(2019, 3, 1), inc=PRIOR_I, bal=PRIOR_B, ccy=None)
+                 + row(date(2019, 12, 31), date(2020, 3, 1), ccy=None), 10),
+    **{f"OLDER_{t.upper()}": (older_pair(t), 10) for t in ("inc", "bal")},
+    **{f"SECOND_{t.upper()}": (second(t), 10) for t in ("inc", "bal")},
+    # no year before and too few points: out of the book, and counted; under the yield floor: out, and not counted
+    "GAP_WEAK": (before("inc", 431, fr=(0.9, 2.0, 0.03)), None),
+    "GAP_LOW_YIELD": (before("inc", 431, fr=(0.3, 0.2, 0.01)), None),
     # a stub row ending between the two years but public after the day is not the year before
     "STUB_INC": (stub("inc", DECOY_I), 10),
     "STUB_BAL": (stub("bal", DECOY_B), 10),
@@ -139,7 +167,13 @@ COMPANIES = {
     **{f"AGE_IN_{t.upper()}": (aged(t, 399), 10) for t in ("inc", "bal", "cf")},
     **{f"AGE_OUT_{t.upper()}": (aged(t, 400), 8) for t in ("inc", "bal", "cf")},
 }
-EXPECT = sorted(((s, 5e9, score) for s, (_, score) in COMPANIES.items()), key=lambda r: (-r[2], r[0]))
+EXPECT = sorted(((s, 5e9, score) for s, (_, score) in COMPANIES.items() if score), key=lambda r: (-r[2], r[0]))
+# The lines the guard counts: every F-score row of the current year there, and no year before.
+UNPAIRED = {f"{name}_{t.upper()}": f"{why}_{kind}" for t, kind in (("inc", "income"), ("bal", "balance"))
+            for name, why in (("GAP_299", "no_prior_in_window"), ("GAP_431", "no_prior_in_window"),
+                              ("GAP_730", "no_prior_in_window"), ("SWITCH", "currency_switch"),
+                              ("NULLUSD", "currency_switch"))}
+UNPAIRED["GAP_WEAK"] = "no_prior_in_window_income"
 
 
 def db(companies):
@@ -151,9 +185,11 @@ def db(companies):
     con.execute(f"CREATE TABLE cashflow_cache(symbol VARCHAR, freeCashFlow DOUBLE, commonDividendsPaid DOUBLE,"
                 f" operatingCashFlow DOUBLE, {e})")
     con.execute(f"CREATE TABLE metrics_cache(symbol VARCHAR, returnOnEquity DOUBLE, marketCap DOUBLE, {e})")
-    con.execute(f"CREATE TABLE income_cache(symbol VARCHAR, netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE, {e})")
+    con.execute("CREATE TABLE income_cache(symbol VARCHAR, netIncome DOUBLE, grossProfit DOUBLE, revenue DOUBLE,"
+                f" reportedCurrency VARCHAR, {e})")
     con.execute("CREATE TABLE balance_cache(symbol VARCHAR, totalAssets DOUBLE, totalCurrentAssets DOUBLE,"
-                f" totalCurrentLiabilities DOUBLE, longTermDebt DOUBLE, totalStockholdersEquity DOUBLE, {e})")
+                f" totalCurrentLiabilities DOUBLE, longTermDebt DOUBLE, totalStockholdersEquity DOUBLE,"
+                f" reportedCurrency VARCHAR, {e})")
     con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     cache = {"inc": "income_cache", "bal": "balance_cache", "fr": "ratios_cache", "cf": "cashflow_cache",
@@ -169,29 +205,25 @@ def db(companies):
 
 
 def failures(src):
+    """The whole book against EXPECT, which holds more lines than the topic's cut, then the cut itself."""
+    guard = SeenGuard(REASONS)
     try:
-        got = [tuple(r) for r in load(src).screen_stocks(db(COMPANIES), D, FLOOR, offset_days=1)]
+        mod = load(src)
+        cut, mod.MAX_STOCKS = mod.MAX_STOCKS, len(COMPANIES)
+        got = [tuple(r) for r in mod.screen_stocks(db(COMPANIES), D, FLOOR, offset_days=1, guard=guard)]
+        mod.MAX_STOCKS = cut
+        top = [tuple(r) for r in mod.screen_stocks(db(COMPANIES), D, FLOOR, offset_days=1)]
     except Exception as e:  # reported as an error: main() does not count it as a caught mutant
         return [f"error: {type(e).__name__}: {e}"]
+    seen = guard.failures(UNPAIRED, D) + ([] if len(got) > cut == len(top) and top == got[:cut] else [f"cut {len(top)}"])
     if got == EXPECT:
-        return []
+        return seen
     have, want = {r[0]: r for r in got}, {r[0]: r for r in EXPECT}
     diff = [f"{s}: {have.get(s)} != {want.get(s)}" for s in sorted(set(have) | set(want)) if have.get(s) != want.get(s)]
-    return diff or [f"order {[r[0] for r in got]} != {[r[0] for r in EXPECT]}"]
+    return seen + diff or [f"order {[r[0] for r in got]} != {[r[0] for r in EXPECT]}"]
 
 
 DAY = "target_epoch = utc_epoch(target_date)"
-INC_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol\n"
-BAL_JOIN = "            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol\n"
-PREV = "            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?\n"
-INC_LATEST = ("ORDER BY filing_epoch DESC,\n"
-              "                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn\n"
-              "            FROM income_cache\n" + INC_JOIN)
-BAL_LATEST = ("ORDER BY filing_epoch DESC,\n"
-              "                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,\n"
-              "                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,\n"
-              "                    totalStockholdersEquity DESC NULLS LAST) AS rn\n"
-              "            FROM balance_cache\n" + BAL_JOIN)
 CURR = "FROM {} WHERE avail_epoch <= ? AND public_epoch > ?"
 
 
@@ -201,13 +233,9 @@ def cut(table, curr=False):
     return [(old, old.replace("avail_epoch <= ?", "filing_epoch <= ?", 1))]
 
 
-def prev(join, where):
-    return [(join + PREV, join + where)]
-
-
 def upto(cut):
     """The year before as the latest row up to an epoch, whatever the current one's."""
-    return f"            WHERE ? + ? > 0 AND {cut}\n"
+    return f'.replace("{PRIOR_WINDOW}", "{cut}")'
 
 
 # name: [(old, new), ...]; every `old` must occur once in the source
@@ -226,20 +254,14 @@ MUTANTS = {
        for t in ("income", "balance", "cashflow")},
     "a 365-day age bound": [("MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 365")],
     "a 401-day age bound": [("MAX_PUBLIC_AGE_DAYS = 400", "MAX_PUBLIC_AGE_DAYS = 401")],
-    "the income year before made public before the age bound":
-        prev(INC_JOIN, upto(f"avail_epoch <= {ep(back(400))}")),
-    "the balance year before made public before the age bound":
-        prev(BAL_JOIN, upto(f"avail_epoch <= {ep(back(400))}")),
-    "the income year before on the old period-end cut": prev(INC_JOIN, upto(f"filing_epoch <= {ep(back(445))}")),
-    "the balance year before on the old period-end cut": prev(BAL_JOIN, upto(f"filing_epoch <= {ep(back(445))}")),
-    **{f"the {t} year before {label}": prev(join, f"            WHERE filing_epoch BETWEEN curr_epoch - {hi} AND curr_epoch - {lo}\n")
-       for t, join in (("income", INC_JOIN), ("balance", BAL_JOIN))
-       for label, hi, lo in (("a day or more back", "?", "LEAST(?, 86400)"), ("over 300 days back", "?", "? + 86400"),
-                             ("under 430 days back", "? - 86400", "?"), ("up to 860 days back", "2 * ?", "?"))},
-    **{f"the {t} current year as its own year before": prev(join, upto("filing_epoch <= curr_epoch"))
-       for t, join in (("income", INC_JOIN), ("balance", BAL_JOIN))},
-    "the earliest income year before": [(INC_LATEST, INC_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
-    "the earliest balance year before": [(BAL_LATEST, BAL_LATEST.replace("filing_epoch DESC", "filing_epoch ASC"))],
+    **{f"the {t} year before {label}": prior_call(f"{t}_cache", edit) for t in ("income", "balance") for label, edit in (
+        ("made public before the age bound", upto(f"t.avail_epoch <= {ep(back(400))}")),
+        ("on the old period-end cut", upto(f"t.filing_epoch <= {ep(back(445))}")),
+        ("as the current year itself", upto("t.filing_epoch <= cur.curr_epoch")),
+        ("as the earliest row", EARLIEST), ("in any currency", ANY_CURRENCY), ("never in no currency", NULLS_APART))},
+    **{f"the {t} year before {label}": prior_call(f"{t}_cache", **days) for t in ("income", "balance") for label, days in (
+        ("a day or more back", {"min_days": 1}), ("over 300 days back", {"min_days": 301}),
+        ("under 430 days back", {"max_days": 429}), ("up to 860 days back", {"max_days": 860}))},
 }
 
 
