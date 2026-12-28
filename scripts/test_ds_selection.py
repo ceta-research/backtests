@@ -26,6 +26,7 @@ PATH = os.path.join(ROOT, "dividend-sustainability", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from bulk_rows import insert_rows  # noqa: E402
 from test_low_debt_selection import REASONS, mutant_results  # noqa: E402
 from window_mutants import ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call  # noqa: E402
 
@@ -194,13 +195,14 @@ def db(companies):
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     cache = {"inc": "income_cache", "bal": "balance_cache", "fr": "ratios_cache", "cf": "cashflow_cache",
              "roe": "metrics_cache"}
+    filed = {t: [] for t in cache}
     for s, (rows, _) in companies.items():
         for t, end, public, v in rows:
-            vals = [v, 5e9] if t == "roe" else list(v)
-            marks = ", ".join("?" * len(vals))
-            con.execute(f"INSERT INTO {cache[t]} VALUES (?, {marks}, ?, 'FY', ?, ?)", [s, *vals, ep(end), ep(public), ep(public)])
-        con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(NEXT)])
-        con.execute("INSERT INTO isin_map VALUES (?, NULL, TRUE, TRUE)", [s])
+            filed[t].append((s, *([v, 5e9] if t == "roe" else v), ep(end), "FY", ep(public), ep(public)))
+    for t, rows in filed.items():
+        insert_rows(con, cache[t], rows)
+    insert_rows(con, "prices_cache", [(s, ep(NEXT), 5.0, 1e6) for s in companies])
+    insert_rows(con, "isin_map", [(s, None, True, True) for s in companies])
     return con
 
 
@@ -208,11 +210,11 @@ def failures(src):
     """The whole book against EXPECT, which holds more lines than the topic's cut, then the cut itself."""
     guard = SeenGuard(REASONS)
     try:
-        mod = load(src)
+        mod, con = load(src), db(COMPANIES)
         cut, mod.MAX_STOCKS = mod.MAX_STOCKS, len(COMPANIES)
-        got = [tuple(r) for r in mod.screen_stocks(db(COMPANIES), D, FLOOR, offset_days=1, guard=guard)]
+        got = [tuple(r) for r in mod.screen_stocks(con, D, FLOOR, offset_days=1, guard=guard)]
         mod.MAX_STOCKS = cut
-        top = [tuple(r) for r in mod.screen_stocks(db(COMPANIES), D, FLOOR, offset_days=1)]
+        top = [tuple(r) for r in mod.screen_stocks(con, D, FLOOR, offset_days=1)]
     except Exception as e:  # reported as an error: main() does not count it as a caught mutant
         return [f"error: {type(e).__name__}: {e}"]
     seen = guard.failures(UNPAIRED, D) + ([] if len(got) > cut == len(top) and top == got[:cut] else [f"cut {len(top)}"])

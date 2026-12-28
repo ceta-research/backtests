@@ -44,7 +44,8 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V3_LISTED, prior_fy_sql, prior_year_guard, record_unpaired)
+                        LagRule, LAG_RULES_V3_LISTED, INCOME_FIGURES, BALANCE_FIGURES, largest_first,
+                        newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -239,12 +240,6 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
     target_epoch = utc_epoch(target_date)
     fresh_since_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    income = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM inc_curr WHERE rn = 1"
-    balance = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM bal_curr WHERE rn = 1"
-    income_order = "netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST"
-    balance_order = ("totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST, "
-                     "totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST, "
-                     "totalStockholdersEquity DESC NULLS LAST")
     inputs = f"""
         WITH
         -- Latest public financial ratios
@@ -279,20 +274,20 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
         inc_curr AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    {income_order}, reportedCurrency DESC NULLS LAST) AS rn
+                    {largest_first(INCOME_FIGURES)}, reportedCurrency DESC NULLS LAST) AS rn
             FROM income_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        inc_prev AS ({prior_fy_sql("income_cache", income, ("netIncome", "grossProfit", "revenue"), income_order)}),
+        inc_prev AS ({prior_fy_sql("income_cache", newest_year_sql("inc_curr"), INCOME_FIGURES,
+                                   largest_first(INCOME_FIGURES))}),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
                 longTermDebt, totalStockholdersEquity, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    {balance_order}, reportedCurrency DESC NULLS LAST) AS rn
+                    {largest_first(BALANCE_FIGURES)}, reportedCurrency DESC NULLS LAST) AS rn
             FROM balance_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        bal_prev AS ({prior_fy_sql("balance_cache", balance,
-                                   ("totalAssets", "totalCurrentAssets", "totalCurrentLiabilities",
-                                    "longTermDebt", "totalStockholdersEquity"), balance_order)}),
+        bal_prev AS ({prior_fy_sql("balance_cache", newest_year_sql("bal_curr"), BALANCE_FIGURES,
+                                   largest_first(BALANCE_FIGURES))}),
         eligible AS (
             SELECT fr.symbol, fr.dividendPayoutRatio, fr.debtToEquityRatio, fr.dividendYield,
                 cf.freeCashFlow, cf.commonDividendsPaid, km.returnOnEquity, km.marketCap

@@ -44,7 +44,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED,
-                        prior_fy_sql, prior_year_guard, record_unpaired)
+                        newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -187,7 +187,6 @@ def screen_stocks(con, target_date, mktcap_min, guard=None):
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM rev_c WHERE rn = 1"
     inputs = f"""
         WITH rev_c AS (
             SELECT symbol, revenue, filing_epoch, reportedCurrency,
@@ -198,7 +197,7 @@ def screen_stocks(con, target_date, mktcap_min, guard=None):
         ),
         rev_p AS (
             SELECT symbol, revenue AS prior_revenue, prior_guard
-            FROM ({prior_fy_sql("income_cache", current, ("revenue",), "revenue DESC NULLS LAST")})
+            FROM ({prior_fy_sql("income_cache", newest_year_sql("rev_c"), ("revenue",), "revenue DESC NULLS LAST")})
         ),
         km AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,

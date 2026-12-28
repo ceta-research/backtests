@@ -112,7 +112,7 @@ def warehouse(lines, industry_each=False):
                 " currency VARCHAR, isin VARCHAR, cik VARCHAR, country VARCHAR, marketCap DOUBLE)")
     con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch UINTEGER, adjClose DOUBLE, close DOUBLE,"
                 " volume DOUBLE)")
-    inc, cash, bal, prof = [], [], [], []
+    inc, cash, bal, prof, metrics, ratios = [], [], [], [], [], []
     for s, spec in lines.items():
         for d, v, ccy in spec["rows"]:
             key = (s, "FY", d.isoformat(), ep(d), ccy)
@@ -121,12 +121,13 @@ def warehouse(lines, industry_each=False):
             bal.append((*key, 300.0, 200.0))
         prof.append((s, f"Company {s}", "NYSE", "Industrials", f"Industry {s}" if industry_each else "Machinery",
                      False, False, False, True, "USD", None, None, "US", spec["cap"]))
-        con.execute("INSERT INTO key_metrics_ttm VALUES (?, 0.3, ?)", [s, spec["cap"]])
-        con.execute("INSERT INTO financial_ratios_ttm VALUES (?, 0.2, 0.3)", [s])
-        con.execute("INSERT INTO stock_eod SELECT ?, current_date - CAST(i AS INTEGER), epoch(current_date - CAST(i AS"
-                    " INTEGER)), 20, 20, 1e6 FROM range(0, 15) t(i)", [s])
-    for table, rows in (("income_statement", inc), ("cash_flow_statement", cash), ("balance_sheet", bal), ("profile", prof)):
+        metrics.append((s, 0.3, spec["cap"]))
+        ratios.append((s, 0.2, 0.3))
+    for table, rows in (("income_statement", inc), ("cash_flow_statement", cash), ("balance_sheet", bal), ("profile", prof),
+                        ("key_metrics_ttm", metrics), ("financial_ratios_ttm", ratios)):
         insert_rows(con, table, rows)
+    con.execute("INSERT INTO stock_eod SELECT symbol, d, epoch(d), 20, 20, 1e6 FROM profile,"
+                " (SELECT current_date - CAST(i AS INTEGER) AS d FROM range(0, 15) t(i))")
     con.execute("CREATE TABLE delisted_companies(symbol VARCHAR, delistedDate DATE)")
     return con
 

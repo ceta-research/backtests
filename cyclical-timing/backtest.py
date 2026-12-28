@@ -47,7 +47,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V3_LISTED, prior_fy_sql, prior_year_guard, record_unpaired,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -241,11 +241,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
 
 # The signal and the picks compare each line's newest public year with its own prior fiscal year.
-CURRENT_REVENUE = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM rev_current WHERE rn = 1"
 REVENUE_YEARS = f"""
         rev_current AS ({latest_fy_sql("revenue_cache", "revenue AS rev_current, filing_epoch, reportedCurrency",
                         "revenue DESC NULLS LAST, reportedCurrency DESC NULLS LAST", "public")}),
-        rev_prior AS ({prior_fy_sql("revenue_cache", CURRENT_REVENUE, ("revenue",), "revenue DESC NULLS LAST")})"""
+        rev_prior AS ({prior_fy_sql("revenue_cache", newest_year_sql("rev_current"), ("revenue",), "revenue DESC NULLS LAST")})"""
 
 
 def _signal_sql(cap_test, events=False, unpaired=False):

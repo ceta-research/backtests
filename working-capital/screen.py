@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
-from data_utils import prior_fy_sql
+from data_utils import newest_year_sql, prior_fy_sql
 
 # Signal parameters (match backtest.py)
 WC_RATIO_MAX = 0.50
@@ -38,7 +38,6 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
     else:
         exchange_filter = ""
 
-    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM inc_current WHERE rn = 1"
     sql = f"""
         WITH bs_latest AS (
             SELECT symbol,
@@ -62,7 +61,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
                     reportedCurrency DESC NULLS LAST) AS rn
             FROM revenues
         ),
-        inc_prior AS ({prior_fy_sql("revenues", current, ("revenue",), "revenue DESC NULLS LAST")})
+        inc_prior AS ({prior_fy_sql("revenues", newest_year_sql("inc_current"), ("revenue",), "revenue DESC NULLS LAST")})
         SELECT b.symbol, p.companyName, p.exchange, p.sector,
             ROUND(b.workingCapital / ic.revenue, 3) AS wc_to_revenue,
             ROUND(k.returnOnEquityTTM * 100, 2) AS roe_pct,

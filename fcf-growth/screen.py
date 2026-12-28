@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
-from data_utils import prior_fy_sql
+from data_utils import newest_year_sql, prior_fy_sql
 
 # Signal parameters (match backtest.py)
 FCF_GROWTH_MIN = 0.15
@@ -39,7 +39,6 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         exchange_filter = ""
 
     # Use FY data for consistency with backtest (TTM FCF data may be sparse)
-    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM cf_current WHERE rn = 1"
     sql = f"""
         WITH cash_flows AS (
             SELECT symbol, freeCashFlow, operatingCashFlow, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
@@ -53,7 +52,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
                     operatingCashFlow DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM cash_flows
         ),
-        cf_prior AS ({prior_fy_sql("cash_flows", current, ("freeCashFlow", "operatingCashFlow"),
+        cf_prior AS ({prior_fy_sql("cash_flows", newest_year_sql("cf_current"), ("freeCashFlow", "operatingCashFlow"),
                                    "freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST")}),
         growth AS (
             SELECT cc.symbol,

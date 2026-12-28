@@ -19,7 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
-from data_utils import prior_fy_sql
+from data_utils import newest_year_sql, prior_fy_sql
 
 # Signal parameters (match backtest.py)
 EXCESS_GROWTH_MIN = 0.10  # 10pp above sector median
@@ -43,7 +43,6 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         sym_subquery = "(SELECT DISTINCT symbol FROM profile)"
         exchange_filter = ""
 
-    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM rev_curr WHERE rn = 1"
     sql = f"""
         WITH revenues AS (
             SELECT symbol, revenue, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
@@ -58,7 +57,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
                     reportedCurrency DESC NULLS LAST) AS rn
             FROM revenues
         ),
-        rev_prior AS ({prior_fy_sql("revenues", current, ("revenue",), "revenue DESC NULLS LAST")}),
+        rev_prior AS ({prior_fy_sql("revenues", newest_year_sql("rev_curr"), ("revenue",), "revenue DESC NULLS LAST")}),
         growth AS (
             SELECT rc.symbol, p.sector,
                 (rc.revenue - rp.revenue) / rp.revenue AS rev_growth

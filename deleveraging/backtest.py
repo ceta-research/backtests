@@ -42,7 +42,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V3_LISTED, prior_fy_sql, prior_year_guard, record_unpaired,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations,
@@ -232,7 +232,6 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
 def _candidates_sql(cap_test, events=False, unpaired=False):
     """Read the picks, check M events or unpaired lines. The cap test uses cap_used after ranking by raw cap."""
-    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM current_fy WHERE rn = 1"
     change = "(cf.de_current - pf.debtToEquityRatio) / pf.debtToEquityRatio"
     if unpaired:
         cols = "pf.prior_guard"
@@ -245,7 +244,8 @@ def _candidates_sql(cap_test, events=False, unpaired=False):
     return f"""
         WITH current_fy AS ({latest_fy_sql("ratios_cache", "debtToEquityRatio AS de_current, filing_epoch, reportedCurrency",
                         "debtToEquityRatio DESC NULLS LAST, reportedCurrency DESC NULLS LAST", "public")}),
-        prior_fy AS ({prior_fy_sql("ratios_cache", current, ("debtToEquityRatio",), "debtToEquityRatio DESC NULLS LAST")}),
+        prior_fy AS ({prior_fy_sql("ratios_cache", newest_year_sql("current_fy"), ("debtToEquityRatio",),
+                                   "debtToEquityRatio DESC NULLS LAST")}),
         km AS ({checked_metrics_sql("returnOnEquity")})
         SELECT cf.symbol, {cols}
         FROM current_fy cf

@@ -5000,6 +5000,9 @@ PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
 # 180 days, so such a row is public whenever the current one is.
 PRIOR_FY_MIN_DAYS = 300
 PRIOR_FY_MAX_DAYS = 430
+# The figures an F-Score reads from an income statement and from a balance sheet, in the order that breaks a same-day tie.
+INCOME_FIGURES = ("netIncome", "grossProfit", "revenue")
+BALANCE_FIGURES = ("totalAssets", "totalCurrentAssets", "totalCurrentLiabilities", "longTermDebt", "totalStockholdersEquity")
 
 
 def latest_fy_sql(table, columns, order, age=None, *, alias="", join=""):
@@ -5025,6 +5028,16 @@ def checked_metrics_sql(*figures, age=None):
     return latest_fy_sql("metrics_cache", f"{cols}m.marketCap, m.filing_epoch, {cap_used_sql()} AS cap_used",
                          order, age, alias="m",
                          join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
+
+
+def largest_first(figures):
+    """The ORDER BY text that takes the largest of each figure in turn, a missing one last."""
+    return ", ".join(f"{c} DESC NULLS LAST" for c in figures)
+
+
+def newest_year_sql(ranked):
+    """prior_fy_sql's `current` from a CTE that ranks each symbol's FY rows newest first in rn."""
+    return f"SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM {ranked} WHERE rn = 1"
 
 
 def prior_fy_sql(table, current, cols, order, min_days=PRIOR_FY_MIN_DAYS, max_days=PRIOR_FY_MAX_DAYS):

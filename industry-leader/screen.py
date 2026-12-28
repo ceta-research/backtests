@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
-from data_utils import prior_fy_sql, screen_ordinary_sql, screen_traded_sql
+from data_utils import newest_year_sql, prior_fy_sql, screen_ordinary_sql, screen_traded_sql
 
 # Signal parameters (match backtest.py)
 INDUSTRY_GROWTH_MIN = 0.05
@@ -37,7 +37,6 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
     else:
         exchange_filter = ""
 
-    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM latest_rev WHERE rn = 1"
     sql = f"""
         WITH revenues AS (
             SELECT symbol, revenue, date AS filing_date, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
@@ -56,7 +55,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
               AND {screen_traded_sql("i.symbol")}
               {exchange_filter}
         ),
-        prior_rev AS ({prior_fy_sql("revenues", current, ("revenue",), "revenue DESC NULLS LAST")}),
+        prior_rev AS ({prior_fy_sql("revenues", newest_year_sql("latest_rev"), ("revenue",), "revenue DESC NULLS LAST")}),
         company_growth AS (
             SELECT c.symbol, c.companyName, c.exchange, c.industry,
                 c.revenue, c.filing_date,
