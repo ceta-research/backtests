@@ -70,12 +70,13 @@ def _source_day(row, field, symbol):
 
 
 def _snapshot_batches(rows):
+    acquired_at = int(time.time())
     batches = defaultdict(dict)
     mismatches = 0
     for row in rows:
         stamp = row["fetchedAtEpoch"]
-        if stamp is None:
-            continue
+        if type(stamp) is not int or not 0 < stamp <= acquired_at:
+            raise ValueError(f"Invalid snapshot fetchedAtEpoch {stamp!r}, expected an integer from 1 to {acquired_at}")
         symbol = (row["symbol"] or "").strip()
         if not symbol:
             raise ValueError(f"Missing symbol in snapshot {stamp}")
@@ -132,6 +133,13 @@ def _change_log(rows):
     return log, mismatches, paramount
 
 
+def _last_change(log, symbol, day):
+    """True for an admission, False for a removal, None for no change through day."""
+    history = log.get(symbol, {})
+    last = max((d for d in history if d <= day), default=None)
+    return history.get(last)
+
+
 def _snapshot_transitions(log, batches):
     """Bound a one-for-one ticker switch by the observations on either side.
 
@@ -145,17 +153,17 @@ def _snapshot_transitions(log, batches):
         lost = old.keys() - new.keys()
         if not lost:
             continue
+        lo, hi = utc_date(before), utc_date(after)
         for symbol in sorted(lost):
-            changes = log.get(symbol, {})
-            last = max((d for d in changes if d <= utc_date(after)), default=None)
-            if last and not changes[last]:
+            if _last_change(log, symbol, hi) is False:
                 continue
             cik = old[symbol][0]
             old_lines = [s for s in old if old[s][0] == cik]
             new_lines = [s for s in new if new[s][0] == cik]
             if cik and len(old_lines) == len(new_lines) == 1 and new_lines[0] not in old:
                 replacement = new_lines[0]
-                lo, hi = utc_date(before), utc_date(after)
+                if _last_change(log, replacement, lo):
+                    raise ValueError(f"{replacement}: admission contradicts snapshot {before}")
                 _derived_change(log, symbol, hi, False)
                 _derived_change(log, replacement, hi, True)
                 gaps.append((symbol, lo, hi))
@@ -276,7 +284,6 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
     snapshots = client.query("""
         SELECT symbol, cik, dateFirstAdded, dateFirstAddedEpoch, fetchedAtEpoch
         FROM sp500_constituent_history
-        WHERE fetchedAtEpoch IS NOT NULL
     """, verbose=verbose)
     symbols, paramount = load_membership(con, changes, snapshots)
     sp500_sym_filter = f"symbol IN ({_sql_list(symbols)})"
@@ -325,6 +332,10 @@ def fetch_data(client, rebalance_dates, verbose=False, lag=None):
         raise ValueError("No FY market caps")
     print(f"    -> {count:,} market cap rows")
     lag.load(client, con, None, ["ratios_cache", "metrics_cache"], sp500_sym_filter, verbose=verbose)
+    profile_symbols = {row["symbol"] for row in profiles}
+    exchange_symbols = {s for s, in con.execute("SELECT symbol FROM lag_line").fetchall()}
+    if profile_symbols != exchange_symbols:
+        raise ValueError(f"Inconsistent profile and exchange coverage for {sorted(profile_symbols ^ exchange_symbols)}")
 
     # The vendor sometimes uses its first later quote to price earlier earnings.
     # This guard requires coverage by the fiscal year end, not just at a rebalance.

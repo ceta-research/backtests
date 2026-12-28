@@ -82,9 +82,42 @@ class Membership(unittest.TestCase):
     def test_snapshot_bounds_do_not_invent_a_switch_date(self):
         con = self.load([event(FY, "OLD")], [member("OLD", FY, DAY, "001"), member("NEW", FY, EXIT, "1")])
         self.assertEqual(study.reconstruct_sp500_at_date(con, FY), {"OLD"})
+        self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"OLD"})
         self.assertEqual(study.reconstruct_sp500_at_date(con, EXIT), {"NEW"})
         with self.assertRaisesRegex(ValueError, "OLD"):
             study.reconstruct_sp500_at_date(con, DAY + timedelta(days=1))
+
+    def test_inferred_switch_requires_an_inactive_replacement_at_the_first_snapshot(self):
+        snapshots = [member("OLD", FY, DAY, "001"), member("NEW", FY, EXIT, "1")]
+        closed = [event(FY, "NEW"), event(DAY - timedelta(days=1), "OLD", "NEW")]
+        conflicts = {
+            "already active": [event(FY, "NEW"), event(FY, "OLD")],
+            "readmitted that day": [*closed, event(DAY, "NEW")],
+            "removed later": [event(FY, "NEW"), event(DAY + timedelta(days=1), remove="NEW")],
+        }
+        for order in (1, -1):
+            for case, changes in conflicts.items():
+                with self.subTest(order=order, case=case), self.assertRaisesRegex(ValueError, "NEW"):
+                    self.load(changes[::order], snapshots[::order])
+            con = self.load(closed[::order], snapshots[::order])
+            self.assertEqual(study.reconstruct_sp500_at_date(con, FY), {"NEW"})
+            self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"OLD"})
+            self.assertEqual(study.reconstruct_sp500_at_date(con, EXIT), {"NEW"})
+
+    def test_snapshot_fetch_epochs_are_positive_integers_through_acquisition(self):
+        first = date(1965, 1, 1)
+        changes = [event(first, "A")]
+        earlier = member("A", first, DAY)
+        cutoff = ep(EXIT) + 60
+        with patch.object(study, "time") as clock:
+            clock.time.return_value = cutoff
+            with self.subTest(stamp=cutoff):
+                con = self.load(changes, [earlier, member("A", first, fetchedAtEpoch=cutoff)])
+                self.assertEqual(con.execute("SELECT fetched_at FROM membership_source").fetchone(), (cutoff,))
+                clock.time.assert_called_once_with()
+            for stamp in (0, -1, 4294967295, cutoff + 1, cutoff - 0.5, True, str(cutoff), None):
+                with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "fetchedAtEpoch"):
+                    self.load(changes, [earlier, member("A", first, fetchedAtEpoch=stamp)])
 
     def test_placeholder_cik_cannot_establish_a_ticker_switch(self):
         snapshots = [member("OLD", FY, DAY, "N/A"), member("NEW", FY, EXIT, "N/A")]
@@ -117,9 +150,10 @@ class Membership(unittest.TestCase):
         snapshots = [member("OLD", FY, DAY - timedelta(days=1), "001"),
                      member("CLASS", FY, DAY - timedelta(days=1), "1"),
                      member("NEW", FY, cik="1"), member("CLASS", FY, cik="1")]
-        con = self.load(changes, snapshots)
-        self.assertEqual(study.reconstruct_sp500_at_date(con, FY), {"OLD", "CLASS"})
-        self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"NEW", "CLASS"})
+        for order in (1, -1):
+            con = self.load(changes, snapshots[::order])
+            self.assertEqual(study.reconstruct_sp500_at_date(con, FY), {"OLD", "CLASS"})
+            self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"NEW", "CLASS"})
         with self.assertRaisesRegex(ValueError, "OLD"):
             self.load(changes, snapshots + [member("OLD", FY, cik="2")])
 
@@ -295,6 +329,12 @@ class Reads(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "OLD"):
             self.fetch(rows)
 
+    def test_fetch_cannot_silently_discard_an_undated_snapshot(self):
+        rows = source()
+        rows["sp500_constituent_history"].append(member("STAY", FY, fetchedAtEpoch=None))
+        with self.assertRaisesRegex(ValueError, "fetchedAtEpoch"):
+            self.fetch(rows)
+
     def test_reused_symbol_does_not_take_a_different_issuers_profile(self):
         rows = source()
         rows["historical_sp500_constituent"].append(
@@ -413,17 +453,20 @@ class Reads(unittest.TestCase):
         self.assertEqual(study.screen_low_pe(con, DAY, {"STAY", "OLD"}), [("STAY", 5.0, 1e9)])
 
     def test_rank_companies_before_limit_and_filter_only_the_latest_readable_fy(self):
-        con = self.fetch(source())
-        names = [f"L{i:03}" for i in range(102)]
-        add_ratios(con, [(s, 1 + i / 1000, ep(FY), ep(DAY)) for i, s in enumerate(names)])
-        con.executemany("INSERT INTO first_price VALUES (?, ?)", [(s, ep(FY)) for s in names])
-        con.executemany("INSERT INTO companies VALUES (?, ?)",
-                        [(s, "cik:1" if i < 2 else "symbol:" + s) for i, s in enumerate(names)])
-        add_ratios(con, [("L002", 15, ep(FY) + 1, ep(DAY)), ("L003", 0, ep(FY) + 1, ep(DAY) + 1)])
-        got = study.screen_low_pe(con, DAY, set(names))
-        self.assertEqual([s for s, _, _ in got], [names[0], *names[3:]])
-        next_day = study.screen_low_pe(con, DAY + timedelta(days=1), set(names))
-        self.assertEqual([s for s, _, _ in next_day], [names[0], *names[4:]])
+        names = [f"L{i:03}" for i in range(103)]
+        # L000 and L001 share a company. L101 and L102 tie for the last place.
+        ratios = [(s, 1 + min(i, 101) / 1000, ep(FY), ep(DAY)) for i, s in enumerate(names)]
+        ratios += [("L002", 15, ep(FY) + 1, ep(DAY)), ("L003", 0, ep(FY) + 1, ep(DAY) + 1)]
+        companies = [(s, "cik:1" if i < 2 else "symbol:" + s) for i, s in enumerate(names)]
+        for order in (1, -1):
+            con = self.fetch(source())
+            add_ratios(con, ratios[::order])
+            insert_rows(con, "first_price", [(s, ep(FY)) for s in names[::order]])
+            insert_rows(con, "companies", companies[::order])
+            got = study.screen_low_pe(con, DAY, set(names))
+            self.assertEqual([s for s, _, _ in got], [names[0], *names[3:-1]])
+            next_day = study.screen_low_pe(con, DAY + timedelta(days=1), set(names))
+            self.assertEqual([s for s, _, _ in next_day], [names[0], *names[4:]])
 
     def test_return_contributors_match_each_book_and_method(self):
         con = self.fetch(source())
@@ -553,16 +596,54 @@ class Reads(unittest.TestCase):
                 self.assertEqual(list(Path(tmp).iterdir()), [dest])
 
     def run_cli(self, wh, mode):
-        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as output, \
-                patch.object(study, "generate_rebalance_dates", return_value=[DAY, EXIT, LAST]), \
-                patch.object(study, "CetaResearch", return_value=FakeClient(wh)):
+        with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "summary.json"
+            text = self.invoke_cli(FakeClient(wh), mode, dest)
+            return json.loads(dest.read_text()), text
+
+    def invoke_cli(self, client, mode, dest):
+        with contextlib.redirect_stdout(io.StringIO()) as output, \
+                patch.object(study, "generate_rebalance_dates", return_value=[DAY, EXIT, LAST]), \
+                patch.object(study, "CetaResearch", return_value=client):
             args = ["backtest.py", "--output", str(dest), "--exit-method", mode, "--no-next-day", "--verbose"]
             if mode != "ltp":
                 args.append("--no-costs")
             with patch("sys.argv", args):
                 study.main()
-            return json.loads(dest.read_text()), output.getvalue()
+            return output.getvalue()
+
+    def test_inconsistent_exchange_coverage_preserves_previous_summary(self):
+        class IncompleteClient(FakeClient):
+            def query(self, sql, **kw):
+                if "SELECT DISTINCT symbol, cik FROM profile" in sql and missing_profile:
+                    sql += f" AND symbol <> '{missing_profile}'"
+                if "SELECT symbol, exchange FROM profile" in sql and missing_exchange:
+                    if missing_exchange == "all":
+                        return b""
+                    sql += f" AND symbol <> '{missing_exchange}'"
+                return super().query(sql, **kw)
+
+        wh = self.warehouse(source())
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "summary.json"
+            previous = b'{"quarterly_returns": [{"spy": 1.0}]}\n'
+            for missing_profile, missing_exchange in ((None, "all"), (None, "OLD"), ("OLD", None), ("STAY", "OLD")):
+                with self.subTest(profile=missing_profile, exchange=missing_exchange):
+                    dest.write_bytes(previous)
+                    with self.assertRaisesRegex(ValueError, "exchange.*OLD"):
+                        self.invoke_cli(IncompleteClient(wh), "drop", dest)
+                    self.assertEqual(dest.read_bytes(), previous)
+
+    def test_absent_profile_and_unsupported_exchange_stay_unread(self):
+        rows = source()
+        rows["profile"] = [r for r in rows["profile"] if r["symbol"] != "OLD"]
+        for row in rows["profile"]:
+            row["exchange"] = "UNKNOWN"
+        saved, _ = self.run_cli(self.warehouse(rows), "drop")
+        self.assertEqual(saved["lag_rule"]["counts"]["unread"], {"UNKNOWN": 2, "none": 1})
+        for period in saved["quarterly_returns"]:
+            for key in ("biased_book", "unbiased_book"):
+                self.assertEqual(period[key]["holdings"], [])
 
     def test_one_sided_spy_returns_print_the_available_capture_and_save(self):
         wh = self.warehouse(source())
