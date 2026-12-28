@@ -1194,7 +1194,7 @@ BENCH_FROM = "WHERE symbol = '{benchmark_symbol}'\n              AND trade_date 
 SIM_TAIL = "offset_days=offset_days, ltp=ltp\n            ) if invested else None"
 CASH = "if n_entered < MIN_PAIRS_ACTIVE or not pairs:"
 SLICE = 'pairs   = yd["pairs"][:n_pairs]'
-VOL = ("def compute_spread_vol_during_formation", "def simulate_pair_trades")
+VOL = ("def compute_spread_vol_during_formation", "def daily_z")
 VOL_WINDOW = "WHERE trade_date >= '{fs}' AND trade_date <= '{fe}'"
 VOL_MIN = "if not row or row[0] is None or row[1] < 100:"
 TABLE_MIN = "if len(port_returns) < 3:"
