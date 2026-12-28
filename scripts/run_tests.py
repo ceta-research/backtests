@@ -10,7 +10,7 @@ import tempfile
 import time
 from collections import deque
 
-from shares import SHARES
+from shares import SHARES, part_slice
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 GRACE = 5   # seconds a stopped test and its children have to clean up
@@ -174,6 +174,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--timeout", type=float, default=3600)
+    parser.add_argument("--part", type=part_slice, metavar="i/n", help="run every n-th process from the i-th")
     parser.add_argument("tests", nargs="*")
     args = parser.parse_args()
     if args.jobs < 1:
@@ -181,6 +182,10 @@ def main():
     if not args.timeout > 0:   # nan too
         parser.error("--timeout must be over 0")
     pending = plan(parser, args.tests)
+    if args.part:
+        every = list(pending)
+        pending = deque(every[args.part])
+        print(f"Part: {len(pending)} of {len(every)} processes")
     sys.stdout.reconfigure(errors="replace")   # a failed test's output may hold what this terminal can't show
     start = time.monotonic()
     results, stopped = run(pending, args.jobs, args.timeout)
