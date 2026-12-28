@@ -2152,9 +2152,10 @@ FACTOR_HAND_RULE_V4 = ("each band flag on window bars whose close-basis swap mov
                        "their fill records")
 FILL_HAND_RULE = ("each LTP fill whose holding spans a split or consolidation adjClose missed, once the correction "
                   "moves its leg's excess by review_min_pp or more, is " + _HAND_BOOKING +
-                  "a fill's adjClose return is its ltp over the entry price; a rebuilt fill may book that return "
-                  "times the missed ratio, since adjClose carries the dividends; the fill keeps its prices and flags, "
-                  "and its hand key holds what it booked; fills left off the list book the basis their fill records")
+                  "a fill's adjClose return is its ltp over the entry price; a rebuilt fill may book its ltp "
+                  "times the missed ratio over the entry price, since adjClose carries the dividends; the fill keeps "
+                  "its prices and flags, and its hand key holds what it booked; fills left off the list book the basis "
+                  "their fill records")
 
 
 def _hand_entries(rows):

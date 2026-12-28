@@ -178,6 +178,7 @@ What each check changes, before the detail below:
     - A window event or fill records `hand_stale`.
     - A flagged window span has a list entry and the file fails to book it as listed. A new window entry without a flag still needs a manual rerun.
     - A listed fill in an `ltp` or `both` file is missing from the file's own fill list, lacks a booking, books the wrong kind or return, was checked against a return the code's entry no longer holds, or has another return in `holdings_full`.
+    - A holding on the fill list left on a window bar instead, and the window list has no entry for it. A bar the vendor adds later can cause this.
     - A window or fill booking has lost its entry in the code's list for that version. A change of exit date also breaks the match.
     - The period returns fail to reproduce the leg's CAGR or excess.
 - **L, large moves.** Every held name whose return on the window bars is above +100% or below -50% is listed with both bars. Nothing is changed. The losses are listed too, because a bad bar at a window start is the exit of one period and the entry of the next. An exit filled at the last traded price gets the same test: these topics book a fill of any size, and the `ltp` block lists each fill above +100% or below -50% (`ltp.large_moves`) and flags it on the fill.

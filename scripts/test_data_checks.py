@@ -3726,8 +3726,9 @@ DC4_RULE_ENDS = ("each band flag on window bars whose close-basis swap moves its
                  "bound: fill_hand books the reviewed ones, the rest book the basis their fill records")
 FILL_RULE_ENDS = ("each LTP fill whose holding spans a split or consolidation adjClose missed, once the correction moves "
                   "its leg's excess by review_min_pp or more, is ",
-                  "a fill's adjClose return is its ltp over the entry price; a rebuilt fill may book that return times "
-                  "the missed ratio, since adjClose carries the dividends; the fill keeps its prices and flags, and its "
+                  "a fill's adjClose return is its ltp over the entry price; a rebuilt fill may book its ltp times "
+                  "the missed ratio over the entry price, since adjClose carries the dividends; the fill keeps its "
+                  "prices and flags, and its "
                   "hand key holds what it booked; fills left off the list book the basis their fill records")
 NO_V4_ROWS = "FACTOR_HAND_V4 = ("   # where a row that only dc-4 books goes in data_utils.py
 
@@ -4138,15 +4139,14 @@ def fill_unit_failures(m=du):
 
 def fill_list_failures(m=du):
     """dc-4's fill list: ACO-Y.TO's entry books twice its fill's return factor, checked against the fill's own return;
-    every entry is well formed, carries evidence and names a span no other entry of either list holds."""
+    every entry is well formed, carries evidence and names a span no other fill entry holds."""
     f = []
     entries = m.DATA_CHECKS_V4["fill_hand"]["entries"]
     aco = [e for e in entries if e["symbol"] == ACO[0]]
     want = (ACO[1].isoformat(), ACO[2].isoformat(), "rebuilt", ACO_BOOKED, round(ACO_RAW, 6), ["dividend-growth/TSX"])
     if [(e["rebalance_date"], e["exit_date"], e["kind"], e["booked"], e["return_adj"], e["found_in"]) for e in aco] != [want]:
         f.append(f"ACO-Y.TO's entry {aco}, want {want}")
-    spans = [(e["symbol"], e["rebalance_date"], e["exit_date"])
-             for e in entries + m.DATA_CHECKS_V4["factor_hand"]["entries"]]
+    spans = [(e["symbol"], e["rebalance_date"], e["exit_date"]) for e in entries]
     if len(set(spans)) != len(spans):
         f.append("a span is listed twice")
     for e in entries:
@@ -4184,7 +4184,8 @@ def fill_review_failures(fr=None):
     a drop file, which has none. Refused: a dc-4 file with no fill list and a dc-1 or dc-3 file with one; recorded terms
     that aren't the code's; a hand_stale fill; a listed fill left unbooked, booked at another value or kind, checked
     against another reviewed return, booked otherwise in holdings_full, or off the file's own list; a booking whose span
-    left the code's list or moved its exit date; and a fill booked by hand on a version with no fill list."""
+    left the code's list or moved its exit date; a fill booked by hand on a version with no fill list; and a listed
+    fill's span that a file holds or flags on a window exit, unless the window list has it too."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -4211,6 +4212,15 @@ def fill_review_failures(fr=None):
         return edited(change)
 
     unlisted_there = edited(lambda dcb: dcb["rules"]["fill_hand"].update(entries=[]))
+    on_bar = {m: fill_file(listed, method=m) for m in ("drop", "ltp")}   # GONE.ST held to a window bar, not filled
+    on_bar["ltp"]["ltp"]["fills"] = []
+    for res in on_bar.values():
+        res["period_data"][2]["holdings_full"] = [{"symbol": GONE[0], "return": -0.5}]
+    flagged = fill_file(listed, method="drop")
+    flagged["data_checks"]["events"] = [{"rebalance_date": GONE[1].isoformat(), "symbol": GONE[0], "side": None,
+                                         "check": "factor_flag", "reasons": ["split"], "r_adj": -0.5, "r_close": -0.5}]
+    both_lists = {**listed, "factor_hand": du._hand_config((fill_row(*GONE, -0.5),), du.FACTOR_HAND_RULE_V4,
+                                                           joint_max_pp=0.15)}
     prices = (10.24, 11.44)   # (last - entry) / entry and last / entry - 1 round apart at six digits
     gain = (prices[1] - prices[0]) / prices[0]
     edge = fill_cfg((fill_row(*GONE, gain, kind="real"),))
@@ -4227,6 +4237,10 @@ def fill_review_failures(fr=None):
                                                                held=round(gain, 6)), None),
             ("another reviewed return", fill_cfg((fill_row(*GONE, -0.65),)), good,
              "fill GONE.ST 2012-07-01 not booked as listed"),
+            ("held to a window bar", listed, on_bar["drop"], "fill list entry GONE.ST 2012-07-01 left on a window bar"),
+            ("held to a window bar, ltp", listed, on_bar["ltp"], "fill list entry GONE.ST 2012-07-01 left on a window bar"),
+            ("flagged on a window bar", listed, flagged, "fill list entry GONE.ST 2012-07-01 left on a window bar"),
+            ("on both lists", both_lists, on_bar["drop"], None),
             ("a dc-3 file with a booked fill", listed, as_version("dc-3", True, False), "with a fill booked by hand"),
             ("a dc-1 file with a booked fill", listed, as_version("dc-1", False, False), "with a fill booked by hand"),
             ("no fill list", listed, edited(lambda dcb: dcb["rules"].pop("fill_hand")), "without its fill list"),
@@ -4508,6 +4522,10 @@ FILL_FR_MUTANTS = {
         ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
     "a fill held at another return passes": (
         " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
+    "a listed fill held to a window bar passes": ("(flagged | set(held))", "flagged"),
+    "a listed fill flagged on a window bar passes": ("(flagged | set(held))", "set(held)"),
+    "a filled span read as a window exit": (" - {_fill_span(f) for f in fills}", ""),
+    "the window list ignored for a listed fill": (' - _keys(cfg["factor_hand"]["entries"])', ""),
     "an older version's booked fill passes": ('if any(f.get("hand") for f in fills) else []', "if False else []"),
     "a fill missing from the file's list passes": ("if span not in own:", "if False:"),
     "a fill removed from the code's list passes": ("if hand:", "if False:"),
