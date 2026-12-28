@@ -50,13 +50,18 @@ class UnusedTests(unittest.TestCase):
         obj = f"tree {tree}\n{parents}author {who}\ncommitter {who}\n\nfixture\n"
         return self.git("hash-object", "-w", "-t", "commit", "--stdin", data=obj.encode())
 
+    def findings(self, base, head):
+        lines, errors = self.reporter.report(base, head)
+        self.assertEqual(errors, [])
+        return lines
+
     def test_only_new_findings_across_hunks(self):
         path = "src/file with spaces.py"
         old = "import os\nimport sys\n\ndef f():\n    old = 1\n    return 0\n"
         base = self.snapshot({path: old})
         new = old.replace("import sys", "import math").replace("return 0", "new = 2\n    return 0")
         head = self.snapshot({path: new}, base)
-        lines = self.reporter.report(base, head)
+        lines = self.findings(base, head)
         self.assertEqual(len(lines), 2)
         self.assertIn(f"{path!a}:2:8: F401", lines[0])
         self.assertIn(f"{path!a}:6:5: F841", lines[1])
@@ -68,7 +73,7 @@ class UnusedTests(unittest.TestCase):
         base = self.snapshot({path: original.replace("import os\n", "")}, common)
         new = original.replace("import sys", "import math\nimport time  # noqa: F401")
         head = self.snapshot({path: new, "added.py": "import re\n"}, common)
-        lines = self.reporter.report(base, head)
+        lines = self.findings(base, head)
         self.assertEqual(len(lines), 1)
         self.assertIn("'added.py':1:8: F401", lines[0])
 
@@ -80,7 +85,7 @@ class UnusedTests(unittest.TestCase):
         with patch.object(self.reporter, "diagnostics", side_effect=AssertionError("nothing to lint")):
             for files in (old, {**old, "notes.txt": "import re\n"}, new):
                 with self.subTest(paths=list(files)):
-                    self.assertEqual(self.reporter.report(base, self.snapshot(files, base)), [])
+                    self.assertEqual(self.findings(base, self.snapshot(files, base)), [])
 
     def test_edited_rename_and_same_basename(self):
         path = "new folder/code.py"
@@ -88,7 +93,7 @@ class UnusedTests(unittest.TestCase):
         base = self.snapshot({"old.py": original})
         head = self.snapshot({path: original + "\nimport re\nimport math\n",
                               "other/code.py": "import sys\n"}, base)
-        lines = self.reporter.report(base, head)
+        lines = self.findings(base, head)
         self.assertEqual(len(lines), 3)
         self.assertIn(f"{path!a}:6:8: F401", lines[0])
         self.assertIn(f"{path!a}:7:8: F401", lines[1])
@@ -107,6 +112,19 @@ class UnusedTests(unittest.TestCase):
     def test_clean_report(self):
         summary = self.summary({"ok.py": "import os\nprint(os.name)\n"})
         self.assertIn("(0)", summary)
+
+    def test_syntax_error_keeps_findings_before_and_after(self):
+        summary = self.summary({
+            "before.py": "def f():\n    value = 1\n",
+            "broken.py": "if True\n    pass\n",
+            "valid.py": "import os\n",
+        })
+        findings, heading, errors = summary.partition("### Syntax errors in changed Python files")
+        self.assertTrue(heading)
+        self.assertIn("Unused Python names on changed lines (2)", findings)
+        self.assertIn("'before.py':2:5: F841", findings)
+        self.assertIn("'valid.py':1:8: F401", findings)
+        self.assertRegex(errors, r"'broken\.py':\d+:\d+: invalid-syntax")
 
     def test_summary_keeps_unusual_names_as_data(self):
         Path("ruff.toml").write_text('lint.ignore = ["F401"]\n', encoding="utf-8")
@@ -137,7 +155,8 @@ class UnusedTests(unittest.TestCase):
     def test_invalid_ruff_report(self):
         item = {"code": "F401", "filename": str(Path("file.py").absolute()), "message": "unused",
                 "location": {"row": 1, "column": 8}}
-        bad = [dict(item, location={"row": 0, "column": 8}), dict(item, filename="other.py"), {}]
+        bad = [dict(item, location={"row": 0, "column": 8}), dict(item, filename="other.py"),
+               dict(item, code="unexpected"), {}]
         cases = [(0, b"invalid"), (0, b"{}"), (1, b"[]"), (0, json.dumps([item]).encode())]
         for status, output in cases + [(1, json.dumps([entry]).encode()) for entry in bad]:
             result = subprocess.CompletedProcess([], status, output, b"")
