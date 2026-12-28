@@ -39,7 +39,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -56,7 +56,7 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1
 
@@ -217,7 +217,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Computes 5-year FCF growth consistency score from FY cash flow statements.
     Returns list of (symbol, market_cap) tuples sorted by ROIC DESC.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     With figures=True each tuple also includes the number of FCF growth years and ROIC.
     """
     target_epoch = utc_epoch(target_date)

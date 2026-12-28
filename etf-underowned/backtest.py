@@ -10,7 +10,7 @@ Signal: Quality stocks (ROE > 12%, D/E < 1, CR > 1.5, margin > 5%, P/E 0-40)
 Portfolio: Top 30 quality stocks among underowned names, equal weight.
            Cash if < 10 qualify.
 Rebalancing: Annual (July), 2005-2025.
-The screen reads each FY row from the day lag rule lr-2 makes it public.
+The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
 
 Academic basis: Piotroski (2000) showed quality F-Score returns were 13.4% among
 small-caps vs 5-6% among large-caps (2x more effective with less coverage).
@@ -44,7 +44,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -63,7 +63,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 
@@ -184,7 +184,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for highest-quality stocks with low ETF ownership.
 
-    Quality filters read each FY row from the day lag rule lr-2 makes it public.
+    Quality filters read each FY row from the day lag rule lr-3-listed makes it readable.
     Ownership uses current snapshot (static across all periods).
 
     Returns list of (symbol, market_cap, etf_count) sorted by ROE DESC.

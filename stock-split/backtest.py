@@ -35,12 +35,12 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V2,
+from data_utils import (query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import get_mktcap_threshold, EXCHANGE_PRESETS
 
 # ─── Parameters ───────────────────────────────────────────────────────────────
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 STRATEGY_NAME = "Post-Stock Split Performance"
 # DEFAULT_MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold(use_low_threshold=True)
 DEFAULT_MIN_RATIO = 1.5             # Minimum forward split ratio

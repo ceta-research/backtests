@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map, get_local_currency
-from data_utils import LagRule, LAG_RULES_V2
+from data_utils import LagRule, LAG_RULES_V3_LISTED
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, SCREEN_TRADED_DAYS, US_EXCHANGES
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
@@ -52,7 +52,7 @@ MIN_STOCKS = 5           # Hold cash if fewer qualify
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 
 # Blue-chip size units (non-US): marketCap is in key_metrics.reportedCurrency, close in profile.currency.
@@ -326,7 +326,7 @@ def size_lines_sql(lo, hi, target_epoch, earliest_epoch, prices_table):
     newest USDxxx close on/before the entry bar, at most FX_MAX_STALE_DAYS old; whichever exists
     when the other is missing, NULL with neither. priced: get_prices' bar for the window passes
     entry_usable(1.0). Binds the key_metrics bounds in order (rebalance epoch, earliest period end).
-    Each FY row used must be readable on the rebalance date under lr-2.
+    Each FY row used must be readable on the rebalance date under lr-3-listed.
     """
     stale = FX_MAX_STALE_DAYS * 86400
     subunits = ", ".join(f"'{k}'" for k in SUBUNIT_CCY)

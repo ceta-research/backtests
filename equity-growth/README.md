@@ -23,7 +23,7 @@ The signal is simple: find companies that have been compounding their own value 
 
 ## Parameters
 
-- **Rebalancing:** Annual (July). Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag).
+- **Rebalancing:** Annual (July). Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag).
 - **Equity CAGR window:** 3.5 to 7.0 years (target: 5 years, tolerance: ±1.5 years for data availability)
 - **Universe:** Full exchange universe (NYSE + NASDAQ + AMEX for US), not index-constrained
 - **Transaction costs:** Size-tiered model from `costs.py`

@@ -21,7 +21,7 @@ Parameters:
     MarketCap minimum: $1B
     Portfolio: Top 50 by FCF yield (= deepest discount), equal weight
     Rebalancing: Annual (April, after most FY filings are available)
-    The screen reads each FY row from the day lag rule lr-2 makes it public.
+    The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
     It tests each company's latest available FY period ending within the past 540 days
     and excludes companies without positive free cash flow in the market's reporting currency.
 
@@ -55,7 +55,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_local_currency, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -78,7 +78,7 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April (most FY filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0     # Cap individual returns at 200% (data quality)
 MIN_ENTRY_PRICE = 1.0       # Skip penny stocks / price data artifacts
 
@@ -242,7 +242,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples sorted by FCF yield DESC (deepest discount first).
     With figures=True each tuple also includes the FCF yield.
     """
-    # Read each FY row from the day lag rule lr-2 makes it public.
+    # Read each FY row from the day lag rule lr-3-listed makes it readable.
     target_epoch = utc_epoch(target_date)
     # Measure age from the FY period end to the rebalance date.
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))

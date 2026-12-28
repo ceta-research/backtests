@@ -18,7 +18,7 @@ Signal construction:
 
 Portfolio: Equal weight top 25, cash if < 8 qualify.
 Rebalancing: Quarterly (Jan/Apr/Jul/Oct), 2000-2025.
-The screen reads each FY row from the day lag rule lr-2 makes it public.
+The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
 
 Academic references:
   - O'Shaughnessy (2011) "What Works on Wall Street" — trending value as top strategy
@@ -48,7 +48,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -65,7 +65,7 @@ MIN_STOCKS = 8             # Hold cash if fewer qualify
 VALUE_DECILE_PCT = 0.30    # Take cheapest 30% by composite value rank
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 3.0    # Cap individual stock returns at 300% (matches small-value)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks below $1 (matches value-momentum / price-momentum)
 MOMENTUM_DAYS = 180        # 6-month momentum lookback
@@ -229,7 +229,7 @@ def screen_stocks(con, target_date, cap_min, cap_max):
     """Screen for small/mid-cap value stocks with quality guard.
 
     Returns list of (symbol, market_cap, composite_value_rank, momentum) tuples.
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     """
     target_epoch = utc_epoch(target_date)
 

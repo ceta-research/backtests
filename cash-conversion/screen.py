@@ -2,8 +2,8 @@
 """List the Low CCC picks a Cash Conversion Cycle rebalance would make before the entry test and cash rule.
 
 The backtest groups non-financial securities above the leg's market cap floor
-by cash conversion cycle (CCC), using annual figures lag rule lr-2 has made
-public (METHODOLOGY.md, Filing Lag). The screen lists every cycle under 30 days,
+by cash conversion cycle (CCC), using annual figures readable under lag rule lr-3-listed
+(METHODOLOGY.md, Filing Lag). The screen lists every cycle under 30 days,
 shortest first, and marks the Low + Decreasing book.
 
 The backtest rebalances annually on April 1. On another day the screen shows

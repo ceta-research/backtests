@@ -2,7 +2,7 @@
 """List the picks a Dogs of the Dow rebalance would make before the entry test and cash rule.
 
 The backtest ranks securities by highest positive dividend yield, using annual
-figures lag rule lr-2 has made public (METHODOLOGY.md, Filing Lag). It picks
+figures readable under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag). It picks
 up to ten of the Dow's current members in the US. Elsewhere it picks from
 the 30 largest securities above the leg's market cap floor.
 

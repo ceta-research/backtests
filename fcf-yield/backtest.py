@@ -46,7 +46,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         remove_price_oscillations, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -85,8 +85,8 @@ EXCHANGE_COUNTRY = {
 }
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
-DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-2)
+LAG_RULES = LAG_RULES_V3_LISTED
+DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-3-listed)
 
 # Exchanges with known data quality issues - excluded from global run
 # Presets to skip in global mode (data quality or too thin)

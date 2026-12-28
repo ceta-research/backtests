@@ -49,13 +49,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, REGIONAL_BENCHMARKS, get_local_benchmark,
                         LOCAL_INDEX_NAMES, domicile_sql_condition,
-                        remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V2,
+                        remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 WINDOWS = [1, 5, 21, 63]       # Trading day windows post-event
 START_YEAR = 2012               # stock_grade sparse before 2012
 END_YEAR = 2025
@@ -268,7 +268,7 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, domicile=False, lag
     # a median current cap of $3.2B and a third of them no longer trade, so
     # dropping them would remove qualifying large caps and censor delisted
     # names. That is survivorship bias, and it moves every reported number up.
-    # LEFT JOIN: a line with no profile row keeps its caps, which lr-2 then counts as undated.
+    # LEFT JOIN: a line with no profile row keeps its caps, which lr-3 then counts as undated.
     #
     print("  Fetching market cap data for filter...")
     mcap_sql = f"""

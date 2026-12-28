@@ -6,7 +6,7 @@ ranks as the backtest does:
   - Signal: dividend yield from 4% to 15%, ROE over 8%, free cash flow over 0, D/E from 0 to under 2.0, payout
     over 0 and under 80%, market cap over the exchange's floor (cli_utils.get_mktcap_threshold).
   - Each figure comes from the latest FY row in financial_ratios, key_metrics or cash_flow_statement
-    public by the screen's day under lag rule lr-2.
+    readable by the screen's day under lag rule lr-3-listed.
   - Picks: the top 30 by dividend yield, ties to the symbol. They come before the backtest's entry test and cash
     rule (fewer than 10 buyable names), which need an entry bar the day doesn't have yet.
 The fetch's progress goes to stderr, the picks to stdout.
@@ -60,7 +60,7 @@ def main():
     print(f"Signal: yield {DIVIDEND_YIELD_MIN*100:.0f}% to {DIVIDEND_YIELD_MAX*100:.0f}%, "
           f"ROE > {ROE_MIN*100:.0f}%, FCF > 0, D/E 0 to < {DE_MAX}, payout 0 to < {PAYOUT_MAX*100:.0f}%, "
           f"market cap > {get_mktcap_threshold(exchanges) / 1e9:g}B local, "
-          "latest FY rows public by the day under lag rule lr-2\n")
+          "latest FY rows readable by the day under lag rule lr-3-listed\n")
     if not book:
         print("No qualifying stocks found.")
         return

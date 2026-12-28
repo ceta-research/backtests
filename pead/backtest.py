@@ -44,13 +44,13 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, LOCAL_INDEX_BENCHMARKS, get_local_benchmark,
-                        remove_price_oscillations, LagRule, LAG_RULES_V2,
+                        remove_price_oscillations, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 MIN_ESTIMATE = 0.01           # |epsEstimated| > $0.01 (avoid extreme ratios)
 MAX_SURPRISE = 2.0            # Cap surprise at 200% to reduce outlier noise
