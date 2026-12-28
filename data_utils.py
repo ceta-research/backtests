@@ -4790,6 +4790,9 @@ NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
     ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
                              "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
                              "2026-05-21. BK holds the bank to 2026-06-25."),
+    ("32ID.L", "preferred", "Renold's 6% cumulative preference stock (GB0007325417). The London Stock Exchange's "
+                            "AIM cancellation notice of 2025-10-30 (RNS 3775F) lists the ordinary shares separately "
+                            "under GB0007325078."),
 ) + SCREEN_FINDS_SR1
 LINE_STARTS_V7 = LINE_STARTS_V6 + (
     ("1186.HK", "2008-03-13", "China Railway Construction listed on 2008-03-13. The bars to 2007-03-20 are another "
