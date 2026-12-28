@@ -844,7 +844,8 @@ class LtpExits:
     LTP = last adjClose with entry_bar_date < trade_date <= min(exit_date, delistedDate + grace).
     The delisted bound is ignored only when delistedDate is more than LTP_EARLIER_HOLDER_DAYS
     before the entry bar (an earlier holder of the ticker). No bar in the window -> the name stays
-    dropped. Fills feed filter_returns unchanged, so max_single_return etc. still apply.
+    dropped. Fills feed filter_returns unchanged. From dc-4, DataChecks.hand can then rebuild a
+    reviewed fill's return before costs without changing its price.
     Every fill passes remove_price_oscillations, like the topic's own exit prices.
     local=True reads the topic's own prices_cache, which must use the trade_epoch schema.
     traded_only=True (data check T, rule 2): the remote query also reads close and volume; a symbol
@@ -1735,9 +1736,8 @@ def validate_price_data(con, max_price_ratio=1000, verbose=True):
 #                   LtpExits(traded_only=True) applies rule 2 to fills.
 #   N NVDR twins    mark_nvdr_twins() and isin_dedup_sql(twin_key=True).
 #   M market cap    load_cap_check() and cap_used_sql() at every market-cap floor.
-#   F factor flags  DataChecks records stage-1 drift and split events; it changes no price. dc-3 adds a hand
-#                   list (FACTOR_HAND, DataChecks.hand): reviewed returns for the flags that move a leg. dc-4
-#                   bounds the flags left off it together (FACTOR_HAND_V4 holds the entries only it books).
+#   F factor flags  DataChecks records drift and splits. dc-3 books reviewed window exits from FACTOR_HAND.
+#                   dc-4 bounds unlisted window flags together and adds FACTOR_HAND_V4 and FILL_HAND.
 #   L large moves   DataChecks lists every kept window-bar holding with |ln(1+r)| >= ln 2.
 #   S stale repeats dc-2 on (DATA_CHECKS_V2): a run of identical traded rows keeps its first row, in
 #                   clean_price_cache() and in LtpExits(traded_only=True, cfg=...) fills.
@@ -2124,10 +2124,16 @@ FACTOR_HAND = (
      "printed them), the split not applied; per original share 79.10 on 2026-07-02 to 4 x 17.85 on 2026-10-02, no cash "
      "going ex in the window by B3's marks"),
 )
-# Entries only dc-4 books, in FACTOR_HAND's form: flags under review_min_pp reviewed to bring a leg's joint swap
-# under joint_max_pp. In FACTOR_HAND they would fault every committed dc-3 file that holds their span. A span sits
-# in one of the two lists.
+# Window entries only dc-4 books: in FACTOR_HAND they would fault each committed dc-3 file that holds their span.
 FACTOR_HAND_V4 = ()
+FILL_HAND = (
+    ("ACO-Y.TO", "2005-07-01", "2006-07-01", "rebuilt", 0.029946, None, -0.485027, ("dividend-growth/TSX",),
+     "ATCO split each share in two effective 2005-08-29 (its investor page, Stock Split History). The vendor's "
+     "split calendar shows 2:1 on 2005-08-25. ACO-Y.TO's close and adjClose both halve on 2005-08-26 (39.74 to "
+     "19.79 and 22.27 to 11.09), the split unapplied. The vendor applied it to sister class ACO-X.TO, whose "
+     "close on 2005-07-05 was 18.16, about half ACO-Y.TO's 36.35, and ran flat across the split. Per original "
+     "share, 20.37 on 2005-07-05 to 2 x 10.49 on 2006-06-28, the last traded bar, with dividends in adjClose"),
+)
 _HAND_BOOKING = ("reviewed by hand and listed by holding span (symbol, rebalance date, exit date): rebuilt (book "
                  "the traded close plus the cash paid, on the close's basis, reinvested at the ex-date close; a "
                  "range books its midpoint), real (the adjClose return stands) or kept (reviewed, can't be "
@@ -2142,7 +2148,14 @@ FACTOR_HAND_RULE_V4 = ("each band flag on window bars whose close-basis swap mov
                        "it by less than joint_max_pp, is " + _HAND_BOOKING +
                        "an entry with no band flag rests on a large_moves listing (check L) or on the leg's "
                        "split_check record (scripts/split_check.py); flags left off the list book adjClose; LTP "
-                       "fills sit outside this bound, each on the basis its fill records")
+                       "fills sit outside this bound: fill_hand books the reviewed ones, the rest book the basis "
+                       "their fill records")
+FILL_HAND_RULE = ("each LTP fill whose holding spans a split or consolidation adjClose missed, once the correction "
+                  "moves its leg's excess by review_min_pp or more, is " + _HAND_BOOKING +
+                  "a fill's adjClose return is its ltp over the entry price; a rebuilt fill may book its ltp "
+                  "times the missed ratio over the entry price, since adjClose carries the dividends; the fill keeps "
+                  "its prices and flags, and its hand key holds what it booked; fills left off the list book the basis "
+                  "their fill records")
 
 
 def _hand_entries(rows):
@@ -2163,9 +2176,10 @@ def _hand_config(rows, rule=FACTOR_HAND_RULE, **bounds):
 
 
 DATA_CHECKS_V3 = {**DATA_CHECKS_V2, "version": "dc-3", "factor_hand": _hand_config(FACTOR_HAND)}
-# dc-4: dc-3 with the flags left off the hand list bounded together (scripts/factor_review.py)
-DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "version": "dc-4", "factor_hand": _hand_config(
-    FACTOR_HAND + FACTOR_HAND_V4, FACTOR_HAND_RULE_V4, joint_max_pp=0.15)}
+# dc-4 bounds unlisted window flags together and reviews LTP fills separately.
+DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "version": "dc-4",
+                  "factor_hand": _hand_config(FACTOR_HAND + FACTOR_HAND_V4, FACTOR_HAND_RULE_V4, joint_max_pp=0.15),
+                  "fill_hand": _hand_config(FILL_HAND, FILL_HAND_RULE)}
 DATA_CHECKS_BY_VERSION = {c["version"]: c for c in (DATA_CHECKS_V1, DATA_CHECKS_V2, DATA_CHECKS_V3, DATA_CHECKS_V4)}
 
 
@@ -2832,14 +2846,39 @@ def _event_key(e):
             json.dumps(e, sort_keys=True, default=str))
 
 
+def _hand_by_span(entries):
+    return {(e["symbol"], e["rebalance_date"], e["exit_date"]): e for e in entries}
+
+
+def _fill_span(fill):
+    return fill["symbol"], fill["entry_date"], fill["exit_date"]
+
+
+def _hand_counts(events, prefix):
+    kinds = Counter(e["kind"] if e["check"] == "hand" else "stale"
+                    for e in events if e["check"] in ("hand", "hand_stale"))
+    return {f"{prefix}_{k}": kinds[k] for k in ("rebuilt", "real", "kept", "stale")}
+
+
+def hand_events(res):
+    """The main book's hand and hand_stale records. In a both run the fills belong to the second book."""
+    events = (res.get("data_checks") or {}).get("events") or []
+    out = [e for e in events if e.get("check") in ("hand", "hand_stale")]
+    if res.get("exit_method") == "ltp":
+        fills = (res.get("ltp") or {}).get("fills") or []
+        out.extend({"symbol": f["symbol"], "rebalance_date": f["entry_date"], **f["hand"]}
+                   for f in fills if f.get("hand"))
+    return out
+
+
 class DataChecks:
     """One leg's data checks (dc-1 to dc-4 by cfg): collects what T, N, M, F and L did, for the results file.
 
     mode "on" runs every check. mode "uncapped" runs none: it exists for the same-day attribution
     arm, issues no query and leaves every count at 0. Both modes book with max_single_return=None.
     A topic's run_backtest builds an "uncapped" instance when it is called without one.
-    Window bars only: nothing here reads an LTP fill, so a drop run and a both run write the same
-    block (annotate_ltp writes F and L for the fills into the ltp block, which strip_ltp removes).
+    The data_checks events and counts cover window bars only, so drop and both write the same block.
+    annotate_ltp writes F and L for fills, including dc-4's hand bookings, into the ltp block.
     full_holdings=True (opt-in, either mode): holdings_full() gives each invested period row every
     booked name with its bars, prices and return (the holdings string may list only the first names).
     """
@@ -2858,7 +2897,9 @@ class DataChecks:
                       "closed_dates": [], "sibling_gap_rows": 0, "sibling_gaps": []}
         self.cap = {"cap_rows_checked": 0, "cap_rows_flagged": 0, "cap_unchecked": []}
         hand = cfg.get("factor_hand")
-        self._hand = {(e["symbol"], e["rebalance_date"], e["exit_date"]): e for e in hand["entries"]} if hand else None
+        self._hand = _hand_by_span(hand["entries"]) if hand else None
+        self._fill_hand = _hand_by_span(cfg.get("fill_hand", {}).get("entries", ()))
+        self._fill_booked = {}
         self._hand_pending, self._hand_booked = {}, {}
         self.twins_linked = self.factor_checked = 0
         self.events, self.large_moves, self.periods = [], [], {}
@@ -2973,40 +3014,47 @@ class DataChecks:
         return out
 
     def hand(self, clean, entry_date, exit_date, filled=(), record=True):
-        """Check F's hand list (dc-3 on) on filter_returns' (symbol, raw return, mcap) list, before costs: a listed
-        holding of this span books its entry's return when the entry is "rebuilt", and every match logs a
-        `hand` event (the booked return, the adjClose return beside it); a match whose adjClose return is more
-        than log_tolerance from the listed one logs `hand_stale` and books as given. Names in `filled` (an LTP
-        fill's exit) are left alone. The events wait for prices(): a held period commits them, a cash one drops
-        them; record=False (the second book of --exit-method both) logs nothing. Without the list, or in the
-        uncapped mode, returns `clean` itself."""
+        """Apply check F to filter_returns' (symbol, raw return, mcap) rows before costs. Window exits
+        use factor_hand from dc-3 and names in filled use fill_hand from dc-4. Only a rebuilt match within
+        its list's log_tolerance changes the return. A stale match books as given and records hand_stale.
+        Window events wait for prices() to confirm a held period. A fill records its match immediately,
+        even on the second book of --exit-method both (record=False)."""
         if self._hand is None or not self.on:
             return clean
-        tol = self.cfg["factor_hand"]["log_tolerance"]
         span = (entry_date.isoformat(), exit_date.isoformat())
         out, pend = [], []
         for s, ret, mc in clean:
-            e = self._hand.get((s, *span)) if s not in filled else None
+            key = (s, *span)
+            is_fill = s in filled
+            e = self._fill_hand.get(key) if is_fill else self._hand.get(key)
             if e is None:
                 out.append((s, ret, mc))
                 continue
+            tol = self.cfg["fill_hand" if is_fill else "factor_hand"]["log_tolerance"]
             near = ret > -1 and e["return_adj"] > -1 and abs(math.log1p(ret) - math.log1p(e["return_adj"])) <= tol
             booked = e["booked"] if near and e["kind"] == "rebuilt" else ret
-            pend.append((s, "hand" if near else "hand_stale",
-                         {"kind": e["kind"], "booked": _sig(booked), "return_adj": _sig(ret),
-                          "listed_return_adj": e["return_adj"], "range": e["range"]}, ret))
+            fields = {"check": "hand" if near else "hand_stale", "kind": e["kind"], "booked": _sig(booked),
+                      "return_adj": _sig(ret), "listed_return_adj": e["return_adj"], "range": e["range"]}
+            if is_fill:
+                self._fill_booked[key] = fields
+                self._remember_rebuilt(key, fields, ret)
+            else:
+                pend.append((key, fields, ret))
             out.append((s, booked, mc))
         if record:
             self._hand_pending[span[0]] = pend
         return out
 
+    def _remember_rebuilt(self, key, fields, ret):
+        if fields["check"] == "hand" and fields["kind"] == "rebuilt":
+            self._hand_booked[key] = round(ret, 6)   # holdings_full's rounding
+
     def _commit_hand(self, entry_date, held):
-        """prices()'s first step: the period's waiting hand events go to the events when it is held."""
+        """Commit the period's window hand events only when it is held."""
         pend = self._hand_pending.pop(entry_date.isoformat(), [])
-        for s, check, fields, ret in pend if held else []:
-            self._event(entry_date, s, check, **fields)
-            if check == "hand" and fields["kind"] == "rebuilt":
-                self._hand_booked[(entry_date.isoformat(), s)] = round(ret, 6)   # holdings_full's rounding
+        for key, fields, ret in pend if held else []:
+            self._event(entry_date, key[0], **fields)
+            self._remember_rebuilt(key, fields, ret)
 
     def prices(self, con, entry_date, exit_date, symbol_data, offset_days, min_entry_price, held=True,
                exit_offset_days=None):
@@ -3071,10 +3119,8 @@ class DataChecks:
                             splits=splits.get(s, []), reasons=sorted(reasons))
 
     def annotate_ltp(self, con, ltp, block):
-        """F and L on each LTP fill (traded_only), written into the ltp block: the drift from the entry
-        bar to the fill's adjClose, the splits between, and the booked fill's return against
-        large_move_log (listed in the block's large_moves). Changes no fill and adds nothing to the
-        window-bar block."""
+        """Write F and L into the ltp block. Drift reads the fill's original adjClose and large_moves
+        reads its ltp. From dc-4 the fill also carries its hand booking, which changes neither test."""
         if not (self.on and getattr(ltp, "traded_only", False)):
             return
         lo, hi = self.cfg["factor"]["band"]
@@ -3100,6 +3146,10 @@ class DataChecks:
             f["factor_check"] = {"drift": _sig(drift), "splits": sp, "reasons": sorted(reasons),
                                  "flagged": bool(reasons)}
             n += bool(reasons)
+            if self._fill_booked and (hand := self._fill_booked.get(_fill_span(f))):
+                f["hand"] = hand
+        if "fill_hand" in self.cfg:
+            block.update(_hand_counts((f["hand"] for f in ltp.fills if "hand" in f), "fill_hand"))
         block["factor_flagged"] = n
         block["large_move_fills"] = len(moves)
         block["large_moves"] = sorted(moves, key=lambda m: (m["rebalance_date"], m["symbol"]))
@@ -3109,8 +3159,9 @@ class DataChecks:
         """{} unless full_holdings, else {"holdings_full": [...]}: one item per booked name of `clean`
         (filter_returns' (symbol, return, mcap), in its order) with the entry bar and price, the exit
         bar and price ("window": the exit window's bar; "last_traded": an LTP fill, with its last bar)
-        and the booked return before costs. `exit_prices` is the map the book read, `filled` the
-        names whose exit came from an LTP fill (ltp holds the fills). exit_offset_days as in prices().
+        and the booked return before costs. A rebuilt exit also carries its original return_adj.
+        `exit_prices` is the map the book read. `filled` names the LTP exits (ltp holds the fills).
+        exit_offset_days as in prices().
         cost_rates: {symbol: its one-way cost tier at this rebalance, None on a no-costs run}, written as each
         item's cost_rate; None (the default) writes no cost_rate. What the name pays at that rate is the
         topic's cost convention (METHODOLOGY.md, "Transaction Costs"): under "trades", what it trades at
@@ -3138,7 +3189,7 @@ class DataChecks:
                         "exit": src, "return": round(ret, 6)})
             if cost_rates is not None:
                 out[-1]["cost_rate"] = cost_rates.get(s)
-            adj = self._hand_booked.get((entry_date.isoformat(), s))
+            adj = self._hand_booked.get((s, entry_date.isoformat(), exit_date.isoformat()))
             if adj is not None:   # a rebuilt holding: the booked return, its adjClose return beside it
                 out[-1]["return_adj"] = adj
         return {"holdings_full": out}
@@ -3154,7 +3205,7 @@ class DataChecks:
         return out
 
     def block(self):
-        """The results file's data_checks block (sorted, no run-time field, no key naming LTP)."""
+        """The results file's data_checks block, with both lists in the rules and only window events."""
         ev = sorted(self.events, key=_event_key)
         n = lambda check: sum(1 for e in ev if e["check"] == check)
         counts = {
@@ -3173,9 +3224,7 @@ class DataChecks:
             "large_moves": len(self.large_moves),
         }
         if self._hand is not None:   # dc-3 on, so a dc-1 or dc-2 block stays as it was
-            kinds = Counter(e["kind"] for e in ev if e["check"] == "hand")
-            counts.update({f"hand_{k}": kinds.get(k, 0) for k in ("rebuilt", "real", "kept")},
-                          hand_stale=n("hand_stale"))
+            counts.update(_hand_counts(ev, "hand"))
         return {"version": self.cfg["version"], "mode": self.mode, "max_single_return": None,
                 "rules": {k: v for k, v in self.cfg.items() if k != "version"}, "counts": counts,
                 "closed_dates": list(self.clean["closed_dates"]), "events": ev,
@@ -3338,9 +3387,9 @@ def _sql_list(values):
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None)
     the line is not a company's ordinary share, else NULL; a cfg whose `index_rule` is False has no us_adr,
-    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1). `profile` is the table the
-    German and Brazil sibling tests read; `known` replaces cfg's hand list (tests). Paste as `AND (<this>) IS NULL` to
-    keep ordinary lines only (the share-link SQL)."""
+    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1), and one with `us_note_terms` ends with us_note_name.
+    `profile` is the table the German and Brazil sibling tests read; `known` replaces cfg's hand list (tests).
+    Paste as `AND (<this>) IS NULL` to keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
     known = cfg["known"] if known is None else known
     whens = [f"WHEN {p}.symbol IN ({_sql_list(s for s, _ in cfg['keep'])}) THEN NULL"] if cfg["keep"] else []
@@ -3382,6 +3431,13 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     if index and cfg.get("jpx_reit"):
         whens.append(f"WHEN {p}.exchange = 'JPX' AND COALESCE({p}.industry, '') LIKE 'REIT%' THEN 'jpx_reit'")
     whens.append(f"WHEN regexp_matches(COALESCE({p}.companyName, ''), '{cfg['name_terms']}', 'i') THEN 'name_term'")
+    if cfg.get("us_note_terms"):
+        terms, coupon = cfg["us_note_terms"]
+        name = f"TRIM(COALESCE({p}.companyName, ''))"
+        whens.append(
+            f"WHEN {p}.exchange IN ({_sql_list(US_EXCHANGES)}) AND (regexp_matches({name}, '{terms}', 'i')"
+            f" OR (COALESCE({p}.industry, '') <> 'Shell Companies' AND regexp_matches({name}, '{coupon}')))"
+            f" THEN 'us_note_name'")
     return "CASE " + " ".join(whens) + " END"
 
 
@@ -3482,7 +3538,7 @@ def cik_shared(rows):
 
 
 class UniverseRules:
-    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V5): the
+    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V7): the
     ordinary-shares removals and, when cfg has the yield rule, the yield drops, for the results file's universe_rules
     block (screen inputs only: equal in drop, ltp and both). clips: the leg's lookback_clip lines (ur-4), whose price
     lookback starts on their first own day (starts)."""
@@ -3491,6 +3547,10 @@ class UniverseRules:
         self.cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
         self.lines, self.removed, self.cik, self.drops = 0, [], [], []
         self.class_twins, self.class_held, self.starts, self.ends, self.clips = set(), {}, {}, {}, []
+
+    def clip_days(self):
+        """First own day of each line whose lookback must omit an earlier instrument."""
+        return {s: self.starts[s][0] for s in self.clips}
 
     def not_started(self, target_date):
         """The leg's line_starts lines a screen on target_date leaves out: before its first own day."""
@@ -3557,7 +3617,7 @@ class UniverseRules:
                 out[key] = {"rule": texts[key], "lines": [
                     {"symbol": s, day: d, "evidence": e} for s, (d, e) in sorted(lines.items())]}
         if self.clips:
-            out["lookback_clip"] = {"lines": [{"symbol": s, "first_day": self.starts[s][0]} for s in self.clips]}
+            out["lookback_clip"] = {"lines": [{"symbol": s, "first_day": d} for s, d in self.clip_days().items()]}
         return out
 
 
@@ -4646,57 +4706,6 @@ ORDINARY_RULES_V6 = {**ORDINARY_RULES_V5,
 UNIVERSE_RULES_V6 = {**UNIVERSE_RULES_V5, "version": "ur-6", "ordinary": ORDINARY_RULES_V6,
                      "known": NON_ORDINARY_KNOWN_V6, "line_starts": LINE_STARTS_V6, "line_ends": LINE_ENDS_V6}
 
-# Universe rules ur-7. BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
-# price and the preferred's from 2025-11-28. The six Korean lines would read kosdaq_line once they stop trading.
-ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") + tuple(
-    (code + ".KS", f"{name} moved from KOSDAQ to KOSPI. On 2026-12-25 {code}.KS trades and {code}.KQ's last bar is "
-                   f"{day}")
-    for code, name, day in (("022100", "Posco DX", "2024-01-25"), ("030190", "NICE Information Service", "2023-09-01"),
-                            ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
-                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
-NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
-    ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
-                             "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
-                             "2026-05-21. BK holds the bank to 2026-06-25."),
-    ("32ID.L", "preferred", "Renold's 6% cumulative preference stock (GB0007325417). The London Stock Exchange's "
-                            "AIM cancellation notice of 2025-10-30 (RNS 3775F) lists the ordinary shares separately "
-                            "under GB0007325078."),
-)
-LINE_STARTS_V7 = LINE_STARTS_V6 + (
-    ("1186.HK", "2008-03-13", "China Railway Construction listed on 2008-03-13. The bars to 2007-03-20 are another "
-                              "line's, at 19.60 on about 10 shares a day."),
-    ("3636.HK", "2026-01-09", "Jinxun Resource listed on 2026-01-09. The bars to 2023-11-06 are another company's."),
-    ("MIND.L", "2018-06-28", "Mind Gym listed on 2018-06-28. Another line's bars to 2017-06-08 have no volume."),
-    ("B", "2024-03-15", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's, and those to "
-                        "FY2023 carry its filing dates. Barrick filed FY2023, its third year of its own and the most "
-                        "a topic reads, on 2024-03-15."),
-    ("TEN", "2024-07-01", "Tsakos changed its NYSE ticker from TNP to TEN on 2024-07-01, and TNP holds it before, with "
-                          "its own rows. TEN has the same bars, but its rows to FY2015 are Tenneco's and those of "
-                          "FY2016, FY2017 and FY2020 carry Tenneco's share counts."),
-    ("GOLD", "2025-12-08", "Gold.com's first bar is 2025-12-08. The bars to 2025-07-10 and their dividends "
-                           "are Barrick's."),
-)
-LINE_ENDS_V7 = tuple(e for e in LINE_ENDS_V6 if e[0] != "BCE-PY.TO") + (
-    ("PARA", "2025-08-08", "Paramount's last bar is 2025-08-08. Parabolic Technologies' bars start 2026-08-11."),
-    ("SUPN", "2026-02-25", "2026-02-25 was the day before Indivior's FY2025 row was filed. Supernus "
-                           "Pharmaceuticals' bars run to 2026-10-30."),
-)
-LOOKBACK_CLIP_V7 = UNIVERSE_RULES_V6["lookback_clip"] + ("1186.HK", "3636.HK", "MIND.L", "GOLD")
-LINE_END_RULE_V7 = LINE_END_RULE + (
-    ". A line also ends at its last bar before another company uses the ticker, or on the day before another "
-    "company's fiscal-year row is filed under it.")
-ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
-                     "order": {**{k: ORDINARY_RULES_V6["order"][k] for k in ("fund_flag", "known", "korean_preferred")},
-                               "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
-                                              "has a KOE line with the .KQ suffix, trading or not",
-                               **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below"},
-                     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
-                     "keep": [{"symbol": s, "evidence": e} for s, e in ORDINARY_KNOWN_V7]}
-UNIVERSE_RULES_V7 = {**UNIVERSE_RULES_V6, "version": "ur-7", "ordinary": ORDINARY_RULES_V7,
-                     "known": NON_ORDINARY_KNOWN_V7, "keep": ORDINARY_KNOWN_V7, "kosdaq_line": True,
-                     "line_starts": LINE_STARTS_V7, "line_ends": LINE_ENDS_V7, "line_end_rule": LINE_END_RULE_V7,
-                     "lookback_clip": LOOKBACK_CLIP_V7}
-
 # Screen rules sr-1, the live screens' rule: METHODOLOGY.md, Universe Rules. Its own hand-list lines: seven the
 # live lists held (closes from 2026-10-15 to 2026-12-11), then fifteen METHODOLOGY.md and DATA_QUALITY_ISSUES.md
 # document (closes from 2026-10-12 to 2026-12-18, or over the 60 days to the line's last bar), then WHLRD, found
@@ -4764,6 +4773,67 @@ SCREEN_FINDS_SR1 = (
                            "its own ISIN on WHLR's CIK, listed 2017-07-21: closes 32.00 to 36.23 on a median 4 shares "
                            "a day against WHLR's 0.2359 to 1.54 on 855,266"),
 )
+
+# Universe rules ur-7. BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
+# price and the preferred's from 2025-11-28. The six Korean lines would read kosdaq_line once they stop trading.
+# us_note_name's terms: NT, SNT or DEB after the name's first word, or a name the vendor cut off at " - Senior".
+US_NOTE_TERMS_V7 = r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\s-\ssenior$"
+# A coupon ending a name, whole (5.95) or cut short (6. or a lone 6). Blank-check companies number their names too.
+US_COUPON_END_V7 = r"\s([4-9]|\d{1,2}[.]\d*)$"
+ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") + tuple(
+    (code + ".KS", f"{name} moved from KOSDAQ to KOSPI. On 2026-12-25 {code}.KS trades and {code}.KQ's last bar is "
+                   f"{day}")
+    for code, name, day in (("022100", "Posco DX", "2024-01-25"), ("030190", "NICE Information Service", "2023-09-01"),
+                            ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
+                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
+NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
+    ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
+                             "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
+                             "2026-05-21. BK holds the bank to 2026-06-25."),
+    ("32ID.L", "preferred", "Renold's 6% cumulative preference stock (GB0007325417). The London Stock Exchange's "
+                            "AIM cancellation notice of 2025-10-30 (RNS 3775F) lists the ordinary shares separately "
+                            "under GB0007325078."),
+) + SCREEN_FINDS_SR1
+LINE_STARTS_V7 = LINE_STARTS_V6 + (
+    ("1186.HK", "2008-03-13", "China Railway Construction listed on 2008-03-13. The bars to 2007-03-20 are another "
+                              "line's, at 19.60 on about 10 shares a day."),
+    ("3636.HK", "2026-01-09", "Jinxun Resource listed on 2026-01-09. The bars to 2023-11-06 are another company's."),
+    ("MIND.L", "2018-06-28", "Mind Gym listed on 2018-06-28. Another line's bars to 2017-06-08 have no volume."),
+    ("B", "2024-03-15", "The bars are Barrick's throughout. The rows to FY2020 are Barnes Group's, and those to "
+                        "FY2023 carry its filing dates. Barrick filed FY2023, its third year of its own and the most "
+                        "a topic reads, on 2024-03-15."),
+    ("TEN", "2024-07-01", "Tsakos changed its NYSE ticker from TNP to TEN on 2024-07-01, and TNP holds it before, with "
+                          "its own rows. TEN has the same bars, but its rows to FY2015 are Tenneco's and those of "
+                          "FY2016, FY2017 and FY2020 carry Tenneco's share counts."),
+    ("GOLD", "2025-12-08", "Gold.com's first bar is 2025-12-08. The bars to 2025-07-10 and their dividends "
+                           "are Barrick's."),
+)
+LINE_ENDS_V7 = tuple(e for e in LINE_ENDS_V6 if e[0] != "BCE-PY.TO") + (
+    ("PARA", "2025-08-08", "Paramount's last bar is 2025-08-08. Parabolic Technologies' bars start 2026-08-11."),
+    ("SUPN", "2026-02-25", "2026-02-25 was the day before Indivior's FY2025 row was filed. Supernus "
+                           "Pharmaceuticals' bars run to 2026-10-30."),
+)
+LOOKBACK_CLIP_V7 = UNIVERSE_RULES_V6["lookback_clip"] + ("1186.HK", "3636.HK", "MIND.L", "GOLD")
+LINE_END_RULE_V7 = LINE_END_RULE + (
+    ". A line also ends at its last bar before another company uses the ticker, or on the day before another "
+    "company's fiscal-year row is filed under it.")
+ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
+                     "order": {**{k: ORDINARY_RULES_V6["order"][k] for k in ("fund_flag", "known", "korean_preferred")},
+                               "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
+                                              "has a KOE line with the .KQ suffix, trading or not",
+                               **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below",
+                               "us_note_name": "On NYSE, NASDAQ or AMEX, companyName, trimmed, matches a note term "
+                                               f"({US_NOTE_TERMS_V7}, ignoring case) or ends in a coupon "
+                                               f"({US_COUPON_END_V7}) when industry is not Shell Companies"},
+                     "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
+                     "keep": [{"symbol": s, "evidence": e} for s, e in ORDINARY_KNOWN_V7]}
+UNIVERSE_RULES_V7 = {**UNIVERSE_RULES_V6, "version": "ur-7", "ordinary": ORDINARY_RULES_V7,
+                     "known": NON_ORDINARY_KNOWN_V7, "keep": ORDINARY_KNOWN_V7, "kosdaq_line": True,
+                     "us_note_terms": (US_NOTE_TERMS_V7, US_COUPON_END_V7),
+                     "line_starts": LINE_STARTS_V7, "line_ends": LINE_ENDS_V7, "line_end_rule": LINE_END_RULE_V7,
+                     "lookback_clip": LOOKBACK_CLIP_V7}
+
+# sr-1's config: ur-6's hand list without its ADR lines, then the finds above.
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
     "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "
@@ -4933,9 +5003,47 @@ PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
 # 180 days, so such a row is public whenever the current one is.
 PRIOR_FY_MIN_DAYS = 300
 PRIOR_FY_MAX_DAYS = 430
+# The figures an F-Score reads from an income statement and from a balance sheet, in the order that breaks a same-day tie.
+INCOME_FIGURES = ("netIncome", "grossProfit", "revenue")
+BALANCE_FIGURES = ("totalAssets", "totalCurrentAssets", "totalCurrentLiabilities", "longTermDebt", "totalStockholdersEquity")
 
 
-def prior_fy_sql(table, current, cols, order, min_days, max_days):
+def latest_fy_sql(table, columns, order, age=None, *, alias="", join=""):
+    """Rank each symbol's readable FY rows, newest first (rn = 1), breaking ties by order.
+    Bind the rebalance epoch, then the optional lower bound. A first bar can delay
+    availability without resetting public age. Filing age includes the period-end cutoff.
+    """
+    prefix = f"{alias}." if alias else ""
+    lower = {None: "", "public": f" AND {prefix}public_epoch > ?", "filing": f" AND {prefix}filing_epoch >= ?"}[age]
+    source = f"{table} {alias}" if alias else table
+    return f"""
+            SELECT {prefix}symbol, {columns},
+                ROW_NUMBER() OVER (PARTITION BY {prefix}symbol ORDER BY {prefix}filing_epoch DESC, {order}) AS rn
+            FROM {source}{join}
+            WHERE {prefix}avail_epoch <= ?{lower}
+        """
+
+
+def checked_metrics_sql(*figures, age=None):
+    """The km SELECT. Rank by raw cap then the requested figures before testing check M's cap_used."""
+    cols = "".join(f"m.{name}, " for name in figures)
+    order = ", ".join(f"m.{name} DESC NULLS LAST" for name in ("marketCap", *figures))
+    return latest_fy_sql("metrics_cache", f"{cols}m.marketCap, m.filing_epoch, {cap_used_sql()} AS cap_used",
+                         order, age, alias="m",
+                         join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
+
+
+def largest_first(figures):
+    """The ORDER BY text that takes the largest of each figure in turn, a missing one last."""
+    return ", ".join(f"{c} DESC NULLS LAST" for c in figures)
+
+
+def newest_year_sql(ranked):
+    """prior_fy_sql's `current` from a CTE that ranks each symbol's FY rows newest first in rn."""
+    return f"SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM {ranked} WHERE rn = 1"
+
+
+def prior_fy_sql(table, current, cols, order, min_days=PRIOR_FY_MIN_DAYS, max_days=PRIOR_FY_MAX_DAYS):
     """One prior-year hop as a SELECT: each row of `current` (symbol, curr_epoch, curr_ccy; one a symbol) with its
     latest `table` row min_days to max_days before curr_epoch in the same reportedCurrency (NULL matches NULL), a tie
     on one day broken by `order`. Columns: symbol, prior_epoch, cols, and prior_guard: NULL when a row pairs, else a
@@ -4988,171 +5096,26 @@ class RowGuard:
                 "by_period": by_period}
 
 
-# ---------------------------------------------------------------------------
-# Listing guard lg-1 (METHODOLOGY.md, Listing Date): a screened line that hadn't listed yet leaves the screen. Opt-in
-# per topic: rising-yield runs it.
-
-# Relisted lines and successors: their profile ipoDate is a later listing's, while the company, or the predecessor
-# whose FY rows the line carries, traded on the leg's exchange before it, or their sources leave that open ("undecided"
-# in the source). They stay screened and unpriced, so the missing older prices show as an empty slot. (symbol,
-# predecessor line, its span on the exchange, source)
-RELISTED_V1 = (
-    ("0068.HK", "0068 (Lee Hing Development)", "by 2009 to 2021-03-16",
-     "the screens read Lee Hing Development's rows under the code Manycore took in 2026; Lee Hing traded until its "
-     "suspension on 2021-03-17 and was delisted on 2022-10-18: "
-     "https://www.hkex.com.hk/News/Regulatory-Announcements/2022/2210131news"),
-    ("3378.HK", "3378 (Xiamen International Port H shares)", "by 2007 to 2022-09",
-     "the screen read Xiamen International Port's rows under the code Hanx took in 2025; its H shares were "
-     "withdrawn after the 2022 privatisation: "
-     "https://www1.hkexnews.hk/listedco/listconews/sehk/2022/0926/2022092600064.pdf"),
-    ("417A.T", "8279.T (Yaoko)", "1993-11 to 2025-09-26",
-     "Blue Zones Holdings, formed by a share transfer from Yaoko, listed 2025-10-01: "
-     "https://www.jpx.co.jp/english/listing/stocks/new/sjcobq0000024lmn-att/10BLUEZONESHOLDINGS-OutlineEN.pdf"),
-    ("4887.T", "4555.T (Sawai Pharmaceutical)", "2000-12 to 2021-03-29",
-     "Sawai Group Holdings, formed by a share transfer from Sawai Pharmaceutical, listed 2021-04-01: "
-     "https://edinetdb.jp/company/E36190/history"),
-    ("BXS", "BXS (BancorpSouth, Inc.)", "by 2000 to 2017-10",
-     "BancorpSouth Inc. merged into BancorpSouth Bank, each share becoming one bank share under the same ticker "
-     "(https://www.sec.gov/Archives/edgar/data/0000701853/000119312517238475/d407655dex991.htm), the merger "
-     "closing at the end of October 2017: "
-     "https://www.nasdaq.com/articles/bancorpsouth-bxs-closes-corporate-entity-restructuring-2017-11-02"),
-    ("BYS.SW", "Conzzeta bearer shares", "before 2008 to 2014-07",
-     "Bystronic is Conzzeta renamed; its registered line replaced the SIX-listed bearer shares 1:1 in 2014: "
-     "https://www.nzz.ch/wirtschaft/conzzeta-wird-fuers-anlegerpublikum-offener-1.18270883"),
-    ("CU-X.TO", "CU.X (Canadian Utilities Class B)", "by 2011 to 2015 at least",
-     "undecided: the 2015 annual report shows the Class B line on the TSX with closes from 2011, before its 2012 "
-     "ipoDate, and no source dates it at the 2003 screen: https://www.canadianutilities.com/content/dam/web/"
-     "canadian-utilities/investors/cu-yearly/cu-2015-ye-ar.pdf"),
-    ("DAN", "DCN (Dana Corporation)", "by 2000 to 2006-04-21",
-     "the SEC struck Dana Corporation's shares from the NYSE on 2006-04-21 "
-     "(https://www.sec.gov/rules/delist/2006/34-53695); its successor's new shares began trading as DAN on "
-     "2008-02-01: https://www.sec.gov/Archives/edgar/data/0000026780/000095015208000843/l29683aexv99w1.htm"),
-    ("DBD", "DBD (Diebold Nixdorf before Chapter 11)", "before 2005 to 2023-06-02",
-     "the reorganised Diebold Nixdorf relisted on the NYSE as DBD on 2023-08-14: https://prnewswire.com/"
-     "news-releases/diebold-nixdorf-officially-emerges-from-financial-restructuring-shares-relisting-on-nyse-"
-     "beginning-monday-aug-14-301899055.html"),
-    ("GUJGASLTD.NS", "Gujarat Gas Company Ltd (before the 2015 amalgamation)", "1990s to 2015-05-26",
-     "the listed Gujarat Gas Company merged into GSPC Gas, which relisted as Gujarat Gas on 2015-09-15: "
-     "https://www.business-standard.com/amp/article/pti-stories/gujarat-gas-lists-after-amalgamation-hits-lower-"
-     "circuit-115091501103_1.html"),
-    ("HCA", "HCA (HCA Inc.)", "1990s to 2006-11-17",
-     "HCA Inc. traded on the NYSE until its 2006 buyout; its parent relisted on 2011-03-10: "
-     "https://investor.hcahealthcare.com/news/news-details/2006/HCA-Completes-Merger-With-Private-Investor-Group/"
-     "default.aspx"),
-    ("HEXT.NS", "HEXAWARE", "1990s to 2020-10-30",
-     "Hexaware traded on the NSE as HEXAWARE until its take-private and relisted as HEXT on 2025-02-19: "
-     "https://www.business-standard.com/article/markets/trading-of-hexaware-shares-on-nse-to-be-suspended-from-"
-     "november-2-120101901477_1.html"),
-    ("IFN.AX", "IFN (Infigen Energy)", "by 2010 to 2020",
-     "the screen read Infigen Energy's rows under the code Infragreen took in 2025; Infigen agreed to Iberdrola's "
-     "takeover in 2020 and left the ASX after it: "
-     "https://announcements.asx.com.au/asxpdf/20200617/pdf/44jpycjlsfgfwf.pdf"),
-    ("NGT.TO", "NMC (Newmont Mining Corporation of Canada exchangeable shares)", "2002 to 2014-02-18",
-     "Newmont traded on the TSX as exchangeable shares until 2014 and relisted its common as NGT in 2019: "
-     "https://www.newswire.ca/news-releases/newmont-mining-corporation-of-canada-limited-announces-intention-to-"
-     "redeem-all-of-its-outstanding-exchangeable-shares-513429111.html"),
-    ("NOVARTIND.NS", "NOVARTIND (NSE, permitted to trade)", "until 2023-10-25",
-     "undecided: Novartis India, listed on the BSE, traded on the NSE as a permitted-to-trade line until the NSE "
-     "withdrew it on 2023-10-25, a start no source dates: "
-     "https://nsearchives.nseindia.com/content/circulars/CML58560.pdf"),
-    ("NTR", "POT (Potash Corporation of Saskatchewan)", "1989 to 2017-12-29",
-     "Nutrien, formed 2018-01-01 from PotashCorp (the accounting acquirer) and Agrium: "
-     "https://www.sec.gov/Archives/edgar/data/1725964/000119312519053855/d636808dex993.htm"),
-    ("NTR.TO", "POT (Potash Corporation of Saskatchewan)", "1989 to 2017-12-29",
-     "Nutrien, formed 2018-01-01 from PotashCorp (the accounting acquirer) and Agrium: "
-     "https://www.sec.gov/Archives/edgar/data/1725964/000119312519053855/d636808dex993.htm"),
-    ("OMU.L", "OML (Old Mutual plc)", "1999-07 to 2018-06-25",
-     "Old Mutual Limited became the holding company of Old Mutual plc in 2018 and plc holders received its "
-     "shares: https://www.international-adviser.com/old-mutual-bosses-step-back-as-managed-separation-finalised/"),
-    ("OSG", "ABK (Ambac), or the earlier OSG (Overseas Shipholding Group)", "1991 to 2010-11-09",
-     "the profile is Octave, Ambac renamed; its first bar points to Overseas Shipholding Group, so the line mixes "
-     "two companies, both listed at the screens: https://www.globenewswire.com/news-release/2020/01/22/1973700/0/"
-     "en/Ambac-to-Transfer-Listing-to-NYSE.html"),
-    ("PORT3.SA", "WSON11, then WSON33 (Wilson Sons depositary receipts)", "2007-04 to 2021-10-22",
-     "each Wilson Sons BDR was swapped 1:1 into a PORT3 share, trading from 2021-10-25: "
-     "https://www.suno.com.br/noticias/wilson-sons-wson33-reestruturacao-societaria/amp/"),
-    ("PX", "PX (Praxair)", "1992 to 2018-10",
-     "the 2008 to 2010 screens read Praxair's rows under the ticker P10 took in 2021: "
-     "https://www.sec.gov/Archives/edgar/data/1841968/000119312521308150/d247132d8k.htm"),
-    ("SAVE.ST", "NN B (Nordnet)", "2000-04 to 2017-02-17",
-     "Nordnet traded on Nasdaq Stockholm until its 2017 take-private and relisted as SAVE on 2020-11-25: "
-     "https://www.realtid.se/bors-finans/nordnets-sista-handelsdag-idag/"),
-    ("SMLMAH.NS", "SMLISUZU", "1990s to 2025-11-07",
-     "SML Isuzu renamed SML Mahindra; its NSE symbol changed on 2025-11-10: "
-     "https://nsearchives.nseindia.com/corporate/SMLISUZU_04112025163636_81-SML-Stock_Ex_Symbol_change.pdf"),
-)
+def prior_year_guard(counted, statements=()):
+    """Count unpaired lines by reason, optionally split by statement."""
+    rule = (f"The prior FY is the latest row {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current one "
+            "in the same reportedCurrency (NULL matches NULL). "
+            f"Among {counted}, currency_switch means the window holds only rows in another currency "
+            "and no_prior_in_window means it holds no rows.")
+    reasons = PRIOR_GUARD_REASONS
+    if statements:
+        reasons = [f"{reason}_{statement}" for statement in statements for reason in PRIOR_GUARD_REASONS]
+    return RowGuard(rule, reasons)
 
 
-def _ipo_date(value):
-    """A profile ipoDate (a date, a datetime, or a string with or without a time part) as a date; None when it is
-    missing or unreadable."""
-    try:
-        return date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
-
-
-class ListingGuard:
-    """One leg's listing guard (lg-1): at each rebalance, a line of the screen's ranked pool whose first fetched bar
-    comes after the entry window and whose profile ipoDate is after the rebalance date leaves the pool before the
-    top-N cut, so the next name holds its slot; a RELISTED line stays. Screen inputs only: equal in drop, ltp and
-    both. max_years (None: no bound) leaves a line whose ipoDate is that many years or more after the date."""
-
-    VERSION = "lg-1"
-    RULE = ("a line of the ranked pool whose first fetched bar comes after the rebalance's entry window, and whose "
-            "profile ipoDate is after the rebalance date, hadn't listed: it leaves the pool before the top-N cut and "
-            "the next name holds its slot; a line with no fetched bar, one listed on or before the date, and a "
-            "relisted line or successor on the list stay, unpriced where they have no bar")
-
-    def __init__(self, relisted=RELISTED_V1, max_years=None, window_days=10):
-        self.relisted = {s: {"symbol": s, "predecessor": p, "listed": span, "source": src}
-                         for s, p, span, src in relisted}
-        self.max_years, self.window_days, self.periods = max_years, window_days, {}
-
-    def load(self, con, rows):
-        """listing_dates(symbol, ipo_epoch): each line's earliest readable profile ipoDate (rows: load_universe's
-        rows with ipoDate). listing_first(symbol, first_epoch): each line's first fetched bar over prices_cache and
-        the rows check T moved to prices_dropped, read once at the fetch, so a screen gives one answer with data
-        checks on or off and whatever an LTP fill adds later."""
-        ipo = {}
-        for r in rows:
-            d = _ipo_date(r.get("ipoDate"))
-            if d is not None and (r["symbol"] not in ipo or d < ipo[r["symbol"]]):
-                ipo[r["symbol"]] = d
-        con.execute("CREATE OR REPLACE TABLE listing_dates(symbol VARCHAR, ipo_epoch BIGINT)")
-        if ipo:
-            con.executemany("INSERT INTO listing_dates VALUES (?, ?)", [(s, utc_epoch(d)) for s, d in sorted(ipo.items())])
-        moved = con.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'prices_dropped'"
-                            ).fetchone()[0]
-        bars = "SELECT symbol, trade_epoch FROM prices_cache" + (
-            " UNION ALL SELECT symbol, trade_epoch FROM prices_dropped" if moved else "")
-        con.execute("CREATE OR REPLACE TABLE listing_first AS "
-                    f"SELECT symbol, MIN(trade_epoch) AS first_epoch FROM ({bars}) GROUP BY symbol")
-
-    def pool_sql(self, con, pool, params, target_date, offset_days):
-        """pool (a screen's ranked pool SQL and its params) without the lines that hadn't listed on target_date,
-        each recorded with its ipoDate and first bar; the RELISTED lines among them are recorded as kept."""
-        _, hi = DataChecks._window(target_date, offset_days, self.window_days)
-        bound = ("" if self.max_years is None else
-                 f" AND d.ipo_epoch < {utc_epoch(target_date + timedelta(days=round(365.25 * self.max_years)))}")
-        rows = con.execute(f"""
-            SELECT DISTINCT p.symbol, d.ipo_epoch, f.first_epoch
-            FROM ({pool}) p JOIN listing_dates d ON d.symbol = p.symbol JOIN listing_first f ON f.symbol = p.symbol
-            WHERE f.first_epoch > {hi} AND d.ipo_epoch > {utc_epoch(target_date)}{bound}
-            ORDER BY p.symbol""", params).fetchall()
-        out = [(s, ipo, first) for s, ipo, first in rows if s not in self.relisted]
-        self.periods[target_date.isoformat()] = {
-            "dropped": [{"symbol": s, "ipo_date": utc_date(ipo).isoformat(), "first_bar": utc_date(first).isoformat()}
-                        for s, ipo, first in out],
-            "kept_relisted": [s for s, _, _ in rows if s in self.relisted]}
-        return without_lines_sql(pool, [s for s, _, _ in out])
-
-    def block(self):
-        by_period = [{"rebalance_date": d, **p} for d, p in sorted(self.periods.items())]
-        return {"version": self.VERSION, "rule": self.RULE, "max_years": self.max_years,
-                "window_days": self.window_days, "relisted": [self.relisted[s] for s in sorted(self.relisted)],
-                "dropped": sum(len(p["dropped"]) for p in by_period),
-                "kept_relisted": sum(len(p["kept_relisted"]) for p in by_period), "by_period": by_period}
+def record_unpaired(guard, con, unpaired_sql, params, target_date):
+    """Record each unpaired line once, including a zero count on dates with none."""
+    if guard is None:
+        return
+    rows = con.execute(f"""
+        SELECT DISTINCT symbol, prior_guard FROM ({unpaired_sql}) WHERE prior_guard IS NOT NULL
+    """, params).fetchall()
+    guard.record(rows, target_date)
 
 
 # ---------------------------------------------------------------------------
@@ -5253,16 +5216,33 @@ LAG_RULES_V2 = {
     "us": LAG_RULES_V1["us"],
     "markets": _lag_markets(LAG_MARKETS_V2, LAG_ERAS_V2),
 }
-LAG_RULES_BY_VERSION = {r["version"]: r for r in (LAG_RULES_V1, LAG_RULES_V2)}   # a results block's version
+LAG_RULES_V3 = {
+    **LAG_RULES_V2,
+    "version": "lr-3",
+    "rule": LAG_RULES_V2["rule"].replace("after its period end and within",
+                                       "at least min_days after its period end and within"),
+    "us": {**LAG_RULES_V2["us"], "min_days": 7},
+}
+LAG_RULES_V3_LISTED = {
+    **LAG_RULES_V3,
+    "version": "lr-3-listed",
+    "rule": ("a fiscal-year row is read from the later of its public day and its line's first dated stock_eod bar. "
+             "A line with no dated bar is never read. " +
+             LAG_RULES_V3["rule"].replace("a fiscal-year row is read from its availability day, set",
+                                          "The public day is set")),
+    "first_bar": True,
+    "late_from": "2026-01-01",
+}
+LAG_RULES_BY_VERSION = {r["version"]: r for r in (LAG_RULES_V1, LAG_RULES_V2, LAG_RULES_V3, LAG_RULES_V3_LISTED)}
 
 
-def us_filed_sql(sym_filter_sql, window_days):
-    """Each US FY row's earliest filing date after its period end and within window_days of it."""
+def us_filed_sql(sym_filter_sql, window_days, min_days=1):
+    """Each US FY row's earliest filing within the inclusive window after its period end."""
     return f"""
         SELECT symbol, dateEpoch AS period_epoch, MIN(TRY_CAST(filingDate AS DATE)) AS filed
         FROM income_statement
-        WHERE period = 'FY' AND {sym_filter_sql}
-          AND TRY_CAST(filingDate AS DATE) > TRY_CAST(date AS DATE)
+        WHERE period = 'FY' AND ({sym_filter_sql})
+          AND TRY_CAST(filingDate AS DATE) >= TRY_CAST(date AS DATE) + {int(min_days)}
           AND TRY_CAST(filingDate AS DATE) <= TRY_CAST(date AS DATE) + {int(window_days)}
         GROUP BY symbol, dateEpoch"""
 
@@ -5276,17 +5256,15 @@ def lag_days_sql(days, eras):
 
 
 class LagRule:
-    """One leg's lag rule (cfg: LAG_RULES_V1 or LAG_RULES_V2): load() dates each FY row of a topic's caches
-    (avail_epoch), and block() is the results file's lag_rule block (screen inputs only: equal in drop, ltp and
-    both)."""
+    """Date a leg's FY rows and report its lag_rule block, also buildable from saved counts."""
 
-    def __init__(self, cfg=LAG_RULES_V1, exchanges=(), rows=0, us_dated=None, unread=None):
-        """exchanges, rows, us_dated and unread: a leg's counts as load() sets them, for a block built without a
-        load. exchanges: the leg's exchanges (lr-1), or the exchanges whose entries dated its rows, sorted (lr-2);
-        unread (lr-2): {exchange, or "none" for a line with none: rows never read}."""
+    def __init__(self, cfg=LAG_RULES_V1, exchanges=(), rows=0, us_dated=None, unread=None,
+                 held_to_first_bar=0, no_bars=0, late_lines=None):
         self.cfg, self.per_row = cfg, bool(cfg.get("per_row"))
         self.exchanges, self.rows, self.us_dated = tuple(exchanges), rows, us_dated
         self.unread = dict(unread or {})
+        self.held_to_first_bar, self.no_bars = held_to_first_bar, no_bars
+        self.late_lines = list(late_lines or [])
 
     def us_leg(self, exchanges):
         """True for a leg of one or more exchanges, every one of them a US exchange."""
@@ -5320,11 +5298,48 @@ class LagRule:
         return self.schedule(exchanges)[0]
 
     def load(self, client, con, exchanges, tables, sym_filter_sql, verbose=False):
-        """avail_epoch on every row of each table in `tables` (symbol, filing_epoch: FY rows by period end): the US
-        filing date where the vendor holds one (one query, only where the leg has a US line), else filing_epoch plus
-        its days, or the days of the earliest-dated era whose period_end_before date the period end is before. lr-1
-        takes the leg's days (schedule); lr-2 the days of each row's line's exchange (lag_line), a row whose exchange
-        has no entry left NULL, so never read. A second call dates every row again."""
+        """Recompute public_epoch from filings and deadlines, then avail_epoch from any listing constraint."""
+        if not self.cfg.get("first_bar"):
+            self._date_rows(client, con, exchanges, tables, sym_filter_sql, verbose)
+            return
+        con.execute("DROP TABLE IF EXISTS _first_bars")
+        try:
+            self._first_bars(client, con, sym_filter_sql, verbose)
+            keys = self._date_rows(client, con, exchanges, tables, sym_filter_sql, verbose)
+            self._listed(con, tables, keys)
+        finally:
+            con.execute("DROP TABLE IF EXISTS _first_bars")
+
+    def _first_bars(self, client, con, sym_filter_sql, verbose):
+        n = query_parquet(client, f"""
+            SELECT symbol, CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch
+            FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL
+            GROUP BY symbol""", con, "_first_bars", verbose=verbose)
+        if getattr(client, "last_query_cut", None):
+            raise RuntimeError("The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
+        if not n:
+            raise RuntimeError("The first-bar query returned no dated bars.")
+
+    def _listed(self, con, tables, keys):
+        for t in tables:
+            con.execute(f"""
+                UPDATE {t} SET avail_epoch = CASE WHEN public_epoch IS NOT NULL THEN
+                    GREATEST(public_epoch, COALESCE((SELECT first_epoch FROM _first_bars b
+                                                     WHERE b.symbol = {t}.symbol), {2 ** 63 - 1})) END""")
+        lines = con.execute(f"""
+            SELECT symbol, first_epoch,
+                   count(*) FILTER (WHERE first_epoch > public_epoch) AS held,
+                   count(public_epoch) FILTER (WHERE first_epoch IS NULL) AS missing
+            FROM ({keys}) LEFT JOIN _first_bars USING (symbol)
+            GROUP BY symbol, first_epoch ORDER BY symbol""").fetchall()
+        self.held_to_first_bar = sum(held for _, _, held, _ in lines)
+        self.no_bars = sum(missing for _, _, _, missing in lines)
+        since = utc_epoch(date.fromisoformat(self.cfg["late_from"]))
+        self.late_lines = [{"symbol": s, "first_bar": utc_date(first).isoformat()}
+                           for s, first, held, _ in lines if held and first >= since]
+
+    def _date_rows(self, client, con, exchanges, tables, sym_filter_sql, verbose):
+        """Date the caches and return the distinct FY rows used for all counts."""
         us = self.cfg["us"]
         if self.per_row:
             days, us_sql = self._lines(client, con, sym_filter_sql, verbose)
@@ -5334,7 +5349,8 @@ class LagRule:
             days, us_sql = lag_days_sql(d, eras), sym_filter_sql if self.us else None
         con.execute("CREATE OR REPLACE TABLE lag_filed(symbol VARCHAR, period_epoch BIGINT, filed_epoch BIGINT)")
         if us_sql:
-            n = query_parquet(client, us_filed_sql(us_sql, us["window_days"]), con, "_lag_filed_raw", verbose=verbose)
+            sql = us_filed_sql(us_sql, us["window_days"], us.get("min_days", 1))
+            n = query_parquet(client, sql, con, "_lag_filed_raw", verbose=verbose)
             if n:
                 con.execute("INSERT INTO lag_filed SELECT symbol, period_epoch, date_diff('second', TIMESTAMP"
                             " '1970-01-01', CAST(filed AS TIMESTAMP)) FROM _lag_filed_raw")
@@ -5347,12 +5363,16 @@ class LagRule:
             # the server's epochs are UINTEGER, where one less a later one is an error: a screen compares them freely
             con.execute(f"ALTER TABLE {t} ALTER filing_epoch TYPE BIGINT")
             con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS avail_epoch BIGINT")
-            con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch + {row_days} * {LAG_DAY}")
-            con.execute(f"UPDATE {t} SET avail_epoch = f.filed_epoch FROM lag_filed f"
+            con.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS public_epoch BIGINT")
+            con.execute(f"UPDATE {t} SET public_epoch = filing_epoch + {row_days} * {LAG_DAY}")
+            con.execute(f"UPDATE {t} SET public_epoch = f.filed_epoch FROM lag_filed f"
                         f" WHERE f.symbol = {t}.symbol AND f.period_epoch = {t}.filing_epoch")
-        keys = " UNION ALL ".join(f"SELECT symbol, filing_epoch FROM {t}" for t in tables)
+            if not self.cfg.get("first_bar"):
+                con.execute(f"UPDATE {t} SET avail_epoch = public_epoch")
+        rows = " UNION ALL ".join(f"SELECT symbol, filing_epoch, public_epoch FROM {t}" for t in tables)
+        keys = f"SELECT DISTINCT symbol, filing_epoch, public_epoch FROM ({rows})"
         by_ex = con.execute(f"SELECT {'l.exchange' if self.per_row else 'NULL'}, count(*), count(f.filed_epoch)"
-                            f" FROM (SELECT DISTINCT symbol, filing_epoch FROM ({keys})) k"
+                            f" FROM ({keys}) k"
                             + (" LEFT JOIN lag_line l ON l.symbol = k.symbol" if self.per_row else "") +
                             " LEFT JOIN lag_filed f ON f.symbol = k.symbol AND f.period_epoch = k.filing_epoch"
                             " GROUP BY ALL").fetchall()
@@ -5366,9 +5386,10 @@ class LagRule:
                 if e not in known:
                     self.unread[e or "none"] = self.unread.get(e or "none", 0) + n
         self.us_dated = sum(d for _, _, d in by_ex) if self.us else None
+        return keys
 
     def _lines(self, client, con, sym_filter_sql, verbose=False):
-        """lr-2: lag_line(symbol, exchange), each line's exchange in profile (the first by name where it has two),
+        """lag_line(symbol, exchange), each line's exchange in profile (the first by name where it has two),
         and (each row's days as SQL on l.exchange, NULL for an exchange with no entry; the US filing query's line
         filter, None when no line is on a US exchange)."""
         us = self.cfg["us"]
@@ -5384,7 +5405,7 @@ class LagRule:
         us_in = _sql_list(us["exchanges"])
         has_us = con.execute(f"SELECT count(*) FROM lag_line WHERE exchange IN ({us_in})").fetchone()[0]
         return (f"(CASE l.exchange{whens} END)",
-                f"{sym_filter_sql} AND symbol IN (SELECT symbol FROM profile WHERE exchange IN ({us_in}))"
+                f"({sym_filter_sql}) AND symbol IN (SELECT symbol FROM profile WHERE exchange IN ({us_in}))"
                 if has_us else None)
 
     def block(self):
@@ -5394,9 +5415,14 @@ class LagRule:
         counts = {"rows": self.rows, "us_filing_dated": self.us_dated}
         if self.per_row:
             counts["unread"] = dict(sorted(self.unread.items()))
-        return {"version": self.cfg["version"], "rule": self.cfg["rule"],
-                "us": {k: us[k] for k in ("exchanges", "filing_date", "window_days", "no_date_days")},
-                "markets": markets, "counts": counts}
+        if self.cfg.get("first_bar"):
+            counts.update(held_to_first_bar=self.held_to_first_bar, no_bars=self.no_bars)
+        fields = ("exchanges", "filing_date", "window_days", "no_date_days", "min_days")
+        block = {"version": self.cfg["version"], "rule": self.cfg["rule"],
+                 "us": {k: us[k] for k in fields if k in us}, "markets": markets, "counts": counts}
+        if self.cfg.get("first_bar"):
+            block["late_lines"] = self.late_lines
+        return block
 
 
 EVENT_CAP_COLUMNS = "symbol VARCHAR, filing_epoch BIGINT, marketCap DOUBLE"   # an event study's cap cache
@@ -5413,7 +5439,7 @@ def undated_cap_sql(caps, symbol, day_epoch):
 def fiscal_year_pair_sql(target_epoch):
     """Return the CTEs that select two fiscal years for the Piotroski F-Score.
 
-    The current income row is the latest that became readable in the 400 days up to the rebalance.
+    The current income row is the latest readable one made public in the 400 days up to the rebalance.
     The prior row is the latest ending 300 to 430 days before the current one. For each year, take
     the nearest readable balance sheet within 180 days of its end, the prior one ending 300 to 430 days before the
     current one, so one sheet never stands for both years. Match current cash flow as the current balance sheet: the
@@ -5424,7 +5450,7 @@ def fiscal_year_pair_sql(target_epoch):
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE avail_epoch <= {target_epoch} AND avail_epoch > {target_epoch - 400 * 86400}
+            FROM income_cache WHERE avail_epoch <= {target_epoch} AND public_epoch > {target_epoch - 400 * 86400}
         ),
         inc_prev AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,

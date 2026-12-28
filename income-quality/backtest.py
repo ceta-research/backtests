@@ -37,7 +37,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -47,7 +47,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 IQ_HIGH_THRESHOLD = 1.2     # OCF/NI > 1.2 = high quality
 IQ_LOW_THRESHOLD = 0.5      # OCF/NI < 0.5 = low quality (accrual-heavy)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 START_YEAR = 2000
 END_YEAR = 2025
 

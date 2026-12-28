@@ -18,7 +18,7 @@ Mohanram, P. (2005) "Separating Winners from Losers among Low Book-to-Market Sto
 
 **Ranking:** highest ROIC first, ticker as the tie-break. Top 30.
 
-Every filter reads the fiscal-year rows public by the rebalance (Data lag, below). There is no maximum filing age and no check that the 6 cash-flow rows are consecutive years, so a company that stopped filing can keep passing on its last rows.
+Every filter reads the fiscal-year rows readable by the rebalance (Data lag, below). There is no maximum filing age and no check that the 6 cash-flow rows are consecutive years, so a company that stopped filing can keep passing on its last rows.
 
 ## Parameters
 
@@ -27,7 +27,7 @@ Every filter reads the fiscal-year rows public by the rebalance (Data lag, below
 - **Max stocks:** 30
 - **Weighting:** Equal weight
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX and TAI/TWO, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
-- **Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
+- **Data lag:** each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 - **Data guards:** Entry price of at least 1.00 in the listing's quote unit (1 penny on LSE), and single-stock returns above 200% for the year left out as price artifacts.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
@@ -142,9 +142,10 @@ MPLBACKEND=Agg python3 fcf-compounders/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and entry-price check still apply)
 python3 fcf-compounders/backtest.py --exchange LSE --exit-method drop
 
-# Current screen
-python3 fcf-compounders/screen.py
+# Live screen (see Known limits)
 python3 fcf-compounders/screen.py --preset india
+python3 fcf-compounders/screen.py --exchange NYSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 fcf-compounders/screen.py --global                                   # every market of --global, one table each
 ```
 
 Don't use `--global` to reproduce the files. It runs TSX and TAI alone, while the committed `returns_TSX.json` and `returns_TAI.json` are the `canada` (TSX + TSXV) and `taiwan` (TAI + TWO) presets. It writes its per-market files into the directory of `--output`, so `--output results/exchange_comparison.json` from the repository root writes to `results/` and not to `fcf-compounders/results/`. A market that raises an error is recorded as an `error` entry in the combined file and its old per-market file stays on disk.
@@ -178,6 +179,10 @@ The market-cap floor is compared with the filing's market cap in the company's r
 
 Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClose`, and France (PAR) for a gap in annual filings.
 
+## Known limits
+
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its count of growth years (of 5) and its ROIC. The old screen tested trailing-twelve-month ROIC and margin. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
+
 ## Data Requirements
 
 - `cash_flow_statement` (FY): freeCashFlow
@@ -191,7 +196,7 @@ Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClo
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (TTM ROIC and margin). Lists every line on the exchange, without the listing rules or dedup |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json`: 2 for the US, 2 for the UK (titled "too thin to test") and 3 comparisons. A market that never invested gets no chart |
 | `README.md` | This file |
 | `results/` | `returns_<KEY>.json` per market and `exchange_comparison.json` |

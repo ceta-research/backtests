@@ -1,161 +1,47 @@
 #!/usr/bin/env python3
-"""
-P/E Mean Reversion (Sector-Relative) - Current Stock Screen
+"""List the picks a P/E mean reversion rebalance would make before the entry test and cash rule.
 
-Screens for stocks where the current P/E is < 60% of their sector's median P/E,
-with stable quality fundamentals. Uses TTM data for live screening.
+The backtest ranks up to 30 securities by lowest P/E relative to the sector
+median, using the latest annual figures readable under lag rule lr-3-listed
+(METHODOLOGY.md, Filing Lag), with a period end at most 540 days old. P/E must
+be 3 to 50 inclusive, return on equity above 8% and market cap above the leg's
+floor. Debt to equity must be nonnegative and below 2 when reported. Sectors
+need at least five qualifying stocks, and a pick's P/E must be below 60% of
+its sector's median P/E.
+
+The backtest rebalances annually on January 1. On another day the screen shows
+what a rebalance would pick from that day's filings.
+
+By default the screen uses the leg's latest good day (the latest common day with --global), and its
+picks are provisional; --date selects a day before today. How the fetch matches a backtest run, and
+what can still differ on a live day: METHODOLOGY.md, Universe Rules.
 
 Usage:
-    python3 pe-mean-revert/screen.py
     python3 pe-mean-revert/screen.py --preset india
-    python3 pe-mean-revert/screen.py --exchange XETRA
-    python3 pe-mean-revert/screen.py --cloud
+    python3 pe-mean-revert/screen.py --exchange NYSE --date 2015-07-01 --csv
+    python3 pe-mean-revert/screen.py --global --json
 """
 
-import argparse
-import json
 import os
 import sys
+from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cr_client import CetaResearch
-from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+import backtest
+import screens
 
-# Signal parameters (match backtest.py)
-PE_MIN = 3.0
-PE_MAX = 50.0
-SECTOR_RATIO_MAX = 0.60    # Stock P/E < 60% of sector median
-ROE_MIN = 0.08
-DE_MAX = 2.0
-MAX_STOCKS = 30
-SECTOR_MIN_STOCKS = 5
-
-
-def run_screen(client, exchanges, mktcap_min, verbose=False):
-    """Run live screen using TTM data.
-
-    Computes sector median P/E from TTM data across all stocks in each sector,
-    then finds stocks trading at deep discount to sector peers.
-    Returns list of dicts.
-    """
-    if exchanges:
-        ex_filter = ", ".join(f"'{e}'" for e in exchanges)
-        exchange_filter = f"AND p.exchange IN ({ex_filter})"
-    else:
-        exchange_filter = ""
-
-    sql = f"""
-        WITH universe AS (
-            -- All stocks with TTM P/E and sector data
-            SELECT
-                k.symbol,
-                p.companyName,
-                p.exchange,
-                p.sector,
-                fr.priceToEarningsRatioTTM AS pe_ttm,
-                k.returnOnEquityTTM AS roe,
-                fr.debtToEquityRatioTTM AS de,
-                k.marketCap
-            FROM key_metrics_ttm k
-            JOIN financial_ratios_ttm fr ON k.symbol = fr.symbol
-            JOIN profile p ON k.symbol = p.symbol
-            WHERE fr.priceToEarningsRatioTTM BETWEEN {PE_MIN} AND {PE_MAX}
-              AND k.returnOnEquityTTM > {ROE_MIN}
-              AND (fr.debtToEquityRatioTTM IS NULL
-                   OR (fr.debtToEquityRatioTTM >= 0 AND fr.debtToEquityRatioTTM < {DE_MAX}))
-              AND k.marketCap > {mktcap_min}
-              AND p.sector IS NOT NULL
-              {exchange_filter}
-        ),
-        sector_medians AS (
-            -- Sector median P/E (requires at least {SECTOR_MIN_STOCKS} stocks)
-            SELECT
-                exchange,
-                sector,
-                PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY pe_ttm) AS median_pe,
-                COUNT(*) AS n_sector_stocks
-            FROM universe
-            GROUP BY exchange, sector
-            HAVING COUNT(*) >= {SECTOR_MIN_STOCKS}
-        )
-        SELECT
-            u.symbol,
-            u.companyName,
-            u.exchange,
-            u.sector,
-            ROUND(u.pe_ttm, 2) AS pe_ttm,
-            ROUND(sm.median_pe, 2) AS sector_median_pe,
-            ROUND(u.pe_ttm / sm.median_pe, 3) AS pe_ratio_to_sector,
-            ROUND((1 - u.pe_ttm / sm.median_pe) * 100, 1) AS discount_pct,
-            ROUND(u.roe * 100, 1) AS roe_pct,
-            ROUND(u.de, 2) AS debt_to_equity,
-            ROUND(u.marketCap / 1e9, 2) AS mktcap_b
-        FROM universe u
-        JOIN sector_medians sm ON u.exchange = sm.exchange AND u.sector = sm.sector
-        WHERE u.pe_ttm / sm.median_pe < {SECTOR_RATIO_MAX}
-        ORDER BY u.pe_ttm / sm.median_pe ASC
-        LIMIT {MAX_STOCKS}
-    """
-
-    results = client.query(sql, verbose=verbose)
-    return results or []
+screen = partial(screens.screen, backtest)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="P/E Mean Reversion (Sector-Relative) live screen")
-    add_common_args(parser)
-    parser.add_argument("--cloud", action="store_true",
-                        help="Run on Ceta Research cloud compute")
-    parser.add_argument("--json", dest="output_json", action="store_true",
-                        help="Output as JSON")
-    args = parser.parse_args()
-
-    if args.cloud:
-        from cr_client import CetaResearch as CR
-        cr = CR(api_key=args.api_key, base_url=args.base_url)
-        cloud_args = [a for a in sys.argv[1:] if a != "--cloud"]
-        result = cr.execute_code(
-            f"python3 pe-mean-revert/screen.py {' '.join(cloud_args)}",
-            verbose=True
-        )
-        print(result)
-        return
-
-    exchanges, universe_name = resolve_exchanges(args)
-    mktcap_min = get_mktcap_threshold(exchanges)
-    cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-
-    print(f"P/E Mean Reversion Screen (Sector-Relative) | Universe: {universe_name}")
-    print(f"Filters: PE {PE_MIN}-{PE_MAX}, sector discount >= 40% (ratio < {SECTOR_RATIO_MAX}), "
-          f"ROE > {ROE_MIN*100:.0f}%, D/E < {DE_MAX}, MCap > {mktcap_min/1e9:.1f}B local")
-    print("=" * 110)
-
-    results = run_screen(cr, exchanges, mktcap_min, verbose=args.verbose)
-
-    if not results:
-        print("No qualifying stocks found.")
-        return
-
-    if args.output_json:
-        print(json.dumps(results, indent=2))
-        return
-
-    print(f"\n{'#':<5} {'Symbol':<12} {'Company':<26} {'Sector':<22} {'PE TTM':>7} "
-          f"{'Sect Med':>8} {'Ratio':>7} {'Disc%':>7} {'ROE%':>6} {'D/E':>5} {'MCap$B':>7}")
-    print("-" * 110)
-    for i, r in enumerate(results, 1):
-        company = (r.get("companyName") or "")[:24]
-        sector = (r.get("sector") or "")[:20]
-        print(f"{i:<5} {r.get('symbol', ''):<12} {company:<26} {sector:<22} "
-              f"{r.get('pe_ttm', 'N/A'):>7} "
-              f"{r.get('sector_median_pe', 'N/A'):>8} "
-              f"{r.get('pe_ratio_to_sector', 'N/A'):>7} "
-              f"{r.get('discount_pct', 'N/A'):>6}% "
-              f"{r.get('roe_pct', 'N/A'):>6} "
-              f"{r.get('debt_to_equity', 'N/A'):>5} "
-              f"{r.get('mktcap_b', 'N/A'):>7}")
-
-    print(f"\n{len(results)} stocks qualify. Data: Ceta Research (FMP), TTM metrics.")
+    screens.main(backtest, "P/E Mean Reversion", ("pe", "sector_median_pe", "pe_to_sector_median"), [
+        f"Top {backtest.MAX_STOCKS} by lowest P/E relative to the sector median, with one line per security.",
+        f"{backtest.PE_MIN:g} <= P/E <= {backtest.PE_MAX:g}, ROE > {backtest.ROE_MIN:.0%}, "
+        f"nonnegative D/E < {backtest.DE_MAX:g} when reported and market cap above the leg's floor.",
+        f"P/E < {backtest.SECTOR_RATIO_MAX:.0%} of the sector median, "
+        f"with at least {backtest.SECTOR_MIN_STOCKS} qualifying stocks per sector.",
+        f"The backtest holds cash if fewer than {backtest.MIN_STOCKS} picks are buyable at entry.",
+    ])
 
 
 if __name__ == "__main__":

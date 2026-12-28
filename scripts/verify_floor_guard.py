@@ -37,7 +37,7 @@ Gates:
                (scripts/cost_conventions.py); where a topic's backtest.py writes that
                convention, each of its committed files with a cost_model states one; where it
                writes lag_rule, each of its committed data-checks files carries its version's
-               block (lr-1 or lr-2), unless scripts/lag_pins.json pins it, by its sha256, as a
+               block, unless scripts/lag_pins.json pins it, by its sha256, as a
                file from before the move; and a file or comparison node on ur-7 or later is cleared,
                by its bytes, in its topic's record of scripts/instrument_scan.py
  16 LAGRULE    every file that reads FY rows is in LAG_TOPICS (names its LagRule version, dates its
@@ -49,6 +49,8 @@ Gates:
  18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
  19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
                yield SQL in its live screen, or is listed in YIELD_PENDING
+ 20 FIRSTBAR   every backtest is in FIRST_BAR_TOPICS, on lag rule lr-3-listed, or in FIRST_BAR_EXEMPT, on lr-3 or on
+               none; pairs_universe.py runs lr-3. Age limits use public_epoch.
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -60,12 +62,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import date
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parent.parent)]
 import chart_utils   # noqa: E402  (gate 18)
 import cost_conventions   # noqa: E402  (gate 15 on a results file that states its cost convention)
 import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
 import factor_review   # noqa: E402  (gate 15 on results with a hand list)
+from factor_review import held_symbols   # noqa: E402
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 from rebuild_comparison import lean   # noqa: E402  (gate 15 on a comparison's nodes)
 
@@ -92,12 +96,6 @@ SCHEMA_EXEMPT = {
 HOLDINGS_EXEMPT = {
     "capex-efficiency": "has no holdings key at all",
 }
-# Pre-existing environment gap, not touched by this change: statsmodels is not
-# installed and pairs-cointegration imports adfuller at module scope. Verified
-# untouched (`git status --porcelain pairs-cointegration/` is empty).
-IMPORT_EXEMPT = {
-    "pairs-cointegration": "needs statsmodels, not installed in this venv",
-}
 # Topics rerun in the B005 campaign: their results/ and charts/ data files are in scope.
 RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conversion", "graham-net-net",
                 # wave 2
@@ -116,10 +114,15 @@ RERUN_TOPICS = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conve
                 "price-momentum", "price-to-book", "relative-strength", "value-momentum"}
 # Files outside */backtest.py and scripts/ that this change is allowed to touch.
 SCOPE_ALLOW = {
+    ".github/workflows/tests.yml",
+    # requirements.txt names every package the scripts import.
+    "requirements.txt",
     # The audit and topic backtests share the cause and handling of a wrong vendor dividend yield.
     "dividend_yield.py",
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
+    "window_backtest.py",   # the shared period loop and leg reporting
+    "pairs_screens.py",   # the three pairs topics' live screens: the backtest's own fetch and pairs for a year
     # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
     "defensive-quality/screen.py",
     "asset-growth/screen.py",
@@ -128,13 +131,19 @@ SCOPE_ALLOW = {
     "52-week-high/screen.py",
     # The live screen runs dividend-growth's own fetch and screen: ur-5, the streak rules and check M's floor.
     "dividend-growth/screen.py",
-    # The live screen runs rising-yield's own fetch and screen: ur-6, lr-1, the yield rule and check M's floor.
+    # The live screen runs rising-yield's own fetch and screen: ur-6, lr-3-listed, the yield rule and check M's floor.
     "rising-yield/screen.py",
     # The live screens run dividend-sustainability's, price-to-sales' and dcf-discount's own fetch and screen.
     "dividend-sustainability/screen.py",
     "price-to-sales/screen.py",
     "dcf-discount/screen.py",
     "graham-number/screen.py",
+    # The live screens run fcf-yield's and pe-mean-revert's own fetch and screen.
+    "fcf-yield/screen.py",
+    "pe-mean-revert/screen.py",
+    # The live screens run cash-conversion's and dogs-of-dow's own fetch and screen.
+    "cash-conversion/screen.py",
+    "dogs-of-dow/screen.py",
     # Three live screens stopped on a lone f-string brace in their --cloud code before running anything,
     # and deleveraging's SQL read its own date alias in place of CURRENT_DATE.
     "deleveraging/screen.py",
@@ -154,6 +163,9 @@ SCOPE_ALLOW = {
     "pairs-fundamentals/screen.py",
     "pairs-zscore/screen.py",
     "pairs-multi-pair/screen.py",
+    # The pairs screen keeps one line per company and price series, as the pairs backtests do.
+    "pairs-screening/screen.py",
+    "pairs-screening/README.md",
     # Ten live screens named a column or table the warehouse doesn't hold; fcf-compounders' FCF window took its
     # backtest's rule, and cyclical-timing's screen now runs its backtest's own fetch, signal and screen.
     "52-week-low/screen.py",
@@ -165,10 +177,35 @@ SCOPE_ALLOW = {
     "small-value/screen.py",
     "pead/screen.py",
     "pre-earnings/screen.py",
+    # Three live screens that take the year before from data_utils.prior_fy_sql, as industry-leader's does.
+    "fcf-growth/screen.py",
+    "market-share/screen.py",
+    "working-capital/screen.py",
     "graham-net-net/screen.py",
     # Seven of those screens keep ordinary shares only (screen rules sr-1, in data_utils.py), and the
     # three whose --cloud runs run_screen_cloud need data_utils.py uploaded with them.
     "cloud_runner.py",
+    # Screens whose --cloud didn't run in the cloud call cloud_runner.run_this_screen (the others are listed above).
+    "analyst-revision/screen.py",
+    "asset-light/screen.py",
+    "dividend-coverage/screen.py",
+    "ev-ebitda/screen.py",
+    "ev-ebitda-relative/screen.py",
+    "garp/screen.py",
+    "graham-timing/screen.py",
+    "high-yield/screen.py",
+    "income-quality/screen.py",
+    "interest-coverage/screen.py",
+    "margin-expansion/screen.py",
+    "net-debt-ebitda/screen.py",
+    "pe-compression/screen.py",
+    "peg-ratio/screen.py",
+    "roe-dupont/screen.py",
+    "sector-correlation/screen.py",
+    "sector-momentum/screen.py",
+    "sector-rotation/screen.py",
+    "stock-split/screen.py",
+    "sustained-roic/screen.py",
     # The Projects example uses the shared wrapper and fits the free plan.
     "examples/projects_example.py",
     # The root CLAUDE.md's gotchas no longer list those four screens as not parsing.
@@ -326,6 +363,8 @@ SCOPE_ALLOW = {
     # results file is modified. Gate 6 flagged it correctly before this entry
     # existed -- that is the gate working, and the exemption is deliberate.
     "volume-confirmed-momentum/results/vcm_osl.json",
+    # The published India run etf-crowding's chart generator reads (etf-rebalancing's is in scope as a rerun topic's).
+    "etf-crowding/results/returns_NSE.json",
     # The published runs' market files that pead's and beat-streaks' chart generators read.
     *(f"pead/results/pead_{leg}.json" for leg in (
         "NYSE_NASDAQ_AMEX", "NSE", "JPX", "TAI_TWO", "TSX_TSXV", "SHZ_SHH", "HKSE", "KSC", "OSL", "SET", "SIX",
@@ -337,8 +376,11 @@ SCOPE_ALLOW = {
     "metrics.py",
     # B041: the three pairs topics' shared per-year universe and pair-level exits (a root .py file).
     "pairs_universe.py",
-    # The API client gains the data catalog methods, and the README's API table lists them.
+    # The Python API client, its README and the SQL query examples.
     "cr_client.py",
+    "examples/resume_query.py",
+    "examples/query_frame.R",
+    "examples/query_frame.py",
     "README.md",
     # These passed the client a limit argument the API never applied.
     "beat-streaks/screen.py",
@@ -391,8 +433,27 @@ def topics():
     return sorted(p.parent.name for p in ROOT.glob("*/backtest.py"))
 
 
+def window_call(tree, caller, target):
+    """The adapter's return of the shared runner, so the gates follow the code it actually runs."""
+    for fn in tree.body:
+        if isinstance(fn, ast.FunctionDef) and fn.name == caller:
+            for stmt in fn.body:
+                if isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.Call) and (
+                        ast.unparse(stmt.value.func) == f"window_backtest.{target}"):
+                    return stmt.value
+
+
+def with_window_run(tree, shared=None):
+    """Include the shared run in a caller's floor, holdings, funnel and data-checks gates."""
+    if not window_call(tree, "run_backtest", "run_periods"):
+        return tree
+    if shared is None:
+        shared = ast.parse((ROOT / "window_backtest.py").read_text())
+    return ast.Module(body=tree.body + shared.body, type_ignores=[])
+
+
 def parse(topic):
-    return ast.parse((ROOT / topic / "backtest.py").read_text())
+    return with_window_run(ast.parse((ROOT / topic / "backtest.py").read_text()))
 
 
 def floors(tree):
@@ -856,9 +917,10 @@ INSTRUMENT_RECORD = "instrument_scan/legs.json"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
 DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
-DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
+DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "FILL_HAND", "DataChecks",
             "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
-            "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
+            "window_backtest", "checked_metrics_sql", "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql",
+            "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
             "SAME_BARS_MIN_WINDOWS", "same_bars_twin", "same_bars_pairs")
 DC_KWARGS = ("twin_key", "traded_only")
 RAW_FLOOR = re.compile(r"\bmarketCap\s*>\s*\?")
@@ -880,6 +942,8 @@ def dc_uses(tree):
             out.append((n.lineno, n.attr))
         elif isinstance(n, ast.alias) and n.name in DC_NAMES:
             out.append((n.lineno, f"import {n.name}"))
+        elif isinstance(n, ast.ImportFrom) and n.module == "window_backtest":
+            out.append((n.lineno, "from window_backtest"))
         elif isinstance(n, ast.keyword) and n.arg in DC_KWARGS:
             out.append((n.lineno, f"{n.arg}="))
         elif (isinstance(n, ast.keyword) and n.arg == "max_single_return"
@@ -894,12 +958,6 @@ def dc_uses(tree):
               and isinstance(n.args[2], ast.Constant) and n.args[2].value is None):
             out.append((n.lineno, "filter_returns positional None"))
     return out
-
-
-def held_symbols(row):
-    """Every symbol a period row says it held: the holdings string, which some topics cut to their first names,
-    and the holdings_full rows when the file carries them."""
-    return set((row.get("holdings") or "").split(",")) | {h.get("symbol") for h in row.get("holdings_full") or []}
 
 
 def writes_turnover(tree):
@@ -923,20 +981,15 @@ def writes_lag_rule(tree):
                for n in ast.walk(tree))
 
 
-def lag_block(exchanges, rows, us_dated, version="lr-1", unread=None):
-    """LagRule's block on the rule of this version, for a leg of these exchanges (lr-2: the exchanges that dated its
-    rows, by name) with these counts: what the rule writes into a results file."""
+def lag_block(exchanges, rows, us_dated, version="lr-1", unread=None,
+              held_to_first_bar=0, no_bars=0, late_lines=None):
+    """The version's results block for these exchanges and counts."""
     return LagRule(LAG_RULES_BY_VERSION[version], exchanges=exchanges, rows=rows, us_dated=us_dated,
-                   unread=unread).block()
+                   unread=unread, held_to_first_bar=held_to_first_bar, no_bars=no_bars, late_lines=late_lines).block()
 
 
 def lag_results_problem(res):
-    """Why a lag-rule topic's results file can't stand on its lag_rule block, or None: the block is its version's
-    (lr-1 or lr-2) for its exchanges (its rule, US settings, and each market's days, source and eras), rows is a whole
-    number, and us_filing_dated one of at most rows where a market is a US one and null otherwise. lr-1's exchanges
-    are a leg it gives one count; lr-2's are entries of its, listed by name, there when some row is readable, and its
-    unread counts are whole numbers by exchange it has no entry for, summing to at most rows, the rest readable and
-    us_filing_dated at most those."""
+    """Check the version's rule, markets, counts and any lines held to a late first bar."""
     b = res.get("lag_rule")
     if not isinstance(b, dict) or not isinstance(b.get("markets"), dict) or not isinstance(b.get("counts"), dict):
         return "no lag_rule block with its markets and counts: the topic's backtest.py writes one (rerun the leg)"
@@ -963,7 +1016,28 @@ def lag_results_problem(res):
             rule.days(markets)
         except ValueError as e:
             return f"lag_rule markets: {e}"
-    if b != lag_block(markets, rows, dated, cfg["version"], unread):
+    held, missing, late = b["counts"].get("held_to_first_bar"), b["counts"].get("no_bars"), b.get("late_lines")
+    if cfg.get("first_bar"):
+        if not (count(held) and count(missing) and held + missing <= readable):
+            return "lag_rule held_to_first_bar and no_bars must be whole counts totalling at most rows less unread"
+        if not isinstance(late, list) or len(late) > held:
+            return "lag_rule late_lines must be a list of at most held_to_first_bar entries"
+        previous = ""
+        for line in late:
+            if not (isinstance(line, dict) and set(line) == {"symbol", "first_bar"}
+                    and isinstance(line["symbol"], str) and previous < line["symbol"]):
+                return "lag_rule late_lines must list each symbol once, in order, with its first_bar"
+            previous = line["symbol"]
+            day = line["first_bar"]
+            try:
+                valid = date.fromisoformat(day).isoformat() == day and day >= cfg["late_from"]
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                return f"lag_rule late_lines first_bar must be a date on or after {cfg['late_from']}"
+    elif "late_lines" in b:
+        return f"lag_rule {v} has no late_lines"
+    if b != lag_block(markets, rows, dated, v, unread, held, missing, late):
         return f"lag_rule is not {cfg['version']}'s block for {markets}: a stale rule, US setting or market entry"
     us = rule.has_us(markets)
     if not count(rows) or not (count(dated) and dated <= rows if us else dated is None):
@@ -1035,12 +1109,10 @@ def fy_reads(name, src):
 
 
 def lag_wiring(src):
-    """Why a LAG_TOPICS file doesn't date its FY rows through the lag rule, as a list (empty when it does): it names
-    its rule (LAG_RULES = LAG_RULES_V<n>), dates its caches (lag.load(client, con ...)), writes the rule's block into
-    its results ("lag_rule"), and keeps no fixed 45-day lag and no read cut on the period end (filing_epoch or filing_date <=, or < ?)."""
+    """Check the rule assignment, cache dating and results block. Flag fixed lags and period-end cuts."""
     why, tree = [], ast.parse(src)
-    if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V\d+\s*$", src, re.M):
-        why.append("names no rule (LAG_RULES = LAG_RULES_V<n>)")
+    if not re.search(r"^LAG_RULES\s*=\s*LAG_RULES_V(?:\d+|3_LISTED)\s*$", src, re.M):
+        why.append("names no rule (LAG_RULES = LAG_RULES_V<n> or LAG_RULES_V3_LISTED)")
     if not cache_loads(tree):
         why.append("dates no cache (lag.load(client, con, ...))")
     if not writes_lag_rule(tree):
@@ -1397,11 +1469,36 @@ def _sql_strings(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
 
 
-def dc_wiring(tree, n_floors):
+def dc_wiring(tree, n_floors, shared=None):
     """(lineno, why) for an opted-in topic whose wiring is incomplete (see the gate 15 header)."""
+    def passes(call, key):
+        return call and any(k.arg == key and getattr(k.value, "id", None) == key for k in call.keywords)
+
+    periods = window_call(tree, "run_backtest", "run_periods")
+    leg = window_call(tree, "run_single", "run_leg")
+    tree = with_window_run(tree, shared)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    same_bars = any(what.removeprefix("import ") in DC_SAME_BARS for _, what in dc_uses(tree))
     out = [(n.lineno, "MAX_SINGLE_RETURN is still defined or read") for n in ast.walk(tree)
            if isinstance(n, ast.Name) and n.id == "MAX_SINGLE_RETURN"]
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    if periods or leg:
+        for call, name in ((periods, "run_periods"), (leg, "run_leg")):
+            if not passes(call, "dc"):
+                out.append((0, f"missing window_backtest.{name} with dc=dc"))
+        if not passes(periods, "MIN_STOCKS") or not passes(periods, "MIN_ENTRY_PRICE"):
+            out.append((0, "run_periods does not use the topic's floors"))
+        if not passes(periods, "exit_method") or not leg or not any(
+                isinstance(a, ast.Name) and a.id == "exit_method" for a in leg.args):
+            out.append((0, "the shared run isn't passed the resolved exit method"))
+        if leg and not any(k.arg == "run_backtest" and (
+                isinstance(k.value, ast.Name) and k.value.id == "run_backtest" or
+                isinstance(k.value, ast.Call) and _callee(k.value) == "partial" and k.value.args
+                and getattr(k.value.args[0], "id", None) == "run_backtest") for k in leg.keywords):
+            out.append((0, "run_leg isn't given the topic's run_backtest"))
+        if sum(_callee(c) == "checked_metrics_sql" for c in calls) != n_floors:
+            out.append((0, "each floor needs its checked metrics SELECT"))
+        if same_bars and not passes(leg, "ur"):
+            out.append((0, "run_leg does not pass ur for the same-bars check"))
     for c in calls:
         if _callee(c) != "filter_returns":
             continue
@@ -1422,22 +1519,26 @@ def dc_wiring(tree, n_floors):
             out.append((0, f"never calls {fn}"))
     for c in calls:   # dc-2's rule S reaches LTP fills only through the topic's DataChecks cfg
         v = next((k.value for k in c.keywords if k.arg == "cfg"), None)
-        if _callee(c) == "LtpExits" and not (isinstance(v, ast.Attribute) and v.attr == "cfg"):
+        if _callee(c) == "LtpExits" and not (v and ast.unparse(v) == "dc.cfg"):
             out.append((c.lineno, "LtpExits without cfg=dc.cfg: its fills would not follow the topic's data checks"))
-    books = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_backtest"]
-    n_fr, n_hand = (sum(1 for b in books for c in ast.walk(b) if isinstance(c, ast.Call) and _callee(c) == fn)
-                    for fn in ("filter_returns", "hand"))
+    books = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("run_backtest", "run_periods")]
+    book_calls = [c for b in books for c in ast.walk(b) if isinstance(c, ast.Call)]
+    n_fr = sum(_callee(c) == "filter_returns" for c in book_calls)
+    n_hand = sum(ast.unparse(c.func) == "dc.hand" for c in book_calls)
     if n_fr != n_hand:   # dc-3's hand list books after each filter_returns, the both-branch's included
         out.append((0, f"{n_hand} dc.hand call(s) for {n_fr} filter_returns call(s) in run_backtest"))
-    runs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_single"]
+    runs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("run_single", "run_leg")]
     for fn in ("fetch_data_via_api", "run_backtest"):
         inner = [c for r in runs for c in ast.walk(r) if isinstance(c, ast.Call) and _callee(c) == fn]
-        if not inner or not all(any(k.arg == "dc" for k in c.keywords) for c in inner):
+        if not inner or not all(passes(c, "dc") for c in inner):
             out.append((0, f"run_single does not pass dc= to {fn}: the checks would default off"))
-    if any(what.removeprefix("import ") in DC_SAME_BARS for _, what in dc_uses(tree)):
+        # Gate 14 can't resolve the topic callback passed to run_leg as a parameter.
+        if leg and fn == "run_backtest" and not all(passes(c, "exit_method") for c in inner):
+            out.append((0, "run_leg does not forward exit_method to run_backtest"))
+    if same_bars:
         is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                               and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
-                              and c.func.attr == "same_bars" and any(k.arg == "ur" for k in c.keywords))
+                              and c.func.attr == "same_bars" and passes(c, "ur"))
         sb_vars = set()
         for r in runs:
             for n in ast.walk(r):
@@ -1629,6 +1730,60 @@ def yield_census(files, screens, opted, pending):
     return out
 
 
+# ---------------------------------------------------------------------------
+# First-bar rule (gate 20). Every backtest is in one of the two lists.
+FIRST_BAR_TOPICS = {
+    "52-week-high", "52-week-low", "altman-z", "asset-growth", "asset-light", "capex-efficiency", "cash-conversion",
+    "cyclical-timing", "dcf-discount", "dcf-threshold", "defensive-quality", "deleveraging", "dividend-coverage",
+    "dividend-growth", "dividend-sustainability", "dogs-of-dow", "earnings-consistency", "earnings-yield",
+    "equity-growth", "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "ev-ebitda",
+    "ev-ebitda-relative", "fcf-compounders", "fcf-conversion", "fcf-growth", "fcf-yield", "garp", "graham-net-net",
+    "graham-number", "graham-timing", "high-yield", "high-yield-quality", "income-quality", "industry-leader",
+    "interest-coverage", "low-debt", "low-pe", "low-vol-quality", "magic-formula", "margin-expansion",
+    "market-share", "net-debt-ebitda", "ocf-growth", "oversold-quality", "owner-earnings", "pe-compression",
+    "pe-mean-revert", "peg-ratio", "piotroski", "price-momentum", "price-to-book", "price-to-sales", "qarp",
+    "quality-momentum", "rd-efficiency", "relative-strength", "revenue-accel", "revenue-surprise", "rising-yield",
+    "roe-dupont", "small-cap", "small-value", "sp500-survivorship", "sustained-roic", "tangible-book",
+    "trending-value", "value-momentum", "volume-confirmed-momentum", "working-capital", "yield-gap",
+}
+FIRST_BAR_EXEMPT = {
+    **dict.fromkeys(("analyst-revision", "beat-streaks", "earnings-surprise", "event-index-recon", "ma-arbitrage",
+                     "pead", "post-earnings-dip", "pre-earnings", "spinoff", "stock-split", "upgrade-cluster"),
+                    "Event study"),
+    **dict.fromkeys(("sector-correlation", "sector-pe-compression"), "Sector ETF book"),
+    **dict.fromkeys(("pairs-cointegration", "pairs-fundamentals", "pairs-multi-pair", "pairs-zscore"), "Pair strategy"),
+    "gap-up-scalp": "Intraday strategy",
+    **dict.fromkeys(("sector-momentum", "sector-rotation"), "Ranks sectors on a return from a price a year earlier"),
+}
+FIRST_BAR_RULE = re.compile(r"^LAG_RULES\s*=\s*LAG_RULES_V3_LISTED\s*$", re.M)
+OTHER_LAG_RULE = re.compile(r"^LAG_RULES\s*=(?!\s*LAG_RULES_V3(?:_LISTED)?\s*$)", re.M)
+AVAIL_LOWER = re.compile(r"\bavail_epoch\s*(?:>=?|BETWEEN\b)|<=?\s*(?:\w+\.)?avail_epoch\b", re.I)
+
+
+def first_bar_census(files, opted, exempt, **shared_sql):
+    """Gate 20's adoption, exemption, lag rule and age-limit problems as (topic, reason) pairs."""
+    users = {name for name, src in files.items() if FIRST_BAR_RULE.search(src)}
+    out = [(name, "uses lr-3-listed outside FIRST_BAR_TOPICS") for name in sorted(users - opted)]
+    out += [(name, "in FIRST_BAR_TOPICS without lr-3-listed") for name in sorted((opted & files.keys()) - users)]
+    out += [(name, "in neither FIRST_BAR_TOPICS nor FIRST_BAR_EXEMPT")
+            for name in sorted(files.keys() - opted - exempt.keys())]
+    out += [(name, "exempt but uses lr-3-listed") for name in sorted(users & exempt.keys())]
+    out += [(name, "exempt, on a lag rule other than lr-3") for name in sorted(files.keys() & exempt.keys())
+            if OTHER_LAG_RULE.search(files[name])]
+    out += [(name, "in both FIRST_BAR_TOPICS and FIRST_BAR_EXEMPT") for name in sorted(opted & exempt.keys())]
+    out += [(name, "listed, but no such backtest") for name in sorted((opted | exempt.keys()) - files.keys())]
+    reads = {name: files[name] for name in sorted(users)}
+    reads.update({f"data_utils.py {name}": sql for name, sql in shared_sql.items()})
+    out += [(name, "age limit on avail_epoch") for name, src in reads.items() if AVAIL_LOWER.search(src)]
+    return out
+
+
+def first_bar_problems(files, pairs_src, **shared_sql):
+    """Gate 20's census over the backtests and pairs_universe.py, whose lag rule the pairs backtests import."""
+    return first_bar_census({**files, "pairs_universe.py": pairs_src}, FIRST_BAR_TOPICS,
+                            {**FIRST_BAR_EXEMPT, "pairs_universe.py": "Pair strategies"}, **shared_sql)
+
+
 def main():
     fails = []
     all_topics = topics()
@@ -1656,12 +1811,8 @@ def main():
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
         except Exception as e:
-            if t in IMPORT_EXEMPT:
-                continue
             bad.append((t, f"{e.__class__.__name__}: {e}"))
-    print(f"2 IMPORT    {len(all_topics) - len(bad) - len(IMPORT_EXEMPT)}"
-          f"/{len(all_topics) - len(IMPORT_EXEMPT)} ok "
-          f"(exempt: {list(IMPORT_EXEMPT)})")
+    print(f"2 IMPORT    {len(all_topics) - len(bad)}/{len(all_topics)} ok")
     for b in bad:
         print("    FAIL", b)
     fails += bad
@@ -1873,7 +2024,7 @@ def main():
     # They are never compared. That is what preserves the honest full-window
     # cash rate: Norway sat in cash for 84 of 95 rebalances, not 84 of the 50
     # that ^OSEAX (which starts 2013-03-05) happened to price.
-    py_files = sorted(ROOT.glob("*/*.py"))
+    py_files = sorted(ROOT.glob("*/*.py")) + [ROOT / "window_backtest.py"]
     wrong, checked = [], 0
     for f in py_files:
         src = f.read_text()
@@ -2604,7 +2755,7 @@ def main():
     stray15, wiring15, used15 = [], [], {}
     for f in sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("*/*.py")):
         rel = str(f.relative_to(ROOT))
-        if rel.startswith("scripts/") or rel == "data_utils.py":
+        if rel.startswith("scripts/") or rel in ("data_utils.py", "window_backtest.py"):
             continue
         src = f.read_text()
         if not any(k in src for k in DC_NAMES + DC_KWARGS + ("max_single_return", "MAX_SINGLE_RETURN", "filter_returns")):
@@ -2721,8 +2872,9 @@ def main():
                 for d, x, p in (("2024-07-01", "2024-10-01", 0.095), ("2024-10-01", "2025-01-01", 0.1),
                                 ("2025-01-01", "2025-04-01", 0.1))]
         res = {"frequency": "quarterly", "period_data": rows, "cost_model": {"turnover": "trades"},
-               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {"factor_hand": {
-                   **data_utils.DATA_CHECKS_BY_VERSION[version]["factor_hand"], "entries": []}}}}
+               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {
+                   k: {**v, "entries": []} for k, v in data_utils.DATA_CHECKS_BY_VERSION[version].items()
+                   if k in ("factor_hand", "fill_hand")}}}
         c, x = factor_review._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
         return {**res, "portfolio": {"cagr": round(c, 2)}, "comparison": {"excess_cagr": round(x, 2)}}
 
@@ -2786,6 +2938,9 @@ def main():
     v2 = lambda ex, rows, dated, unread: lag_block(ex, rows, dated, "lr-2", unread)
     mix = v2(["NYSE", "TSX", "TSXV"], 5, 1, {"SGX": 1})
     tsx_entry = mix["markets"]["TSX"]
+    late = [{"symbol": "A", "first_bar": "2026-01-01"}, {"symbol": "B", "first_bar": "2026-02-01"}]
+    listed = lag_block(["NSE"], 4, None, "lr-3-listed", {"SGX": 1}, 2, 1, late)
+    listed_counts = lambda **kw: lags({**listed, "counts": {**listed["counts"], **kw}})
     for label, got, want in (
             ("a file without lag_rule, in a topic that writes it", dc_results_problem(on, lagged=True), True),
             ("lr-1's block for NSE", lags(nse), False),
@@ -2807,6 +2962,18 @@ def main():
             ("an NSE block with a dated count", lags(lag_block(["NSE"], 3, 0)), True),
             ("a block counting True rows", lags(lag_block(["NSE"], True, None)), True),
             ("a block that is not a dict", lags("lr-1"), True),
+            ("lr-3", lags(lag_block(["NSE"], 2, None, "lr-3")), False),
+            ("lr-3-listed", lags(listed), False),
+            ("fraction held", listed_counts(held_to_first_bar=2.5), True),
+            ("boolean missing", listed_counts(no_bars=True), True),
+            ("too many held and missing", listed_counts(no_bars=2), True),
+            ("more lines than held rows", listed_counts(held_to_first_bar=1), True),
+            ("unsorted lines", lags({**listed, "late_lines": late[::-1]}), True),
+            ("repeated lines", lags({**listed, "late_lines": late[:1] * 2}), True),
+            *[(f"bad first bar {d}", lags({**listed, "late_lines": [{"symbol": "A", "first_bar": d}]}), True)
+              for d in ("2025-12-31", "2026-02-29", None)],
+            ("lr-2 with late lines", lags({**mix, "late_lines": []}), True),
+            ("lr-2 with first-bar counts", lags({**mix, "counts": {**mix["counts"], "no_bars": 0}}), True),
             ("lr-2's block for NYSE, TSX and TSXV", lags(mix), False),
             ("lr-2's block for a pooled book with nothing unread", lags(v2(["LSE", "NSE"], 3, None, {})), False),
             ("lr-2's markets out of name order", lags({**mix, "markets": dict(reversed(mix["markets"].items()))}), True),
@@ -3124,6 +3291,54 @@ def main():
         if not found:
             print(f"    SELF-TEST FAIL: gate 19 misses {label}")
             fails.append(("gate 19 census probe", label))
+
+    # ---- gate 20: first-bar rule adoption
+    shared20 = {
+        "fiscal_year_pair_sql": data_utils.fiscal_year_pair_sql(0),
+        "latest_fy_sql": data_utils.latest_fy_sql("t", "x", "x", "public"),
+        "checked_metrics_sql": data_utils.checked_metrics_sql(age="public"),
+    }
+    pairs20 = (ROOT / "pairs_universe.py").read_text()
+    bad20 = first_bar_problems(files19, pairs20, **shared20)
+    print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, {len(bad20)} problems")
+    for b in bad20:
+        print("    FIRSTBAR:", b)
+    fails += [("first-bar rule", b) for b in bad20]
+
+    # SELF-TESTS. One adopted topic, one exempt on lr-3 and one exempt with no lag rule.
+    ready20 = 'LAG_RULES = LAG_RULES_V3_LISTED\nq = "WHERE avail_epoch <= ? AND public_epoch > ?"\n'
+    event20 = "LAG_RULES = LAG_RULES_V3\n"
+    clean20 = {"ready": ready20, "event": event20, "pair": plain}
+    opted20, exempt20 = {"ready"}, {"event": "Event study", "pair": "Pair strategy"}
+    problems = first_bar_census(clean20, opted20, exempt20, **shared20)
+    if problems:
+        print(f"    SELF-TEST FAIL: gate 20 faults a clean census: {problems}")
+        fails.append(("gate 20 false positive", problems))
+    for label, found in (
+            ("exempt user", [why for _, why in first_bar_census({**clean20, "event": ready20}, opted20, exempt20)
+                            if "exempt but" in why]),
+            *[(f"age limit {cut}", first_bar_census({**clean20, "ready": ready20 + cut}, opted20, exempt20))
+              for cut in ("avail_epoch > ?", "m.avail_epoch >= ?", "? < avail_epoch", "? <= m.avail_epoch",
+                          "avail_epoch BETWEEN ? AND ?")],
+            *[(f"age limit in {name}", first_bar_census(clean20, opted20, exempt20,
+                                                       **{name: sql.replace("public_epoch", "avail_epoch")}))
+              for name, sql in shared20.items()],
+            ("unlisted user", [why for _, why in first_bar_census({**clean20, "new": ready20}, opted20, exempt20)
+                               if "outside" in why]),
+            ("topic in neither list", first_bar_census({**clean20, "new": plain}, opted20, exempt20)),
+            *[(f"exempt on {rule}", first_bar_census({**clean20, "event": f"LAG_RULES = {rule}\n"}, opted20, exempt20))
+              for rule in ("LAG_RULES_V2", "LAG_RULES_V1", "fixture()")],
+            *[(f"pairs_universe.py on {rule}", [n for n, _ in first_bar_problems(files19, f"LAG_RULES = {rule}\n")
+                                                if n == "pairs_universe.py"])
+              for rule in ("LAG_RULES_V2", "LAG_RULES_V3_LISTED")],
+            ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
+            ("listed twice", [why for _, why in first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})
+                              if "in both" in why]),
+            ("missing backtest", first_bar_census(clean20, opted20 | {"gone"}, exempt20)),
+            ("stale exemption", first_bar_census(clean20, opted20, {**exempt20, "gone": "Event study"}))):
+        if not found:
+            print(f"    SELF-TEST FAIL: gate 20 misses {label}")
+            fails.append(("gate 20 census probe", label))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")

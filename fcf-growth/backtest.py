@@ -44,8 +44,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2,
-                        PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)
+                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED,
+                        newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -61,17 +61,16 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]   # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # a current year made public longer ago is not used
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
-    """Fetch financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates tables:
-        fcf_cache(symbol, freeCashFlow, operatingCashFlow, filing_epoch, period, avail_epoch)
+        fcf_cache(symbol, freeCashFlow, operatingCashFlow, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -121,7 +120,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     # 2. Cash flow statement (need two readable FY filings for YoY growth)
     queries = [
         ("fcf_cache", f"""
-            SELECT symbol, freeCashFlow, operatingCashFlow,
+            SELECT symbol, freeCashFlow, operatingCashFlow, reportedCurrency,
                    dateEpoch AS filing_epoch, period
             FROM cash_flow_statement
             WHERE period = 'FY'
@@ -190,12 +189,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min):
+def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen for high FCF growth quality stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
-    own latest row ending 300 to 430 days before it (PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS).
+    own latest row ending 300 to 430 days before it in the same reportedCurrency.
 
     Computes YoY FCF and OCF growth from FY cash flow filings.
     Returns list of (symbol, market_cap) tuples sorted by FCF growth DESC.
@@ -203,25 +202,20 @@ def screen_stocks(con, target_date, mktcap_min):
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    rows = con.execute("""
+    inputs = f"""
         WITH cf_current AS (
-            SELECT symbol, freeCashFlow, operatingCashFlow, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST) AS rn
+            SELECT symbol, freeCashFlow, operatingCashFlow, filing_epoch, reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST,
+                    operatingCashFlow DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM fcf_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        cf_prior AS (
-            SELECT symbol,
-                freeCashFlow AS fcf_prior,
-                operatingCashFlow AS ocf_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST) AS rn
-            FROM fcf_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM cf_current WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
-        ),
+        cf_prior AS ({prior_fy_sql("fcf_cache", newest_year_sql("cf_current"), ("freeCashFlow", "operatingCashFlow"),
+                                   "freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST")}),
         km AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
@@ -230,32 +224,39 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
             WHERE avail_epoch <= ?
+        ),
+        eligible AS (
+            SELECT cc.symbol, km.marketCap, cc.freeCashFlow, cc.operatingCashFlow
+            FROM cf_current cc
+            JOIN km ON cc.symbol = km.symbol AND km.rn = 1
+            JOIN fr ON cc.symbol = fr.symbol AND fr.rn = 1
+            WHERE cc.rn = 1
+              AND cc.freeCashFlow > 0
+              AND km.returnOnEquity > ?
+              AND fr.debtToEquityRatio < ?
+              AND km.marketCap > ?
         )
-        SELECT cc.symbol, km.marketCap,
-            (cc.freeCashFlow - cp.fcf_prior) / NULLIF(ABS(cp.fcf_prior), 0) AS fcf_growth,
-            (cc.operatingCashFlow - cp.ocf_prior) / NULLIF(ABS(cp.ocf_prior), 0) AS ocf_growth
-        FROM cf_current cc
-        JOIN cf_prior cp ON cc.symbol = cp.symbol AND cp.rn = 1
-        JOIN km ON cc.symbol = km.symbol AND km.rn = 1
-        JOIN fr ON cc.symbol = fr.symbol AND fr.rn = 1
-        WHERE cc.rn = 1
-          AND cc.freeCashFlow > 0
-          AND (cc.freeCashFlow - cp.fcf_prior) / NULLIF(ABS(cp.fcf_prior), 0) > ?
-          AND (cc.operatingCashFlow - cp.ocf_prior) / NULLIF(ABS(cp.ocf_prior), 0) > ?
-          AND km.returnOnEquity > ?
-          AND fr.debtToEquityRatio < ?
-          AND km.marketCap > ?
+    """
+    params = [target_epoch, oldest_epoch, target_epoch, target_epoch, ROE_MIN, DE_MAX, mktcap_min]
+    rows = con.execute(f"""
+        {inputs}
+        SELECT cc.symbol, cc.marketCap,
+            (cc.freeCashFlow - cp.freeCashFlow) / NULLIF(ABS(cp.freeCashFlow), 0) AS fcf_growth,
+            (cc.operatingCashFlow - cp.operatingCashFlow) / NULLIF(ABS(cp.operatingCashFlow), 0) AS ocf_growth
+        FROM eligible cc
+        JOIN cf_prior cp ON cc.symbol = cp.symbol AND cp.prior_guard IS NULL
+        WHERE fcf_growth > ? AND ocf_growth > ?
         ORDER BY fcf_growth DESC, cc.symbol
         LIMIT ?
-    """, [target_epoch, oldest_epoch, PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,
-          target_epoch, target_epoch, FCF_GROWTH_MIN, OCF_GROWTH_MIN, ROE_MIN, DE_MAX,
-          mktcap_min, MAX_STOCKS]).fetchall()
+    """, params + [FCF_GROWTH_MIN, OCF_GROWTH_MIN, MAX_STOCKS]).fetchall()
+    unpaired = f"{inputs} SELECT symbol, prior_guard FROM eligible JOIN cf_prior USING (symbol)"
+    record_unpaired(guard, con, unpaired, params, target_date)
 
     return [(r[0], r[1]) for r in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run FCF Growth backtest. Returns list of period result dicts."""
     results = []
 
@@ -263,7 +264,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             bench_return = get_benchmark_return(con, benchmark_symbol, entry_date, exit_date,
@@ -474,6 +475,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("lines with positive FCF that pass the ROE, D/E and market-cap tests")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              domicile=domicile, lag=lag)
     if con is None:
@@ -489,7 +491,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                            verbose=verbose, offset_days=offset_days,
-                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method)
+                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -533,7 +535,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

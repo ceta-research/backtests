@@ -3,7 +3,10 @@
 A topic's screen.py hands its backtest module to screen and main. The backtest supplies leg_rules(exchanges)
 for the floor and rules shared with the backtest, GLOBAL_LEGS for --global, fetch_data_via_api and screen_stocks.
 The fetch takes win, a data_utils.RunWindow that ends its price windows. A backtest with a signal also gives
-select, which returns (signal, picks) and calls screen_stocks only when the signal is active.
+select, which returns (signal, picks) and calls screen_stocks only when the signal is active. A backtest whose
+selector needs an entry bar (dogs-of-dow) takes provisional in both and uses a stand-in bar when it is True.
+A backtest that picks from more exchanges than the leg names (dogs-of-dow's US leg, always the whole Dow) gives
+traded_exchanges(exchanges), where the traded test then looks.
 
 BACKTEST_START, DEFAULT_FREQUENCY and optional DEFAULT_REBALANCE_MONTHS set the rebalance calendar.
 Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without DATA_CHECKS the fetch
@@ -17,6 +20,7 @@ the sr-1 ordinary-share rule on the screen day without filling their places.
 import argparse
 import contextlib
 import csv
+import functools
 import inspect
 import json
 import sys
@@ -36,6 +40,7 @@ TRADED_DAYS = data_utils.SCREEN_TRADED_DAYS
 TRADED_RULE = (f"Each pick traded on one of the {TRADED_DAYS} days to the screen day, a stand-in for the backtest's "
                "entry bar; a pick that didn't is dropped, not replaced.")
 ORDINARY_RULE = "The screen drops picks that fail the sr-1 ordinary-share rule on the screen day without replacing them."
+DATA_LINE = "Data: Ceta Research (FMP financial data warehouse)"
 
 
 def utc_today():
@@ -121,9 +126,16 @@ def non_ordinary(client, symbols, day):
     return {row["symbol"] for row in rows or []}
 
 
-def provisional(day, today=None):
+def provisional(day, today=None, offset_days=1):
     """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
-    return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
+    return day + timedelta(days=ENTRY_WINDOW_DAYS - 1 + offset_days) >= (today or utc_today())
+
+
+def price_end(day, today):
+    """The last complete date available to the screen's price fetch."""
+    if day >= today:
+        raise ValueError(f"a screen's day must be before today ({today}): {day}'s bars can be unfinished")
+    return today - timedelta(days=1)
 
 
 def _accepted_kwargs(func, values):
@@ -136,6 +148,7 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     If given, the signal dict is cleared and filled with the signal from the backtest's optional select.
     Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
+    The fetch and selector also receive provisional if they take it, so they can use a stand-in entry bar.
     The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. On a provisional
     day whose entry window isn't over, the same-security dedup prefers a line that traded on the TRADED_DAYS days
     to day (loaded before selection); on every day, any selected line with no such bar leaves the list without a
@@ -143,16 +156,16 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     if signal is not None:
         signal.clear()
     today = today or utc_today()
-    if day >= today:
-        raise ValueError(f"a screen's day must be before today ({today}): {day}'s bars can be unfinished")
-    end = today - timedelta(days=1)
+    end = price_end(day, today)
     rules = mod.leg_rules(exchanges)
     selector = getattr(mod, "select", None)
     with_signal = selector is not None
     if not with_signal:
         selector = mod.screen_stocks
-    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, rules)
-    select_kw = _accepted_kwargs(selector, {**rules, "figures": True, "offset_days": offset_days})
+    is_provisional = provisional(day, today, offset_days)
+    options = {**rules, "provisional": is_provisional}
+    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, options)
+    select_kw = _accepted_kwargs(selector, {**options, "figures": True, "offset_days": offset_days})
     unused = set(rules) - set(fetch_kw) - set(select_kw)
     if unused:
         name = "select" if with_signal else "screen_stocks"
@@ -162,8 +175,8 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     if con is None:
         return []
     try:
-        live = traded(client, exchanges, day, verbose=verbose)
-        if provisional(day, today):
+        live = traded(client, getattr(mod, "traded_exchanges", lambda leg: leg)(exchanges), day, verbose=verbose)
+        if is_provisional:
             con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
                         [sorted(live)])
             dedup_ctx = data_utils.dedup_prefer_traded("traded_symbols")
@@ -221,18 +234,18 @@ def _document(leg, book, day, provisional, figures, company_names, signal=None):
     return doc
 
 
-def _print_csv(documents, figures, global_run):
-    columns = ["rank", "symbol", "name", "market_cap", *figures]
+def print_csv(documents, columns, global_run, key):
+    """Write the ranked rows under key, with the leg first for a global screen."""
     if global_run:
-        columns.insert(0, "leg")
+        columns = ["leg", *columns]
     writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     for doc in documents:
         leg = {"leg": doc["leg"]} if global_run else {}
-        writer.writerows({**leg, **pick} for pick in doc["picks"])
+        writer.writerows({**leg, **pick} for pick in doc[key])
 
 
-def _figure(value):
+def figure_text(value):
     return "N/A" if value is None else f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
@@ -241,35 +254,48 @@ def _print_picks(doc, figures):
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
           "".join(f"  {field:>{width}}" for field, width in columns))
     for pick in doc["picks"]:
+        cap = "N/A" if pick["market_cap"] is None else f"{pick['market_cap'] / 1e9:.2f}"
         print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {(pick['name'] or '')[:32]:<32}  "
-              f"{pick['market_cap'] / 1e9:>10.2f}" +
-              "".join(f"  {_figure(pick[field]):>{width}}" for field, width in columns))
+              f"{cap:>10}" +
+              "".join(f"  {figure_text(pick[field]):>{width}}" for field, width in columns))
     if not doc["picks"]:
         print("No qualifying stocks found.")
 
 
-def _print_table(doc, title, figures, rules_text, signal_text=None):
+def print_head(doc, title, noun):
     print(f"{title} Screen: {doc['leg']} on {doc['day']}")
     if doc["provisional"]:
-        print("The picks are provisional: later prints and filings can still change them.")
+        print(f"The {noun} are provisional: later prints and filings can still change them.")
+
+
+def print_tables(documents, print_table):
+    """print_table(doc) for each leg, a blank line between two."""
+    for index, doc in enumerate(documents):
+        if index:
+            print()
+        print_table(doc)
+
+
+def _print_table(doc, title, figures, rules_text, signal_text=None):
+    print_head(doc, title, "picks")
     for line in rules_text:
         print(line)
     if signal_text is not None:
         print(signal_text(doc["signal"]))
     if signal_text is None or doc["signal"].get("signal_active"):
         _print_picks(doc, figures)
-    print("Data: Ceta Research (FMP financial data warehouse)")
+    print(DATA_LINE)
 
 
-def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
-    """Print each leg's picks as a table, --csv or --json and optionally write JSON to --output.
+def _client(args):
+    """The screen's API client. A result the plan's row cap cuts raises: part of the data ranks the wrong lines."""
+    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    client.query = functools.partial(client.query, strict=True)
+    return client
 
-    figures names the values after market cap. rules_text gives the table's rule lines and signal_text
-    formats an optional signal for the table or --csv's stderr. Without --date, screen_day chooses one
-    day for all legs. Even a leg left out of that choice runs and prints its empty book. Picks are
-    provisional on the default day or while the entry window is open. --no-next-day uses the backtest's
-    same-day execution. Flags that only apply to backtests are refused.
-    """
+
+def setup(title, global_legs, first_day=None):
+    """Parse screen flags and choose a single day for all requested legs."""
     parser = argparse.ArgumentParser(description=f"{title} screen")
     cli_utils.add_common_args(parser)
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")
@@ -283,15 +309,40 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
     today = utc_today()
     if args.date is not None and args.date >= today:
         parser.error(f"--date must be before today ({today}): that day's bars can be unfinished")
+    if first_day is not None and args.date is not None and args.date < first_day:
+        parser.error(f"--date must be on or after {first_day}")
 
-    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    client = _client(args)
     if args.global_bt:
-        legs = mod.GLOBAL_LEGS
+        legs = global_legs
     else:
         exchanges, name = cli_utils.resolve_exchanges(args)
         legs = [(name, exchanges)]
     day = args.date or screen_day(client, dict(legs), today)
     offset_days = 0 if args.no_next_day else 1
+    return args, client, legs, day, offset_days, today
+
+
+def emit_json(documents, args):
+    """Write --output before printing --json, with a list only for --global."""
+    output = documents if args.global_bt else documents[0]
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as file:
+            json.dump(output, file)
+    if args.json:
+        print(json.dumps(output))
+
+
+def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
+    """Print each leg's picks as a table, --csv or --json and optionally write JSON to --output.
+
+    figures names the values after market cap. rules_text gives the table's rule lines and signal_text
+    formats an optional signal for the table or --csv's stderr. Without --date, screen_day chooses one
+    day for all legs. Even a leg left out of that choice runs and prints its empty book. Picks are
+    provisional on the default day or while the entry window is open. --no-next-day uses the backtest's
+    same-day execution. Flags that only apply to backtests are refused.
+    """
+    args, client, legs, day, offset_days, today = setup(title, mod.GLOBAL_LEGS)
     if not hasattr(mod, "select"):
         signal_text = None
     books = []
@@ -302,23 +353,54 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
                            signal=signal, ordinary=ordinary)
             books.append((name, book, signal))
     company_names = names(client, {row[0] for _, book, _ in books for row in book})
-    late = args.date is None or provisional(day, today)
+    late = args.date is None or provisional(day, today, offset_days)
     documents = [_document(name, book, day, late, figures, company_names, signal) for name, book, signal in books]
-    output = documents if args.global_bt else documents[0]
     screen_rules = (TRADED_RULE, ORDINARY_RULE) if ordinary else (TRADED_RULE,)
-    if args.output:
-        with open(args.output, "w", encoding="utf-8") as file:
-            json.dump(output, file)
+    emit_json(documents, args)
     if args.json:
-        print(json.dumps(output))
+        return
     elif args.csv:
         print(f"{title} screen on {day}{', provisional' if late else ''}. " + "\n".join(screen_rules), file=sys.stderr)
         if signal_text is not None:
             for doc in documents:
                 print(f"{doc['leg']}: {signal_text(doc['signal'])}", file=sys.stderr)
-        _print_csv(documents, figures, args.global_bt)
+        print_csv(documents, ["rank", "symbol", "name", "market_cap", *figures], args.global_bt, "picks")
     else:
-        for index, doc in enumerate(documents):
-            if index:
-                print()
-            _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text)
+        print_tables(documents, lambda doc: _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text))
+
+
+def live_screen(mod, client, exchanges, day=None, verbose=False):
+    """Run high-yield-quality's fundamentals-only fetch and selector on one date, today UTC by default:
+    it reads no price, so run_day's good day and traded-bar test don't apply."""
+    day = day or utc_today()
+    floor = cli_utils.get_mktcap_threshold(exchanges)
+    con = mod.fetch_data_via_api(client, exchanges, [day], verbose=verbose, prices=False)
+    if con is None:
+        return []
+    with contextlib.closing(con):
+        return mod.screen_stocks(con, day, floor)
+
+
+def live_main(screen, title, signal, headings, row):
+    """Print live_screen's ranked book."""
+    parser = argparse.ArgumentParser(description=f"{title} screen (live): the backtest's 30 picks today, "
+                                                 "before its entry test")
+    cli_utils.add_common_args(parser)
+    args = parser.parse_args()
+    exchanges, name = cli_utils.resolve_exchanges(args)
+    client = _client(args)
+    day = utc_today()
+    with contextlib.redirect_stdout(sys.stderr):
+        book = screen(client, exchanges, day, verbose=args.verbose)
+
+    ranked = [(i, *pick) for i, pick in enumerate(book, 1)]
+    floor = cli_utils.get_mktcap_threshold(exchanges) / 1e9
+    print(f"{title} Screen: {name} on {day}")
+    print(f"Signal: {signal.format(floor=floor)}\n")
+    if not ranked:
+        print("No qualifying stocks found.")
+        return
+    print(f"{'Rank':>4}  {'Symbol':<14} {headings}")
+    for values in ranked:
+        print(row(*values))
+    print("\nData: Ceta Research (FMP financial data warehouse)")

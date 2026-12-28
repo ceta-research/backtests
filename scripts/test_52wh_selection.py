@@ -29,15 +29,13 @@ REIT is out on JPX and kept on another leg; a fund the fetch caches is never ran
 and CLR rank on their last own day and not the day after; GETY, a lookback_clip start, ranks on its own bars
 only, its first own day's among them, and DOC, a rename, on the 252 bars ending at its signal bar.
 
-Lag rule lr-1 (data_utils.LagRule), through the topic's fetch: the size floor, the book's cap and the tie-break read
+Lag rule lr-3-listed (data_utils.LagRule), through the topic's fetch: the size floor, the book's cap and the tie-break read
 each line's latest FY row readable on the rebalance date. On NSE that is 60 days after the period end: a row 60 days
 old is read and one 59 days old is not (EDGE_LAG and IN_LAG among the signal lines, EDGE60 and IN59 in the lag case),
 and DEADLINE's row, 50 days old and under the floor, which the 45-day lag read, waits while its FY2019 row holds the
 line over the floor. On NYSE a row is read from its filing date: on the rebalance date itself (US_ON), not the day
 before its filing (US_NEXT ranks on its older row), and before day 45 (US_EARLY); a row with no filing date is read 105
-days after its period end (US_ND105) and not 104 (US_ND104). lr-1 has a day count for the exchanges of every preset
---global runs, and run_single and main refuse a TSXV leg before they send a query. Their mutants must trip a wrong book, not
-an error.
+days after its period end (US_ND105) and not 104 (US_ND104). Mutants must change the book.
 
 Check T on the ranking cache, with data checks on: on a closed rebalance date a line's traded copy moves, so the
 line ranks on its last traded bar before it, while a copy 40 days back, outside every fetch window, stays in the
@@ -51,7 +49,7 @@ holdings_full, every booked name in that order, changing nothing else; check N k
 line, which holds the slot, and the NVDR stands in for an ordinary line with no entry bar; check M reads INFL.BK's
 FY rows, which carry no ROE, so its inflated cap fails the floor at every rebalance and it is never held; the SAO
 company's preferred line stands in for its ordinary line in every invested book. The results file carries data_checks,
-universe_rules, signal_guard (its count on every rebalance, equal in drop and ltp), lag_rule (lr-1's block for SET,
+universe_rules, signal_guard (its count on every rebalance, equal in drop and ltp), lag_rule (lr-3-listed's block for SET,
 its rows counted and none dated by a filing, equal in drop, ltp and the no-costs run) and cost_model after
 isin_dedup (the tiers at 35 baht a dollar on the "trades" convention, its keys in the order function, fx_per_usd,
 turnover, and null on --no-costs), the fetch asks for no
@@ -105,6 +103,7 @@ import os
 import sys
 import tempfile
 import types
+from unittest.mock import patch
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -119,7 +118,10 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold   # noqa: E402
 from costs import get_fx_per_usd, TradeWalk   # noqa: E402
+from cr_client import RowLimitError   # noqa: E402
 import cost_conventions   # noqa: E402
+from shares import share   # noqa: E402
+from window_mutants import fy_source, mutated  # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 import test_latest_window_topics as tlw   # noqa: E402  (its 2026 bars, pinned window and partial period)
 from test_costs import WALK_REFUSAL   # noqa: E402
@@ -129,7 +131,7 @@ PREV = date(2020, 1, 1)                 # the rebalance date before R: its fetch
 EX = "NSE"                              # a leg with no listing rule
 FLOOR = 5e8
 FY18, FY19 = date(2018, 12, 31), date(2019, 12, 31)
-NSE_DAYS = du.LAG_RULES_V1["markets"][EX]["days"]   # lag rule lr-1: an NSE row is readable 60 days after its period end
+NSE_DAYS = du.LAG_RULES_V3_LISTED["markets"][EX]["days"]   # lag rule lr-3-listed: an NSE row is readable 60 days after its period end
 AT_CUTOFF, IN_LAG = D - timedelta(days=NSE_DAYS), D - timedelta(days=NSE_DAYS - 1)
 
 
@@ -227,7 +229,7 @@ SIGNAL = {
     "CAP_OUT": line(bar(flat(120, 1000.0), 0, adj=1101.0, close=1101.0)),
     # under the floor, and stale: the signal guard counts only the lines over the floor
     "SMALL_STALE": line(flat(120, end=-11), cap=FLOOR),
-    # size floor on the latest filing readable on R (NSE's 60 days under lag rule lr-1)
+    # size floor on the latest filing readable on R (NSE's 60 days under lag rule lr-3-listed)
     "ABOVE": line(flat(120), cap=FLOOR + 1),
     "AT_FLOOR": line(flat(120), cap=FLOOR),
     "EDGE_LAG": line(flat(120), filings=[(AT_CUTOFF, 5e10)]),
@@ -267,7 +269,7 @@ CAP_RULES = {"DIV_AT": ("cap_over_k", 10.0), "DIV_OVER": ("cap_over_k", 10.0), "
              "TIE_RAW": ("cap_over_k", 100.0), "INELIG_STALE": ("ineligible", None)}
 CAP_EVENTS = [("DIV_AT", "cap_over_k"), ("INELIG", "ineligible")]   # over the floor on the raw cap, not on cap_used
 SIGNAL_GUARD = {"no_traded_bar": 2, "short_history": 1}   # STALE and TV_STALE; H99
-# Lag rule lr-1: NSE's rows wait 60 days, where the 45-day lag read DEADLINE's 50-day-old row (under the floor: out)
+# Lag rule lr-3-listed: NSE's rows wait 60 days, where the 45-day lag read DEADLINE's 50-day-old row (under the floor: out)
 # and IN59; a NYSE row is read from its filing date, else 105 days after its period end. Each line's older FY row is
 # the one read while its latest isn't.
 LAG_NSE = {"DEADLINE": line(flat(120), filings=[(FY19, 4.4e10), (D - timedelta(days=50), 1e5)]),
@@ -397,7 +399,7 @@ START_BAR = "              AND trade_epoch >= {start_epoch}\n"
 START = "    start_epoch = utc_epoch(target_date - timedelta(days=HIGH_WINDOW_FETCH))\n"   # the screen's window start
 FETCH_START = "fetch_start = d - timedelta(days=HIGH_WINDOW_FETCH)\n"                      # the fetch's
 TARGET = "    target_epoch = utc_epoch(target_date)\n"
-LAG = "cutoff_epoch = utc_epoch(target_date)"                                         # lag rule lr-1: the rebalance date
+LAG = "cutoff_epoch = utc_epoch(target_date)"                                         # lag rule lr-3-listed: the rebalance date
 CUT_AT = "            WHERE m.avail_epoch <= ?\n"                                       # a row readable by then
 LOAD = '    lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)\n'   # the fetch dates rows
 CUT_BY = "ORDER BY proximity_ratio DESC, marketCap DESC NULLS LAST, symbol\n"
@@ -435,7 +437,7 @@ TRADED_MUTANTS = {
     "zero-volume duplicate sorts before the traded bar (ascending volume)": (FRAMES_BY, FRAMES_BY.replace(" DESC NULLS LAST", "")),
     "NULL-volume duplicate sorts before the traded bar": (FRAMES_BY, FRAMES_BY.replace("NULLS LAST", "NULLS FIRST")),
 }
-# Lag rule lr-1's mutants: each must trip a check on a wrong book, not an error.
+# Lag rule lr-3-listed's mutants: each must trip a check on a wrong book, not an error.
 LAG_MUTANTS = {
     "the 45-day cutoff back": (CUT_AT, "            WHERE m.filing_epoch <= ? - 45 * 86400\n"),
     "the period end, not the availability day": (CUT_AT, "            WHERE m.filing_epoch <= ?\n"),
@@ -491,7 +493,7 @@ MUTANTS = {
     "a stale line counted as short history": ("THEN 'no_traded_bar'", "THEN 'short_history'"),
     "check M's events on unranked lines": ("_signaled(without_lines_sql(sql(CAP_FAIL_TEST, events=True), left_out))",
                                            "without_lines_sql(sql(CAP_FAIL_TEST, events=True), left_out)"),
-    # the size floor: the latest readable filing first (lag rule lr-1), then the test on cap_used (check M)
+    # the size floor: the latest readable filing first (lag rule lr-3-listed), then the test on cap_used (check M)
     "size floor inclusive": (FLOOR_TEST, 'sql("km.cap_used >= ?")'),
     "no size floor": (FLOOR_TEST, 'sql("? IS NOT NULL")'),
     "the floor on the raw cap": (FLOOR_TEST, 'sql("km.marketCap > ?")'),
@@ -544,12 +546,13 @@ SET_RATE = 0.005   # the synthetic caps, about 5e10 baht, are about 1.4B dollars
 # but the first, short_history when a bar falls in the 10 days to R (71 each) and no_traded_bar otherwise (31 each);
 # and DLST.BK's four quarters from its delisting until its last bar leaves the lookback (no_traded_bar)
 SET_GUARD = {"no_traded_bar": 66, "short_history": 142}
-# lag rule lr-1's block on the SET leg: 90 days, every FY row the fetch caches counted, none dated by a filing (not US)
-SET_LAG = {"version": "lr-1", "rule": du.LAG_RULES_V1["rule"],
+# lag rule lr-3-listed's block on the SET leg: 90 days, every FY row the fetch caches counted, none dated by a filing (not US)
+SET_LAG = {"version": "lr-3-listed", "rule": du.LAG_RULES_V3_LISTED["rule"],
            "us": {"exchanges": ["NYSE", "NASDAQ", "AMEX"], "filing_date": "income_statement.filingDate",
-                  "window_days": 180, "no_date_days": 105},
-           "markets": {"SET": {"days": 90, "source": du.LAG_RULES_V1["markets"]["SET"]["source"]}},
-           "counts": {"rows": 864, "us_filing_dated": None}}
+                  "window_days": 180, "no_date_days": 105, "min_days": 7},
+           "markets": {"SET": {"days": 90, "source": du.LAG_RULES_V3_LISTED["markets"]["SET"]["source"]}},
+           "counts": {"rows": 864, "us_filing_dated": None, "unread": {}, "held_to_first_bar": 2, "no_bars": 27},
+           "late_lines": []}
 NO_ROE = "INFL.BK"   # an inflated FY cap on rows with no ROE (wh52_source): check M must read them
 ROW_KEYS = ("entry_unpriced","entry_bars_moved", "exit_bars_moved", "entries_lost", "exits_lost", "twins_collapsed",
             "cap_excluded", "factor_flags")
@@ -617,14 +620,14 @@ def results_failures(src):
         with tempfile.TemporaryDirectory() as tmp:
             plain, sqls = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod)
             full = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod, full_holdings=True)[0]
-            walk, mod.TradeWalk = mod.TradeWalk, NoWalk
+            walk, mod.window_backtest.TradeWalk = mod.window_backtest.TradeWalk, NoWalk
             try:
                 free = tdc.run_topic(TOPIC, set_leg(), "ltp", "on", tmp, mod=mod, full_holdings=True,
                                      use_costs=False, tag=".free")[0]
             except WalkCalled:
                 return ["a no-costs run calls the cost walk"]
             finally:
-                mod.TradeWalk = walk
+                mod.window_backtest.TradeWalk = walk
             drop = tdc.run_topic(TOPIC, set_leg(), "drop", "on", tmp, mod=mod)[0]
     except Exception as e:  # reported as an error: main() does not count it as a caught mutant
         return [f"error: {type(e).__name__}: {e}"]
@@ -698,7 +701,7 @@ def results_failures(src):
 GUARD_KEY = '        "signal_guard": gb,              # the screen only: equal in drop, ltp and both\n'
 LAG_KEY = '        "lag_rule": lag.block(),         # the screen\'s FY reads: equal in drop, ltp and both\n'
 RESULT_MUTANTS = {
-    "holdings cut to 10 names": ('"holdings": ",".join(sym for sym, _, _ in clean),',
+    "holdings cut to 10 names": ('"holdings": ",".join(sym for sym, _, _ in (clean[:10] if expansion else clean)),',
                                  '"holdings": ",".join(sym for sym, _, _ in clean[:10]),'),
     "--full-holdings ignored": ("DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)",
                                 "DataChecks(data_checks, DATA_CHECKS, full_holdings=False)"),
@@ -707,7 +710,7 @@ RESULT_MUTANTS = {
     "stand-ins not recorded": ("ur.stand_ins([s for s, _, _ in picked], target_date)", "None"),
     "costs ignore the leg's FX rate": ("tiered_cost(mc, fx_per_usd=fx)", "tiered_cost(mc)"),
     "costs at one unit a dollar": ("fx = get_fx_per_usd(exchanges)", "fx = 1.0"),
-    "run_single doesn't pass the FX rate": ("win=win, fx=fx,", "win=win,"),
+    "run_single doesn't pass the FX rate": ("guard=guard, fx=fx)", "guard=guard)"),
     "a name with no cap charged nothing": ("tiered_cost(mc, fx_per_usd=fx) if use_costs else None",
                                            "(tiered_cost(mc, fx_per_usd=fx) if mc else 0.0) if use_costs else None"),
     "cost_model not written": (
@@ -722,8 +725,8 @@ RESULT_MUTANTS = {
     "every item records the first name's rate": ("cost_rates=rates)",
                                                  "cost_rates={s: next(iter(rates.values())) for s in rates})"),
     "data_checks after the other blocks": (
-        '    output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both\n',
-        ""),
+        '        output["data_checks"] = dc.block()\n        output.update(blocks)',
+        '        output.update(blocks)\n        output["data_checks"] = dc.block()'),
     "no unpriced names": ("unpriced = sorted(s for s in symbols if not entry_usable(entry_prices.get(s), MIN_ENTRY_PRICE))",
                           "unpriced = []"),
     "the signal guard's block not written": ('        "signal_guard": gb,', ""),
@@ -1000,9 +1003,8 @@ def walk_failures(src):
             runs["ltp"] = walk_run(load(src), "ltp", verbose=True)
         tail = {mode: walk_run(load(src), mode, tail=True) for mode in ("drop", "ltp", "both")}
         free = load(src)
-        free.TradeWalk = NoWalk
         try:
-            with contextlib.redirect_stdout(said[False]):
+            with patch.object(free.window_backtest, "TradeWalk", NoWalk), contextlib.redirect_stdout(said[False]):
                 gross = {mode: walk_run(free, mode, use_costs=False, verbose=mode == "both") for mode in runs}
         except WalkCalled:
             return ["a no-costs run calls the cost walk"]
@@ -1027,7 +1029,7 @@ def walk_failures(src):
 
 
 CASH_SCREEN = ('            walk.cash()\n            if verbose:\n'
-               '                print(f"    {entry_date}: {len(portfolio)} passed')
+               '                print(f"    {entry_date}: {message}')
 CASH_BUYABLE = ('            walk.cash()\n            if verbose:\n'
                 '                print(f"    {entry_date}: only {buyable} of')
 FOR_RUN = "TradeWalk.for_run(exit_method, use_costs)"
@@ -1061,7 +1063,7 @@ WALK_MUTANTS = {
     "the LTP series left out of the walk under both": (FOR_RUN, 'TradeWalk.for_run("drop", use_costs)'),
     "the costs never taken off": ("    walk.apply()", "    pass"),
     "the verbose line's excess not labelled before costs": (':+.1f}%{note}"', ':+.1f}%"'),
-    "the verbose line labelled before costs on a no-costs run": ('note = " before costs" if use_costs else ""',
+    "the verbose line labelled before costs on a no-costs run": ('note = " before costs" if use_costs and trades else ""',
                                                                  'note = " before costs"'),
 }
 
@@ -1132,7 +1134,7 @@ def rules_failures(src):
     return [f"{k}: {got[k]} != {want}" for k, want in RULES_EXPECT.items() if got[k] != want]
 
 
-CLIPPED = "for s in ur.clips}"
+CLIPPED = "ur.clip_days()"
 RULE_MUTANTS = {
     "ur-3 in place of ur-4": ("UNIVERSE_RULES = UNIVERSE_RULES_V4",
                               "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V3"),
@@ -1143,8 +1145,8 @@ RULE_MUTANTS = {
     "no line ends": ("gone = ur.ended(target_date) if ur is not None else []", "gone = []"),
     "line ends read a day late": ("ur.ended(target_date)", "ur.ended(target_date - timedelta(days=1))"),
     "line ends read a day early": ("ur.ended(target_date)", "ur.ended(target_date + timedelta(days=1))"),
-    "no lookback clip": (CLIPPED, "for s in ()}"),
-    "every line start clipped": (CLIPPED, "for s in ur.starts}"),
+    "no lookback clip": (CLIPPED, "{}"),
+    "every line start clipped": (CLIPPED, "{s: d for s, (d, _) in ur.starts.items()}"),
     "the clipped frame starts a day after the first own day": ("trade_epoch >= CASE symbol", "trade_epoch > CASE symbol"),
 }
 
@@ -1211,7 +1213,7 @@ def leg_file_survivors():
              "--full-holdings before the exchange args": {"uk": [*LEG_PIN, *LEG_LAST, *uk[len(LEG_PIN):-1]]},
              "--full-holdings twice": {"us": [*us, *LEG_LAST]},
              "an argument after --full-holdings": {"uk": [*uk, "--verbose"]}}
-    return [name for name, legs in edits.items()
+    return [name for name, legs in share(edits.items())
             if not [f for f in legs_failures(SRC, {**spec, "legs": {**spec["legs"], **legs}}) if f.startswith("leg ")]]
 
 # Every exchange --global runs has its own rate in costs.FX_PER_USD: get_fx_per_usd reads 1.0 for one it lacks,
@@ -1235,48 +1237,13 @@ FX_MUTANTS = {"Malaysia's rate left out": ('"KLS": 4.46,', "")}
 
 
 def lag_cover_failures(src=SRC):
-    """The presets of src's GLOBAL_LEGS that lag rule lr-1 gives no day count: LagRule.days refuses the leg.
-    run_single and main refuse a TSXV leg with a ValueError before they send a query."""
-    try:
-        presets, mod = global_presets(src), load(src)
-    except Exception as e:
-        return [f"error: {type(e).__name__}: {e}"]
-    out = []
-    for name, ex in presets.items():
-        try:
-            du.LagRule().days(ex)
-        except ValueError as e:
-            out.append(f"preset {name}: {e}")
-    client, raised = tdc.FakeClient(duckdb.connect()), None
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            mod.run_single(client, ["TSXV"], "TSXV", "quarterly", True, 0.02, False, None, win=du.RunWindow.typed(2025))
-    except Exception as e:   # the refusal, or the empty warehouse's error on a fetch that ran first
-        raised = e
-    if not isinstance(raised, ValueError) or client.sqls:
-        out.append(f"run_single on a TSXV leg: {type(raised).__name__} after {len(client.sqls)} queries, want a"
-                   " ValueError before any")
-    made, raised, argv = [], None, sys.argv
-    mod.CetaResearch = lambda **k: made.append(tdc.FakeClient(duckdb.connect())) or made[-1]
-    sys.argv = ["backtest.py", "--exchange", "TSXV"]
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            mod.main()
-    except Exception as e:   # the refusal, or the empty warehouse's error on the run window's query
-        raised = e
-    finally:
-        sys.argv = argv
-    if not isinstance(raised, ValueError) or any(c.sqls for c in made):
-        out.append(f"main on a TSXV leg: {type(raised).__name__} after {sum(len(c.sqls) for c in made)} queries,"
-                   " want a ValueError before any")
-    return out
+    """Every preset exchange has an entry in the topic's rule."""
+    known = du.LagRule(load(src).LAG_RULES).known()
+    return [f"preset {name}: unknown exchange {e}" for name, ex in global_presets(src).items() for e in ex if e not in known]
 
 
-LAG_COVER_MUTANTS = {"a TSXV leg in --global": ('    ("canada",      ["TSX"]),\n',
-                                                '    ("canada",      ["TSX", "TSXV"]),\n'),
-                     "a refused leg fetched first": ("    lag.days(exchanges)   # refuses", "    None   # refuses"),
-                     "main's window query first": ("    LagRule(LAG_RULES).days(exchanges)   # refuses",
-                                                   "    None   # refuses")}
+LAG_COVER_MUTANTS = {"an unknown exchange in --global": ('    ("canada",      ["TSX"]),\n',
+                                                        '    ("canada",      ["TSX", "OTC"]),\n')}
 
 
 # The live screen (screen.py): the backtest's fetch and screen on one date, with data checks on.
@@ -1352,6 +1319,29 @@ def screen_client(uni, ex):
     src = seed(uni, ex)
     src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, dateEpoch BIGINT, numerator DOUBLE, denominator DOUBLE)")
     return tdc.FakeClient(src)
+
+
+# The single-date screens (screens.live_screen and live_main).
+PROGRESS = "with contextlib.redirect_stdout(sys.stderr):\n        book = screen"
+LIVE_MUTANTS = {
+    "the screen with no floor": ("floor = cli_utils.get_mktcap_threshold(exchanges)\n", "floor = 0\n"),
+    "the screen ignores its day": ("day = day or utc_today()", "day = utc_today()"),
+    "main's progress on stdout": (PROGRESS, "if True:\n        book = screen"),
+    "main prints the top 10": ("in enumerate(book, 1)]", "in enumerate(book[:10], 1)]"),
+}
+
+
+class Capped:
+    """A client on a plan whose row cap cuts the result of each query holding `text`, or of every query: a strict
+    one raises, any other loads what came."""
+
+    def __init__(self, client, text=""):
+        self.client, self.text = client, text
+
+    def query(self, sql, strict=False, **kw):
+        if strict and self.text in sql:
+            raise RowLimitError("Your plan's row cap cut this result")
+        return self.client.query(sql, **kw)
 
 
 def screen_main(mod, client, args, err=None):
@@ -1586,7 +1576,7 @@ WINDOW_MUTANTS = {   # each must fail partial_failures, by a wrong row or by an 
                                     "exit_prices = get_prices(con, symbols, exit_date, offset_days=offset_days)"),
     "the benchmark's exit priced next day": ("offset_days=offset_days, exit_offset_days=x_off)",
                                              "offset_days=offset_days)"),
-    "rows unmarked": ("    win.mark(results)\n", "\n"),
+    "rows unmarked": ("        win.mark(results)\n", "\n"),
     "CAGR over the period count": ("risk_free_rate=risk_free_rate, fractions=fractions)",
                                    "risk_free_rate=risk_free_rate)"),
     "the run window's keys not written": (
@@ -1599,11 +1589,9 @@ WINDOW_MUTANTS = {   # each must fail partial_failures, by a wrong row or by an 
 def mutant_results(mutants, check, must_book=(), src=SRC):
     """(survived, errored): the mutants of src no check catches, and those in must_book caught only by an error."""
     survived, errored = [], []
-    for name, (old, new) in mutants.items():
-        if src.count(old) != 1:
-            print(f"test_52wh_selection: FAIL (mutant anchor not unique: {name})")
-            sys.exit(1)
-        got = check(src.replace(old, new))
+    for name, (old, new) in share(mutants.items()):
+        with mutated(src, [(old, new)]) as text:
+            got = check(text)
         if not got:
             survived.append(name)
         elif name in must_book and all(f.startswith("error:") for f in got):
@@ -1618,14 +1606,14 @@ def main():
     if base:
         print("test_52wh_selection: FAIL", base)
         sys.exit(1)
-    survived, errored = mutant_results(MUTANTS, failures, {**TRADED_MUTANTS, **LAG_MUTANTS})
+    survived, errored = mutant_results(MUTANTS, failures, {**TRADED_MUTANTS, **LAG_MUTANTS}, src=fy_source(SRC))
     s1, e1 = mutant_results(RULE_MUTANTS, rules_failures, RULE_MUTANTS)
     s2, e2 = mutant_results(RESULT_MUTANTS, run_failures, RESULT_MUTANTS)
     s3, _ = mutant_results(WINDOW_MUTANTS, partial_failures)
     s4, e4 = mutant_results(T_MUTANTS, t_failures, T_MUTANTS)
     s5, e5 = mutant_results(LEG_MUTANTS, legs_failures, LEG_MUTANTS)
     s6, e6 = [], []
-    for name, rules in SCREEN_MUTANTS.items():
+    for name, rules in share(SCREEN_MUTANTS.items()):
         got = screen_failures(SCREEN_SRC, rules)
         if not got:
             s6.append(name)
@@ -1640,13 +1628,16 @@ def main():
     if survived or errored:
         print("test_52wh_selection: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
+    if "TEST_SHARE" in os.environ:   # the counts below are the whole test's
+        print("test_52wh_selection: PASS (the shares of the mutants counted above)")
+        return
     n_rules = len(SAO) + len(JPX) + len(NSE_RULES) + len(ENDS) + len(CLIPS)
     print(f"test_52wh_selection: PASS ({len(SIGNAL) + len(CUT) + len(CAPS)} listings, {len(MUTANTS)} mutants caught;"
           f" universe rules ur-4 on {n_rules} listings, {len(RULE_MUTANTS)} mutants caught; the run on the synthetic"
           f" SET leg, {len(RESULT_MUTANTS)} mutants caught; the run window, {len(WINDOW_MUTANTS)} mutants caught;"
           f" check T, {len(T_MUTANTS)} mutants caught; the gate's legs, {len(LEG_MUTANTS)} mutants caught;"
-          f" the cost rates, {len(FX_MUTANTS)} mutants caught; lag rule lr-1 on {len(LAG_NSE) + len(LAG_US)} listings"
-          f" ({len(LAG_MUTANTS)} of the first mutants), on every --global leg and on a refused leg,"
+          f" the cost rates, {len(FX_MUTANTS)} mutants caught; lag rule lr-3-listed on {len(LAG_NSE) + len(LAG_US)} listings"
+          f" ({len(LAG_MUTANTS)} of the first mutants), on every --global leg,"
           f" {len(LAG_COVER_MUTANTS)} mutants caught;"
           f" the trades convention over {len(WALK_SCREEN)} typed"
           f" quarters and {len(TAIL_SCREEN)} more that end in cash, {len(WALK_MUTANTS)} mutants caught; the live"

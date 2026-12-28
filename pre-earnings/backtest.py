@@ -50,13 +50,13 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, remove_price_oscillations, LOCAL_INDEX_BENCHMARKS,
-                        LagRule, LAG_RULES_V2,
+                        LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 MIN_ESTIMATE = 0.01          # |epsEstimated| > $0.01 (avoid extreme ratios)
 MIN_PRIOR_REPORTS = 4        # Min prior quarters to classify beat rate
 MIN_PRIOR_FOR_HABITUAL = 8   # Min prior quarters for habitual_beater/misser label

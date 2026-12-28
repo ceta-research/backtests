@@ -9,6 +9,7 @@ Screens US large-cap stocks for pairs trading candidates using pairwise return c
 **Strategy:**
 - Universe: US stocks with market cap > $1B (3,700+ stocks)
 - Method: Pairwise Pearson correlation of daily returns, 252-day rolling window
+- One line per company, and no pair of one price series (correlation of 0.995 or more, or the same return on 90% of the days either stock moves)
 - Filters: Same sector, correlation ≥ 0.80, market cap ratio < 5x, ≥ 252 overlapping trading days
 - Output: Candidate pairs CSV with correlation, sector, industry, market cap metadata
 
@@ -60,14 +61,15 @@ pairs-screening/
 
 **Why market cap ratio < 5x?** Asymmetric market caps create asymmetric risk. A $200B stock paired with a $2B stock has very different liquidity profiles, making execution and position sizing difficult.
 
-**Share-class pairs:** Pairs with correlation ≈ 1.000 are often share-class variants (e.g., GOOG/GOOGL) or corporate restructuring artifacts. These should be identified and filtered before cointegration testing.
+**Share-class pairs:** Pairs with correlation ≈ 1.000 are often share-class variants (e.g., GOOG/GOOGL) or corporate restructuring artifacts. The screen leaves them out ([rule](../METHODOLOGY.md#pairs-universe-rerun-topics)). The February 2026 run above predates that.
 
 ## Data Source
 
 Data: Ceta Research (FMP financial data warehouse)
 - `profile` table: sector, industry, country
 - `key_metrics` table: market cap (FY historical)
-- `stock_eod` table: adjusted close prices
+- `stock_eod` table: adjusted close prices, and closes and volumes to pick one line per company
+- `forex_prices_daily` table: US dollar rates, to compare those lines' traded values
 
 ## Academic References
 

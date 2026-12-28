@@ -29,7 +29,7 @@ from math import isnan, sqrt
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, generate_rebalance_dates, utc_epoch, LagRule, LAG_RULES_V2)
+from data_utils import (query_parquet, generate_rebalance_dates, utc_epoch, LagRule, LAG_RULES_V3)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from cli_utils import get_risk_free_rate
@@ -37,7 +37,7 @@ from cli_utils import get_risk_free_rate
 # --- Signal parameters ---
 Z_THRESHOLD = -1.0          # Buy sectors with z-score below this
 LOOKBACK_YEARS = 5          # Years of history to compute avg / std
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 START_YEAR = 2000           # Backtest start (note: 5yr lookback means first signal in 2005)
 END_YEAR = 2025             # Backtest end
 ETF_TRANSACTION_COST = 0.001  # 0.1% per trade (buy + sell = 0.2% round trip)
@@ -200,7 +200,7 @@ def get_etf_price(con, symbol, target_date, offset_days=0):
 def compute_sector_pe(con, as_of_epoch, lookback_years=5):
     """Compute market-cap weighted sector P/E and z-scores as of a given epoch.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3 makes it public.
     5-year rolling average and std computed from prior years' annual P/E.
 
     Returns dict: {sector: {'current_pe': float, 'avg_pe': float, 'std_pe': float,

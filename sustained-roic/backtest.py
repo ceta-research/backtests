@@ -37,7 +37,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_prices, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg, utc_epoch,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -48,7 +48,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 ROIC_THRESHOLD = 0.12          # 12% ROIC threshold
 SUSTAINED_MIN_YEARS = 3        # Minimum years above threshold out of lookback window
 LOOKBACK_YEARS = 5             # Number of FY periods to look back
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 START_YEAR = 2000
 END_YEAR = 2025
 
@@ -178,7 +178,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def classify_stocks(con, target_date, mktcap_min):
     """Classify stocks by sustained ROIC at a rebalance date.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
 
     Returns dict: {symbol: (current_roic, years_above, group, market_cap)}
     where group is 'sustained', 'single_year', or 'low'
@@ -224,7 +224,7 @@ def classify_stocks(con, target_date, mktcap_min):
             ) WHERE dedup_rn = 1
         ),
         -- Each income year with its own balance sheet (the nearest within 180 days), newest first:
-        -- the two can become public on different days, and a year counts once both have.
+        -- the two can become public on different days, and a year counts once both are readable.
         years AS (
             SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC) AS yr_rank
             FROM (

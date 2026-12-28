@@ -32,8 +32,8 @@ The nine F-Score signals, one point each:
 
 On each rebalance date, for every company on the market's exchanges:
 
-1. Take the company's latest fiscal-year row of each statement that is public on the rebalance date (lag rule lr-2, below) and whose fiscal year ended less than 595 days before it. The market cap comes from the latest public `key_metrics` row, with no upper age limit.
-2. Take the prior year: the latest fiscal-year row whose year-end is 300 to 430 days before the current row's. That is the company's own previous fiscal year, whatever month its year ends. A company that skipped a year has no prior row and isn't scored.
+1. Take the company's latest fiscal-year row of each statement that is readable on the rebalance date (lag rule lr-3-listed, below) and whose fiscal year ended less than 595 days before it. The market cap comes from the latest readable `key_metrics` row, with no upper age limit.
+2. Take the prior year: the latest fiscal-year row whose year-end is 300 to 430 days before the current row's, in the same reporting currency. That is the company's own previous fiscal year, whatever month its year ends. A company that skipped a year has no prior row and isn't scored. The results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate the currency test.
 3. Keep the company if its debt to equity, F-Score and market cap pass the three filters above.
 4. Keep one line per ISIN.
 5. Hold every company left, at equal weight. There is no maximum.
@@ -46,7 +46,7 @@ On each rebalance date, for every company on the market's exchanges:
 - **Weighting:** Equal weight.
 - **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after the fiscal year end.
+- **Data lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after the fiscal year end.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's two share lines can both be held.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. South Africa has no local index configured and is measured against the S&P 500 (SPY) in USD.
@@ -206,7 +206,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 
 ## Known limits
 
-- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-3-listed, and the next rerun replaces them.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency. Each period record lists the first 20 names held, largest filing market cap first, and the US records show the effect: the 2024 record starts with KSPI, NVO and GGAL, ahead of GOOG and NVDA. See DATA_QUALITY_ISSUES.md.
 - The US market is every line on NYSE, NASDAQ and AMEX, so it holds foreign companies' depositary receipts as well as US companies.
 - The entry floor of 1.00 is in local units: one Singapore dollar, one Hong Kong dollar, one penny on the LSE. Counting the years when 10 or more names passed the screen, 141 of Singapore's 233 screened names (60.5%) had no usable entry price. In the other markets that share runs from 3.9% (Japan) to 38.5% (South Africa). That is why Singapore is too thin to test. The files don't say how many of those names were under the floor and how many had no price at all.

@@ -46,7 +46,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                          get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -61,7 +61,7 @@ IC_MIN = 3.0           # Interest coverage > 3x (can service debt)
 MAX_STOCKS = 50        # Top 50 by highest earnings yield
 MIN_STOCKS = 10        # Hold cash if fewer than 10 qualify
 DEFAULT_FREQUENCY = "quarterly"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0   # Cap individual returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0     # Skip stocks with price < $1 (price data artifact)
 
@@ -173,7 +173,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for high earnings yield stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns list of (symbol, market_cap) tuples sorted by earningsYield DESC.
     """
     target_epoch = utc_epoch(target_date)

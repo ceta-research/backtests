@@ -20,7 +20,7 @@ Parameters:
     g = 2.5%, r = 10%, multiple = 13.67, value/cap >= 1.20x (16.7% discount)
     Portfolio: Top 30 by FCF yield, equal weight
     Rebalancing: Annual (January)
-    The screen reads each FY row from the day lag rule lr-2 makes it public.
+    The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
     The period end must be within 540 days of the rebalance date.
 
 Distinct from dcf-discount:
@@ -50,7 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, remove_price_oscillations, entry_buyable_prices,
-                        LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
+                        LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -72,7 +72,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [1]  # January
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual returns at 200% (data quality)
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks / price data artifacts
 
@@ -191,7 +191,7 @@ def screen_stocks(con, target_date, mktcap_min):
       - D/E < 1.5 (not over-leveraged; NULL is allowed)
 
     Returns list of (symbol, market_cap) sorted by FCF yield DESC (deepest discount first).
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     """
     target_epoch = utc_epoch(target_date)
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))

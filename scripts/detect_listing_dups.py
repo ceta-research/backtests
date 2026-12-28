@@ -37,7 +37,7 @@ def load_module(strategy):
 
 def screen_fn(m):
     for name in ('screen_stocks', 'screen_quality', 'screen_value', 'screen_and_score',
-                 'screen_low_pe', 'screen_dogs', 'screen_sectors'):
+                 'screen_low_pe', 'screen_sectors'):
         if hasattr(m, name):
             return name, getattr(m, name)
     return None, None

@@ -62,7 +62,7 @@ python3 fcf-growth/backtest.py --no-costs
 | Portfolio size | Top 30, equal weight |
 | Min to invest | 10 stocks |
 | Rebalance | Annual (July) |
-| Data lag | Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one. A current year made public 400 or more days before the rebalance isn't used, so a company that stopped filing drops out |
+| Data lag | Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one, in the same reporting currency. A company with none isn't used, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test. `screen.py` pairs its two years the same way. A current year made public 400 or more days before the rebalance isn't used, so a company that stopped filing drops out |
 
 ## Excluded Exchanges
 

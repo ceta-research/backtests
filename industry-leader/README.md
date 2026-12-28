@@ -28,7 +28,7 @@ Related to competitive moat theory (Porter 1980), industry momentum research (Mo
 | Parameter | Value | Reasoning |
 |-----------|-------|-----------|
 | Rebalancing | Annual (July) | After most FY filings |
-| Data lag | Lag rule lr-2 | Each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one. A current year made public 400 or more days before the rebalance isn't used, so a company that stopped filing drops out |
+| Data lag | Lag rule lr-3-listed | Each fiscal-year row is read from the day the rule makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one, in the same reporting currency. A company with none isn't used, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test. `screen.py` pairs its two years the same way. A current year made public 400 or more days before the rebalance isn't used, so a company that stopped filing drops out |
 | Industry growth min | 5% avg YoY | Filter declining industries |
 | Min industry size | 3 companies | Enough to identify a leader |
 | Leaders per industry | 3 | Concentrated but not single-stock |

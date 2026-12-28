@@ -18,7 +18,7 @@ Fama, E.F. & French, K.R. (1992), "The Cross-Section of Expected Stock Returns",
 
 On each January rebalance date, for every company on the market's exchanges:
 
-1. Take the company's latest fiscal-year `financial_ratios` row and latest fiscal-year `key_metrics` row that is public on the rebalance date (lag rule lr-2, below) and whose fiscal year ended no more than 540 days before it. A company with no such row drops out for that year.
+1. Take the company's latest fiscal-year `financial_ratios` row and latest fiscal-year `key_metrics` row that is readable on the rebalance date (lag rule lr-3-listed, below) and whose fiscal year ended no more than 540 days before it. A company with no such row drops out for that year.
 2. Keep it only if that row passes the P/E, return on equity, debt/equity and market cap tests.
 3. Take the median P/E of the companies left in each sector. A sector with fewer than 5 of them has no median, and its companies drop out.
 4. Keep the companies whose P/E is below 60% of their sector's median.
@@ -35,7 +35,7 @@ This differs from a P/E compression screen, which compares a stock's P/E with it
 - **Weighting:** Equal weight
 - **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. A filing more than 540 days old is not used.
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. A filing more than 540 days old is not used.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY.
@@ -132,9 +132,10 @@ python3 pe-mean-revert/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup, cash rule and latest-filing pick still apply)
 python3 pe-mean-revert/backtest.py --exchange LSE --exit-method drop
 
-# Current screen
-python3 pe-mean-revert/screen.py
+# Live screen (see Known limits)
 python3 pe-mean-revert/screen.py --preset india
+python3 pe-mean-revert/screen.py --exchange NYSE --date 2026-01-02 --csv    # a given day; --json, --output FILE
+python3 pe-mean-revert/screen.py --global                                   # every market of --global, one table each
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -157,7 +158,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, so it doesn't reproduce 
 
 ## Known limits
 
-- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-3-listed, and the next rerun replaces them.
 - "Latest row" means the latest fiscal-year row that carries a P/E, a return on equity and a market cap.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency.
 - The sector median is taken before the same-ISIN dedup, so a security listed under two tickers counts twice in its sector's median and toward the 5-company minimum.
@@ -166,7 +167,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, so it doesn't reproduce 
 - One line per ISIN isn't one line per company. Preference shares, second share classes and Thai `-R` depositary lines have their own ISINs, so they are held beside the ordinary share and each takes one of the 30 slots. Among the first 10 recorded names, two lines with the same ticker root appear in 13 of Canada's 16 invested years (WN.TO with WN-PA.TO, L.TO with L-PB.TO), 12 of Korea's 14 (097950.KS with 097955.KS), all 8 of Germany's (VOW.DE with VOW3.DE, BMW.DE with BMW3.DE), all 9 of Sweden's (NCC-A.ST with NCC-B.ST) and all 8 of Thailand's (PTL.BK with PTL-R.BK). The 10-name floor and Avg stocks count lines, not companies.
 - Each period record lists the first 10 names only, and lines are grouped by ticker root, so the counts in the two points above are lower bounds.
 - Entry prices are missing for many screened names in some years: 9 of 30 screened names had one in China's 2009 and 10 of 30 in Hong Kong's 2009. The reason hasn't been checked.
-- `screen.py` (the current-day screen) uses trailing-twelve-month tables, takes the sector median per exchange, and applies neither the listing rules nor the dedup.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, listing rules, dedup and sector medians over the whole market, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so `--domicile-filter` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each January, so on another day the list is what a rebalance on that day's filings would pick, not the book held since January. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its P/E, its sector's median P/E and the ratio of the two. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Data Requirements
 
@@ -180,7 +181,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, so it doesn't reproduce 
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (see Known limits) |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

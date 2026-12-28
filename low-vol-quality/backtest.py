@@ -37,7 +37,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, remove_price_oscillations,
-                        LOCAL_INDEX_BENCHMARKS, utc_epoch, LagRule, LAG_RULES_V2,
+                        LOCAL_INDEX_BENCHMARKS, utc_epoch, LagRule, LAG_RULES_V3_LISTED,
                         typed_if_empty)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
@@ -53,7 +53,7 @@ MIN_TRADING_DAYS = 200     # Minimum trading days for valid vol computation
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "quarterly"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]
 MAX_SINGLE_RETURN = 2.0    # Cap individual returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
@@ -251,7 +251,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for low-volatility quality stocks.
 
-    1. Apply ROE > 10%, OPM > 10% and the market cap threshold to FY rows available under lag rule lr-2
+    1. Apply ROE > 10%, OPM > 10% and the market cap threshold to FY rows available under lag rule lr-3-listed
     2. Compute 252-day annualized vol from daily returns
     3. Rank by vol ASC, take top 30
 

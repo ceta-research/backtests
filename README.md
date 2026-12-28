@@ -41,7 +41,7 @@ the Basic plan or higher.
 
 ### 1. Local mode (default)
 
-Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires `duckdb` and `requests`.
+Scripts fetch data via the Ceta Research SQL API, cache in a local DuckDB instance, and run the backtest on your machine. Requires the packages in `requirements.txt`.
 
 ```bash
 export CR_API_KEY="your_key_here"
@@ -50,13 +50,7 @@ python3 qarp/backtest.py
 
 ### 2. Cloud: Code Execution API
 
-Submit self-contained scripts to run on managed cloud compute. Good for screens and quick analyses.
-
-```bash
-python3 qarp/screen.py --cloud --preset us
-```
-
-Or use the client directly:
+Submit self-contained scripts to run on managed cloud compute. Good for quick analyses.
 
 ```python
 from cr_client import CetaResearch
@@ -68,9 +62,10 @@ print(result["stdout"])
 
 ### 3. Cloud: Projects API
 
-Upload multi-file projects and run on cloud compute. Good for full backtests with shared modules.
+Upload multi-file projects and run on cloud compute. Good for screens and full backtests with shared modules.
 
 ```bash
+python3 qarp/screen.py --cloud --preset us
 python3 qarp/backtest.py --cloud --preset us
 ```
 
@@ -94,7 +89,7 @@ The `cr_client.py` client provides four API groups:
 
 | API | Methods | Use case |
 |-----|---------|----------|
-| **Data Explorer** | `query()`, `query_saved()` | SQL queries against financial data warehouse |
+| **Data Explorer** | `query()`, `query_saved()`, `submit_query()`, `get_query_status()`, `get_query_result()`, `cancel_query()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
 | **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()` | Find schemas, tables, columns and table groups without downloading the whole catalog; compact table schemas for LLM prompts |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
@@ -116,15 +111,122 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
 
+### Read a query into an R data frame
+
+The [R helper](examples/query_frame.R) uses the [Python client](cr_client.py)
+to download a temporary Parquet file. From the repository root, use a shell
+where `python3` has `requests` installed (see [Quick start](#quick-start)).
+Export the variables for your account before starting `R --vanilla`.
+
+| Brand | API key | Base URL |
+|---|---|---|
+| Ceta Research | `CR_API_KEY` | Leave `CR_BASE_URL` unset for the default |
+| Trading Studio | `TS_API_KEY` | Set `TS_BASE_URL=https://tradingstudio.finance/api/v1` |
+
+Unset the other brand's variables first. The client prefers each `CR_*` value
+over its `TS_*` counterpart. In R, install Arrow once with
+`install.packages("arrow", repos = "https://cloud.r-project.org")`.
+The query below uses three sample rows so you can check the types and values.
+
+```r
+source("examples/query_frame.R")
+trades <- query_frame("
+  SELECT trade_date, CAST(trade_id AS VARCHAR) AS trade_id, quantity
+  FROM (VALUES
+    (DATE '2024-02-29', 9007199254740993::BIGINT, NULL::DOUBLE),
+    (DATE '2024-03-01', 9007199254740992, 0),
+    (NULL, NULL, 12.5)
+  ) AS trades(trade_date, trade_id, quantity)
+  ORDER BY trade_date NULLS LAST
+")
+str(trades)
+```
+
+`trade_date` is a `Date`, `trade_id` is character and `quantity` is numeric.
+SQL `NULL` becomes `NA` of the column's type. Keep the `VARCHAR` cast for large
+IDs in your own queries. R doubles would round the first ID to the second one.
+
+If your plan's row cap cuts the result, R returns a partial data frame and
+warns that rows are missing. The warning includes the number of rows you
+received when the API reports it. Filter the SQL to fit the cap before using
+the result for totals. A complete result gives no cap warning.
+
+### Resume a SQL query after a restart
+
+`task_id = client.submit_query(sql)` returns a string as soon as the server accepts
+the query. Save it before waiting. Use the same account and API base URL after a
+restart. A saved query ID identifies SQL to run with `query_saved()`, while a task
+ID identifies a run that's already been submitted.
+
+- `task = client.get_query_status(task_id)` makes one request. Check `task["status"]`
+  for progress or `task.get("error")` for a failure.
+- `client.get_query_result(task_id)` waits and downloads the result using only GET
+  requests. Both submit and result accept `format="json"`, `"csv"` or `"parquet"`.
+  The result is a list of row dictionaries for JSON, text for CSV, or bytes for
+  Parquet. As with `query()`, pass `strict=True` to reject a truncated result.
+- `client.cancel_query(task_id)` returns `None` if the server cancels a queued or
+  assigned task. A refusal, including a task that's already executing, raises
+  `CetaResearchError`.
+
+`submit_query()` accepts the same execution settings as `query()`. On
+`get_query_result()`, `timeout` controls polling, with 30 extra seconds for overhead.
+If polling raises `QueryTimeoutError` or the transfer breaks, retry with the same ID while the
+result is available. If the task fails, times out on the server or gets cancelled,
+the client raises `QueryFailedError`. Calling `submit_query()` again starts a new run.
+
+With `CR_API_KEY` set, run [the example](examples/resume_query.py) in two processes
+from the repository root. Choose a new filename for each new query.
+
+```bash
+python3 examples/resume_query.py submit query.task
+python3 examples/resume_query.py resume query.task
+```
+
+The first command saves only the task ID and refuses to overwrite an existing
+file. If a submission stops before it writes the ID, check query history for the
+task before you submit again.
+
+The second command checks query history for the unique value in the SQL and
+credit history for that task's compute charge. It expects
+`Executions: 1, compute charges: 1`. The key needs access to both histories for
+this check. Downloads can incur separate charges, which the example excludes.
+
+### Save a large Parquet result
+
+Submit once and keep the task ID so you can retry the download in a later session.
+
+```python
+from cr_client import CetaResearch
+
+cr = CetaResearch()
+task_id = cr.submit_parquet("SELECT * FROM stock_eod WHERE symbol = 'AAPL'")
+path = cr.download_parquet(task_id, "aapl.parquet", strict=True)
+```
+
+`download_parquet()` waits for the task and writes up to 1 MiB at a time to a temporary
+file in the destination directory. Before replacing the destination, it checks the
+Parquet markers and footer length against the file size. It also checks the byte
+count when storage provides a length. As with `query()`, `strict=True` rejects a
+result that hit your plan's row cap.
+
+If the connection drops, the client tries once to continue from the last written byte
+when storage supplies a length and a strong ETag. If storage ignores the range
+request, the client restarts from byte zero. It rejects a conflicting size or ETag.
+If the download fails, the client removes the temporary file and leaves any previous
+file in place. Call `download_parquet()` again with the saved task ID to restart the
+transfer without running the SQL again.
+
 ## Data sources
 
 ### Ceta Research (default)
 
 Set `CR_API_KEY` and run. Scripts use the [Ceta Research](https://cetaresearch.com) SQL API out of the box. Backward-compatible with `TS_API_KEY`.
 
-The client supports two formats:
-- **JSON** (default): For quick queries, returns `list[dict]`. Easy iteration.
-- **Parquet** (bulk): For backtests, returns raw bytes. 10-100x smaller payloads, loads directly into DuckDB.
+Choose a format with the `format` argument to `query()`.
+
+- **JSON** (default) returns a list of dictionaries, one per row.
+- **CSV** returns text.
+- **Parquet** returns raw bytes. Use [the file download](#save-a-large-parquet-result) for results that won't fit in memory.
 
 ### Swapping providers
 
@@ -183,7 +285,7 @@ backtests/
   metrics.py              # Shared metrics computation (Sharpe, Sortino, Calmar, etc.)
   costs.py                # Transaction cost models (size-tiered, flat)
   cli_utils.py            # Shared CLI args, exchange presets
-  requirements.txt        # requests, duckdb
+  requirements.txt        # Every package the scripts import
   METHODOLOGY.md          # Complete backtesting methodology
   qarp/
     backtest.py           # Full QARP backtest (2000-2025)

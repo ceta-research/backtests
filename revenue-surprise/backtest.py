@@ -46,7 +46,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        domicile_sql_condition, remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -62,7 +62,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Quarterly: Jan/Apr/Jul/Oct
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 DATE_MATCH_WINDOW = 7776000  # 90 days in seconds - tolerance for matching quarter date to estimate date
@@ -229,11 +229,11 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for top revenue surprise stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Picks each symbol's latest quarter that ended at least 45 days before the rebalance.
     Returns list of (symbol, market_cap) tuples sorted by revenue_surprise DESC.
     """
-    # FY metrics and ratios use lr-2. Quarterly revenue keeps its 45-day lag from quarter end.
+    # FY metrics and ratios use lr-3-listed. Quarterly revenue keeps its 45-day lag from quarter end.
     target_epoch = utc_epoch(target_date)
     quarter_epoch = utc_epoch(target_date - timedelta(days=45))
 

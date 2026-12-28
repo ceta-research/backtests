@@ -11,7 +11,8 @@ import copy
 import re
 
 import duckdb
-from data_utils import LAG_RULES_V2, LagRule, utc_epoch as ep
+from bulk_rows import insert_rows
+from data_utils import LAG_RULES_V3, LagRule, utc_epoch as ep
 from test_data_checks import weekdays
 
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
@@ -60,17 +61,6 @@ def fill_sql(name, keys, seed):
     return f"(0.2 * pow(100, {u}))"
 
 
-def sql_value(v):
-    """A Python value as a DuckDB literal."""
-    if v is None:
-        return "NULL"
-    if isinstance(v, bool):
-        return "TRUE" if v else "FALSE"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    return "'" + str(v).replace("'", "''") + "'"
-
-
 def fy_rows(symbol, period_end, filed=None, currency="USD", shape=None):
     """{table: [row]} of one FY row per FY table for symbol at period_end, income_statement's with its filing date;
     shape(table, symbol, period_end), if given, returns more columns for a table's row."""
@@ -103,19 +93,20 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
 
 
 def fixture_lag(exchanges, days=45):
-    """lr-2 with an entry of `days` for each of `exchanges` it doesn't know: a fixture's made-up legs keep the lag
-    their rows were written for, and every real exchange keeps lr-2's own entry."""
-    cfg = copy.deepcopy(LAG_RULES_V2)
+    """lr-3 with an entry of `days` for each of `exchanges` it doesn't know: a fixture's made-up legs keep the lag
+    their rows were written for, and every real exchange keeps lr-3's own entry."""
+    cfg = copy.deepcopy(LAG_RULES_V3)
     known = set(cfg["markets"]) | set(cfg["us"]["exchanges"])
     cfg["markets"].update({e: {"days": days, "source": "made-up test exchange"} for e in sorted(set(exchanges) - known)})
     return cfg
 
 
 def readable_after(con, tables, days):
-    """Each FY row of `tables` readable `days` after its period end: the avail_epoch a hand-built cache needs."""
+    """Each FY row public and readable `days` after its period end."""
     for t in tables:
-        con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch::BIGINT + {days * 86400}")
+        for col in ("public_epoch", "avail_epoch"):
+            con.execute(f"ALTER TABLE {t} ADD COLUMN {col} BIGINT")
+            con.execute(f"UPDATE {t} SET {col} = filing_epoch::BIGINT + {days * 86400}")
 
 
 class PeriodEndLag:
@@ -130,9 +121,9 @@ class PeriodEndLag:
 
 
 def leg_block(con, exchanges, table="metrics_cache"):
-    """The lag_rule block lr-2 writes for a leg with no US line and no unread row, its rows counted from table."""
+    """The lag_rule block lr-3 writes for a leg with no US line and no unread row, its rows counted from table."""
     rows = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT symbol, filing_epoch FROM {table})").fetchone()[0]
-    return LagRule(LAG_RULES_V2, exchanges=tuple(sorted(exchanges)), rows=rows, unread={}).block()
+    return LagRule(LAG_RULES_V3, exchanges=tuple(sorted(exchanges)), rows=rows, unread={}).block()
 
 
 class Warehouse:
@@ -140,13 +131,12 @@ class Warehouse:
     number columns filled from `seed`. stock_eod's prices are a walk per symbol from the seed."""
 
     def __init__(self, rows, seed=0):
-        self.con, self.seed = duckdb.connect(), seed
+        self.con, self.seed, self.columns = duckdb.connect(), seed, {}   # columns: {table: its columns' names}
         for table, rs in rows.items():
             cols = list(dict.fromkeys(c for r in rs for c in r))
             self.con.execute(f"CREATE TABLE {table}(" + ", ".join(f'"{c}" {col_type(c)}' for c in cols) + ")")
-            if rs:
-                self.con.execute(f"INSERT INTO {table} VALUES " + ", ".join(
-                    "(" + ", ".join(sql_value(r.get(c)) for c in cols) + ")" for r in rs))
+            self.columns[table] = set(cols)
+            insert_rows(self.con, table, [tuple(r.get(c) for c in cols) for r in rs])
         if "stock_eod" in rows:
             self._walk()
 
@@ -154,8 +144,8 @@ class Warehouse:
         """stock_eod's close, adjClose, open, high and low: a walk from 10 per symbol, each day's step in
         [-2.5%, +2.5%) from the seed; volume from fill_sql."""
         for c in ("close", "adjClose", "open", "high", "low", "volume"):
-            if c not in self._columns("stock_eod"):
-                self.con.execute(f'ALTER TABLE stock_eod ADD COLUMN "{c}" DOUBLE')
+            if c not in self.columns["stock_eod"]:
+                self._add("stock_eod", c)
         step = f"(hash(symbol, date, 'step', {self.seed}) % 1000003) / 1000003.0 * 0.05 - 0.025"
         self.con.execute(f"""CREATE OR REPLACE TEMP TABLE _walk AS SELECT symbol, date,
             10 * exp(SUM(ln(1 + {step})) OVER (PARTITION BY symbol ORDER BY date)) AS px FROM stock_eod""")
@@ -163,9 +153,13 @@ class Warehouse:
             low = w.px * 0.99 FROM _walk w WHERE w.symbol = stock_eod.symbol AND w.date = stock_eod.date""")
         self._fill("stock_eod", "volume")
 
+    def _add(self, table, col):
+        self.con.execute(f'ALTER TABLE {table} ADD COLUMN "{col}" {col_type(col)}')
+        self.columns[table].add(col)
+
     def _fill(self, table, col):
         """Fill col's NULLs in table: an epoch from the row's date, a number from fill_sql; text stays NULL."""
-        kind, have = col_type(col), self._columns(table)
+        kind, have = col_type(col), self.columns[table]
         if kind == "UINTEGER" and "date" in have:
             expr = "epoch(CAST(date AS DATE))"
         elif kind == "DOUBLE":
@@ -189,28 +183,22 @@ class Warehouse:
         rows."""
         if m := NO_TABLE.search(err):
             self.con.execute(f"CREATE TABLE {m.group(1)}(symbol VARCHAR)")
+            self.columns[m.group(1)] = {"symbol"}
             return True
         if m := NO_ALIASED.search(err):
             table, col = self._sources(sql).get(m.group(1), m.group(1)), m.group(2)
         elif m := NO_COLUMN.search(err):
             col = m.group(1)
             tables = [t for t in dict.fromkeys(self._sources(sql).values())
-                      if t in self._tables() and col not in self._columns(t)]
+                      if t in self.columns and col not in self.columns[t]]
             if not tables:
                 return False
             table = tables[0]
         else:
             return False
-        self.con.execute(f'ALTER TABLE {table} ADD COLUMN "{col}" {col_type(col)}')
+        self._add(table, col)
         self._fill(table, col)
         return True
-
-    def _tables(self):
-        return {r[0] for r in self.con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
-
-    def _columns(self, table):
-        return {r[0] for r in self.con.execute(
-            "SELECT column_name FROM information_schema.columns WHERE table_name = ?", [table]).fetchall()}
 
     def execute(self, sql):
         """The SQL's cursor, after growing the warehouse to fit it."""

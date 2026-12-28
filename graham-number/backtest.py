@@ -6,7 +6,7 @@ Annual rebalancing, equal weight, top 30 by deepest discount to Graham Number.
 Fetches data via configurable provider, caches in DuckDB, runs locally.
 
 Signal: price < Graham Number (sqrt(22.5 × EPS × BVPS)), market cap filter
-  The screen reads each FY row from the day lag rule lr-2 makes it public and uses
+  The screen reads each FY row from the day lag rule lr-3-listed makes it readable and uses
   the latest available period end at most 540 days before rebalance.
   It restates the Graham Number in the price's unit (pence x100, point-in-time USDxxx FX
   across currencies). No currency, no fresh rate or a depositary receipt across currencies
@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
-from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V2
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -58,7 +58,7 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = None
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
 
 GLOBAL_MARKETS = [

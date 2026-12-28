@@ -109,6 +109,11 @@ def run_child(script, args, topics, sources=None):
             return json.load(fh)
 
 
+def run_stock_python(script):
+    """The finished run of `script`, by path, on this Python without its site packages."""
+    return subprocess.run([sys.executable, "-I", "-S", script], capture_output=True, text=True)
+
+
 @contextlib.contextmanager
 def mutant_copy(rel, old, new):
     """(chart_utils path, sources) for a run on a copy of ROOT/rel with `old` replaced by `new`, or None when

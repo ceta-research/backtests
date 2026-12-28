@@ -18,7 +18,7 @@ Gray & Vogel (2012), "Analyzing Valuation Measures: A Performance Horse Race Ove
 
 **Sorting:** Highest FCF yield first. Top 30.
 
-Every filter is tested on the company's latest fiscal-year row that lag rule lr-2 has made public by the rebalance. There is no maximum filing age, so a company that stopped filing can keep qualifying on its last row.
+Every filter is tested on the company's latest fiscal-year row readable by the rebalance under lag rule lr-3-listed. There is no maximum filing age, so a company that stopped filing can keep qualifying on its last row.
 
 ## Parameters
 
@@ -27,7 +27,7 @@ Every filter is tested on the company's latest fiscal-year row that lag rule lr-
 - **Max stocks:** 30
 - **Weighting:** Equal weight
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX, KSC, TAI/TWO and SET, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
-- **Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
+- **Filing lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 - **Data guards:** FCF yield capped at 50%, entry price of at least 1.00 in local units, and single-stock returns above 200% for the year left out as price artifacts.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes have their own ISINs, so a company's ordinary and preference shares can both be held.
@@ -125,9 +125,10 @@ python3 fcf-yield/generate_charts.py
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and entry-price check still apply)
 python3 fcf-yield/backtest.py --preset uk --exit-method drop
 
-# Current screen
-python3 fcf-yield/screen.py
+# Live screen (see Known limits)
 python3 fcf-yield/screen.py --preset india
+python3 fcf-yield/screen.py --exchange NYSE --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 fcf-yield/screen.py --global                                   # every market of --global, one table each
 ```
 
 Don't use `--global` to reproduce the files. It runs the same 16 presets in one loop but writes a single combined file and no per-market files, and one market's error stops the loop before anything is written.
@@ -155,6 +156,10 @@ Don't use `--global` to reproduce the files. It runs the same 16 presets in one 
 
 Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClose`, South Africa (JNB) for a thin universe, France (PAR) for a gap in annual filings, and Singapore (SES) and Mexico (MEX), which were never part of this study.
 
+## Known limits
+
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so `--domicile-filter` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its free cash flow yield. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
+
 ## Data Requirements
 
 - `key_metrics` (FY): freeCashFlowYield, returnOnEquity, marketCap
@@ -167,7 +172,7 @@ Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClo
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen (TTM data). Lists every line on the exchange, without the listing rules or dedup |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `value-04-fcf-yield_<market>.json` per market and `exchange_comparison.json` |
