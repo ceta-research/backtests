@@ -29,6 +29,7 @@ Usage:
 import json
 import socket
 import sys
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -48,6 +49,16 @@ PAIRS = [("fmp", "stock_prices_daily"), ("fmp", "profile")]
 TWO = ["fmp.profile", "fmp.stock_eod"]
 NAMES = [f"s.t{i}" for i in range(201)]
 RESERVED = " demo.pr/ices+&%20?# "
+
+
+def change_event(release, kind, *, before, after, note, replacement=None):
+    version = release.isoformat()
+    return {
+        "table": "demo.prices", "version": version, "kind": kind,
+        "before": before, "after": after, "replacement": replacement,
+        "note": note, "source": f"pipeline release {version}",
+    }
+
 
 FIXTURES = {
     "index": {"schemas": [{"name": "fmp", "tableCount": 148}, {"name": "nse", "tableCount": 7}], "count": 2},
@@ -87,23 +98,23 @@ FIXTURES = {
                    "right_key_type": "VARCHAR", "left_grain": "one row per symbol and day",
                    "right_grain": "one row per symbol", "cardinality": "many-to-one",
                    "caveats": ["Some symbols have no profile."], "extra": None}],
-        "warnings": ["Partial coverage."],
+        "warnings": ["An inner join drops prices for symbols missing from demo.profiles."],
     },
     "no_joins": {"count": 0, "joins": []},
     "changes": {
-        "version_reads": "newest first", "count": 4,
+        "version_reads": "pipeline release date (YYYY-MM-DD), newest first", "count": 4,
         "events": [
-            {"date": "2025-01-04", "table": "demo.prices", "kind": "added",
-             "before": None, "after": {"column": "volume", "type": "BIGINT"}, "source": "sample"},
-            {"date": "2025-01-03", "table": "demo.prices", "kind": "removed",
-             "before": {"column": "flag", "type": "BOOLEAN"}, "after": None, "replacement": None},
-            {"date": "2025-01-02", "table": "demo.prices", "kind": "renamed",
-             "before": {"column": "last", "type": "DOUBLE"}, "after": {"column": "close", "type": "DOUBLE"},
-             "replacement": "close", "notes": "Closing price."},
-            {"date": "2025-01-01", "table": "demo.prices", "kind": "retyped",
-             "before": {"column": "last", "type": "FLOAT"}, "after": {"column": "last", "type": "DOUBLE"}},
+            change_event(date(2026, 10, 14), "added", before=None,
+                         after={"column": "volume", "type": "BIGINT"}, note="Daily volume in shares."),
+            change_event(date(2026, 10, 13), "removed", before={"column": "flag", "type": "BOOLEAN"},
+                         after=None, note="Retired the unused flag."),
+            change_event(date(2026, 10, 12), "renamed", before={"column": "last", "type": "DOUBLE"},
+                         after={"column": "close", "type": "DOUBLE"}, replacement="close",
+                         note="Use close for the daily closing price."),
+            change_event(date(2026, 10, 11), "retyped", before={"column": "last", "type": "FLOAT"},
+                         after={"column": "last", "type": "DOUBLE"}, note="Increased price precision."),
         ],
-        "warnings": ["Limited history."], "extra": {"revision": 2},
+        "warnings": ["Change history for demo.prices starts on 2026-10-11."], "extra": {"revision": 2},
     },
     "no_changes": {"count": 0, "events": []},
 }
@@ -166,10 +177,10 @@ CASES = [
      "GET", f"{CATALOG}/changes", {}),
     ("list_changes(table)", "changes", lambda cr: cr.list_changes(table="demo.prices"),
      "GET", f"{CATALOG}/changes", {"table": "demo.prices"}),
-    ("list_changes(since)", "no_changes", lambda cr: cr.list_changes(since="2025-02-01"),
-     "GET", f"{CATALOG}/changes", {"since": "2025-02-01"}),
-    ("list_changes(both)", "changes", lambda cr: cr.list_changes("demo.prices", "2025-01-01"),
-     "GET", f"{CATALOG}/changes", {"table": "demo.prices", "since": "2025-01-01"}),
+    ("list_changes(since)", "no_changes", lambda cr: cr.list_changes(since="2026-10-15"),
+     "GET", f"{CATALOG}/changes", {"since": "2026-10-15"}),
+    ("list_changes(both)", "changes", lambda cr: cr.list_changes("demo.prices", "2026-10-11"),
+     "GET", f"{CATALOG}/changes", {"table": "demo.prices", "since": "2026-10-11"}),
     ("list_changes(empty)", "no_changes", lambda cr: cr.list_changes(table="", since=""),
      "GET", f"{CATALOG}/changes", {"table": "", "since": ""}),
     ("list_changes(empty since)", "no_changes", lambda cr: cr.list_changes(since=""),

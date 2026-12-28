@@ -111,6 +111,20 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
 
+### Catalog joins and changes
+
+`list_joins(table=None)` takes one optional filter, a `schema.table` name.
+`list_changes(table=None, since=None)` also accepts an inclusive release date
+in `YYYY-MM-DD` format. You can use either filter alone or both together.
+Both methods return the complete JSON response, including `count`, any
+`warnings` and the `joins` or `events` array in server order.
+
+Each change event includes `table`, `version`, `kind`, `before`, `after`,
+`replacement`, `note` and `source`. For an added column, `before` is `null`.
+For a removed column, `after` is `null`. The server derives `source` from the
+validated `version`. For example, version `2026-10-11` has the source
+`pipeline release 2026-10-11`.
+
 ### Read a query into an R data frame
 
 The [R helper](examples/query_frame.R) uses the [Python client](cr_client.py)
