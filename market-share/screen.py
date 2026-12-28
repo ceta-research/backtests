@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+from data_utils import newest_year_sql, prior_fy_sql
 
 # Signal parameters (match backtest.py)
 EXCESS_GROWTH_MIN = 0.10  # 10pp above sector median
@@ -43,30 +44,28 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         exchange_filter = ""
 
     sql = f"""
-        WITH rev_curr AS (
-            SELECT symbol, revenue, dateEpoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        WITH revenues AS (
+            SELECT symbol, revenue, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
             FROM income_statement
             WHERE period = 'FY'
               AND revenue IS NOT NULL AND revenue > 0
               AND symbol IN {sym_subquery}
         ),
-        rev_prior AS (
-            SELECT symbol, revenue AS prior_revenue, dateEpoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM income_statement
-            WHERE period = 'FY'
-              AND revenue IS NOT NULL AND revenue > 0
-              AND symbol IN {sym_subquery}
+        rev_curr AS (
+            SELECT symbol, revenue, filing_epoch, reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST,
+                    reportedCurrency DESC NULLS LAST) AS rn
+            FROM revenues
         ),
+        rev_prior AS ({prior_fy_sql("revenues", newest_year_sql("rev_curr"), ("revenue",), "revenue DESC NULLS LAST")}),
         growth AS (
             SELECT rc.symbol, p.sector,
-                (rc.revenue - rp.prior_revenue) / rp.prior_revenue AS rev_growth
+                (rc.revenue - rp.revenue) / rp.revenue AS rev_growth
             FROM rev_curr rc
-            JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.rn = 2
+            JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.prior_guard IS NULL
             JOIN profile p ON rc.symbol = p.symbol
             WHERE rc.rn = 1
-              AND rp.prior_revenue > 0
+              AND rp.revenue > 0
               AND p.sector IS NOT NULL AND p.sector != ''
         ),
         sector_stats AS (

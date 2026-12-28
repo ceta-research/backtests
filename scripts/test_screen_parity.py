@@ -1231,8 +1231,8 @@ def main_backtest(topic, tmp, modname):
 
 def typed_results_failures():
     """Each TYPED or WINDOW topic's run on NYSE and OSL on priced_source, as on its TYPED_MAIN and as now: results with
-    periods, for a LISTED or WINDOW topic an invested one, and the same JSON, apart from the lag_rule block or the data
-    checks version a topic moved to since (without_lag_block, tdc.without_moved_checks)."""
+    periods, for a LISTED or WINDOW topic an invested one, and the same JSON, apart from a new guard block, or the
+    lag_rule block or data checks version a topic moved to since (without_lag_block, tdc.without_moved_checks)."""
     out = []
     for topic in sorted({*TYPED, *WINDOW}):
         flags = WINDOW_FLAGS if topic in WINDOW else ()
@@ -1248,7 +1248,7 @@ def typed_results_failures():
                         got[i], problem = without_lag_block(mod, got[i])
                         if problem:
                             out.append(f"{topic} {ex}: {problem}")
-                got = tdc.without_moved_checks(*got)
+                got = tdc.without_moved_checks(*tdc.without_new_guards(*got))
                 if topic in (*LISTED, *WINDOW) and not invested(json.loads(got[0])):
                     out.append(f"{topic} {ex}: no invested period on the priced fixture")
                 elif got[0] != got[1]:
@@ -3010,15 +3010,16 @@ def own_gate(mod):
     for name in old.__code__.co_names:
         if name in old.__globals__:
             vars(mod).setdefault(name, old.__globals__[name])
-    mod.run_backtest = types.FunctionType(old.__code__, vars(mod), "run_backtest", old.__defaults__)
+    loop = types.FunctionType(old.__code__, vars(mod), "run_backtest", old.__defaults__)
+    mod.run_backtest = lambda *a, guard=None, **k: loop(*a, **k)
     return mod
 
 
 def blind_select(mod):
     """select picking whatever its signal says."""
     orig = mod.select
-    mod.select = functools.wraps(orig)(lambda con, day, mktcap_min, offset_days=1, dc=None: (
-        orig(con, day, mktcap_min, offset_days=offset_days, dc=dc)[0],
+    mod.select = functools.wraps(orig)(lambda con, day, mktcap_min, offset_days=1, dc=None, guard=None: (
+        orig(con, day, mktcap_min, offset_days=offset_days, dc=dc, guard=guard)[0],
         mod.screen_stocks(con, day, mktcap_min, offset_days=offset_days, dc=dc)))
     return mod
 
@@ -3468,8 +3469,7 @@ MUTANTS = {
 CYC_MUTANTS = {
     "the threshold strict": cyc_text("expansion_ratio >= EXPANSION_THRESHOLD", "expansion_ratio > EXPANSION_THRESHOLD"),
     "no listing rule": cyc_text("listing_cond = campaign_listing_condition(exchanges)", 'listing_cond = ""'),
-    "the signal on the raw cap": cyc_text('rows = con.execute(_signal_sql("km.cap_used > ?")',
-                                          'rows = con.execute(_signal_sql("km.marketCap > ?")'),
+    "the signal on the raw cap": cyc_text('floor = "km.cap_used > ?"', 'floor = "km.marketCap > ?"'),
     "the picks on the raw cap": cyc_text('candidates = _candidates_sql("km.cap_used > ?")',
                                          'candidates = _candidates_sql("km.marketCap > ?")'),
     "the signal a day early": functools.partial(cyc_load, then=day_off),

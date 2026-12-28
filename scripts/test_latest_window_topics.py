@@ -163,6 +163,20 @@ def without_moved_lag(base, head):
     return json.dumps(b, indent=2).encode(), json.dumps(h, indent=2).encode()
 
 
+def guard_strip_failures():
+    """tdc.without_new_guards on small files: a block the head gains compares equal; a changed or lost block, or a changed
+    result beside a new one, doesn't."""
+    def same(base, head):
+        a, b = tdc.without_new_guards(json.dumps(base).encode(), json.dumps(head).encode())
+        return a == b
+    guard = {"prior_year_guard": {"dropped": 1}}
+    cases = [("a new guard", same({"cagr": 1}, {"cagr": 1, **guard}), True),
+             ("a new guard and a result changed", same({"cagr": 1}, {"cagr": 2, **guard}), False),
+             ("a guard's count changed", same({"cagr": 1, "prior_year_guard": {"dropped": 0}}, {"cagr": 1, **guard}), False),
+             ("a guard lost", same({"cagr": 1, **guard}, {"cagr": 1}), False)]
+    return [f"{what} compares {'equal' if got else 'unequal'}" for what, got, want in cases if got != want]
+
+
 def lag_strip_failures():
     """without_moved_lag on small files: a new block or version and a reworded guard compare equal; a changed count or
     result doesn't, nor does a reworded guard or a changed block under one version, nor a block the head lost."""
@@ -256,8 +270,8 @@ def bytes_failures(ref, tmp):
     if names != sorted(os.listdir(outs["head"])) or len(names) != 5 * len(TOPICS):
         return [f"files differ: base {names}, head {sorted(os.listdir(outs['head']))}"]
     for n in names:
-        a, b = tdc.without_moved_checks(*without_moved_lag(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
-                                                             for s in ("base", "head"))))
+        a, b = tdc.without_moved_checks(*without_moved_lag(*tdc.without_new_guards(
+            *(comparable(n, open(os.path.join(outs[s], n), "rb").read()) for s in ("base", "head")))))
         if a != b:
             f.append(f"{n} differs: {first_diff(json.loads(a), json.loads(b))}")
     probe = "fcf-conversion.ltp.on.json"
@@ -554,7 +568,7 @@ def main():
     print(f"base {ref[:12]}")
     with tempfile.TemporaryDirectory() as tmp:
         print("1 BYTES")
-        for x in lag_strip_failures() + checks_strip_failures() + bytes_failures(ref, tmp):
+        for x in guard_strip_failures() + lag_strip_failures() + checks_strip_failures() + bytes_failures(ref, tmp):
             check(False, x)
         print("2 WINDOW")
         for x in benchmark_failures(tdc.load_topic("defensive-quality")):

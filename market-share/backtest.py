@@ -44,7 +44,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED,
-                        PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS)
+                        newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -70,7 +70,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
     """Load DuckDB tables. FY caches also include public_epoch.
 
         profile_cache(symbol VARCHAR, sector VARCHAR)
-        income_cache(symbol, revenue, filing_epoch, period, avail_epoch)
+        income_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -108,7 +108,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
     # 2. Income statement (FY revenue)
     queries = [
         ("income_cache", f"""
-            SELECT symbol, revenue, dateEpoch as filing_epoch, period
+            SELECT symbol, revenue, reportedCurrency, dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
               AND revenue IS NOT NULL
@@ -173,12 +173,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False,
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min):
+def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen for market-share gainers (sector-relative revenue growth).
 
     Read listed FY rows under lr-3-listed.
     The current year is one made public in the MAX_PUBLIC_AGE_DAYS to the rebalance, the year before the company's
-    own latest row ending 300 to 430 days before it (PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS).
+    own latest row ending 300 to 430 days before it in the same reportedCurrency.
 
     Computes YoY revenue growth from FY income statements.
     Computes sector medians, filters for excess_growth >= EXCESS_GROWTH_MIN.
@@ -187,23 +187,22 @@ def screen_stocks(con, target_date, mktcap_min):
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    rows = con.execute("""
+    inputs = f"""
         WITH rev_c AS (
-            SELECT symbol, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
+            SELECT symbol, revenue, filing_epoch, reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST,
+                    reportedCurrency DESC NULLS LAST) AS rn
             FROM income_cache
             WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         rev_p AS (
-            SELECT symbol, revenue AS prior_revenue,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM rev_c WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
+            SELECT symbol, revenue AS prior_revenue, prior_guard
+            FROM ({prior_fy_sql("income_cache", newest_year_sql("rev_c"), ("revenue",), "revenue DESC NULLS LAST")})
         ),
         km AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
@@ -213,22 +212,28 @@ def screen_stocks(con, target_date, mktcap_min):
             FROM ratios_cache
             WHERE avail_epoch <= ?
         ),
-        growth AS (
-            SELECT rc.symbol, pc.sector,
-                (rc.revenue - rp.prior_revenue) / rp.prior_revenue AS rev_growth,
-                km.returnOnEquity, km.marketCap, fr.operatingProfitMargin
+        eligible AS (
+            SELECT rc.symbol, pc.sector, rc.revenue, km.marketCap
             FROM rev_c rc
-            JOIN rev_p rp ON rc.symbol = rp.symbol AND rp.rn = 1
             JOIN km ON rc.symbol = km.symbol AND km.rn = 1
             JOIN fr ON rc.symbol = fr.symbol AND fr.rn = 1
             JOIN profile_cache pc ON rc.symbol = pc.symbol
             WHERE rc.rn = 1
-              AND rp.prior_revenue > 0
               AND km.returnOnEquity > ?
               AND fr.operatingProfitMargin > ?
               AND km.marketCap > ?
               AND pc.sector IS NOT NULL
               AND pc.sector != ''
+        )
+    """
+    params = [target_epoch, oldest_epoch, target_epoch, target_epoch, ROE_MIN, OPM_MIN, mktcap_min]
+    rows = con.execute(f"""
+        {inputs},
+        growth AS (
+            SELECT rc.symbol, rc.sector, rc.marketCap,
+                (rc.revenue - rp.prior_revenue) / rp.prior_revenue AS rev_growth
+            FROM eligible rc
+            JOIN rev_p rp ON rc.symbol = rp.symbol AND rp.prior_revenue > 0
         ),
         sector_stats AS (
             SELECT sector,
@@ -244,14 +249,15 @@ def screen_stocks(con, target_date, mktcap_min):
         WHERE (g.rev_growth - ss.median_growth) >= ?
         ORDER BY excess_growth DESC, g.symbol
         LIMIT ?
-    """, [target_epoch, oldest_epoch, PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,
-          target_epoch, target_epoch, ROE_MIN, OPM_MIN, mktcap_min, EXCESS_GROWTH_MIN, MAX_STOCKS]).fetchall()
+    """, params + [EXCESS_GROWTH_MIN, MAX_STOCKS]).fetchall()
+    unpaired = f"{inputs} SELECT symbol, prior_guard FROM eligible JOIN rev_p USING (symbol)"
+    record_unpaired(guard, con, unpaired, params, target_date)
 
     return [(r[0], r[1]) for r in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run Market Share backtest. Returns list of period result dicts."""
     results = []
 
@@ -259,7 +265,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, guard=guard)
 
         bench_return = get_benchmark_return(con, benchmark_symbol, entry_date, exit_date,
                                             offset_days=offset_days)
@@ -466,6 +472,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("lines with a sector that pass the ROE, margin and market-cap tests")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              benchmark_symbol=benchmark_symbol, lag=lag)
     if con is None:
@@ -481,7 +488,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                            verbose=verbose, offset_days=offset_days,
-                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method)
+                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -526,7 +533,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

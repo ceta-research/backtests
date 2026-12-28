@@ -33,7 +33,7 @@ The nine F-Score signals, one point each:
 On each rebalance date, for every company on the market's exchanges:
 
 1. Take the company's latest fiscal-year row of each statement that is readable on the rebalance date (lag rule lr-3-listed, below) and whose fiscal year ended less than 595 days before it. The market cap comes from the latest readable `key_metrics` row, with no upper age limit.
-2. Take the prior year: the latest fiscal-year row whose year-end is 300 to 430 days before the current row's. That is the company's own previous fiscal year, whatever month its year ends. A company that skipped a year has no prior row and isn't scored.
+2. Take the prior year: the latest fiscal-year row whose year-end is 300 to 430 days before the current row's, in the same reporting currency. That is the company's own previous fiscal year, whatever month its year ends. A company that skipped a year has no prior row and isn't scored. The results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate the currency test.
 3. Keep the company if its debt to equity, F-Score and market cap pass the three filters above.
 4. Keep one line per ISIN.
 5. Hold every company left, at equal weight. There is no maximum.

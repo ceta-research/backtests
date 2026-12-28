@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Offline check of the year before in the four live screens with their own growth SQL (no network).
+
+fcf-growth's, industry-leader's, market-share's and working-capital's run_screen run on a small in-memory warehouse
+through a client that answers with DuckDB's rows. Each line passes every other filter, so its year before decides:
+the latest row 300 to 430 days before its newest in the same reportedCurrency (NULL matches NULL), as
+data_utils.prior_fy_sql pairs it. A line up from 800 to 1,000 is listed with its growth. One with no year before, a
+skipped year, a row 299 or 431 days back or a year before in another currency is not, and neither is a flat or falling
+one, or one under the cap floor. Of two rows in the window the later is read, of two on one day the larger, and a
+second row of the newest year a day off is not the year before. Of two rows of the newest day, USD is read before EUR.
+The output keeps its columns. Every mutant of a screen
+must fail.
+
+Usage:
+    python scripts/test_growth_screens.py
+"""
+import importlib.util
+import os
+import sys
+from datetime import date, timedelta
+
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+import duckdb
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from bulk_rows import insert_rows  # noqa: E402
+from data_utils import utc_epoch as ep  # noqa: E402
+from window_mutants import ANY_CURRENCY, EARLIEST, FLIPPED, NULLS_APART, TIE, prior_edit  # noqa: E402
+
+NEWEST = date(2025, 12, 31)
+FLOOR = 1e9
+
+
+def back(days):
+    return NEWEST - timedelta(days=days)
+
+
+def line(*prior, newest=1000.0, ccy="USD", cap=5e9):
+    """A line's figure on its newest year, in ccy, and on earlier ones: (days before the newest, figure, currency)."""
+    return {"rows": [(NEWEST, newest, ccy), *((back(d), v, c) for d, v, c in prior)], "cap": cap}
+
+
+# symbol: (line, listed)
+LINES = {
+    "UP": (line((365, 800.0, "USD")), True),
+    "AT_300": (line((300, 800.0, "USD")), True),
+    "AT_430": (line((430, 800.0, "USD")), True),
+    "NULLNULL": (line((365, 800.0, None), ccy=None), True),
+    "TWO": (line((334, 800.0, "USD"), (396, 5000.0, "USD")), True),
+    "OLDER": (line((334, 5000.0, "EUR"), (396, 800.0, "USD")), True),
+    "SECOND": (line((1, 1000.0, "USD"), (365, 800.0, "USD")), True),
+    "TIED": (line((365, 700.0, "USD"), (365, 800.0, "USD")), True),
+    "TIED_TOO": (line((365, 800.0, "USD"), (365, 700.0, "USD")), True),
+    "TWO_CCY": (line((0, 1000.0, "EUR"), (365, 800.0, "USD")), True),
+    "TWO_CCY_TOO": (line((0, 1000.0, "USD"), (365, 800.0, "USD"), ccy="EUR"), True),
+    # a newest year in the epoch's first weeks, which an unsigned epoch can't go 300 days back from
+    "EARLY": ({"rows": [(date(1970, 1, 11), 1000.0, "USD")], "cap": 5e9}, False),
+    "ALONE": (line(), False),
+    "SKIPPED": (line((730, 800.0, "USD")), False),
+    "AT_299": (line((299, 800.0, "USD")), False),
+    "AT_431": (line((431, 800.0, "USD")), False),
+    "SWITCH": (line((365, 800.0, "EUR")), False),
+    "NULLUSD": (line((365, 800.0, None)), False),
+    "FLAT": (line((365, 1000.0, "USD")), False),
+    "FALLING": (line((365, 1200.0, "USD")), False),
+    "SMALL": (line((365, 800.0, "USD"), cap=1e6), False),
+}
+LISTED = {s for s, (_, listed) in LINES.items() if listed}
+# market-share ranks against its sector's median: slow growers hold it at 2%
+SLOW = {f"SLOW{i:02d}": line((365, 1000.0 / 1.02, "USD")) for i in range(25)}
+COLUMNS = {
+    "fcf-growth": ["symbol", "companyName", "exchange", "sector", "fcf_growth_pct", "ocf_growth_pct", "fcf_bn", "roe_pct",
+                   "de_ratio", "mktcap_b"],
+    "industry-leader": ["symbol", "companyName", "exchange", "industry", "revenue_b", "rev_growth_pct",
+                        "industry_growth_pct", "mktcap_b", "filing_date", "rev_rank"],
+    "market-share": ["symbol", "companyName", "exchange", "sector", "rev_growth_pct", "excess_growth_pct", "roe_pct",
+                     "opm_pct", "mktcap_b"],
+    "working-capital": ["symbol", "companyName", "exchange", "sector", "wc_to_revenue", "roe_pct", "opm_pct", "mktcap_b",
+                        "revenue_b", "working_capital_b"]}
+GROWTH = {"fcf-growth": "fcf_growth_pct", "industry-leader": "rev_growth_pct", "market-share": "rev_growth_pct"}
+FAIL = []
+
+
+def check(cond, what):
+    if not cond:
+        FAIL.append(what)
+    return cond
+
+
+class Client:
+    """Answers query() with the rows DuckDB gives, as dicts, or with the columns alone."""
+
+    def __init__(self, con):
+        self.con, self.columns = con, None
+
+    def query(self, sql, **_kw):
+        cur = self.con.execute(sql)
+        self.columns = [c[0] for c in cur.description]
+        return [dict(zip(self.columns, r)) for r in cur.fetchall()]
+
+
+def warehouse(lines, industry_each=False):
+    """The six tables the screens read. industry_each puts each line in an industry of its own."""
+    con = duckdb.connect()
+    fy = "symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER, reportedCurrency VARCHAR"
+    con.execute(f"CREATE TABLE income_statement({fy}, revenue DOUBLE)")
+    con.execute(f"CREATE TABLE cash_flow_statement({fy}, freeCashFlow DOUBLE, operatingCashFlow DOUBLE)")
+    con.execute(f"CREATE TABLE balance_sheet({fy}, totalCurrentAssets DOUBLE, totalCurrentLiabilities DOUBLE)")
+    con.execute("CREATE TABLE key_metrics_ttm(symbol VARCHAR, returnOnEquityTTM DOUBLE, marketCap DOUBLE)")
+    con.execute("CREATE TABLE financial_ratios_ttm(symbol VARCHAR, debtToEquityRatioTTM DOUBLE,"
+                " operatingProfitMarginTTM DOUBLE)")
+    con.execute("CREATE TABLE profile(symbol VARCHAR, companyName VARCHAR, exchange VARCHAR, sector VARCHAR,"
+                " industry VARCHAR, isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, isActivelyTrading BOOLEAN,"
+                " currency VARCHAR, isin VARCHAR, cik VARCHAR, country VARCHAR, marketCap DOUBLE)")
+    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch UINTEGER, adjClose DOUBLE, close DOUBLE,"
+                " volume DOUBLE)")
+    inc, cash, bal, prof, metrics, ratios = [], [], [], [], [], []
+    for s, spec in lines.items():
+        for d, v, ccy in spec["rows"]:
+            key = (s, "FY", d.isoformat(), ep(d), ccy)
+            inc.append((*key, v))
+            cash.append((*key, v, v))
+            bal.append((*key, 300.0, 200.0))
+        prof.append((s, f"Company {s}", "NYSE", "Industrials", f"Industry {s}" if industry_each else "Machinery",
+                     False, False, False, True, "USD", None, None, "US", spec["cap"]))
+        metrics.append((s, 0.3, spec["cap"]))
+        ratios.append((s, 0.2, 0.3))
+    for table, rows in (("income_statement", inc), ("cash_flow_statement", cash), ("balance_sheet", bal), ("profile", prof),
+                        ("key_metrics_ttm", metrics), ("financial_ratios_ttm", ratios)):
+        insert_rows(con, table, rows)
+    con.execute("INSERT INTO stock_eod SELECT symbol, d, epoch(d), 20, 20, 1e6 FROM profile,"
+                " (SELECT current_date - CAST(i AS INTEGER) AS d FROM range(0, 15) t(i))")
+    con.execute("CREATE TABLE delisted_companies(symbol VARCHAR, delistedDate DATE)")
+    return con
+
+
+def load(topic, src):
+    path = os.path.join(ROOT, topic, "screen.py")
+    spec = importlib.util.spec_from_loader(f"growth_screen_{topic.replace('-', '_')}", loader=None)
+    mod = importlib.util.module_from_spec(spec)
+    mod.__file__ = path
+    exec(compile(src, path, "exec"), mod.__dict__)
+    return mod
+
+
+def failures(topic, src):
+    """What is wrong with the topic's screen from src. industry-leader lists an industry's leaders, so there each line
+    has its own industry and an industry of one is enough."""
+    mod, out = load(topic, src), []
+    lines = {s: spec for s, (spec, _) in LINES.items()}
+    if topic == "market-share":
+        lines.update(SLOW)
+    if topic == "industry-leader":
+        mod.MIN_INDUSTRY_SIZE = 1
+    client = Client(warehouse(lines, industry_each=topic == "industry-leader"))
+    rows = mod.run_screen(client, ["NYSE"], FLOOR)
+    got = {r["symbol"] for r in rows}
+    if got != LISTED or len(rows) != len({r["symbol"] for r in rows}):
+        out.append(f"{topic}: missing {sorted(LISTED - got)}, extra {sorted(got - LISTED)}, {len(rows)} rows")
+    if client.columns != COLUMNS[topic]:
+        out.append(f"{topic}: columns {client.columns}")
+    column = GROWTH.get(topic)
+    wrong = {r["symbol"]: r[column] for r in rows if r["symbol"] in LISTED and r[column] != 25.0} if column else {}
+    if wrong:
+        out.append(f"{topic}: growth {wrong}, want 25.0")
+    return out
+
+
+PRIOR_CALL = "prior_fy_sql("
+MUTANTS = {
+    "a year before up to 431 days back": prior_edit(max_days=431),
+    "a year before under 430 days back": prior_edit(max_days=429),
+    "a year before 299 days back": prior_edit(min_days=299),
+    "a year before over 300 days back": prior_edit(min_days=301),
+    "the earliest row in the window": prior_edit(EARLIEST),
+    "the currency ignored": prior_edit(ANY_CURRENCY),
+    "a NULL currency never matched": prior_edit(NULLS_APART),
+}
+MUTANTS = {name: (PRIOR_CALL, new) for name, new in MUTANTS.items()}
+MUTANTS["the newest year's currency tie-break flipped"] = (TIE, FLIPPED)
+
+
+def main():
+    for topic in COLUMNS:
+        with open(os.path.join(ROOT, topic, "screen.py")) as fh:
+            src = fh.read()
+        for f in failures(topic, src):
+            check(False, f)
+        for name, (old, new) in MUTANTS.items():
+            if not check(src.count(old) == 1, f"{topic}: screen.py doesn't hold {old} once"):
+                continue
+            try:
+                caught = failures(topic, src.replace(old, new))
+            except Exception as e:   # a mutant must change the list, not raise
+                check(False, f"{topic}: mutant {name} raises {type(e).__name__}: {e}")
+                continue
+            check(caught, f"{topic}: mutant survived: {name}")
+    if FAIL:
+        print("test_growth_screens: FAIL", *FAIL, sep="\n  ")
+        sys.exit(1)
+    print(f"test_growth_screens: PASS ({len(COLUMNS)} screens, {len(LINES)} lines, {len(MUTANTS)} mutants each)")
+
+
+if __name__ == "__main__":
+    main()

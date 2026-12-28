@@ -2159,7 +2159,9 @@ royalty in them, so a note under another name isn't covered.
 ### The prior-year pair
 
 **Status:** fixed in asset-growth by its prior-year guard (METHODOLOGY.md, Filing and Selection
-Rules); its November 2026 results apply it.
+Rules); its November 2026 results apply it. rising-yield and eight more topics now pair through the
+same rule in code (METHODOLOGY.md, The year before, in one currency); their committed results don't
+yet.
 
 The old screen paired each company's latest fiscal-year balance row on or before the 45-day cutoff
 with its latest row at least 410 days before the rebalance date, with no lower bound and no

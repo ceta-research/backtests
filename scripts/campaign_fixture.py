@@ -85,20 +85,22 @@ FY_TABLES = {
     "balance_sheet": {                                  # with income and cash flow: Piotroski 9 of 9
         "totalAssets": then(1000.0, 1050.0), "totalCurrentAssets": then(400.0, 500.0),
         "totalCurrentLiabilities": 200.0, "longTermDebt": then(100.0, 50.0),
-        "totalStockholdersEquity": then(500.0, 600.0)},
+        "totalStockholdersEquity": then(500.0, 600.0), "reportedCurrency": ""},
     "income_statement": {
         "revenue": (790.0, 800.0, 820.0, 850.0, 900.0, 1000.0),         # growth 5.9% -> 11.1%: accelerating
         "netIncome": then(80.0, 100.0), "grossProfit": then(300.0, 400.0),
         "weightedAverageShsOut": 1e12,                  # price x shares above every marketCap: dogs-of-dow sizes on the cap
+        "reportedCurrency": "",
         "filingDate": ""},                              # no date: 52-week-high's NYSE leg reads each row at 105 days
     "cash_flow_statement": {
         "freeCashFlow": rising(150.0, 10.0), "operatingCashFlow": 200.0,
-        "commonDividendsPaid": -50.0},                  # covered 3x by free cash flow
+        "commonDividendsPaid": -50.0, "reportedCurrency": ""},          # covered 3x by free cash flow
     "financial_ratios": {
         "operatingProfitMargin": 0.2, "grossProfitMargin": 0.4, "interestCoverageRatio": 10.0,
         "priceToSalesRatio": 0.5, "priceToEarningsRatio": 5.0,          # a sixth of the dear names' 30.0
         "debtToEquityRatio": then(0.4, 0.2),            # halved in the latest year, and under every cap
-        "dividendYield": rising(0.04, 0.002), "dividendPerShare": rising(1.5, 0.1), "dividendPayoutRatio": 0.3},
+        "dividendYield": rising(0.04, 0.002), "dividendPerShare": rising(1.5, 0.1), "dividendPayoutRatio": 0.3,
+        "reportedCurrency": ""},
 }
 N_DEAR = {"Industrials": 20, "Energy": 5}     # dear names per leg: each sector's median P/E stays 30.0 under every mutant
 
@@ -219,8 +221,7 @@ def rows_52wh(src, bars=HISTORY_BARS):
 
 
 def leg_currency(src, table):
-    """`table` gains reportedCurrency: every line reports in its leg's currency."""
-    src.execute(f"ALTER TABLE {table} ADD COLUMN reportedCurrency VARCHAR")
+    """Every line of `table` reports in its leg's currency."""
     for ex in (*LEGS, SLOT_LEG):
         src.execute(f"UPDATE {table} SET reportedCurrency = ? WHERE symbol IN"
                     " (SELECT symbol FROM profile WHERE exchange = ?)", [get_local_currency([ex]), ex])
@@ -261,9 +262,7 @@ def rows_defensive(src, first="Utilities"):
     Plus the columns the universe rules read (defensive-quality), none of which removes or drops a line here."""
     src.execute("UPDATE profile SET sector = CASE sector WHEN 'Energy' THEN 'Healthcare' ELSE ? END", [first])
     rule_columns(src)
-    src.execute("ALTER TABLE financial_ratios ADD COLUMN reportedCurrency VARCHAR")
-    for col, typ in (("netDividendsPaid", "DOUBLE"), ("reportedCurrency", "VARCHAR")):
-        src.execute(f"ALTER TABLE cash_flow_statement ADD COLUMN {col} {typ}")
+    src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")
 
 
 def rows_asset_growth(src, latest_ccy=None):

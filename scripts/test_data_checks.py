@@ -629,7 +629,8 @@ def delev_cap_con(with_check=True):
     """deleveraging's screen inputs: 12 clean names, SOS (k branch) and ZEST (turnover branch)."""
     mod = load_topic("deleveraging")
     con = duckdb.connect()
-    con.execute("CREATE TABLE ratios_cache(symbol VARCHAR, debtToEquityRatio DOUBLE, filing_epoch BIGINT, period VARCHAR)")
+    con.execute("CREATE TABLE ratios_cache(symbol VARCHAR, debtToEquityRatio DOUBLE, filing_epoch BIGINT, period VARCHAR,"
+                " reportedCurrency VARCHAR)")
     con.execute("CREATE TABLE metrics_cache(symbol VARCHAR, returnOnEquity DOUBLE, marketCap DOUBLE, filing_epoch BIGINT,"
                 " period VARCHAR)")
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
@@ -637,7 +638,7 @@ def delev_cap_con(with_check=True):
     names = [f"N{i:02d}" for i in range(12)] + ["SOS", "ZEST"]
     for s in names:
         for y, de in ((2018, 0.5), (2019, 0.3)):
-            con.execute("INSERT INTO ratios_cache VALUES (?, ?, ?, 'FY')", [s, de, ep(date(y, 12, 31))])
+            con.execute("INSERT INTO ratios_cache VALUES (?, ?, ?, 'FY', 'USD')", [s, de, ep(date(y, 12, 31))])
             con.execute("INSERT INTO metrics_cache VALUES (?, 0.2, 5e9, ?, 'FY')", [s, ep(date(y, 12, 31))])
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, TRUE)", [s, f"US00000{s:0>5}"])
         con.execute("INSERT INTO prices_cache VALUES (?, ?, 20, 20, 1000)", [s, ep(date(2020, 4, 2))])
@@ -658,11 +659,12 @@ def cyc_cap_con(with_check=True):
     """cyclical-timing's signal and screen inputs, the same 14 names."""
     mod = load_topic("cyclical-timing")
     _, con = delev_cap_con(with_check)
-    con.execute("CREATE TABLE revenue_cache(symbol VARCHAR, revenue DOUBLE, filing_epoch BIGINT, period VARCHAR)")
+    con.execute("CREATE TABLE revenue_cache(symbol VARCHAR, revenue DOUBLE, filing_epoch BIGINT, period VARCHAR,"
+                " reportedCurrency VARCHAR)")
     con.execute("CREATE TABLE profile_cache(symbol VARCHAR, sector VARCHAR, exchange VARCHAR, market_cap DOUBLE)")
     for s in [r[0] for r in con.execute("SELECT DISTINCT symbol FROM ratios_cache").fetchall()]:
         for y, rev in ((2018, 100.0), (2019, 110.0)):
-            con.execute("INSERT INTO revenue_cache VALUES (?, ?, ?, 'FY')", [s, rev, ep(date(y, 12, 31))])
+            con.execute("INSERT INTO revenue_cache VALUES (?, ?, ?, 'FY', 'USD')", [s, rev, ep(date(y, 12, 31))])
         con.execute("INSERT INTO profile_cache VALUES (?, 'Industrials', 'NYSE', 5e9)", [s])
     con.execute("UPDATE prices_cache SET trade_epoch = ?", [ep(date(2020, 7, 2))])
     return mod, con
@@ -672,7 +674,7 @@ def def_cap_con(with_check=True):
     """defensive-quality's screen inputs, the same 14 names, each yielding 3% with agreeing dividends paid."""
     mod = load_topic("defensive-quality")
     _, con = delev_cap_con(with_check)
-    for col, typ in (("operatingProfitMargin", "DOUBLE"), ("dividendYield", "DOUBLE"), ("reportedCurrency", "VARCHAR")):
+    for col, typ in (("operatingProfitMargin", "DOUBLE"), ("dividendYield", "DOUBLE")):
         con.execute(f"ALTER TABLE ratios_cache ADD COLUMN {col} {typ}")
     con.execute("UPDATE ratios_cache SET operatingProfitMargin = 0.2, dividendYield = 0.03, reportedCurrency = 'USD'")
     con.execute("CREATE TABLE sector_map(symbol VARCHAR, sector VARCHAR, exchange VARCHAR)")
@@ -715,8 +717,17 @@ def public_after_90_days(con):
 def cap_screen_failures(with_check=True):
     """Check M at every floor: SOS (cap / 50 = 100M) and ZEST (ineligible) leave deleveraging's screen,
     cyclical-timing's signal and its screen, defensive-quality's screen and asset growth's. With cap_check
-    empty they pass: the mutant."""
+    empty they pass: the mutant. A line with no year before is no event of deleveraging's or cyclical-timing's: SOS
+    with its year before in EUR leaves ZEST's alone."""
     f = []
+    for con_of, table, d in ((delev_cap_con, "ratios_cache", date(2020, 4, 1)), (cyc_cap_con, "revenue_cache", date(2020, 7, 1))):
+        mod, con = con_of(with_check)
+        con.execute(f"UPDATE {table} SET reportedCurrency = 'EUR' WHERE symbol = 'SOS' AND filing_epoch = ?", [ep(date(2018, 12, 31))])
+        public_after_90_days(con)
+        dc = DataChecks("on")
+        getattr(mod, "select", mod.screen_stocks)(con, d, 1e9, offset_days=1, dc=dc)
+        if {e["symbol"] for e in dc.events if e["check"] in ("cap", "signal_cap")} != {"ZEST"}:
+            f.append(f"{table}: cap events with SOS unpaired {[(e['check'], e['symbol']) for e in dc.events]}")
     for label, con_of, d in (("deleveraging", delev_cap_con, date(2020, 4, 1)),
                              ("defensive", def_cap_con, date(2020, 7, 1)),
                              ("asset growth", ag_cap_con, date(2020, 7, 1))):
@@ -2425,6 +2436,8 @@ def synthetic_source():
                        ("income_statement", income), ("stock_eod", eod),
                        ("stock_prices_non_split_adjusted_daily", raw)):
         insert_rows(src, table, new)
+    for table in ("financial_ratios", "income_statement"):
+        src.execute(f"ALTER TABLE {table} ADD COLUMN reportedCurrency VARCHAR DEFAULT 'THB'")
     return src
 
 
@@ -2467,7 +2480,7 @@ def defensive_source():
     rule_columns(src)
     src.execute("UPDATE profile SET sector = 'Utilities'")
     for col, typ in (("operatingProfitMargin", "DOUBLE"), ("dividendYield", "DOUBLE"), ("reportedCurrency", "VARCHAR")):
-        src.execute(f"ALTER TABLE financial_ratios ADD COLUMN {col} {typ}")
+        src.execute(f"ALTER TABLE financial_ratios ADD COLUMN IF NOT EXISTS {col} {typ}")
     src.execute("UPDATE financial_ratios SET debtToEquityRatio = 1.0, operatingProfitMargin = 0.2, reportedCurrency = 'THB',"
                 " dividendYield = CASE WHEN regexp_full_match(symbol, 'A[0-9]{2}[.]BK')"
                 " THEN 0.05 - 0.0005 * CAST(SUBSTR(symbol, 2, 2) AS INTEGER) ELSE 0.06 END")
@@ -2484,8 +2497,8 @@ def defensive_source():
                             " FALSE)", [s, f"TH4{i:03d}000000", ccy, n])
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
-            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 0.2, ?, ?)",
-                        [s, fy.isoformat(), ep(fy), vy, opt.get("fr_ccy", "THB")])
+            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, ?, 0.2, ?)",
+                        [s, fy.isoformat(), ep(fy), opt.get("fr_ccy", "THB"), vy])
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
             if py is not None:
                 cf = fy - timedelta(days=opt.get("cf_days", 0))
@@ -2505,7 +2518,7 @@ def ry_source(src=None):
     rule_columns(src, version=4)
     for col, typ in (("dividendYield", "DOUBLE"), ("dividendPerShare", "DOUBLE"), ("dividendPayoutRatio", "DOUBLE"),
                      ("reportedCurrency", "VARCHAR")):
-        src.execute(f"ALTER TABLE financial_ratios ADD COLUMN {col} {typ}")
+        src.execute(f"ALTER TABLE financial_ratios ADD COLUMN IF NOT EXISTS {col} {typ}")
     for s, (name, isin, cap) in RY_ADDED.items():
         src.execute("INSERT INTO profile VALUES (?, 'SET', 'TH', ?, 'Industrials', 5e10, TRUE, 'THB', ?, NULL, FALSE,"
                     " FALSE, FALSE, NULL)", [s, isin, name])
@@ -2658,7 +2671,7 @@ def asset_growth_source():
                     " 'THB', ?, ?, FALSE)", [s, isin, name, fund])
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
-            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 0.2)", [s, fy.isoformat(), ep(fy)])
+            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 'THB', 0.2)", [s, fy.isoformat(), ep(fy)])
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)",
                         [s, fy.isoformat(), ep(fy), 6e10 + 1e7 * i])
         if s != AG_BR_ORD:
@@ -2886,14 +2899,12 @@ def fcf_source():
                     " FALSE, FALSE, FALSE)", [s, isin, name])
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
-            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 0.2)", [s, fy.isoformat(), ep(fy)])
+            src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 'THB', 0.2)", [s, fy.isoformat(), ep(fy)])
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
-            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?)",
+            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?, 'THB')",
                         [s, fy.isoformat(), ep(fy), 1000.0 * 1.05 ** (y - 1998), (fy + timedelta(days=60)).isoformat()])
         if s != AG_BR_ORD:
             window_bars(src, s)
-    src.execute("ALTER TABLE income_statement ADD COLUMN reportedCurrency VARCHAR")
-    src.execute("UPDATE income_statement SET reportedCurrency = 'THB'")
     src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER,"
                 " freeCashFlow DOUBLE, reportedCurrency VARCHAR)")
     conv = {**{s: 2.0 - 0.02 * i for i, s in enumerate(FILLERS + SPECIAL)}, **{s: v[3] for s, v in FCF_ADDED.items()}}
@@ -3001,7 +3012,7 @@ def wh52_source(src=None):
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
-            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?)",
+            src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?, 'THB')",
                         [s, fy.isoformat(), ep(fy), 1000.0 * 1.05 ** (y - 1998), (fy + timedelta(days=60)).isoformat()])
     traded = {r[0] for r in src.execute("SELECT date FROM stock_eod WHERE symbol = 'A00.BK'").fetchall()}
     src.executemany("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)",   # window_bars' rows on every A00.BK day
@@ -4284,6 +4295,21 @@ def fill_review_failures(fr=None):
     return f
 
 
+# A guard block a topic's code gains: the lines it counts were in no book before.
+NEW_GUARDS = ("prior_year_guard",)
+
+
+def without_new_guards(base, head):
+    """Both files re-dumped without a NEW_GUARDS block the base's code didn't write yet. Otherwise both as given."""
+    b, h = json.loads(base), json.loads(head)
+    new = [g for g in NEW_GUARDS if g in h and g not in b]
+    if not new:
+        return base, head
+    for g in new:
+        del h[g]
+    return json.dumps(b, indent=2).encode(), json.dumps(h, indent=2).encode()
+
+
 def without_moved_checks(base, head):
     """Both files re-dumped without what a move onto another data checks version rewrites, when the two versions
     differ: the version, its hand lists (rules.factor_hand and rules.fill_hand) and the ltp block's fill_hand counts.
@@ -4616,9 +4642,10 @@ def gate15_failures():
         if dc_wiring(ast.parse(src), n):
             f.append(f"gate 15 flags the real {t}: {dc_wiring(ast.parse(src), n)}")
         shared = pathlib.Path(ROOT, "window_backtest.py").read_text()
+        floor = 'floor = ' if 'floor = "km.cap_used' in src else 'sql('
         mutants = {
             "cap restored": ("max_single_return=None", "max_single_return=2.0"),
-            "a floor on the raw cap": ('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")'),
+            "a floor on the raw cap": (f'{floor}"km.cap_used > ?"', f'{floor}"km.marketCap > ?"'),
             "M not loaded": ("load_cap_check(client", "print(client"),
             "M not joined": ("{checked_metrics_sql(", "{unchecked_metrics_sql("),
             "dc dropped": ("exit_method=exit_method, dc=dc)", "exit_method=exit_method)"),

@@ -177,6 +177,10 @@ SCOPE_ALLOW = {
     "small-value/screen.py",
     "pead/screen.py",
     "pre-earnings/screen.py",
+    # Three live screens that take the year before from data_utils.prior_fy_sql, as industry-leader's does.
+    "fcf-growth/screen.py",
+    "market-share/screen.py",
+    "working-capital/screen.py",
     "graham-net-net/screen.py",
     # Seven of those screens keep ordinary shares only (screen rules sr-1, in data_utils.py), and the
     # three whose --cloud runs run_screen_cloud need data_utils.py uploaded with them.
