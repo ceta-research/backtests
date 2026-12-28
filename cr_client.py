@@ -3,7 +3,7 @@
 Primary client for the Ceta Research platform. Used by default in backtest
 scripts. Provides access to:
   - SQL execution API (data queries, backtests)
-  - Data catalog API (find schemas, tables, columns and table groups; compact schema context for LLM prompts)
+  - Data catalog API (schemas, tables, columns, groups, joins, changes and compact schemas for LLM prompts)
   - Code Execution API (run code on cloud compute)
   - Projects API (manage multi-file projects, run on cloud)
 
@@ -25,6 +25,8 @@ Usage:
     table = cr.get_table("fmp", "profile")
     groups = cr.list_groups("fmp")
     context = cr.get_llm_context(["fmp.profile", "fmp.stock_eod"])
+    joins = cr.list_joins()
+    changes = cr.list_changes(since="2025-01-01")
 
     # Code Execution API
     result = cr.execute_code("import pandas as pd; print(pd.__version__)", dependencies=["pandas"])
@@ -835,6 +837,39 @@ class CetaResearch:
         """
         joined = tables if isinstance(tables, str) else ",".join(tables)
         return self._catalog_get("Get LLM context", "llm-context", params={"tables": joined})
+
+    def list_joins(self, table=None):
+        """List documented joins with GET /data-explorer/catalog/joins.
+
+        Args:
+            table: Optional "schema.table" string. Only None omits the filter.
+
+        Returns:
+            The full response, including joins, count and any warnings.
+
+        Raises:
+            CetaResearchError: If the response status is other than 200.
+        """
+        return self._catalog_get("List catalog joins", "joins", params={"table": table})
+
+    def list_changes(self, table=None, since=None):
+        """List catalog changes with GET /data-explorer/catalog/changes.
+
+        Filters are sent as supplied, including empty strings. None omits a filter.
+
+        Args:
+            table: Optional "schema.table" string.
+            since: Optional inclusive start date as a YYYY-MM-DD string.
+
+        Returns:
+            The full response, including events in server order, count and any warnings.
+
+        Raises:
+            CetaResearchError: If the response status is other than 200.
+        """
+        return self._catalog_get(
+            "List catalog changes", "changes", params={"table": table, "since": since},
+        )
 
     def _catalog_url(self, *segments):
         url = f"{self.base_url}/data-explorer/catalog"

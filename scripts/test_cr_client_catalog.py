@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline check of cr_client's data catalog methods (no network).
 
-list_schemas, list_tables, get_table, batch_columns, search_tables, list_groups and get_llm_context
-each send one request to their catalog route and return its JSON unchanged. A fake transport adapter on the client's requests session
+list_schemas, list_tables, get_table, batch_columns, search_tables, list_groups, get_llm_context,
+list_joins and list_changes each send one request to their catalog route and return its JSON unchanged.
+A fake transport adapter on the client's requests session
 records each prepared request and answers from FIXTURES, hand-made in the routes' shapes; sockets are
 blocked, so a request sent any other way fails its check. Covered: each method's host (the configured
 base URL's), HTTP method, path, query string, body, X-API-Key header and timeout (CATALOG_TIMEOUT);
@@ -15,6 +16,9 @@ table name stays inside its own path segment in the prepared URL; a non-200 answ
 CetaResearchError holding the operation, the status and the body's first 500 characters; a base URL with a trailing
 slash; and a name that is empty, "." or ".." raises ValueError before any request, since requests
 removes dot segments and the request would reach another route.
+
+list_joins and list_changes preserve supplied filters, including empty strings. A nested call
+checks that overlapping reads keep their filters separate.
 
 The client is built with a dummy key and base URL, so the CR_* and TS_* variables change nothing.
 
@@ -43,6 +47,7 @@ CATALOG = "/api/v1/data-explorer/catalog"
 PAIRS = [("fmp", "stock_prices_daily"), ("fmp", "profile")]
 TWO = ["fmp.profile", "fmp.stock_eod"]
 NAMES = [f"s.t{i}" for i in range(201)]
+RESERVED = " demo.pr/ices+&%20?# "
 
 FIXTURES = {
     "index": {"schemas": [{"name": "fmp", "tableCount": 148}, {"name": "nse", "tableCount": 7}], "count": 2},
@@ -75,6 +80,32 @@ FIXTURES = {
                        "fmp.stock_eod": {"columns": {"symbol": "s", "date": "s", "close": "d"}}},
             "tableCount": 2, "columnCount": 5, "charCount": 180, "truncated": False,
             "droppedTables": ["fmp.no_such_table"], "errors": ["fmp.flaky_table"]},
+    "joins": {
+        "verified_at": "2025-01-01", "cardinality_reads": "left to right", "count": 1,
+        "joins": [{"left_table": "demo.prices", "right_table": "demo.profiles",
+                   "left_key": "symbol", "left_key_type": "VARCHAR", "right_key": "symbol",
+                   "right_key_type": "VARCHAR", "left_grain": "one row per symbol and day",
+                   "right_grain": "one row per symbol", "cardinality": "many-to-one",
+                   "caveats": ["Some symbols have no profile."], "extra": None}],
+        "warnings": ["Partial coverage."],
+    },
+    "no_joins": {"count": 0, "joins": []},
+    "changes": {
+        "version_reads": "newest first", "count": 4,
+        "events": [
+            {"date": "2025-01-04", "table": "demo.prices", "kind": "added",
+             "before": None, "after": {"column": "volume", "type": "BIGINT"}, "source": "sample"},
+            {"date": "2025-01-03", "table": "demo.prices", "kind": "removed",
+             "before": {"column": "flag", "type": "BOOLEAN"}, "after": None, "replacement": None},
+            {"date": "2025-01-02", "table": "demo.prices", "kind": "renamed",
+             "before": {"column": "last", "type": "DOUBLE"}, "after": {"column": "close", "type": "DOUBLE"},
+             "replacement": "close", "notes": "Closing price."},
+            {"date": "2025-01-01", "table": "demo.prices", "kind": "retyped",
+             "before": {"column": "last", "type": "FLOAT"}, "after": {"column": "last", "type": "DOUBLE"}},
+        ],
+        "warnings": ["Limited history."], "extra": {"revision": 2},
+    },
+    "no_changes": {"count": 0, "events": []},
 }
 
 # (name, fixture, call, method, path, query[, base URL]). The tables and groups fixtures say more pages follow:
@@ -122,6 +153,29 @@ CASES = [
      "GET", f"{CATALOG}/llm-context", {"tables": ",".join(NAMES[:200])}),
     ("get_llm_context(201)", "llm", lambda cr: cr.get_llm_context(NAMES),
      "GET", f"{CATALOG}/llm-context", {"tables": ",".join(NAMES)}),
+    ("list_joins", "joins", lambda cr: cr.list_joins(), "GET", f"{CATALOG}/joins", {}),
+    ("list_joins(None)", "joins", lambda cr: cr.list_joins(table=None), "GET", f"{CATALOG}/joins", {}),
+    ("list_joins(table)", "joins", lambda cr: cr.list_joins("demo.profiles"),
+     "GET", f"{CATALOG}/joins", {"table": "demo.profiles"}),
+    ("list_joins(empty)", "no_joins", lambda cr: cr.list_joins(table=""), "GET", f"{CATALOG}/joins", {"table": ""}),
+    ("list_joins(spaces)", "no_joins", lambda cr: cr.list_joins("  "), "GET", f"{CATALOG}/joins", {"table": "  "}),
+    ("list_joins(reserved)", "no_joins", lambda cr: cr.list_joins(RESERVED),
+     "GET", f"{CATALOG}/joins", {"table": RESERVED}),
+    ("list_changes", "changes", lambda cr: cr.list_changes(), "GET", f"{CATALOG}/changes", {}),
+    ("list_changes(None)", "changes", lambda cr: cr.list_changes(table=None, since=None),
+     "GET", f"{CATALOG}/changes", {}),
+    ("list_changes(table)", "changes", lambda cr: cr.list_changes(table="demo.prices"),
+     "GET", f"{CATALOG}/changes", {"table": "demo.prices"}),
+    ("list_changes(since)", "no_changes", lambda cr: cr.list_changes(since="2025-02-01"),
+     "GET", f"{CATALOG}/changes", {"since": "2025-02-01"}),
+    ("list_changes(both)", "changes", lambda cr: cr.list_changes("demo.prices", "2025-01-01"),
+     "GET", f"{CATALOG}/changes", {"table": "demo.prices", "since": "2025-01-01"}),
+    ("list_changes(empty)", "no_changes", lambda cr: cr.list_changes(table="", since=""),
+     "GET", f"{CATALOG}/changes", {"table": "", "since": ""}),
+    ("list_changes(empty since)", "no_changes", lambda cr: cr.list_changes(since=""),
+     "GET", f"{CATALOG}/changes", {"since": ""}),
+    ("list_changes(reserved)", "no_changes", lambda cr: cr.list_changes(table=RESERVED, since=" 2025-01-01 "),
+     "GET", f"{CATALOG}/changes", {"table": RESERVED, "since": " 2025-01-01 "}),
 ]
 CALLS = {case[0]: case[2] for case in CASES}
 
@@ -187,6 +241,7 @@ def run(name, fn, adapter, expect=None, base=BASE):
 
 def client(adapter, base):
     cr = CetaResearch(api_key=KEY, base_url=base)
+    cr.session.trust_env = False
     cr.session.mount("https://", adapter)
     cr.session.mount("http://", adapter)
     return cr
@@ -220,6 +275,8 @@ def test_requests():
         check(req.timeout_given == CATALOG_TIMEOUT, f"{name}: timeout {req.timeout_given!r}")
         if method == "POST":
             check_body(name, req, PAIRS)
+        else:
+            check(req.body is None, f"{name}: unexpected GET body {req.body!r:.200}")
 
 
 def expect_error(name, fn, status, text, held=None):
@@ -261,6 +318,45 @@ def test_errors():
         check_body("batch_columns(51)", req, pairs)
 
 
+def test_collection_errors():
+    held = "x" * 500
+    for route, fn, query in (
+            ("joins", lambda cr: cr.list_joins(table="prices"), "table=prices"),
+            ("changes", lambda cr: cr.list_changes(since="2025-02-30"), "since=2025-02-30")):
+        name = f"list_{route}"
+        for status in (400, 403, 429, 500, 503):
+            a, e = expect_error(name, fn, status, held + "TAIL", held=held)
+            want = f"List catalog {route} failed ({status}): {held}"
+            check(e is None or str(e) == want, f"{name} on {status}: message {e!s:.200}")
+            req = only_request(name, a)
+            if req is not None:
+                check(req.path_url == f"{CATALOG}/{route}?{query}", f"{name} on {status}: sent {req.path_url}")
+
+        a = FakeAdapter(text="{")
+        run(name, CALLS[name], a, expect=requests.exceptions.JSONDecodeError)
+        only_request(name, a)
+
+
+def test_independent_filters():
+    """Start a second read before requests has encoded the first one's filters."""
+    a = FakeAdapter(FIXTURES["changes"])
+    cr = client(a, BASE)
+    get = cr.session.get
+
+    def nested_get(*args, **kwargs):
+        cr.session.get = get
+        cr.list_changes(since="2025-01-01")
+        return get(*args, **kwargs)
+
+    cr.session.get = nested_get
+    cr.list_changes(table="demo.prices")
+    cr.list_changes()
+    path = f"{CATALOG}/changes"
+    sent = [req.path_url for req in a.sent]
+    check(sent == [f"{path}?since=2025-01-01", f"{path}?table=demo.prices", path],
+          f"list_changes: overlapping reads sent {sent}")
+
+
 def test_dot_segments_refused():
     for bad in ("", ".", ".."):
         for name, fn in ((f"list_tables({bad!r})", lambda cr: cr.list_tables(bad)),
@@ -273,7 +369,8 @@ def test_dot_segments_refused():
 
 
 def main():
-    for test in (test_requests, test_errors, test_dot_segments_refused):
+    for test in (test_requests, test_errors, test_collection_errors, test_independent_filters,
+                 test_dot_segments_refused):
         try:
             test()
         except Exception as e:  # noqa: BLE001

@@ -90,7 +90,7 @@ The `cr_client.py` client provides four API groups:
 | API | Methods | Use case |
 |-----|---------|----------|
 | **Data Explorer** | `query()`, `query_saved()`, `submit_query()`, `get_query_status()`, `get_query_result()`, `cancel_query()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
-| **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()` | Find schemas, tables, columns and table groups without downloading the whole catalog; compact table schemas for LLM prompts |
+| **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()`, `list_joins()`, `list_changes()` | Find schemas, tables, columns, groups, joins and change history. Get compact table schemas for LLM prompts |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
