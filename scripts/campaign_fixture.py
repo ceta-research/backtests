@@ -181,7 +181,7 @@ def _base():
                                            for y in range(FYS[0].year - 1, FYS[-1].year + 1)])   # raised every year
     insert_rows(src, "dowjones_constituent", [(line[0],) for line in lines if line[1] == "NYSE"])   # dogs-of-dow's US
     insert_rows(src, "stock_eod", [(line[0], day, ep(day), line[4], 1e6, line[4]) for line in lines
-                                   for day in (BAR, date(2016, 7, 5))])
+                                   for day in (FYS[0], BAR, date(2016, 7, 5))])   # listed before the first screen
     # A second profile row in another (cyclical) sector: cyclical-timing's and pe-mean-revert's profile_cache
     # joins fan NOI1 out.
     src.execute("INSERT INTO profile SELECT symbol, exchange, country, isin, 'Energy', marketCap,"
@@ -301,7 +301,6 @@ def rows_ry(src, latest_ccy=None):
     rule. latest_ccy: the newest ratios row reports in it instead, so its first hop pairs with no row."""
     rule_columns(src)
     src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
-    src.execute("ALTER TABLE profile ADD COLUMN ipoDate VARCHAR")   # the listing guard's; none set, so none leaves
     leg_currency(src, "financial_ratios")
     leg_currency(src, "cash_flow_statement")
     src.execute("ALTER TABLE cash_flow_statement ADD COLUMN netDividendsPaid DOUBLE")

@@ -2,7 +2,7 @@
 """List the day's FCF conversion picks before the entry test and cash rule.
 
 The screen reads FY rows made public in the last 400 days
-(lag rule lr-2: METHODOLOGY.md, Filing Lag). It pairs cash-flow and income rows in the same
+(lag rule lr-3-listed: METHODOLOGY.md, Filing Lag). It pairs cash-flow and income rows in the same
 currency with period ends within 31 days.
 It requires free cash flow over net income above 100% and below 300%, FCF margin, ROE and operating
 margin each above 10%, and market cap above the leg's floor. It selects up to 30 ordinary shares

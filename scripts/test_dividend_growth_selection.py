@@ -9,7 +9,7 @@ Counting the increase-years after the last recorded decrease let a company that 
 keep its streak for good and a skipped year count as an increase: 13 of Sweden's top 30 in
 July 2021 had paid nothing in 2020.
 
-The screen runs on the topic's own fetch over a made-up NYSE warehouse: lag rule lr-1 on each of its three
+The screen runs on the topic's own fetch over a made-up NYSE warehouse: lr-3-listed on each of its three
 fiscal-year tables (LATE: a row filed after the July 2021 screen stays out), ur-5's hand list (AAC, MFIC), the
 payout, cash-flow and size tests, the tie order and the same-security dedup. The streak rules run one line at a
 time (STREAK_CASES: the rise tolerance, the one-off list, re-basing a missed split, the clip, the factor-only
@@ -96,7 +96,7 @@ COMPANIES = {
     # 1 / 0 under the rules, 11 / 10 on the vendor's rows: its 2019 rise is under the tolerance
     "ROUNDED": ({**up(2009, 2018), 2019: up(2009, 2018)[2018] * 1.00003, 2020: up(2009, 2018)[2018] * 1.1}, 8.5e9, *OK),
     # 5 / 4, fiscal years ending 31 March (LATE_FY): each one's FY2021 row fails one test (LATE) and is filed on
-    # 15 July 2021, after the July 2021 screen, so lag rule lr-1 reads its FY2020 row there, in all three tables
+    # 15 July 2021, after the July 2021 screen, so lr-3-listed reads its FY2020 row there, in all three tables
     "LATE_PAYOUT": (up(2015, 2020), 2.4e9, *OK),
     "LATE_FCF": (up(2015, 2020), 2.3e9, *OK),
     "LATE_CAP": (up(2015, 2020), 2.2e9, *OK),
@@ -119,8 +119,8 @@ BOOK_2020 = [("STOPPED_2020", 8e9), ("FLAT_2020", 7e9), ("CUT_2020", 6e9), ("CLE
 def warehouse():
     """A DuckDB stand-in for the warehouse holding COMPANIES on NYSE: profile (ur-5's columns, every line an
     ordinary share), FY rows for 2018 to 2020 filed 60 days after the year end (LATE's: LATE_FY, each filed 106
-    days after it ends, the last with LATE's values; EARLY's values on every row but the last), dividend_calendar (both columns equal), no splits, and a bar
-    the day after each rebalance date."""
+    days after it ends, the last with LATE's values; EARLY's values on every row but the last), dividend_calendar (both columns equal), no splits, and bars
+    before the first rebalance and after each one."""
     src = duckdb.connect()
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR, "
                 "sector VARCHAR, marketCap DOUBLE, isActivelyTrading BOOLEAN, currency VARCHAR, companyName VARCHAR, "
@@ -150,8 +150,7 @@ def warehouse():
                         [s, d.isoformat(), ep(d), v["fcf"]])
             src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?)",
                         [s, d.isoformat(), ep(d), (d + timedelta(days=lag)).isoformat()])
-        for d in (D20, D21):
-            day = d + timedelta(days=1)
+        for day in (D20 - timedelta(days=365), D20 + timedelta(days=1), D21 + timedelta(days=1)):
             src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 50.0, 50.0, 1e6)", [s, day.isoformat(), ep(day)])
     return src
 

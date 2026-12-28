@@ -62,8 +62,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from cli_utils import EXCHANGE_PRESETS   # noqa: E402
-from data_utils import (DATA_CHECKS_V1, LOCAL_INDEX_BENCHMARKS, RunWindow, entry_usable,   # noqa: E402
-                        get_prices, utc_epoch)
+from data_utils import (DATA_CHECKS_V1, LAG_RULES_BY_VERSION, LOCAL_INDEX_BENCHMARKS, LagRule, RunWindow,   # noqa: E402
+                        entry_usable, get_prices, utc_epoch)
 from factor_review import PPY, _cagr_excess, _rows   # noqa: E402
 from split_check import (BAR, MAX_SQL, REVERSAL_BARS, ROUND, SPLIT_DAYS, STEP, epoch,   # noqa: E402
                          grouped, invested, leg_key, plus, sql_list)
@@ -108,6 +108,16 @@ def exchanges_for(res):
     if low in _PRESET_BY_KEY:
         return list(_PRESET_BY_KEY[low])
     return uni.split("_")
+
+
+def saved_lag(res, default):
+    """The lag rule the file was made under, by its lag_rule version; `default` for a file with no block."""
+    block = res.get("lag_rule")
+    if not block:
+        return default
+    if block.get("version") not in LAG_RULES_BY_VERSION:
+        raise ValueError(f"unknown lag rule {block.get('version')!r}")
+    return LagRule(LAG_RULES_BY_VERSION[block["version"]])
 
 
 def bench_symbols(exchanges):
@@ -896,7 +906,7 @@ def main(argv=None):
 
         con = bt.fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose,
                                     mktcap_min=rules["mktcap_min"], dc=rules["dc"], ur=rules["ur"],
-                                    win=win, lag=rules["lag"])
+                                    win=win, lag=saved_lag(res, rules["lag"]))
         if con is None:
             raise RuntimeError(f"fetch_data_via_api returned no data for {path}")
         try:
