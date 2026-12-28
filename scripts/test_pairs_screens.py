@@ -51,7 +51,7 @@ from cr_client import RowLimitError  # noqa: E402
 from lag_fixture import fixture_lag  # noqa: E402
 from pairs_math import ols_beta, spread_vol, zscore  # noqa: E402
 from source_text import from_text, git_text  # noqa: E402
-from test_52wh_selection import bound  # noqa: E402
+from test_52wh_selection import Capped, bound  # noqa: E402
 
 Z = M.Z
 BEFORE = "e0efc0ac"   # main before the screens ran their backtests' code
@@ -356,18 +356,19 @@ def day_checks():
     rows, count = rows_of("pairs-zscore", ["ZNONE"], JUL1)
     if (list(rows), count) != ([], 0):
         yield f"a leg with no lines gives {rows}, {count}"
-    seen = []
-    real = NOW["pairs-zscore"].fetch_data_via_api
+    for topic in TOPICS:
+        seen, real = [], NOW[topic].fetch_data_via_api
 
-    def spy(*a, **kw):
-        out = real(*a, **kw)
-        seen.append(out[0].execute("SELECT MAX(trade_date) FROM prices_cache").fetchone()[0])
-        return out
+        def spy(*a, real=real, seen=seen, **kw):
+            out = real(*a, **kw)
+            seen.extend(out[0].execute(f"SELECT MAX(trade_epoch) FROM {t}").fetchone()[0]
+                        for t in ("entry_px", "prices_cache"))
+            return out
 
-    with put(NOW["pairs-zscore"], "fetch_data_via_api", spy):
-        rows_of("pairs-zscore", XETRA, JUL1, today=D(2020, 9, 1))
-    if seen != [D(2020, 8, 31)]:
-        yield f"the fetch's last price, on 1 September: {seen}"
+        with put(NOW[topic], "fetch_data_via_api", spy):
+            rows_of(topic, XETRA, D(2020, 1, 3), today=D(2020, 1, 5))
+        if seen != [Z.ep(D(2020, 1, 4))] * 2:
+            yield f"{topic}: the last entry bar and the last price fetched on 5 January: {seen}"
 
 
 # --- D10, D11: the backtests are as they were ----------------------------------------------------------
@@ -527,15 +528,6 @@ class Boom:
     def query(self, sql, **kw):
         if "'ZBOOM'" in sql:
             raise RuntimeError("the warehouse is down")
-        return self.wh.query(sql, **kw)
-
-
-class Capped(Boom):
-    """A client on a plan whose row cap cuts the price history."""
-
-    def query(self, sql, strict=False, **kw):
-        if strict and "trade_date" in sql and "FROM stock_eod" in sql:
-            raise RowLimitError("Your plan's row cap cut this result")
         return self.wh.query(sql, **kw)
 
 
@@ -708,6 +700,11 @@ def form_with(change, topics=TOPICS):
     return lambda: every(topics, "form_pairs", lambda mod, real: lambda con, year: change(con, year, real))
 
 
+def unbounded(topic, name):
+    """The topic's call of a pairs_universe fetch with its window left out."""
+    return lambda: every([topic], name, lambda mod, real: lambda *a, win=None, **kw: real(*a, **kw))
+
+
 def text(path, name, old, new):
     """A module of the repo root run again in place from its source with one text change."""
     @contextlib.contextmanager
@@ -818,6 +815,8 @@ MUTANTS = {
         "            beta, z, z_date, extra = figures(",
         "            if bar is None:\n                continue\n            beta, z, z_date, extra = figures(")),
     "prices read from today": (day_checks, runner("win=RunWindow(end_date=end)", "win=RunWindow(end_date=end + timedelta(days=1))")),
+    **{f"{topic}'s {name} without the window": (day_checks, unbounded(topic, name))
+       for topic in TOPICS for name in ("fetch_universe", "fetch_prices")},
     "provisional judged on the screen day": (provisional_checks, runner(
         "screens.provisional(date(day.year, 1, 1), today, offset_days)", "screens.provisional(day, today, offset_days)")),
     "--no-next-day not passed on": (main_checks, runner(

@@ -88,6 +88,7 @@ from bulk_rows import insert_rows  # noqa: E402
 import pairs_math as pm  # noqa: E402  (the pairs tests' arithmetic)
 from cli_utils import get_mktcap_threshold  # noqa: E402
 from campaign_fixture import odd_kinds  # noqa: E402
+from cr_client import RowLimitError  # noqa: E402
 from data_utils import utc_epoch  # noqa: E402
 
 TODAY = datetime.now(timezone.utc).date()
@@ -342,6 +343,11 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
         f.append("main: the signal belongs in the header, the fetch's progress on stderr, the picks on stdout")
     if [r[1] for r in ranked(world)[:2]] != ["Y15", OTHER] or len(ranked(world)) != 30:
         f.append(f"main --global printed {ranked(world)[:3]}..., want Y15 then {OTHER} and 30 rows")
+    try:
+        cut = wh.screen_main(mod, wh.Capped(client(TODAY)), ["--exchange", "AMEX"])
+        f.append(f"main ranked results the plan's row cap cut: {ranked(cut)[:3]}")
+    except RowLimitError:
+        pass
     return f
 
 
@@ -376,6 +382,7 @@ CONNECTION_MUTANTS = {
 
 HYQ_MUTANTS = {
     **wh.LIVE_MUTANTS,
+    "main ranks a cut result": ("functools.partial(client.query, strict=True)", "client.query"),
     "the screen fetches prices": ("verbose=verbose, prices=False)", "verbose=verbose)"),
     "main prints the yield as a fraction": ("{dy * 100:>7.2f}%", "{dy:>7.2f}%"),
     "a lone brace": ('f"{i:>4}  ', 'f"{i:>4}}  '),

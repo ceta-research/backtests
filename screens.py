@@ -287,8 +287,15 @@ def _print_table(doc, title, figures, rules_text, signal_text=None):
     print(DATA_LINE)
 
 
+def _client(args):
+    """The screen's API client. A result the plan's row cap cuts raises: part of the data ranks the wrong lines."""
+    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    client.query = functools.partial(client.query, strict=True)
+    return client
+
+
 def setup(title, global_legs, first_day=None):
-    """Parse screen flags and choose a single day for all requested legs. A result the plan's row cap cuts raises."""
+    """Parse screen flags and choose a single day for all requested legs."""
     parser = argparse.ArgumentParser(description=f"{title} screen")
     cli_utils.add_common_args(parser)
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="Screen on this date")
@@ -305,8 +312,7 @@ def setup(title, global_legs, first_day=None):
     if first_day is not None and args.date is not None and args.date < first_day:
         parser.error(f"--date must be on or after {first_day}")
 
-    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-    client.query = functools.partial(client.query, strict=True)   # part of the data ranks the wrong lines
+    client = _client(args)
     if args.global_bt:
         legs = global_legs
     else:
@@ -382,7 +388,7 @@ def live_main(screen, title, signal, headings, row):
     cli_utils.add_common_args(parser)
     args = parser.parse_args()
     exchanges, name = cli_utils.resolve_exchanges(args)
-    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    client = _client(args)
     day = utc_today()
     with contextlib.redirect_stdout(sys.stderr):
         book = screen(client, exchanges, day, verbose=args.verbose)

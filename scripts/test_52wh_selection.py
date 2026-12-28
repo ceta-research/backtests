@@ -118,6 +118,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold   # noqa: E402
 from costs import get_fx_per_usd, TradeWalk   # noqa: E402
+from cr_client import RowLimitError   # noqa: E402
 import cost_conventions   # noqa: E402
 from shares import share   # noqa: E402
 from window_mutants import fy_source, mutated  # noqa: E402
@@ -1328,6 +1329,18 @@ LIVE_MUTANTS = {
     "main's progress on stdout": (PROGRESS, "if True:\n        book = screen"),
     "main prints the top 10": ("in enumerate(book, 1)]", "in enumerate(book[:10], 1)]"),
 }
+
+
+class Capped:
+    """A client on a plan whose row cap cuts every result: a strict query raises, any other loads what came."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def query(self, sql, strict=False, **kw):
+        if strict:
+            raise RowLimitError("Your plan's row cap cut this result")
+        return self.client.query(sql, **kw)
 
 
 def screen_main(mod, client, args, err=None):
