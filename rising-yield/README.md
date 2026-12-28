@@ -136,9 +136,10 @@ python3 rising-yield/generate_charts.py
 # The old exit rule on the old window (doesn't reproduce old results: every rule above still applies)
 python3 rising-yield/backtest.py --end-year 2025 --exchange LSE --exit-method drop
 
-# Today's picks: the backtest's own fetch and screen on today's date, before the entry test
-python3 rising-yield/screen.py
+# Live screen (see Known limits)
 python3 rising-yield/screen.py --preset india
+python3 rising-yield/screen.py --exchange XETRA --date 2026-07-01 --csv    # a given day; --json, --output FILE
+python3 rising-yield/screen.py --global                                     # every market of --global, one table each
 ```
 
 | Market | `--exchange` | Output file | Listing rule |
@@ -161,7 +162,7 @@ python3 rising-yield/screen.py --preset india
 | South Africa | `JNB` | `returns_JNB.json` | |
 | Singapore | `SES` | `returns_SES.json` | |
 
-Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect. The yield rule's hand list keys each entry to a leg by its `--exchange` name (`found_in`, the output file's name in the table). `backtest.py` names five legs otherwise and applies none of their entries: no flag and `--preset us` (`US_MAJOR`), `china` (`China`), `southafrica` (`JSE`), `canada` (`Canada`) and `taiwan` (`Taiwan`). Its other presets name the leg as `--exchange` does. `screen.py` names a leg by its exchanges, so it applies them on every preset but `canada` (`TSX_TSXV`) and `taiwan` (`TAI_TWO`).
+Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` adds TWO, so neither reproduces the TSX or TAI file, and `--preset us`, `--preset china` and `--preset southafrica` write a different `universe` name into the file than the charts expect. The yield rule's hand list keys each entry to a leg by its `--exchange` name (`found_in`, the output file's name in the table). `backtest.py` and `screen.py` key a leg by its exchanges whatever flag names it, so a preset applies its leg's entries, with three exceptions. `canada`'s leg is `TSX_TSXV`, and the one Canadian entry is keyed `TSX`. `nyse` and `nasdaq` are legs of their own, and the US entries are keyed `NYSE_NASDAQ_AMEX`.
 
 `--global` isn't how these files are made. It loops over the same 17 exchange sets and writes the per-market files next to whatever path `--output` gives, so from the repository root it needs `--output rising-yield/results/exchange_comparison.json`. A market that raises an error in the loop is recorded in the combined file and its earlier per-market file stays on disk.
 
@@ -171,6 +172,7 @@ The committed charts were drawn with matplotlib's default backend on macOS. Unde
 
 The first points describe the code; the rest describe the committed October 2026 files, until the rerun.
 
+- `screen.py` lists up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), before the entry test and the cash rule, which need an entry bar the day doesn't have yet. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances in July, so on another day the list is what a rebalance on that day's filings would pick, not the book held since July. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries `yield_change_2yr`, the two-year rise in dividend yield as a fraction (0.01 is one percentage point); the old screen's CSV gave it in points. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 - Lag rule lr-3-listed dates a US row from its filing date when the vendor holds one; a US row with none waits 105 days, which can be later or earlier than it was really public. Other markets' rows wait their deadline, not their real publication day.
 - The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency.
 - The ranking key is the absolute two-year change in yield with no cap. The yield rule catches a yield over 25% and a cross-currency row that disagrees with dividends paid; a wrong yield under 25% in a row whose currencies match, and which the hand list doesn't name, can still take a top slot. Reach "c" relies on that list being reviewed at each rerun. A random sample of the screens' top-30 rows with a vendor yield under 15% (two per leg, its method and seed fixed before the draw) found the yield wrong against the filings in 9 of 33 rows: 27%, with a 95% interval of 15% to 44%, or 33% with each leg weighted by its share of the rows. One of the nine is AN3PG.AX, a capital notes line that ur-5 now removes. Both of China's sampled rows were wrong, from histories rebuilt after mergers. For several mainland banks and builders, the data's dividends paid adds the interest paid on their bonds or borrowings (an A-share cash flow statement reports the two on one line); 3698.HK and 6881.HK are mainland companies listed in Hong Kong with the same defect.
@@ -197,7 +199,7 @@ The first points describe the code; the rest describe the committed October 2026
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest, July 2000 to the latest close |
-| `screen.py` | Today's picks: the backtest's fetch and screen on one date |
+| `screen.py` | Up to 30 names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json` |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

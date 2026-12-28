@@ -93,6 +93,11 @@ names, and shows no cap for a member with none filed (dow_failures). GLOBAL_LEGS
 run_all writes the results it wrote before (dogs_runall_failures). For every LISTED topic, an FY table the API sends as
 no bytes gives the picks of an empty one (no_filings_failures).
 
+dividend-growth and rising-yield (WINDOW), July topics on the run window with data checks, on july_source: their books
+also test the listing rule, Brazil's one line a company, the streak's fifth rise and STALE. Their results are those of
+the code before their screens moved, and rising-yield's hand list is keyed by the leg's exchanges whichever flag names
+the leg, in the run (hand_run_failures) and in the screen, which prints a stale entry (hand_screen_failures).
+
 For every topic, the backtest's run hands its fetch and each screen_stocks call the floor and objects its one
 leg_rules call gave, and the screen's fetch and selector get equal ones (rules_failures). Both main()s' --global read the one
 GLOBAL_LEGS, and each July topic's is the list its main() held (global_failures). main --csv's rows carry the
@@ -557,6 +562,13 @@ def rows_dogs(src):
     trade_before(src, tuple(d + timedelta(days=3) for d in LISTED_DAYS[DOGS]))
 
 
+def sao_and_stale(src):
+    """SAO_LINES on SAO, and STALE, which last traded in 2013."""
+    for sym, isin in SAO_LINES:
+        add_line(src, sym, "SAO", "BR", isin, "BRL", 5e9, days=(cf.BAR, date(2016, 7, 5), *JULY_PRE))
+    add_line(src, STALE, "NYSE", "US", None, "USD", 5e9, days=(date(2013, 1, 2),), live=False)
+
+
 def rows_listed(topic, src):
     """A LISTED topic's rows: EDGES' lines (and FCF_PATHS', REVENUES', rows_cc's or rows_dogs'), FUND, a fund the
     switches keep, and LATE, whose extra key_metrics filing (ROE and ROIC 0, a 60-day cycle) ended FY_SHIFT days before
@@ -566,9 +578,7 @@ def rows_listed(topic, src):
     backtest's book holds it."""
     days = LISTED_DAYS[topic]
     more_lines(src, *EDGES[topic], *(FCF_PATHS if topic == FC else REVENUES if topic == RA else ()), "FUND", "LATE")
-    for sym, isin in SAO_LINES:
-        add_line(src, sym, "SAO", "BR", isin, "BRL", 5e9, days=(cf.BAR, date(2016, 7, 5), *JULY_PRE))
-    add_line(src, STALE, "NYSE", "US", None, "USD", 5e9, days=(date(2013, 1, 2),), live=False)
+    sao_and_stale(src)
     if topic in (CC, DOGS):
         (rows_cc if topic == CC else rows_dogs)(src)
     for sym, (table, col, value) in EDGES[topic].items():
@@ -606,8 +616,51 @@ def rows_listed(topic, src):
         "" if topic == DOGS else f" WHERE date IN ('{OFF_BARS[0]}', '{OFF_BARS[1]}')"))
 
 
+# Two July topics on the run window, with data checks and rule objects of their own (dividend-growth's streak record,
+# rising-yield's yield rule and its hand list), on july_source with rows_window's rows.
+DG, RY = "dividend-growth", "rising-yield"
+WINDOW = (DG, RY)
+
+
+def rows_window(topic, src):
+    """A WINDOW topic's rows: ATFL at the floor (out), SAO_LINES, where a company holds one line, and STALE, which last
+    traded in 2013. Every line also trades around OFF_MAY. dividend-growth: every line raised its dividend each year
+    from 2009, six rises on D and five on PRIOR_JULY; BUMPS' lines began that many years sooner; FIVE's rises start in
+    2010 (in on D alone) and FOUR's in 2011 (out). rising-yield: OSL's yields rise as every other line's do, so its 31
+    tie."""
+    more_lines(src, *(("FIVE", "FOUR") if topic == DG else ()))
+    sao_and_stale(src)
+    if topic == DG:
+        first = {"FIVE": 2009, "FOUR": 2010}
+        src.execute("DELETE FROM dividend_calendar")
+        syms = [s for s, in src.execute("SELECT DISTINCT symbol FROM profile WHERE symbol NOT LIKE 'DEAR%'").fetchall()]
+        cf.insert_rows(src, "dividend_calendar", [
+            (s, date(y, 5, 15), 1.0 + 0.1 * (y - 2000)) for s in syms
+            for y in range(first.get(s, 2008 - bumped(s)), 2015)])
+    else:
+        src.execute("UPDATE financial_ratios SET dividendYield = 0.04 - 0.002 * (2014 - year(date))"
+                    " WHERE symbol LIKE '%.OL'")
+    cf.WAVE3_ROWS[topic](src)
+    trade_before(src, OFF_BARS)
+    src.execute("UPDATE stock_eod SET volume = 1e6 WHERE date IN (?, ?)", list(OFF_BARS))
+
+
 TOPIC_ROWS = {DS: rows_ds, LD: rows_ld, PS: rows_ps, DCF: rows_dcf,
-              **{t: functools.partial(rows_listed, t) for t in LISTED}}
+              **{t: functools.partial(rows_listed, t) for t in LISTED},
+              **{t: functools.partial(rows_window, t) for t in WINDOW}}
+SAO_ONE_LINE = ["PETR3.SA", "VALE3.SA"]     # ur-5 and ur-6: PETR4, the other class, is the same company's
+DG_BOOKS = {    # by streak, then the checked cap, then symbol; JP, TKO, CAPM, UNDR, LOWW, ATFL and FOUR out
+    ("NYSE", D): ["NOI2", "NOI1", "HOME", "AAA", "DDD", "FFF", "FRGN", "NULLY", STALE, "XCCY", "FLOR", "FIVE"],
+    ("NYSE", PRIOR_JULY): ["NOI2", "NOI1", "HOME", "AAA", "DDD", "FFF", "FRGN", "NULLY", STALE, "XCCY", "FLOR"],
+    ("XETRA", D): JULY_XETRA, ("LSE", D): JULY_LSE, ("SAO", D): SAO_ONE_LINE,
+    ("OSL", D): cf.SLOT_NAMES[:30],     # by cap: S30, the smallest, cut
+}
+RY_BOOKS = {    # by the two-year yield rise, then symbol; NULLY, with no yield, out too
+    ("NYSE", D): ["NOI2", "NOI1", "HOME", "AAA", "DDD", "FFF", "FLOR", "FRGN", STALE, "XCCY"],
+    ("NYSE", PRIOR_JULY): ["AAA", "DDD", "FFF", "FLOR", "FRGN", "HOME", "NOI1", "NOI2", STALE, "XCCY"],
+    ("XETRA", D): JULY_XETRA, ("LSE", D): JULY_LSE, ("SAO", D): SAO_ONE_LINE,
+    ("OSL", D): cf.SLOT_NAMES[:30],     # 31 tie: S30 cut
+}
 SLOTS_BY_YIELD = [cf.SLOT_NAMES[k] for k in range(30, -1, -1)]
 DS_BOOKS = {    # by score, then yield; NULLY (no yield), SC6, Y200, ATFL, UNDR and LOWW out; BBB holds its twin's slot on D
     ("XETRA", D): JULY_XETRA, ("LSE", D): JULY_LSE,
@@ -842,6 +895,10 @@ CASES = {
          "figures": ("price_to_gn",), "value": functools.partial(graham_ratio, GN), "width": 2},
     **{t: {"source": functools.partial(july_source, t), "books": LISTED_BOOKS[t], "figures": LISTED_FIGURES[t],
            "value": functools.partial(listed_figures, t), "width": 2} for t in LISTED},
+    DG: {"source": functools.partial(july_source, DG), "books": DG_BOOKS, "figures": ("streak",),
+         "value": lambda s, d: (5 if s == "FIVE" else (6 if d == D else 5) + bumped(s),), "width": 3},
+    RY: {"source": functools.partial(july_source, RY), "books": RY_BOOKS, "figures": ("yield_change_2yr",),
+         "value": lambda s, d: (0.004 + 0.01 * bumped(s) * (d == D),), "width": 3},
 }
 _SRC, _REF = {}, {}
 
@@ -1005,10 +1062,10 @@ def direct_and_screened(topic, src, day, patch=None, today=None):
     run directly, got the screen's rows (None after an error). patch: as parity_failures'."""
     scr, bt = screen_module(topic)
     try:
-        rules = taken(bt.screen_stocks, bt.leg_rules(["NYSE"]))
+        rules = bt.leg_rules(["NYSE"])
         with quiet():
-            con = bt.fetch_data_via_api(tdc.FakeClient(src), ["NYSE"], [day])
-            want = [tuple(r) for r in bt.screen_stocks(con, day, figures=True, **rules)]
+            con = bt.fetch_data_via_api(tdc.FakeClient(src), ["NYSE"], [day], **taken(bt.fetch_data_via_api, rules))
+            want = [tuple(r) for r in bt.screen_stocks(con, day, **taken(bt.screen_stocks, {**rules, "figures": True}))]
     except Exception as e:
         return None, None, f"error: {topic} NYSE {day}: the direct run: {type(e).__name__}: {e}"
     with patch(scr, bt, screens) if patch else contextlib.nullcontext():
@@ -1025,7 +1082,7 @@ def same_rows(got, want):
     return [t[:2] for t in got] == [t[:2] for t in want] and all(same(g[2:], w[2:]) for g, w in zip(got, want))
 
 
-OFFGRID = {DCF: D, **dict.fromkeys(LISTED, OFF_MAY)}     # a day on none of the topic's grid: D is off dcf-discount's
+OFFGRID = {DCF: D, **dict.fromkeys((*LISTED, *WINDOW), OFF_MAY)}     # a day on none of the topic's grid: D is off dcf-discount's
 
 
 def offgrid_failures(topic, patch=None):
@@ -1084,9 +1141,9 @@ def sectorless_failures():
     return [] if con is None and not got else [f"{PE} with no sectors: fetched {con}, screened {got}, want None and none"]
 
 
-# the FY tables each LISTED topic's fetch reads
+# the FY tables each LISTED or WINDOW topic's fetch reads
 FILINGS = {FY: (KM, FR), FC: ("cash_flow_statement", KM, FR), RA: ("income_statement", KM, FR), PE: (KM, FR),
-           CC: (KM,), DOGS: (KM, FR, "income_statement")}
+           CC: (KM,), DOGS: (KM, FR, "income_statement"), **dict.fromkeys(WINDOW, (KM, FR, "cash_flow_statement"))}
 
 
 def no_filings_failures(patch=None):
@@ -1094,7 +1151,7 @@ def no_filings_failures(patch=None):
     picks an empty table gives. patch: as parity_failures'."""
     out = []
     for topic, tables in FILINGS.items():
-        (scr, bt), day = screen_module(topic), LISTED_DAYS[topic][0]
+        (scr, bt), day = screen_module(topic), LISTED_DAYS.get(topic, (D,))[0]
         for table, ex in itertools.product(tables, ("XETRA", "NYSE")):
             src, books = cf.clone(source(topic)), []
             src.execute(f"DELETE FROM {table}")
@@ -1110,8 +1167,10 @@ def no_filings_failures(patch=None):
     return out
 
 
-# main before each TYPED topic's screen moved onto screens.py
-TYPED_MAIN = {**dict.fromkeys((DS, LD, PS, DCF), "a110f83"), **dict.fromkeys(LISTED, "31ece64")}
+# main before each TYPED or WINDOW topic's screen moved onto screens.py
+TYPED_MAIN = {**dict.fromkeys((DS, LD, PS, DCF), "a110f83"), **dict.fromkeys(LISTED, "31ece64"),
+              **dict.fromkeys(WINDOW, "b4e2294")}
+WINDOW_FLAGS = ["--end-year", str(TYPED_END), "--full-holdings"]     # a WINDOW topic's run ends in a typed year here
 
 
 def run_kwargs(mod, ex):
@@ -1150,10 +1209,10 @@ def without_lag_block(mod, text):
     return json.dumps(got, sort_keys=True, default=str), None
 
 
-def results_json(mod, src, ex, tmp):
-    """The results JSON mod's main() writes for leg ex, its keys sorted."""
+def results_json(mod, src, ex, tmp, flags=(), by="--exchange"):
+    """The results JSON mod's main() writes for leg ex (by: the flag that names it) with flags added, its keys sorted."""
     path = os.path.join(tmp, f"{mod.__name__}_{ex}.json")
-    run_main(mod, tdc.FakeClient(src), ["--exchange", ex, "--exit-method", "drop", "--output", path])
+    run_main(mod, tdc.FakeClient(src), [by, ex, "--exit-method", "drop", "--output", path, *flags])
     with open(path) as fh:
         return json.dumps(json.load(fh), sort_keys=True)
 
@@ -1164,30 +1223,93 @@ def invested(results):
         p.get("low_count") for p in results.get("annual_returns", []))
 
 
+def main_backtest(topic, tmp, modname):
+    """The topic's backtest as its TYPED_MAIN has it."""
+    return tdc.topic_from_text(git_text(TYPED_MAIN[topic], f"{topic}/backtest.py"), tmp, modname)
+
+
 def typed_results_failures():
-    """Each TYPED topic's run on NYSE and OSL on priced_source, as on its TYPED_MAIN and as now: results with periods,
-    for a LISTED topic an invested one, and the same JSON."""
+    """Each TYPED or WINDOW topic's run on NYSE and OSL on priced_source, as on its TYPED_MAIN and as now: results with
+    periods, for a LISTED or WINDOW topic an invested one, and the same JSON."""
     out = []
-    for topic in sorted(TYPED):
+    for topic in sorted({*TYPED, *WINDOW}):
+        flags = WINDOW_FLAGS if topic in WINDOW else ()
         try:
             new = load(topic, modname="typed_new")
             src = priced_source(topic, new)
             with tempfile.TemporaryDirectory() as tmp:
-                old = tdc.topic_from_text(git_text(TYPED_MAIN[topic], f"{topic}/backtest.py"), tmp,
-                                          f"typed_old_{topic.replace('-', '_')}")
-                runs = {ex: [results_json(mod, src, ex, tmp) for mod in (old, new)] for ex in ("NYSE", "OSL")}
+                old = main_backtest(topic, tmp, f"typed_old_{topic.replace('-', '_')}")
+                runs = {ex: [results_json(mod, src, ex, tmp, flags) for mod in (old, new)] for ex in ("NYSE", "OSL")}
             for ex, got in runs.items():
                 if getattr(old, "LAG_RULES", {}).get("version") != new.LAG_RULES["version"]:    # moved since TYPED_MAIN
                     for i, mod in enumerate((old, new)):
                         got[i], problem = without_lag_block(mod, got[i])
                         if problem:
                             out.append(f"{topic} {ex}: {problem}")
-                if topic in LISTED and not invested(json.loads(got[0])):
+                if topic in (*LISTED, *WINDOW) and not invested(json.loads(got[0])):
                     out.append(f"{topic} {ex}: no invested period on the priced fixture")
                 elif got[0] != got[1]:
                     out.append(f"{topic} {ex}: the run's results changed from {TYPED_MAIN[topic]}'s")
         except Exception as e:
             out.append(f"error: {topic}: {type(e).__name__}: {e}")
+    return out
+
+
+# rising-yield's hand list on the US leg: DDD's FY2013 row as the vendor gives it, and FFF's newest, whose yield moved
+US_LEG = "NYSE_NASDAQ_AMEX"
+US_HAND = (("DDD", "2013-12-31", US_LEG, "scale", 0.038, 5e9, "a made-up entry"),
+           ("FFF", "2014-12-31", US_LEG, "scale", 0.09, 5e9, "a made-up entry"))
+
+
+def hand_run_failures():
+    """rising-yield's run keys the hand list by the leg's exchanges, whatever flag names the leg: --preset us applies
+    US_HAND, as --exchange does; FFF's entry is stale. --exchange's results are TYPED_MAIN's, and --preset's are the
+    same but for the universe's name."""
+    try:
+        new, runs = load(RY, modname="hand_new"), {}
+        src = priced_source(RY, new)
+        with tempfile.TemporaryDirectory() as tmp:
+            old = main_backtest(RY, tmp, "hand_old")
+            old.YIELD_HAND = new.YIELD_HAND = US_HAND
+            for name, mod, by, leg in (("old", old, "--exchange", US_LEG.replace("_", ",")),
+                                       ("new", new, "--exchange", US_LEG.replace("_", ",")),
+                                       ("new", new, "--preset", "us")):
+                runs[name, by] = json.loads(results_json(mod, src, leg, tmp, WINDOW_FLAGS, by))
+    except Exception as e:
+        return [f"error: {RY}'s hand list: {type(e).__name__}: {e}"]
+    out = []
+    for key, res in runs.items():
+        block = res["yield_guard"]
+        got = [e["symbol"] for e in block["hand"]], [e["symbol"] for e in block["hand_stale"]], sorted(
+            d["symbol"] for d in block["drops"] if d["rebalance_date"] == D.isoformat())
+        want = ["DDD", "FFF"], ["FFF"], ["DDD", "FFF"]
+        if got != want:
+            out.append(f"{RY} {key}: the hand list, its stale entries and the drops on {D} are {got}, want {want}")
+    if runs["new", "--exchange"] != runs["old", "--exchange"]:
+        out.append(f"{RY} --exchange: the run's results changed from {TYPED_MAIN[RY]}'s")
+    names = [runs["new", by].pop("universe") for by in ("--preset", "--exchange")]
+    if runs["new", "--preset"] != runs["new", "--exchange"] or names[0] == names[1]:
+        out.append(f"{RY}: --preset us and --exchange differ beyond the universe's name {names}")
+    return out
+
+
+def hand_screen_failures(patch=None):
+    """rising-yield's screen on --preset us with US_HAND: each listed line leaves the NYSE book to its same-ISIN twin,
+    and one stderr line names FFF's stale entry alone. patch: as parity_failures'."""
+    scr, bt = screen_module(RY)
+    bt.YIELD_HAND = US_HAND
+    with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        try:
+            text, err = screen_main(scr, source(RY), ["--preset", "us", "--date", D.isoformat(), "--csv"])
+        except (Exception, SystemExit) as e:
+            return [f"error: {RY} --preset us: {type(e).__name__}: {e}"]
+    got, out = [r[1] for r in list(csv.reader(io.StringIO(text)))[1:]], []
+    want = [{"DDD": "CCC", "FFF": "EEE"}.get(s, s) for s in live(RY_BOOKS[("NYSE", D)])]
+    if got != want:
+        out.append(f"{RY} --preset us picked {got}, want {want}")
+    stale = [line for line in err.splitlines() if "hand_stale" in line]
+    if len(stale) != 1 or "FFF" not in stale[0] or "DDD" in stale[0]:
+        out.append(f"{RY} --preset us: the stale entries on stderr are {stale}, want one line naming FFF alone")
     return out
 
 
@@ -1569,12 +1691,13 @@ def ordinary_failures(patch=None):
     return out
 
 
-RULE_ATTRS = ("mode", "cfg", "sectors")
+RULE_ATTRS = ("mode", "cfg", "sectors", "leg", "reach")
 
 
 def rule_key(value):
     """What a leg_rules value is, to compare two builds of it: a number or None itself, an object its type and its
-    settings (a DataChecks' mode and version, a UniverseRules' version, a SectorExclusion's sectors)."""
+    settings (a DataChecks' mode and version, a UniverseRules' version, a SectorExclusion's sectors, a YieldGuard's leg
+    and reach)."""
     if value is None or isinstance(value, (int, float)):
         return value
     return (type(value).__name__, *(getattr(value, a, None) for a in RULE_ATTRS))
@@ -1683,7 +1806,13 @@ GLOBAL_WAS = {FCF: JULY_GLOBAL, AG: JULY_GLOBAL,
                    "switzerland:SIX"],
               CC: ["us:NYSE,NASDAQ,AMEX", "india:NSE", "germany:XETRA", "china:SHZ,SHH", "hongkong:HKSE", "japan:JPX",
                    "canada:TSX,TSXV", "uk:LSE", "switzerland:SIX", "sweden:STO", "korea:KSC", "brazil:SAO",
-                   "taiwan:TAI,TWO", "singapore:SES", "southafrica:JNB", "france:PAR"]}
+                   "taiwan:TAI,TWO", "singapore:SES", "southafrica:JNB", "france:PAR"],
+              DG: ["us:NYSE,NASDAQ,AMEX", "uk:LSE", "japan:JPX", "germany:XETRA", "canada:TSX", "india:NSE", "sweden:STO",
+                   "china:SHZ,SHH", "hongkong:HKSE", "switzerland:SIX", "australia:ASX", "taiwan:TAI", "korea:KSC",
+                   "southafrica:JNB"],
+              RY: ["us:NYSE,NASDAQ,AMEX", "uk:LSE", "japan:JPX", "germany:XETRA", "canada:TSX", "india:NSE", "sweden:STO",
+                   "china:SHZ,SHH", "hongkong:HKSE", "switzerland:SIX", "australia:ASX", "taiwan:TAI", "korea:KSC",
+                   "southafrica:JNB", "singapore:SES", "brazil:SAO", "thailand:SET"]}
 # topics whose grid ends in a typed year (their --global asks for no run window), each with a NYSE leg-day its
 # mutants run on
 TYPED_LEG = {DS: ("NYSE", D), LD: ("NYSE", D), PS: ("NYSE", D), DCF: ("NYSE", DCF_DAY),
@@ -2101,17 +2230,19 @@ CLOSED_DAY = date(2015, 7, 5)   # a Sunday: with today the Monday after, the scr
 
 
 def closed_day_failures(patch=None, topics=None):
-    """Each typed topic screened on NYSE on CLOSED_DAY, the day before today: its fetch's price window holds no bar,
-    which the API sends as no bytes (EmptyBytesClient). The picks are those of a client sending the empty table
-    with its columns (FakeClient), and the run raises nothing. patch: as parity_failures'; topics: these alone."""
+    """Each typed or WINDOW topic screened on NYSE on CLOSED_DAY, the day before today: its fetch's price window holds
+    no bar, which the API sends as no bytes (EmptyBytesClient). The picks are those of a client sending the empty table
+    with its columns (FakeClient), and the run raises nothing. The fetch gets the day alone: a data-checks topic's
+    nearby windows hold bars. patch: as parity_failures'; topics: these alone."""
     out = []
-    for topic in topics or sorted(TYPED):
+    for topic in topics or sorted({*TYPED, *WINDOW}):
         scr, bt = screen_module(topic)
         src = source(topic)
         if src.execute("SELECT count(*) FROM stock_eod WHERE date = ?", [CLOSED_DAY]).fetchone()[0]:
             return [f"error: the {topic} fixture trades on {CLOSED_DAY}"]
         books = []
-        with patch(scr, bt, screens) if patch else contextlib.nullcontext():
+        with (setattr_ctx(screens, "window_dates", lambda mod, day, end: [day]),
+              patch(scr, bt, screens) if patch else contextlib.nullcontext()):
             for client in (tdc.FakeClient(src), tdc.EmptyBytesClient(src)):
                 try:
                     with quiet():
@@ -3237,7 +3368,8 @@ MUTANTS = {
         at_leg(DOGS, TYPED_LEG[DOGS]), constant("is_us_exchange", lambda exchanges: False)),
     "dogs-of-dow's blue chips cut at 31": (at_leg(DOGS, ("OSL", JANUARIES[0])), constant("BLUECHIP_COUNT", 31)),
     **{f"{t}'s empty price window's placeholder kept": (
-        functools.partial(closed_day_failures, topics=[t]), constant("typed_if_empty", lambda *a: None)) for t in UNCUT},
+        functools.partial(closed_day_failures, topics=[t]), constant("typed_if_empty", lambda *a: None))
+       for t in (*UNCUT, *WINDOW)},
     "dogs-of-dow's stand-in bar on a finished day": (standin_failures, always_provisional),
     "dogs-of-dow with no stand-in bar on a live day": (standin_failures, never_provisional),
     "dogs-of-dow's stand-in prices from 12 days back": (standin_failures, fetched_from("recent_bars", "trade_epoch", 12)),
@@ -3268,6 +3400,19 @@ MUTANTS = {
        for t in OFFGRID},
     **{f"{t}'s {switch} switch on": (at_leg(t, TYPED_LEG[t]), rules_with(**{switch: True}))
        for t, switches in SWITCHES.items() for switch in switches},
+    **{f"{t}'s floor at 0": (at_nyse(t), rules_with(mktcap_min=0)) for t in WINDOW},
+    **{f"{t}'s data checks off": (at_nyse(t), UNCAPPED) for t in WINDOW},
+    **{f"{t}'s universe rules at ur-2": (at_nyse(t), UR_V2) for t in WINDOW},
+    **{f"{t}'s listing rule off on {ex}": (at_leg(t, (ex, D)), constant("campaign_listing_condition", lambda exchanges: ""))
+       for t in WINDOW for ex in ("XETRA", "LSE")},
+    **{f"{t}'s cut at 31": (at_leg(t, ("OSL", D)), constant("MAX_STOCKS", 31)) for t in WINDOW},
+    **{f"{t} keeping a line with no recent trade": (at_nyse(t), all_traded) for t in WINDOW},
+    "dividend-growth on a run of four": (at_nyse(DG), constant("MIN_STREAK", 4)),
+    "rising-yield's hand list on no leg": (functools.partial(rules_failures, RY), rules_with(yields=lambda b: b.YieldGuard())),
+    "rising-yield's hand list keyed by the preset's name": (
+        hand_screen_failures, rules_with(yields=lambda b: b.YieldGuard("US_MAJOR"))),
+    "rising-yield's hand list not checked for stale entries": (
+        hand_screen_failures, lambda scr, bt, s: setattr_ctx(bt.YieldGuard, "check_hand", lambda self, con: None)),
     "dividend-sustainability's yield order dropped": (at_nyse(DS), by_score),
     "no data checks on the data-checks formula": (window_failures, checks_formula),
     "screen_day leaving out a thinly traded leg": (day_failures, median_listed),
@@ -3333,6 +3478,7 @@ def main():
     checks += [(f"{t} --global", functools.partial(global_failures, t)) for t in CASES]
     checks += [("main", main_failures), ("no sectors", sectorless_failures),
                ("no annual filings", no_filings_failures),
+               ("rising-yield's hand list", hand_run_failures), ("its screen's hand list", hand_screen_failures),
                ("the opt-in switches", switch_failures), ("the typed topics' results", typed_results_failures),
                ("dogs-of-dow's stand-in bar", standin_failures), ("dogs-of-dow's run_all", dogs_runall_failures),
                ("a Dow member listed elsewhere", dow_failures)]

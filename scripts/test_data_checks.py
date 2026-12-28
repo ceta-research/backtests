@@ -2756,8 +2756,8 @@ def asset_growth_rules_failures(src, tmp, mod=None, tag=""):
 RY_WIRING_MUTANTS = {
     "the screen makes its own yield rule": ("yields=yields, verbose=verbose", "verbose=verbose"),
     "the screen records no prior-year guard": ("partial(screen_stocks, ur=ur, guard=guard,", "partial(screen_stocks, ur=ur,"),
-    "the yield rule on no leg's hand list": ("YieldGuard(universe_name)", "YieldGuard()"),
-    "the hand list never checked for stale entries": ("before_run=yields.check_hand, ", ""),
+    "the yield rule on no leg's hand list": ('YieldGuard("_".join(exchanges or ()))', "YieldGuard()"),
+    "the hand list never checked for stale entries": ("        yields.check_hand(con)\n", ""),
 }
 # rising-yield's synthetic run, at --end-year 2025: the July rebalances 2000 to 2024; every line's FY rows start in
 # 1998, so none has an FY-2 at the first. RY_GAPPY has no current row and AG_BR_ORD has no bars.

@@ -15,8 +15,7 @@ On AMEX, 32 passing lines give the top 30 by yield, ties to the symbol whatever 
 An exchange with no lines gives none. main() prints AMEX_WANT ranked, yields in percent and caps in billions, with
 the fetch's progress on stderr; --global runs too.
 
-rising-yield exercises the single-date runner's CSV on a pick and an empty leg, the hand-list warning
-and the connection cleanup when selection fails. test_rising_yield_selection.py checks its picks.
+Its runner, screens.live_screen, closes each fetched connection, one whose selector fails included.
 
 Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-momentum, price-momentum,
 relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
@@ -76,7 +75,7 @@ import re
 import statistics
 import sys
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
@@ -225,51 +224,6 @@ SPLIT_MUTANTS = {"the columns picked by --min-mktcap alone": ("    if advanced:\
                                                              "    if args.min_mktcap:\n        headers")}
 
 
-RY_SRC = read(path("rising-yield"))
-
-
-def yield_csv_failures(src):
-    bt, leg, broken = Mock(), Mock(), Mock()
-    bt.fetch_data_via_api.side_effect = [leg, None, broken]
-    bt.screen_stocks.side_effect = [[("ABC", 2e9, 0.125)], ValueError("bad row")]
-    guard = bt.YieldGuard.return_value
-    guard.stale = ["STALE"]
-    with wh.bound("backtest", bt):
-        mod = wh.load(src, path("rising-yield"))
-    err = io.StringIO()
-    args = ["--exchange", "SHZ,SHH", "--csv"]
-    out = wh.screen_main(mod, None, args, err)
-    empty = wh.screen_main(mod, None, args)
-    f = []
-    header = "rank,symbol,market_cap,yield_rise_2yr_pct\n"
-    if out != header + "1,ABC,2000000000.0,12.5\n" or empty != header:
-        f.append(f"yield rise in percentage points or empty CSV: {out!r}, {empty!r}")
-    if "hand_stale yield entries ['STALE']" not in err.getvalue():
-        f.append("missing stale hand-list warning on stderr")
-    guard.stale = []
-    try:
-        mod.screen(None, ["SHZ", "SHH"])
-        f.append("selector error swallowed")
-    except ValueError as exc:
-        if str(exc) != "bad row":
-            raise
-    if guard.check_hand.call_args_list != [call(leg), call(broken)] or bt.YieldGuard.call_args != call("SHZ_SHH"):
-        f.append("wrong hand list or checked a leg without data")
-    if leg.close.call_count != 1 or broken.close.call_count != 1:
-        f.append("each fetch must close even if its selector raises")
-    return f
-
-
-RY_MUTANTS = {
-    "the rise in fractions": ("scale=100", "scale=1"),
-    "no stale warning": ("if yields.stale:", "if False:"),
-    "the hand list skipped": ("yields.check_hand(con)", "pass"),
-    "the connection left open": ("with contextlib.closing(con):", "with contextlib.nullcontext(con):"),
-    "a pick without data": ("return []\n    with contextlib.closing(con):",
-                            'return [("ABC", 2e9, 0.125)]\n    with contextlib.closing(con):'),
-}
-
-
 # ---------------------------------------------------------------- high-yield-quality
 HYQ = "high-yield-quality"
 HYQ_SRC, HYQ_BT_SRC = read(path(HYQ)), read(path(HYQ, "backtest.py"))
@@ -393,9 +347,38 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
     return f
 
 
+def connection_failures(src):
+    """screens.live_screen on a leg, on one with no data and on one whose selector fails: no pick without data, the
+    selector's error raised, and both fetched connections closed."""
+    bt, leg, broken = Mock(), Mock(), Mock()
+    bt.fetch_data_via_api.side_effect = [leg, None, broken]
+    bt.screen_stocks.side_effect = [[("ABC", 0.05, 2e9)], ValueError("bad row")]
+    with wh.bound("backtest", bt):
+        mod = wh.load(src, path(HYQ))
+    f = []
+    books = [mod.screen(None, ["NYSE"]) for _ in range(2)]
+    if books != [[("ABC", 0.05, 2e9)], []]:
+        f.append(f"books {books}, want the one pick and none")
+    try:
+        mod.screen(None, ["NYSE"])
+        f.append("the selector's error swallowed")
+    except ValueError:
+        pass
+    if leg.close.call_count != 1 or broken.close.call_count != 1:
+        f.append("a fetched connection left open")
+    return f
+
+
+CONNECTION_MUTANTS = {
+    "the connection left open": ("with contextlib.closing(con):", "with contextlib.nullcontext(con):"),
+    "a pick without data": ("return []\n    with contextlib.closing(con):",
+                            'return [("ABC", 0.05, 2e9)]\n    with contextlib.closing(con):'),
+}
+
+
 HYQ_MUTANTS = {
     **wh.LIVE_MUTANTS,
-    "the screen fetches prices": ("else dict(prices=False)", "else {}"),
+    "the screen fetches prices": ("verbose=verbose, prices=False)", "verbose=verbose)"),
     "main prints the yield as a fraction": ("{dy * 100:>7.2f}%", "{dy:>7.2f}%"),
     "a lone brace": ('f"{i:>4}  ', 'f"{i:>4}}  '),
 }
@@ -1188,8 +1171,8 @@ def data_utils_failures(src):
 def main():
     # (what, the source, its check, its mutants)
     groups = [("stock-split/screen.py", read(path("stock-split")), split_failures, SPLIT_MUTANTS),
-              ("rising-yield/screen.py", RY_SRC, yield_csv_failures, RY_MUTANTS),
               (f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
+              (f"{HYQ}/screen.py's connection", HYQ_SRC, connection_failures, CONNECTION_MUTANTS),
               (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
@@ -1227,7 +1210,7 @@ def main():
             print(f"test_screens: FAIL ({what})", base)
             sys.exit(1)
         for name, (old, new, *must) in mutants.items():    # must: the text its failure has to hold
-            if text is HYQ_SRC or text is RY_SRC:
+            if text is HYQ_SRC:
                 with mutated(text, [(old, new)], "screens") as changed:
                     got = check(changed)
             else:
@@ -1242,7 +1225,7 @@ def main():
     if survived or errored:
         print("test_screens: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
-    print(f"test_screens: PASS ({3 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
+    print(f"test_screens: PASS ({2 + len(RUNS)} screens, {sum(len(g[3]) for g in groups)} mutants "
           "caught)")
 
 
