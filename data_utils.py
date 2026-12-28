@@ -3492,6 +3492,10 @@ class UniverseRules:
         self.lines, self.removed, self.cik, self.drops = 0, [], [], []
         self.class_twins, self.class_held, self.starts, self.ends, self.clips = set(), {}, {}, {}, []
 
+    def clip_days(self):
+        """First own day of each line whose lookback must omit an earlier instrument."""
+        return {s: self.starts[s][0] for s in self.clips}
+
     def not_started(self, target_date):
         """The leg's line_starts lines a screen on target_date leaves out: before its first own day."""
         return sorted(s for s, (d, _) in self.starts.items() if target_date.isoformat() < d)
@@ -3557,7 +3561,7 @@ class UniverseRules:
                 out[key] = {"rule": texts[key], "lines": [
                     {"symbol": s, day: d, "evidence": e} for s, (d, e) in sorted(lines.items())]}
         if self.clips:
-            out["lookback_clip"] = {"lines": [{"symbol": s, "first_day": self.starts[s][0]} for s in self.clips]}
+            out["lookback_clip"] = {"lines": [{"symbol": s, "first_day": d} for s, d in self.clip_days().items()]}
         return out
 
 
@@ -4930,6 +4934,31 @@ PRIOR_GUARD_REASONS = ("currency_switch", "no_prior_in_window")
 # 180 days, so such a row is public whenever the current one is.
 PRIOR_FY_MIN_DAYS = 300
 PRIOR_FY_MAX_DAYS = 430
+
+
+def latest_fy_sql(table, columns, order, age=None, *, alias="", join=""):
+    """Rank each symbol's readable FY rows, newest first (rn = 1), breaking ties by order.
+    Bind the rebalance epoch, then the optional lower bound. A first bar can delay
+    availability without resetting public age. Filing age includes the period-end cutoff.
+    """
+    prefix = f"{alias}." if alias else ""
+    lower = {None: "", "public": f" AND {prefix}public_epoch > ?", "filing": f" AND {prefix}filing_epoch >= ?"}[age]
+    source = f"{table} {alias}" if alias else table
+    return f"""
+            SELECT {prefix}symbol, {columns},
+                ROW_NUMBER() OVER (PARTITION BY {prefix}symbol ORDER BY {prefix}filing_epoch DESC, {order}) AS rn
+            FROM {source}{join}
+            WHERE {prefix}avail_epoch <= ?{lower}
+        """
+
+
+def checked_metrics_sql(*figures, age=None):
+    """The km SELECT. Rank by raw cap then the requested figures before testing check M's cap_used."""
+    cols = "".join(f"m.{name}, " for name in figures)
+    order = ", ".join(f"m.{name} DESC NULLS LAST" for name in ("marketCap", *figures))
+    return latest_fy_sql("metrics_cache", f"{cols}m.marketCap, m.filing_epoch, {cap_used_sql()} AS cap_used",
+                         order, age, alias="m",
+                         join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
 
 
 def prior_fy_sql(table, current, cols, order, min_days, max_days):
