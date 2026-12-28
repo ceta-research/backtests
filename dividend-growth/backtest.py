@@ -45,7 +45,7 @@ from datetime import date, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, add_exit_method_arg,
+from data_utils import (query_parquet, get_prices, RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, utc_date, load_line_ccy, SUBUNIT_CURRENCY,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map,
@@ -66,6 +66,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (full prior year dividends + financials available)
+BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 # No return cap: data checks dc-3 (traded bars, NVDR twins, market-cap check at the floor, the reviewed hand list)
 # clean the inputs, and every kept move over +100% or under -50% is listed in the results.
@@ -133,6 +134,23 @@ STREAK_RULE = (
     f"of the first screen that reads its year, a row {SPIKE_RATIO:g} times the line's largest other row within "
     f"{SPIKE_DAYS} days, and a year whose raw dividend rose when adjDividend didn't"
 )
+
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("uk", ["LSE"]),
+    ("japan", ["JPX"]),
+    ("germany", ["XETRA"]),
+    ("canada", ["TSX"]),
+    ("india", ["NSE"]),
+    ("sweden", ["STO"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("switzerland", ["SIX"]),
+    ("australia", ["ASX"]),
+    ("taiwan", ["TAI"]),
+    ("korea", ["KSC"]),
+    ("southafrica", ["JNB"]),
+]
 
 
 def _day(s):
@@ -463,6 +481,17 @@ class StreakRecord:
         }
 
 
+def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    """The leg's size floor and rule objects, by the fetch's and screen_stocks' argument names: run_single and
+    screen.py (through screens.run_day) build theirs here."""
+    return {
+        "mktcap_min": get_mktcap_threshold(exchanges),
+        "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
+        "ur": UniverseRules(UNIVERSE_RULES),
+        "streak": StreakRecord(),
+    }
+
+
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
                        win=None, lag=None, streak=None):
     """Fetch the dividend calendar, the FY rows and prices; load them into DuckDB.
@@ -538,6 +567,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache", "cashflow_cache"], sym_filter_sql,
              verbose=verbose)
 
@@ -563,6 +595,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
                OR symbol IN (SELECT DISTINCT symbol FROM dividend_calendar WHERE adjDividend > 0 AND {sym_filter_sql}))
     """, con, "prices_cache", verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=FETCH_MEMORY_MB, threads=FETCH_THREADS)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS + ", close DOUBLE")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     if checks:   # check T: closed days, zero-volume and flat lines, non-positive prices, sibling-class gaps
         dc.record_clean(clean_price_cache(con, bench_symbols, rebalance_dates, dc.cfg, siblings="cap_inputs"))
@@ -762,12 +795,11 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     tier at that rebalance (cost_rate). win: the run's data_utils.RunWindow (main builds it from --end-date or
     --end-year)."""
     win = win.for_leg(universe_name)
-    dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
-    ur = UniverseRules(UNIVERSE_RULES)
+    rules = leg_rules(exchanges, data_checks, full_holdings)
+    dc, ur, streak = rules["dc"], rules["ur"], rules["streak"]
     lag = LagRule(LAG_RULES)
-    streak = StreakRecord()
     fx = get_fx_per_usd(exchanges)   # local currency per USD: the cost tiers' breakpoints in the leg's currency
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = rules["mktcap_min"]
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
 
     exec_model = "next-day close (MOC)" if offset_days == 1 else "same-day close (legacy)"
@@ -781,7 +813,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("=" * 65)
 
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
+    rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, mktcap_min=mktcap_threshold, dc=dc,
                              ur=ur, win=win, lag=lag, streak=streak)
@@ -833,28 +865,12 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("uk", ["LSE"]),
-            ("japan", ["JPX"]),
-            ("germany", ["XETRA"]),
-            ("canada", ["TSX"]),
-            ("india", ["NSE"]),
-            ("sweden", ["STO"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("switzerland", ["SIX"]),
-            ("australia", ["ASX"]),
-            ("taiwan", ["TAI"]),
-            ("korea", ["KSC"]),
-            ("southafrica", ["JNB"]),
-        ]
 
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         # one end date for every leg: the latest day every leg traded, or the pin
-        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in presets_to_run})
+        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in GLOBAL_LEGS})
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

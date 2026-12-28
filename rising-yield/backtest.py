@@ -59,7 +59,7 @@ from functools import partial
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, RunWindow, add_exit_method_arg,
+from data_utils import (query_parquet, get_prices, RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map,
@@ -82,6 +82,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
+BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
 MAX_FILING_AGE_DAYS = 540  # a company whose latest readable FY row ends earlier drops out
 PRIOR_FY_MIN_DAYS = 300    # FY-1 ends 300 to 430 days before the current row, FY-2 as far before FY-1
@@ -360,6 +361,26 @@ DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V6
 LAG_RULES = LAG_RULES_V3_LISTED
 
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("uk", ["LSE"]),
+    ("japan", ["JPX"]),
+    ("germany", ["XETRA"]),
+    ("canada", ["TSX"]),
+    ("india", ["NSE"]),
+    ("sweden", ["STO"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("switzerland", ["SIX"]),
+    ("australia", ["ASX"]),
+    ("taiwan", ["TAI"]),
+    ("korea", ["KSC"]),
+    ("southafrica", ["JNB"]),
+    ("singapore", ["SES"]),
+    ("brazil", ["SAO"]),
+    ("thailand", ["SET"]),
+]
+
 
 def _before_start_sql(starts):
     """starts: {symbol: first own day}. A condition on an FY row (symbol, filing_epoch): it ends before its line's
@@ -370,7 +391,7 @@ def _before_start_sql(starts):
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap_min=None, dc=None, ur=None,
-                       win=None, lag=None):
+                       win=None, lag=None, yields=None):
     """Fetch the FY rows, dividends paid and prices into DuckDB.
 
     Populates tables:
@@ -386,6 +407,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     ur: a data_utils.UniverseRules (UNIVERSE_RULES), which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
     lag: LagRule adds avail_epoch and public_epoch.
+    yields: the leg's YieldGuard, which checks its hand list against the fetched rows.
     Returns DuckDB connection or None.
     """
     checks = dc is not None and dc.on
@@ -448,6 +470,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
           AND {sym_filter_sql}
     """, con, "metrics_cache", verbose=verbose)
     print(f"    -> {count} rows")
+    if not count:  # every pick needs a row in each table
+        con.close()
+        return None
     cut = {s: d for s, d in ur.clip_days().items() if s not in CLIP_ROWS_KEPT}
     if cut:   # a lookback_clip line's FY rows before its first own day are another instrument's
         for t in ("ratios_cache", "metrics_cache"):
@@ -495,16 +520,17 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
             )
           )
     """, con, "prices_cache", verbose=verbose, limit=5000000, timeout=600, memory_mb=4096, threads=2)
-    if not count:   # no bar yet (screen.py before the day's bars): query_parquet's placeholder has none of the columns
-        con.execute("DROP TABLE prices_cache")
-        con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
-                    " volume DOUBLE)")
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS + ", close DOUBLE")
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     if checks:   # check T: closed days, zero-volume and flat lines, non-positive prices, sibling-class gaps
         dc.record_clean(clean_price_cache(con, bench_symbols, rebalance_dates, dc.cfg, siblings="cap_inputs"))
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
 
+    if yields is not None:
+        yields.check_hand(con)
+        if yields.stale:
+            print(f"  WARNING: hand_stale yield entries {yields.stale}")
     return con
 
 
@@ -534,7 +560,7 @@ YIELD_GUARD_REASONS = ("above_ceiling", "cross_currency", "unverifiable", "same_
 class YieldGuard(RowGuard):
     """One leg's yield rule (YIELD_REACH and its YIELD_HAND entries) and its record: per rebalance date, the lines
     the rule leaves unranked, each counted once under the first failing row's reason (current, FY-1, FY-2), and every
-    failing row (screen inputs only: equal in drop, ltp and both). leg: the leg's universe name (an entry's found_in)."""
+    failing row (screen inputs only: equal in drop, ltp and both). leg: the joined exchanges (an entry's found_in)."""
 
     RULE = (f"each of the current, FY-1 and FY-2 rows: {YIELD_RULES['rule']}; under reach b, also a row whose "
             "trading and reporting currencies match, with dividends paid and a positive cap, whose vendor yield over "
@@ -601,6 +627,18 @@ class YieldGuard(RowGuard):
                 "hand": self.hand, "hand_sha256": hashlib.sha256(hand_json.encode()).hexdigest(),
                 "hand_stale": self.stale,
                 "drops": sorted(self.drops, key=lambda d: (d["rebalance_date"], d["symbol"], d["fy"]))}
+
+
+def leg_rules(exchanges, data_checks="on", full_holdings=False):
+    """The leg's size floor and rule objects, by the fetch's and screen_stocks' argument names: run_single and
+    screen.py (through screens.run_day) build theirs here."""
+    return {
+        "mktcap_min": get_mktcap_threshold(exchanges),
+        "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
+        "ur": UniverseRules(UNIVERSE_RULES),
+        "guard": TrajectoryGuard(),
+        "yields": YieldGuard("_".join(exchanges or ())),
+    }
 
 
 # The candidates both hops pair ("IS NULL") or leave unranked ("IS NOT NULL"), and those the yield rule keeps or drops.
@@ -804,8 +842,6 @@ def _report(ur, guard, yields, lag, fx, use_costs):
     print(f"  Universe rules: {ub['ordinary_shares']['removed_count']} lines not ordinary shares "
           f"{ub['ordinary_shares']['by_reason']}; prior-year guard: {gb['dropped']} unranked {gb['by_reason']}; "
           f"yield rule ({yb['reach']}): {yb['dropped']} dropped {yb['by_reason']}")
-    if yb["hand_stale"]:
-        print(f"  WARNING: hand_stale yield entries {yb['hand_stale']}")
     return {
         "universe_rules": ub,            # the fetch's removals and the screen's stand-ins: equal in drop, ltp and both
         "prior_year_guard": gb,          # the screen only: equal in drop, ltp and both
@@ -825,12 +861,11 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     tier at that rebalance (cost_rate). win: the run's data_utils.RunWindow (main builds it from --end-date or
     --end-year)."""
     win = win.for_leg(universe_name)
-    dc = DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings)
-    ur = UniverseRules(UNIVERSE_RULES)
-    guard, yields = TrajectoryGuard(), YieldGuard(universe_name)
+    rules = leg_rules(exchanges, data_checks, full_holdings)
+    dc, ur, guard, yields = rules["dc"], rules["ur"], rules["guard"], rules["yields"]
     lag = LagRule(LAG_RULES)
     fx = get_fx_per_usd(exchanges)   # local currency per USD: the cost tiers' breakpoints in the leg's currency
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = rules["mktcap_min"]
 
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "next-day close (MOC)" if offset_days == 1 else "same-day close"
@@ -845,38 +880,17 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("=" * 65)
 
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = win.grid(2000, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
+    rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
-                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag)
+                             mktcap_min=mktcap_threshold, dc=dc, ur=ur, win=win, lag=lag, yields=yields)
     return window_backtest.run_leg(
         cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
         offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
-        dc=dc, ur=ur, before_run=yields.check_hand, build_output=build_output,
+        dc=dc, ur=ur, build_output=build_output,
         run_backtest=partial(run_backtest, ur=ur, guard=guard, yields=yields, fx=fx),
         report=partial(_report, ur, guard, yields, lag, fx, use_costs),
         title="Rising Yield", table=dict(label="RisingYld", width=10, rule=40))
-
-
-PRESETS = [
-    ("us", ["NYSE", "NASDAQ", "AMEX"]),
-    ("uk", ["LSE"]),
-    ("japan", ["JPX"]),
-    ("germany", ["XETRA"]),
-    ("canada", ["TSX"]),
-    ("india", ["NSE"]),
-    ("sweden", ["STO"]),
-    ("china", ["SHZ", "SHH"]),
-    ("hongkong", ["HKSE"]),
-    ("switzerland", ["SIX"]),
-    ("australia", ["ASX"]),
-    ("taiwan", ["TAI"]),
-    ("korea", ["KSC"]),
-    ("southafrica", ["JNB"]),
-    ("singapore", ["SES"]),
-    ("brazil", ["SAO"]),
-    ("thailand", ["SET"]),
-]
 
 
 def main():
@@ -919,9 +933,9 @@ def main():
         all_results = {}
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         # one end date for every leg: the latest day every leg traded, or the pin
-        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in PRESETS})
+        win = RunWindow.from_args(args, cr, {"_".join(ex): ex for _, ex in GLOBAL_LEGS})
 
-        for preset_name, preset_exchanges in PRESETS:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

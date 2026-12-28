@@ -173,15 +173,13 @@ def _print_years(annual, partial_year, benchmark_name, *, label, width=12, bench
 
 def run_leg(cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
             offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name,
-            t0, *, dc, run_backtest, build_output, report, title, table, ur=None, before_run=None):
+            t0, *, dc, run_backtest, build_output, report, title, table, ur=None):
     """Run a fetched leg, including the no-data and unpriced cases. report() returns the topic's
     ordered rule blocks. Pass ur for topics on the same-bars check."""
     if con is None:
         print("No data available. Skipping.")
         return None
     with closing(con):
-        if before_run:
-            before_run(con)
         fetch_time = time.time() - t0
         print(f"\nData fetched in {fetch_time:.0f}s")
         print(f"\nPhase 2: Running {frequency} backtest ({rebalance_dates[0]} to {rebalance_dates[-1]})...")

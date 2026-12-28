@@ -331,39 +331,23 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
             _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text)
 
 
-def live_screen(mod, client, exchanges, day=None, verbose=False, *, checks=None, prepare=None):
-    """Run a single-date fetch and selector, defaulting to today UTC. These screens
-    have no historical entry window or traded-bar test. A checks factory opts in to
-    the topic's checked cap and universe. A fundamentals-only fetch needs no prices."""
+def live_screen(mod, client, exchanges, day=None, verbose=False):
+    """Run high-yield-quality's fundamentals-only fetch and selector on one date, today UTC by default:
+    it reads no price, so run_day's good day and traded-bar test don't apply."""
     day = day or utc_today()
     floor = cli_utils.get_mktcap_threshold(exchanges)
-    rules = {}
-    if checks is not None:
-        rules = dict(dc=checks("on", mod.DATA_CHECKS), ur=mod.UniverseRules(mod.UNIVERSE_RULES))
-    fetch = dict(mktcap_min=floor, **rules) if rules else dict(prices=False)
-    con = mod.fetch_data_via_api(client, exchanges, [day], verbose=verbose, **fetch)
+    con = mod.fetch_data_via_api(client, exchanges, [day], verbose=verbose, prices=False)
     if con is None:
         return []
     with contextlib.closing(con):
-        if prepare:
-            rules.update(prepare(con, exchanges, verbose))
-        return mod.screen_stocks(con, day, floor, **rules)
+        return mod.screen_stocks(con, day, floor)
 
 
-def live_main(screen, title, signal, headings, row, *, universe=None, csv_field=None, scale=1):
-    """Print a single ranked book. The two dividend screens also offer a three-column book as CSV."""
+def live_main(screen, title, signal, headings, row):
+    """Print live_screen's ranked book."""
     parser = argparse.ArgumentParser(description=f"{title} screen (live): the backtest's 30 picks today, "
                                                  "before its entry test")
-    if csv_field:
-        parser.add_argument("--exchange", help="Exchange code(s), comma-separated (e.g. SHZ,SHH)")
-        parser.add_argument("--preset", choices=sorted(cli_utils.EXCHANGE_PRESETS), help="Exchange preset")
-        parser.add_argument("--api-key", help="API key (or set CR_API_KEY env var)")
-        parser.add_argument("--base-url")
-        parser.add_argument("--csv", action="store_true", help="Output as CSV")
-        parser.add_argument("--verbose", action="store_true")
-        parser.set_defaults(global_bt=False)
-    else:
-        cli_utils.add_common_args(parser)
+    cli_utils.add_common_args(parser)
     args = parser.parse_args()
     exchanges, name = cli_utils.resolve_exchanges(args)
     client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
@@ -371,18 +355,10 @@ def live_main(screen, title, signal, headings, row, *, universe=None, csv_field=
     with contextlib.redirect_stdout(sys.stderr):
         book = screen(client, exchanges, day, verbose=args.verbose)
 
-    ranked = [(i, s, a, b * scale) for i, (s, a, b) in enumerate(book, 1)]
-    if csv_field and args.csv:
-        print(f"rank,symbol,market_cap,{csv_field}")
-        for values in ranked:
-            print(",".join(map(str, values)))
-        return
+    ranked = [(i, *pick) for i, pick in enumerate(book, 1)]
     floor = cli_utils.get_mktcap_threshold(exchanges) / 1e9
-    print(f"{title} Screen: {', '.join(exchanges) if universe else name} on {day}")
-    if universe:
-        print(f"Universe: ordinary shares (universe rules {universe}), market cap over "
-              f"{floor:g}B in the reporting currency (data checks dc-3)")
-    print(f"Signal: {signal.format(year=day.year - 1, floor=floor)}\n")
+    print(f"{title} Screen: {name} on {day}")
+    print(f"Signal: {signal.format(floor=floor)}\n")
     if not ranked:
         print("No qualifying stocks found.")
         return
