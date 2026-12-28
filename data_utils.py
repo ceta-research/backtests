@@ -2124,7 +2124,7 @@ FACTOR_HAND = (
      "printed them), the split not applied; per original share 79.10 on 2026-07-02 to 4 x 17.85 on 2026-10-02, no cash "
      "going ex in the window by B3's marks"),
 )
-# Keep window entries needed only for the joint bound off dc-3's published list.
+# Window entries only dc-4 books: in FACTOR_HAND they would fault each committed dc-3 file that holds their span.
 FACTOR_HAND_V4 = ()
 FILL_HAND = (
     ("ACO-Y.TO", "2005-07-01", "2006-07-01", "rebuilt", 0.029946, None, -0.485027, ("dividend-growth/TSX",),
