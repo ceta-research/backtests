@@ -124,9 +124,12 @@ NOTES_V7 = [
     ("GECCH", "NASDAQ", "Great Elm Capital Corp. - 8.125", "Asset Management", NOTE, None),
     ("CNFRL", "NASDAQ", "Conifer Holdings, Inc. - Senior", "Insurance - Property & Casualty", NOTE, None),
     ("RWAYL", "NASDAQ", "Runway Growth Finance Corp. - 7", "Financial - Credit Services", NOTE, None),
-    # made-up notes: a lower-case name, the plural, a two-digit coupon, a lone 4, no industry, the third exchange
+    # made-up notes: a lower-case name, the plurals, a blank-check company's, a two-digit coupon, a lone 4, no
+    # industry, the third exchange
     ("XLOW", "NYSE", "Example Capital Corp. sr nt 30", "Asset Management", NOTE, None),
     ("XNTS", "NYSE", "Example Capital Corp. SR NTS 42", "Asset Management", NOTE, None),
+    ("XDEBS", "NYSE", "Example Capital Corp. DEBS 42", "Asset Management", NOTE, None),
+    ("XSHELLNT", "NYSE", "Example Acquisition Corp. SR NT 30", "Shell Companies", NOTE, None),
     ("XTEN", "NYSE", "Example Capital Corp. 10.25", "Asset Management", NOTE, None),
     ("XFOUR", "NYSE", "Example Capital Corp. 4", "Asset Management", NOTE, None),
     ("XNOIND", "NYSE", "Example Capital Corp. 5.5", None, NOTE, None),
@@ -144,7 +147,10 @@ NOTES_V7 = [
     ("AOMR", "NYSE", "Angel Oak Mortgage, Inc.", "REIT - Mortgage", None, None),
     ("BKD", "NYSE", "Brookdale Senior Living Inc.", "Medical - Care Facilities", None, None),
     ("XSENIOR", "NYSE", "Example Homes - Senior Living Inc.", "Medical - Care Facilities", None, None),
+    ("XENDSR", "NYSE", "Example Living Senior", "Medical - Care Facilities", None, None),
     ("XDEBT", "NYSE", "Debt Example Resolve Inc.", "Financial - Credit Services", None, None),
+    ("XDEBTIN", "NYSE", "Example Debt Solutions Inc.", "Financial - Credit Services", None, None),
+    ("XDEBLEAD", "NYSE", "DEB Example Corp.", "Specialty Retail", None, None),
     ("NTLS", "NASDAQ", "NTELOS Holdings Corp.", "Telecommunications Services", None, None),
     ("JONE", "NASDAQ", "Jones Ventures Intl Acquisition1", "Financial - Conglomerates", None, None),
     ("KRSP", "NYSE", "Rice Acquisition Corporation 3", "Shell Companies", None, None),
@@ -256,6 +262,12 @@ CLAUSE_MUTANTS = {
     "debentures not read": with_note(words=r"\ss?nts?\d*\b|\s-\ssenior$"),
     "a cut-off Senior not read": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b"),
     "DEB not read": with_note(words=r"\ss?nts?\d*\b|\sdebent\w*\b|\s-\ssenior$"),
+    "DEBS not read": with_note(words=r"\ss?nts?\d*\b|\sdeb(ent\w*)?\b|\s-\ssenior$"),
+    "DEB read at a name's start": with_note(words=r"\ss?nts?\d*\b|\bdeb(s|ent\w*)?\b|\s-\ssenior$"),
+    "a word starting deb read": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?|\s-\ssenior$"),
+    "a final Senior read with no dash": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\ssenior$"),
+    "a blank-check company's NT not read": with_note(
+        us="p.exchange IN ('NYSE', 'NASDAQ', 'AMEX') AND COALESCE(p.industry, '') <> 'Shell Companies'"),
     "DEB read at a word's start": with_note(words=r"\ss?nts?\d*\b|\bdeb|\s-\ssenior$"),
     "Senior read inside a name": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\s-\ssenior\b"),
     "Senior read anywhere": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\ssenior\b"),

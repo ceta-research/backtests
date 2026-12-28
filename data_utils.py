@@ -4770,7 +4770,7 @@ ORDINARY_RULES_V7 = {**ORDINARY_RULES_V6,
                                "kosdaq_line": "Inactive KSC line with a six-character code and .KS suffix whose code "
                                               "has a KOE line with the .KQ suffix, trading or not",
                                **ORDINARY_RULES_V6["order"], "known": "NON_ORDINARY_KNOWN_V7, the hand list below",
-                               "us_note_name": "On NYSE, NASDAQ or AMEX, companyName matches a note term "
+                               "us_note_name": "On NYSE, NASDAQ or AMEX, companyName, trimmed, matches a note term "
                                                f"({US_NOTE_TERMS_V7}, ignoring case) or ends in a coupon "
                                                f"({US_COUPON_END_V7}) when industry is not Shell Companies"},
                      "known": [{"symbol": s, "kind": k, "evidence": e} for s, k, e in NON_ORDINARY_KNOWN_V7],
