@@ -1341,8 +1341,8 @@ def readable_rows(con, symbol, day):
     dated = [t for t, in con.execute("SELECT table_name FROM information_schema.columns"
                                      " WHERE column_name = 'avail_epoch'").fetchall()]
     check(dated, "no cache carries avail_epoch")
-    counts = {t: con.execute(f"SELECT COUNT(*) FROM {t} WHERE symbol = ? AND avail_epoch <= ?",
-                             [symbol, ep(day)]).fetchone()[0] for t in dated}
+    counts = {t: con.execute(f"SELECT COUNT(*) FROM {t} WHERE symbol = ? AND (? IS NULL OR avail_epoch <= ?)",
+                             [symbol, *[day and ep(day)] * 2]).fetchone()[0] for t in dated}
     return {t: n for t, n in counts.items() if n}
 
 
@@ -1358,8 +1358,9 @@ def listed(mod, topic):
             break
         twin = LINES[(LINES.index(probe) + 1) % len(LINES)]
 
-        def run_on(first_bar, fy="own", shared=False):
-            """The probe listed on first_bar, with its own, absent or stale rows and optionally its twin's ISIN."""
+        def run_on(first_bar, fy="own", shared=False, day=D):
+            """The book and the probe's rows readable on day (None: every cached row), the probe listed on first_bar,
+            with its own, absent or stale rows and optionally its twin's ISIN."""
             rows = {t: list(rs) for t, rs in full.items()}
             rows["stock_eod"] = [r for r in rows["stock_eod"]
                                  if r["symbol"] != probe or r["date"] >= first_bar.isoformat()]
@@ -1373,7 +1374,7 @@ def listed(mod, topic):
                 rows["profile"] = [{**r, "isin": isin} if r["symbol"] == probe else r for r in rows["profile"]]
             left = {}
             got = book(mod, topic, rows, ["NYSE"], seed, every=True,
-                       cached=lambda con: left.update(readable_rows(con, probe, D)))
+                       cached=lambda con: left.update(readable_rows(con, probe, day)))
             return got, left
         for shared in (False, True):
             (got, left), (want, _) = (run_on(D + timedelta(days=1), fy, shared) for fy in ("own", None))
@@ -1382,7 +1383,9 @@ def listed(mod, topic):
                                f"changes the book (seed {seed}):\n  without its rows {want}\n  with them        {got}")
         without, _ = run_on(D, None)
         on_the_day, left = run_on(D)
-        check(left, f"{topic}: {probe}, first bar on {D}, has no row readable that day")
+        if not left:     # the topic's fetch leaves the line out, for its sector say, so no cache holds a row of it
+            check(not run_on(D, day=None)[1], f"{topic}: {probe}, first bar on {D}, has no row readable that day")
+            continue
         if on_the_day != without:
             saw = saw or (seed, probe)
         if out_of_age:

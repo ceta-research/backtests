@@ -2,7 +2,7 @@
 """List the picks an FCF Yield rebalance would make before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by highest free cash flow (FCF) yield,
-using the latest annual figures lag rule lr-2 has made public (METHODOLOGY.md,
+using the latest annual figures readable under lag rule lr-3-listed (METHODOLOGY.md,
 Filing Lag). FCF yield must be above 8% and below 50%. The screen requires return
 on equity above 10%, interest coverage above 3 times, operating margin above 10%
 and market cap above the leg's floor.

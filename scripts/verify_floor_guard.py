@@ -49,7 +49,8 @@ Gates:
  18 BENCHRANK  no market without a local index or using SPY in another currency gets a verdict
  19 YIELD      every dividendYield backtest uses YieldHandling and reports its block, with no separate
                yield SQL in its live screen, or is listed in YIELD_PENDING
- 20 FIRSTBAR   lr-3-listed adoption matches FIRST_BAR_TOPICS. Age limits use public_epoch.
+ 20 FIRSTBAR   every backtest is in FIRST_BAR_TOPICS, on lag rule lr-3-listed, or in FIRST_BAR_EXEMPT, on lr-3 or on
+               none; pairs_universe.py runs lr-3. Age limits use public_epoch.
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -1729,12 +1730,20 @@ def yield_census(files, screens, opted, pending):
 
 
 # ---------------------------------------------------------------------------
-# First-bar rule (gate 20). Unlisted stock screens are pending.
+# First-bar rule (gate 20). Every backtest is in one of the two lists.
 FIRST_BAR_TOPICS = {
-    "cyclical-timing", "deleveraging", "asset-growth", "graham-timing", "fcf-growth", "market-share",
-    "industry-leader", "revenue-accel", "dividend-sustainability", "earnings-consistency", "working-capital",
-    "fcf-conversion", "52-week-low", "qarp", "piotroski", "oversold-quality", "52-week-high", "dividend-growth",
-    "rising-yield",
+    "52-week-high", "52-week-low", "altman-z", "asset-growth", "asset-light", "capex-efficiency", "cash-conversion",
+    "cyclical-timing", "dcf-discount", "dcf-threshold", "defensive-quality", "deleveraging", "dividend-coverage",
+    "dividend-growth", "dividend-sustainability", "dogs-of-dow", "earnings-consistency", "earnings-yield",
+    "equity-growth", "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "ev-ebitda",
+    "ev-ebitda-relative", "fcf-compounders", "fcf-conversion", "fcf-growth", "fcf-yield", "garp", "graham-net-net",
+    "graham-number", "graham-timing", "high-yield", "high-yield-quality", "income-quality", "industry-leader",
+    "interest-coverage", "low-debt", "low-pe", "low-vol-quality", "magic-formula", "margin-expansion",
+    "market-share", "net-debt-ebitda", "ocf-growth", "oversold-quality", "owner-earnings", "pe-compression",
+    "pe-mean-revert", "peg-ratio", "piotroski", "price-momentum", "price-to-book", "price-to-sales", "qarp",
+    "quality-momentum", "rd-efficiency", "relative-strength", "revenue-accel", "revenue-surprise", "rising-yield",
+    "roe-dupont", "small-cap", "small-value", "sp500-survivorship", "sustained-roic", "tangible-book",
+    "trending-value", "value-momentum", "volume-confirmed-momentum", "working-capital", "yield-gap",
 }
 FIRST_BAR_EXEMPT = {
     **dict.fromkeys(("analyst-revision", "beat-streaks", "earnings-surprise", "event-index-recon", "ma-arbitrage",
@@ -1746,21 +1755,32 @@ FIRST_BAR_EXEMPT = {
     **dict.fromkeys(("sector-momentum", "sector-rotation"), "Ranks sectors on a return from a price a year earlier"),
 }
 FIRST_BAR_RULE = re.compile(r"^LAG_RULES\s*=\s*LAG_RULES_V3_LISTED\s*$", re.M)
+OTHER_LAG_RULE = re.compile(r"^LAG_RULES\s*=(?!\s*LAG_RULES_V3(?:_LISTED)?\s*$)", re.M)
 AVAIL_LOWER = re.compile(r"\bavail_epoch\s*(?:>=?|BETWEEN\b)|<=?\s*(?:\w+\.)?avail_epoch\b", re.I)
 
 
 def first_bar_census(files, opted, exempt, **shared_sql):
-    """Gate 20's adoption, exemption and age-limit problems as (topic, reason) pairs."""
+    """Gate 20's adoption, exemption, lag rule and age-limit problems as (topic, reason) pairs."""
     users = {name for name, src in files.items() if FIRST_BAR_RULE.search(src)}
     out = [(name, "uses lr-3-listed outside FIRST_BAR_TOPICS") for name in sorted(users - opted)]
     out += [(name, "in FIRST_BAR_TOPICS without lr-3-listed") for name in sorted((opted & files.keys()) - users)]
+    out += [(name, "in neither FIRST_BAR_TOPICS nor FIRST_BAR_EXEMPT")
+            for name in sorted(files.keys() - opted - exempt.keys())]
     out += [(name, "exempt but uses lr-3-listed") for name in sorted(users & exempt.keys())]
+    out += [(name, "exempt, on a lag rule other than lr-3") for name in sorted(files.keys() & exempt.keys())
+            if OTHER_LAG_RULE.search(files[name])]
     out += [(name, "in both FIRST_BAR_TOPICS and FIRST_BAR_EXEMPT") for name in sorted(opted & exempt.keys())]
     out += [(name, "listed, but no such backtest") for name in sorted((opted | exempt.keys()) - files.keys())]
     reads = {name: files[name] for name in sorted(users)}
     reads.update({f"data_utils.py {name}": sql for name, sql in shared_sql.items()})
     out += [(name, "age limit on avail_epoch") for name, src in reads.items() if AVAIL_LOWER.search(src)]
     return out
+
+
+def first_bar_problems(files, pairs_src, **shared_sql):
+    """Gate 20's census over the backtests and pairs_universe.py, whose lag rule the pairs backtests import."""
+    return first_bar_census({**files, "pairs_universe.py": pairs_src}, FIRST_BAR_TOPICS,
+                            {**FIRST_BAR_EXEMPT, "pairs_universe.py": "Pair strategies"}, **shared_sql)
 
 
 def main():
@@ -3276,18 +3296,18 @@ def main():
         "latest_fy_sql": data_utils.latest_fy_sql("t", "x", "x", "public"),
         "checked_metrics_sql": data_utils.checked_metrics_sql(age="public"),
     }
-    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT, **shared20)
-    pending20 = files19.keys() - FIRST_BAR_TOPICS - FIRST_BAR_EXEMPT.keys()
-    print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, "
-          f"{len(pending20)} pending, {len(bad20)} problems")
+    pairs20 = (ROOT / "pairs_universe.py").read_text()
+    bad20 = first_bar_problems(files19, pairs20, **shared20)
+    print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, {len(bad20)} problems")
     for b in bad20:
         print("    FIRSTBAR:", b)
     fails += [("first-bar rule", b) for b in bad20]
 
-    # SELF-TESTS. One adopted topic, one exempt and one pending.
+    # SELF-TESTS. One adopted topic, one exempt on lr-3 and one exempt with no lag rule.
     ready20 = 'LAG_RULES = LAG_RULES_V3_LISTED\nq = "WHERE avail_epoch <= ? AND public_epoch > ?"\n'
-    clean20 = {"ready": ready20, "event": plain, "waiting": plain}
-    opted20, exempt20 = {"ready"}, {"event": "Event study"}
+    event20 = "LAG_RULES = LAG_RULES_V3\n"
+    clean20 = {"ready": ready20, "event": event20, "pair": plain}
+    opted20, exempt20 = {"ready"}, {"event": "Event study", "pair": "Pair strategy"}
     problems = first_bar_census(clean20, opted20, exempt20, **shared20)
     if problems:
         print(f"    SELF-TEST FAIL: gate 20 faults a clean census: {problems}")
@@ -3301,7 +3321,14 @@ def main():
             *[(f"age limit in {name}", first_bar_census(clean20, opted20, exempt20,
                                                        **{name: sql.replace("public_epoch", "avail_epoch")}))
               for name, sql in shared20.items()],
-            ("unlisted user", first_bar_census({**clean20, "waiting": ready20}, opted20, exempt20)),
+            ("unlisted user", [why for _, why in first_bar_census({**clean20, "new": ready20}, opted20, exempt20)
+                               if "outside" in why]),
+            ("topic in neither list", first_bar_census({**clean20, "new": plain}, opted20, exempt20)),
+            *[(f"exempt on {rule}", first_bar_census({**clean20, "event": f"LAG_RULES = {rule}\n"}, opted20, exempt20))
+              for rule in ("LAG_RULES_V2", "LAG_RULES_V1", "fixture()")],
+            *[(f"pairs_universe.py on {rule}", [n for n, _ in first_bar_problems(files19, f"LAG_RULES = {rule}\n")
+                                                if n == "pairs_universe.py"])
+              for rule in ("LAG_RULES_V2", "LAG_RULES_V3_LISTED")],
             ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
             ("listed twice", [why for _, why in first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})
                               if "in both" in why]),

@@ -12,7 +12,7 @@ import re
 
 import duckdb
 from bulk_rows import insert_rows
-from data_utils import LAG_RULES_V2, LagRule, utc_epoch as ep
+from data_utils import LAG_RULES_V3, LagRule, utc_epoch as ep
 from test_data_checks import weekdays
 
 TEXT = ("symbol", "exchange", "period", "date", "filingDate", "acceptedDate", "reportedCurrency", "currency", "isin",
@@ -93,9 +93,9 @@ def universe(symbols, exchange, period_ends, filed, start, end, currency="USD", 
 
 
 def fixture_lag(exchanges, days=45):
-    """lr-2 with an entry of `days` for each of `exchanges` it doesn't know: a fixture's made-up legs keep the lag
-    their rows were written for, and every real exchange keeps lr-2's own entry."""
-    cfg = copy.deepcopy(LAG_RULES_V2)
+    """lr-3 with an entry of `days` for each of `exchanges` it doesn't know: a fixture's made-up legs keep the lag
+    their rows were written for, and every real exchange keeps lr-3's own entry."""
+    cfg = copy.deepcopy(LAG_RULES_V3)
     known = set(cfg["markets"]) | set(cfg["us"]["exchanges"])
     cfg["markets"].update({e: {"days": days, "source": "made-up test exchange"} for e in sorted(set(exchanges) - known)})
     return cfg
@@ -121,9 +121,9 @@ class PeriodEndLag:
 
 
 def leg_block(con, exchanges, table="metrics_cache"):
-    """The lag_rule block lr-2 writes for a leg with no US line and no unread row, its rows counted from table."""
+    """The lag_rule block lr-3 writes for a leg with no US line and no unread row, its rows counted from table."""
     rows = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT symbol, filing_epoch FROM {table})").fetchone()[0]
-    return LagRule(LAG_RULES_V2, exchanges=tuple(sorted(exchanges)), rows=rows, unread={}).block()
+    return LagRule(LAG_RULES_V3, exchanges=tuple(sorted(exchanges)), rows=rows, unread={}).block()
 
 
 class Warehouse:

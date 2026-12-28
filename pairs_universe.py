@@ -9,7 +9,7 @@ stock_eod holds almost no name that stopped trading before 2015 (US) or 2020 (el
 The operating-company test is not point-in-time: a line needs an FY filing of any date, so a line
 whose first filing is dated years after a formation year is still a candidate in it.
 Trading costs use the latest FY market cap readable on 1 January under the line's exchange lag
-rule (lr-2), with a period end at most 540 days old.
+rule (lr-3), with a period end at most 540 days old.
 
 Usage:
     from pairs_universe import fetch_universe, build_candidates, fetch_prices, drop_twins
@@ -26,11 +26,11 @@ import re
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from data_utils import (LAG_RULES_V2, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LagRule, LtpExits,
+from data_utils import (LAG_RULES_V3, LTP_DELIST_GRACE_DAYS, LTP_EARLIER_HOLDER_DAYS, LagRule, LtpExits,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map, query_parquet,
                         remove_price_oscillations, screen_traded_sql, utc_date, utc_epoch)
 
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 MIN_SIZE_USD = 100_000.0      # smallest median daily traded value of a candidate
 TWIN_CORR = 0.995             # two lines are one price series from this return correlation on
 TWIN_SAME_SHARE = 0.9         # or when this share of the days either moves show the same return,
@@ -258,7 +258,7 @@ def _price_end_sql(win):
 def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, win=None):
     """Fetch a leg's static universe and its per-year inputs into con. Returns {table: rows}, None if empty.
 
-    lag is the leg's LagRule (default lr-2). It sets each FY row's first readable day (avail_epoch)
+    lag is the leg's LagRule (default lr-3). It sets each FY row's first readable day (avail_epoch)
     and records counts for results_blocks. filing_epoch remains the FY period end.
 
     years are the trading years; the formation year of trading year Y is Y - 1. Tables:

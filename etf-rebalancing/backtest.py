@@ -12,7 +12,7 @@ Signal: Lowest ETF ownership ratio among quality stocks.
 Portfolio: Bottom 30 by ownership ratio (least rebalancing exposure), equal weight.
   Cash if < 10 qualify.
 Rebalancing: Annual (July), 2005-2025.
-The screen reads each FY row from the day lag rule lr-2 makes it public.
+The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
 
 Academic basis: Petajisto (2011) estimated index reconstitution costs S&P 500 investors
 20-28 bps annually. Chen et al. (2004) showed S&P 500 additions gain +3.5%, deletions
@@ -52,7 +52,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -68,7 +68,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1
 
@@ -229,7 +229,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for quality stocks with lowest ETF ownership ratio at a given date.
 
-    Quality filters read each FY row from the day lag rule lr-2 makes it public.
+    Quality filters read each FY row from the day lag rule lr-3-listed makes it readable.
     Ownership ratio uses current snapshot (static across all periods).
 
     Returns list of (symbol, market_cap, ownership_ratio, etf_count) sorted by

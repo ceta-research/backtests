@@ -29,7 +29,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates,
                         filter_returns, entry_buyable, remove_price_oscillations,
                         get_local_benchmark, get_benchmark_return,
-                        LOCAL_INDEX_BENCHMARKS, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
+                        LOCAL_INDEX_BENCHMARKS, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -45,7 +45,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_MONTHS = [7]        # not applied: the default annual run rebalances in January
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 
 # --- Data quality guards ---
 MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
@@ -161,7 +161,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, prices
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for High Yield + Quality stocks.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns list of (symbol, dividend_yield, market_cap) tuples,
     sorted by dividend yield DESC, limited to MAX_STOCKS.
     """

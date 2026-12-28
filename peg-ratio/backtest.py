@@ -41,7 +41,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -59,7 +59,7 @@ DE_MAX = 1.5               # Debt-to-equity < 1.5 (manageable leverage)
 MAX_STOCKS = 30            # Top 30 by PEG, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "quarterly"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
@@ -178,7 +178,7 @@ def screen_stocks(con, target_date, mktcap_min):
     """Screen for GARP stocks (low PEG + quality filters).
 
     Returns list of (symbol, market_cap) tuples sorted by PEG ascending.
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     """
     target_epoch = utc_epoch(target_date)
 
