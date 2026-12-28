@@ -4216,6 +4216,10 @@ def fill_review_failures(fr=None):
     on_bar["ltp"]["ltp"]["fills"] = []
     for res in on_bar.values():
         res["period_data"][2]["holdings_full"] = [{"symbol": GONE[0], "return": -0.5}]
+    named = fill_file(listed, method="drop")   # a file with no holdings_full
+    filled = fill_file(listed)
+    for res in (named, filled):
+        res["period_data"][2]["holdings"] = f"A.ST,{GONE[0]}"
     flagged = fill_file(listed, method="drop")
     flagged["data_checks"]["events"] = [{"rebalance_date": GONE[1].isoformat(), "symbol": GONE[0], "side": None,
                                          "check": "factor_flag", "reasons": ["split"], "r_adj": -0.5, "r_close": -0.5}]
@@ -4239,6 +4243,8 @@ def fill_review_failures(fr=None):
              "fill GONE.ST 2012-07-01 not booked as listed"),
             ("held to a window bar", listed, on_bar["drop"], "fill list entry GONE.ST 2012-07-01 left on a window bar"),
             ("held to a window bar, ltp", listed, on_bar["ltp"], "fill list entry GONE.ST 2012-07-01 left on a window bar"),
+            ("named in holdings alone", listed, named, "fill list entry GONE.ST 2012-07-01 left on a window bar"),
+            ("a fill named in holdings", listed, filled, None),
             ("flagged on a window bar", listed, flagged, "fill list entry GONE.ST 2012-07-01 left on a window bar"),
             ("on both lists", both_lists, on_bar["drop"], None),
             ("a dc-3 file with a booked fill", listed, as_version("dc-3", True, False), "with a fill booked by hand"),
@@ -4522,8 +4528,10 @@ FILL_FR_MUTANTS = {
         ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
     "a fill held at another return passes": (
         " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
-    "a listed fill held to a window bar passes": ("(flagged | set(held))", "flagged"),
-    "a listed fill flagged on a window bar passes": ("(flagged | set(held))", "set(held)"),
+    "a listed fill held to a window bar passes": ("(flagged | held)", "flagged"),
+    "a listed fill flagged on a window bar passes": ("(flagged | held)", "held"),
+    "a name in holdings alone passes": ("for s in held_symbols(r)}",
+                                        'for s in [h["symbol"] for h in r.get("holdings_full", ())]}'),
     "a filled span read as a window exit": (" - {_fill_span(f) for f in fills}", ""),
     "the window list ignored for a listed fill": (' - _keys(cfg["factor_hand"]["entries"])', ""),
     "an older version's booked fill passes": ('if any(f.get("hand") for f in fills) else []', "if False else []"),

@@ -69,6 +69,7 @@ import chart_utils   # noqa: E402  (gate 18)
 import cost_conventions   # noqa: E402  (gate 15 on a results file that states its cost convention)
 import data_utils   # noqa: E402  (gate 15's DATA_CHECKS names)
 import factor_review   # noqa: E402  (gate 15 on results with a hand list)
+from factor_review import held_symbols   # noqa: E402
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 from rebuild_comparison import lean   # noqa: E402  (gate 15 on a comparison's nodes)
 
@@ -953,12 +954,6 @@ def dc_uses(tree):
               and isinstance(n.args[2], ast.Constant) and n.args[2].value is None):
             out.append((n.lineno, "filter_returns positional None"))
     return out
-
-
-def held_symbols(row):
-    """Every symbol a period row says it held: the holdings string, which some topics cut to their first names,
-    and the holdings_full rows when the file carries them."""
-    return set((row.get("holdings") or "").split(",")) | {h.get("symbol") for h in row.get("holdings_full") or []}
 
 
 def writes_turnover(tree):

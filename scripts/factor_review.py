@@ -106,12 +106,19 @@ def terms(fh):
     return {k: v for k, v in fh.items() if k not in ("entries", "entries_sha256")}
 
 
-def _window_spans(res, held, fills):
+def held_symbols(row):
+    """Every symbol a period row says it held: the holdings string, which some topics cut to their first names,
+    and the holdings_full rows when the file carries them."""
+    return set((row.get("holdings") or "").split(",")) | {h.get("symbol") for h in row.get("holdings_full") or []}
+
+
+def _window_spans(res, fills):
     """The spans res holds, or flags, on a window exit."""
     exits = {r["rebalance_date"]: r["exit_date"] for r in res["period_data"]}
     flagged = {(e["symbol"], e["rebalance_date"], exits.get(e["rebalance_date"]))
                for e in res["data_checks"]["events"] if e["check"] == "factor_flag"}
-    return (flagged | set(held)) - {_fill_span(f) for f in fills}
+    held = {(s, r["rebalance_date"], r["exit_date"]) for r in res["period_data"] for s in held_symbols(r)}
+    return (flagged | held) - {_fill_span(f) for f in fills}
 
 
 def _fill_problems(res, listed, cfg):
@@ -146,7 +153,7 @@ def _fill_problems(res, listed, cfg):
                 or hand.get("listed_return_adj") != entry["return_adj"] \
                 or held.get(span, round(booked, 6)) != round(booked, 6):
             out.append(f"{name} not booked as listed: rerun the leg")
-    unlisted_exits = (entries.keys() & _window_spans(res, held, fills)) - _keys(cfg["factor_hand"]["entries"])
+    unlisted_exits = (entries.keys() & _window_spans(res, fills)) - _keys(cfg["factor_hand"]["entries"])
     out += [f"fill list entry {s} {r} left on a window bar: review it for the window list"
             for s, r, _ in sorted(unlisted_exits)]
     return out
