@@ -44,7 +44,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V3_LISTED, PRIOR_FY_MAX_DAYS, PRIOR_FY_MIN_DAYS)
+                        LagRule, LAG_RULES_V3_LISTED, prior_fy_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -93,8 +93,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
       - financial_ratios: payout, D/E, yield, avail_epoch
       - cash_flow_statement: FCF, dividends paid, operating cash flow, avail_epoch
       - key_metrics: ROE, market cap, avail_epoch
-      - income_statement: net income, gross profit, revenue, avail_epoch (for Piotroski)
-      - balance_sheet: assets, liabilities, equity, avail_epoch (for Piotroski)
+      - income_statement: net income, gross profit, revenue, reportedCurrency, avail_epoch (for Piotroski)
+      - balance_sheet: assets, liabilities, equity, reportedCurrency, avail_epoch (for Piotroski)
 
     A screen passes win to cut price windows at the last completed day.
     """
@@ -159,14 +159,14 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
               AND {sym_filter_sql}
         """, "key metrics (ROE, market cap)"),
         ("income_cache", f"""
-            SELECT symbol, netIncome, grossProfit, revenue,
+            SELECT symbol, netIncome, grossProfit, revenue, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY' AND {sym_filter_sql}
         """, "income statements (for Piotroski)"),
         ("balance_cache", f"""
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity,
+                   longTermDebt, totalStockholdersEquity, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM balance_sheet
             WHERE period = 'FY' AND {sym_filter_sql}
@@ -220,7 +220,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, guard=None):
     """Screen for high-sustainability dividend stocks.
 
     Read listed FY rows under lr-3-listed.
@@ -231,6 +231,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     4. ROE (>15%=2, 8-15%=1, <8%=0)
     5. Piotroski F-Score (>=7=2, 5-6=1, <5=0) -- computed from historical statements
 
+    A missing income or balance pair gives zero Piotroski points.
     Filters: score >= MIN_SCORE, yield > YIELD_MIN, mktcap > mktcap_min
     Returns list of (symbol, market_cap, score) sorted by score DESC, yield DESC.
     With figures=True each tuple also includes the dividend yield.
@@ -238,7 +239,13 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     target_epoch = utc_epoch(target_date)
     fresh_since_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    candidates = """
+    income = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM inc_curr WHERE rn = 1"
+    balance = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM bal_curr WHERE rn = 1"
+    income_order = "netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST"
+    balance_order = ("totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST, "
+                     "totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST, "
+                     "totalStockholdersEquity DESC NULLS LAST")
+    inputs = f"""
         WITH
         -- Latest public financial ratios
         fr AS (
@@ -270,42 +277,44 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         ),
         -- Current-year income (for Piotroski)
         inc_curr AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+                    {income_order}, reportedCurrency DESC NULLS LAST) AS rn
             FROM income_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        -- Previous-year income (for Piotroski YoY comparisons)
-        inc_prev AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
-        ),
-        -- Current-year balance sheet (for Piotroski)
+        inc_prev AS ({prior_fy_sql("income_cache", income, ("netIncome", "grossProfit", "revenue"), income_order)}),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity, filing_epoch,
+                longTermDebt, totalStockholdersEquity, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
+                    {balance_order}, reportedCurrency DESC NULLS LAST) AS rn
             FROM balance_cache WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        -- Previous-year balance sheet (for Piotroski YoY comparisons)
-        bal_prev AS (
-            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
-        ),
+        bal_prev AS ({prior_fy_sql("balance_cache", balance,
+                                   ("totalAssets", "totalCurrentAssets", "totalCurrentLiabilities",
+                                    "longTermDebt", "totalStockholdersEquity"), balance_order)}),
+        eligible AS (
+            SELECT fr.symbol, fr.dividendPayoutRatio, fr.debtToEquityRatio, fr.dividendYield,
+                cf.freeCashFlow, cf.commonDividendsPaid, km.returnOnEquity, km.marketCap
+            FROM fr
+            JOIN cf ON fr.symbol = cf.symbol AND cf.rn = 1
+            JOIN km ON fr.symbol = km.symbol AND km.rn = 1
+            WHERE fr.rn = 1
+              AND fr.dividendPayoutRatio > 0
+              AND cf.commonDividendsPaid < 0
+              AND fr.dividendYield > ?
+              AND km.marketCap > ?
+        )
+    """
+    params = [target_epoch,                     # fr
+              target_epoch,                     # cf
+              target_epoch, fresh_since_epoch,  # cf_curr
+              target_epoch,                     # km
+              target_epoch, fresh_since_epoch,  # inc_curr
+              target_epoch, fresh_since_epoch,  # bal_curr
+              YIELD_MIN, mktcap_min]
+    candidates = f"""
+        {inputs},
         -- Piotroski F-Score computed from historical financial statements (0-9)
         piotroski AS (
             SELECT ic.symbol,
@@ -345,46 +354,39 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                        THEN 1 ELSE 0 END
                 AS f_score
             FROM inc_curr ic
-            JOIN inc_prev ip ON ic.symbol = ip.symbol AND ip.rn = 1
+            JOIN inc_prev ip ON ic.symbol = ip.symbol AND ip.prior_guard IS NULL
             JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
-            JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1
+            JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.prior_guard IS NULL
             JOIN cf_curr cfc ON ic.symbol = cfc.symbol AND cfc.rn = 1
             WHERE ic.rn = 1
         ),
         -- Compute sustainability score (0-10)
         scored AS (
-            SELECT fr.symbol, km.marketCap, fr.dividendYield,
+            SELECT e.symbol, e.marketCap, e.dividendYield,
                 -- Component 1: Payout ratio
-                CASE WHEN fr.dividendPayoutRatio > 0 AND fr.dividendPayoutRatio < 0.5 THEN 2
-                     WHEN fr.dividendPayoutRatio >= 0.5 AND fr.dividendPayoutRatio < 0.8 THEN 1
+                CASE WHEN e.dividendPayoutRatio > 0 AND e.dividendPayoutRatio < 0.5 THEN 2
+                     WHEN e.dividendPayoutRatio >= 0.5 AND e.dividendPayoutRatio < 0.8 THEN 1
                      ELSE 0 END AS c_payout,
                 -- Component 2: Debt/Equity
-                CASE WHEN fr.debtToEquityRatio >= 0 AND fr.debtToEquityRatio < 0.5 THEN 2
-                     WHEN fr.debtToEquityRatio >= 0 AND fr.debtToEquityRatio < 1.5 THEN 1
+                CASE WHEN e.debtToEquityRatio >= 0 AND e.debtToEquityRatio < 0.5 THEN 2
+                     WHEN e.debtToEquityRatio >= 0 AND e.debtToEquityRatio < 1.5 THEN 1
                      ELSE 0 END AS c_debt,
                 -- Component 3: FCF Coverage
-                CASE WHEN cf.freeCashFlow > 0 AND cf.commonDividendsPaid < 0
-                          AND cf.freeCashFlow / ABS(cf.commonDividendsPaid) > 2 THEN 2
-                     WHEN cf.freeCashFlow > 0 AND cf.commonDividendsPaid < 0
-                          AND cf.freeCashFlow / ABS(cf.commonDividendsPaid) > 1 THEN 1
+                CASE WHEN e.freeCashFlow > 0 AND e.commonDividendsPaid < 0
+                          AND e.freeCashFlow / ABS(e.commonDividendsPaid) > 2 THEN 2
+                     WHEN e.freeCashFlow > 0 AND e.commonDividendsPaid < 0
+                          AND e.freeCashFlow / ABS(e.commonDividendsPaid) > 1 THEN 1
                      ELSE 0 END AS c_fcf,
                 -- Component 4: ROE
-                CASE WHEN km.returnOnEquity > 0.15 THEN 2
-                     WHEN km.returnOnEquity > 0.08 THEN 1
+                CASE WHEN e.returnOnEquity > 0.15 THEN 2
+                     WHEN e.returnOnEquity > 0.08 THEN 1
                      ELSE 0 END AS c_roe,
                 -- Component 5: Piotroski F-Score (from historical statements)
                 CASE WHEN p.f_score >= 7 THEN 2
                      WHEN p.f_score >= 5 THEN 1
                      ELSE 0 END AS c_piotroski
-            FROM fr
-            JOIN cf ON fr.symbol = cf.symbol AND cf.rn = 1
-            JOIN km ON fr.symbol = km.symbol AND km.rn = 1
-            LEFT JOIN piotroski p ON fr.symbol = p.symbol
-            WHERE fr.rn = 1
-              AND fr.dividendPayoutRatio > 0
-              AND cf.commonDividendsPaid < 0
-              AND fr.dividendYield > ?
-              AND km.marketCap > ?
+            FROM eligible e
+            LEFT JOIN piotroski p ON e.symbol = p.symbol
         )
         SELECT symbol, marketCap,
             c_payout + c_debt + c_fcf + c_roe + COALESCE(c_piotroski, 0) AS sustainability_score,
@@ -398,26 +400,22 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY sustainability_score DESC, dividendYield DESC, symbol
         LIMIT ?
-    """, [
-        target_epoch,                     # fr
-        target_epoch,                     # cf
-        target_epoch, fresh_since_epoch,  # cf_curr
-        target_epoch,                     # km
-        target_epoch, fresh_since_epoch,  # inc_curr
-        PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,  # inc_prev
-        target_epoch, fresh_since_epoch,  # bal_curr
-        PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400,  # bal_prev
-        YIELD_MIN,                        # scored WHERE: dividendYield > ?
-        mktcap_min,                       # scored WHERE: marketCap > ?
-        MIN_SCORE,                        # final WHERE: score >= ?
-        MAX_STOCKS,                       # LIMIT ?
-    ]).fetchall()
+    """, params + [MIN_SCORE, MAX_STOCKS]).fetchall()
 
+    unpaired = f"""
+        {inputs}
+        SELECT e.symbol, COALESCE(ip.prior_guard || '_income', bp.prior_guard || '_balance') AS prior_guard
+        FROM eligible e
+        JOIN inc_prev ip ON e.symbol = ip.symbol
+        JOIN bal_prev bp ON e.symbol = bp.symbol
+        JOIN cf_curr cf ON e.symbol = cf.symbol AND cf.rn = 1
+    """
+    record_unpaired(guard, con, unpaired, params, target_date)
     return rows if figures else [row[:3] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run Dividend Sustainability backtest. Returns list of period result dicts."""
     results = []
 
@@ -425,7 +423,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             bench_return = get_benchmark_return(
@@ -644,6 +642,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("lines with all current F-score rows that "
+                             "pass the payout, dividends paid, yield and market-cap tests before scoring", ("income", "balance"))
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
@@ -658,7 +658,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                            verbose=verbose, offset_days=offset_days,
-                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method)
+                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -703,7 +703,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})

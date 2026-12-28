@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
-from data_utils import screen_ordinary_sql, screen_traded_sql
+from data_utils import prior_fy_sql, screen_ordinary_sql, screen_traded_sql
 
 # Signal parameters (match backtest.py)
 INDUSTRY_GROWTH_MIN = 0.05
@@ -37,35 +37,33 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
     else:
         exchange_filter = ""
 
+    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM latest_rev WHERE rn = 1"
     sql = f"""
-        WITH latest_rev AS (
+        WITH revenues AS (
+            SELECT symbol, revenue, date AS filing_date, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
+            FROM income_statement
+            WHERE period = 'FY' AND revenue > 0
+        ),
+        latest_rev AS (
             SELECT i.symbol, p.industry, p.exchange, p.companyName,
-                i.revenue, i.date AS filing_date,
-                ROW_NUMBER() OVER (PARTITION BY i.symbol ORDER BY i.dateEpoch DESC) AS rn
-            FROM income_statement i
+                i.revenue, i.filing_date, i.filing_epoch, i.reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY i.symbol ORDER BY i.filing_epoch DESC, i.revenue DESC NULLS LAST,
+                    i.reportedCurrency DESC NULLS LAST) AS rn
+            FROM revenues i
             JOIN profile p ON i.symbol = p.symbol
-            WHERE i.period = 'FY'
-              AND i.revenue > 0
-              AND p.industry IS NOT NULL AND p.industry != ''
+            WHERE p.industry IS NOT NULL AND p.industry != ''
               AND {screen_ordinary_sql("i.symbol")}
               AND {screen_traded_sql("i.symbol")}
               {exchange_filter}
         ),
-        prior_rev AS (
-            SELECT i.symbol, i.revenue AS prior_revenue,
-                ROW_NUMBER() OVER (PARTITION BY i.symbol ORDER BY i.dateEpoch DESC) AS rn
-            FROM income_statement i
-            WHERE i.period = 'FY' AND i.revenue > 0
-        ),
-        current AS (SELECT * FROM latest_rev WHERE rn = 1),
-        prior AS (SELECT * FROM prior_rev WHERE rn = 2),
+        prior_rev AS ({prior_fy_sql("revenues", current, ("revenue",), "revenue DESC NULLS LAST")}),
         company_growth AS (
             SELECT c.symbol, c.companyName, c.exchange, c.industry,
-                c.revenue, p.prior_revenue, c.filing_date,
-                (c.revenue - p.prior_revenue) / p.prior_revenue AS rev_growth
-            FROM current c
-            JOIN prior p ON c.symbol = p.symbol
-            WHERE p.prior_revenue > 0
+                c.revenue, c.filing_date,
+                (c.revenue - p.revenue) / p.revenue AS rev_growth
+            FROM latest_rev c
+            JOIN prior_rev p ON c.symbol = p.symbol AND p.prior_guard IS NULL
+            WHERE c.rn = 1 AND p.revenue > 0
         ),
         key_mc AS (
             SELECT symbol, marketCap

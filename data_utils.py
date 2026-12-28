@@ -5027,7 +5027,7 @@ def checked_metrics_sql(*figures, age=None):
                          join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
 
 
-def prior_fy_sql(table, current, cols, order, min_days, max_days):
+def prior_fy_sql(table, current, cols, order, min_days=PRIOR_FY_MIN_DAYS, max_days=PRIOR_FY_MAX_DAYS):
     """One prior-year hop as a SELECT: each row of `current` (symbol, curr_epoch, curr_ccy; one a symbol) with its
     latest `table` row min_days to max_days before curr_epoch in the same reportedCurrency (NULL matches NULL), a tie
     on one day broken by `order`. Columns: symbol, prior_epoch, cols, and prior_guard: NULL when a row pairs, else a
@@ -5078,6 +5078,28 @@ class RowGuard:
         by_reason = {k: sum(p[k] for p in by_period) for k in self.reasons}
         return {"rule": self.rule, "dropped": sum(by_reason.values()), "by_reason": by_reason,
                 "by_period": by_period}
+
+
+def prior_year_guard(counted, statements=()):
+    """Count unpaired lines by reason, optionally split by statement."""
+    rule = (f"The prior FY is the latest row {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current one "
+            "in the same reportedCurrency (NULL matches NULL). "
+            f"Among {counted}, currency_switch means the window holds only rows in another currency "
+            "and no_prior_in_window means it holds no rows.")
+    reasons = PRIOR_GUARD_REASONS
+    if statements:
+        reasons = [f"{reason}_{statement}" for statement in statements for reason in PRIOR_GUARD_REASONS]
+    return RowGuard(rule, reasons)
+
+
+def record_unpaired(guard, con, unpaired_sql, params, target_date):
+    """Record each unpaired line once, including a zero count on dates with none."""
+    if guard is None:
+        return
+    rows = con.execute(f"""
+        SELECT DISTINCT symbol, prior_guard FROM ({unpaired_sql}) WHERE prior_guard IS NOT NULL
+    """, params).fetchall()
+    guard.record(rows, target_date)
 
 
 # ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 Free Cash Flow Growth - Current Stock Screen
 
 Screens for stocks with high YoY FCF growth backed by growing operating cash flow.
-Uses TTM (trailing twelve months) data for current screening.
+Uses FY cash flows and TTM quality metrics.
 
 Usage:
     python3 fcf-growth/screen.py
@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
+from data_utils import prior_fy_sql
 
 # Signal parameters (match backtest.py)
 FCF_GROWTH_MIN = 0.15
@@ -38,31 +39,29 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         exchange_filter = ""
 
     # Use FY data for consistency with backtest (TTM FCF data may be sparse)
+    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM cf_current WHERE rn = 1"
     sql = f"""
-        WITH cf_current AS (
-            SELECT symbol, freeCashFlow, operatingCashFlow,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        WITH cash_flows AS (
+            SELECT symbol, freeCashFlow, operatingCashFlow, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
             FROM cash_flow_statement
             WHERE period = 'FY'
               AND freeCashFlow IS NOT NULL
         ),
-        cf_prior AS (
-            SELECT symbol,
-                freeCashFlow AS fcf_prior,
-                operatingCashFlow AS ocf_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM cash_flow_statement
-            WHERE period = 'FY'
-              AND freeCashFlow IS NOT NULL
+        cf_current AS (
+            SELECT symbol, freeCashFlow, operatingCashFlow, filing_epoch, reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST,
+                    operatingCashFlow DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
+            FROM cash_flows
         ),
+        cf_prior AS ({prior_fy_sql("cash_flows", current, ("freeCashFlow", "operatingCashFlow"),
+                                   "freeCashFlow DESC NULLS LAST, operatingCashFlow DESC NULLS LAST")}),
         growth AS (
             SELECT cc.symbol,
                 cc.freeCashFlow AS fcf_current,
-                cp.fcf_prior,
-                (cc.freeCashFlow - cp.fcf_prior) / NULLIF(ABS(cp.fcf_prior), 0) AS fcf_growth,
-                (cc.operatingCashFlow - cp.ocf_prior) / NULLIF(ABS(cp.ocf_prior), 0) AS ocf_growth
+                (cc.freeCashFlow - cp.freeCashFlow) / NULLIF(ABS(cp.freeCashFlow), 0) AS fcf_growth,
+                (cc.operatingCashFlow - cp.operatingCashFlow) / NULLIF(ABS(cp.operatingCashFlow), 0) AS ocf_growth
             FROM cf_current cc
-            JOIN cf_prior cp ON cc.symbol = cp.symbol AND cp.rn = 2
+            JOIN cf_prior cp ON cc.symbol = cp.symbol AND cp.prior_guard IS NULL
             WHERE cc.rn = 1
         )
         SELECT g.symbol, p.companyName, p.exchange, p.sector,

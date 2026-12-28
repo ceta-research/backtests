@@ -42,7 +42,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V3_LISTED, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations,
@@ -105,7 +105,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
     Populates tables:
         universe(symbol VARCHAR)
-        ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
+        ratios_cache(symbol, debtToEquityRatio, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
@@ -156,7 +156,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 2-3. Financial data (need both FY D/E and quality metrics)
     queries = [
         ("ratios_cache", f"""
-            SELECT symbol, debtToEquityRatio, dateEpoch as filing_epoch, period
+            SELECT symbol, debtToEquityRatio, reportedCurrency, dateEpoch as filing_epoch, period
             FROM financial_ratios
             WHERE period = 'FY'
               AND debtToEquityRatio IS NOT NULL
@@ -230,38 +230,35 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     return con
 
 
-def _candidates_sql(cap_test, events=False):
-    """The screen's candidate SELECT. Its market-cap floor reads cap_used (check M), the screen
-    reports cap_used as the market cap, and the km tie-break stays on the raw cap. cap_test is the
-    floor clause ("km.cap_used > ?", or CAP_FAIL_TEST for M's events, which also need km_epoch and
-    raw_cap)."""
-    extra = ", km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else ""
+def _candidates_sql(cap_test, events=False, unpaired=False):
+    """Read the picks, check M events or unpaired lines. The cap test uses cap_used after ranking by raw cap."""
+    current = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM current_fy WHERE rn = 1"
+    change = "(cf.de_current - pf.debtToEquityRatio) / pf.debtToEquityRatio"
+    if unpaired:
+        cols = "pf.prior_guard"
+        prior_test = "pf.prior_guard IS NOT NULL"
+    else:
+        cols = f"km.cap_used AS marketCap, {change} AS de_change"
+        if events:
+            cols += ", km.filing_epoch AS km_epoch, km.marketCap AS raw_cap"
+        prior_test = f"pf.prior_guard IS NULL AND pf.debtToEquityRatio > ? AND {change} < ?"
     return f"""
-        WITH current_fy AS ({latest_fy_sql("ratios_cache", "debtToEquityRatio AS de_current, filing_epoch",
-                        "debtToEquityRatio DESC NULLS LAST", "public")}),
-        prior_fy AS (
-            SELECT symbol, debtToEquityRatio AS de_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
-            FROM ratios_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM current_fy WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
-        ),
+        WITH current_fy AS ({latest_fy_sql("ratios_cache", "debtToEquityRatio AS de_current, filing_epoch, reportedCurrency",
+                        "debtToEquityRatio DESC NULLS LAST, reportedCurrency DESC NULLS LAST", "public")}),
+        prior_fy AS ({prior_fy_sql("ratios_cache", current, ("debtToEquityRatio",), "debtToEquityRatio DESC NULLS LAST")}),
         km AS ({checked_metrics_sql("returnOnEquity")})
-        SELECT cf.symbol, km.cap_used AS marketCap,
-            (cf.de_current - pf.de_prior) / pf.de_prior AS de_change{extra}
+        SELECT cf.symbol, {cols}
         FROM current_fy cf
-        JOIN prior_fy pf ON cf.symbol = pf.symbol AND pf.rn = 1
+        JOIN prior_fy pf ON cf.symbol = pf.symbol AND {prior_test}
         JOIN km ON cf.symbol = km.symbol AND km.rn = 1
         WHERE cf.rn = 1
-          AND pf.de_prior > ?
           AND cf.de_current >= ?
-          AND (cf.de_current - pf.de_prior) / pf.de_prior < ?
           AND km.returnOnEquity > ?
           AND {cap_test}
     """
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=False):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=False, guard=None):
     """Screen for deleveraging stocks.
 
     Finds stocks where D/E ratio dropped >10% year-over-year, company was profitable
@@ -276,8 +273,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     candidates = _candidates_sql("km.cap_used > ?")
-    params = [target_epoch, oldest_epoch, PRIOR_FY_MAX_DAYS * 86400, PRIOR_FY_MIN_DAYS * 86400, target_epoch,
-              DE_PRIOR_MIN, DE_CURRENT_MIN, DE_CHANGE_THRESHOLD, ROE_MIN, mktcap_min]
+    dates = [target_epoch, oldest_epoch, target_epoch]
+    filters = [DE_CURRENT_MIN, ROE_MIN, mktcap_min]
+    params = dates + [DE_PRIOR_MIN, DE_CHANGE_THRESHOLD] + filters
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
         SELECT symbol, marketCap, de_change
@@ -287,6 +285,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
         LIMIT ?
     """, params + [MAX_STOCKS]).fetchall()
 
+    record_unpaired(guard, con, _candidates_sql("km.cap_used > ?", unpaired=True), dates + filters, target_date)
     if dc is not None:
         dc.twins(con, candidates, params, target_date, offset_days, MIN_ENTRY_PRICE, [row[0] for row in rows])
         dc.caps(con, _candidates_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min)
@@ -294,7 +293,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None, guard=None):
     """Run Deleveraging backtest. Returns list of period result dicts.
 
     dc: the leg's data_utils.DataChecks. Without one, no check runs (the "uncapped" mode); either
@@ -302,7 +301,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
     the partial exit is priced at the close on the end date (the caller marks the rows: RunWindow.mark)."""
     return window_backtest.run_periods(
         con, rebalance_dates, mktcap_min, use_costs, verbose, offset_days, benchmark_symbol, ltp, win,
-        exit_method=exit_method, dc=dc, select=screen_stocks,
+        exit_method=exit_method, dc=dc, select=partial(screen_stocks, guard=guard),
         get_prices=get_prices, get_benchmark_return=get_benchmark_return, cfg=DATA_CHECKS,
         MIN_STOCKS=MIN_STOCKS, MIN_ENTRY_PRICE=MIN_ENTRY_PRICE,
         unpriced_names=False)
@@ -372,8 +371,8 @@ def build_output(metrics, annual, valid, results, universe_name, frequency,
     }
 
 
-def _report(lag):
-    return {"lag_rule": lag.block()}
+def _report(guard, lag):
+    return {"prior_year_guard": guard.block(), "lag_rule": lag.block()}
 
 
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
@@ -405,14 +404,15 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("lines that pass the current D/E, ROE and cap_used tests")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, win=win, lag=lag)
     return window_backtest.run_leg(
         cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
         offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
         dc=dc, build_output=build_output,
-        run_backtest=run_backtest,
-        report=partial(_report, lag),
+        run_backtest=partial(run_backtest, guard=guard),
+        report=partial(_report, guard, lag),
         title="Deleveraging", table=dict(label="Deleverag", width=10, limit=9))
 
 

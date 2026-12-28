@@ -47,7 +47,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V3_LISTED, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -106,7 +106,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     """Fetch income statement, key metrics, and prices into DuckDB.
 
     Populates tables:
-        revenue_cache(symbol, revenue, filing_epoch, period, avail_epoch)
+        revenue_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, filing_epoch, avail_epoch)
         profile_cache(symbol, sector, exchange, market_cap)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
@@ -159,7 +159,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 2. Income statement FY (revenue for timing signal)
     print("  Fetching income statement (FY revenue)...")
     revenue_sql = f"""
-        SELECT symbol, revenue, dateEpoch AS filing_epoch, period
+        SELECT symbol, revenue, reportedCurrency, dateEpoch AS filing_epoch, period
         FROM income_statement
         WHERE period = 'FY'
           AND revenue IS NOT NULL
@@ -241,38 +241,38 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
 
 # The signal and the picks compare each line's newest public year with its own prior fiscal year.
-REVENUE_YEARS = f"""rev_current AS ({latest_fy_sql("revenue_cache", "revenue AS rev_current, filing_epoch",
-                        "revenue DESC NULLS LAST", "public")}),
-        rev_prior AS (
-            SELECT symbol, revenue AS rev_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM rev_current WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND curr_epoch - {PRIOR_FY_MIN_DAYS * 86400}
-        )"""
+CURRENT_REVENUE = "SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM rev_current WHERE rn = 1"
+REVENUE_YEARS = f"""
+        rev_current AS ({latest_fy_sql("revenue_cache", "revenue AS rev_current, filing_epoch, reportedCurrency",
+                        "revenue DESC NULLS LAST, reportedCurrency DESC NULLS LAST", "public")}),
+        rev_prior AS ({prior_fy_sql("revenue_cache", CURRENT_REVENUE, ("revenue",), "revenue DESC NULLS LAST")})"""
 
 
-def _signal_sql(cap_test, events=False):
-    """The expansion signal's SELECT. Its market-cap floor reads cap_used (check M); cap_test is
-    "km.cap_used > ?", or CAP_FAIL_TEST for M's events (which also need km_epoch and raw_cap)."""
-    cols = ("rc.symbol, km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else
-            "rc.symbol,\n            (rc.rev_current - rp.rev_prior) / rp.rev_prior AS rev_growth_yoy")
+def _signal_sql(cap_test, events=False, unpaired=False):
+    """Read the signal's growth rates, check M events or lines with no prior revenue."""
+    growth = "(rc.rev_current - rp.revenue) / rp.revenue"
+    if unpaired:
+        cols = "rc.symbol, rp.prior_guard"
+        prior_test = "rp.prior_guard IS NOT NULL"
+    else:
+        cols = ("rc.symbol, km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else
+                f"rc.symbol, {growth} AS rev_growth_yoy")
+        prior_test = f"rp.prior_guard IS NULL AND {growth} BETWEEN -0.99 AND 10.0"
     return f"""
         WITH {REVENUE_YEARS},
         km AS ({checked_metrics_sql()})
         SELECT
             {cols}
         FROM rev_current rc
-        JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.rn = 1
+        JOIN rev_prior rp ON rc.symbol = rp.symbol AND {prior_test}
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
         JOIN profile_cache pc ON rc.symbol = pc.symbol
         WHERE rc.rn = 1
           AND {cap_test}
-          AND (rc.rev_current - rp.rev_prior) / rp.rev_prior BETWEEN -0.99 AND 10.0
     """
 
 
-def compute_expansion_signal(con, target_date, mktcap_min, dc=None):
+def compute_expansion_signal(con, target_date, mktcap_min, dc=None, guard=None):
     """Check if cyclical expansion signal is active at target_date.
 
     Returns (is_expanding: bool, expansion_ratio: float, n_qualifying: int)
@@ -284,6 +284,7 @@ def compute_expansion_signal(con, target_date, mktcap_min, dc=None):
 
     params = [target_epoch, oldest_epoch, target_epoch, mktcap_min]
     rows = con.execute(_signal_sql("km.cap_used > ?"), params).fetchall()
+    record_unpaired(guard, con, _signal_sql("km.cap_used > ?", unpaired=True), params, target_date)
     if dc is not None:
         dc.caps(con, _signal_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min,
                 check="signal_cap")
@@ -309,12 +310,12 @@ def _candidates_sql(cap_test, events=False):
         km AS ({checked_metrics_sql("returnOnEquity")})
         SELECT rc.symbol, km.cap_used AS marketCap, km.returnOnEquity{extra}
         FROM rev_current rc
-        JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.rn = 1
+        JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.prior_guard IS NULL
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
         JOIN profile_cache pc ON rc.symbol = pc.symbol
         WHERE rc.rn = 1
           AND {cap_test}
-          AND (rc.rev_current - rp.rev_prior) / rp.rev_prior > 0
+          AND (rc.rev_current - rp.revenue) / rp.revenue > 0
           AND km.returnOnEquity >= ?
     """
 
@@ -353,16 +354,16 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     return picked
 
 
-def select(con, target_date, mktcap_min, offset_days=1, dc=None):
+def select(con, target_date, mktcap_min, offset_days=1, dc=None, guard=None):
     """Return the expansion signal and, only during expansion, the top cyclicals by ROE."""
-    active, ratio, n = compute_expansion_signal(con, target_date, mktcap_min, dc=dc)
+    active, ratio, n = compute_expansion_signal(con, target_date, mktcap_min, dc=dc, guard=guard)
     signal = {"signal_active": active, "expansion_ratio": ratio, "n_signal_stocks": n}
     picks = screen_stocks(con, target_date, mktcap_min, offset_days=offset_days, dc=dc) if active else []
     return signal, picks
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None, guard=None):
     """Run Cyclical Timing backtest. Returns list of period result dicts.
 
     dc: the leg's data_utils.DataChecks. Without one, no check runs (the "uncapped" mode); either
@@ -370,7 +371,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
     the partial exit is priced at the close on the end date (the caller marks the rows: RunWindow.mark)."""
     return window_backtest.run_periods(
         con, rebalance_dates, mktcap_min, use_costs, verbose, offset_days, benchmark_symbol, ltp, win,
-        exit_method=exit_method, dc=dc, select=select,
+        exit_method=exit_method, dc=dc, select=partial(select, guard=guard),
         get_prices=get_prices, get_benchmark_return=get_benchmark_return, cfg=DATA_CHECKS,
         MIN_STOCKS=MIN_STOCKS, MIN_ENTRY_PRICE=MIN_ENTRY_PRICE,
         unpriced_names=False, expansion=True, benchmark_label="spy")
@@ -450,8 +451,8 @@ def build_output(metrics, annual, valid, results, universe_name, frequency,
     }
 
 
-def _report(lag):
-    return {"lag_rule": lag.block()}
+def _report(guard, lag):
+    return {"prior_year_guard": guard.block(), "lag_rule": lag.block()}
 
 
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
@@ -487,14 +488,15 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("cyclical lines whose cap_used passes the signal floor")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, win=win, lag=lag)
     return window_backtest.run_leg(
         cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
         offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
         dc=dc, build_output=build_output,
-        run_backtest=run_backtest,
-        report=partial(_report, lag),
+        run_backtest=partial(run_backtest, guard=guard),
+        report=partial(_report, guard, lag),
         title="Cyclical Timing", table=dict(label="CyclicalT", limit=None))
 
 
