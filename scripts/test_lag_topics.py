@@ -56,6 +56,7 @@ import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
 from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
+from window_mutants import fy_source  # noqa: E402
 from shares import share   # noqa: E402
 from test_data_checks import EmptyBytesClient, FakeClient, check, load_topic, topic_from_text, weekdays   # noqa: E402
 from verify_floor_guard import LAG_TOPICS   # noqa: E402
@@ -154,8 +155,8 @@ MUTANTS = [
     ("52-week-high", "nse", "the cap read a day late", "WHERE m.avail_epoch <= ?", "WHERE m.avail_epoch <= ? + 86400"),
     ("dividend-growth", "us", "the cap read cut on the period end", "            WHERE m.avail_epoch <= ?\n",
      "            WHERE m.filing_epoch <= ?\n"),
-    ("dividend-growth", "us", "the cash-flow read cut on the period end", "FROM cashflow_cache WHERE avail_epoch <= ?",
-     "FROM cashflow_cache WHERE filing_epoch <= ?"),
+    ("dividend-growth", "us", "the cash-flow read cut on the period end", "FROM cashflow_cache\n            WHERE avail_epoch <= ?",
+     "FROM cashflow_cache\n            WHERE filing_epoch <= ?"),
     ("rising-yield", "nse", "the current yield row read a day late", "WHERE avail_epoch <= ? AND filing_epoch >= ?",
      "WHERE avail_epoch <= ? + 86400 AND filing_epoch >= ?"),
     ("rising-yield", "us", "the cap read cut on the period end", "WHERE m.avail_epoch <= ? AND m.filing_epoch >= ?",
@@ -1441,7 +1442,7 @@ def mutants(topics):
             if topic not in topics:
                 continue
             with open(os.path.join(ROOT, topic, "backtest.py")) as fh:
-                src = fh.read()
+                src = fy_source(fh.read())
             expected = AGE_LIMITS[topic] if anchor == "public_epoch >" else 1
             check(src.count(anchor) == expected, f"expected {expected} of {anchor!r} in {topic}/backtest.py")
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")

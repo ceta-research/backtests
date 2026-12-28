@@ -48,6 +48,7 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import data_utils as du  # noqa: E402
+from window_mutants import fy_source  # noqa: E402
 import test_data_checks as tdc  # noqa: E402
 
 D = date(2020, 7, 1)          # the production rebalance date
@@ -432,13 +433,13 @@ RISE = ("               OR (c0.dividendYield > h1.dividendYield AND h1.dividendY
         "                   AND h2.dividendYield > 0\n"
         "                   AND c0.dividendPerShare > h1.dividendPerShare))")
 FETCH_R = "        FROM financial_ratios\n        WHERE period = 'FY'\n"
-CUT = "cut = {s: ur.starts[s][0] for s in ur.clips if s not in CLIP_ROWS_KEPT}"
+CUT = "cut = {s: d for s, d in ur.clip_days().items() if s not in CLIP_ROWS_KEPT}"
 MUTANTS = {
     # the current row: picked first, then tested (the old bug tested first)
     "a zero-yield latest row skipped": (C0, C0.replace("?\n", "? AND dividendYield > 0\n")),
     "positive-yield-only fetch": (FETCH_R, FETCH_R + "          AND dividendYield > 0\n"),
-    "latest by yield, not date": ("PARTITION BY symbol ORDER BY filing_epoch DESC, {order}) = 1",
-                                  "PARTITION BY symbol ORDER BY dividendYield DESC NULLS LAST, filing_epoch DESC) = 1"),
+    "latest by yield, not date": ("PARTITION BY symbol ORDER BY filing_epoch DESC, {order}) AS rn",
+                                  "PARTITION BY symbol ORDER BY dividendYield DESC NULLS LAST, filing_epoch DESC) AS rn"),
     "no lag on ratios": (C0, C0.replace("avail_epoch <= ?", "filing_epoch <= ?")),
     "no lag on metrics": (KM, KM.replace("m.avail_epoch <= ?", "m.filing_epoch <= ?")),
     "no age bound on ratios": (C0, C0.replace("filing_epoch >= ?", "? IS NOT NULL")),
@@ -494,7 +495,7 @@ MUTANTS = {
     "four receipt listings cut": ('CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")', 'CLIP_ROWS_KEPT = ("AU",)'),
     # screen.py before the day's bar
     "no typed empty price table": ("    if not count:   # no bar yet", "    if False:   # no bar yet"),
-    "every line start cut": (CUT, CUT.replace("in ur.clips if", "in ur.starts if")),
+    "every line start cut": (CUT, CUT.replace("ur.clip_days().items()", "((k, v[0]) for k, v in ur.starts.items())")),
     "clip cut on ratios only": ('for t in ("ratios_cache", "metrics_cache"):', 'for t in ("ratios_cache",):'),
 }
 
@@ -509,11 +510,12 @@ def main():
         print("test_rising_yield_selection: FAIL (committed results)", committed)
         sys.exit(1)
     survived = []
+    sql = fy_source(SRC)
     for name, (old, new) in MUTANTS.items():
-        if SRC.count(old) != 1:
-            print(f"test_rising_yield_selection: FAIL (mutant anchor not unique: {name}, {SRC.count(old)})")
+        if sql.count(old) != 1:
+            print(f"test_rising_yield_selection: FAIL (mutant anchor not unique: {name}, {sql.count(old)})")
             sys.exit(1)
-        if not failures(SRC.replace(old, new)):
+        if not failures(sql.replace(old, new)):
             survived.append(name)
     if survived:
         print("test_rising_yield_selection: FAIL (mutants survived:", survived, ")")
