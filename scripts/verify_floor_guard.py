@@ -1759,13 +1759,51 @@ def _subscript_keys(target):
         target = target.value
 
 
+def _cohort_producer_problem(fn):
+    """Keep the original list from the first executed rebalance through the return."""
+    if not fn:
+        return "missing run_backtest"
+    loops = [s for s in fn.body if isinstance(s, ast.For)]
+    start = next((s for s in fn.body if isinstance(s, ast.Assign) and ast.unparse(s) == "periods = []"), None)
+    if not start or len(loops) != 1 or start.lineno >= loops[0].lineno:
+        return "run_backtest must start with an empty periods list before the rebalance loop"
+    loop = loops[0]
+    parents = {child: node for node in ast.walk(fn) for child in ast.iter_child_nodes(node)}
+    if ([n for n in parents if isinstance(n, ast.Return)] != [fn.body[-1]]
+            or ast.unparse(fn.body[-1]) != "return periods"):
+        return "run_backtest must return all periods unchanged"
+
+    # A date with no scores can skip the pricing step. Once priced, even a
+    # missing benchmark must flow straight into an unconditional append.
+    prices = [n for n in parents if isinstance(n, ast.Call) and _callee(n) == "get_benchmark_return"]
+    if len(prices) != 1 or prices[0] is not _one_binding(fn, "spy_ret") or parents[prices[0]] not in loop.body:
+        return "run_backtest must compute the benchmark in the rebalance loop"
+    i = loop.body.index(parents[prices[0]]) + 1
+    append = loop.body[i].value if i < len(loop.body) and isinstance(loop.body[i], ast.Expr) else None
+    if (not isinstance(append, ast.Call) or ast.unparse(append.func) != "periods.append"
+            or len(append.args) != 1 or not isinstance(append.args[0], ast.Dict)
+            or [ast.unparse(v) for k, v in zip(append.args[0].keys, append.args[0].values)
+                if getattr(k, "value", None) == "spy_return"] != ["spy_ret"]):
+        return "run_backtest must append every period immediately after computing the benchmark"
+
+    for node, parent in parents.items():
+        if not isinstance(node, ast.Name) or node.id != "periods" or parent in (start, append.func, fn.body[-1]):
+            continue
+        if isinstance(parent, ast.Subscript) and isinstance(parent.ctx, ast.Load):
+            continue  # LTP fields are added to the row just appended.
+        if isinstance(parent, ast.Call) and ast.unparse(parent) == "len(periods)":
+            continue
+        return f"line {node.lineno} can change the periods list in run_backtest"
+
+
 def cohort_wiring(topic, source):
-    """Check the specific builder and LTP block shapes shared by the six annual topics."""
+    """Check the producer, builder and LTP block shared by the six annual topics."""
     functions = {f.name: f for f in ast.parse(source).body if isinstance(f, ast.FunctionDef)}
     build, run = functions.get("build_output"), functions.get("run_single_exchange")
     if not build or not run:
         return ["missing builder or runner"]
-    problems = []
+    producer = _cohort_producer_problem(functions.get("run_backtest"))
+    problems = [producer] if producer else []
     periods = _one_binding(run, "periods")
     output = _one_binding(run, "output")
     if (not isinstance(periods, ast.Call) or _callee(periods) != "run_backtest" or _bound(build, "periods")

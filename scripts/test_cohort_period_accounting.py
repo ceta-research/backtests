@@ -122,6 +122,7 @@ class Accounting(unittest.TestCase):
                 self.assertEqual((drop["requested_start"], drop["requested_end"]), ("2011-04-01", "2016-04-01"))
                 self.assertEqual((drop["measured_start"], drop["measured_end"]), ("2013-04-01", "2016-04-01"))
                 self.assertEqual(stderr.count("WARNING OSL:"), 1)
+                self.assertIn("Measured window is 2013-2016, NOT 2011-2016", stderr)
                 self.assertIn(drop["window_label"], stdout)
                 self.assertIn("5 rebalances", stdout)
                 self.assertEqual([r["year"] for r in drop["annual_returns"]], [2013, 2014, 2015])
@@ -173,11 +174,17 @@ class Accounting(unittest.TestCase):
                     self.assertEqual(result["cash_periods"], dict(zip(books, (3, 1, 4))))
                     self.assertEqual("error" in result, n < 2)
                     self.assertEqual("portfolios" in result, n == 2)
-                gap = run(topic, benchmark=(0.03, None, 0.0, -0.02, 0.04))[0]
+                gap, _, _, err = run(topic, "both", (0.03, None, 0.0, -0.02, 0.04))
                 self.assertEqual(gap["n_periods"], 4)
+                self.assertIsNone(scan.cohort_problem(gap, books))
                 self.assertEqual(gap["window_label"], "2011-2016 (benchmark ^OSEAX; 1 of 5 rebalances unmeasured; "
                                  "requested 2011-2016)")
                 self.assertEqual(gap["unmeasured_periods"], 1)
+                self.assertEqual(err.count("WARNING"), 1)
+                self.assertIn("1 of 5 rebalances unmeasured", err)
+                self.assertIn("gap", err.lower())
+                self.assertIn("2011-2016", err)
+                self.assertNotIn("NOT 2011-2016", err)
 
     def test_required_count_and_zero_override(self):
         rows = [dict(a_count=1, a_count_ltp=0, b_count=0, entry="2011", exit="2012")]
@@ -209,7 +216,53 @@ class Consumers(unittest.TestCase):
         self.assertEqual(chart_utils.portfolio_verdict(data, "XETRA", "expanding", "excess"), "thin")
 
 
+def with_cash(result, name, cash, suffix=""):
+    """Change one cohort's counts without breaking their sum."""
+    changed = copy.deepcopy(result)
+    book = changed["ltp"] if suffix else changed
+    book["cash_periods" + suffix][name] = cash
+    book["invested_periods" + suffix][name] = changed["total_rebalances"] - cash
+    return changed
+
+
 class Scan(unittest.TestCase):
+    def test_cash_bounds(self):
+        for topic, books in BOOKS.items():
+            # Only the 2011 exit changes under LTP. It is unmeasured on the late leg.
+            for prices, primary, alternate in ((FULL, (3, 1, 4), (2, 1, 4)), (LATE, (1, 1, 2), (1, 1, 2))):
+                result = run(topic, "both", prices)[0]
+                for suffix, measured in (("", primary), ("_ltp", alternate)):
+                    for name, low in zip(books, measured):
+                        high = low + prices.count(None)
+                        for cash in range(len(prices) + 1):
+                            with self.subTest(topic=topic, field=name + suffix, cash=cash, bounds=(low, high)):
+                                problem = scan.cohort_problem(with_cash(result, name, cash, suffix), books)
+                                self.assertEqual(problem is None, low <= cash <= high, problem)
+
+    def test_survivor_fields(self):
+        for topic, books in BOOKS.items():
+            result = run(topic, "both", FULL)[0]
+            for suffix in ("", "_ltp"):
+                field = books[0] + "_count" + suffix
+                rows = result["annual_returns"]
+                if suffix:
+                    rows = result.get("period_ltp_audit", rows)
+                row = rows[2]  # 2013 has a surviving holding in both books.
+                self.assertEqual(row.pop(field), 1)
+                with self.subTest(topic=topic, field=field, missing=True):
+                    self.assertEqual(scan.cohort_problem(result, books) is None, bool(suffix))
+                for value in (None, True, -1, 1.0, "1", 0):
+                    with self.subTest(topic=topic, field=field, value=value):
+                        row[field] = value
+                        self.assertIsNotNone(scan.cohort_problem(result, books))
+                with self.subTest(topic=topic, field=field):
+                    row[field] = 2
+                    self.assertIsNone(scan.cohort_problem(result, books))
+                    row[field] = 0
+                    corrected = with_cash(result, books[0], 3 if suffix else 4, suffix)
+                    self.assertIsNone(scan.cohort_problem(corrected, books))
+                row[field] = 1
+
     def test_measured_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -234,6 +287,15 @@ class Scan(unittest.TestCase):
                            wrong_count=dict(late, window_label=late["window_label"].replace("2 of 5", "1 of 5")),
                            hidden_gap=dict(gap, window_label="2011-2016"),
                            unordered=dict(gap, annual_returns=[gapped[i] for i in (0, 2, 1, 3)]))
+                name = BOOKS[topic][0]
+                bad["contradictory_cash"] = with_cash(full, name, 0)
+                if "period_ltp_audit" in late:
+                    audit = late["period_ltp_audit"]
+                    bad["invalid_audit"] = dict(late, period_ltp_audit=None)
+                    bad["missing_year"] = dict(late, period_ltp_audit=audit[:-1])
+                    bad["duplicate_year"] = dict(late, period_ltp_audit=[*audit, audit[0]])
+                    bad["bad_survivors"] = copy.deepcopy(late)
+                    bad["bad_survivors"]["period_ltp_audit"][0][name + "_count_ltp"] = -1
                 for name, index, field, value in (
                         ("null_price", 1, "spy", None), ("non_number", 0, "spy", "0"),
                         ("bool_price", 0, "spy", False), ("nan", 0, "spy", float("nan")),
@@ -327,6 +389,26 @@ class Scan(unittest.TestCase):
 
 
 class SourceGuard(unittest.TestCase):
+    def test_producer(self):
+        filtered = '[p for p in periods if p["spy_return"] is not None]'
+        append = "        periods.append({"
+        for topic in BOOKS:
+            src = (ROOT / topic / "backtest.py").read_text()
+            self.assertFalse(gate.cohort_wiring(topic, src))
+            for original, replacement in (
+                    ("    periods = []", "    periods = [{}]"),
+                    ("    return periods", f"    return {filtered}"),
+                    ("    return periods", f"    periods = {filtered}\n    return periods"),
+                    ("    return periods", f"    periods[:] = {filtered}\n    return periods"),
+                    ("    return periods", f"    if periods:\n        return {filtered}\n    return periods"),
+                    (append, "        if spy_ret is not None:\n    " + append),
+                    (append, "        if spy_ret is None:\n            continue\n" + append),
+                    (append, "        if not spy_ret:\n            continue\n" + append)):
+                with self.subTest(topic=topic, replacement=replacement):
+                    mutant = src.replace(original, replacement, 1)
+                    self.assertNotEqual(mutant, src)
+                    self.assertTrue(gate.cohort_wiring(topic, mutant))
+
     def test_nested_book_writes(self):
         for topic, books in BOOKS.items():
             src = (ROOT / topic / "backtest.py").read_text()

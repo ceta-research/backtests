@@ -59,6 +59,8 @@ def warn_if_truncated(acct, universe_name=None, stream=None):
         tail = (f". NOTHING was measured: this leg has no benchmark-priced "
                 f"period at all, so every published metric is null. The "
                 f"strategy still ran {req_a}-{req_b}.")
+    elif isinstance(acct.get("cash_periods"), dict) and measured == f"{req_a}-{req_b}":
+        tail = f". The {measured} window includes a gap in benchmark coverage."
     else:
         tail = f". Measured window is {measured}, NOT {req_a}-{req_b}."
     print(f"WARNING {who}: " + "; ".join(bits) + tail,

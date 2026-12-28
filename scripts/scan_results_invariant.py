@@ -196,6 +196,36 @@ def _cohort_window_problem(record, n, total):
         return "annual return years disagree with the measured window"
 
 
+def _survivor_problem(record, cash, suffix):
+    """Only unmeasured years can add cash beyond the priced zero-survivor rows."""
+    annual = record["annual_returns"]
+    rows = annual
+    if suffix and "period_ltp_audit" in record:
+        # Match by year because the audit also covers unpriced periods.
+        rows = record["period_ltp_audit"]
+        if not isinstance(rows, list) or any(
+                not isinstance(r, dict) or type(r.get("year")) is not int for r in rows):
+            return "invalid period_ltp_audit"
+        years = {r["year"] for r in rows}
+        if len(years) != len(rows) or any(r["year"] not in years for r in annual):
+            return "duplicate or missing measured year in period_ltp_audit"
+
+    for name, reported in cash.items():
+        field = name + "_count" + suffix
+        counts = {r["year"]: r[field] for r in rows if field in r}
+        if any(type(value) is not int or value < 0 for value in counts.values()):
+            return f"invalid {field} survivor count"
+        if suffix:
+            for row in annual:
+                counts.setdefault(row["year"], row[name + "_count"])
+        elif len(counts) != len(annual):
+            return f"missing {field} survivor count"
+        low = sum(counts[row["year"]] == 0 for row in annual)
+        high = low + record["unmeasured_periods"]
+        if not low <= reported <= high:
+            return f"{name}{suffix}: cash({reported}) outside survivor bounds [{low},{high}]"
+
+
 def cohort_problem(record, names):
     """Validate a new leg's shared window and each book against the same denominator."""
     n, total = record.get("n_periods"), record.get("total_rebalances")
@@ -227,6 +257,10 @@ def cohort_problem(record, names):
                                     total_rebalances=total))
             if problem:
                 return f"{key}{suffix}: {problem}"
+        if "error" not in record:
+            problem = _survivor_problem(record, cash, suffix)
+            if problem:
+                return problem
 
 
 def cohort_scan(root, strict=False):
