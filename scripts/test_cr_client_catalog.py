@@ -49,6 +49,8 @@ PAIRS = [("fmp", "stock_prices_daily"), ("fmp", "profile")]
 TWO = ["fmp.profile", "fmp.stock_eod"]
 NAMES = [f"s.t{i}" for i in range(201)]
 RESERVED = " demo.pr/ices+&%20?# "
+JOIN_METADATA = {"verified_at": "2025-01-01", "cardinality_reads": "left to right"}
+VERSION_READS = "pipeline release date (YYYY-MM-DD), newest first"
 
 
 def change_event(release, kind, *, before, after, note, replacement=None):
@@ -92,17 +94,38 @@ FIXTURES = {
             "tableCount": 2, "columnCount": 5, "charCount": 180, "truncated": False,
             "droppedTables": ["fmp.no_such_table"], "errors": ["fmp.flaky_table"]},
     "joins": {
-        "verified_at": "2025-01-01", "cardinality_reads": "left to right", "count": 1,
-        "joins": [{"left_table": "demo.prices", "right_table": "demo.profiles",
-                   "left_key": "symbol", "left_key_type": "VARCHAR", "right_key": "symbol",
-                   "right_key_type": "VARCHAR", "left_grain": "one row per symbol and day",
-                   "right_grain": "one row per symbol", "cardinality": "many-to-one",
-                   "caveats": ["Some symbols have no profile."], "extra": None}],
-        "warnings": ["An inner join drops prices for symbols missing from demo.profiles."],
+        **JOIN_METADATA, "count": 2,
+        "joins": [
+            {
+                "id": "demo.prices~demo.profiles", "kind": "Daily prices to company profiles",
+                "left": {"table": "demo.prices", "grain": "one row per symbol and day"},
+                "right": {"table": "demo.profiles", "grain": "one row per symbol"},
+                "key_pairs": [{
+                    "left": {"column": "symbol", "type": "VARCHAR"},
+                    "right": {"column": "symbol", "type": "VARCHAR"},
+                }],
+                "cardinality": "many-to-one",
+                "caveats": ["Some symbols have no profile."],
+                "warnings": ["An inner join drops prices for symbols missing from demo.profiles."],
+                "extra": None,
+            },
+            {
+                "id": "demo.profiles~demo.exchanges", "kind": "Company profiles to primary exchanges",
+                "left": {"table": "demo.profiles", "grain": "one row per symbol"},
+                "right": {"table": "demo.exchanges", "grain": "one row per exchange"},
+                "key_pairs": [{
+                    "left": {"column": "exchange_id", "type": "BIGINT"},
+                    "right": {"column": "id", "type": "BIGINT"},
+                }],
+                "cardinality": "many-to-one",
+                "caveats": ["Secondary listings are excluded."],
+                "warnings": [],
+            },
+        ],
     },
-    "no_joins": {"count": 0, "joins": []},
+    "no_joins": {**JOIN_METADATA, "count": 0, "joins": []},
     "changes": {
-        "version_reads": "pipeline release date (YYYY-MM-DD), newest first", "count": 4,
+        "version_reads": VERSION_READS, "count": 4,
         "events": [
             change_event(date(2026, 10, 14), "added", before=None,
                          after={"column": "volume", "type": "BIGINT"}, note="Daily volume in shares."),
@@ -116,7 +139,7 @@ FIXTURES = {
         ],
         "warnings": ["Change history for demo.prices starts on 2026-10-11."], "extra": {"revision": 2},
     },
-    "no_changes": {"count": 0, "events": []},
+    "no_changes": {"version_reads": VERSION_READS, "count": 0, "events": []},
 }
 
 # (name, fixture, call, method, path, query[, base URL]). The tables and groups fixtures say more pages follow:
