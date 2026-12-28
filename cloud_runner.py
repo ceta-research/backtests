@@ -35,7 +35,7 @@ STRATEGY_FILES = {
     "qarp": ["qarp/backtest.py", "qarp/screen.py"],
     "piotroski": ["piotroski/backtest.py", "piotroski/screen.py"],
     "low-pe": ["low-pe/backtest.py", "low-pe/screen.py"],
-    "asset-growth": ["asset-growth/backtest.py", "asset-growth/screen.py"],
+    "asset-growth": ["asset-growth/backtest.py", "asset-growth/screen.py", "window_backtest.py", "screens.py"],
 }
 
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))

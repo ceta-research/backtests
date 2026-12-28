@@ -329,3 +329,40 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
             if index:
                 print()
             _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text)
+
+
+def live_screen(mod, client, exchanges, day=None, verbose=False):
+    """Run high-yield-quality's fundamentals-only fetch and selector on one date, today UTC by default:
+    it reads no price, so run_day's good day and traded-bar test don't apply."""
+    day = day or utc_today()
+    floor = cli_utils.get_mktcap_threshold(exchanges)
+    con = mod.fetch_data_via_api(client, exchanges, [day], verbose=verbose, prices=False)
+    if con is None:
+        return []
+    with contextlib.closing(con):
+        return mod.screen_stocks(con, day, floor)
+
+
+def live_main(screen, title, signal, headings, row):
+    """Print live_screen's ranked book."""
+    parser = argparse.ArgumentParser(description=f"{title} screen (live): the backtest's 30 picks today, "
+                                                 "before its entry test")
+    cli_utils.add_common_args(parser)
+    args = parser.parse_args()
+    exchanges, name = cli_utils.resolve_exchanges(args)
+    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    day = utc_today()
+    with contextlib.redirect_stdout(sys.stderr):
+        book = screen(client, exchanges, day, verbose=args.verbose)
+
+    ranked = [(i, *pick) for i, pick in enumerate(book, 1)]
+    floor = cli_utils.get_mktcap_threshold(exchanges) / 1e9
+    print(f"{title} Screen: {name} on {day}")
+    print(f"Signal: {signal.format(floor=floor)}\n")
+    if not ranked:
+        print("No qualifying stocks found.")
+        return
+    print(f"{'Rank':>4}  {'Symbol':<14} {headings}")
+    for values in ranked:
+        print(row(*values))
+    print("\nData: Ceta Research (FMP financial data warehouse)")

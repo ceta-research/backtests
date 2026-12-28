@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline check of eighteen live screens that once stopped before printing a row (no network).
+"""Offline checks of live screens (no network).
 
 deleveraging's, cyclical-timing's, low-debt's, graham-net-net's, revenue-accel's and fcf-compounders' screens run
 their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them.
@@ -14,6 +14,8 @@ another exchange don't count.
 On AMEX, 32 passing lines give the top 30 by yield, ties to the symbol whatever the insertion order (AMEX_WANT).
 An exchange with no lines gives none. main() prints AMEX_WANT ranked, yields in percent and caps in billions, with
 the fetch's progress on stderr; --global runs too.
+
+Its runner, screens.live_screen, closes each fetched connection, one whose selector fails included.
 
 Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-momentum, price-momentum,
 relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
@@ -73,6 +75,7 @@ import re
 import statistics
 import sys
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
@@ -80,6 +83,7 @@ import duckdb
 ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from window_mutants import mutated  # noqa: E402
 import test_data_checks as tdc  # noqa: E402  (FakeClient, EmptyBytesClient)
 import test_52wh_selection as wh  # noqa: E402  (bound, load, screen_main)
 from bulk_rows import insert_rows  # noqa: E402
@@ -343,13 +347,38 @@ def hyq_failures(src, bt_src=HYQ_BT_SRC):
     return f
 
 
+def connection_failures(src):
+    """screens.live_screen on a leg, on one with no data and on one whose selector fails: no pick without data, the
+    selector's error raised, and both fetched connections closed."""
+    bt, leg, broken = Mock(), Mock(), Mock()
+    bt.fetch_data_via_api.side_effect = [leg, None, broken]
+    bt.screen_stocks.side_effect = [[("ABC", 0.05, 2e9)], ValueError("bad row")]
+    with wh.bound("backtest", bt):
+        mod = wh.load(src, path(HYQ))
+    f = []
+    books = [mod.screen(None, ["NYSE"]) for _ in range(2)]
+    if books != [[("ABC", 0.05, 2e9)], []]:
+        f.append(f"books {books}, want the one pick and none")
+    try:
+        mod.screen(None, ["NYSE"])
+        f.append("the selector's error swallowed")
+    except ValueError:
+        pass
+    if leg.close.call_count != 1 or broken.close.call_count != 1:
+        f.append("a fetched connection left open")
+    return f
+
+
+CONNECTION_MUTANTS = {
+    "the connection left open": ("with contextlib.closing(con):", "with contextlib.nullcontext(con):"),
+    "a pick without data": ("return []\n    with contextlib.closing(con):",
+                            'return [("ABC", 0.05, 2e9)]\n    with contextlib.closing(con):'),
+}
+
+
 HYQ_MUTANTS = {
-    "the screen with no floor": ("mktcap_min = get_mktcap_threshold(exchanges)\n", "mktcap_min = 0\n"),
-    "the screen ignores its day": ("day = day or datetime.now(timezone.utc).date()",
-                                   "day = datetime.now(timezone.utc).date()"),
+    **wh.LIVE_MUTANTS,
     "the screen fetches prices": ("verbose=verbose, prices=False)", "verbose=verbose)"),
-    "main's progress on stdout": ("with contextlib.redirect_stdout(sys.stderr):", "if True:"),
-    "main prints the top 10": ("enumerate(book, 1)", "enumerate(book[:10], 1)"),
     "main prints the yield as a fraction": ("{dy * 100:>7.2f}%", "{dy:>7.2f}%"),
     "a lone brace": ('f"{i:>4}  ', 'f"{i:>4}}  '),
 }
@@ -1143,6 +1172,7 @@ def main():
     # (what, the source, its check, its mutants)
     groups = [("stock-split/screen.py", read(path("stock-split")), split_failures, SPLIT_MUTANTS),
               (f"{HYQ}/screen.py", HYQ_SRC, hyq_failures, HYQ_MUTANTS),
+              (f"{HYQ}/screen.py's connection", HYQ_SRC, connection_failures, CONNECTION_MUTANTS),
               (f"{HYQ}/backtest.py", HYQ_BT_SRC, lambda s: hyq_failures(HYQ_SRC, s), HYQ_BT_MUTANTS)]
     casts = {t: cast_mutants(read(path(t))) for t in CASTS}
     if {t: len(m) for t, m in casts.items()} != CASTS:
@@ -1180,10 +1210,14 @@ def main():
             print(f"test_screens: FAIL ({what})", base)
             sys.exit(1)
         for name, (old, new, *must) in mutants.items():    # must: the text its failure has to hold
-            if text.count(old) != 1:
-                print(f"test_screens: FAIL (mutant anchor not unique in {what}: {name})")
-                sys.exit(1)
-            got = check(text.replace(old, new))
+            if text is HYQ_SRC:
+                with mutated(text, [(old, new)], "screens") as changed:
+                    got = check(changed)
+            else:
+                if text.count(old) != 1:
+                    print(f"test_screens: FAIL (mutant anchor not unique in {what}: {name})")
+                    sys.exit(1)
+                got = check(text.replace(old, new))
             if not got or (must and not any(must[0] in x for x in got)):
                 survived.append(f"{what}: {name}" + (f" (failed, but not on {must[0]!r})" if got else ""))
             elif all(x.startswith("error:") for x in got):
