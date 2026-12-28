@@ -535,7 +535,7 @@ def capped_checks():
     """A result the plan's row cap cut stops the screen: no list comes from part of the prices."""
     out = io.StringIO()
     try:
-        run_main("pairs-zscore", ["--exchange", "ZWIN", "--date", "2020-07-01"], client=Capped(Z.WH), out=out)
+        run_main("pairs-zscore", ["--exchange", "ZWIN", "--date", "2020-07-01"], client=Capped(Z.WH, "AS trade_date"), out=out)
         yield f"a screen ran on a cut price history: {out.getvalue()[:200]}"
     except RowLimitError:
         if out.getvalue():
@@ -700,6 +700,11 @@ def form_with(change, topics=TOPICS):
     return lambda: every(topics, "form_pairs", lambda mod, real: lambda con, year: change(con, year, real))
 
 
+def loose_prices(mod, real):
+    """fetch_prices on a client whose queries aren't strict."""
+    return lambda cr, *a, **kw: real(mock.Mock(query=lambda sql, **k: cr.query(sql, **{**k, "strict": False})), *a, **kw)
+
+
 def unbounded(topic, name):
     """The topic's call of a pairs_universe fetch with its window left out."""
     return lambda: every([topic], name, lambda mod, real: lambda *a, win=None, **kw: real(*a, **kw))
@@ -835,6 +840,7 @@ MUTANTS = {
         "with contextlib.redirect_stdout(sys.stderr):", "with contextlib.nullcontext():")),
     "--output written after each leg": (failing_leg_checks, runner(
         "    screens.emit_json(documents, args)", "            screens.emit_json(documents, args)")),
+    "a cut price history taken as whole": (capped_checks, lambda: every(TOPICS, "fetch_prices", loose_prices)),
     "a cut result taken as whole": (capped_checks, text(
         "screens.py", "screens", "functools.partial(client.query, strict=True)", "client.query")),
     "entry bars past the window": (window_checks, universe("({wins}){_price_end_sql(win)}", "({wins})")),

@@ -1332,13 +1332,14 @@ LIVE_MUTANTS = {
 
 
 class Capped:
-    """A client on a plan whose row cap cuts every result: a strict query raises, any other loads what came."""
+    """A client on a plan whose row cap cuts the result of each query holding `text`, or of every query: a strict
+    one raises, any other loads what came."""
 
-    def __init__(self, client):
-        self.client = client
+    def __init__(self, client, text=""):
+        self.client, self.text = client, text
 
     def query(self, sql, strict=False, **kw):
-        if strict:
+        if strict and self.text in sql:
             raise RowLimitError("Your plan's row cap cut this result")
         return self.client.query(sql, **kw)
 
