@@ -25,6 +25,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Gate 6 (verify_floor_guard.py) compares with a local main, and without one passes on whatever is committed
+      - run: git branch main origin/main
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

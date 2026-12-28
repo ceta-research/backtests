@@ -67,7 +67,7 @@ export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; th
 
 ## Tests and CI gates
 
-`.github/workflows/tests.yml` runs every offline test and the static gates on each pull request, in four parts on GitHub's machines, about 17 minutes. Its check `tests` is green only when all four parts pass. A commit message with a CI skip directive or a merge conflict leaves the check missing: push a new commit. There is no Makefile or pre-commit hook. The same run from the root, with no key and no network:
+`.github/workflows/tests.yml` runs every offline test and the static gates on each pull request, in four parts on GitHub's machines, about 22 minutes. Its check `tests` is green only when all four parts pass. A commit message with a CI skip directive or a merge conflict leaves the check missing: push a new commit. There is no Makefile or pre-commit hook. The same run from the root, with no key and no network:
 
 ```bash
 .venv/bin/python scripts/run_tests.py                    # every offline test and the static gates, 8 at a time, about 25 minutes
