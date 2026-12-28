@@ -3384,7 +3384,7 @@ def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     whens.append(f"WHEN regexp_matches(COALESCE({p}.companyName, ''), '{cfg['name_terms']}', 'i') THEN 'name_term'")
     if cfg.get("us_note_terms"):
         terms, coupon = cfg["us_note_terms"]
-        name = f"COALESCE({p}.companyName, '')"
+        name = f"TRIM(COALESCE({p}.companyName, ''))"
         whens.append(
             f"WHEN {p}.exchange IN ({_sql_list(US_EXCHANGES)}) AND (regexp_matches({name}, '{terms}', 'i')"
             f" OR (COALESCE({p}.industry, '') <> 'Shell Companies' AND regexp_matches({name}, '{coupon}')))"

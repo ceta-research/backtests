@@ -27,6 +27,7 @@ import duckdb
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
+from bulk_rows import insert_rows   # noqa: E402
 from test_data_checks import load_base   # noqa: E402
 from test_universe_rules import (PROFILE_SR1, REFS, SCREEN_FINDS, added_mutants, check, du_with,   # noqa: E402
                                  hand_list_failures, leg_row, line_end_mutants, line_start_mutants, listed_for, without)
@@ -130,6 +131,9 @@ NOTES_V7 = [
     ("XFOUR", "NYSE", "Example Capital Corp. 4", "Asset Management", NOTE, None),
     ("XNOIND", "NYSE", "Example Capital Corp. 5.5", None, NOTE, None),
     ("XAMEX", "AMEX", "Example Capital Corp. 5.5", "Asset Management", NOTE, None),
+    # a blank after the name
+    ("XPADC", "NYSE", "Example Capital Corp. 5.5 ", "Asset Management", NOTE, None),
+    ("XPADS", "NYSE", "Example Capital Corp. - Senior ", "Asset Management", NOTE, None),
     # an older name term reads first
     ("ARGD", "NYSE", "Argo Group US, Inc. 6.5% SR NTS 42", "Insurance - Property & Casualty", "name_term",
      "name_term"),
@@ -151,6 +155,7 @@ NOTES_V7 = [
     ("XRADIO", "NYSE", "Example Radio 101.5", "Broadcasting", None, None),
     ("XWEB", "NYSE", "Example Web2.0", "Software - Application", None, None),
     ("XLEAD", "NYSE", "NT Example Corp.", "Biotechnology", None, None),
+    ("XPADL", "NYSE", " NT Example Corp.", "Biotechnology", None, None),
     ("XWORD", "NYSE", "Example Ntelos Corp.", "Telecommunications Services", None, None),
     ("XNONAME", "NYSE", None, None, None, None),
     # outside the US the rule reads nothing
@@ -169,8 +174,7 @@ def profile_con():
     con = duckdb.connect()
     con.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, companyName VARCHAR, isin VARCHAR, cik VARCHAR,"
                 " isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR, isActivelyTrading BOOLEAN)")
-    con.executemany("INSERT INTO profile VALUES (?, ?, ?, NULL, NULL, FALSE, FALSE, ?, ?, ?)",
-                    [(*r[:3], r[5], r[4], r[3]) for r in ROWS])
+    insert_rows(con, "profile", [(*r[:3], None, None, F, F, r[5], r[4], r[3]) for r in ROWS])
     return con
 
 
@@ -205,9 +209,9 @@ def clause(ksc="p.exchange = 'KSC'", inactive="p.isActivelyTrading IS FALSE", ko
 
 def note_clause(us="p.exchange IN ('NYSE', 'NASDAQ', 'AMEX')",
                 words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\s-\ssenior$", flag="'i'",
-                shell="COALESCE(p.industry, '') <> 'Shell Companies'", end=r"\s([4-9]|\d{1,2}[.]\d*)$"):
+                shell="COALESCE(p.industry, '') <> 'Shell Companies'", end=r"\s([4-9]|\d{1,2}[.]\d*)$",
+                name="TRIM(COALESCE(p.companyName, ''))"):
     """The name rule written out here, any of its terms replaced."""
-    name = "COALESCE(p.companyName, '')"
     return (f"WHEN {us} AND (regexp_matches({name}, '{words}', {flag}) OR ({shell}"
             f" AND regexp_matches({name}, '{end}'))) THEN 'us_note_name' ")
 
@@ -256,6 +260,8 @@ CLAUSE_MUTANTS = {
     "Senior read inside a name": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\s-\ssenior\b"),
     "Senior read anywhere": with_note(words=r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\ssenior\b"),
     "the name rule reading case": with_note(flag="'c'"),
+    "blanks before a name not trimmed": with_note(name="RTRIM(COALESCE(p.companyName, ''))"),
+    "blanks after a name not trimmed": with_note(name="LTRIM(COALESCE(p.companyName, ''))"),
     "a blank-check company's number read": with_note(shell="TRUE"),
     "no industry read as a blank check": with_note(shell="p.industry <> 'Shell Companies'"),
     "a lone 3 read": with_note(end=r"\s([1-9]|\d{1,2}[.]\d*)$"),
