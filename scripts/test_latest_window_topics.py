@@ -8,8 +8,8 @@
              client), 40 files. 52-week-high runs on its own copy of the leg with daily bars
              (test_data_checks.wh52_source). fcf-conversion's and 52-week-high's are compared with
              data_checks.rules.factor_hand taken out (HAND_LIST_OUT), since a topic's results PR grows the
-             hand list, and a topic that gains its lag_rule block at HEAD without that block and its guard's
-             rule sentence (without_new_lag_block, held to its own cases in lag_strip_failures); a grown hand
+             hand list, and a topic whose lag rule is new or of another version at HEAD without that block and its
+             guard's rule sentence (without_moved_lag, held to its own cases in lag_strip_failures); a grown hand
              list must compare equal, another data-checks key changed must not, and each wrong removal in
              STRIP_MUTANTS must fail that. The base
              runs in a subprocess on its own tree (its .py files archived to a temp dir) and its own
@@ -146,14 +146,15 @@ def comparable(name, data, out=HAND_LIST):
     return json.dumps(obj, indent=2).encode()
 
 
-def without_new_lag_block(base, head):
-    """Both files re-dumped without what a move onto a lag rule rewrites, when only the head has a lag_rule block:
-    that block, and the sentence each guard states its window in (LAG_WORDED). Every other key must still match.
-    Otherwise both as given."""
+def without_moved_lag(base, head):
+    """Both files re-dumped without what a move onto a lag rule rewrites, when the head's lag_rule block is new or of
+    another version: that block, and the sentence each guard states its window in (LAG_WORDED). Every other key must
+    still match. Otherwise both as given."""
     b, h = json.loads(base), json.loads(head)
-    if "lag_rule" in b or "lag_rule" not in h:
+    if "lag_rule" not in h or b.get("lag_rule", {}).get("version") == h["lag_rule"]["version"]:
         return base, head
-    del h["lag_rule"]
+    for d in (b, h):
+        d.pop("lag_rule", None)
     for guard in LAG_WORDED:
         for d in (b, h):
             d.get(guard, {}).pop("rule", None)
@@ -161,17 +162,26 @@ def without_new_lag_block(base, head):
 
 
 def lag_strip_failures():
-    """without_new_lag_block on small files: a new block and a reworded guard compare equal, a changed count or a
-    changed result doesn't, and neither does a reworded guard in a topic with no new block."""
-    def same(head, base_lag=False):
-        base = {"cagr": 1, "prior_year_guard": {"rule": "old", "total": 2}, **({"lag_rule": 1} if base_lag else {})}
-        a, b = without_new_lag_block(json.dumps(base).encode(), json.dumps(head).encode())
+    """without_moved_lag on small files: a new block or version and a reworded guard compare equal; a changed count or
+    result doesn't, nor does a reworded guard or a changed block under one version, nor a block the head lost."""
+    def lag(version, rows=1):
+        return {"lag_rule": {"version": version, "rows": rows}}
+
+    def same(head, base_lag=None):
+        base = {"cagr": 1, "prior_year_guard": {"rule": "old", "total": 2}, **(base_lag or {})}
+        a, b = without_moved_lag(json.dumps(base).encode(), json.dumps(head).encode())
         return a == b
-    moved = {"cagr": 1, "prior_year_guard": {"rule": "new", "total": 2}, "lag_rule": 1}
+    moved = {"cagr": 1, "prior_year_guard": {"rule": "new", "total": 2}, **lag("b")}
+    worded = {**moved, "prior_year_guard": {"rule": "old", "total": 2}}
     cases = [("a new lag_rule block and a reworded guard", same(moved), True),
              ("a guard's count changed", same({**moved, "prior_year_guard": {"rule": "new", "total": 3}}), False),
              ("a result changed", same({**moved, "cagr": 2}), False),
-             ("a guard reworded with the block on both sides", same(moved, base_lag=True), False),
+             ("a block of another version and a reworded guard", same(moved, lag("a")), True),
+             ("another version and a result changed", same({**moved, "cagr": 2}, lag("a")), False),
+             ("a guard reworded with the same version on both sides", same(moved, lag("b")), False),
+             ("the same version with another row count", same(worded, lag("b", 2)), False),
+             ("the same block on both sides", same(worded, lag("b")), True),
+             ("a block the head lost", same({k: v for k, v in worded.items() if k != "lag_rule"}, lag("a")), False),
              ("a guard reworded with no block", same({k: v for k, v in moved.items() if k != "lag_rule"}), False)]
     return [f"{what} compares {'equal' if got else 'unequal'}" for what, got, want in cases if got != want]
 
@@ -224,8 +234,8 @@ def bytes_failures(ref, tmp):
     if names != sorted(os.listdir(outs["head"])) or len(names) != 5 * len(TOPICS):
         return [f"files differ: base {names}, head {sorted(os.listdir(outs['head']))}"]
     for n in names:
-        a, b = without_new_lag_block(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
-                                       for s in ("base", "head")))
+        a, b = without_moved_lag(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
+                                   for s in ("base", "head")))
         if a != b:
             f.append(f"{n} differs: {first_diff(json.loads(a), json.loads(b))}")
     probe = "fcf-conversion.ltp.on.json"

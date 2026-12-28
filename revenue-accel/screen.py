@@ -2,7 +2,7 @@
 """List the picks a revenue acceleration rebalance would make before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by the largest increase in annual revenue
-growth, using the latest three positive revenues lag rule lr-2 has made public
+growth, using the latest three positive revenues lag rule lr-3-listed makes readable
 (METHODOLOGY.md, Filing Lag). Revenue and debt-to-equity (D/E) figures must have
 become public in the last five years. Current growth must exceed both 5% and
 prior growth. The screen requires return on equity above 10%, nonnegative D/E

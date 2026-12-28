@@ -19,7 +19,7 @@ Universe: ordinary shares only (data_utils universe rules ur-4, METHODOLOGY.md):
         company holds one line; a line whose earlier history copies another line's enters on its first own day
         (ur-4 line_starts), its 252-bar frame starting there too when those bars are another company's or
         instrument's (lookback_clip); a line whose later rows are not its listing's leaves after its last own day
-        (line_ends). MCap > exchange threshold (key_metrics FY readable under lag rule lr-1, check M's cap_used).
+        (line_ends). MCap > exchange threshold (key_metrics FY readable under lr-3-listed, check M's cap_used).
         Price > $1.
 Portfolio: Equal weight top 30. Cash if < 10 qualify.
 Rebalancing: Quarterly (Jan/Apr/Jul/Oct), from 2000 to the latest close (METHODOLOGY.md, "Run Window").
@@ -62,7 +62,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, add_exit_method_ar
                         campaign_listing_condition, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, checked_metrics_sql, CAP_FAIL_TEST,
-                        UniverseRules, load_universe, LagRule, LAG_RULES_V1, UNIVERSE_RULES_V4, without_lines_sql,
+                        UniverseRules, load_universe, LagRule, LAG_RULES_V3_LISTED, UNIVERSE_RULES_V4, without_lines_sql,
                         RowGuard, guarded_sql)
 from metrics import period_accounting
 from costs import get_fx_per_usd
@@ -85,7 +85,7 @@ MIN_ENTRY_PRICE = 1.0        # Skip sub-$1 entry prices (price data artifacts)
 # hand list) clean the inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V3
 UNIVERSE_RULES = UNIVERSE_RULES_V4
-LAG_RULES = LAG_RULES_V1
+LAG_RULES = LAG_RULES_V3_LISTED
 
 # PAR excluded (only 1 symbol with FY key_metrics MCap data — pipeline gap).
 # TWO: no FY key_metrics data → run TAI only, TWO stocks auto-excluded by MCap filter.
@@ -134,13 +134,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     cleans the grid's windows [d, d + 11] only: a lookback keeps the rows outside them (untraded rows among them).
     ur: a data_utils.UniverseRules (UNIVERSE_RULES), which records the lines the ordinary-shares rule removes.
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
-    lag: a data_utils.LagRule (LAG_RULES), which dates each FY row's availability day (avail_epoch).
+    lag: LagRule adds avail_epoch and public_epoch.
     Returns DuckDB connection or None.
     """
     checks = dc is not None and dc.on
     ur = ur if ur is not None else UniverseRules(UNIVERSE_RULES)
     lag = lag if lag is not None else LagRule(LAG_RULES)
-    lag.days(exchanges)   # refuses, before any query, a leg lr-1 gives no one count
     win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it into the market-cap and price fetches.
     listing_cond = campaign_listing_condition(exchanges)
@@ -684,7 +683,6 @@ def main():
         return
 
     # Single exchange mode
-    LagRule(LAG_RULES).days(exchanges)   # refuses a leg lr-1 gives no one count, before the run window's query
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     win = RunWindow.from_args(args, cr, {universe_name: exchanges})

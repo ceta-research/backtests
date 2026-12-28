@@ -15,7 +15,7 @@ Companies that have raised their dividend every year for at least five years, pa
 
 **The streak.** Dividends are summed per calendar year. A year counts as an increase only if its total is above the total of the calendar year immediately before it. The run of increases must be at least 5 years long and must end in the last complete calendar year before the rebalance (2020 for the July 2021 rebalance). A year with no dividend, a cut, a flat year or a missing year breaks it.
 
-The payout ratio, free cash flow and market cap each come from the company's latest fiscal-year row that is public on the rebalance date under lag rule lr-1 (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row from 45 days after its period end.
+The payout ratio, free cash flow and market cap each come from the company's latest fiscal-year row that is readable on the rebalance date under lag rule lr-3-listed: public by then, and of a line already listed (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row from 45 days after its period end.
 
 ## Parameters
 
@@ -123,7 +123,7 @@ The results above come from the code before its port, and the topic's rerun repl
 - **Run window:** the July grid runs from 2000 to the latest close, with a partial final period (`--end-date latest|YYYY-MM-DD`, or `--end-year YYYY` for a grid that ends in that year). See [METHODOLOGY.md](../METHODOLOGY.md#run-window).
 - **Universe:** ordinary shares under universe rules ur-5 (ur-4 plus twenty-five lines on its hand list), with its line starts, line ends and lookback clips. The rerun's results files store ur-5, and the first of them freezes it.
 - **Data checks dc-3** in place of the 200% return cap: the market-cap floor, the tie-break and the cost tier read the checked cap.
-- **Filing lag lr-1:** the payout, cash-flow and market-cap rows are read from the day their figures were due to be public, not 45 days after the period end.
+- **Lag rule lr-3-listed:** the payout, cash-flow and market-cap rows are read from the day their figures were due to be public, not 45 days after the period end, and never before the line's first bar.
 - **Costs:** the size tiers are converted to the leg's currency, and only real trades are charged (`"turnover": "trades"`), so a results file needs `--full-holdings`.
 - **The streak rules:** a rise must beat 0.01%, one-off payments on a sourced list keep only their ordinary part, a split the vendor's `adjDividend` missed is re-based, a factor-only rise counts only where a split explains it, and an isolated raw row is repaired from its neighbours. Every change is listed under `dividend_streak` in the results. [METHODOLOGY.md](../METHODOLOGY.md#filing-and-selection-rules-rerun-topics) has the rules.
 - **`screen.py`** runs the backtest's own fetch and screen on the day.
@@ -187,7 +187,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` add
 - `financial_ratios` (FY): dividendPayoutRatio
 - `cash_flow_statement` (FY): freeCashFlow, reportedCurrency
 - `key_metrics` (FY): marketCap
-- `income_statement` (FY): filingDate, for lag rule lr-1 on US legs
+- `income_statement` (FY): filingDate, for the lag rule on US legs
 - `stock_eod`: adjClose, close and volume after each rebalance date, and the last traded price for exits
 - `profile`: exchange, country (XETRA and SIX rule), currency (LSE rule, dedup tie-break, the streak's currency test), isin and isActivelyTrading (dedup), and the columns universe rules ur-5 read
 
@@ -196,7 +196,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV and `--preset taiwan` add
 These describe the code since its port; the committed results also carry the old code's limits (the 45-day lag from the period end, the 200% return cap, the old `screen.py`).
 
 - The streak uses calendar years of ex-dates. A dividend cancelled in the spring of a year is seen only at the following July's rebalance, so the name is held one more year. An ex-date that moves across the year end reads as a missing year followed by a double year, and breaks the streak.
-- The payout, free cash flow and market cap rows are picked separately and can come from different fiscal years. There is no maximum filing age. On a US leg, a row with no filing date within 180 days of its period end waits 105 days (lag rule lr-1).
+- The payout, free cash flow and market cap rows are picked separately and can come from different fiscal years. There is no maximum filing age. On a US leg, a row with no filing date 7 to 180 days after its period end waits 105 days (lag rule lr-3-listed).
 - The size floor and the market-cap tie-break compare the filing's checked market cap, in the company's reporting currency, with a threshold set in the listing currency.
 - A line whose fiscal-year figures report in another currency than it lists (cross-currency) is never re-based for a missed split: its adj/raw ratio can't show one.
 - **The adjDividend flag departs from a house rule.** The repo's rule for NSE data is to drop a dividend row over about 20% of the price, since `adjDividend` there is often corrupt. Here a row over 20% of the close at the entry bar of the first screen that reads its year is flagged and kept. The streak never reads a dividend's level, only whether each year's sum rose, and dropping a row can fabricate a break. The raw column carries the same corruption, so the factor-only rule can't catch it either. The flags are listed under `dividend_streak` for review.

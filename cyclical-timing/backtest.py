@@ -47,7 +47,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V2, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -66,7 +66,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]   # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2001          # Need 2 years of FY data, first valid signal at July 2001
 MIN_ENTRY_PRICE = 1.0          # Skip penny stocks (price data artifacts)
@@ -114,7 +114,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
-    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
+    lag: LagRule adds avail_epoch and public_epoch.
     Returns DuckDB connection or None.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)

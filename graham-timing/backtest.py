@@ -36,7 +36,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2
+from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED
 from metrics import (compute_metrics as _compute_metrics, compute_annual_returns,
                      format_metrics, period_accounting)
 from costs import tiered_cost
@@ -48,7 +48,7 @@ MAX_PUBLIC_AGE_DAYS = 400  # a FY row made public longer ago is not used
 MIN_STOCKS = 10
 MAX_STOCKS = 30  # Top 30 most undervalued
 DEFAULT_FREQUENCY = "quarterly"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 
 # Presets to run for --global
 PRESETS_TO_RUN = [
@@ -69,9 +69,8 @@ PRESETS_TO_RUN = [
 ]
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, benchmark_symbol="SPY", verbose=False, lag=None):
-    """Fetch historical financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates tables:
         universe(symbol VARCHAR)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         income_cache(symbol, netIncome, revenue, filing_epoch, period, avail_epoch)
@@ -178,7 +177,7 @@ def screen_stocks(con, target_date, mktcap_min):
         BVPS = Total Equity / Shares Outstanding
         Shares Outstanding ≈ Market Cap / Current Price
 
-    Reads each FY row from the day lag rule lr-2 makes it public, for MAX_PUBLIC_AGE_DAYS.
+    Read listed FY rows up to MAX_PUBLIC_AGE_DAYS from publication.
     Returns list of (symbol, price_to_graham_ratio, market_cap) sorted by ratio ASC.
     """
     target_epoch = utc_epoch(target_date)
@@ -195,21 +194,21 @@ def screen_stocks(con, target_date, mktcap_min):
             SELECT symbol, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         bal AS (
             SELECT symbol, totalStockholdersEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     totalStockholdersEquity DESC NULLS LAST) AS rn
             FROM balance_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         met AS (
             SELECT symbol, marketCap, returnOnEquity, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
                     returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         prices AS (
             SELECT symbol, adjClose AS price,

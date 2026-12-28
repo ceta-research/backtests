@@ -102,10 +102,11 @@ def fixture_lag(exchanges, days=45):
 
 
 def readable_after(con, tables, days):
-    """Each FY row of `tables` readable `days` after its period end: the avail_epoch a hand-built cache needs."""
+    """Each FY row public and readable `days` after its period end."""
     for t in tables:
-        con.execute(f"ALTER TABLE {t} ADD COLUMN avail_epoch BIGINT")
-        con.execute(f"UPDATE {t} SET avail_epoch = filing_epoch::BIGINT + {days * 86400}")
+        for col in ("public_epoch", "avail_epoch"):
+            con.execute(f"ALTER TABLE {t} ADD COLUMN {col} BIGINT")
+            con.execute(f"UPDATE {t} SET {col} = filing_epoch::BIGINT + {days * 86400}")
 
 
 class PeriodEndLag:

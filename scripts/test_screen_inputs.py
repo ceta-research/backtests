@@ -225,13 +225,15 @@ def drop_failures(mod):
 
 def latest_failures(mod):
     with duckdb.connect() as con:
+        # OLD became available after the age cutoff but was already public before it.
+        # TIE's newest filing is public by the rebalance and still awaits its first bar.
         con.execute("""CREATE TABLE metrics_cache AS SELECT * FROM (VALUES
-            ('TIE', 50,  60, 2000, 9), ('TIE', 95, 101, 800, 8),
-            ('TIE', 70, 100,  300, 6), ('TIE', 70, 100, 400, NULL),
-            ('TIE', 70, 100,  400, 2), ('TIE', 70, 100, 400, 3),
-            ('RAW', 70,  80,  500, 7), ('OLD', 69,  99, 600, 4),
-            ('OUT', 65,  90,  900, 5), ('OUT', 85,  97, 700, 1)
-        ) AS m(symbol, filing_epoch, avail_epoch, marketCap, roe)""")
+            ('TIE', 50,  60,  60, 2000, 9), ('TIE', 95,  99, 101, 800, 8),
+            ('TIE', 70, 100, 100,  300, 6), ('TIE', 70, 100, 100, 400, NULL),
+            ('TIE', 70, 100, 100,  400, 2), ('TIE', 70, 100, 100, 400, 3),
+            ('RAW', 70,  80,  80,  500, 7), ('OLD', 69,  79,  99, 600, 4),
+            ('OUT', 65,  90,  90,  900, 5), ('OUT', 85,  97,  97, 700, 1)
+        ) AS m(symbol, filing_epoch, public_epoch, avail_epoch, marketCap, roe)""")
         mod.empty_cap_check(con)
         con.execute("""INSERT INTO cap_check(symbol, filing_epoch, rule, cap_div) VALUES
             ('TIE', 70, 'divide', 4), ('RAW', 60, 'divide', 2), ('OUT', 85, 'ineligible', NULL)""")
@@ -243,7 +245,8 @@ def latest_failures(mod):
                    ("RAW", 70, 500, 500, 7), ("TIE", 70, 400, 100, 3)]:
             f.append(f"latest checked rows: {got}")
         for sql, lower, want in (
-                (mod.latest_fy_sql("metrics_cache", "roe", "roe DESC", "public"), 80, ["OLD", "OUT", "TIE"]),
+                (mod.latest_fy_sql("metrics_cache", "roe", "roe DESC", "public"), 80, ["OUT", "TIE"]),
+                (mod.checked_metrics_sql(age="public"), 80, ["OUT", "TIE"]),
                 (mod.checked_metrics_sql(age="filing"), 70, ["OUT", "RAW", "TIE"])):
             got = con.execute(f"SELECT symbol FROM ({sql}) WHERE rn = 1 ORDER BY symbol", [100, lower]).fetchall()
             if [s for s, in got] != want:
@@ -262,7 +265,9 @@ def unit_failures(mod):
 MUTANTS = {
     "the cutoff day excluded": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}avail_epoch < ?{lower}"),
     "a day of lookahead": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}avail_epoch <= ? + 1{lower}"),
-    "public age inclusive": ("{prefix}avail_epoch > ?", "{prefix}avail_epoch >= ?"),
+    "public age inclusive": ("{prefix}public_epoch > ?", "{prefix}public_epoch >= ?"),
+    "age measured from availability": ("{prefix}public_epoch > ?", "{prefix}avail_epoch > ?"),
+    "read before the first bar": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}public_epoch <= ?{lower}"),
     "filing age exclusive": ("{prefix}filing_epoch >= ?", "{prefix}filing_epoch > ?"),
     "oldest FY first": ("{prefix}filing_epoch DESC, {order}", "{prefix}filing_epoch ASC, {order}"),
     "figure before cap": ('("marketCap", *figures)', '(*figures, "marketCap")'),

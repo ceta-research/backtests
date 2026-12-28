@@ -48,7 +48,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         remove_price_oscillations, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -66,7 +66,7 @@ MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artif
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 
 GLOBAL_LEGS = [
     ("us", ["NYSE", "NASDAQ", "AMEX"]),
@@ -95,9 +95,8 @@ def leg_rules(exchanges, exclude_funds=False):
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclude_funds=False, lag=None, win=None):
-    """Fetch financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates tables:
         universe(symbol VARCHAR)
         income_cache(symbol, revenue, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
@@ -245,7 +244,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples.
     With figures=True each tuple also includes current growth, prior growth and acceleration.
     """
-    # Read each FY row from the day lag rule lr-2 makes it public.
+    # Read listed FY rows under lr-3-listed.
     target_epoch = utc_epoch(target_date)
     # Limit income and ratios to rows made public in the last five years.
     stale_epoch = utc_epoch(target_date - timedelta(days=5 * 365))
@@ -257,7 +256,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             SELECT symbol, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
             FROM income_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
         -- Compute growth rates using 3 consecutive filings
         rev_calc AS (
@@ -283,7 +282,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             SELECT symbol, debtToEquityRatio,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         )
         SELECT rc.symbol, met.marketCap, rc.growth_current, rc.growth_prior, rc.acceleration
         FROM rev_calc rc
