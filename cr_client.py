@@ -134,6 +134,15 @@ def _query_body(timeout, memory_mb, threads, format=None):
     return body
 
 
+def _json_object(resp):
+    """Return the JSON object in a response, or an empty dict when it holds none."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 # Each setting's sentence in the API's refusal, and its name and unit in our messages.
 _RESOURCE_LIMITS = {
     "executionTimeoutSeconds": ("execution timeout {} seconds exceeds tier limit of {} seconds", "timeout", "s"),
@@ -146,11 +155,8 @@ def _resource_limit(resp, resources):
     """Return the setting a refusal names and the plan's lower limit for it, or None."""
     if resp.status_code != 400:
         return None
-    try:
-        data = resp.json()
-    except ValueError:
-        return None
-    if not isinstance(data, dict) or data.get("error") != "BAD_REQUEST":
+    data = _json_object(resp)
+    if data.get("error") != "BAD_REQUEST":
         return None
     message = data.get("message")
     if not isinstance(message, str):
@@ -292,15 +298,6 @@ def _atomic_file(path):
     except BaseException:
         Path(tmp.name).unlink(missing_ok=True)
         raise
-
-
-def _json_object(resp):
-    """Return the JSON object in a response, or an empty dict when it holds none."""
-    try:
-        body = resp.json()
-    except ValueError:
-        return {}
-    return body if isinstance(body, dict) else {}
 
 
 def _download_length(resp):
@@ -539,12 +536,7 @@ class CetaResearch:
             raise CetaResearchError(f"Rate limited. Retry after {resp.headers.get('Retry-After', '60')}s")
         if resp.status_code not in (200, 201, 202):
             raise CetaResearchError(f"Submit failed ({resp.status_code}): {resp.text[:500]}")
-        try:
-            data = resp.json()
-        except ValueError:
-            data = {}
-        task_id = data.get("taskId") if isinstance(data, dict) else None
-        task_id = task_id or resp.headers.get("X-Task-ID")
+        task_id = _json_object(resp).get("taskId") or resp.headers.get("X-Task-ID")
         if not _valid_query_task_id(task_id):
             raise CetaResearchError("No task ID in query submission response")
         if lowered:
@@ -950,7 +942,8 @@ class CetaResearch:
             else:
                 raise TypeError(f"data must be bytes, str or Path, got {type(data).__name__}")
             size = len(data)
-            self._upload_object(url, data, size)
+            # Sent in blocks, as a file is: the timeout would cover a bytes body as a whole.
+            self._upload_object(url, BytesIO(data), size)
 
         resp = self._post_with_csrf(f"{url}/confirm")
         stored = self._object_json("Confirm upload", resp, name=str, size=int, storedAt=str)
@@ -959,13 +952,13 @@ class CetaResearch:
                                     "Another upload replaced it.")
         return stored
 
-    def _upload_object(self, url, data, size):
+    def _upload_object(self, url, file, size):
         if not size:
             raise ValueError("Can't store an empty file")
         resp = self._put_with_csrf(url, json={"size": size})
         link = self._object_json("Get upload link", resp, url=str, headers=dict)
         with _storage_errors("Upload"):
-            resp = requests.put(link["url"], data=data, headers=link["headers"],
+            resp = requests.put(link["url"], data=file, headers=link["headers"],
                                 timeout=STORAGE_TIMEOUT, allow_redirects=False, auth=_signed_link_auth)
         _check_storage("Upload", resp)
 

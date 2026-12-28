@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 from cr_client import CetaResearch, CetaResearchError, ObjectNotFoundError  # noqa: E402
 
 from test_cr_client_download import File  # noqa: E402
+from test_cr_client_query import response  # noqa: E402
 
 BASE = "https://api.example.test/api/v1"
 STORAGE = "https://storage.example.test/"
@@ -33,15 +34,6 @@ STORED_AT = "2027-01-02T03:04:05Z"
 TYPE = "application/x-test"
 NOT_FOUND = {"error": "NOT_FOUND", "message": "File not found"}
 BAD_NAME = {"error": "BAD_REQUEST", "message": "name must be 1 to 255 ASCII letters"}
-
-
-def response(body=b"", code=200, headers=None):
-    resp = requests.Response()
-    resp.status_code = code
-    resp.headers.update(headers or {})
-    resp._content = body if isinstance(body, bytes) else json.dumps(body).encode()
-    resp._content_consumed = True
-    return resp
 
 
 def link(name):
@@ -93,7 +85,7 @@ class Store:
         if storage and request.method == "PUT":
             self.bodies.append(request.body)
             assert "Transfer-Encoding" not in request.headers
-            data = request.body if isinstance(request.body, bytes) else request.body.read()
+            data = request.body.read()    # never plain bytes, which one timeout would cover as a whole
             if reply is None:
                 assert request.headers["Content-Length"] == str(len(data)), "wrong length"
                 assert self.signed == (name, len(data)), "not the size the link was signed for"
@@ -242,24 +234,26 @@ class ObjectTests(unittest.TestCase):
                 self.assertNotIn("private", str(raised.exception))
                 self.assertNotIn(SIGNATURE, str(raised.exception))
 
-    def assert_no_link(self, call):
-        with self.assertRaisesRegex(CetaResearchError, "ConnectionError") as raised:
+    def assert_no_link(self, call, lost):
+        with self.assertRaisesRegex(CetaResearchError, type(lost).__name__) as raised:
             call()
         self.assertNotIn(SIGNATURE, "".join(traceback.format_exception(
             type(raised.exception), raised.exception, raised.exception.__traceback__)))
 
     def test_a_lost_storage_connection_hides_the_link(self):
         self.client.put_object("a", b"old")
-        self.store.sent.clear()
-        lost = requests.ConnectionError(f"lost {link('a')}")
-        self.store.replies = {("PUT", "storage"): lost}
-        self.assert_no_link(lambda: self.client.put_object("a", b"new"))
-        self.assertEqual(self.store.sent, [("PUT", "object"), ("PUT", "storage")])
         path = self.folder / "a"
-        for reply in (lambda: lost, lambda: File([b"o", lost], {"Content-Length": "3"})):
-            self.store.replies = {("GET", "storage"): reply()}
-            self.assert_no_link(lambda: self.client.get_object("a", path))
-            self.assertEqual(list(self.folder.iterdir()), [])
+        for kind in (requests.ConnectionError, requests.ReadTimeout, requests.exceptions.ChunkedEncodingError):
+            with self.subTest(kind=kind.__name__):
+                lost = kind(f"lost {link('a')}")
+                self.store.sent.clear()
+                self.store.replies = {("PUT", "storage"): lost}
+                self.assert_no_link(lambda: self.client.put_object("a", b"new"), lost)
+                self.assertEqual(self.store.sent, [("PUT", "object"), ("PUT", "storage")])
+                for reply in (lost, File([b"o", lost], {"Content-Length": "3"})):
+                    self.store.replies = {("GET", "storage"): reply}
+                    self.assert_no_link(lambda: self.client.get_object("a", path), lost)
+                    self.assertEqual(list(self.folder.iterdir()), [])
 
     def test_a_local_file_that_changes_is_never_confirmed(self):
         path = self.local(b"12345678")
@@ -295,6 +289,19 @@ class ObjectTests(unittest.TestCase):
                 with self.assertRaises(CetaResearchError):
                     self.client.put_object("a", b"1")
                 self.assertEqual(self.store.sent, [("PUT", "object")])
+
+    def test_get_and_list_refuse_a_malformed_answer(self):
+        self.client.put_object("a", b"1")
+        page = {"objects": [], "usedBytes": 0, "limitBytes": 0}
+        answers = [(("GET", "object"), lambda: self.client.get_object("a"), body)
+                   for body in (b"null", b"<html>", {}, {"url": 5})]
+        answers += [(("GET", "list"), self.client.list_objects, body)
+                    for body in (b"[]", *({k: v for k, v in page.items() if k != gone} for gone in page))]
+        for step, call, body in answers:
+            with self.subTest(step=step, body=body):
+                self.store.replies = {step: response(body)}
+                with self.assertRaisesRegex(CetaResearchError, "unexpected response"):
+                    call()
 
     def test_api_refusals_carry_the_servers_message(self):
         self.client.put_object("a", b"1")

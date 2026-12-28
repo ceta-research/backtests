@@ -40,7 +40,7 @@ ACCEPTED = {"taskId": TASK}
 KEY = "test-key"
 
 
-def response(body, code=200, headers=None):
+def response(body=b"", code=200, headers=None):
     resp = requests.Response()
     resp.status_code = code
     resp.headers.update(headers or {})
