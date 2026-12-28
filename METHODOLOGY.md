@@ -172,12 +172,12 @@ What each check changes, before the detail below:
   - **Onboarding and reruns.** Run every leg. For each leg, `scripts/factor_review.py` prints the joint swap and lists the unreviewed band flags at 0.1pp or more, then the largest of the rest until the joint swap falls below dc-4's bound. Read the bars around every split in each fill's `factor_check`. The vendor split-adjusts close too, so drift near 1 cannot tell whether adjClose applied the split. Add all the reviewed entries together and rerun every leg so the files carry the same lists.
 
     Gate 15 of `scripts/verify_floor_guard.py` refuses a file in any of these cases.
-    - The version is unknown, a required hand list is missing, or the file carries a list its version lacks. Only dc-4 carries a fill list.
+    - The version is unknown, a required hand list is missing, or the file carries a list its version lacks. Only dc-4 carries a fill list, or a fill booked by hand.
     - The recorded rules or thresholds for either list differ from the code's.
     - An unreviewed window band flag moves excess by at least 0.1pp, or the joint swap on dc-4 moves it by at least 0.15pp.
     - A window event or fill records `hand_stale`.
     - A flagged window span has a list entry and the file fails to book it as listed. A new window entry without a flag still needs a manual rerun.
-    - A listed fill in an `ltp` or `both` file is missing from the file's own fill list, lacks a booking, or books the wrong kind or return.
+    - A listed fill in an `ltp` or `both` file is missing from the file's own fill list, lacks a booking, books the wrong kind or return, was checked against a return the code's entry no longer holds, or has another return in `holdings_full`.
     - A window or fill booking has lost its entry in the code's list for that version. A change of exit date also breaks the match.
     - The period returns fail to reproduce the leg's CAGR or excess.
 - **L, large moves.** Every held name whose return on the window bars is above +100% or below -50% is listed with both bars. Nothing is changed. The losses are listed too, because a bad bar at a window start is the exit of one period and the entry of the next. An exit filled at the last traded price gets the same test: these topics book a fill of any size, and the `ltp` block lists each fill above +100% or below -50% (`ltp.large_moves`) and flags it on the fill.

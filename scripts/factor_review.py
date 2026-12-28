@@ -107,15 +107,18 @@ def terms(fh):
 
 
 def _fill_problems(res, listed, cfg):
-    """Check both exit methods' fills against the file's list and the current list for its version."""
-    code = cfg.get("fill_hand")
+    """Check both exit methods' fills against the file's list, the current list for its version and, where the file
+    lists them, the main book's holdings."""
+    code, fills = cfg.get("fill_hand"), (res.get("ltp") or {}).get("fills") or []
     if (listed is None) != (code is None):
         return [f"data checks {cfg['version']} {'without its' if listed is None else 'with a'} fill list"]
     if listed is None:
-        return []
+        return [f"data checks {cfg['version']} with a fill booked by hand"] if any(f.get("hand") for f in fills) else []
     out = [] if terms(listed) == terms(code) else ["the recorded fill-list terms aren't the code's: rerun the leg"]
     own, entries = _keys(listed["entries"]), _hand_by_span(code["entries"])
-    for fill in (res.get("ltp") or {}).get("fills", []):
+    held = {(h["symbol"], r["rebalance_date"], r["exit_date"]): h["return"]
+            for r in res["period_data"] for h in r.get("holdings_full", ())}
+    for fill in fills:
         span = _fill_span(fill)
         name = f"fill {span[0]} {span[1]}"
         hand = fill.get("hand") or {}
@@ -129,8 +132,11 @@ def _fill_problems(res, listed, cfg):
             continue
         if span not in own:
             out.append(f"{name} isn't on the file's own fill list: rerun the leg")
-        booked = entry["booked"] if entry["kind"] == "rebuilt" else fill["ltp"] / fill["entry_price"] - 1
-        if hand.get("check") != "hand" or hand.get("kind") != entry["kind"] or hand.get("booked") != _sig(booked):
+        raw = (fill["ltp"] - fill["entry_price"]) / fill["entry_price"]   # as filter_returns works it out
+        booked = entry["booked"] if entry["kind"] == "rebuilt" else raw
+        if hand.get("check") != "hand" or hand.get("kind") != entry["kind"] or hand.get("booked") != _sig(booked) \
+                or hand.get("listed_return_adj") != entry["return_adj"] \
+                or held.get(span, round(booked, 6)) != round(booked, 6):
             out.append(f"{name} not booked as listed: rerun the leg")
     return out
 

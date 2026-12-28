@@ -4159,24 +4159,32 @@ def fill_list_failures(m=du):
 GONE = ("GONE.ST", date(2012, 7, 1), date(2013, 7, 1))
 
 
-def fill_file(cfg, kind="rebuilt", booked=0.01, check_="hand", method="ltp"):
-    """flags_file()'s leg on cfg with one LTP fill, GONE.ST's -50% of 2012, booked by hand (kind None: not booked)."""
+def fill_file(cfg, kind="rebuilt", booked=0.01, check_="hand", method="ltp", prices=(100.0, 50.0), held=None):
+    """flags_file()'s leg on cfg with one LTP fill, GONE.ST's -50% of 2012 (or from prices), booked by hand (kind None:
+    not booked). held: the return holdings_full gives it."""
     res = flags_file((), cfg["factor_hand"])
     res["data_checks"]["rules"]["fill_hand"] = copy.deepcopy(cfg["fill_hand"])
     if method == "drop":
         return res
-    hand = {"check": check_, "kind": kind, "booked": booked, "return_adj": -0.5, "listed_return_adj": -0.5, "range": None}
+    entry, last = prices
+    ret = (last - entry) / entry
+    hand = {"check": check_, "kind": kind, "booked": booked, "return_adj": du._sig(ret),
+            "listed_return_adj": round(ret, 6), "range": None}
     res.update(exit_method=method, ltp={"fills": [{
-        "symbol": GONE[0], "entry_date": GONE[1].isoformat(), "exit_date": GONE[2].isoformat(), "entry_price": 100.0,
-        "ltp": 50.0, **({"hand": hand} if kind else {})}]})
+        "symbol": GONE[0], "entry_date": GONE[1].isoformat(), "exit_date": GONE[2].isoformat(), "entry_price": entry,
+        "ltp": last, **({"hand": hand} if kind else {})}]})
+    if held is not None:
+        row = next(r for r in res["period_data"] if r["rebalance_date"] == GONE[1].isoformat())
+        row["holdings_full"] = [{"symbol": GONE[0], "return": held}]
     return res
 
 
 def fill_review_failures(fr=None):
     """factor_review.problems on a dc-4 file's fills: one booked as listed passes, on an ltp or a both file, and so does
     a drop file, which has none. Refused: a dc-4 file with no fill list and a dc-1 or dc-3 file with one; recorded terms
-    that aren't the code's; a hand_stale fill; a listed fill left unbooked, booked at another value or kind, or off the
-    file's own list; and a booking whose span left the code's list or moved its exit date."""
+    that aren't the code's; a hand_stale fill; a listed fill left unbooked, booked at another value or kind, checked
+    against another reviewed return, booked otherwise in holdings_full, or off the file's own list; a booking whose span
+    left the code's list or moved its exit date; and a fill booked by hand on a version with no fill list."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -4191,9 +4199,11 @@ def fill_review_failures(fr=None):
         change(res["data_checks"])
         return res
 
-    def as_version(v, keep_hand):
+    def as_version(v, keep_hand, keep_fills=True):
         def change(dcb):
             dcb["version"] = v
+            if not keep_fills:
+                dcb["rules"].pop("fill_hand")
             if not keep_hand:
                 dcb["rules"].pop("factor_hand")
             else:
@@ -4201,12 +4211,24 @@ def fill_review_failures(fr=None):
         return edited(change)
 
     unlisted_there = edited(lambda dcb: dcb["rules"]["fill_hand"].update(entries=[]))
+    prices = (10.24, 11.44)   # (last - entry) / entry and last / entry - 1 round apart at six digits
+    gain = (prices[1] - prices[0]) / prices[0]
+    edge = fill_cfg((fill_row(*GONE, gain, kind="real"),))
     for label, cfg, res, want in (
             ("booked as listed", listed, good, None), ("a both file", listed, fill_file(listed, method="both"), None),
             ("a drop file", listed, fill_file(listed, method="drop"), None),
             ("a real entry", real, fill_file(real, kind="real", booked=-0.5), None),
             ("a kept entry", kept, fill_file(kept, kind="kept", booked=-0.5), None),
             ("an unlisted fill", empty, fill_file(empty, kind=None), None),
+            ("held as booked", listed, fill_file(listed, held=0.01), None),
+            ("held at the fill's own return", listed, fill_file(listed, held=-0.5),
+             "fill GONE.ST 2012-07-01 not booked as listed"),
+            ("a real entry at a rounding edge", edge, fill_file(edge, kind="real", booked=du._sig(gain), prices=prices,
+                                                               held=round(gain, 6)), None),
+            ("another reviewed return", fill_cfg((fill_row(*GONE, -0.65),)), good,
+             "fill GONE.ST 2012-07-01 not booked as listed"),
+            ("a dc-3 file with a booked fill", listed, as_version("dc-3", True, False), "with a fill booked by hand"),
+            ("a dc-1 file with a booked fill", listed, as_version("dc-1", False, False), "with a fill booked by hand"),
             ("no fill list", listed, edited(lambda dcb: dcb["rules"].pop("fill_hand")), "without its fill list"),
             ("a dc-3 file with one", listed, as_version("dc-3", True), "with a fill list"),
             ("a dc-1 file with one", listed, as_version("dc-1", False), "with a fill list"),
@@ -4230,6 +4252,23 @@ def fill_review_failures(fr=None):
         if (probs != []) if want is None else not any(want in p for p in probs):
             f.append(f"{label}: {probs}, want {want}")
     return f
+
+
+def without_moved_checks(base, head):
+    """Both files re-dumped without what a move onto another data checks version rewrites, when the two versions
+    differ: the version, its hand lists (rules.factor_hand and rules.fill_hand) and the ltp block's fill_hand counts.
+    Every other key, each other rule included, must still match. Otherwise both as given."""
+    b, h = json.loads(base), json.loads(head)
+    if b.get("data_checks", {}).get("version") == h.get("data_checks", {}).get("version"):
+        return base, head
+    for d in (b, h):
+        dcb = d.get("data_checks", {})
+        dcb.pop("version", None)
+        for k in ("factor_hand", "fill_hand"):
+            dcb.get("rules", {}).pop(k, None)
+        for k in [k for k in d.get("ltp", {}) if k.startswith("fill_hand_")]:
+            d["ltp"].pop(k)
+    return json.dumps(b, indent=2).encode(), json.dumps(h, indent=2).encode()
 
 
 def fill_topic_failures(topic, src, tmp, mod_src=None):
@@ -4462,7 +4501,14 @@ FILL_FR_MUTANTS = {
     "an unbooked fill passes": ('hand = fill.get("hand") or {}', 'hand = fill.get("hand") or {}\n        if not hand: continue'),
     "a fill booked at another value passes": (' or hand.get("booked") != _sig(booked)', ""),
     "a fill booked as another kind passes": (' or hand.get("kind") != entry["kind"]', ""),
-    "a real or kept fill can book another return": ('else fill["ltp"] / fill["entry_price"] - 1', 'else hand.get("booked")'),
+    "a real or kept fill can book another return": ("else raw", 'else hand.get("booked")'),
+    "a fill's return worked out another way": ('(fill["ltp"] - fill["entry_price"]) / fill["entry_price"]',
+                                               'fill["ltp"] / fill["entry_price"] - 1'),
+    "a fill checked against another reviewed return passes": (
+        ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
+    "a fill held at another return passes": (
+        " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
+    "an older version's booked fill passes": ('if any(f.get("hand") for f in fills) else []', "if False else []"),
     "a fill missing from the file's list passes": ("if span not in own:", "if False:"),
     "a fill removed from the code's list passes": ("if hand:", "if False:"),
     "a fill whose exit moved passes": ("entries.get(span)",

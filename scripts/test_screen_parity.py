@@ -1231,7 +1231,8 @@ def main_backtest(topic, tmp, modname):
 
 def typed_results_failures():
     """Each TYPED or WINDOW topic's run on NYSE and OSL on priced_source, as on its TYPED_MAIN and as now: results with
-    periods, for a LISTED or WINDOW topic an invested one, and the same JSON."""
+    periods, for a LISTED or WINDOW topic an invested one, and the same JSON, apart from the lag_rule block or the data
+    checks version a topic moved to since (without_lag_block, tdc.without_moved_checks)."""
     out = []
     for topic in sorted({*TYPED, *WINDOW}):
         flags = WINDOW_FLAGS if topic in WINDOW else ()
@@ -1247,6 +1248,7 @@ def typed_results_failures():
                         got[i], problem = without_lag_block(mod, got[i])
                         if problem:
                             out.append(f"{topic} {ex}: {problem}")
+                got = tdc.without_moved_checks(*got)
                 if topic in (*LISTED, *WINDOW) and not invested(json.loads(got[0])):
                     out.append(f"{topic} {ex}: no invested period on the priced fixture")
                 elif got[0] != got[1]:
