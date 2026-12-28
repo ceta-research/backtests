@@ -122,7 +122,7 @@ The results above come from the code before its port, and the topic's rerun repl
 
 - **Run window:** the July grid runs from 2000 to the latest close, with a partial final period (`--end-date latest|YYYY-MM-DD`, or `--end-year YYYY` for a grid that ends in that year). See [METHODOLOGY.md](../METHODOLOGY.md#run-window).
 - **Universe:** ordinary shares under universe rules ur-5 (ur-4 plus twenty-five lines on its hand list), with its line starts, line ends and lookback clips. The rerun's results files store ur-5, and the first of them freezes it.
-- **Data checks dc-3** in place of the 200% return cap: the market-cap floor, the tie-break and the cost tier read the checked cap.
+- **Data checks dc-4** replace the 200% return cap. The market-cap floor, the tie-break and the cost tier read the checked cap. The backtest books reviewed last-traded-price fills by hand.
 - **Lag rule lr-3-listed:** the payout, cash-flow and market-cap rows are read from the day their figures were due to be public, not 45 days after the period end, and never before the line's first bar.
 - **Costs:** the size tiers are converted to the leg's currency, and only real trades are charged (`"turnover": "trades"`), so a results file needs `--full-holdings`.
 - **The streak rules:** a rise must beat 0.01%, one-off payments on a sourced list keep only their ordinary part, a split the vendor's `adjDividend` missed is re-based, a factor-only rise counts only where a split explains it, and an isolated raw row is repaired from its neighbours. Every change is listed under `dividend_streak` in the results. [METHODOLOGY.md](../METHODOLOGY.md#filing-and-selection-rules-rerun-topics) has the rules.

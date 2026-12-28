@@ -499,7 +499,7 @@ def hand_failures(mod):
                        f"net {v['net_move']} (every candidate {v['net_move_every_candidate']}), hand_booked "
                        f"{v.get('hand_booked')}")
     for kind, check, method in (("rebuilt", "hand", "ltp"), ("real", "hand", "ltp"), ("rebuilt", "hand_stale", "ltp"),
-                                ("rebuilt", "hand", "drop")):
+                                ("rebuilt", "hand", "drop"), ("rebuilt", "hand", "both")):
         res_v, bars_v, splits_v = with_fill_hand(fixture(V_LEG), "V", P1[0], check, kind)
         res_v["exit_method"] = method
         v = mod.check_leg(res_v, bars_v, splits_v, [])
@@ -841,9 +841,10 @@ MUTANTS = {
         ("raise ValueError(f\"{s}'s windows alone need a query over {max_len} characters\")", "pass")],
     "a hand-booked span rebuilt": [("hand, every, booked = hand_booked(res), [], []",
                                     "hand, every, booked = {}, [], []")],
-    "a hand_stale span left out too": [('if e["check"] == "hand"}', 'if e["check"].startswith("hand")}')],
-    "a hand event matched on its symbol alone": [('{(e["symbol"], e["rebalance_date"][:10]): e["kind"]',
-                                                  '{e["symbol"]: e["kind"]'),
+    "hand bookings on fills ignored": [("hand_events(res)", '(res.get("data_checks") or {}).get("events", [])')],
+    "a hand_stale span left out too": [('hand_events(res) if e["check"] == "hand"', 'hand_events(res)')],
+    "a hand event matched on its symbol alone": [('(e["symbol"], e["rebalance_date"][:10]): e["kind"] for e in hand_events',
+                                                  'e["symbol"]: e["kind"] for e in hand_events'),
                                                  ('hand.get((i["symbol"], i["rebalance"]))', 'hand.get(i["symbol"])')],
     "a real entry left among the candidates": [('calls = set(not_artifact) | real', "calls = set(not_artifact)")],
     "a real entry left out of the every-candidate net": [('if kind != "rebuilt":', 'if kind in (None, "kept"):')],

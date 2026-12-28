@@ -911,7 +911,7 @@ INSTRUMENT_RECORD = "instrument_scan/legs.json"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
 DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
-DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
+DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "FILL_HAND", "DataChecks",
             "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
             "window_backtest", "checked_metrics_sql", "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql",
             "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",

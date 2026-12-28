@@ -49,7 +49,7 @@ from data_utils import (query_parquet, get_prices, RunWindow, typed_if_empty, PR
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, utc_date, load_line_ccy, SUBUNIT_CURRENCY,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map,
-                        DATA_CHECKS_V3, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
+                        DATA_CHECKS_V4, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, checked_metrics_sql, latest_fy_sql, CAP_FAIL_TEST,
                         UniverseRules, load_universe, LagRule, LAG_RULES_V3_LISTED, UNIVERSE_RULES_V5, without_lines_sql)
 from metrics import period_accounting
@@ -68,9 +68,8 @@ DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (full prior year dividends + financials available)
 BACKTEST_START = 2000
 MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
-# No return cap: data checks dc-3 (traded bars, NVDR twins, market-cap check at the floor, the reviewed hand list)
-# clean the inputs, and every kept move over +100% or under -50% is listed in the results.
-DATA_CHECKS = DATA_CHECKS_V3
+# dc-4 replaces the return cap and books reviewed window exits and LTP fills by hand.
+DATA_CHECKS = DATA_CHECKS_V4
 UNIVERSE_RULES = UNIVERSE_RULES_V5
 LAG_RULES = LAG_RULES_V3_LISTED
 FETCH_MEMORY_MB = 4096
@@ -790,7 +789,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                data_checks="on", full_holdings=False, *, win):
     """Run backtest for a single exchange set. Returns output dict or None.
 
-    data_checks: "on" (data checks dc-3), or "uncapped" (no check and no cap: attribution only).
+    data_checks: "on" (dc-4, including reviewed LTP fills) or "uncapped" (no checks or cap, for attribution only).
     full_holdings: every invested period row also lists each booked name (holdings_full) with its one-way cost
     tier at that rebalance (cost_rate). win: the run's data_utils.RunWindow (main builds it from --end-date or
     --end-year)."""
@@ -832,8 +831,8 @@ def main():
     add_end_date_arg(parser)
     add_exit_method_arg(parser)
     parser.add_argument("--data-checks", choices=DataChecks.MODES, default="on",
-                        help="Data checks dc-3 (default on). 'uncapped' turns every check off and sets no "
-                             "return cap: the same-day attribution arm only, never published")
+                        help="Data checks dc-4 include reviewed LTP fills (default on). 'uncapped' turns every "
+                             "check off and sets no return cap for the unpublished same-day attribution run.")
     parser.add_argument("--full-holdings", action="store_true",
                         help="Also list every booked name per invested period (holdings_full: entry and exit "
                              "bars and prices, return before costs, its one-way cost tier at that rebalance), "

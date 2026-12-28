@@ -1151,6 +1151,8 @@ MUTANTS = {
         ('elif (s, r_str) in ltp_map:', "elif False:")],
     "no-holdings_full ignores hand rebuilt events": [
         ('if (s, r_str) in hand_map:', "if False:")],
+    "no-holdings_full ignores hand bookings on fills": [
+        ("hand_events(res)", '(res.get("data_checks") or {}).get("events", [])')],
     "open_daily_sql drops volume/high tie-break": [
         ("ORDER BY adjClose DESC, close DESC, volume DESC NULLS LAST, high DESC",
          "ORDER BY adjClose DESC, close DESC")],

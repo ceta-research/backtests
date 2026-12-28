@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Check F's review (data checks dc-3 on): which band flags in a results file need a hand-list entry.
+"""Check F's review of window exits from dc-3 and last-traded-price fills from dc-4.
 
-A band flag needs one when swapping its holding's return to the close basis moves its leg's excess by
-review_min_pp or more. From dc-4 the flags left off the list are bounded together too: swapped all at once they
-move it by less than joint_max_pp (data_utils.DATA_CHECKS_V4["factor_hand"]). An entry records the holding as
-rebuilt, real or kept, with its evidence: in data_utils.FACTOR_HAND, or in FACTOR_HAND_V4 for one only dc-4
-books. At a topic's onboarding and at every rerun, run every leg, run this on the leg files, review each flag it
-lists, add all the entries at once, and rerun every leg, so the topic's files carry one list. Gate 15 of
-verify_floor_guard.py refuses a committed file with any of problems() below. The list to review and its joint
-swap are printed on the newest version's bars whatever the file's.
+A window band flag needs a hand-list entry when swapping its holding to the close basis moves the leg's excess
+by review_min_pp or more. From dc-4 the unlisted flags swapped together must move it by less than joint_max_pp.
+FACTOR_HAND and the dc-4 additions in FACTOR_HAND_V4 record each decision and its evidence. Fills have a
+separate list, FILL_HAND. From dc-4 each ltp or both file records the booking on the fill itself.
+
+At onboarding and every rerun, run every leg and review the band flags listed here and the bars around each
+split in a fill's factor_check. Add the entries together and rerun every leg. Gate 15 of verify_floor_guard.py
+refuses a committed file with any of problems() below. The printed review list and joint swap use the newest
+version's thresholds regardless of the file's version.
 
 Usage: python scripts/factor_review.py RESULTS.json [RESULTS.json ...]
 """
@@ -18,7 +19,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from data_utils import DATA_CHECKS_BY_VERSION, _sig  # noqa: E402
+from data_utils import DATA_CHECKS_BY_VERSION, _fill_span, _hand_by_span, _sig  # noqa: E402
 from metrics import compute_metrics   # noqa: E402
 
 PPY = {"annual": 1, "semi-annual": 2, "quarterly": 4, "monthly": 12}
@@ -72,7 +73,7 @@ def effects(res):
 
 
 def _keys(entries):
-    return {(e["symbol"], e["rebalance_date"], e["exit_date"]) for e in entries}
+    return set(_hand_by_span(entries))
 
 
 def unlisted(res, *lists):
@@ -101,8 +102,37 @@ def next_reviews(res, flags, min_pp, max_pp):
 
 
 def terms(fh):
-    """A factor_hand block without its entries."""
+    """A hand list's rules without its entries or their hash."""
     return {k: v for k, v in fh.items() if k not in ("entries", "entries_sha256")}
+
+
+def _fill_problems(res, listed, cfg):
+    """Check both exit methods' fills against the file's list and the current list for its version."""
+    code = cfg.get("fill_hand")
+    if (listed is None) != (code is None):
+        return [f"data checks {cfg['version']} {'without its' if listed is None else 'with a'} fill list"]
+    if listed is None:
+        return []
+    out = [] if terms(listed) == terms(code) else ["the recorded fill-list terms aren't the code's: rerun the leg"]
+    own, entries = _keys(listed["entries"]), _hand_by_span(code["entries"])
+    for fill in (res.get("ltp") or {}).get("fills", []):
+        span = _fill_span(fill)
+        name = f"fill {span[0]} {span[1]}"
+        hand = fill.get("hand") or {}
+        if hand.get("check") == "hand_stale":
+            out.append(f"hand_stale {name}")
+            continue
+        entry = entries.get(span)
+        if entry is None:
+            if hand:
+                out.append(f"{name} has no entry on the fill list any more: rerun the leg")
+            continue
+        if span not in own:
+            out.append(f"{name} isn't on the file's own fill list: rerun the leg")
+        booked = entry["booked"] if entry["kind"] == "rebuilt" else fill["ltp"] / fill["entry_price"] - 1
+        if hand.get("check") != "hand" or hand.get("kind") != entry["kind"] or hand.get("booked") != _sig(booked):
+            out.append(f"{name} not booked as listed: rerun the leg")
+    return out
 
 
 def problems(res):
@@ -112,20 +142,23 @@ def problems(res):
     the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; a
     hand_stale event; an entry of the code's list whose span the file flagged, with no matching hand event (so adding
     one there forces the leg's rerun); and a hand event whose span the code's list no longer holds (so does removing
-    one)."""
+    one). _fill_problems checks the fill list and its bookings separately, including the second book of both."""
     dcb = res.get("data_checks") or {}
-    fh = (dcb.get("rules") or {}).get("factor_hand")
+    rules = dcb.get("rules") or {}
+    fh = rules.get("factor_hand")
     version = dcb.get("version", "dc-1")
     if not isinstance(version, str) or version not in DATA_CHECKS_BY_VERSION:
         return [f"unknown data checks version {version}"]
-    code = DATA_CHECKS_BY_VERSION[version].get("factor_hand")
+    cfg = DATA_CHECKS_BY_VERSION[version]
+    code = cfg.get("factor_hand")
     if (fh is None) != (code is None):
         return [f"data checks {version} {'without its' if fh is None else 'with a'} hand list"]
+    out = _fill_problems(res, rules.get("fill_hand"), cfg)
     if fh is None:
-        return []
+        return out
     if not reproduces(res):
-        return ["the leg's CAGR and excess don't reproduce from period_data"]
-    out = [] if terms(fh) == terms(code) else ["the recorded hand-list terms aren't the code's: rerun the leg"]
+        return out + ["the leg's CAGR and excess don't reproduce from period_data"]
+    out += [] if terms(fh) == terms(code) else ["the recorded hand-list terms aren't the code's: rerun the leg"]
     flags = unlisted(res, fh["entries"], code["entries"])
     out += [f"unreviewed band flag {s} {r} (excess {eff:+.3f}pp)"
             for (s, r, _), _, eff in flags if not _under(eff, fh["review_min_pp"])]
