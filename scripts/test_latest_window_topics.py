@@ -2,10 +2,10 @@
 """The topics on the run window, end to end on test_data_checks.py's synthetic SET leg.
 
   1 BYTES    each topic already on the run window at the base (defensive-quality, cyclical-timing,
-             deleveraging, asset-growth, fcf-conversion, 52-week-high), at the base ref and at HEAD with
+             deleveraging, asset-growth, fcf-conversion, 52-week-high, dividend-growth and rising-yield), at both refs with
              --end-year 2025, writes the same results files, byte for byte: drop, ltp, both and ltp with full
              holdings through run_single, and ltp through main() (--exchange SET, CetaResearch patched to the fake
-             client), 30 files. 52-week-high runs on its own copy of the leg with daily bars
+             client), 40 files. 52-week-high runs on its own copy of the leg with daily bars
              (test_data_checks.wh52_source). fcf-conversion's and 52-week-high's are compared with
              data_checks.rules.factor_hand taken out (HAND_LIST_OUT), since a topic's results PR grows the
              hand list, and a topic whose lag rule is new or of another version at HEAD without that block and its
@@ -27,7 +27,8 @@
                drop, ltp and both pass gate_ltp's stage-a and the results scanners
                latest equals the pin apart from end_date_requested and the data_end keys
                main() takes --end-date; a run held in cash (too few screened, or too few buyable at
-               entry) marks its partial row too; the data checks read the end date's bars
+               entry) marks its partial row too and rounds each benchmark return to six places.
+               The data checks read the end date's bars
   3 SCRIPTS  the moved topics call no generate_rebalance_dates
   4 MUTANTS  each wiring of the run window in defensive-quality, broken in a copy, fails a check
 
@@ -36,7 +37,6 @@ Usage:  python scripts/test_latest_window_topics.py [--base REF]   (REF defaults
 import argparse
 import ast
 import contextlib
-import importlib.util
 import io
 import json
 import math
@@ -46,6 +46,7 @@ import sys
 import tarfile
 import tempfile
 from datetime import date, timedelta
+from unittest.mock import patch
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
@@ -56,6 +57,7 @@ import data_utils as du   # noqa: E402
 import scan_results_invariant as sri   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 from gate_ltp import check_stage_a, first_diff   # noqa: E402
+from window_mutants import mutated   # noqa: E402
 
 TOPICS = ("defensive-quality", "cyclical-timing", "deleveraging", "asset-growth", "fcf-conversion", "52-week-high",
           "dividend-growth", "rising-yield")
@@ -95,6 +97,9 @@ import duckdb_threads
 sys.path.pop(0)
 sys.path[:0] = [tree, os.path.join(tree, "scripts")]
 import data_utils, metrics
+if os.path.exists(os.path.join(tree, "window_backtest.py")):
+    import window_backtest
+    assert os.path.realpath(window_backtest.__file__).startswith(os.path.realpath(tree))
 import test_data_checks as tdc
 for m in (data_utils, metrics, tdc):
     assert os.path.realpath(m.__file__).startswith(os.path.realpath(tree)), m.__file__
@@ -102,7 +107,8 @@ head = hasattr(data_utils, "RunWindow")
 synthetic = tdc.synthetic_source()
 for topic, src in (("defensive-quality", tdc.defensive_source()), ("cyclical-timing", synthetic),
                    ("deleveraging", synthetic), ("asset-growth", tdc.asset_growth_source()),
-                   ("fcf-conversion", tdc.fcf_source()), ("52-week-high", tdc.wh52_source())):
+                   ("fcf-conversion", tdc.fcf_source()), ("52-week-high", tdc.wh52_source()),
+                   ("dividend-growth", tdc.dg_source()), ("rising-yield", tdc.ry_source())):
     for run_mode, full in (("drop", False), ("ltp", False), ("both", False), ("ltp", True)):
         tdc.run_topic(topic, src, run_mode, "on", out, full_holdings=full)
     mod = tdc.load_topic(topic)
@@ -225,7 +231,7 @@ def bytes_failures(ref, tmp):
         if p.returncode:
             return [f"the {side} runs failed: {log[-2000:]}"]
     names = sorted(os.listdir(outs["base"]))
-    if names != sorted(os.listdir(outs["head"])) or len(names) != 30:
+    if names != sorted(os.listdir(outs["head"])) or len(names) != 5 * len(TOPICS):
         return [f"files differ: base {names}, head {sorted(os.listdir(outs['head']))}"]
     for n in names:
         a, b = without_moved_lag(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
@@ -409,18 +415,48 @@ def window_failures(topic, mod_of, src, tmp, tag="", full_check=True):
     return f + cash_failures(topic, mod_of, src, tmp)
 
 
+def benchmark_failures(mod):
+    """Cover missing and high-precision benchmarks on all three paths before run_leg filters the rows."""
+    dates = [END - timedelta(days=i) for i in range(3, -1, -1)]
+    picks = [(f"S{i}", 1e9, 0.15) for i in range(mod.MIN_STOCKS)]
+    mod.screen_stocks = lambda con, day, *a, **k: [] if day == dates[0] else picks
+    mod.get_prices = lambda con, symbols, day, **k: {} if day == dates[1] else dict.fromkeys(symbols, 10.0)
+    value = -0.007518998899003764
+    f = []
+    for win in (du.RunWindow.typed(2025), du.RunWindow(end_date=END)):
+        for bench in (None, value):
+            mod.get_benchmark_return = lambda *a, **k: bench
+            rows = mod.run_backtest(None, dates, 0, use_costs=False, win=win)
+            rounded = round(bench, 6) if bench is not None else None
+            cash = bench if win.legacy else rounded
+            got = [(r["entry_buyable"], r["spy_return"]) for r in rows]
+            want = [(None, cash), (0, cash), (mod.MIN_STOCKS, rounded)]
+            if got != want:
+                f.append(f"benchmark on cash and invested rows: {got}, want {want}")
+    return f
+
+
 def cash_failures(topic, mod_of, src, tmp, tag=""):
     """A run held in cash marks its partial row too, through both cash branches: too few names screened
     (MIN_STOCKS raised), and too few buyable at entry (entry_buyable replaced), whose data checks read the
     end date's bars."""
     f = []
-    for name, patch in (("cash.screen", {"MIN_STOCKS": 10 ** 6}),
-                        ("cash.buyable", {"entry_buyable": lambda *a, **k: 0})):
+    for name in ("cash.screen", "cash.buyable"):
         mod = mod_of()
-        for k, v in patch.items():
-            setattr(mod, k, v)
-        c = run(mod, topic, src, "ltp", window(src, "pin"), tmp, name + tag, full=False)
+        if name == "cash.screen":
+            mod.MIN_STOCKS = 10 ** 6
+            change = contextlib.nullcontext()
+        else:
+            change = patch.object(mod.window_backtest, "entry_buyable", return_value=0)
+        with change:
+            c = run(mod, topic, src, "ltp", window(src, "pin"), tmp, name + tag, full=False)
         last = c["period_data"][-1]
+        entry = date.fromisoformat(PARTIAL[FREQ.get(topic, "annual")]["entry_day"])
+        expected = round(bench_close(src, END) / bench_close(src, entry) - 1, 6)
+        if last["spy_return"] != expected or any(r["stocks_held"] or
+                (r["spy_return"] is not None and r["spy_return"] != round(r["spy_return"], 6))
+                for r in c["period_data"]):
+            f.append(f"{topic} {name}: expected an all-cash run with six-decimal benchmarks, last {expected}")
         if (last.get("partial"), last.get("fraction"), last["stocks_held"], c["full_periods"]) != \
                 (True, PARTIAL[FREQ.get(topic, "annual")]["fraction"], 0, c["n_periods"] - 1):
             f.append(f"{topic} {name}: partial row {last.get('partial')} {last.get('fraction')} {last['stocks_held']}")
@@ -447,11 +483,16 @@ def scripts_failures():
 
 # ---------------------------------------------------------------- 4 mutants
 
-MUTANTS = [   # (name, old text, new text) in defensive-quality's script: each must fail a window check
+MUTANTS = [   # (name, old text, new text) in the shared run or defensive-quality's fetch
     ("benchmark exit priced next day", "offset_days=offset_days, exit_offset_days=x_off)", "offset_days=offset_days)"),
+    ("cash benchmark not rounded", "cash_benchmark = bench_return if win.legacy else _six(bench_return)",
+     "cash_benchmark = bench_return"),
+    ("missing benchmark zero-filled", "round(value, 6) if value is not None else None",
+     "round(value, 6) if value is not None else 0.0"),
+    ("legacy cash benchmark rounded", "bench_return if win.legacy else _six(bench_return)", "_six(bench_return)"),
     ("stock exits priced next day", "exit_prices = get_prices(con, symbols, exit_date, offset_days=x_off)",
      "exit_prices = get_prices(con, symbols, exit_date, offset_days=offset_days)"),
-    ("rows unmarked", "    win.mark(results)\n", "\n"),
+    ("rows unmarked", "        win.mark(results)\n", "\n"),
     ("fetch past the end date", "end = win.fetch_end(d, 11)", "end = d + timedelta(days=11)"),
     ("data checks read the next day", "held=True,\n                  exit_offset_days=x_off)", "held=True)"),
     ("the cash branch's data checks read the next day", "held=False,\n                      exit_offset_days=x_off)",
@@ -464,23 +505,15 @@ MUTANTS = [   # (name, old text, new text) in defensive-quality's script: each m
 
 def mutant_failures(src, tmp):
     f = []
-    path = tdc.load_topic("defensive-quality").__file__
-    text = open(path).read()
+    topic = "defensive-quality"
+    src_text = open(tdc.load_topic(topic).__file__).read()
     for i, (name, old, new) in enumerate(MUTANTS):
-        if text.count(old) != 1:
-            f.append(f"mutant {name}: anchor found {text.count(old)} times")
+        def mod_of():
+            with mutated(src_text, [(old, new)]) as text:
+                return tdc.topic_from_text(text, tmp, f"dq_mut{i}")
+        # Resolve the anchors outside the crash handler. A missing anchor must fail the test.
+        if benchmark_failures(mod_of()):
             continue
-        d = os.path.join(tmp, f"mut{i}", "defensive-quality")
-        os.makedirs(d)
-        mpath = os.path.join(d, os.path.basename(path))
-        with open(mpath, "w") as fh:
-            fh.write(text.replace(old, new))
-
-        def mod_of(mpath=mpath, i=i):
-            spec = importlib.util.spec_from_file_location(f"dq_mut{i}", mpath)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
         try:
             caught = (window_failures("defensive-quality", mod_of, src, tmp, tag=f".m{i}", full_check=False)
                       or cash_failures("defensive-quality", mod_of, src, tmp, tag=f".m{i}"))
@@ -502,6 +535,8 @@ def main():
         for x in lag_strip_failures() + bytes_failures(ref, tmp):
             check(False, x)
         print("2 WINDOW")
+        for x in benchmark_failures(tdc.load_topic("defensive-quality")):
+            check(False, x)
         srcs = sources()
         for t in TOPICS:
             try:

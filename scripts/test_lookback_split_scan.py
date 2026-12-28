@@ -483,7 +483,7 @@ def check_lookback_clip_and_duplicates(mod, bt):
     con.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?, ?)", rows)
     ur = du.UniverseRules(bt.UNIVERSE_RULES)
     ur.sector_rows([{"symbol": "GETY", "non_ordinary": None, "cik": None}])
-    clips = {s: ur.starts[s][0] for s in ur.clips}
+    clips = ur.clip_days()
     frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END"], bt, clips=clips)
     dup_seqs = mod.daily_sequences(con, ["DUP_SPLIT"], set())
     dup_tested = mod.test_split_rows(dup_seqs, [{"symbol": "DUP_SPLIT", "date": split_d, "numerator": 2, "denominator": 1}])

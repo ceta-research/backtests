@@ -497,6 +497,9 @@ def results_key_failures(topic, drop=None):
     for name in RESULT_FILES.get(topic, ("backtest.py",)):
         with open(os.path.join(ROOT, topic, name)) as fh:
             text = fh.read()
+        if "return window_backtest.run_leg(" in text:
+            with open(os.path.join(ROOT, "window_backtest.py")) as shared:
+                text = shared.read()
         if drop:
             check(drop in text, f"mutant target {drop!r} not in {topic}/{name}")
             text = text.replace(drop, "")

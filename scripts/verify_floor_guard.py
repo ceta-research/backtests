@@ -118,6 +118,7 @@ SCOPE_ALLOW = {
     "dividend_yield.py",
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
+    "window_backtest.py",   # the shared period loop and leg reporting
     # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
     "defensive-quality/screen.py",
     "asset-growth/screen.py",
@@ -424,8 +425,27 @@ def topics():
     return sorted(p.parent.name for p in ROOT.glob("*/backtest.py"))
 
 
+def window_call(tree, caller, target):
+    """The adapter's return of the shared runner, so the gates follow the code it actually runs."""
+    for fn in tree.body:
+        if isinstance(fn, ast.FunctionDef) and fn.name == caller:
+            for stmt in fn.body:
+                if isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.Call) and (
+                        ast.unparse(stmt.value.func) == f"window_backtest.{target}"):
+                    return stmt.value
+
+
+def with_window_run(tree, shared=None):
+    """Include the shared run in a caller's floor, holdings, funnel and data-checks gates."""
+    if not window_call(tree, "run_backtest", "run_periods"):
+        return tree
+    if shared is None:
+        shared = ast.parse((ROOT / "window_backtest.py").read_text())
+    return ast.Module(body=tree.body + shared.body, type_ignores=[])
+
+
 def parse(topic):
-    return ast.parse((ROOT / topic / "backtest.py").read_text())
+    return with_window_run(ast.parse((ROOT / topic / "backtest.py").read_text()))
 
 
 def floors(tree):
@@ -891,7 +911,8 @@ DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECK
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
 DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "DataChecks",
             "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
-            "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql", "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
+            "window_backtest", "checked_metrics_sql", "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql",
+            "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
             "SAME_BARS_MIN_WINDOWS", "same_bars_twin", "same_bars_pairs")
 DC_KWARGS = ("twin_key", "traded_only")
 RAW_FLOOR = re.compile(r"\bmarketCap\s*>\s*\?")
@@ -913,6 +934,8 @@ def dc_uses(tree):
             out.append((n.lineno, n.attr))
         elif isinstance(n, ast.alias) and n.name in DC_NAMES:
             out.append((n.lineno, f"import {n.name}"))
+        elif isinstance(n, ast.ImportFrom) and n.module == "window_backtest":
+            out.append((n.lineno, "from window_backtest"))
         elif isinstance(n, ast.keyword) and n.arg in DC_KWARGS:
             out.append((n.lineno, f"{n.arg}="))
         elif (isinstance(n, ast.keyword) and n.arg == "max_single_return"
@@ -1444,11 +1467,36 @@ def _sql_strings(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
 
 
-def dc_wiring(tree, n_floors):
+def dc_wiring(tree, n_floors, shared=None):
     """(lineno, why) for an opted-in topic whose wiring is incomplete (see the gate 15 header)."""
+    def passes(call, key):
+        return call and any(k.arg == key and getattr(k.value, "id", None) == key for k in call.keywords)
+
+    periods = window_call(tree, "run_backtest", "run_periods")
+    leg = window_call(tree, "run_single", "run_leg")
+    tree = with_window_run(tree, shared)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    same_bars = any(what.removeprefix("import ") in DC_SAME_BARS for _, what in dc_uses(tree))
     out = [(n.lineno, "MAX_SINGLE_RETURN is still defined or read") for n in ast.walk(tree)
            if isinstance(n, ast.Name) and n.id == "MAX_SINGLE_RETURN"]
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    if periods or leg:
+        for call, name in ((periods, "run_periods"), (leg, "run_leg")):
+            if not passes(call, "dc"):
+                out.append((0, f"missing window_backtest.{name} with dc=dc"))
+        if not passes(periods, "MIN_STOCKS") or not passes(periods, "MIN_ENTRY_PRICE"):
+            out.append((0, "run_periods does not use the topic's floors"))
+        if not passes(periods, "exit_method") or not leg or not any(
+                isinstance(a, ast.Name) and a.id == "exit_method" for a in leg.args):
+            out.append((0, "the shared run isn't passed the resolved exit method"))
+        if leg and not any(k.arg == "run_backtest" and (
+                isinstance(k.value, ast.Name) and k.value.id == "run_backtest" or
+                isinstance(k.value, ast.Call) and _callee(k.value) == "partial" and k.value.args
+                and getattr(k.value.args[0], "id", None) == "run_backtest") for k in leg.keywords):
+            out.append((0, "run_leg isn't given the topic's run_backtest"))
+        if sum(_callee(c) == "checked_metrics_sql" for c in calls) != n_floors:
+            out.append((0, "each floor needs its checked metrics SELECT"))
+        if same_bars and not passes(leg, "ur"):
+            out.append((0, "run_leg does not pass ur for the same-bars check"))
     for c in calls:
         if _callee(c) != "filter_returns":
             continue
@@ -1469,22 +1517,26 @@ def dc_wiring(tree, n_floors):
             out.append((0, f"never calls {fn}"))
     for c in calls:   # dc-2's rule S reaches LTP fills only through the topic's DataChecks cfg
         v = next((k.value for k in c.keywords if k.arg == "cfg"), None)
-        if _callee(c) == "LtpExits" and not (isinstance(v, ast.Attribute) and v.attr == "cfg"):
+        if _callee(c) == "LtpExits" and not (v and ast.unparse(v) == "dc.cfg"):
             out.append((c.lineno, "LtpExits without cfg=dc.cfg: its fills would not follow the topic's data checks"))
-    books = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_backtest"]
-    n_fr, n_hand = (sum(1 for b in books for c in ast.walk(b) if isinstance(c, ast.Call) and _callee(c) == fn)
-                    for fn in ("filter_returns", "hand"))
+    books = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("run_backtest", "run_periods")]
+    book_calls = [c for b in books for c in ast.walk(b) if isinstance(c, ast.Call)]
+    n_fr = sum(_callee(c) == "filter_returns" for c in book_calls)
+    n_hand = sum(ast.unparse(c.func) == "dc.hand" for c in book_calls)
     if n_fr != n_hand:   # dc-3's hand list books after each filter_returns, the both-branch's included
         out.append((0, f"{n_hand} dc.hand call(s) for {n_fr} filter_returns call(s) in run_backtest"))
-    runs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_single"]
+    runs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("run_single", "run_leg")]
     for fn in ("fetch_data_via_api", "run_backtest"):
         inner = [c for r in runs for c in ast.walk(r) if isinstance(c, ast.Call) and _callee(c) == fn]
-        if not inner or not all(any(k.arg == "dc" for k in c.keywords) for c in inner):
+        if not inner or not all(passes(c, "dc") for c in inner):
             out.append((0, f"run_single does not pass dc= to {fn}: the checks would default off"))
-    if any(what.removeprefix("import ") in DC_SAME_BARS for _, what in dc_uses(tree)):
+        # Gate 14 can't resolve the topic callback passed to run_leg as a parameter.
+        if leg and fn == "run_backtest" and not all(passes(c, "exit_method") for c in inner):
+            out.append((0, "run_leg does not forward exit_method to run_backtest"))
+    if same_bars:
         is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                               and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
-                              and c.func.attr == "same_bars" and any(k.arg == "ur" for k in c.keywords))
+                              and c.func.attr == "same_bars" and passes(c, "ur"))
         sb_vars = set()
         for r in runs:
             for n in ast.walk(r):
@@ -1697,7 +1749,7 @@ FIRST_BAR_RULE = re.compile(r"^LAG_RULES\s*=\s*LAG_RULES_V3_LISTED\s*$", re.M)
 AVAIL_LOWER = re.compile(r"\bavail_epoch\s*(?:>=?|BETWEEN\b)|<=?\s*(?:\w+\.)?avail_epoch\b", re.I)
 
 
-def first_bar_census(files, opted, exempt, pair_sql=""):
+def first_bar_census(files, opted, exempt, **shared_sql):
     """Gate 20's adoption, exemption and age-limit problems as (topic, reason) pairs."""
     users = {name for name, src in files.items() if FIRST_BAR_RULE.search(src)}
     out = [(name, "uses lr-3-listed outside FIRST_BAR_TOPICS") for name in sorted(users - opted)]
@@ -1706,7 +1758,7 @@ def first_bar_census(files, opted, exempt, pair_sql=""):
     out += [(name, "in both FIRST_BAR_TOPICS and FIRST_BAR_EXEMPT") for name in sorted(opted & exempt.keys())]
     out += [(name, "listed, but no such backtest") for name in sorted((opted | exempt.keys()) - files.keys())]
     reads = {name: files[name] for name in sorted(users)}
-    reads["data_utils.py fiscal_year_pair_sql"] = pair_sql
+    reads.update({f"data_utils.py {name}": sql for name, sql in shared_sql.items()})
     out += [(name, "age limit on avail_epoch") for name, src in reads.items() if AVAIL_LOWER.search(src)]
     return out
 
@@ -1951,7 +2003,7 @@ def main():
     # They are never compared. That is what preserves the honest full-window
     # cash rate: Norway sat in cash for 84 of 95 rebalances, not 84 of the 50
     # that ^OSEAX (which starts 2013-03-05) happened to price.
-    py_files = sorted(ROOT.glob("*/*.py"))
+    py_files = sorted(ROOT.glob("*/*.py")) + [ROOT / "window_backtest.py"]
     wrong, checked = [], 0
     for f in py_files:
         src = f.read_text()
@@ -2682,7 +2734,7 @@ def main():
     stray15, wiring15, used15 = [], [], {}
     for f in sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("*/*.py")):
         rel = str(f.relative_to(ROOT))
-        if rel.startswith("scripts/") or rel == "data_utils.py":
+        if rel.startswith("scripts/") or rel in ("data_utils.py", "window_backtest.py"):
             continue
         src = f.read_text()
         if not any(k in src for k in DC_NAMES + DC_KWARGS + ("max_single_return", "MAX_SINGLE_RETURN", "filter_returns")):
@@ -3219,7 +3271,12 @@ def main():
             fails.append(("gate 19 census probe", label))
 
     # ---- gate 20: first-bar rule adoption
-    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT, data_utils.fiscal_year_pair_sql(0))
+    shared20 = {
+        "fiscal_year_pair_sql": data_utils.fiscal_year_pair_sql(0),
+        "latest_fy_sql": data_utils.latest_fy_sql("t", "x", "x", "public"),
+        "checked_metrics_sql": data_utils.checked_metrics_sql(age="public"),
+    }
+    bad20 = first_bar_census(files19, FIRST_BAR_TOPICS, FIRST_BAR_EXEMPT, **shared20)
     pending20 = files19.keys() - FIRST_BAR_TOPICS - FIRST_BAR_EXEMPT.keys()
     print(f"20 FIRSTBAR   {len(FIRST_BAR_TOPICS)} adopted, {len(FIRST_BAR_EXEMPT)} exempt, "
           f"{len(pending20)} pending, {len(bad20)} problems")
@@ -3231,7 +3288,7 @@ def main():
     ready20 = 'LAG_RULES = LAG_RULES_V3_LISTED\nq = "WHERE avail_epoch <= ? AND public_epoch > ?"\n'
     clean20 = {"ready": ready20, "event": plain, "waiting": plain}
     opted20, exempt20 = {"ready"}, {"event": "Event study"}
-    problems = first_bar_census(clean20, opted20, exempt20)
+    problems = first_bar_census(clean20, opted20, exempt20, **shared20)
     if problems:
         print(f"    SELF-TEST FAIL: gate 20 faults a clean census: {problems}")
         fails.append(("gate 20 false positive", problems))
@@ -3241,7 +3298,9 @@ def main():
             *[(f"age limit {cut}", first_bar_census({**clean20, "ready": ready20 + cut}, opted20, exempt20))
               for cut in ("avail_epoch > ?", "m.avail_epoch >= ?", "? < avail_epoch", "? <= m.avail_epoch",
                           "avail_epoch BETWEEN ? AND ?")],
-            ("shared age limit", first_bar_census(clean20, opted20, exempt20, "avail_epoch > 0")),
+            *[(f"age limit in {name}", first_bar_census(clean20, opted20, exempt20,
+                                                       **{name: sql.replace("public_epoch", "avail_epoch")}))
+              for name, sql in shared20.items()],
             ("unlisted user", first_bar_census({**clean20, "waiting": ready20}, opted20, exempt20)),
             ("missing rule", first_bar_census({**clean20, "ready": plain}, opted20, exempt20)),
             ("listed twice", [why for _, why in first_bar_census(clean20, opted20, {**exempt20, "ready": "Event study"})

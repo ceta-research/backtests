@@ -250,8 +250,7 @@ def wh52_source():
     and high equal to it; AAA from 0.50, under the entry floor through D + 11. HOME's WH_SPIKE bar: no volume, its
     high ten times its close."""
     src = cf.source_db()
-    cf.rule_columns(src)
-    src.execute("ALTER TABLE profile ADD COLUMN industry VARCHAR")
+    cf.rule_columns(src, version=4)
     name_lines(src)
     src.execute("ALTER TABLE stock_eod ADD COLUMN high DOUBLE")
     src.execute("DELETE FROM stock_eod")
@@ -2944,6 +2943,10 @@ def day_off(mod):
 def own_gate(mod):
     """run_backtest as it was: its own signal and selector calls, no select."""
     old = cyc_old().run_backtest
+    # The old loop imported its pricing and cost helpers itself. Keep today's selectors and spies.
+    for name in old.__code__.co_names:
+        if name in old.__globals__:
+            vars(mod).setdefault(name, old.__globals__[name])
     mod.run_backtest = types.FunctionType(old.__code__, vars(mod), "run_backtest", old.__defaults__)
     return mod
 

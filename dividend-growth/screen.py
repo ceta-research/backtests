@@ -19,73 +19,25 @@ Usage:
     python3 dividend-growth/screen.py --preset us --csv
 """
 
-import argparse
-import contextlib
 import os
 import sys
-from datetime import datetime, timezone
+from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cr_client import CetaResearch
-from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold
-from data_utils import DataChecks, UniverseRules
-from backtest import DATA_CHECKS, UNIVERSE_RULES, fetch_data_via_api, screen_stocks
+import backtest
+import screens
 
 
-def screen(client, exchanges, day=None, verbose=False):
-    """The picks on day (today in UTC when None) on these exchanges, before the entry test and cash rule:
-    [(symbol, cap_used, streak)] in rank order, [] when the leg has no data."""
-    day = day or datetime.now(timezone.utc).date()
-    mktcap_min = get_mktcap_threshold(exchanges)
-    dc, ur = DataChecks("on", DATA_CHECKS), UniverseRules(UNIVERSE_RULES)
-    con = fetch_data_via_api(client, exchanges, [day], verbose=verbose, mktcap_min=mktcap_min, dc=dc, ur=ur)
-    if con is None:
-        return []
-    try:
-        return screen_stocks(con, day, mktcap_min, dc=dc, ur=ur)
-    finally:
-        con.close()
+screen = partial(screens.live_screen, backtest, checks=backtest.DataChecks)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Dividend Growth screen (live): the backtest's 30 picks today, "
-                                                 "before its entry test")
-    parser.add_argument("--exchange", type=str, help="Exchange code(s), comma-separated (e.g. SHZ,SHH)")
-    parser.add_argument("--preset", type=str, choices=sorted(EXCHANGE_PRESETS.keys()), help="Exchange preset")
-    parser.add_argument("--api-key", type=str, help="API key (or set CR_API_KEY env var)")
-    parser.add_argument("--base-url", type=str)
-    parser.add_argument("--csv", action="store_true", help="Output as CSV")
-    parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args()
-
-    if args.preset:
-        exchanges = EXCHANGE_PRESETS[args.preset]["exchanges"]
-    elif args.exchange:
-        exchanges = [e.strip().upper() for e in args.exchange.split(",")]
-    else:
-        exchanges = ["NYSE", "NASDAQ", "AMEX"]
-
-    cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
-    day = datetime.now(timezone.utc).date()
-    with contextlib.redirect_stdout(sys.stderr):
-        book = screen(cr, exchanges, day, verbose=args.verbose)
-
-    if args.csv:
-        print("rank,symbol,market_cap,streak")
-        for i, (s, cap, streak) in enumerate(book, 1):
-            print(f"{i},{s},{cap},{streak}")
-        return
-    print(f"Dividend Growth Screen: {', '.join(exchanges)} on {day}")
-    print(f"Universe: ordinary shares (universe rules ur-5), market cap over "
-          f"{get_mktcap_threshold(exchanges) / 1e9:g}B in the reporting currency (data checks dc-3)")
-    print(f"Signal: a run of yearly dividend rises ending in {day.year - 1}, payout 0-80%, FCF > 0\n")
-    if not book:
-        print("No qualifying stocks found.")
-        return
-    print(f"{'Rank':>4}  {'Symbol':<14} {'MCap (B)':>12} {'Streak':>7}")
-    for i, (s, cap, streak) in enumerate(book, 1):
-        print(f"{i:>4}  {s:<14} {cap / 1e9:>12.2f} {streak:>7}")
-    print("\nData: Ceta Research (FMP financial data warehouse)")
+    screens.live_main(
+        screen, "Dividend Growth",
+        "a run of yearly dividend rises ending in {year}, payout 0-80%, FCF > 0",
+        f"{'MCap (B)':>12} {'Streak':>7}",
+        lambda i, s, cap, streak: f"{i:>4}  {s:<14} {cap / 1e9:>12.2f} {streak:>7}",
+        universe="ur-5", csv_field="streak")
 
 
 if __name__ == "__main__":
