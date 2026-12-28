@@ -247,6 +247,8 @@ def load_isin_map(client, con, exchanges, sym_filter_sql, verbose=False):
     return n
 
 
+# Profile can give a symbol several rows. Select the same nonblank ISIN wherever the leg groups them.
+ISIN_PER_SYMBOL_SQL = "MIN(NULLIF(UPPER(TRIM(isin)), ''))"
 _DEDUP_TRADED_TABLE = contextvars.ContextVar("_dedup_traded_table", default=None)
 
 
@@ -307,7 +309,7 @@ def isin_dedup_sql(candidates_sql, target_date, offset_days, min_entry_price,
                          {traded_order}CASE WHEN _i.live THEN 0 ELSE 1 END, CASE WHEN _i.home THEN 0 ELSE 1 END,
                          _c.symbol) AS _isin_rn
             FROM ({candidates_sql}) _c
-            LEFT JOIN (SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) AS isin,
+            LEFT JOIN (SELECT symbol, {ISIN_PER_SYMBOL_SQL} AS isin,
                               BOOL_OR(isActivelyTrading) AS live, BOOL_OR(home_ccy) AS home
                        FROM {isin_table} GROUP BY symbol) _i ON _i.symbol = _c.symbol
             LEFT JOIN (SELECT symbol, adjClose FROM {prices_table}
@@ -2396,7 +2398,7 @@ def mark_nvdr_twins(con, table="isin_map"):
     con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS class_twin BOOLEAN")   # ur-2's twins (mark_class_twins)
     con.execute(f"""
         UPDATE {table} AS t SET sec_key = o.isin, nvdr = TRUE
-        FROM (SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) AS isin FROM {table} GROUP BY symbol) o
+        FROM (SELECT symbol, {ISIN_PER_SYMBOL_SQL} AS isin FROM {table} GROUP BY symbol) o
         WHERE t.symbol LIKE '%-R.BK'
           AND o.symbol = LEFT(t.symbol, LENGTH(t.symbol) - 5) || '.BK'
           AND o.isin IS NOT NULL
@@ -2422,7 +2424,7 @@ def _twin_ranked_sql(candidates_sql, target_date, offset_days, min_entry_price, 
                          CASE WHEN _i.live THEN 0 ELSE 1 END, CASE WHEN _i.home THEN 0 ELSE 1 END,
                          _c.symbol) AS _isin_rn
             FROM ({candidates_sql}) _c
-            LEFT JOIN (SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) AS isin,
+            LEFT JOIN (SELECT symbol, {ISIN_PER_SYMBOL_SQL} AS isin,
                               BOOL_OR(isActivelyTrading) AS live, BOOL_OR(home_ccy) AS home,
                               MIN(sec_key) AS sec_key, BOOL_OR(nvdr) AS nvdr, BOOL_OR(class_twin) AS class_twin
                        FROM {isin_table} GROUP BY symbol) _i ON _i.symbol = _c.symbol
@@ -3225,13 +3227,13 @@ class DataChecks:
             cols = {r[0] for r in con.execute(f"DESCRIBE {isin_table}").fetchall()}
             if "sec_key" in cols:
                 sec_keys = {s: k for s, k in con.execute(
-                    f"SELECT symbol, COALESCE(MIN(sec_key), MIN(NULLIF(UPPER(TRIM(isin)), '')), symbol) "
+                    f"SELECT symbol, COALESCE(MIN(sec_key), {ISIN_PER_SYMBOL_SQL}, symbol) "
                     f"FROM {isin_table} WHERE symbol IN ({syms}) GROUP BY symbol").fetchall()}
                 for s in lines:
                     sec_keys.setdefault(s, s)
             else:
                 isin = {s: i for s, i in con.execute(
-                    f"SELECT symbol, MIN(NULLIF(UPPER(TRIM(isin)), '')) FROM {isin_table} "
+                    f"SELECT symbol, {ISIN_PER_SYMBOL_SQL} FROM {isin_table} "
                     f"WHERE symbol IN ({syms}) GROUP BY symbol").fetchall() if i}
         starts = {s: d for s, (d, _) in ur.starts.items()} if ur is not None else {}
         ends = {s: d for s, (d, _) in ur.ends.items()} if ur is not None else {}

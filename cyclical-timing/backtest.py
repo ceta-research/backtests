@@ -52,6 +52,7 @@ from data_utils import (LagRule, LAG_RULES_V3_LISTED, PRIOR_FY_MIN_DAYS, PRIOR_F
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, isin_dedup_sql, load_isin_map,
+                        ISIN_PER_SYMBOL_SQL,
                         DATA_CHECKS_V1, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
                         load_splits, empty_cap_check, checked_metrics_sql, latest_fy_sql, CAP_FAIL_TEST)
 from metrics import period_accounting
@@ -151,7 +152,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         con.close()
         return None
     print(f"  Cyclical universe: {n_profiles} symbols")
-    # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
+    # Both the signal and the picks use the ISIN. Only the picks use trading and currency flags.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
     if checks:   # check N: SET NVDR lines share their ordinary line's security key
         dc.record_twins_linked(mark_nvdr_twins(con))
@@ -257,6 +258,16 @@ def _signal_sql(cap_test, events=False):
     "km.cap_used > ?", or CAP_FAIL_TEST for M's events (which also need km_epoch and raw_cap)."""
     cols = ("rc.symbol, km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else
             "rc.symbol,\n            (rc.rev_current - rp.rev_prior) / rp.rev_prior AS rev_growth_yoy")
+    # Check M reports every excluded line. For the signal, choose the newest eligible FY per security
+    # without using the holdings screen's future entry prices. Keep symbols and ISINs in separate keys.
+    isin_join = "" if events else f"""
+        LEFT JOIN (SELECT symbol, {ISIN_PER_SYMBOL_SQL} AS isin FROM isin_map GROUP BY symbol) i
+            ON i.symbol = rc.symbol"""
+    dedup = "" if events else """
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY i.isin IS NULL, COALESCE(i.isin, rc.symbol)
+            ORDER BY rc.filing_epoch DESC, rc.symbol
+        ) = 1"""
     return f"""
         WITH {REVENUE_YEARS},
         km AS ({checked_metrics_sql()})
@@ -265,10 +276,10 @@ def _signal_sql(cap_test, events=False):
         FROM rev_current rc
         JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.rn = 1
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
-        JOIN profile_cache pc ON rc.symbol = pc.symbol
+        JOIN profile_cache pc ON rc.symbol = pc.symbol{isin_join}
         WHERE rc.rn = 1
           AND {cap_test}
-          AND (rc.rev_current - rp.rev_prior) / rp.rev_prior BETWEEN -0.99 AND 10.0
+          AND (rc.rev_current - rp.rev_prior) / rp.rev_prior BETWEEN -0.99 AND 10.0{dedup}
     """
 
 
@@ -276,7 +287,7 @@ def compute_expansion_signal(con, target_date, mktcap_min, dc=None):
     """Check if cyclical expansion signal is active at target_date.
 
     Returns (is_expanding: bool, expansion_ratio: float, n_qualifying: int)
-    where expansion_ratio = fraction of stocks with positive YoY revenue growth.
+    where expansion_ratio = fraction of qualifying securities with positive YoY revenue growth.
     dc (data_utils.DataChecks) records the names check M took out of the signal (signal_cap).
     """
     target_epoch = utc_epoch(target_date)
