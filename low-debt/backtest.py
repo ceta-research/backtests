@@ -262,6 +262,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
             FROM income_cache
             WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
+        -- The year before ends at least 300 days earlier and no filing lag exceeds 180 days, so it is readable too.
         inc_prev AS ({prior_fy_sql("income_cache", income, ("netIncome", "grossProfit", "revenue"), income_order)}),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,

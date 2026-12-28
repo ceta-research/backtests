@@ -104,9 +104,10 @@ YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
               "working-capital": ("bs_cache", "inc_cache", "metrics_cache", "ratios_cache"),
               "deleveraging": ("ratios_cache",), "cyclical-timing": ("revenue_cache",)}
 # The lines of a NYSE leg on D that pass every test on their own newest year (fy_rows' figures, read off by hand):
-# fcf-growth's D/E under 1.5, market-share's margin over 5%, working-capital's ratio under 0.5 and margin over 10%.
+# fcf-growth's D/E under 1.5, market-share's margin over 5%, working-capital's ratio under 0.5 and margin over 10%, and
+# cyclical-timing's cap floor.
 COUNTED = {"fcf-growth": "02356", "industry-leader": "01234567", "market-share": "013467", "working-capital": "036",
-           "deleveraging": "01234567", "cyclical-timing": "01234567"}
+           "deleveraging": "01234567", "cyclical-timing": "12457"}
 # The topics that need a group of three before they compare a line with it, and the test that keeps unpaired lines out.
 GROUPS = {"industry-leader": "p.prior_revenue > 0", "market-share": "rp.prior_revenue > 0"}
 # The FY reads of a topic that reads the rows made public in the 400 days to the rebalance: {cache: its cut's text}.
@@ -1339,7 +1340,7 @@ def prior_year(mod, topic):
     check(got and not none, f"{topic}: the leg's own rows give the book {got}, and the guard records {none}")
     check(two == got, f"{topic}: with a second row a day before each newest year's the book is {two}, not {got}")
     check(older == got, f"{topic}: with an older row in the window too the book is {older}, not {got}")
-    counted, held = [f"L{n}" for n in COUNTED[topic]], {r[0] for r in got}
+    counted, held = [f"L{n}" for n in COUNTED[topic]], {r[0] for r in got} - {"signal"}
     for days, paired in ((299, False), (300, True), (430, True), (431, False)):
         at, seen = with_rows(before, days)
         want = (got, {}) if paired else ([], dict.fromkeys(counted, "no_prior_in_window"))
@@ -1381,8 +1382,9 @@ def guard_block(mod, topic):
     the leg's oldest year, and the switched line's at the last."""
     rows = leg(topic, [("NYSE", "USD", None)], D)
     rows["stock_eod"] += [{**r, "symbol": "SPY"} for r in rows["stock_eod"] if r["symbol"] == LINES[0]]
-    guard, before = SeenGuard(), fy_end("NYSE", D.year - 2).isoformat()
-    book(mod, topic, {**rows, **{t: [r for r in rows[t] if r["date"] > before] for t in FY_TABLES}}, ["NYSE"], 0, guard=guard)
+    guard, before = SeenGuard(), fy_end("NYSE", D.year - 2).isoformat()     # the newest year at the last rebalance
+    book(mod, topic, {**rows, **{t: [r for r in rows[t] if r["date"] == before] for t in FY_TABLES}}, ["NYSE"], 0,
+         date(D.year - 1, 7, 1), guard=guard)
     check(guard.rows, f"{topic}: no line passes the tests on its newest year")
     line = guard.rows[0][0]
     for t in FY_TABLES:

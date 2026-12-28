@@ -14,7 +14,7 @@ Companies that cut their debt-to-equity ratio by at least 10% in a year while st
 
 **Sorting:** largest D/E reduction first. Top 30.
 
-**D/E change** = (D/E latest fiscal year - D/E prior fiscal year) / D/E prior fiscal year. Each row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The latest row is the newest one made public in the 400 days to the rebalance date; the prior row is the newest one ending 300 to 430 days before it. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public, and took the newest row at least 410 days old as the prior one.
+**D/E change** = (D/E latest fiscal year - D/E prior fiscal year) / D/E prior fiscal year. Each row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The latest row is the newest one made public in the 400 days to the rebalance date; the prior row is the newest one ending 300 to 430 days before it, in the same reporting currency. A company with none isn't used, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test. The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public, and took the newest row at least 410 days old as the prior one.
 
 ## Parameters
 
