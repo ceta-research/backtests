@@ -4787,8 +4787,8 @@ ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") +
                             ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
                             ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
 NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
-    # fifteen lines under the issuer's plain name, a guarantor's for TPGXL and GFZ, on the common's CIK (closes over the
-    # 60 days to 2026-12-28, or to the line's last bar)
+    # twenty-one lines under the issuer's plain name, a guarantor's for TPGXL and GFZ, on the CIK of the company's main
+    # line (closes over the 60 days to 2026-12-28, or to the line's last bar)
     ("METCI", "notes", "Ramaco Resources' 8.250% senior notes due 2030 (its prospectus supplement of July 2025), its "
                        "own ISIN on METC's CIK: closes 24.38 to 24.99 against METC's 5.35 to 7.43"),
     ("NSLRL", "notes", "Neostellar Capital's 6.00% notes due 2026 (its 10-Q for September 2026), on NSLR's CIK, the "
@@ -4796,7 +4796,7 @@ NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
                        "6.15"),
     ("OXSQG", "notes", "Oxford Square Capital's 5.50% notes due 2028 (its 10-K for 2022), its own ISIN on OXSQ's "
                        "CIK: closes 23.95 to 24.44 against OXSQ's 0.53 to 0.94"),
-    ("OXSQH", "notes", "Oxford Square Capital's 7.75% notes due 2030 (its pricing release of July 2025), its own "
+    ("OXSQH", "notes", "Oxford Square Capital's 7.75% notes due 2030 (its pricing term sheet of 2025-07-31), its own "
                        "ISIN on OXSQ's CIK: closes 24.26 to 24.90 against OXSQ's 0.53 to 0.94"),
     ("TPGXL", "notes", "TPG Operating Group II's 6.950% junior subordinated notes due 2064 under its guarantor's "
                        "name (the prospectus supplement of February 2024), its own ISIN on TPG's CIK: closes 19.27 "
@@ -4816,9 +4816,9 @@ NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
                       "its own ISIN on ELAN's CIK: last bar 2023-02-08, closes 18.43 to 21.82 against ELAN's 11.49 "
                       "to 14.58"),
     ("GFZ", "debentures", "AAG Holding's 7.25% senior debentures due 2034, guaranteed by American Financial Group "
-                          "and redeemed in July 2012 (its prospectus supplement of January 2004; QuantumOnline's "
-                          "directory gives the ticker), on AFG's CIK with no ISIN: bars from 2004-01-30 to "
-                          "2012-06-28, closes 25.14 to 25.39 against AFG's 37.77 to 40.25"),
+                          "(AFG's 10-K for 2008) and redeemed in July 2012 (AFG's prospectus supplement of June 2012); "
+                          "QuantumOnline's directory gives the ticker; on AFG's CIK with no ISIN: bars from 2004-01-30 "
+                          "to 2012-06-28, closes 25.14 to 25.39 against AFG's 37.77 to 40.25"),
     ("NMFCL", "notes", "New Mountain Finance's 5.75% notes due 2023, NMFX on the NYSE until September 2020 and "
                        "redeemed on 2021-03-08 (its 10-Q for March 2021), its own ISIN on NMFC's CIK: last bar "
                        "2021-03-08, closes 25.21 to 25.75 against NMFC's 11.45 to 12.86"),
@@ -4831,6 +4831,22 @@ NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
     ("TPVY", "notes", "TriplePoint Venture Growth's 5.75% notes due 2022, redeemed on 2021-04-05 (its 8-K of "
                       "2021-03-05), its own ISIN on TPVG's CIK: last bar 2021-04-01, closes 25.24 to 25.49 against "
                       "TPVG's 13.69 to 15.13"),
+    ("PFXNL", "notes", "PhenixFIN's 6.125% notes due 2023, redeemed on 2023-01-17 (its 10-K for 2023), on PFX's CIK "
+                       "with no ISIN: last bar 2023-01-13, closes 24.94 to 25.35 against PFX's 31.05 to 35.46"),
+    ("AEFC", "notes", "Aegon Funding Company's 5.10% subordinated notes due 2049, guaranteed by Aegon (its prospectus "
+                      "supplement of October 2019), its own ISIN on AEG's CIK: closes 17.00 to 18.14 against AEG's "
+                      "7.84 to 8.74"),
+    ("BEPJ", "notes", "Brookfield BRP Holdings (Canada)'s 7.250% perpetual subordinated notes, guaranteed by "
+                      "Brookfield Renewable Partners (its Form 8-A of March 2024), its own ISIN on BEP's CIK: closes "
+                      "20.25 to 22.34 against BEP's 28.65 to 36.46"),
+    ("BIPI", "notes", "BIP Bermuda Holdings I's 5.125% perpetual subordinated notes, guaranteed by Brookfield "
+                      "Infrastructure Partners (the prospectus supplement of January 2022), its own ISIN on BIP's CIK: "
+                      "closes 14.52 to 15.65 against BIP's 37.32 to 51.24"),
+    ("BIPJ", "notes", "Brookfield Infrastructure Finance's 7.250% subordinated notes due 2084, guaranteed by "
+                      "Brookfield Infrastructure Partners (the prospectus supplement of May 2024), its own ISIN on "
+                      "BIP's CIK: closes 19.42 to 22.93 against BIP's 37.32 to 51.24"),
+    ("SPME", "preferred", "Sound Point Meridian Capital's 7.875% Series B preferred due 2030 (its pricing release of "
+                          "July 2025), its own ISIN on SPMC's CIK: closes 24.06 to 24.75 against SPMC's 5.50 to 7.08"),
     ("BNY", "reused ticker", "A BlackRock New York municipal fund's bars near $10 run to 2026-02-09 and its rows "
                              "to July 2025. Bank of New York Mellon's first row is FY2025's and its first bar "
                              "2026-05-21. BK holds the bank to 2026-06-25."),

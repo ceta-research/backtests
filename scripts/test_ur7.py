@@ -2,8 +2,8 @@
 """Offline tests for the universe rules ur-7 (UNIVERSE_RULES_V7), on test_universe_rules.py's helpers.
 
 ur-7 is ur-6 with a KOSDAQ listing rule (kosdaq_line: a KSC line that no longer trades and whose code has a KOSDAQ
-line, trading or not), sixteen more hand-list lines (BNY, and the notes and units in PLAIN_NAMED, each beside its
-issuer's common), the six companies that moved to KOSPI on the keep list, BCE-PY.TO off it and off the line ends
+line, trading or not), 22 more hand-list lines (BNY, and those in PLAIN_NAMED, each beside its issuer's common where
+ur-7 keeps that), the six companies that moved to KOSPI on the keep list, BCE-PY.TO off it and off the line ends
 (BCE.TO holds BCE's history now), six line starts, two line ends, four lookback clips and its own line-end text.
 PROFILE_V7 holds rows for each reason and for the lines beside them that stay: companies that moved to KOSPI, still
 trading or stopped, a line with its flag missing, a code on a third exchange. A name rule (us_note_name) removes US
@@ -33,14 +33,18 @@ from test_universe_rules import (PROFILE_SR1, REFS, SCREEN_FINDS, added_mutants,
                                  hand_list_failures, leg_row, line_end_mutants, line_start_mutants, listed_for, without)
 
 BASE = "87508d6"   # the commit ur-7 was added on
-# notes and units under the issuer's plain name, each with its kind and its issuer's common, which stays
+# notes, units and a preferred under the issuer's plain name, each with its kind and its issuer's common, which stays
+# (None where another ur-7 rule removes the issuer's main line: an ADR, a partnership or a fund)
 PLAIN_NAMED = {"METCI": ("notes", "METC"), "NSLRL": ("notes", "NSLR"), "OXSQG": ("notes", "OXSQ"),
                "OXSQH": ("notes", "OXSQ"), "TPGXL": ("notes", "TPG"), "TRNI": ("notes", "TRIN"),
                "BOKFL": ("notes", "BOKF"), "CPTAG": ("notes", "LRFC"), "CPTAL": ("notes", "LRFC"),
                "ELAT": ("units", "ELAN"), "GFZ": ("debentures", "AFG"), "NMFCL": ("notes", "NMFC"),
-               "RILYH": ("notes", "RILY"), "TCBIL": ("notes", "TCBI"), "TPVY": ("notes", "TPVG")}
+               "RILYH": ("notes", "RILY"), "TCBIL": ("notes", "TCBI"), "TPVY": ("notes", "TPVG"),
+               "PFXNL": ("notes", "PFX"), "AEFC": ("notes", None), "BEPJ": ("notes", None),
+               "BIPI": ("notes", None), "BIPJ": ("notes", None), "SPME": ("preferred", None)}
 # those lines and commons that no longer trade
-STOPPED = {"BOKFL", "CPTAG", "CPTAL", "LRFC", "ELAT", "GFZ", "NMFCL", "RILYH", "TCBIL", "TCBI", "TPVY"}
+STOPPED = {"BOKFL", "CPTAG", "CPTAL", "LRFC", "ELAT", "GFZ", "NMFCL", "RILYH", "TCBIL", "TCBI", "TPVY",
+           "PFXNL"}
 NEW_KNOWN = {**{s: kind for s, (kind, _) in PLAIN_NAMED.items()}, "BNY": "reused ticker", **SCREEN_FINDS}
 # hand-list lines the name rule removes with no hand list: ur-6's and sr-1's
 BY_NAME = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
@@ -151,6 +155,13 @@ NOTES_V7 = [
     ("TCBI", "NASDAQ", "Texas Capital Bancshares, Inc.", "Banks - Regional", None, None),
     ("TPVY", "NYSE", "TriplePoint Venture Growth BDC Corp.", "Asset Management", KNOWN, None),
     ("TPVG", "NYSE", "TriplePoint Venture Growth BDC Corp.", "Asset Management", None, None),
+    ("PFXNL", "NASDAQ", "PhenixFIN Corporation", "Asset Management", KNOWN, None),
+    ("PFX", "NASDAQ", "PhenixFIN Corporation", "Asset Management", None, None),
+    ("AEFC", "NYSE", "Aegon Funding Company LLC", "Insurance - Diversified", KNOWN, None),
+    ("BEPJ", "NYSE", "Brookfield BRP Holdings (Canada", "Renewable Utilities", KNOWN, None),
+    ("BIPI", "NYSE", "BIP Bermuda Holdings I Limited", "Specialty Business Services", KNOWN, None),
+    ("BIPJ", "NYSE", "Brookfield Infrastructure Finance ULC", "Diversified Utilities", KNOWN, None),
+    ("SPME", "NYSE", "Sound Point Meridian Capital, Inc.", "Asset Management", KNOWN, None),
     # notes on no version's hand list
     ("PBB", "NYSE", "Prospect Capital Corporation NT 061524", "Asset Management", NOTE, None),
     ("PBC", "NYSE", "Prospect Capital Corporation 6.", "Asset Management", NOTE, None),
@@ -436,7 +447,7 @@ def config_mutants():
         "an issue cited": lambda es: tuple((s, k, e + " #123" if s == "METCI" else e) for s, k, e in es)})
     out.update(added_mutants(7, (shape_failures,), (reason_failures,), {
         **{f"{s} off the hand list": without(s) for s in NEW_KNOWN}, "BK listed for BNY": listed_for("BNY", "BK"),
-        **{f"{common} listed for {s}": listed_for(s, common) for s, (_, common) in PLAIN_NAMED.items()},
+        **{f"{common} listed for {s}": listed_for(s, common) for s, (_, common) in PLAIN_NAMED.items() if common},
         "METC listed beside METCI": lambda es: (*es, ("METC", "notes", "x"))}))
     for key, name, days in (("line_starts", "LINE_STARTS_V7", NEW_STARTS), ("line_ends", "LINE_ENDS_V7", NEW_ENDS)):
         for s in days:

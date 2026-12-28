@@ -2136,7 +2136,7 @@ fell on the day it converted from an LP.
 ### Notes and certificates no rule sees
 
 **Status:** open for the lines below under ur-1, ur-2 and ur-3; six lines fcf-conversion's books
-held are on ur-3's hand list. sr-1 removes them all but the fifteen that ur-7 alone lists: KKRS
+held are on ur-3's hand list. sr-1 removes them all but the 21 that ur-7 alone lists: KKRS
 through ur-6's hand list, which it takes in, and KTH, NSS, NYMTL and the other US notes below through
 its own. ur-7 removes them all, through both lists and its own entries.
 
@@ -2156,8 +2156,11 @@ sr-1's, removes KTH, DHCNL, OPINL, WHLRL, ADAMH and NYMTL.
 The probe behind ur-2's trust and LP rule read US names with trust, LP, partners, LLC or
 royalty in them, so a note under another name isn't covered.
 
-ur-7 alone removes fifteen more US lines that carry the issuer's plain name, through its hand list
-(METHODOLOGY.md, ur-7): fourteen notes or debentures and ELAT, a line of tangible equity units.
+ur-7 alone removes 21 more US lines that carry the issuer's plain name, through its hand list
+(METHODOLOGY.md, ur-7): nineteen notes or debentures, ELAT's tangible equity units and SPME, a
+preferred. Two committed US books show one held: 52-week-high's AEFC from 2021-01-01 to 2021-04-01,
+and cash-conversion's ELAT from April 2022 to its last bar in February 2023. A file that lists no
+holdings can't show one.
 
 ### The prior-year pair
 
