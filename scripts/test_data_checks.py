@@ -4953,7 +4953,7 @@ GATE15_RESULTS_MUTANTS = {
                                            '(r.get("rebalance_date") or "") >= BCE_PY_FROM'),
     "an exit on the day itself let through": ('(r.get("exit_date") or "") >= BCE_PY_FROM',
                                               '(r.get("exit_date") or "") > BCE_PY_FROM'),
-    "holdings_full not read": ('| {h.get("symbol") for h in row.get("holdings_full") or []}', ''),
+    "holdings_full not read": ("held_symbols(r)", 'held_symbols({**r, "holdings_full": []})'),
     "a stated cost convention not checked": ('if isinstance(cm, dict) and "turnover" in cm:', "if False:"),
     "a file that states no convention checked too": ('if isinstance(cm, dict) and "turnover" in cm:',
                                                      "if isinstance(cm, dict):"),
