@@ -15,6 +15,7 @@ Gates:
   5 HOLDINGS   no invested-branch holdings expression still reads the pre-filter list
   6 SCOPE      nothing outside */backtest.py and scripts/ is modified
   7 CASHCOUNT  cash is counted over `executed`, never over the metrics window
+ 7b COHORT     six annual strategies count both books over all executed rows
   8 ACCOUNTING every accounting dict takes its counts from period_accounting()
   9 DENOMINATOR no cash percentage divides by the metrics window
  10 BINDING    every period_accounting() call site actually imports the callee
@@ -72,6 +73,7 @@ import factor_review   # noqa: E402  (gate 15 on results with a hand list)
 from factor_review import held_symbols   # noqa: E402
 from data_utils import LAG_RULES_BY_VERSION, LAG_RULES_V1, LagRule, get_local_benchmark   # noqa: E402  (gate 15 on lag-rule results)
 from rebuild_comparison import lean   # noqa: E402  (gate 15 on a comparison's nodes)
+from scan_results_invariant import COHORTS   # noqa: E402  (gate 7b)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLOOR_NAMES = ("MIN_STOCKS", "MIN_PORTFOLIO_STOCKS")
@@ -1730,6 +1732,158 @@ def yield_census(files, screens, opted, pending):
     return out
 
 
+def _one_binding(fn, name):
+    values = _bound(fn, name)
+    return values[0] if len(values) == 1 else None
+
+
+def cohort_helper_problems(source):
+    """Check the small shared loop too. A benchmark condition would silently narrow all six."""
+    fn = next((f for f in ast.parse(source).body
+               if isinstance(f, ast.FunctionDef) and f.name == "cohort_period_accounting"), None)
+    if not fn:
+        return ["missing cohort_period_accounting"]
+    expected = ast.parse('sum((p.get(key + "_ltp", p[key]) if ltp else p[key]) == 0 for p in periods)', mode="eval")
+    count = _one_binding(fn, "count")
+    acct = _one_binding(fn, "acct")
+    if (_bound(fn, "periods") or count is None or ast.dump(count) != ast.dump(expected.body)
+            or not isinstance(acct, ast.Call) or _callee(acct) != "period_accounting"
+            or [ast.unparse(a) for a in acct.args] != ["periods", "valid", "count"]):
+        return ["count zero survivors over periods and pass the full grid to period_accounting"]
+    return []
+
+
+def _subscript_keys(target):
+    """Follow a write through nested maps, ignoring reads inside an index expression."""
+    while isinstance(target, ast.Subscript):
+        yield target.slice
+        target = target.value
+
+
+def _cohort_producer_problem(fn):
+    """Keep the original list from the first executed rebalance through the return."""
+    if not fn:
+        return "missing run_backtest"
+    loops = [s for s in fn.body if isinstance(s, ast.For)]
+    start = next((s for s in fn.body if isinstance(s, ast.Assign) and ast.unparse(s) == "periods = []"), None)
+    if not start or len(loops) != 1 or start.lineno >= loops[0].lineno:
+        return "run_backtest must start with an empty periods list before the rebalance loop"
+    loop = loops[0]
+    parents = {child: node for node in ast.walk(fn) for child in ast.iter_child_nodes(node)}
+    if ([n for n in parents if isinstance(n, ast.Return)] != [fn.body[-1]]
+            or ast.unparse(fn.body[-1]) != "return periods"):
+        return "run_backtest must return all periods unchanged"
+
+    # A date with no scores can skip the pricing step. Once priced, even a
+    # missing benchmark must flow straight into an unconditional append.
+    prices = [n for n in parents if isinstance(n, ast.Call) and _callee(n) == "get_benchmark_return"]
+    if len(prices) != 1 or prices[0] is not _one_binding(fn, "spy_ret") or parents[prices[0]] not in loop.body:
+        return "run_backtest must compute the benchmark in the rebalance loop"
+    i = loop.body.index(parents[prices[0]]) + 1
+    append = loop.body[i].value if i < len(loop.body) and isinstance(loop.body[i], ast.Expr) else None
+    if (not isinstance(append, ast.Call) or ast.unparse(append.func) != "periods.append"
+            or len(append.args) != 1 or not isinstance(append.args[0], ast.Dict)
+            or [ast.unparse(v) for k, v in zip(append.args[0].keys, append.args[0].values)
+                if getattr(k, "value", None) == "spy_return"] != ["spy_ret"]):
+        return "run_backtest must append every period immediately after computing the benchmark"
+
+    for node, parent in parents.items():
+        if not isinstance(node, ast.Name) or node.id != "periods" or parent in (start, append.func, fn.body[-1]):
+            continue
+        if isinstance(parent, ast.Subscript) and isinstance(parent.ctx, ast.Load):
+            continue  # LTP fields are added to the row just appended.
+        if isinstance(parent, ast.Call) and ast.unparse(parent) == "len(periods)":
+            continue
+        return f"line {node.lineno} can change the periods list in run_backtest"
+
+
+def cohort_wiring(topic, source):
+    """Check the producer, builder and LTP block shared by the six annual topics."""
+    functions = {f.name: f for f in ast.parse(source).body if isinstance(f, ast.FunctionDef)}
+    build, run = functions.get("build_output"), functions.get("run_single_exchange")
+    if not build or not run:
+        return ["missing builder or runner"]
+    producer = _cohort_producer_problem(functions.get("run_backtest"))
+    problems = [producer] if producer else []
+    periods = _one_binding(run, "periods")
+    output = _one_binding(run, "output")
+    if (not isinstance(periods, ast.Call) or _callee(periods) != "run_backtest" or _bound(build, "periods")
+            or not isinstance(output, ast.Call) or _callee(output) != "build_output"
+            or not output.args or ast.unparse(output.args[0]) != "periods"):
+        problems.append("builder must receive all periods from run_backtest")
+    published = []
+    for fn in (build, run):
+        valid = _one_binding(fn, "valid")
+        if valid is None or ast.unparse(valid) != "[p for p in periods if p['spy_return'] is not None]":
+            problems.append(f"{fn.name} must keep every priced row, including a zero return")
+        if ast.unparse(fn.body[-1]) != "return output":
+            problems.append(f"{fn.name} must return its output")
+        # A later dict entry, subscript assignment or update would shadow the helper.
+        owned = {"cash_periods", "invested_periods", "total_rebalances", "n_periods", "window_label",
+                 "window_truncated", "unmeasured_periods", "measured_start", "measured_end",
+                 "requested_start", "requested_end", "benchmark_symbol", "benchmark_first_date",
+                 "cash_periods_ltp", "invested_periods_ltp"}
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Dict):
+                keys = node.keys
+                published.extend((node, value) for k, value in zip(keys, node.values)
+                                 if isinstance(k, ast.Constant) and k.value == "ltp")
+            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                keys = _subscript_keys(node)
+                if isinstance(node.slice, ast.Constant) and node.slice.value == "ltp":
+                    problems.append(f"line {node.lineno} overwrites the LTP block")
+            elif isinstance(node, ast.Call) and _callee(node) == "update":
+                keys = [ast.Constant(k.arg) for k in node.keywords]
+                if isinstance(node.func, ast.Attribute):
+                    keys.extend(_subscript_keys(node.func.value))
+                if any(k.arg == "ltp" for k in node.keywords):
+                    problems.append(f"line {node.lineno} overwrites the LTP block")
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                  and node.func.attr in {"pop", "popitem", "clear", "setdefault"}):
+                keys = _subscript_keys(node.func.value)
+            else:
+                continue
+            if any(isinstance(k, ast.Constant) and k.value in owned for k in keys):
+                problems.append(f"line {node.lineno} redefines cohort accounting")
+
+    acct = _one_binding(build, "acct")
+    record = _one_binding(build, "output")
+    if (not isinstance(acct, ast.Call) or _callee(acct) != "cohort_period_accounting"
+            or [ast.unparse(a) for a in acct.args] != ["periods", "valid", repr(COHORTS[topic])]
+            or {k.arg: ast.unparse(k.value) for k in acct.keywords}
+            != {"benchmark_symbol": "benchmark_symbol", "universe_name": "universe_name"}
+            or not isinstance(record, ast.Dict)
+            or [ast.unparse(v) for k, v in zip(record.keys, record.values) if k is None] != ["acct"]):
+        problems.append("successful output must include all cohort counts from the full grid")
+
+    ltp = next((n for n in run.body if isinstance(n, ast.If)
+                and ast.unparse(n.test) == "ltp and 'error' not in output"), None)
+    update = "block.update(cohort_period_accounting(periods, valid, output['cash_periods'], ltp=True))"
+    saved = ltp.body[-1].value if ltp and isinstance(ltp.body[-1], ast.Expr) else None
+    if (not ltp or not _one_binding(run, "block")
+            or not any(ast.unparse(s) == update for n in ltp.body if isinstance(n, ast.If)
+                       and ast.unparse(n.test) == "args.exit_method == 'both'" for s in n.body)
+            or not isinstance(saved, ast.Call) or ast.unparse(saved.func) != "output.update"
+            or len(published) != 1 or saved.args != [published[0][0]] or ast.unparse(published[0][1]) != "block"):
+        problems.append("both mode must publish the alternate counts in the saved LTP block")
+    return problems
+
+
+def cohort_problems(root):
+    problems = []
+    if len(COHORTS) != 6:
+        problems.append(("cohort census", "expected six annual strategies"))
+    for topic in (*COHORTS, "metrics"):
+        path = root / ("metrics.py" if topic == "metrics" else f"{topic}/backtest.py")
+        try:
+            src = path.read_text()
+            issues = cohort_helper_problems(src) if topic == "metrics" else cohort_wiring(topic, src)
+        except (OSError, SyntaxError) as exc:
+            issues = [str(exc)]
+        problems.extend((topic, issue) for issue in issues)
+    return problems
+
+
 # ---------------------------------------------------------------------------
 # First-bar rule (gate 20). Every backtest is in one of the two lists.
 FIRST_BAR_TOPICS = {
@@ -2058,6 +2212,12 @@ def main():
         print(f"    WRONG SCOPE: {rel} -- {why}")
     fails += [("cash scope", f"{rel}: {why}") for rel, why in wrong]
 
+    bad_cohorts = cohort_problems(ROOT)
+    print(f"7b COHORT    {len(COHORTS)} annual strategies, {len(bad_cohorts)} accounting problems")
+    for topic, why in bad_cohorts:
+        print(f"    COHORT: {topic}: {why}")
+    fails += bad_cohorts
+
     # ---- gate 8: universal adoption of the shared helper
     #
     # Scoped, not "every build_output". A build_output is IN SCOPE if the dict it
@@ -2082,12 +2242,9 @@ def main():
         structure rather than by an exemption list, so a new topic in either
         shape needs no maintenance here:
 
-        COHORT DICTS. The quintile-style topics (altman-z, asset-light,
-        cash-conversion, income-quality, margin-expansion, roe-dupont,
-        sustained-roic) emit `"cash_periods": {"high": n, "low": m}` -- a
-        mapping keyed by cohort, not a count of rebalances. There is no single
-        invested_periods to derive and no single measured window, so the helper
-        does not apply.
+        COHORT DICTS. Gate 7b checks the six annual topics sharing a single
+        benchmark window but separate cohort counts. Cash-conversion has a
+        separate per-bucket floor checked by gate 3.
 
         PASSTHROUGH READS. Merge and audit scripts copy a value straight out of
         a record already on disk (`v.get("invested_periods")`). They report what
@@ -2306,8 +2463,8 @@ def main():
     # 2 does not catch it (the call is inside run_backtest), and the dynamic
     # harness cannot reach graham-timing, sector-momentum or sector-rotation at
     # all. This static walk is the only check that covers all 66.
-    HELPERS = {"period_accounting", "warn_if_truncated",
-               "entry_buyable", "entry_buyable_prices"}
+    HELPERS = {"period_accounting", "period_window_label", "cohort_period_accounting", "cohort_period_label",
+               "warn_if_truncated", "entry_buyable", "entry_buyable_prices"}
 
     def bound_names(tree):
         """Names bound at any scope in the file: imports, defs, assignments.

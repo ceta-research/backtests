@@ -38,7 +38,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
                          utc_epoch, LagRule, LAG_RULES_V3_LISTED)
-from metrics import compute_metrics as _compute_metrics
+from metrics import cohort_period_accounting, cohort_period_label, compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, get_risk_free_rate,
@@ -420,12 +420,14 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
 
 
 def build_output(periods, universe_name, risk_free_rate, periods_per_year,
-                 benchmark_name="S&P 500"):
+                 benchmark_name="S&P 500", benchmark_symbol=None):
     """Build output dict with all tracks + analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
-    if n == 0:
-        return {"universe": universe_name, "error": "No valid periods"}
+    acct = cohort_period_accounting(periods, valid, ("safe", "distress"),
+                                    benchmark_symbol=benchmark_symbol, universe_name=universe_name)
+    if "error" in acct:
+        return {"universe": universe_name, **acct}
 
     spy_returns = [p["spy_return"] for p in valid]
 
@@ -516,9 +518,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
     avg_distress = sum(p["distress_count"] for p in valid) / n
     avg_total = sum(p["total_count"] for p in valid) / n
 
-    safe_cash = sum(1 for p in valid if p["safe_count"] == 0)
-    distress_cash = sum(1 for p in valid if p["distress_count"] == 0)
-
     output = {
         "universe": universe_name,
         "period": f"{valid[0]['year']}-{valid[-1]['year'] + 1} ({n} years)",
@@ -544,10 +543,7 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year,
             "distress": round(avg_distress, 0),
             "total": round(avg_total, 0),
         },
-        "cash_periods": {
-            "safe": safe_cash,
-            "distress": distress_cash,
-        },
+        **acct,
         "decade_breakdown": decade_results,
     }
 
@@ -585,7 +581,7 @@ def print_summary(m):
     print("\n" + "=" * 95)
     print(f"ALTMAN Z-SCORE BACKTEST: {m['universe']}")
     print("=" * 95)
-    print(f"Period: {m['period']}")
+    print(f"Period: {cohort_period_label(m)}")
     print(f"Rebalancing: {m['rebalancing']}")
     print(f"Costs: {m['transaction_costs']}")
     print(f"Excluded: {m['sector_exclusions']}")
@@ -632,7 +628,7 @@ def print_summary(m):
         print(f"  Excess CAGR: {svs['excess_cagr']:+.2f}%")
         if svs.get('information_ratio') is not None:
             print(f"  Information Ratio: {svs['information_ratio']:.3f}")
-        if svs.get('up_capture') is not None:
+        if svs.get('up_capture') is not None and svs.get('down_capture') is not None:
             print(f"  Up Capture: {svs['up_capture']:.1f}%  |  "
                   f"Down Capture: {svs['down_capture']:.1f}%")
         if svs.get('beta') is not None:
@@ -714,7 +710,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
 
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year,
-                          benchmark_name=benchmark_name)
+                          benchmark_name=benchmark_name, benchmark_symbol=benchmark_symbol)
     output.update({"lag_rule": lag.block()})
     print_summary(output)
     if ltp and "error" not in output:
@@ -732,10 +728,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
                 sub = ltp.results_block("both", valid, periods_per_year, risk_free_rate, key=f"{t}_return")
                 block[f"{t}_track"].update({k: sub[k] for k in ("drop_portfolio", "ltp_portfolio")})
         if args.exit_method == "both":
-            # cash_periods counts zero-survivor years too; this is the same count on the LTP book.
-            block["cash_periods_ltp"] = {
-                t: sum(1 for p in valid if p.get(f"{t}_count_ltp", p[f"{t}_count"]) == 0)
-                for t in ("safe", "distress")}
+            block.update(cohort_period_accounting(periods, valid, output["cash_periods"], ltp=True))
         output.update({"exit_method": args.exit_method, "ltp": block, "period_ltp_audit": [
             {"year": p["year"], **{k: v for k, v in p.items() if k.endswith("_ltp")}, **p["ltp_audit"]}
             for p in periods]})

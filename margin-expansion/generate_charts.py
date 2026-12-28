@@ -255,7 +255,7 @@ def chart_comparison_cagr(data):
     plt.tight_layout()
     add_footnotes(fig,
                   "Data: Ceta Research | Expanding margins (>+1pp vs 3yr avg), annual rebalance, equal weight",
-                  *own_index_cagr_lines(keys, verdicts), *not_ranked_lines(data, keys, verdicts))
+                  *own_index_cagr_lines(keys, verdicts), *not_ranked_lines(data, keys, verdicts, cohort="expanding"))
     out = charts_dir / "1_comparison_cagr.png"
     plt.savefig(out, dpi=150, bbox_inches="tight", facecolor="white")
     print(f"  Saved: {out}")

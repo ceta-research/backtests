@@ -59,6 +59,8 @@ def warn_if_truncated(acct, universe_name=None, stream=None):
         tail = (f". NOTHING was measured: this leg has no benchmark-priced "
                 f"period at all, so every published metric is null. The "
                 f"strategy still ran {req_a}-{req_b}.")
+    elif isinstance(acct.get("cash_periods"), dict) and measured == f"{req_a}-{req_b}":
+        tail = f". The {measured} window includes a gap in benchmark coverage."
     else:
         tail = f". Measured window is {measured}, NOT {req_a}-{req_b}."
     print(f"WARNING {who}: " + "; ".join(bits) + tail,
@@ -183,32 +185,6 @@ def period_accounting(executed, valid, cash_periods, *,
     unmeasured = total_rebalances - n_periods
     truncated = unmeasured > 0
 
-    def _yr(s):
-        return s[:4] if isinstance(s, str) and len(s) >= 4 else "?"
-
-    def _bench_phrase():
-        if benchmark_symbol and benchmark_first_date:
-            return f"benchmark {benchmark_symbol} starts {benchmark_first_date}; "
-        if benchmark_symbol:
-            return f"benchmark {benchmark_symbol}; "
-        return ""
-
-    if n_periods == 0:
-        window_label = (
-            f"NO MEASURED PERIODS (requested "
-            f"{_yr(requested_start)}-{_yr(requested_end)}; "
-            + (f"benchmark {benchmark_symbol} prices none of it; "
-               if benchmark_symbol else "benchmark prices none of it; ")
-            + f"all {total_rebalances} rebalances unmeasured)")
-    elif truncated:
-        window_label = (
-            f"{_yr(measured_start)}-{_yr(measured_end)} ("
-            + _bench_phrase()
-            + f"{unmeasured} of {total_rebalances} rebalances unmeasured; "
-              f"requested {_yr(requested_start)}-{_yr(requested_end)})")
-    else:
-        window_label = f"{_yr(measured_start)}-{_yr(measured_end)}"
-
     acct = {
         "n_periods": n_periods,
         "total_rebalances": total_rebalances,
@@ -222,11 +198,67 @@ def period_accounting(executed, valid, cash_periods, *,
         "benchmark_first_date": benchmark_first_date,
         "window_truncated": truncated,
         "unmeasured_periods": unmeasured,
-        "window_label": window_label,
     }
+    acct["window_label"] = period_window_label(acct)
     if warn:
         warn_if_truncated(acct, universe_name)
     return acct
+
+
+def period_window_label(acct):
+    """Format the measured window for both the writer and the saved-results check."""
+    def year(value):
+        return value[:4] if isinstance(value, str) and len(value) >= 4 else "?"
+
+    measured = f"{year(acct['measured_start'])}-{year(acct['measured_end'])}"
+    requested = f"{year(acct['requested_start'])}-{year(acct['requested_end'])}"
+    total = acct["total_rebalances"]
+    symbol = acct.get("benchmark_symbol")
+    first = acct.get("benchmark_first_date")
+    if acct["n_periods"] == 0:
+        benchmark = f"benchmark {symbol}" if symbol else "benchmark"
+        return (f"NO MEASURED PERIODS (requested {requested}; {benchmark} prices none of it; "
+                f"all {total} rebalances unmeasured)")
+    if not acct["window_truncated"]:
+        return measured
+    benchmark = ""
+    if symbol:
+        start = f" starts {first}" if first else ""
+        benchmark = f"benchmark {symbol}{start}; "
+    return (f"{measured} ({benchmark}{acct['unmeasured_periods']} of {total} rebalances unmeasured; "
+            f"requested {requested})")
+
+
+def cohort_period_accounting(periods, valid, cohorts, *, benchmark_symbol=None, universe_name=None, ltp=False):
+    """All books share a benchmark window. Each has its own zero-survivor years.
+
+    In both mode an empty book can omit its alternate count. The primary
+    result already carries the window, so the LTP block needs only the maps.
+    """
+    cash, invested = {}, {}
+    for name in cohorts:
+        key = name + "_count"
+        count = sum((p.get(key + "_ltp", p[key]) if ltp else p[key]) == 0 for p in periods)
+        acct = period_accounting(periods, valid, count, date_key="entry", end_key="exit",
+                                 benchmark_symbol=benchmark_symbol, warn=False)
+        cash[name] = acct["cash_periods"]
+        invested[name] = acct["invested_periods"]
+    if not cash:
+        raise ValueError("at least one cohort is required")
+    if ltp:
+        return {"cash_periods_ltp": cash, "invested_periods_ltp": invested}
+    acct.update(cash_periods=cash, invested_periods=invested)
+    if len(valid) < 2:  # compute_metrics has no performance figures for a single period
+        acct["error"] = "No valid periods" if not valid else "Need at least two valid periods"
+    warn_if_truncated(acct, universe_name)
+    return acct
+
+
+def cohort_period_label(record):
+    """Keep the original period heading unless the cash and metric windows differ."""
+    if record.get("window_truncated"):
+        return f"{record['window_label']}. Cash counts cover all {record['total_rebalances']} rebalances."
+    return record["period"]
 
 
 def span_years(fractions, periods_per_year):
