@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """List the day's defensive-quality picks before the entry test and cash rule.
 
-The screen uses FY rows from the day lag rule lr-2 makes them public until their period end is
+The screen uses FY rows from the day lag rule lr-3-listed makes them readable until their period end is
 540 days old. It ranks up to 30 ordinary shares in Consumer Defensive, Utilities and Healthcare by
 highest dividend yield. It requires ROE above 6%, operating margin above 8% and market cap above the
 leg's floor, and allows missing D/E or yield. When reported, D/E must be below 2.5 and yield must be

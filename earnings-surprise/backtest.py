@@ -43,13 +43,13 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, LagRule, LAG_RULES_V2,
+                        remove_price_oscillations, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 MIN_ESTIMATE = 0.01       # |epsEstimated| > $0.01 (avoid near-zero denominator distortions)
 MAX_SURPRISE = 5.0        # Cap surprise at 500% to reduce extreme outlier noise
 WINSORIZE_PCT = 1.0       # Winsorize abnormal returns at 1st/99th percentile

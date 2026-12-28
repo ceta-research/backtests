@@ -8,7 +8,7 @@ mixed or global leg):
      restated from its reportedCurrency;
   B  the entry bar's close x weightedAverageShsOut of the latest FY income statement (same bounds),
      x0.01 on sub-unit quotes (GBp, ZAc, ILA), restated from the line's own quote currency.
-Each FY row must be readable on the rebalance date under lr-2.
+Each FY row must be readable on the rebalance date under lr-3-listed.
 Restating uses the newest USDxxx close on or before the entry bar, at most FX_MAX_STALE_DAYS old;
 a figure with no currency or no fresh rate does not exist. With one figure missing the other is
 the size; a line with neither is out. A line takes a blue-chip slot only if the first bar in
@@ -59,6 +59,9 @@ def day(n):
     return D + timedelta(days=n)
 
 
+LISTED = date(1995, 1, 3)       # every line's first bar, before the first rebalance
+
+
 def ep(d):
     return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
 
@@ -105,6 +108,7 @@ def source(lines, fx=(), dow=(), bench=()):
             filed = d + timedelta(days=60) if ln["ex"] == "NYSE" else d
             shares.append((s, "FY", ep(d), n, d.isoformat(), filed.isoformat()))
         ratios.append((s, "FY", ep(FY), ln["yld"], 1.0))
+        eod.append((s, LISTED.isoformat(), ep(LISTED), 1.0, 1.0, 1e6))
         eod += [(s, d.isoformat(), ep(d), adj, close, 1e6) for d, adj, close in ln["bars"]]
     for s in bench:                     # a benchmark bar in every January window, so main() has valid periods
         for y in range(2000, 2026):
@@ -233,7 +237,7 @@ HK = {
     "CORRUPT.HK": (L("CORRUPT.HK", 3.8e18, 6.7e7), None),
     "CORRLO.HK": (L("CORRLO.HK", 1.5e13, 6.7e7), None),                 # inflated but under the ceiling: out on B
     "INFL.HK": (L("INFL.HK", 9e15, 2.7e9), 2.7e10),
-    # The latest share count readable under lr-2 on D, at most 540 days old.
+    # The latest share count readable under lr-3-listed on D, at most 540 days old.
     "SHS540.HK": (L("SHS540.HK", 9.5e10, shares=[(day(-540), 2.1e9)]), 2.1e10),
     "SHS541.HK": (L("SHS541.HK", 9.6e10, shares=[(day(-541), 2e9)]), 9.6e10),
     "LAG90.HK": (L("LAG90.HK", 9.7e10, shares=[(FY, 8e9), (day(-90), 2.2e9)]), 2.2e10),
@@ -466,7 +470,7 @@ def failures(mod, src):
         got = mod.screen_stocks(con, D, use_dow=True, offset_days=1)
         chk(got == US_BOOK, f"us book {got} != {US_BOOK}")
         tables = {r[0] for r in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
-        # lr-2 reads US filing dates from income_statement. The Dow still fetches no shares or FX.
+        # The lag rule reads US filing dates from income_statement. The Dow still fetches no shares or FX.
         chk(not tables & SIZE_TABLES and not any("weightedAverageShsOut" in s or "forex_prices_daily" in s
                                                 or ("income_statement" in s and "filingDate" not in s) for s in sqls),
             f"us fetch: no size inputs ({sorted(tables & SIZE_TABLES)})")

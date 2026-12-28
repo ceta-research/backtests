@@ -54,7 +54,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, domicile_sql_condition, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -73,7 +73,7 @@ SECTOR_MIN_STOCKS = 5      # Need at least 5 stocks in sector to compute meaning
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [1]  # January
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 MAX_FILING_AGE_DAYS = 540  # Maximum age of the FY period end at rebalance
@@ -240,7 +240,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     With figures=True each tuple also includes P/E, sector median P/E and their unrounded ratio.
 
     Logic:
-    - Read each FY row from the day lag rule lr-2 makes it public
+    - Read each FY row from the day lag rule lr-3-listed makes it readable
     - For each symbol, take the latest available period end at most MAX_FILING_AGE_DAYS before rebalance
     - Compute the sector median P/E across all in-band stocks in that exchange/sector at this date
     - Screen for stocks where (stock P/E / sector median P/E) < SECTOR_RATIO_MAX

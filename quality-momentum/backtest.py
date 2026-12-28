@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable,
                         remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg,
-                        utc_epoch, LagRule, LAG_RULES_V2)
+                        utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -53,7 +53,7 @@ MAX_STOCKS = 30         # Top N by momentum, equal weight
 MIN_STOCKS = 10         # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "semi-annual"
 DEFAULT_REBALANCE_MONTHS = [1, 7]  # Jan / Jul
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0  # Cap at 200% per stock (data quality guard)
 MIN_ENTRY_PRICE = 1.0    # Skip sub-$1 entry prices (price data artifacts)
 
@@ -181,7 +181,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_quality(con, target_date, mktcap_min):
     """Apply quality filter at target_date. Returns dict: {symbol: market_cap}.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
 
     Quality criteria (FY annual data):
       - ROE > 15%       (return on equity, most recent FY)

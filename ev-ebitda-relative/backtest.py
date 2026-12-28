@@ -59,7 +59,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, domicile_sql_condition, utc_epoch,
-                        LagRule, LAG_RULES_V2, typed_if_empty)
+                        LagRule, LAG_RULES_V3_LISTED, typed_if_empty)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -76,7 +76,7 @@ MAX_STOCKS = 30                # Top 30 by sector-relative compression, equal we
 MIN_STOCKS = 10                # Hold cash if fewer qualify
 SECTOR_MIN_STOCKS = 5          # Need at least 5 stocks in sector to compute meaningful median
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 FY_COLUMNS = {"metrics_cache": "symbol VARCHAR, evToEBITDA DOUBLE, returnOnEquity DOUBLE, marketCap DOUBLE, "
                               "filing_epoch BIGINT, period VARCHAR",
               "ratios_cache": "symbol VARCHAR, debtToEquityRatio DOUBLE, filing_epoch BIGINT, period VARCHAR"}
@@ -237,7 +237,7 @@ def screen_stocks(con, target_date, mktcap_min):
     Returns list of (symbol, market_cap) tuples sorted by EV/EBITDA ratio ASC.
 
     Logic:
-    - For each symbol, use the latest FY EV/EBITDA available under lag rule lr-2
+    - For each symbol, use the latest FY EV/EBITDA available under lag rule lr-3-listed
     - Compute the sector median EV/EBITDA across all stocks in that exchange/sector at this date
     - Screen for stocks where (stock EV/EBITDA / sector median EV/EBITDA) < SECTOR_RATIO_MAX
     - Apply quality filters: ROE > 8%, D/E < 2.0, market cap threshold

@@ -2,7 +2,7 @@
 """List the picks a P/E mean reversion rebalance would make before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by lowest P/E relative to the sector
-median, using the latest annual figures lag rule lr-2 has made public
+median, using the latest annual figures readable under lag rule lr-3-listed
 (METHODOLOGY.md, Filing Lag), with a period end at most 540 days old. P/E must
 be 3 to 50 inclusive, return on equity above 8% and market cap above the leg's
 floor. Debt to equity must be nonnegative and below 2 when reported. Sectors

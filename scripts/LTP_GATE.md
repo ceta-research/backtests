@@ -99,7 +99,8 @@ latest close
 unless told otherwise, and an unpinned run writes the time of its check, so its gate runs are pinned.
 Every one of its legs carries `--end-date <date>` or `--end-year <year>`, before the exchange args.
 `scripts/test_gate_ltp.py` checks that. In the wave files those topics' legs carry `--end-year 2025`,
-except 52-week-high's. For the first three that reproduces their committed results. dividend-growth's
+except 52-week-high's. For the first three that is the window of their committed results, with new figures,
+since those files predate the lag rule their code now runs. dividend-growth's
 and rising-yield's wave 2 legs carry it and end with `--full-holdings`, as 52-week-high's do below, but
 their committed files come from their code before the port, so no leg reproduces them; each rerun runs
 from its own legs file. asset-growth's

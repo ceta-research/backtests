@@ -40,7 +40,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                          remove_price_oscillations, entry_usable, entry_buyable_prices, LtpExits,
                         add_exit_method_arg, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -50,7 +50,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 CCC_LOW = 30       # Below this = "low CCC" (capital-efficient)
 CCC_HIGH = 90      # Above this = "high CCC" (capital-intensive)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 EXCLUDED_SECTORS = ("Financial Services",)  # CCC meaningless for banks/insurance
 BACKTEST_START = 2000
 END_YEAR = 2025
@@ -200,7 +200,7 @@ def low_ccc_rows(picks):
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen stocks by CCC at a rebalance date.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
 
     Returns dict: {symbol: {"ccc": float, "ccc_prior": float|None,
                              "ccc_change": float|None, "bucket": str,

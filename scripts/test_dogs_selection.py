@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline check of dogs-of-dow's selection: yield from each company's LATEST FY filing (no network).
 
-screen_stocks takes the latest financial_ratios row readable on the rebalance date under lr-2.
+screen_stocks takes the latest financial_ratios row readable on the rebalance date under lr-3-listed.
 It limits age to MAX_FILING_AGE_DAYS before ranking and tests dividendYield > 0 only after.
 Testing yield first (inside the window, then rn = 1) kept a dividend cutter ranking on its last
 paying filing, however old: UBSG.SW stayed a top-10 yielder on SIX at the 2010-2012 rebalances on

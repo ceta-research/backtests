@@ -2,7 +2,7 @@
 """List the picks an FCF Compounders rebalance would make before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by highest return on invested capital
-(ROIC), using annual figures lag rule lr-2 has made public (METHODOLOGY.md,
+(ROIC), using annual figures readable under lag rule lr-3-listed (METHODOLOGY.md,
 Filing Lag). Free cash flow (FCF) must be positive in the latest six filings
 and grow in at least four of the five year-over-year comparisons. ROIC and
 operating margin must each exceed 15%, and market cap must exceed the leg's floor.
