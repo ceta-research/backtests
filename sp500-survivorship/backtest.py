@@ -141,13 +141,14 @@ def _last_change(log, symbol, day):
 
 
 def _snapshot_transitions(log, batches):
-    """Bound a one-for-one ticker switch by the observations on either side.
+    """Resolve initial spells and bound ticker switches by adjacent observations.
 
     Never merge concurrent classes. If there's no dated change, a query in
     the gap between observations can't tell which ticker was in the index.
     """
     times = sorted(batches)
     gaps = []
+    switches = []
     for before, after in zip(times, times[1:]):
         old, new = batches[before], batches[after]
         lost = old.keys() - new.keys()
@@ -155,20 +156,27 @@ def _snapshot_transitions(log, batches):
             continue
         lo, hi = utc_date(before), utc_date(after)
         for symbol in sorted(lost):
-            if _last_change(log, symbol, hi) is False:
-                continue
+            departed = _last_change(log, symbol, hi) is False
             cik = old[symbol][0]
             old_lines = [s for s in old if old[s][0] == cik]
             new_lines = [s for s in new if new[s][0] == cik]
             if cik and len(old_lines) == len(new_lines) == 1 and new_lines[0] not in old:
                 replacement = new_lines[0]
-                if _last_change(log, replacement, lo):
-                    raise ValueError(f"{replacement}: admission contradicts snapshot {before}")
-                _derived_change(log, symbol, hi, False)
-                _derived_change(log, replacement, hi, True)
-                gaps.append((symbol, lo, hi))
-            elif after == times[-1]:
+                switches.append((before, symbol, replacement))
+                if not departed:
+                    _derived_change(log, symbol, hi, False)
+                    _derived_change(log, replacement, hi, True)
+                    gaps.append((symbol, lo, hi))
+            elif not departed and after == times[-1]:
                 raise ValueError(f"{symbol}: unexplained loss in latest snapshot {after}")
+
+    _initial_spells(log, batches, times[-1])
+    for before, symbol, replacement in switches:
+        day = utc_date(before)
+        if not _last_change(log, symbol, day):
+            raise ValueError(f"{symbol}: missing from reconstructed membership at snapshot {before}")
+        if _last_change(log, replacement, day):
+            raise ValueError(f"{replacement}: admission contradicts snapshot {before}")
     return gaps
 
 
@@ -241,7 +249,6 @@ def load_membership(con, changes, snapshots):
     if paramount:
         _paramount_transition(log, batches, gaps)
     gaps.extend(_snapshot_transitions(log, batches))
-    _initial_spells(log, batches, stamp)
     con.execute("CREATE TABLE current_sp500 AS SELECT UNNEST(?) AS symbol", [sorted(current)])
     con.execute("CREATE TABLE membership_source AS SELECT ? AS fetched_at, ? AS members,"
                 " ? AS first_add_epoch_mismatches, ? AS event_epoch_mismatches",

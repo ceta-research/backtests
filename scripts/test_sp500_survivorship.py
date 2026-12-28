@@ -104,6 +104,23 @@ class Membership(unittest.TestCase):
             self.assertEqual(study.reconstruct_sp500_at_date(con, DAY), {"OLD"})
             self.assertEqual(study.reconstruct_sp500_at_date(con, EXIT), {"NEW"})
 
+    def test_switch_checks_both_tickers_at_the_earlier_snapshot(self):
+        snapshots = [member("OLD", FY, DAY, "001"), member("NEW", FY, EXIT, "1")]
+        later = DAY + timedelta(days=1)
+        conflicts = [
+            ("NEW", [event(FY, "NEW"), event(FY, "OLD"), event(later, remove="OLD")]),
+            ("OLD", [event(FY, "OLD"), event(DAY - timedelta(days=1), remove="OLD"), event(later, "OLD")]),
+            ("OLD", [event(later, "OLD")]),
+        ]
+        for order in (1, -1):
+            batches, _ = study._snapshot_batches(snapshots[::order])
+            for symbol, changes in conflicts:
+                log, _, _ = study._change_log(changes[::order])
+                with self.subTest(order=order, changes=changes), self.assertRaisesRegex(ValueError, symbol):
+                    study._snapshot_transitions(log, batches)
+            log, _, _ = study._change_log([event(later, "NEW", "OLD")])
+            self.assertEqual(study._snapshot_transitions(log, batches), [])
+
     def test_snapshot_fetch_epochs_are_positive_integers_through_acquisition(self):
         first = date(1965, 1, 1)
         changes = [event(first, "A")]
