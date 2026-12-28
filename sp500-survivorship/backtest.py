@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns, remove_price_oscillations,
                         entry_usable, LtpExits, add_exit_method_arg, utc_epoch, utc_date,
-                        LagRule, LAG_RULES_V2, _sql_list)
+                        LagRule, LAG_RULES_V3_LISTED, _sql_list)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 
@@ -38,7 +38,7 @@ from costs import tiered_cost, apply_costs
 PE_MAX = 15.0
 PE_MIN = 0.0
 TOP_N = 100
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 START_YEAR = 2000
 END_YEAR = 2025
 RISK_FREE_RATE = 0.02  # US 10-year average
@@ -415,7 +415,7 @@ def _companies_at(con, target_date):
 def screen_low_pe(con, target_date, universe_symbols, companies=None):
     """Screen for low P/E stocks within a given universe.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns list of (symbol, pe_ratio, market_cap) sorted by P/E ascending.
     """
     if not universe_symbols:

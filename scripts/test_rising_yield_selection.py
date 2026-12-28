@@ -3,7 +3,7 @@
 warehouses through test_data_checks' fake client, and every mutant of the topic's source must trip a check.
 
 It covers:
-- the current row: the latest FY row readable on the rebalance date under lag rule lr-1 (a US filing date, else
+- the current row: the latest FY row readable on the rebalance date under lag rule lr-3-listed (a US filing date, else
   105 days; LSE's 120), on ratios and metrics alike, at most MAX_FILING_AGE_DAYS old (540 in, 541 out), tested only
   after it is picked: a falling or zero latest row keeps the line out (AJRD ranked in 2024 on its FY1989 yield when
   the test ran first);
@@ -16,15 +16,10 @@ It covers:
   recorded with its row's period end and counted once per line; it reads the raw key_metrics cap, not check M's
   cap_used; reach b's same-currency band; reach c's hand list on its own leg only and on the listed row only, and
   hand_stale; the rule runs before the top-30 cut, so rank 31 refills;
-- lr-1's longest lag stays under the hops' 300-day floor;
+- lr-3-listed's longest filing lag stays under the hops' 300-day floor;
 - the clip cut: a lookback_clip line's FY rows before its first own day leave, the five receipt listings' and a
   plain line start's stay;
-- the listing guard (lg-1): data_utils' ListingGuard on a made-up pool (a later listing leaves, with an ipoDate
-  carrying a time part too; a line whose history starts 2026-04-01, a relisted line, a priced one, one with no
-  ipoDate, one with no bar, one listed on the date, a bar on the window's last day, a bar moved after the load and
-  a line with two profile rows stay; the optional bound), and the topic's fetch and screen, where the next name takes
-  the freed slot and the yield rule's record doesn't change; the relisted list as written; mutants of both;
-- screen.py ranks the backtest's names on one date;
+- a day whose entry window holds no bar yet;
 - the committed results: no hand_stale entry, and each leg's hand entries and sha equal the code's (checked on
   made-up files too).
 
@@ -53,11 +48,12 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import data_utils as du  # noqa: E402
+from window_mutants import fy_source  # noqa: E402
 import test_data_checks as tdc  # noqa: E402
 
 D = date(2020, 7, 1)          # the production rebalance date
 FLOOR = 5e8
-CAP = 2e9                     # over FLOOR and over NYSE's 1B threshold, which screen.py reads
+CAP = 2e9                     # over FLOOR
 EX, LEG = "NYSE", "NYSE"
 
 
@@ -80,11 +76,10 @@ def ends(last, n, step=365):
 
 
 def co(yields, last=date(2019, 12, 31), dps=None, payout=0.5, ccy="USD", periods=None, km=None, paid=None,
-       filed=(), isin=None, ipo=None, bar_days=None):
+       filed=(), isin=None):
     """A company: FY ratios rows (period end, yield, DPS, payout, reportedCurrency), oldest first; key_metrics rows
     (period end, ROE, cap), by default one per period end at ROE 20% and CAP; cash-flow rows {period end: (paid,
-    currency)}, by default paid = yield x cap in the row's currency; US filing dates [(period end, 'YYYY-MM-DD')];
-    its profile ipoDate (a string as the API gives it); its bar days (None: the day after each fetched date)."""
+    currency)}, by default paid = yield x cap in the row's currency; US filing dates [(period end, 'YYYY-MM-DD')]."""
     periods = periods or ends(last, len(yields))
     dps = dps or [1.0 + 0.1 * i for i in range(len(yields))]
     payout = payout if isinstance(payout, list) else [payout] * len(yields)
@@ -93,7 +88,7 @@ def co(yields, last=date(2019, 12, 31), dps=None, payout=0.5, ccy="USD", periods
     km = km if km is not None else [(p, 0.20, CAP) for p in periods]
     cfs = {p: (-(y or 0) * CAP, c) for p, y, _, _, c in rows if y}
     cfs.update(paid or {})
-    return {"rows": rows, "km": km, "cf": cfs, "filed": list(filed), "isin": isin, "ipo": ipo, "bar_days": bar_days}
+    return {"rows": rows, "km": km, "cf": cfs, "filed": list(filed), "isin": isin}
 
 
 RISING = (0.01, 0.02, 0.03, 0.04)
@@ -139,10 +134,10 @@ MAIN = {
     "HAND_OLD": co((0.005, 0.01, 0.02, 0.03, 0.04)),              # listed on its 2016 row, which D doesn't read
     # FY19 in CAD, its yield equal to paid over the raw cap; check M halves its cap, and the rule reads the raw one
     "RAWCAP": co(RISING, paid={F19: (-0.04 * CAP, "CAD")}),
-    # lr-1: the year to 2020-03-31 filed the day after D (ratios and metrics alike), so the year before is current
+    # lr-3-listed: the year to 2020-03-31 filed the day after D (ratios and metrics alike), so the year before is current
     "FILED_LATE": co((0.02, 0.03, 0.05, 0.01), periods=M_ENDS, km=[(M_ENDS[2], 0.2, CAP), (M_ENDS[3], -0.05, CAP)],
                      filed=[(p, f"{p.year}-06-01") for p in M_ENDS[:3]] + [(M_ENDS[3], "2020-07-02")]),
-    # lr-1: no filing date, so 105 days: the year to 2020-03-31 is read from 2020-07-14
+    # lr-3-listed: no filing date, so 105 days: the year to 2020-03-31 is read from 2020-07-14
     "NODATE": co((0.02, 0.03, 0.05, 0.01), last=date(2020, 3, 31)),
 }
 HAND_ENTRY = ("HAND", F18.isoformat(), LEG, "scale", 0.03, CAP, "made up")
@@ -203,12 +198,12 @@ def values(rows):
 
 
 PROFILE = ("isin VARCHAR, isActivelyTrading BOOLEAN, currency VARCHAR, cik VARCHAR, companyName VARCHAR, "
-           "isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR, ipoDate VARCHAR")
+           "isFund BOOLEAN, isEtf BOOLEAN, isAdr BOOLEAN, industry VARCHAR")
 
 
 def seed(uni, ex, dates):
     """The made-up warehouse on leg `ex`: profile, financial_ratios, key_metrics, cash_flow_statement,
-    income_statement (US filing dates) and a bar the day after each date."""
+    income_statement (US filing dates) and bars a year earlier and after each date."""
     src = duckdb.connect()
     src.execute(f"CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, {PROFILE})")
     src.execute("CREATE TABLE financial_ratios(symbol VARCHAR, period VARCHAR, date DATE, dateEpoch BIGINT, "
@@ -223,7 +218,7 @@ def seed(uni, ex, dates):
                 "volume DOUBLE)")
     ccy = du.leg_quote_currency([ex])
     src.execute("INSERT INTO profile VALUES " + values(
-        (s, ex, x["isin"] or f"US{s:0>10}"[:12], True, ccy, None, s, False, False, False, None, x.get("ipo"))
+        (s, ex, x["isin"] or f"US{s:0>10}"[:12], True, ccy, None, s, False, False, False, None)
         for s, x in uni.items()))
     src.execute("INSERT INTO financial_ratios VALUES " + values(
         (s, "FY", p, ep(p), y, d, po, c) for s, x in uni.items() for p, y, d, po, c in x["rows"]))
@@ -235,9 +230,8 @@ def seed(uni, ex, dates):
     filed = [(s, "FY", p.isoformat(), ep(p), f) for s, x in uni.items() for p, f in x["filed"]]
     if filed:
         src.execute("INSERT INTO income_statement VALUES " + values(filed))
-    days = {s: (x.get("bar_days") if x.get("bar_days") is not None else [d + timedelta(days=1) for d in dates])
-            for s, x in uni.items()}
-    bars = [(s, b, ep(b), 5.0, 5.0, 1e6) for s in uni for b in days[s]]
+    days = [min(dates) - timedelta(days=365)] + [d + timedelta(days=1) for d in dates]
+    bars = [(s, b, ep(b), 5.0, 5.0, 1e6) for s in uni for b in days]
     if bars:
         src.execute("INSERT INTO stock_eod VALUES " + values(bars))
     src.execute("CREATE TABLE splits_calendar(symbol VARCHAR, date DATE, dateEpoch BIGINT, numerator DOUBLE, "
@@ -245,39 +239,10 @@ def seed(uni, ex, dates):
     return src
 
 
-SCREEN_PATH = os.path.join(ROOT, "rising-yield", "screen.py")
-
-
-def screen_book(src, bars_on=D):
-    """screen.py's picks on D on the MAIN warehouse whose one bar a line is the day after bars_on: it imports the
-    backtest built from src, check M's server query standing in as an empty cap_check, so the cap is the raw one.
-    The client returns no bytes for an empty result, as the API does, so a day with no bar yet reads none."""
-    mod = load(src)
-
-    def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg, verbose=False, require_roe=True):
-        con.execute(du.CAP_INPUTS_DDL)
-        con.execute(du.CAP_CHECK_DDL)
-        return {}
-
-    mod.load_cap_check = load_cap_check
-    saved = sys.modules.get("backtest")
-    sys.modules["backtest"] = mod
-    try:
-        scr = types.ModuleType("ry_screen")
-        scr.__file__ = SCREEN_PATH
-        exec(compile(open(SCREEN_PATH).read(), SCREEN_PATH, "exec"), scr.__dict__)
-        with contextlib.redirect_stdout(io.StringIO()):
-            return [s for s, _, _ in scr.screen(tdc.EmptyBytesClient(seed(MAIN, EX, [bars_on])), [EX], D)]
-    finally:
-        if saved is None:
-            sys.modules.pop("backtest", None)
-        else:
-            sys.modules["backtest"] = saved
-
-
-def fetch(mod, uni, ex, dates):
+def fetch(mod, uni, ex, dates, client=tdc.FakeClient, bars=None):
+    """The fetch over dates on uni's warehouse, its entry bars the day after each of bars (dates when None)."""
     with contextlib.redirect_stdout(io.StringIO()):
-        return mod.fetch_data_via_api(tdc.FakeClient(seed(uni, ex, dates)), [ex], dates)
+        return mod.fetch_data_via_api(client(seed(uni, ex, bars or dates)), [ex], dates)
 
 
 def screen(mod, con, d, **kw):
@@ -312,149 +277,21 @@ def committed_check_failures(src):
     return [] if got == ["returns_LSE.json", "returns_SET.json"] else [f"committed check refused {got}"]
 
 
-D2 = date(2021, 7, 1)
-RELISTED = (("RELIST", "OLDR", "2001-01-01 to 2019-12-31", "made up"),)
-# (symbol, profile ipoDate rows, bar days) for the guard's unit check on D: the entry window is D+1 to D+11
-GUARD_LINES = (
-    ("LATER", ["2021-01-15"], [D2 + timedelta(days=1)]),               # listed later: leaves
-    ("TIMEPART", ["2020-12-01 00:00:00"], [D2 + timedelta(days=1)]),   # the same, ipoDate with a time part
-    ("GAP", ["1999-03-01"], [date(2026, 4, 1)]),                        # price history from 2026-04-01: stays
-    ("RELIST", ["2021-01-15"], [D2 + timedelta(days=1)]),              # on the relisted list: stays
-    ("PRICED", ["2020-12-01"], [D + timedelta(days=1)]),               # a bar in the window: stays
-    ("NOIPO", [None, ""], [D2 + timedelta(days=1)]),                   # no readable ipoDate: stays
-    ("NOBARS", ["2021-01-15"], []),                                    # no bar at all (ICA.ST): stays
-    ("IPO_T", [D.isoformat()], [D2 + timedelta(days=1)]),              # listed on the date itself: stays
-    ("EDGE", ["2020-12-01"], [D + timedelta(days=11)]),                # a bar on the window's last day: stays
-    ("MOVED", ["2020-12-01"], [D + timedelta(days=1), D2 + timedelta(days=1)]),   # window bar moved after the load
-    ("DROPPED", ["2020-12-01"], [D + timedelta(days=1), D2 + timedelta(days=1)]),   # in prices_dropped at the load
-    ("UNDER", ["2020-12-01"], [D + timedelta(days=1), D2 + timedelta(days=1)]),   # window bar under the price floor
-    ("DUP", ["1990-01-01", "2021-01-15"], [D2 + timedelta(days=1)]),   # two profile rows: the earliest decides
-    ("FAR", ["2027-07-02"], [D2 + timedelta(days=1)]),                 # seven years on: leaves unless bounded
-    ("NEAR6", [(D + timedelta(days=2191)).isoformat()], [D2 + timedelta(days=1)]),   # a day under six years
-)
-GUARD_OUT = ["FAR", "LATER", "NEAR6", "TIMEPART"]
-GUARD_OUT_6Y = ["LATER", "NEAR6", "TIMEPART"]
-
-
-def listing_unit_failures(dm):
-    """data_utils dm's ListingGuard on a made-up pool on D: the lines GUARD_LINES says leave, leave, each recorded
-    with its ipoDate and first bar; RELIST is kept and recorded; a window bar counts when check T moved it to
-    prices_dropped before the load or deleted it after, and when it is under the price floor; max_years=6 keeps FAR
-    and leaves NEAR6; _ipo_date reads dates, datetimes, strings with a time part, and nothing else."""
-    f = []
-    con = duckdb.connect()
-    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
-                "volume DOUBLE)")
-    con.executemany("INSERT INTO prices_cache VALUES (?, ?, 5.0, 5.0, 1e6)",
-                    [(s, ep(b)) for s, _, bars in GUARD_LINES for b in bars])
-    con.execute("UPDATE prices_cache SET adjClose = 0.5, close = 0.5 WHERE symbol = 'UNDER' AND trade_epoch = ?",
-                [ep(D + timedelta(days=1))])
-    con.execute("CREATE TABLE prices_dropped(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE, "
-                "volume DOUBLE, reason VARCHAR, window_start BIGINT)")
-    con.execute("INSERT INTO prices_dropped SELECT *, 'stale_repeat', trade_epoch FROM prices_cache "
-                "WHERE symbol = 'DROPPED' AND trade_epoch = ?", [ep(D + timedelta(days=1))])
-    con.execute("DELETE FROM prices_cache WHERE symbol = 'DROPPED' AND trade_epoch = ?", [ep(D + timedelta(days=1))])
-    con.execute("CREATE TABLE cand AS SELECT unnest(?::VARCHAR[]) AS symbol", [[s for s, _, _ in GUARD_LINES]])
-    rows = [{"symbol": s, "ipoDate": i} for s, ipos, _ in GUARD_LINES for i in ipos]
-    pool, params = "SELECT symbol FROM cand WHERE ? IS NOT NULL", [1]
-
-    def left(guard):
-        guard.load(con, rows)
-        con.execute("DELETE FROM prices_cache WHERE symbol = 'MOVED' AND trade_epoch = ?",   # check T, after the load
-                    [ep(D + timedelta(days=1))])
-        kept = {s for s, in con.execute(guard.pool_sql(con, pool, params, D, 1), params).fetchall()}
-        con.execute("INSERT INTO prices_cache VALUES ('MOVED', ?, 5.0, 5.0, 1e6)", [ep(D + timedelta(days=1))])
-        return sorted({s for s, _, _ in GUARD_LINES} - kept), guard.block()
-
-    out, blk = left(dm.ListingGuard(relisted=RELISTED))
-    if out != GUARD_OUT:
-        f.append(f"listing guard: {out} left the pool, want {GUARD_OUT}")
-    rec = blk["by_period"][0] if blk["by_period"] else {}
-    if [(r["symbol"], r["ipo_date"], r["first_bar"]) for r in rec.get("dropped", [])] != \
-            [("FAR", "2027-07-02", "2021-07-02"), ("LATER", "2021-01-15", "2021-07-02"),
-             ("NEAR6", (D + timedelta(days=2191)).isoformat(), "2021-07-02"), ("TIMEPART", "2020-12-01", "2021-07-02")]:
-        f.append(f"listing guard records {rec.get('dropped')}")
-    if rec.get("kept_relisted") != ["RELIST"] or blk["kept_relisted"] != 1 or blk["dropped"] != len(GUARD_OUT) or \
-            blk["relisted"] != [dict(zip(("symbol", "predecessor", "listed", "source"), RELISTED[0]))] or \
-            (blk["version"], blk["max_years"], blk["window_days"]) != ("lg-1", None, 10):
-        f.append(f"listing guard block {blk}")
-    out6, _ = left(dm.ListingGuard(relisted=RELISTED, max_years=6))
-    if out6 != GUARD_OUT_6Y:
-        f.append(f"listing guard, six-year bound: {out6} left, want {GUARD_OUT_6Y}")
-    reads = [dm._ipo_date(v) for v in (date(2020, 1, 2), datetime(2020, 1, 2, 9, 30), "2020-01-02",
-                                       "2020-01-02 09:30:00", "", None, "n/a")]
-    if reads != [date(2020, 1, 2)] * 4 + [None] * 3:
-        f.append(f"_ipo_date reads {reads}")
-    return f
-
-
-def relisted_list_failures(rows):
-    """The relisted list as written: four fields, a symbol once, a predecessor and span given, and a public source
-    (a link, no issue number)."""
-    f = []
-    syms = [r[0] for r in rows]
-    if len(set(syms)) != len(syms):
-        f.append("a relisted line is listed twice")
-    for r in rows:
-        if len(r) != 4 or not all(isinstance(v, str) and v for v in r) or "http" not in r[3] or \
-                re.search(r"#\d|tracker", r[3]):
-            f.append(f"malformed relisted entry {r[:1]}")
-    return f
-
-
-# The screen's listing check on D, a five-line book: three lines rank above the rest (a larger two-year rise), and the
-# next names hold the freed slots; LATER2's row is above the yield ceiling, a drop the yield rule still records.
-LISTING_UNI = {
-    "LATER": co((0.01, 0.02, 0.03, 0.06), ipo="2021-01-15", bar_days=[D2 + timedelta(days=1)]),
-    "LATER2": co((0.05, 0.10, 0.20, 0.30), ipo="2021-01-15", bar_days=[D2 + timedelta(days=1)]),
-    "GAP": co((0.01, 0.02, 0.03, 0.06), ipo="1999-03-01", bar_days=[D2 + timedelta(days=1)]),
-    "RELIST": co((0.01, 0.02, 0.03, 0.06), ipo="2021-01-15", bar_days=[D2 + timedelta(days=1)]),
-    "PRICED": co((0.01, 0.02, 0.03, 0.06), ipo="2020-12-01"),
-    **{f"FILL{i}": co(RISING) for i in range(1, 4)},
-}
-
-
-def listing_screen_failures(src):
-    """The topic's fetch and screen with a ListingGuard on LISTING_UNI (bars on D and D2): LATER leaves the five-line
-    book, FILL1 and FILL2 hold the slots, GAP and RELIST stay; the yield rule still records LATER2's drop, and a
-    screen without the guard books LATER."""
-    mod = load(src)
-    mod.MAX_STOCKS = 5
-    listing = du.ListingGuard(relisted=RELISTED)
-    with contextlib.redirect_stdout(io.StringIO()):
-        con = mod.fetch_data_via_api(tdc.FakeClient(seed(LISTING_UNI, EX, [D, D2])), [EX], [D, D2], listing=listing)
-    yields = mod.YieldGuard(LEG)
-    got = screen(mod, con, D, yields=yields, listing=listing)
-    bare = screen(mod, con, D)
-    f = []
-    if got != ["GAP", "PRICED", "RELIST", "FILL1", "FILL2"]:
-        f.append(f"listing screen book {got}")
-    if "LATER" not in bare:
-        f.append(f"the screen without the guard {bare}")
-    if [d["symbol"] for d in yields.block()["drops"]] != ["LATER2"]:
-        f.append(f"the yield rule's drops with the guard {yields.block()['drops']}")
-    rec = listing.block()["by_period"]
-    if [(r["rebalance_date"], [x["symbol"] for x in r["dropped"]], r["kept_relisted"]) for r in rec] != \
-            [(D.isoformat(), ["LATER"], ["RELIST"])]:
-        f.append(f"listing screen record {rec}")
-    return f
-
-
 def lag_pin_failures(mod):
-    """lr-1's longest lag (a US filing date's window, a market's days, an era's) stays under the hops' 300-day floor,
+    """lr-3-listed's longest filing lag (a US filing date's window, a market's days, an era's) stays under the hops' 300-day floor,
     so FY-1 and FY-2 are readable whenever the current row is."""
     cfg = mod.LAG_RULES
     markets = cfg["markets"].values()
     longest = max([cfg["us"]["window_days"], cfg["us"]["no_date_days"]] + [m["days"] for m in markets]
                   + [e["days"] for m in markets for e in m.get("eras", ())])
-    return [] if longest < mod.PRIOR_FY_MIN_DAYS else [f"lr-1's longest lag {longest} days reaches the hop floor"]
+    return [] if longest < mod.PRIOR_FY_MIN_DAYS else [f"lr-3-listed's longest filing lag {longest} days reaches the hop floor"]
 
 
 def failures(src):
     out = []
     try:
         mod = load(src)
-        out += hand_list_failures(mod) + listing_screen_failures(src)
+        out += hand_list_failures(mod)
         con = fetch(mod, MAIN, EX, [D])
         con.execute("INSERT INTO cap_check (symbol, filing_epoch, rule, cap_div) VALUES ('RAWCAP', ?, 'checked', 2.0)",
                     [ep(F19)])
@@ -477,15 +314,16 @@ def failures(src):
         clip = fetch(mod, CLIP, EX, [CLIP_T])
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
-        got_screen = screen_book(src)
-        got_screen_early = screen_book(src, bars_on=D - timedelta(days=8))   # the day's bar not in yet
+        # no bar in D's entry window, which the API sends as no bytes
+        no_bar = fetch(mod, MAIN, EX, [D], client=tdc.EmptyBytesClient, bars=[D - timedelta(days=8)])
+        got_no_bar = screen(mod, no_bar, D)
+        no_bar.close()
         out += committed_check_failures(src) + lag_pin_failures(mod)
     except Exception as e:  # a mutant that breaks the module fails loudly
         return [f"error: {type(e).__name__}: {e}"]
     for name, got, want in (("reach c", got_c, book(IN_C)), ("reach b", got_b, book(IN_B)),
                             ("reach a", got_a, book(IN_A)),
-                            ("screen.py, reach c with no hand entry", got_screen, book(IN_A)),
-                            ("screen.py before the day's bar", got_screen_early, book(IN_A))):
+                            ("no bar in the entry window: the", got_no_bar, book(IN_A))):
         if got != want:
             out.append(f"{name} book {got} != {want}")
     g = guard.block()
@@ -518,9 +356,10 @@ def failures(src):
 
 
 def hand_list_failures(mod):
-    """YIELD_HAND as written: each entry a symbol, an ISO period end, a leg PRESETS names, a kind on HAND_KINDS, a
-    positive vendor yield and raw cap, and one line of evidence that cites no tracker; no entry twice."""
-    legs, out, seen = {"_".join(ex) for _, ex in mod.PRESETS}, [], set()
+    """YIELD_HAND as written: each entry a symbol, an ISO period end, a leg GLOBAL_LEGS names, a kind on HAND_KINDS, a
+    positive vendor yield and raw cap, and one line of evidence that cites no tracker; no entry twice. A run over
+    every exchange (None) has no leg, so no entry."""
+    legs, out, seen = {"_".join(ex) for _, ex in mod.GLOBAL_LEGS}, [], set()
     for e in mod.YIELD_HAND:
         if len(e) != 7:
             out.append(f"hand entry {e[:2]}: {len(e)} fields")
@@ -539,6 +378,8 @@ def hand_list_failures(mod):
         if (s, fy, leg) in seen:
             out.append(f"hand entry {s} {fy} {leg} twice")
         seen.add((s, fy, leg))
+    if mod.leg_rules(None)["yields"].hand:
+        out.append("a run over every exchange takes hand entries")
     return out
 
 
@@ -567,13 +408,13 @@ RISE = ("               OR (c0.dividendYield > h1.dividendYield AND h1.dividendY
         "                   AND h2.dividendYield > 0\n"
         "                   AND c0.dividendPerShare > h1.dividendPerShare))")
 FETCH_R = "        FROM financial_ratios\n        WHERE period = 'FY'\n"
-CUT = "cut = {s: ur.starts[s][0] for s in ur.clips if s not in CLIP_ROWS_KEPT}"
+CUT = "cut = {s: d for s, d in ur.clip_days().items() if s not in CLIP_ROWS_KEPT}"
 MUTANTS = {
     # the current row: picked first, then tested (the old bug tested first)
     "a zero-yield latest row skipped": (C0, C0.replace("?\n", "? AND dividendYield > 0\n")),
     "positive-yield-only fetch": (FETCH_R, FETCH_R + "          AND dividendYield > 0\n"),
-    "latest by yield, not date": ("PARTITION BY symbol ORDER BY filing_epoch DESC, {order}) = 1",
-                                  "PARTITION BY symbol ORDER BY dividendYield DESC NULLS LAST, filing_epoch DESC) = 1"),
+    "latest by yield, not date": ("PARTITION BY symbol ORDER BY filing_epoch DESC, {order}) AS rn",
+                                  "PARTITION BY symbol ORDER BY dividendYield DESC NULLS LAST, filing_epoch DESC) AS rn"),
     "no lag on ratios": (C0, C0.replace("avail_epoch <= ?", "filing_epoch <= ?")),
     "no lag on metrics": (KM, KM.replace("m.avail_epoch <= ?", "m.filing_epoch <= ?")),
     "no age bound on ratios": (C0, C0.replace("filing_epoch >= ?", "? IS NOT NULL")),
@@ -612,7 +453,7 @@ MUTANTS = {
     "the rule's cap from cap_used": ("        {YIELD_INPUT_CTES}\n",
                                      "        {YIELD_INPUT_CTES.replace('MAX(marketCap) AS marketCap FROM metrics_cache', "
                                      "'MAX(cap_used) AS marketCap FROM km')}\n"),
-    "hop floor 180 days (lr-1's US window)": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 180 "),
+    "hop floor 180 days (lr-3-listed's US window)": ("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 180 "),
     # the hand list as written
     "a hand entry's leg misnamed": ('("DD", "2006-12-31", "NYSE_NASDAQ_AMEX",', '("DD", "2006-12-31", "NYSE",'),
     "a hand entry's kind off the list": ('"2007-12-31", "NYSE_NASDAQ_AMEX", "predecessor"',
@@ -627,94 +468,36 @@ MUTANTS = {
     "no clip cut": ("    if cut:   # a lookback_clip", "    if False:   # a lookback_clip"),
     "receipt listings cut too": (CUT, CUT.replace(" if s not in CLIP_ROWS_KEPT", "")),
     "four receipt listings cut": ('CLIP_ROWS_KEPT = ("AU", "JHX", "TTE", "AZN", "TEVA")', 'CLIP_ROWS_KEPT = ("AU",)'),
-    # screen.py before the day's bar
-    "no typed empty price table": ("    if not count:   # no bar yet", "    if False:   # no bar yet"),
-    "every line start cut": (CUT, CUT.replace("in ur.clips if", "in ur.starts if")),
+    # an entry window with no bar
+    "no typed empty price table": (
+        '    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS + ", close DOUBLE")\n', ""),
+    "every line start cut": (CUT, CUT.replace("ur.clip_days().items()", "((k, v[0]) for k, v in ur.starts.items())")),
     "clip cut on ratios only": ('for t in ("ratios_cache", "metrics_cache"):', 'for t in ("ratios_cache",):'),
-    # the listing guard's wiring
-    "the guard leaves nothing": ("pool = listing.pool_sql(con, pool, params, target_date, offset_days)",
-                                 "listing.pool_sql(con, pool, params, target_date, offset_days)"),
-    "the guard before the yield rule": (
-        "    pool = _clean(paired)\n    if listing is not None:\n"
-        "        pool = listing.pool_sql(con, pool, params, target_date, offset_days)",
-        "    if listing is not None:\n        paired = listing.pool_sql(con, paired, params, target_date, offset_days)\n"
-        "    pool = _clean(paired)"),
-    "no ipoDate fetched": ('extra_cols=("currency", "ipoDate")', 'extra_cols=("currency",)'),
 }
-# data_utils' ListingGuard, each checked by listing_unit_failures on the mutant module
-DU_PATH = os.path.join(ROOT, "data_utils.py")
-DU_MUTANTS = {
-    "no first-bar test": ("WHERE f.first_epoch > {hi} AND", "WHERE f.first_epoch IS NOT NULL AND"),
-    "the window's last day outside it": ("WHERE f.first_epoch > {hi} AND", "WHERE f.first_epoch >= {hi} AND"),
-    "listed on the date counts as later": ("AND d.ipo_epoch > {utc_epoch(target_date)}",
-                                           "AND d.ipo_epoch >= {utc_epoch(target_date)}"),
-    "relisted lines leave too": ("out = [(s, ipo, first) for s, ipo, first in rows if s not in self.relisted]",
-                                 "out = list(rows)"),
-    "the latest ipoDate decides": ('if d is not None and (r["symbol"] not in ipo or d < ipo[r["symbol"]]):',
-                                   "if d is not None:"),
-    "first bars over prices_cache only": ('" UNION ALL SELECT symbol, trade_epoch FROM prices_dropped" if moved',
-                                          '"" if moved'),
-    "first bars at or over the floor only": (
-        'bars = "SELECT symbol, trade_epoch FROM prices_cache" + (',
-        'bars = "SELECT symbol, trade_epoch FROM prices_cache WHERE adjClose >= 1" + ('),
-    "first bars read at the screen": ("JOIN listing_first f ON f.symbol = p.symbol",
-                                      "JOIN (SELECT symbol, MIN(trade_epoch) AS first_epoch FROM prices_cache "
-                                      "GROUP BY symbol) f ON f.symbol = p.symbol"),
-    "no bound": ('bound = ("" if self.max_years is None else', 'bound = ("" if True else'),
-    "a time part unread": ("return date.fromisoformat(str(value)[:10])", "return date.fromisoformat(str(value))"),
-    "the drops not recorded": ("for s, ipo, first in out],", "for s, ipo, first in []],"),
-}
-
-
-def du_mutant_failures():
-    """Each DU_MUTANTS mutant of data_utils.py, loaded as its own module, fails listing_unit_failures."""
-    with open(DU_PATH) as fh:
-        text = fh.read()
-    survived = []
-    with tempfile.TemporaryDirectory() as tmp:
-        for i, (name, (old, new)) in enumerate(DU_MUTANTS.items()):
-            if text.count(old) != 1:
-                return [f"data_utils mutant anchor found {text.count(old)} times: {name}"]
-            try:
-                got = listing_unit_failures(tdc.topic_from_text(text.replace(old, new), tmp, f"listing_du_{i}"))
-            except Exception as e:   # a mutant that breaks the guard outright is caught too
-                got = [f"error: {type(e).__name__}: {e}"]
-            if not got:
-                survived.append(name)
-    return [f"data_utils mutants survived: {survived}"] if survived else []
 
 
 def main():
-    base = failures(SRC) + listing_unit_failures(du) + relisted_list_failures(du.RELISTED_V1)
-    bad_lists = {"listed twice": du.RELISTED_V1 + du.RELISTED_V1[:1],
-                 "no source link": ((*du.RELISTED_V1[0][:3], "a filing"),),
-                 "an issue cited": ((*du.RELISTED_V1[0][:3], du.RELISTED_V1[0][3] + " (#12)"),),
-                 "short a field": (du.RELISTED_V1[0][:3],)}
-    base += [f"relisted list check passes one {k}" for k, rows in bad_lists.items() if not relisted_list_failures(rows)]
+    base = failures(SRC)
     if base:
         print("test_rising_yield_selection: FAIL", base)
-        sys.exit(1)
-    du_survived = du_mutant_failures()
-    if du_survived:
-        print("test_rising_yield_selection: FAIL", du_survived)
         sys.exit(1)
     committed = committed_failures()
     if committed:
         print("test_rising_yield_selection: FAIL (committed results)", committed)
         sys.exit(1)
     survived = []
+    sql = fy_source(SRC)
     for name, (old, new) in MUTANTS.items():
-        if SRC.count(old) != 1:
-            print(f"test_rising_yield_selection: FAIL (mutant anchor not unique: {name}, {SRC.count(old)})")
+        if sql.count(old) != 1:
+            print(f"test_rising_yield_selection: FAIL (mutant anchor not unique: {name}, {sql.count(old)})")
             sys.exit(1)
-        if not failures(SRC.replace(old, new)):
+        if not failures(sql.replace(old, new)):
             survived.append(name)
     if survived:
         print("test_rising_yield_selection: FAIL (mutants survived:", survived, ")")
         sys.exit(1)
     print(f"test_rising_yield_selection: PASS ({len(MAIN) + len(REFILL) + len(LSE) + len(CLIP)} lines, "
-          f"{len(GUARD_LINES) + len(LISTING_UNI)} listing-guard lines, {len(MUTANTS)} mutants and "
-          f"{len(DU_MUTANTS)} data_utils mutants caught)")
+          f"{len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

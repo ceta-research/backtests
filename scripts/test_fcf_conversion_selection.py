@@ -58,6 +58,7 @@ from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V3, empty_cap_
 from costs import apply_costs, get_fx_per_usd   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
 # asset growth's selection test: its screen dates and floor, and the checks both topics' screens share
+from window_mutants import fy_source, mutated  # noqa: E402
 from lag_fixture import readable_after   # noqa: E402
 from test_asset_growth_selection import D, D2, FLOOR, PUBLIC_AFTER, brazil_failures, diff, screen   # noqa: E402
 
@@ -396,10 +397,10 @@ def failures(src, epoch_types=("UINTEGER",)):
         return out + [f"error: {type(e).__name__}: {e}"]
 
 
-CF_WHERE = "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
-INC_WHERE = "WHERE i.avail_epoch <= ? AND i.avail_epoch > ?\n"
-KM_WHERE = "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?\n"
-FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
+CF_WHERE = "FROM cashflow_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?\n"
+INC_WHERE = "WHERE i.avail_epoch <= ? AND i.public_epoch > ?\n"
+KM_WHERE = "WHERE m.avail_epoch <= ? AND m.public_epoch > ?\n"
+FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?\n"
 GAP_WHERE = "AND i.filing_epoch BETWEEN c.cf_epoch - ? AND c.cf_epoch + ?\n"
 CCY_WHERE = "WHERE reportedCurrency IS NOT DISTINCT FROM cf_ccy\n"
 INC_ORDER = "ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST,"
@@ -441,17 +442,17 @@ MUTANTS = {
     "rows public for 399 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 399 ")],
     "cash flow read by its period end": [(CF_WHERE, CF_WHERE.replace("avail_epoch <=", "filing_epoch <="))],
     "income read by its period end": [(INC_WHERE, INC_WHERE.replace("i.avail_epoch <=", "i.filing_epoch <="))],
-    "cash-flow bound closed": [(CF_WHERE, CF_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
-    "no age bound on cash flow": [(CF_WHERE, CF_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "cash-flow bound closed": [(CF_WHERE, CF_WHERE.replace("public_epoch > ?", "public_epoch >= ?"))],
+    "no age bound on cash flow": [(CF_WHERE, CF_WHERE.replace("AND public_epoch > ?", "AND ? IS NOT NULL"))],
     "cash flow read before it is public": [(CF_WHERE, CF_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
-    "income bound closed": [(INC_WHERE, INC_WHERE.replace("i.avail_epoch > ?", "i.avail_epoch >= ?"))],
+    "income bound closed": [(INC_WHERE, INC_WHERE.replace("i.public_epoch > ?", "i.public_epoch >= ?"))],
     "no age bound on income": [(INC_WHERE, "WHERE i.avail_epoch <= ? AND ? IS NOT NULL\n")],
-    "income read before it is public": [(INC_WHERE, "WHERE ? IS NOT NULL AND i.avail_epoch > ?\n")],
-    "key-metrics bound closed": [(KM_WHERE, KM_WHERE.replace("m.avail_epoch > ?", "m.avail_epoch >= ?"))],
+    "income read before it is public": [(INC_WHERE, "WHERE ? IS NOT NULL AND i.public_epoch > ?\n")],
+    "key-metrics bound closed": [(KM_WHERE, KM_WHERE.replace("m.public_epoch > ?", "m.public_epoch >= ?"))],
     "no age bound on key metrics": [(KM_WHERE, "WHERE m.avail_epoch <= ? AND ? IS NOT NULL\n")],
-    "key metrics read before it is public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.avail_epoch > ?\n")],
-    "ratios bound closed": [(FR_WHERE, FR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
-    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "key metrics read before it is public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.public_epoch > ?\n")],
+    "ratios bound closed": [(FR_WHERE, FR_WHERE.replace("public_epoch > ?", "public_epoch >= ?"))],
+    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND public_epoch > ?", "AND ? IS NOT NULL"))],
     "ratios read before it is public": [(FR_WHERE, FR_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
     # the pair
     "no pair window (the old screen)": [(GAP_WHERE, "AND ? IS NOT NULL AND ? IS NOT NULL\n")],
@@ -639,14 +640,13 @@ def results_failures(src):
 RESULT_MUTANTS = {
     "costs ignore the leg's FX rate": [("tiered_cost(mc, fx_per_usd=fx)", "tiered_cost(mc)")],
     "costs at one baht, yen or pound a dollar": [("fx = get_fx_per_usd(exchanges)", "fx = 1.0")],
-    "run_single doesn't pass the FX rate": [("ur=ur, guard=guard, win=win, fx=fx,", "ur=ur, guard=guard, win=win,")],
+    "run_single doesn't pass the FX rate": [("sectors=sectors, fx=fx)", "sectors=sectors)")],
     "cost_model not written": [('"cost_model": {"function": "costs.tiered_cost", "fx_per_usd": fx} if use_costs else None',
                                 '"cost_model": None')],
     "cost_model written on a no-costs run": [('"fx_per_usd": fx} if use_costs else None', '"fx_per_usd": fx}')],
     "data_checks after the other blocks": [
-        ('    output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both\n', ""),
-        ("    if ltp_block:\n        output.update(", '    output["data_checks"] = dc.block()\n    if ltp_block:\n'
-                                                      "        output.update(")],
+        ('        output["data_checks"] = dc.block()\n        output.update(blocks)',
+         '        output.update(blocks)\n        output["data_checks"] = dc.block()')],
     "the switch always on": [("sectors = SectorExclusion(exclude_sector) if exclude_sector else None",
                               "sectors = SectorExclusion(exclude_sector or [])")],
     "the universe fetch without the sector column": [('extra_cols=("sector",), ', "")],
@@ -659,13 +659,8 @@ def mutant_results(source, mutants, check):
     """(survived, raised): the mutants no check catches, and those caught only by raising."""
     survived, broken = [], []
     for name, edits in mutants.items():
-        src = source
-        for old, new in edits:
-            if source.count(old) != 1:
-                print(f"test_fcf_conversion_selection: FAIL (mutant anchor not unique: {name})")
-                sys.exit(1)
-            src = src.replace(old, new)
-        got = check(src)
+        with mutated(source, edits) as src:
+            got = check(src)
         if not got:
             survived.append(name)
         elif any(f.startswith("error:") for f in got):
@@ -703,7 +698,7 @@ def main():
         for f in base:
             print("  ", f)
         sys.exit(1)
-    survived, broken = mutant_results(SRC, MUTANTS, failures)
+    survived, broken = mutant_results(fy_source(SRC), MUTANTS, failures)
     s3, b3 = mutant_results(SRC, RESULT_MUTANTS, costs_and_results_failures)
     s4, b4 = mutant_results(DU_SRC, DU_MUTANTS, du_line_end_failures)
     survived, broken = survived + s3 + s4, broken + b3 + b4

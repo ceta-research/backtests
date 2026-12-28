@@ -51,7 +51,7 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -66,8 +66,8 @@ OPM_MIN = 0.10             # Operating profit margin > 10% (genuine pricing powe
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-2)
-LAG_RULES = LAG_RULES_V2
+DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-3-listed)
+LAG_RULES = LAG_RULES_V3_LISTED
 
 # --- Data quality guards ---
 MIN_ENTRY_PRICE = 1.0      # skip stocks with entry price < $1 (bad adjClose, penny stocks)
@@ -215,7 +215,7 @@ def screen_stocks(con, target_date, mktcap_min):
     Owner Earnings = Net Income + D&A - min(|Capex|, D&A)
     OE Yield = Owner Earnings / Market Cap
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns list of (symbol, market_cap) tuples.
     """
     target_epoch = utc_epoch(target_date)

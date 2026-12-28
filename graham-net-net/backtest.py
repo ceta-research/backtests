@@ -9,7 +9,7 @@ Signal: stock price < NCAV per share (Net Current Asset Value)
   = (Current Assets - Total Liabilities - Preferred Stock) / Shares Outstanding
 
 Screen: adjClose at rebalance date < grahamNetNet from the latest available FY filing.
-  The screen reads each FY row from the day lag rule lr-2 makes it public.
+  The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
   It restates NCAV in the price's unit (pence x100, point-in-time USDxxx FX across
   currencies). No currency, no fresh rate or a depositary receipt across currencies
   drops the line.
@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
-from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V2
+from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -60,7 +60,7 @@ MAX_STOCKS = 30      # Portfolio cap
 BACKTEST_START = 2001
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_FILING_AGE_DAYS = 540   # a company whose latest FY filing is older drops out (as in dcf-discount)
 
 GLOBAL_LEGS = [
@@ -344,7 +344,7 @@ def ccy_excluded(con, target_date, mktcap_min, receipts=False):
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for Graham net-net stocks at target_date.
 
-    Reads each FY row from the day lag rule lr-2 makes it public. Finds stocks
+    Reads each FY row from the day lag rule lr-3-listed makes it readable. Finds stocks
     priced below NCAV per share from the latest available FY filing, restated
     in the price's unit by ncav_lines_sql().
 
@@ -553,7 +553,7 @@ def main():
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
     print("\nPhase 1: Fetching data via API...")
-    # Rebalance each April using FY rows available under lag rule lr-2.
+    # Rebalance each April using FY rows available under lag rule lr-3-listed.
     rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency, DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)

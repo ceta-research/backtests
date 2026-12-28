@@ -13,6 +13,7 @@ import duckdb
 
 from test_data_checks import FakeClient, load_topic
 from data_utils import utc_epoch as ep
+from bulk_rows import insert_rows
 from lag_fixture import Warehouse, universe
 from gate_ltp import strip_ltp
 
@@ -263,6 +264,11 @@ def source():
     return rows
 
 
+def add_ratios(con, rows):
+    """These lines already traded by year end, so each row is readable on its public day."""
+    insert_rows(con, "ratios_cache", [(s, pe, end, public, public) for s, pe, end, public in rows])
+
+
 class Reads(unittest.TestCase):
     def warehouse(self, rows):
         wh = Warehouse(rows)
@@ -306,7 +312,7 @@ class Reads(unittest.TestCase):
                 r["priceToEarningsRatio"] = None
         con = self.fetch(rows)
         self.assertEqual(con.execute("SELECT count(*) FROM ratios_cache WHERE symbol = 'OLD'").fetchone(), (1,))
-        con.execute("INSERT INTO ratios_cache VALUES ('OLD', 4, ?, ?)", [ep(FY) - 1, ep(DAY)])
+        add_ratios(con, [("OLD", 4, ep(FY) - 1, ep(DAY))])
         con.execute("UPDATE first_price SET first_epoch = ? WHERE symbol = 'OLD'", [ep(FY) - 1])
         self.assertEqual(study.screen_low_pe(con, DAY, {"OLD"}), [])
 
@@ -409,13 +415,11 @@ class Reads(unittest.TestCase):
     def test_rank_companies_before_limit_and_filter_only_the_latest_readable_fy(self):
         con = self.fetch(source())
         names = [f"L{i:03}" for i in range(102)]
-        con.executemany("INSERT INTO ratios_cache VALUES (?, ?, ?, ?)",
-                        [(s, 1 + i / 1000, ep(FY), ep(DAY)) for i, s in enumerate(names)])
+        add_ratios(con, [(s, 1 + i / 1000, ep(FY), ep(DAY)) for i, s in enumerate(names)])
         con.executemany("INSERT INTO first_price VALUES (?, ?)", [(s, ep(FY)) for s in names])
         con.executemany("INSERT INTO companies VALUES (?, ?)",
                         [(s, "cik:1" if i < 2 else "symbol:" + s) for i, s in enumerate(names)])
-        con.execute("INSERT INTO ratios_cache VALUES ('L002', 15, ?, ?), ('L003', 0, ?, ?)",
-                    [ep(FY) + 1, ep(DAY), ep(FY) + 1, ep(DAY) + 1])
+        add_ratios(con, [("L002", 15, ep(FY) + 1, ep(DAY)), ("L003", 0, ep(FY) + 1, ep(DAY) + 1)])
         got = study.screen_low_pe(con, DAY, set(names))
         self.assertEqual([s for s, _, _ in got], [names[0], *names[3:]])
         next_day = study.screen_low_pe(con, DAY + timedelta(days=1), set(names))
@@ -427,7 +431,7 @@ class Reads(unittest.TestCase):
             con.execute("INSERT INTO current_sp500 VALUES (?)", [symbol])
             con.execute("INSERT INTO changes VALUES (?, ?, TRUE)", [symbol, FY])
             con.execute("INSERT INTO companies VALUES (?, ?)", [symbol, "symbol:" + symbol])
-            con.execute("INSERT INTO ratios_cache VALUES (?, 5, ?, ?)", [symbol, ep(FY), ep(DAY)])
+            add_ratios(con, [(symbol, 5, ep(FY), ep(DAY))])
             con.execute("INSERT INTO first_price VALUES (?, ?)", [symbol, ep(FY)])
         con.execute("DELETE FROM prices_cache")
         for symbol in ("CAP", "NOENTRY", "MISSED", "STAY", "FUTURE", "OLD", "SPY"):

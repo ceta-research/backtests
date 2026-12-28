@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
-                        LagRule, LAG_RULES_V2, fiscal_year_pair_sql)
+                        LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql)
 from metrics import compute_metrics as _compute_metrics, compute_annual_returns, format_metrics, period_accounting
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
 
@@ -55,13 +55,12 @@ IQ_MIN = 1.0
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "semi-annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch all historical financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates DuckDB tables:
         universe(symbol VARCHAR)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, priceToEarningsRatio, debtToEquityRatio, filing_epoch, period, avail_epoch)
@@ -186,7 +185,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for QARP using cached data.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     """
     target_epoch = utc_epoch(target_date)
 

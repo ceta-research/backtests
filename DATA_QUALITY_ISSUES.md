@@ -13,53 +13,53 @@ These are faults in the data FMP ships, not in our code. Each has a date it was 
 <!-- BEGIN fmp-known-defects: generated -->
 Generated from our register of known defects in FMP's data. The register is kept outside this repo; edit it, not this section.
 
-### South African adjusted closes switch between two split factors on consecutive days
+### South African adjusted closes switch between two adjustment factors on consecutive days
 
 - Data: `fmp.stock_eod.adjClose`
-- Scope: JNB (Johannesburg) lines, 2004 to 2005; seen across South African stocks, not a few names
+- Scope: JNB (Johannesburg) lines, mostly 2003 to 2018; 52 lines on days without trades
 - Status: open
 - Known since: 2026-04-09
-- Last checked: 2026-04-09
-- Next check: 2027-01-31
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
 - Reported to FMP: Not yet
-- What it does: On Johannesburg (JNB) lines in 2004 and 2005, the adjusted close switches between two split-adjustment factors from one day to the next, so a single day can read as a jump of several times the price that reverses the next day.
-- What to do: Drop one-day spikes that revert (the oscillation filter in data_utils) and cap single-period returns, or start a JNB test after 2005.
+- What it does: On Johannesburg (JNB) lines, mostly from 2003 to 2018, the adjusted close of some days uses another adjustment factor than the days around it, so a single day can read as a jump of up to several times the price that reverses the next day. Most of these days had no trades, and many were public holidays. FMP's live data no longer shows this on the lines checked, but the table still holds the older rows.
+- What to do: First drop the bars with no volume, but only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years. Then drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. The other way round, the filter drops about twice as many good bars, since it takes good bars near a wrong one for the spike.
 
-### Some NSE dividend rows are several times the share price
+### Some Indian dividend rows are about 86 times too large
 
-- Data: `fmp.dividend_calendar.adjDividend`
-- Scope: NSE (.NS) lines; 53 rows above 25% of the close, holding 25.3% of all NSE dividend value
+- Data: `fmp.dividend_calendar.dividend`, `fmp.dividend_calendar.adjDividend`
+- Scope: NSE and BSE lines; 166 of 25,365 NSE rows are above the close (adjDividend), 255 or more BSE rows about 86 times NSE's
 - Status: open
 - Known since: 2026-10-10
-- Last checked: 2026-10-10
-- Next check: 2027-01-10
-- Reported to FMP: Not yet
-- What it does: On NSE lines, some adjusted dividend rows are larger than the share price: 53 rows exceed 25% of the close on their date (HINDPETRO on 2021-07-08 reads 1,314.93 against a 189.23 close), and those rows hold about a quarter of all NSE dividend value in the table.
-- What to do: Either drop any dividend row above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: On some NSE and BSE lines the dividend reads about 86 times too large, as if multiplied by a US dollar to rupee rate: HINDPETRO on 2021-07-08 reads 1,972.40 for a dividend of 22.75. FMP has corrected most of the NSE lines checked, but DONEAR is still wrong there, and the table still holds the rows from before the correction. In it, adjDividend is larger than the close on 166 NSE rows, and at least 255 BSE rows on 15 lines are about 86 times the same company's NSE dividend of that date. On BSE, adjDividend is also about 1.5 to 20 times NSE's on about 5,000 rows, mostly by the factor of a later split or bonus. BSE lines weren't checked at FMP, and the report to FMP covers NSE lines only.
+- What to do: Either drop any row whose adjDividend is above about 20% of the close on its date and compare against a total-return benchmark, or leave dividends out and compare against a price index. The 20% cut leaves in a few of the wrong rows, where the real dividend is tiny: the adjDividend of V-Mart's BSE line on 2022-08-18 reads 65.02 for 0.75, against a close of 2,972. It also keeps most of the BSE rows a split factor too large, so where a company has both lines, make the cut on each and take the lower adjDividend of what is left. Take the higher one instead when dividend equals adjDividend on both rows, no split or bonus followed and the two differ by less than 20 times. There, two dividends usually share the date and NSE's row has only one of them: TCS on 2023-01-16 reads 75 on BSE and 8 on NSE. Checked against the cash companies paid, this picks the right side on about 97% of the rows that could be judged. Don't cut on dividend: it isn't adjusted for later splits, so the cut would drop many good rows.
 
-### NSE income statements carry the period end as their filing date
+### Many income statements carry the period end as their filing date
 
 - Data: `fmp.income_statement.filingDate`, `fmp.income_statement.acceptedDate`
-- Scope: NSE lines, 41,103 of 41,177 annual rows (99.8%), quarterly rows too; BSE lines not measured
+- Scope: Annual and quarterly rows; about 97% outside the US, 83% on US OTC, 23% on NASDAQ, NYSE and AMEX lines
 - Status: open
 - Known since: 2026-10-10
-- Last checked: 2026-10-10
-- Next check: 2027-01-10
-- Reported to FMP: Not yet
-- What it does: For NSE companies the filing date and accepted date on income statements equal the fiscal period end in 99.8% of annual rows, so they say nothing about when the numbers became public.
-- What to do: Lag from the period end instead: Indian listing rules allow 45 days for a quarter and 60 for audited annual results, and 120 days is a safe default.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: On many income statements the filing date is the fiscal period end, so it says nothing about when the numbers became public. That holds for 97.6% of annual rows outside the US (99.8% in India, 98.9% in Tokyo, 84.4% in London), 85% on US over-the-counter lines and 27% on NASDAQ, NYSE and AMEX lines. For quarterly rows it is 96.9%, 82% and 22%. The accepted date is then the period end too, or one or two evenings before it. On a few thousand more rows the filing date is 1 to 3 days after the period end, which is no real filing date either in most cases.
+- What to do: On any line, treat any filing date earlier than seven days after the period end as missing, the period end itself included, and lag from the period end instead, by the longest reporting deadline of the market. In India the listing rules allow 45 days for a quarter and 60 for audited annual results, and 120 days is a safe default.
 
 ### Profile beta for NSE lines doesn't match a beta against the NIFTY 50
 
 - Data: `fmp.profile.beta`
-- Scope: NSE (.NS) lines; measured on KOTAKBANK
+- Scope: NSE (.NS) lines; measured on the 60 largest by market cap
 - Status: open
 - Known since: 2026-10-08
-- Last checked: 2026-10-08
-- Next check: 2027-01-08
-- Reported to FMP: Not yet
-- What it does: The profile beta of NSE lines doesn't match a beta measured against the NIFTY 50: KOTAKBANK read 0.285 where 141 sessions of daily returns gave 0.96. Which index and window the figure uses is not known.
-- What to do: Compute beta from daily returns against the NIFTY 50, or an ETF that tracks it, over a window you state.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: The profile beta of NSE lines doesn't match a beta measured against the NIFTY 50. Over the 60 largest names its median is 0.37, where five years of monthly returns give 1.05 against the NIFTY 50 and 0.45 against the S&P 500; KOTAKBANK reads 0.285. Which index and window the figure uses is not known.
+- What to do: Compute beta from returns against the NIFTY 50, or an ETF that tracks it, over a window you state.
 
 ### TTM key metrics and ratios ship rows for retired tickers that repeat their successor's values
 
@@ -69,11 +69,11 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Known since: 2026-06-12
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
-- Reported to FMP: 2026-06-17, no reply recorded
+- Reported to FMP: 2026-06-17, FMP replied
 - What it does: The bulk TTM key-metrics and ratios files carry rows for tickers that stopped trading, repeating their successor's values. FMP dropped most of them in December 2026 (GLTO, which repeated DMRA, and QD, which repeated HTT), but some are still there, such as PSDV (now EYPT) and PIP (now ALT). Both tables also keep the last row they got for each dropped ticker.
 - What to do: Keep only lines the profile marks as actively trading, and drop tickers that have no profile row.
 
-### Some TTM per-share values and ratios rest on a share count far below the real one
+### Some TTM per-share values and ratios rest on a share count far below today's
 
 - Data: `fmp.key_metrics_ttm.grahamNetNetTTM`, `fmp.key_metrics_ttm.grahamNumberTTM`, `fmp.key_metrics_ttm.earningsYieldTTM`, `fmp.financial_ratios_ttm`
 - Scope: About 60 of 5,540 US-listed lines checked; seen on one ASX line, other exchanges not counted
@@ -81,21 +81,21 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Known since: 2026-06-12
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
-- Reported to FMP: 2026-06-17, no reply recorded
-- What it does: On some lines the TTM per-share values (Graham number, Graham net-net, book value, cash and the rest) divide by a share count more than 10 times too low, so they come out many times too big, positive or negative. That inflates the earnings yield the same way and pulls the ratios of price to earnings, book, fair value and operating cash flow towards zero. The stock can look far cheaper than it is: KRSA's values use about 135,000 shares against 4.7 million, and CHR's about 1.6 million against 29.8 million.
+- Reported to FMP: 2026-06-17, FMP replied
+- What it does: On some lines the TTM per-share values (Graham number, Graham net-net, book value, cash and the rest) divide by a share count more than 10 times below today's, so they come out many times too big, positive or negative. That inflates the earnings yield the same way and pulls the ratios of price to earnings, book, fair value and operating cash flow towards zero. FMP says it divides by the quarter's weighted average share count, which falls far behind after a large share issue: KRSA's values use about 135,000 shares against 4.7 million now. That doesn't explain every line: TV and ATHE divide by far fewer shares than their own quarterly average.
 - What to do: Before ranking on any of these, divide tangibleAssetValueTTM (key metrics) by tangibleBookValuePerShareTTM (ratios), which gives the share count used, and leave out lines where it is far below the profile's market cap over its price. Don't use the marketCap column of key metrics there: it is in the reporting currency, so the check would drop healthy lines such as TSM. Rank on the earnings yield rather than price to earnings, which sums four quarters' earnings per share, each on its own quarter's count, so it can be wrong where this check passes.
 
-### LSE profile market caps mix currencies, and a GBp line put its cap in pounds
+### LSE profile market caps mix currencies, and lines priced in pence put their cap in pounds
 
 - Data: `fmp.profile.marketCap`, `fmp.profile.price`, `fmp.profile.currency`
-- Scope: LSE (.L) lines; foreign secondary lines (0*.L), and one GBp line checked
+- Scope: LSE lines; foreign secondary lines (0*.L), and nearly all lines quoted in GBp
 - Status: open
 - Known since: 2026-09-12
-- Last checked: 2026-09-12
-- Next check: 2027-01-31
-- Reported to FMP: Not yet
-- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs, Swedish kronor and Canadian dollars; and on the one line quoted in pence (GBp) that was checked, the market cap is in pounds while the price is in pence.
-- What to do: Select the currency column with any LSE market cap and convert before comparing, and check the unit before deriving a share count as market cap over price on a GBp line.
+- Last checked: 2026-12-26
+- Next check: 2027-03-26
+- Reported to FMP: 2026-12-26, no reply recorded
+- What it does: On the LSE, profile market caps come in the currency each line trades in, so one screen can mix pounds, dollars, euros, Swiss francs and six other currencies. On lines quoted in pence (GBp), the market cap is in pounds while the price is in pence, on nearly all of the 1,235 lines checked.
+- What to do: Select the currency column with any LSE market cap and convert before comparing, but read the market cap of a GBp line as pounds, not pence. Divide the price of such a line by 100 before deriving a share count as market cap over price.
 
 ### FISV one-minute bars mix Fiserv with Frank's International in 2020 and 2021
 
@@ -105,9 +105,57 @@ Generated from our register of known defects in FMP's data. The register is kept
 - Known since: 2026-03-17
 - Last checked: 2026-12-26
 - Next check: 2027-03-26
-- Reported to FMP: Not yet
+- Reported to FMP: 2026-12-26, no reply recorded
 - What it does: From 2020-01-02 to 2021-10-01, most one-minute bars under FISV belong to Frank's International, which traded as FI then: they sit at 1.49 to 5.44 dollars, among Fiserv's own at 75 to 127. The Fiserv bars for those minutes are missing. Daily prices on the days checked are Fiserv's.
 - What to do: In those dates leave out FISV one-minute bars under 20 dollars and expect gaps, or start a FISV intraday test on 2021-10-04.
+
+### Some US lines switch between two price scales from one day to the next
+
+- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`, `fmp.stock_prices_non_split_adjusted_daily`
+- Scope: At least HUBB, RLI, UVV, HBAN, TM and SJW, mostly 1972 to 1990, NGLOY 2005 to 2024 and HWM-P 2014 to 2017; 271 lines checked
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: Some lines jump to a second price scale for a day or some weeks and back again, often on a day without trades. RLI closes at 0.0525, 0.1050 and 0.0525 on 3, 4 and 5 September 1974, and TM at 4.85, 3.30 and 4.85 on 18, 19 and 20 March 1980. SJW shows it only in the dividend-adjusted prices, the other seven in every daily price table that holds those years.
+- What to do: On these US lines, drop days without volume first. Then look for a move over 18% that the opposite move undoes within 40 trading days, and leave that stretch out, or leave the line out of a test that covers those years.
+
+### Dividend-adjusted prices of some US lines jump far more in a day than the price itself
+
+- Data: `fmp.stock_prices_dividend_adjusted_daily`, `fmp.dividend_calendar`
+- Scope: At least BCO, DHR, FMC, HPQ, SXT, UL and WMB, one to five days each, 1984 to 2016; 271 lines checked
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: On some lines the dividend-adjusted price jumps up on a single day while the plain close hardly moves. On all of them but SXT, the dividend list holds for that day the value of a spin-off that the plain close already leaves out, or a dividend far too large. SXT has none listed. BCO rises from 4.22 to 21.84 on 3 November 2008, when its plain close goes from 27.03 to 27.34. All earlier adjusted prices of the line are then too low, and a return across that day is far too high.
+- What to do: Divide the adjusted close by the plain daily close and compare it from day to day. Where it rises by more than 15%, look up that day's adjDividend in the dividend list, and don't measure a return across the day unless the plain close fell by about that much. With no entry, don't measure it either.
+
+### Daily prices of some US lines aren't adjusted for an old split or spin-off
+
+- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`
+- Scope: At least MO 2008, NX 2008, EFX 2001, LEN 1997 and TRV 1986, one day each; 271 lines checked
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: On some lines the price falls by 40% to 70% on the day of an old split or spin-off, because the earlier prices were not adjusted for it. MO goes from 73.83 to 22.20 on 31 March 2008. The dividend-adjusted price has the same fall, except on NX.
+- What to do: Check a one-day fall over 35% against the company's own history before you use it, and read it as a loss only when no split or spin-off explains it.
+
+### The first prices of 1970 stand on another scale than later ones on four lines
+
+- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_non_split_adjusted_daily`, `fmp.stock_prices_dividend_adjusted_daily`
+- Scope: CTY.L, BGCG.L, NX and MO, 1970-01-01 to 1970-03-10; 271 lines checked; BGCG.L also up to 1995-06-08
+- Status: open
+- Known since: 2026-12-26
+- Last checked: 2026-12-27
+- Next check: 2027-03-27
+- Reported to FMP: Not yet
+- What it does: Up to 10 March 1970 four lines stand on another price scale than afterwards. MO closes at 0.084 that day and at 0.333 the next. For the other three FMP has no later price until 1995 (CTY.L), 2020 (BGCG.L) and 1980 (NX). The table keeps older rows for them that start on 5 March 1973, and against those CTY.L goes from 923 to 13.13, BGCG.L from 425 to 6.52 and NX from 0.35 to 1.32. BGCG.L also doubles on 9 June 1995, from 76.75 to 153.50: a 2 for 1 split is listed that day, but the price itself didn't fall.
+- What to do: Start MO on 11 March 1970, CTY.L and NX on 5 March 1973, and BGCG.L on 9 June 1995.
 <!-- END fmp-known-defects -->
 
 ---
@@ -119,8 +167,8 @@ Generated from our register of known defects in FMP's data. The register is kept
 **Severity:** Fatal (produces 58%+ CAGR artifacts)
 
 **Excluded in code (32 topics):**
-- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
-- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
+- Excluded from `--global` via `EXCLUDED_PRESETS` (4): `capex-efficiency`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (28): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-compounders`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip` (excluded for thin history: 136 events over 8 years), `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency`, `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`piotroski`, `qarp` and `sector-rotation`) still keep older committed ASX result files on disk.
 
 **Price guards relied on by remaining topics:**
 - `data_utils.filter_returns()` (75 `backtest.py` files; `earnings-surprise` mirrors the floor and cap in SQL without calling it): drops entries below `min_entry_price=1.0` (local currency units) and caps single-period returns at `max_single_return=2.0` (200% default; 300% in `graham-net-net`, `small-cap`, `small-value` and `trending-value`; disabled via `None` in the eight `DataChecks` topics; unused in `qarp`, `low-pe`, `sector-correlation`, and event studies such as `beat-streaks`, `pead` and `upgrade-cluster`, which winsorize event returns instead). The cap is upside-only, so downward split artifacts pass through.
@@ -167,8 +215,8 @@ ORDER BY price_ratio DESC
 **Severity:** Fatal (produces 3,250% single-year returns)
 
 **Excluded in code (32 topics):**
-- Excluded from `--global` via `EXCLUDED_PRESETS` (5): `capex-efficiency`, `fcf-compounders`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
-- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (27): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
+- Excluded from `--global` via `EXCLUDED_PRESETS` (4): `capex-efficiency`, `fcf-yield`, `ocf-growth`, `owner-earnings`.
+- Omitted from hardcoded `--global` or `run_all_exchanges.py` market lists with an explicit exclusion comment or docstring note (28): `52-week-low`, `dcf-threshold`, `deleveraging`, `dogs-of-dow`, `earnings-consistency`, `earnings-surprise`, `earnings-yield`, `equity-growth`, `ev-ebitda`, `ev-ebitda-relative`, `fcf-compounders`, `fcf-growth`, `graham-net-net`, `interest-coverage`, `low-debt`, `piotroski`, `post-earnings-dip`, `price-momentum`, `qarp`, `quality-momentum`, `rd-efficiency` (excluded for thin data: too few R&D companies), `relative-strength`, `revenue-accel`, `revenue-surprise`, `sector-momentum`, `sector-rotation`, `value-momentum`, `volume-confirmed-momentum`. Three of these (`earnings-surprise`, `piotroski` and `sector-rotation`) still keep older committed SAO result files on disk.
 
 **Price guards relied on by remaining topics:** Same shared guards as ASX above: `data_utils.filter_returns()` (`min_entry_price=1.0`, upside-only `max_single_return=2.0` default; event studies such as `beat-streaks`, `pead`, `pre-earnings` and `upgrade-cluster` winsorize event returns instead), `data_utils.remove_price_oscillations()` (reverting spikes within 10 calendar days, not permanent one-way split steps), `data_utils.DataChecks` plus `scripts/split_check.py` on rerun legs, and `data_utils.validate_price_data()` (unused by `backtest.py` scripts).
 
@@ -716,7 +764,7 @@ moved TSX from 12.83% to 5.72% a year (2001-2006 go to cash: only
 2-4 genuine net-nets a year), Hong Kong rose from -2.31% to 3.19%, the US from 4.62% to
 7.11% and India from 8.19% to 11.11%. The rerun's 45-day lag counts from the fiscal year end, not
 the filing date, so these results can use a filing before it was public. The code now takes the
-latest row that is public under lag rule lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
+latest row that is readable under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
@@ -743,8 +791,8 @@ and 87% of top-30 slot-periods were held by a name whose latest filing fails the
 62%, 1,927 of 3,090). The rerun took the latest FY filing on or before the 45-day cutoff and
 no older than 540 days, then applied the six tests. The US leg went from 11.66% to 14.41% a
 year with no cash quarter in either file, but the fix is one of six changes between the two
-files and no run isolates it. The code now takes the latest row that is public under lag rule
-lr-2 (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
+files and no run isolates it. The code now takes the latest row that is readable under lag rule
+lr-3-listed (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
 **graham-number: Graham number in the price's unit, and the latest filing (fixed 2026-10,
 #11; rerun).** The screen compared `adjClose` (the listing's quote currency) with
@@ -778,7 +826,7 @@ over three consecutive fiscal years, and a zero or missing yield breaks the run.
 also read only fiscal years ending in the calendar year before the rebalance or earlier; the
 rerun read the latest year end at least 45 days old, so it screened a March year-end company in
 July on the year that ended three months earlier, not fifteen (the code now reads under lag rule
-lr-1: METHODOLOGY.md, Filing Lag). In the
+lr-3-listed: METHODOLOGY.md, Filing Lag). In the
 rerun cash years went from 65 to 227 of 425 market-years over 17 markets, 181 of them on
 the screen count and 46 on the entry-side guard, and CAGR fell in 15 markets (it rose in
 the US and China). Nine markets became too thin to test. Of the eight still invested in at
@@ -798,7 +846,7 @@ calendar year, so a fiscal-year change could pair two rows from one year or skip
 read the vendor's dividend yield unchecked. The port pairs each year with the latest row 300
 to 430 days before it in the same reporting currency, counting a line with none in
 `prior_year_guard`, and runs the yield rule on all three rows, recorded in `yield_guard`
-(rising-yield's README, Signal). It also takes lag rule lr-1, data checks dc-3, universe rules
+(rising-yield's README, Signal). It also takes a lag rule, data checks dc-3, universe rules
 ur-5 and the trades cost convention. The committed files stay the October ones until the
 rerun.
 
@@ -1131,11 +1179,6 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- Five of the 12 second-wave topics' live `screen.py` have the pre-fix shape: none carries
-  the listing rules, the dedup or its topic's selection fix. The other seven,
-  `dividend-growth/screen.py`, `rising-yield/screen.py`, `deleveraging/screen.py`,
-  `dividend-sustainability/screen.py`, `low-debt/screen.py`, `price-to-sales/screen.py` and
-  `graham-number/screen.py`, run their backtest's own fetch and screen.
 - The size floor compares a reporting-currency market cap with a listing-currency threshold
   in every rerun topic, not only graham-net-net: the screens test the latest FY
   `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
@@ -1190,8 +1233,8 @@ Not fixed yet:
   has left them out.
 - The committed results of every rerun topic but 52-week-high read a fiscal-year row 45 days after
   its period end, not from a filing date, so they can use a filing before it was public. The code
-  now reads each row from the day lag rule lr-1 or lr-2 makes it public, its US filing date or its
-  market's deadline elsewhere (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
+  now reads each row from the day its topic's lag rule makes it readable
+  (METHODOLOGY.md, Filing Lag), and each topic's next rerun applies it.
   METHODOLOGY.md said the screens used a filing date until 2026-10-13.
 - The entry-price floor of 1.0 is in local quote units, so it's a different test in every
   market: it almost never binds on lines quoted in pence, South African cents, yen or won,
@@ -1256,19 +1299,13 @@ Not fixed yet:
   South Africa (JNB) in the five that run it, Shenzhen and Saudi Arabia in dogs-of-dow,
   and France in graham-number. Their excess figures aren't verdicts on the screen.
 
-Not fixed yet, found in the third wave:
-- Pairs universe: a delisted leg's zero-volume repeat bars can keep it in the formation-year
-  universe until about 30 days before the year end (rare, #16).
-- pairs-fundamentals counts a pair as entered on its entry prices alone, while pairs-zscore and
-  pairs-multi-pair also require each leg to be inside its delisting bound.
-- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
-  high's window. The window orders a day's rows by close, then high (both lowest first), then
-  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
-  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
-  which needs volume above zero.
+Four pairs fixes followed the third wave's rerun. The [pairs rules](METHODOLOGY.md#pairs-universe-rerun-topics)
+cover them all, and their effect on the committed results hasn't been measured:
+- Zero-volume repeat bars could keep a delisted line in the formation universe.
+- pairs-fundamentals could count a pair as entered after one leg's delisting cutoff.
 - The pairs company key (ISIN, CIK, normalised name, ticker root) misses lines of one company,
-  or one price series, under different names and ISINs, so `check_pairs_results.py` passes
-  them. Named from the tickers and formation-year correlations, not from a data field:
+  or one price series, under different names and ISINs, so the committed results hold them.
+  Named from the tickers and formation-year correlations, not from a data field:
   6501.T/9086.T in Japan (Hitachi against Hitachi Transport System's code, correlated at 0.996
   or more in 14 years: a price-data fault; formed in 16 to 18 years in each topic, and the top
   pair of pairs-multi-pair's Japan book in 17 of 20), 5844.T/8369.T (Kyoto Financial Group and
@@ -1280,13 +1317,23 @@ Not fixed yet, found in the third wave:
   earns about nothing before costs and pays the cost on every trade, and inverse-volatility
   weighting gives it a large weight (an estimate: per-pair weights aren't stored). Japan's
   inverse-volatility CAGR in pairs-multi-pair trails its equal-weight CAGR by 0.67 to 0.72
-  points at every book size, against 0.03 to 0.25 in the US. Whether to extend the key and
-  rerun is an open decision.
+  points at every book size, against 0.03 to 0.25 in the US.
+  The universe now keeps one line of a price series and joins six more pairs of lines by ticker.
+- The pairs universe had no size floor beyond the top 30 of a sector: the smallest admitted
+  median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
+  Canada in 2020. The floor is now 100,000 USD a day.
+
+Not fixed yet, found in the third wave:
+- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
+  high's window. The window orders a day's rows by close, then high (both lowest first), then
+  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
+  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
+  which needs volume above zero.
 - The pairs topics' Taiwan leg runs TAI and TWO, but no formed pair holds a TWO line in any
   year (0 of 296 formed pairs in pairs-fundamentals, 0 of 115 lines in pairs-multi-pair).
-- The pairs universe has no size floor beyond the top 30 of a sector: the smallest admitted
-  median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
-  Canada in 2020. In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
+  `profile` holds 1,158 TWO lines (checked in December 2026) and none has a fiscal-year
+  `key_metrics` row, so none passes the operating-company test.
+- In the committed results, a candidate with no fiscal-year market cap whose year ended 45 to 540 days
   before the trading year pays the 0.5% cost tier, which covers most early candidates in Korea (234 of 243 in 2005), Taiwan (219 of 225),
   Japan (174 of 311) and India (177 of 259).
 - A last-traded-price fill can be a suspension's last price, not a delisting. China Vanke
@@ -1453,7 +1500,8 @@ that the close mirrors.
   calendar on 05-21. The factor did not move, so only the calendar shows the split was missed.
 - 2603.TW, 2023-06-30: factor 0.453 to 0.825 with the close 155.0 to 93.5, the real NT$70
   dividend. A real step, which a flag must not be mistaken for an error.
-- JNB's split factor oscillation in 2004-2005 (noted under JNB above) is the same class.
+- JNB's split factor oscillation, mostly from 2003 to 2018 (noted under JNB above), is the same
+  class.
 Check F records these steps on every held name (drift outside 1/1.05 to 1.15, or a split of
 ratio 2 or more in the calendar during the holding), and every holding on the large-move list,
 and changes nothing. A repair that divides
@@ -1665,7 +1713,7 @@ factor step and no inflated cap, and the data checks keep them.
 (`profile.isFund`). Market caps stay in the reporting currency. The committed results can use a
 fiscal year before its filing date, because their 45-day lag runs from the period end (ZEST's
 FY2019, period end 2019-03-31, filed 2019-08-19, entered the 2019-07-01 screen); the code now reads
-under lag rule lr-2 (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
+under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag). The latest-filing tie-break prefers
 the larger of two rows for the same fiscal year. Preferred lines can be held beside their common
 line (TSX, US). LTP fills have no per-date holiday test. Twelve other topics with SET legs still
 hold NVDR lines beside their ordinary lines until their own reruns.
@@ -1807,7 +1855,7 @@ checked). They reach `commonDividendsPaid`, which the coverage topics and the yi
 | defensive-quality | yield (ranks); dividends paid in the yield rule | every cause; the yield rule drops yields above 25% and most cross-currency errors, but not `cap_currency`, whose yield agrees with its own inputs |
 | dividend-coverage | yield (floor), dividends paid (FCF coverage) | every cause; `paid_basis` also understates coverage |
 | dividend-sustainability | yield (floor, tie order), dividends paid (coverage), payout | every cause; `paid_basis` also lowers the score |
-| dogs-of-dow | yield (ranks); its screen reads `dividendYieldTTM` | every cause; the trailing field isn't measured here |
+| dogs-of-dow | yield (ranks) | every cause |
 | high-yield, high-yield-quality | yield (ranks, with a cap), payout | every cause; `paid_basis` also overstates payout |
 | rising-yield | yield in three years, dividend per share, payout; dividends paid in the yield rule | every cause, and `reads_low` through the earlier years; its hand list covers the reviewed rows |
 | dividend-growth | payout; calendar dividends for the streak | `paid_basis` and minority dividends, through payout only |
@@ -1834,16 +1882,16 @@ ur-6 holds none of them; a topic on an earlier version keeps them.
 
 ## Profile ipoDate: later listings, relistings and successors (2026-12)
 
-Rising-yield's listing guard (METHODOLOGY.md, "Listing Date") reads `profile.ipoDate`. In the December 2026 gate on 17 legs, 1,032 screened slots had no entry price. For 363 of them (241 lines), the line's first bar and its ipoDate both came after the rebalance.
+The listing rule (METHODOLOGY.md, "Listing Date") reads a line's first bar, not `profile.ipoDate`, because that date is often a later listing's. In rising-yield's December 2026 gate on 17 legs, 1,032 screened slots had no entry price. For 363 of them (241 lines), the line's first bar and its ipoDate both came after the rebalance.
 
 - **Most are real later listings,** where the fundamentals predate the leg's line: China A-share lines of companies first listed in Hong Kong (600938.SS, 600941.SS); Hong Kong lines of companies first listed elsewhere (6690.HK, 9961.HK, 6030.HK, 0300.HK); and IPOs that filed accounts for years first (Tokyo Metro 9023.T, 2024).
-- **23 lines stay, on `RELISTED_V1`, each with its predecessor and a public source.** Their ipoDate is a later listing's, while the company, or the one whose rows the screen read, already traded on the exchange:
+- **23 lines aren't, by public sources.** Their ipoDate is a later listing's, while the company, or the one whose rows the screen read, already traded on the exchange:
   - relistings after a take-private or a bankruptcy: Hexaware HEXT.NS (2025-02-19), Nordnet SAVE.ST (2020-11-25), HCA, DBD, DAN (Dana Corporation's successor);
   - holding companies and successors: Sawai Group Holdings 4887.T (from 4555.T), Blue Zones Holdings 417A.T (from Yaoko 8279.T), BancorpSouth Bank BXS, Nutrien NTR and NTR.TO (PotashCorp's figures), Old Mutual OMU.L, Gujarat Gas GUJGASLTD.NS, Wilson Sons PORT3.SA (from its depositary receipts);
   - renamed or converted lines: SML Mahindra SMLMAH.NS (formerly SML Isuzu), Bystronic BYS.SW (Conzzeta's bearer shares), Newmont NGT.TO (from its exchangeable shares);
   - reused tickers, where the screen read a former holder's rows under a ticker a later listing took: PX (Praxair's), IFN.AX (Infigen's), 0068.HK (Lee Hing Development's), 3378.HK (Xiamen International Port's H shares), and OSG (the profile is Octave, formerly Ambac, while the bars point to Overseas Shipholding Group);
   - two the sources leave open: Canadian Utilities CU-X.TO (its Class B line shows TSX closes from 2011, none found for 2003) and NOVARTIND.NS (Novartis India traded on the NSE as a permitted-to-trade line until 2023-10-25, from a date no source gives).
-- **One is wrong outright.** ICA.ST's ipoDate reads 2021-10-06, but ICA Gruppen traded from 2013-05-27 until it delisted on 2022-01-13. The data holds no bar for it, so the guard's first-bar test keeps it screened.
+- **One is wrong outright.** ICA.ST's ipoDate reads 2021-10-06, but ICA Gruppen traded from 2013-05-27 until it delisted on 2022-01-13. The data holds no bar for it, so the listing rule never reads its rows.
 
 ## Asset growth's data fixes (2026-11)
 
@@ -2158,7 +2206,7 @@ read for both faults:
   income in Australian dollars.
 
 The November 2026 rerun read all four rows from one window, a period end in (T-410, T-45] days, which
-drops the five. The code now keeps one window for the four, counted from the day lag rule lr-2 makes
+drops the five. The code now keeps one window for the four, counted from the day lag rule lr-3-listed makes
 each row public: the 400 days to T (METHODOLOGY.md, Filing Lag). Both pair the income row with the
 cash-flow row: the latest income row in the window whose
 period end is within 31 days of the cash-flow row's, in the same `reportedCurrency`. A company with

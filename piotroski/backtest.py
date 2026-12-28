@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits,
-                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2, fiscal_year_pair_sql)
+                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
@@ -47,15 +47,14 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 PB_QUINTILE = 0.20  # Bottom 20% by P/B
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch all historical financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates DuckDB tables:
         universe(symbol VARCHAR)
         income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,

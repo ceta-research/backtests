@@ -46,7 +46,7 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -64,8 +64,8 @@ PRIOR_FY_MIN_DAYS = 300    # Prior FY row: 300-430 days before the company's own
 PRIOR_FY_MAX_DAYS = 430    # (52/53-week years and a moved year-end fit; a skipped year does not)
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July — annual FY filings public under lr-2 by then
-LAG_RULES = LAG_RULES_V2
+DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows readable under lag rule lr-3-listed)
+LAG_RULES = LAG_RULES_V3_LISTED
 
 GLOBAL_LEGS = [
     ("us", ["NYSE", "NASDAQ", "AMEX"]),
@@ -243,7 +243,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples for all qualifying stocks.
     With figures=True each tuple also includes the F-score and D/E.
     """
-    # Read each FY row from the day lag rule lr-2 makes it public.
+    # Read each FY row from the day lag rule lr-3-listed makes it readable.
     target_epoch = utc_epoch(target_date)
     # Measure the current row's age from its period end.
     stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))
@@ -253,7 +253,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
 
     candidates = """
         WITH
-        -- Most recent FY public by the rebalance (current year)
+        -- Most recent FY readable by the rebalance (current year)
         inc_curr AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
@@ -262,7 +262,8 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         -- Prior FY (for YoY comparisons): latest filing 300-430 days before the current row
-        -- No avail_epoch term: a prior FY ends 300+ days before a readable row, and no lr-2 lag passes 180 days.
+        -- No avail_epoch term: the prior FY ends at least 300 days earlier and no filing lag exceeds 180 days.
+        -- Both rows share the line's first bar.
         inc_prev AS (
             SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,

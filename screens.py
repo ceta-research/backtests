@@ -3,7 +3,10 @@
 A topic's screen.py hands its backtest module to screen and main. The backtest supplies leg_rules(exchanges)
 for the floor and rules shared with the backtest, GLOBAL_LEGS for --global, fetch_data_via_api and screen_stocks.
 The fetch takes win, a data_utils.RunWindow that ends its price windows. A backtest with a signal also gives
-select, which returns (signal, picks) and calls screen_stocks only when the signal is active.
+select, which returns (signal, picks) and calls screen_stocks only when the signal is active. A backtest whose
+selector needs an entry bar (dogs-of-dow) takes provisional in both and uses a stand-in bar when it is True.
+A backtest that picks from more exchanges than the leg names (dogs-of-dow's US leg, always the whole Dow) gives
+traded_exchanges(exchanges), where the traded test then looks.
 
 BACKTEST_START, DEFAULT_FREQUENCY and optional DEFAULT_REBALANCE_MONTHS set the rebalance calendar.
 Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without DATA_CHECKS the fetch
@@ -121,9 +124,9 @@ def non_ordinary(client, symbols, day):
     return {row["symbol"] for row in rows or []}
 
 
-def provisional(day, today=None):
+def provisional(day, today=None, offset_days=1):
     """Whether day's picks can still change: its entry window, which the same-security dedup reads, isn't over."""
-    return day + timedelta(days=ENTRY_WINDOW_DAYS) >= (today or utc_today())
+    return day + timedelta(days=ENTRY_WINDOW_DAYS - 1 + offset_days) >= (today or utc_today())
 
 
 def _accepted_kwargs(func, values):
@@ -136,6 +139,7 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     market cap, *the ranking figures) rows, with its leg_rules and its fetch over window_dates; [] with no data.
     If given, the signal dict is cleared and filled with the signal from the backtest's optional select.
     Each leg_rules value goes to the fetch, the selector or both, by argument name; one neither takes is an error.
+    The fetch and selector also receive provisional if they take it, so they can use a stand-in entry bar.
     The fetch reads no bar from today (UTC), which can be unfinished, so day must be before it. On a provisional
     day whose entry window isn't over, the same-security dedup prefers a line that traded on the TRADED_DAYS days
     to day (loaded before selection); on every day, any selected line with no such bar leaves the list without a
@@ -151,8 +155,10 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     with_signal = selector is not None
     if not with_signal:
         selector = mod.screen_stocks
-    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, rules)
-    select_kw = _accepted_kwargs(selector, {**rules, "figures": True, "offset_days": offset_days})
+    is_provisional = provisional(day, today, offset_days)
+    options = {**rules, "provisional": is_provisional}
+    fetch_kw = _accepted_kwargs(mod.fetch_data_via_api, options)
+    select_kw = _accepted_kwargs(selector, {**options, "figures": True, "offset_days": offset_days})
     unused = set(rules) - set(fetch_kw) - set(select_kw)
     if unused:
         name = "select" if with_signal else "screen_stocks"
@@ -162,8 +168,8 @@ def run_day(mod, client, exchanges, day, verbose=False, offset_days=1, today=Non
     if con is None:
         return []
     try:
-        live = traded(client, exchanges, day, verbose=verbose)
-        if provisional(day, today):
+        live = traded(client, getattr(mod, "traded_exchanges", lambda leg: leg)(exchanges), day, verbose=verbose)
+        if is_provisional:
             con.execute("CREATE OR REPLACE TABLE traded_symbols AS SELECT UNNEST(?::VARCHAR[]) AS symbol",
                         [sorted(live)])
             dedup_ctx = data_utils.dedup_prefer_traded("traded_symbols")
@@ -241,8 +247,9 @@ def _print_picks(doc, figures):
     print(f"{'Rank':>4}  {'Symbol':<14}  {'Name':<32}  {'MCap (B)':>10}" +
           "".join(f"  {field:>{width}}" for field, width in columns))
     for pick in doc["picks"]:
+        cap = "N/A" if pick["market_cap"] is None else f"{pick['market_cap'] / 1e9:.2f}"
         print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {(pick['name'] or '')[:32]:<32}  "
-              f"{pick['market_cap'] / 1e9:>10.2f}" +
+              f"{cap:>10}" +
               "".join(f"  {_figure(pick[field]):>{width}}" for field, width in columns))
     if not doc["picks"]:
         print("No qualifying stocks found.")
@@ -302,7 +309,7 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
                            signal=signal, ordinary=ordinary)
             books.append((name, book, signal))
     company_names = names(client, {row[0] for _, book, _ in books for row in book})
-    late = args.date is None or provisional(day, today)
+    late = args.date is None or provisional(day, today, offset_days)
     documents = [_document(name, book, day, late, figures, company_names, signal) for name, book, signal in books]
     output = documents if args.global_bt else documents[0]
     screen_rules = (TRADED_RULE, ORDINARY_RULE) if ordinary else (TRADED_RULE,)
@@ -322,3 +329,40 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
             if index:
                 print()
             _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text)
+
+
+def live_screen(mod, client, exchanges, day=None, verbose=False):
+    """Run high-yield-quality's fundamentals-only fetch and selector on one date, today UTC by default:
+    it reads no price, so run_day's good day and traded-bar test don't apply."""
+    day = day or utc_today()
+    floor = cli_utils.get_mktcap_threshold(exchanges)
+    con = mod.fetch_data_via_api(client, exchanges, [day], verbose=verbose, prices=False)
+    if con is None:
+        return []
+    with contextlib.closing(con):
+        return mod.screen_stocks(con, day, floor)
+
+
+def live_main(screen, title, signal, headings, row):
+    """Print live_screen's ranked book."""
+    parser = argparse.ArgumentParser(description=f"{title} screen (live): the backtest's 30 picks today, "
+                                                 "before its entry test")
+    cli_utils.add_common_args(parser)
+    args = parser.parse_args()
+    exchanges, name = cli_utils.resolve_exchanges(args)
+    client = CetaResearch(api_key=args.api_key, base_url=args.base_url)
+    day = utc_today()
+    with contextlib.redirect_stdout(sys.stderr):
+        book = screen(client, exchanges, day, verbose=args.verbose)
+
+    ranked = [(i, *pick) for i, pick in enumerate(book, 1)]
+    floor = cli_utils.get_mktcap_threshold(exchanges) / 1e9
+    print(f"{title} Screen: {name} on {day}")
+    print(f"Signal: {signal.format(floor=floor)}\n")
+    if not ranked:
+        print("No qualifying stocks found.")
+        return
+    print(f"{'Rank':>4}  {'Symbol':<14} {headings}")
+    for values in ranked:
+        print(row(*values))
+    print("\nData: Ceta Research (FMP financial data warehouse)")

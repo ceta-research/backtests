@@ -42,7 +42,7 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
-                        utc_epoch, LagRule, LAG_RULES_V2)
+                        utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -52,7 +52,7 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 # --- Config ---
 EXPANSION_THRESHOLD = 0.01   # +1pp = "expanding"
 CONTRACTION_THRESHOLD = -0.01  # -1pp = "contracting"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 EXCLUDED_SECTORS = ("Financial Services",)
 START_YEAR = 2000
 END_YEAR = 2025
@@ -190,7 +190,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen stocks by margin expansion at a rebalance date.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
 
     Computes OPM = operatingIncome/revenue for each FY filing,
     then expansion = current OPM - avg(prior 3 FY OPMs).

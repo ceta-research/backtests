@@ -36,7 +36,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch,
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -52,7 +53,7 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 
 # Presets to skip in global mode (data quality or covered by broader preset)
 EXCLUDED_PRESETS = {
@@ -194,7 +195,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for OCF momentum stocks with positive divergence.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns list of (symbol, market_cap, divergence) tuples."""
     target_epoch = utc_epoch(target_date)
 
@@ -202,7 +203,7 @@ def screen_stocks(con, target_date, mktcap_min):
         WITH ocf AS (
             SELECT * FROM ocf_growth_cache WHERE avail_epoch <= ?
         ),
-        -- Net income growth from the public income rows: one row a fiscal year, against the year before.
+        -- Net income growth from the readable income rows: one row a fiscal year, against the year before.
         ni_dedup AS (
             SELECT symbol, fiscalYear, netIncome, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol, fiscalYear ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
@@ -217,7 +218,7 @@ def screen_stocks(con, target_date, mktcap_min):
         ni AS (
             SELECT * FROM ni_yoy WHERE growthNI IS NOT NULL
         ),
-        -- Match the latest public cash-flow year to its nearest public net income year.
+        -- Match the latest readable cash-flow year to its nearest readable net income year.
         y AS (
             SELECT ocf.symbol, ocf.growthOCF, ni.growthNI,
                 ROW_NUMBER() OVER (PARTITION BY ocf.symbol ORDER BY ocf.filing_epoch DESC,
