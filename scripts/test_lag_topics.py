@@ -41,6 +41,7 @@ import argparse
 import contextlib
 import io
 import itertools
+import json
 import math
 import os
 import sys
@@ -105,14 +106,37 @@ YEAR_PAIRS = {"fcf-growth": ("fcf_cache", "metrics_cache", "ratios_cache"),
               "working-capital": ("bs_cache", "inc_cache", "metrics_cache", "ratios_cache"),
               "deleveraging": ("ratios_cache",), "cyclical-timing": ("revenue_cache",)}
 # The lines of a NYSE leg on D that pass every test on their own newest year (fy_rows' figures, read off by hand):
-# fcf-growth's D/E under 1.5, market-share's margin over 5%, working-capital's ratio under 0.5 and margin over 10%, and
-# cyclical-timing's cap floor.
+# fcf-growth's D/E under 1.5, market-share's margin over 5%, working-capital's ratio under 0.5 and margin over 10%,
+# cyclical-timing's cap floor, qarp's years that don't fail, and piotroski's cheapest fifth by P/B.
 COUNTED = {"fcf-growth": "02356", "industry-leader": "01234567", "market-share": "013467", "working-capital": "036",
-           "deleveraging": "01234567", "cyclical-timing": "12457"}
+           "deleveraging": "01234567", "cyclical-timing": "12457", "52-week-low": "01234567", "oversold-quality": "01234567",
+           "piotroski": "01", "qarp": "2367"}
 # The topics that need a group of three before they compare a line with it, and the test that keeps unpaired lines out.
 GROUPS = {"industry-leader": "p.prior_revenue > 0", "market-share": "rp.prior_revenue > 0"}
 # The tests besides the cap floor that a line fails with one figure of its newest year: (table, column, failing value).
-FLOORS = {"deleveraging": (("financial_ratios", "debtToEquityRatio", 0.001), ("key_metrics", "returnOnEquity", 0.0))}
+FLOORS = {"deleveraging": (("financial_ratios", "debtToEquityRatio", 0.001), ("key_metrics", "returnOnEquity", 0.0)),
+          "fcf-growth": (("cash_flow_statement", "freeCashFlow", -1e9), ("key_metrics", "returnOnEquity", 0.0),
+                         ("financial_ratios", "debtToEquityRatio", 3.0)),
+          "market-share": (("key_metrics", "returnOnEquity", 0.0), ("financial_ratios", "operatingProfitMargin", 0.0),
+                           ("profile", "sector", None), ("profile", "sector", "")),
+          "working-capital": (("balance_sheet", "totalCurrentLiabilities", 1e15), ("balance_sheet", "totalCurrentAssets", 1e15),
+                              ("key_metrics", "returnOnEquity", 0.0), ("financial_ratios", "operatingProfitMargin", 0.0)),
+          "piotroski": (("financial_ratios", "priceToBookRatio", 1000.0), ("financial_ratios", "priceToBookRatio", -1.0)),
+          "qarp": (("key_metrics", "returnOnEquity", 0.02), ("financial_ratios", "debtToEquityRatio", 3.0),
+                   ("financial_ratios", "debtToEquityRatio", -0.5), ("balance_sheet", "totalCurrentAssets", 1.0),
+                   ("cash_flow_statement", "operatingCashFlow", 1.0), ("financial_ratios", "priceToEarningsRatio", 60.0),
+                   ("financial_ratios", "priceToEarningsRatio", 2.0)),
+          "52-week-low": (("key_metrics", "marketCap", math.nan),)}     # DuckDB sorts a NaN above every floor
+# Each test in the text the picks and the guard share, by topic: mutants drop them one at a time.
+FLOOR_TESTS = {"deleveraging": ("cf.de_current >= ?", "km.returnOnEquity > ?"),
+               "fcf-growth": ("cc.freeCashFlow > 0", "km.returnOnEquity > ?", "fr.debtToEquityRatio < ?"),
+               "market-share": ("km.returnOnEquity > ?", "fr.operatingProfitMargin > ?", "pc.sector != ''"),
+               "working-capital": ("y.workingCapital > 0", "y.workingCapital / y.revenue < ?", "km.returnOnEquity > ?",
+                                   "fr.operatingProfitMargin > ?"),
+               "piotroski": ("rat.priceToBookRatio > 0", "met.marketCap > ?", "pb_pctile <= ?"),
+               "qarp": ("m.returnOnEquity > ?", "r.debtToEquityRatio >= 0", "r.debtToEquityRatio < ?", "current_ratio > ?",
+                        "income_quality > ?", "r.priceToEarningsRatio > ?", "r.priceToEarningsRatio < ?", "m.marketCap > ?"),
+               "oversold-quality": ("met.marketCap > ?",), "52-week-low": ("m.marketCap >= ?", "NOT isnan(m.marketCap)")}
 # The FY reads of a topic that reads the rows made public in the 400 days to the rebalance: {cache: its cut's text}.
 AGE_READS = {
     "asset-growth": {"balance_cache": "FROM balance_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?",
@@ -139,7 +163,7 @@ CURRENT_YEAR = {"fcf-growth": "fcf_cache", "industry-leader": "income_cache", "m
 # Their read of the year before, data_utils.prior_fy_sql's one call in each source.
 PRIOR_CALL = "prior_fy_sql("
 # The topics whose results record the lines with no year before.
-GUARDED = (*YEAR_PAIRS, "low-debt", "dividend-sustainability")
+GUARDED = (*YEAR_PAIRS, "low-debt", "dividend-sustainability", "piotroski", *F_SCORES)
 # The event topics, which keep an event by its line's newest FY cap public by then: the table of the events kept.
 EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events", "earnings-surprise": "unique_events",
           "ma-arbitrage": "events", "pead": "unique_events", "post-earnings-dip": "beats_mcap",
@@ -148,6 +172,8 @@ EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events"
 AGE_LIMITS = {**dict.fromkeys(CURRENT_YEAR, 1), **{t: len(reads) for t, reads in AGE_READS.items()},
               "graham-timing": 3, "dividend-sustainability": 3, "revenue-accel": 2, "earnings-consistency": 2}
 SHARED_AGE = ("piotroski", *F_SCORES)
+# How those read their candidates: the lines with both years, and the lines the guard counts.
+PAIRED_LINES, COUNTED_LINES = 'guarded_sql("prior_guard", candidates)', "record_unpaired(guard, con, candidates,"
 MUTANTS = [
     *[(topic, "listed", "age measured from availability", "public_epoch >", "avail_epoch >") for topic in AGE_LIMITS],
     *[(topic, "listed", "income age measured from availability", F_SCORE_YEARS,
@@ -439,9 +465,16 @@ MUTANTS = [
         ("the oldest row in the window taken as the year before", EARLIEST),
         ("a year before in any currency taken", ANY_CURRENCY), ("a year before in no currency never taken", NULLS_APART))],
     *[(topic, "prior_year", "the newest year's currency tie-break flipped", TIE, FLIPPED) for topic in YEAR_PAIRS],
-    *[("deleveraging", "prior_year", f"the {name} test dropped", f"AND {test} ?", "AND ? IS NOT NULL")
-      for name, test in (("D/E", "cf.de_current >="), ("ROE", "km.returnOnEquity >"))],
-    *[(topic, "prior_year", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,") for topic in YEAR_PAIRS],
+    *[(topic, "prior_year", f"the test {test} dropped", test, "? IS NOT NULL" if test.endswith("?") else "TRUE")
+      for topic, tests in FLOOR_TESTS.items() for test in tests],
+    *[(topic, "prior_year", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,")
+      for topic in (*YEAR_PAIRS, *SHARED_AGE)],
+    ("piotroski", "prior_year", "the P/B ranking over paired lines alone", "rat.priceToBookRatio > 0",
+     "rat.priceToBookRatio > 0 AND rat.symbol IN (SELECT symbol FROM year_guard WHERE prior_guard IS NULL)"),
+    *[(topic, "prior_year", "a line with no year before scored", PAIRED_LINES, PAIRED_LINES[:-1] + ', "IS NOT NULL OR TRUE")')
+      for topic in SHARED_AGE],
+    *[(topic, "prior_year", "the guard told after the F-Score cut", COUNTED_LINES,
+       COUNTED_LINES.replace("candidates", 'f"SELECT * FROM ({candidates}) WHERE f_score >= 7"')) for topic in ("qarp", "oversold-quality")],
     *[(topic, "prior_year", "a line with no year before counted in its group", f"AND {test}",
        f"AND ({test} OR {test.split('.')[0]}.prior_guard IS NOT NULL)") for topic, test in GROUPS.items()],
     *[(topic, "guard_block", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,")
@@ -559,7 +592,8 @@ def book(mod, topic, rows, exchanges, seed, day=D, verbose=False, whole=False, e
         result = [("signal", *result[0].values()), *(result[1] or [])] if every else result[1]
     if isinstance(result, dict):   # {symbol: (figures) or {name: figure}}
         result = [(k, *(v.values() if isinstance(v, dict) else v)) for k, v in result.items()]
-    got = [tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in result or []]
+    rows = [(r,) if isinstance(r, str) else r for r in result or []]    # qarp's book is a list of symbols
+    got = [tuple(round(v, 9) if isinstance(v, float) else v for v in r) for r in rows]
     got = got if every else sorted(got)
     if verbose:
         print(f"      seed {seed}: {got}")
@@ -664,12 +698,11 @@ def trending(table, symbol, period_end):
 
 
 def cheap_by_line(table, symbol, period_end):
-    """A P/B that rises by the line, lowest on L0, and by 1 a year with the row's age, and big_cap's cap:
-    piotroski's value fifth is then the lines with the newest readable year, so a probe's year read early moves its
-    line into it."""
+    """improving, with a P/B that rises by the line, lowest on L0, and by 1 a year with the row's age: piotroski's value
+    fifth is then the lines with the newest readable year, so a probe's year read early moves its line into it."""
     age = (date(D.year + 1, 1, 1) - period_end).days / 365
     pb = {"priceToBookRatio": 0.5 + 0.1 * int(symbol[1:]) + age} if table == "financial_ratios" else {}
-    return {**pb, **big_cap(table, symbol, period_end)}
+    return {**improving(table, symbol, period_end), **pb}
 
 
 def held(steady):
@@ -1311,12 +1344,14 @@ def negative_wc(mod, topic):
 
 
 def prior_year(mod, topic):
-    """A YEAR_PAIRS topic, on a NYSE leg. A second row of every line's newest year, dated a day before it, changes
+    """A YEAR_PAIRS topic or one that scores an F-Score, on a NYSE leg. A second row of every line's newest year, dated a day before it, changes
     nothing. The year before is read when it ends 300 or 430 days before the newest, and at 299 or 431 no line has a
     growth, since the year before that is too old. Of two rows in the window the later one in the newest year's
     currency is read, and no currency matches no currency alone. Of two rows of the newest day the USD one is read before
     the EUR one. The guard counts each line that passes the tests on
-    its own newest year, whatever stops its pair, and a line with no pair moves no figure of the others'."""
+    its own newest year, whatever stops its pair, and a line with no pair moves no figure of the others'. An F-Score's
+    reason names the statement, the income statement's first."""
+    said = (lambda why: f"{why}_income") if topic in SHARED_AGE else (lambda why: why)
     rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     before = fy_end("NYSE", D.year - 2)
 
@@ -1350,12 +1385,12 @@ def prior_year(mod, topic):
     counted, held = [f"L{n}" for n in COUNTED[topic]], {r[0] for r in got} - {"signal"}
     for days, paired in ((299, False), (300, True), (430, True), (431, False)):
         at, seen = with_rows(before, days)
-        want = (got, {}) if paired else ([], dict.fromkeys(counted, "no_prior_in_window"))
+        want = (got, {}) if paired else ([], dict.fromkeys(counted, said("no_prior_in_window")))
         check((at, seen) == want, f"{topic}: with the year before ending {days} days before the newest the book is {at} and "
                                   f"the guard {seen}, not {want}")
     for ccy in ("EUR", None):
         at, seen = screened(in_currency(ccy))
-        check((at, seen) == ([], dict.fromkeys(counted, "currency_switch")),
+        check((at, seen) == ([], dict.fromkeys(counted, said("currency_switch"))),
               f"{topic}: with the year before in {ccy} the book is {at} and the guard {seen}")
     bare = screened(edited(lambda r: {**r, "reportedCurrency": None}))
     check(bare == (got, {}), f"{topic}: with no currency on any row the book and guard are {bare}, not {got}")
@@ -1366,8 +1401,10 @@ def prior_year(mod, topic):
     check(both == (got, {}), f"{topic}: with each newest row in EUR too the book and guard are {both}, not {got}")
     for line in sorted(held):
         switched, seen = screened(in_currency("EUR", (line,)), every=True)     # with cyclical-timing's signal
-        without = screened(edited(lambda r: None if r["symbol"] == line else r), every=True)[0]
-        check(switched == without and seen == {line: "currency_switch"},
+        # an F-Score line keeps its place in piotroski's P/B ranking, so there the others are the whole book's
+        without = ([r for r in screened(rows, every=True)[0] if r[0] != line] if topic in SHARED_AGE else
+                   screened(edited(lambda r: None if r["symbol"] == line else r), every=True)[0])
+        check(switched == without and seen == {line: said("currency_switch")},
               f"{topic}: with {line}'s year before in EUR the book is {switched} and the guard {seen}; without {line} it is {without}")
     if topic in GROUPS:   # a group of three with a book has none once one of the three has no pair
         three = next((g for g in itertools.combinations(counted, 3)
@@ -1380,11 +1417,28 @@ def prior_year(mod, topic):
     failing = counted[0]
     for table, column, value in (("key_metrics", "marketCap", 1.0), *FLOORS.get(topic, ())):
         low = in_currency("EUR")
-        low[table] = [{**r, column: value} if r["symbol"] == failing else r for r in low[table]]
+        low[table] = [{**r, column: value} if r["symbol"] == failing and r.get("date", newest.isoformat()) == newest.isoformat()
+                      else r for r in low[table]]
         seen = screened(low)[1]
-        check(set(seen) == set(counted) - {failing}, f"{topic}: with {failing}'s {column} at {value} the guard counts {sorted(seen)}")
+        want = {*counted[1:], *(["L2"] if topic == "piotroski" else [])}    # the next cheapest line takes its place
+        check(set(seen) == want, f"{topic}: with {failing}'s {column} at {value} the guard counts {sorted(seen)}, not {sorted(want)}")
     print(f"  {topic}: the year before ends 300 to 430 days before the newest in its currency, never the same year a day off; "
           f"the guard counts {len(counted)} of {len(LINES)} lines")
+
+
+def main_run(mod, client, mode):
+    """The file main writes for a NYSE run of a topic that has no run_single, or whose run_single main feeds."""
+    mod.CetaResearch = lambda **kw: client
+    mod.print_summary = lambda *a, **kw: None     # piotroski's prints a Sharpe ratio, which its empty low track lacks here
+    with tempfile.TemporaryDirectory() as tmp:
+        out, argv = os.path.join(tmp, "out.json"), sys.argv
+        sys.argv = ["backtest.py", "--exchange", "NYSE", "--exit-method", mode, "--output", out]
+        try:
+            mod.main()
+        finally:
+            sys.argv = argv
+        with open(out) as fh:
+            return json.load(fh)
 
 
 def guard_block(mod, topic):
@@ -1401,18 +1455,23 @@ def guard_block(mod, topic):
     for t in FY_TABLES:
         rows[t] = [{**r, "reportedCurrency": "EUR"} if (r["symbol"], r["date"]) == (line, before) else r for r in rows[t]]
     blocks, mod.MIN_STOCKS = [], 1
-    kwargs = screens._accepted_kwargs(mod.run_single, {"win": du.RunWindow.typed(2020), "data_checks": "uncapped",
-                                                       "mktcap_min": get_mktcap_threshold(["NYSE"])})
+    kwargs = {} if topic in SHARED_AGE else screens._accepted_kwargs(mod.run_single, {
+        "win": du.RunWindow.typed(2020), "data_checks": "uncapped", "mktcap_min": get_mktcap_threshold(["NYSE"])})
     for mode in ("drop", "ltp", "both"):
+        client = FakeClient(Warehouse(rows))
         with contextlib.redirect_stdout(io.StringIO()):
-            out = mod.run_single(FakeClient(Warehouse(rows)), ["NYSE"], "NYSE", mod.DEFAULT_FREQUENCY, True,
-                                 risk_free_rate=0.02, verbose=False, exit_method=mode, **kwargs)
+            out = main_run(mod, client, mode) if topic in SHARED_AGE else mod.run_single(
+                client, ["NYSE"], "NYSE", mod.DEFAULT_FREQUENCY, True, risk_free_rate=0.02, verbose=False, exit_method=mode,
+                **kwargs)
         check(out is not None, f"{topic}: the {mode} run gives no results")
         keys = list(out)
         check("prior_year_guard" in keys and keys[keys.index("prior_year_guard") + 1] == "lag_rule",
               f"{topic}: prior_year_guard isn't just before lag_rule in {keys}")
         blocks.append(out["prior_year_guard"])
-        check([p["rebalance_date"] for p in blocks[-1]["by_period"]] == [r["rebalance_date"] for r in out["period_data"]],
+        # piotroski's file lists the years with a scored line alone: its count has every April from 1985
+        dates = ([f"{y}-04-01" for y in range(1985, 2025)] if topic == "piotroski" else
+                 [r["rebalance_date"] for r in out["period_data"]])
+        check([p["rebalance_date"] for p in blocks[-1]["by_period"]] == dates,
               f"{topic}: the guard's dates aren't the run's")
     block = blocks[0]
     check(blocks == [block] * 3, f"{topic}: the guard differs between the exit methods")
@@ -1590,7 +1649,7 @@ def main():
             stale(mod, topic)
         if topic in SPLIT_YEAR:
             split_year(mod, topic)
-        if topic in YEAR_PAIRS:
+        if topic in (*YEAR_PAIRS, *SHARED_AGE):
             prior_year(mod, topic)
         if topic in GUARDED:
             guard_block(load_topic(topic), topic)

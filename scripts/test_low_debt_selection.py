@@ -168,6 +168,7 @@ COMPANIES = {
     "NULLNULL": year(FY19, ccy={"inc": {FY18: None, FY19: None}, "bal": {FY18: None, FY19: None}}),
     # no prior row, and a test that doesn't read it failed: out, and not counted by the guard
     "GAP_LEVERED": co(FY17, FY19, de={FY19: 0.9}),
+    "GAP_NEGATIVE": co(FY17, FY19, de={FY19: -0.5}),
     "GAP_SMALL": co(FY17, FY19, mcap=1e6),
     # same ISIN: the line with an entry price is kept
     "TWIN_A": year(FY19, px=None, isin="US0000000001"),
@@ -179,7 +180,7 @@ UNPAIRED = {**dict.fromkeys(("GAP", "GAP_JUN", "GAP_INC", "UNDER_MIN", "OVER_MAX
             **dict.fromkeys(("SWITCH_INC", "NULLUSD_INC", "SWITCH_BOTH"), "currency_switch_income"),
             **dict.fromkeys(("SWITCH_BAL", "NULLUSD_BAL"), "currency_switch_balance")}
 REASONS = [f"{why}_{kind}" for kind in ("income", "balance") for why in ("currency_switch", "no_prior_in_window")]
-OUT = {*UNPAIRED, "EDGE_STALE", "STALE", *STALE_IN, "WORSE", "LEVERED", "SMALL", "GAP_LEVERED", "GAP_SMALL", "TWIN_A"}
+OUT = {*UNPAIRED, "EDGE_STALE", "STALE", *STALE_IN, "WORSE", "LEVERED", "SMALL", "GAP_LEVERED", "GAP_NEGATIVE", "GAP_SMALL", "TWIN_A"}
 EXPECT = sorted(((s, c["mcap"]) for s, c in COMPANIES.items() if s not in OUT),
                 key=lambda r: (-r[1], r[0]))            # marketCap DESC, symbol
 
@@ -327,6 +328,7 @@ MUTANTS = {
     "same-ISIN dedup removed": [("FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})",
                                  "FROM ({candidates})")],
     "no D/E ceiling": [("          AND debtToEquityRatio < ?\n", "          AND ? IS NOT NULL\n")],
+    "a negative D/E let in": [("              AND debtToEquityRatio >= 0\n", "")],
     "no size floor": [("              AND met.marketCap > ?\n", "              AND ? IS NOT NULL\n")],
     "no F-score floor": [("+ f7_no_dilution + f8_turnover + f9_margin) >= ?",
                           "+ f7_no_dilution + f8_turnover + f9_margin) >= 0 AND ? IS NOT NULL")],

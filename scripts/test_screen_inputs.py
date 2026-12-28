@@ -11,7 +11,8 @@ currency doesn't stop an earlier one in the current row's currency from pairing;
 currency is currency_switch, an empty one no_prior_in_window; a NULL currency pairs with NULL and not with USD; a tie on
 one day goes to the `order` argument; each current line gives one row, carrying the asked columns; and a second hop
 from the first hop's prior row reaches the year before it. Without min_days and max_days the window is 300 to 430.
-prior_year_guard names each reason per statement, in order, and states its count's population; record_unpaired writes
+prior_year_guard names each reason per statement, in order, and states its count's population, and
+fiscal_year_pair_guard is that of an F-Score's two statements, with the balance sheet's own rule; record_unpaired writes
 the lines whose prior_guard holds a reason, once each, and does nothing without a guard.
 
 load_paid_cache reads each FY row's dividends paid (commonDividendsPaid, else netDividendsPaid when that is zero or
@@ -126,6 +127,9 @@ def guard_failures(mod):
         rule = g.block()["rule"]
         if any(t not in rule for t in ("the lines POP", "300", "430", "reportedCurrency", *want)):
             f.append(f"guard rule {rule!r}")
+    pair = mod.fiscal_year_pair_guard("the lines POP")
+    if pair.reasons != both.reasons or any(t not in pair.block()["rule"] for t in ("the lines POP", "nearest", "180", *want)):
+        f.append(f"F-Score guard {pair.reasons} {pair.block()['rule']!r}")
     con = duckdb.connect()
     rows = "SELECT * FROM (VALUES ('A', NULL), ('B', 'currency_switch'), ('B', 'currency_switch'), " \
            "('C', 'no_prior_in_window'), ('D', 'currency_switch')) t(symbol, prior_guard) WHERE symbol <> ?"
