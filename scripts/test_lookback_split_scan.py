@@ -18,7 +18,7 @@ Covers:
       * shrunk-book pricing with an unpriced (< MIN_ENTRY_PRICE) entrant verified by hand.
   - Unit & integration checks for:
       * closed_days exact boundaries (ratio, min_ref 19/20, min_other 2/3, span 15/16, benchmark exclusion);
-      * ur-4 lookback_clip (GETY) and duplicate rows sorting outside the 252-row signal frame at both endpoints;
+      * ur-4 lookback_clip (GETY), same-day duplicates and the frame bounds for topics without a daily rule;
       * no-holdings_full fallback reconstructing booked LTP fills and hand-rebuilt returns;
       * baseline mismatch: already-booked entrant with unbooked departure never double-counted;
       * cash <-> invested transitions under MIN_STOCKS entry buyability (both directions);
@@ -50,6 +50,7 @@ PATH = os.path.join(ROOT, "scripts", "lookback_split_scan.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 
 import data_utils as du   # noqa: E402
+from bulk_rows import insert_rows   # noqa: E402
 from factor_review import _cagr_excess, _rows   # noqa: E402
 from split_check import BAR, epoch   # noqa: E402
 import test_data_checks as tdc   # noqa: E402
@@ -444,7 +445,7 @@ def check_exchanges_presets(mod):
 
 
 def check_lookback_clip_and_duplicates(mod, bt):
-    """ur-4 lookback_clip (GETY) and duplicate rows sorting outside the 252-row signal frame at both endpoints."""
+    """ur-4 lookback_clip (GETY), untraded twins and the legacy row bounds at both endpoints."""
     out = []
     reb = date(2023, 1, 1)
     start_d = date(2022, 7, 23)
@@ -466,12 +467,15 @@ def check_lookback_clip_and_duplicates(mod, bt):
         ts = epoch((reb + timedelta(days=k)).isoformat())
         px = 100.0 if k < -30 else 50.0
         rows.append(("DUP_END", ts, px, px, px, 1e6))
+        rows.append(("DAILY", ts, 100.0, 100.0, 200.0 if k == -251 else 100.0, 1e6))
     rows.append(("DUP_END", epoch(reb.isoformat()), 50.0, 50.0, 200.0, 0.0))           # after signal bar (vol=0, hi=200)
     rows.append(("DUP_END", epoch((reb - timedelta(days=251)).isoformat()), 99.0, 99.0, 300.0, 1e6))  # before 252nd row
 
     # DUP_SPLIT: zero-volume duplicate inserted BEFORE traded bar on split day (reb-30), sharing (adjClose, close)=50
     # with bogus high=100; _open_daily_sql must prefer volume DESC (traded bar, high=50 -> unabsorbed, not close only!)
     split_d = (reb - timedelta(days=30)).isoformat()
+    rows.append(("DAILY", epoch(split_d), 99.0, 99.0, 250.0, 0.0))
+    rows.append(("DAILY", epoch(reb.isoformat()), 99.0, 99.0, 300.0, None))
     for k in range(-40, -30):
         ts = epoch((reb + timedelta(days=k)).isoformat())
         rows.append(("DUP_SPLIT", ts, 100.0, 100.0, 100.0, 1e6))
@@ -480,17 +484,27 @@ def check_lookback_clip_and_duplicates(mod, bt):
         ts = epoch((reb + timedelta(days=k)).isoformat())
         rows.append(("DUP_SPLIT", ts, 50.0, 50.0, 50.0, 1e6))
 
-    con.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?, ?)", rows)
+    insert_rows(con, "prices_cache", rows)
     ur = du.UniverseRules(bt.UNIVERSE_RULES)
     ur.sector_rows([{"symbol": "GETY", "non_ordinary": None, "cik": None}])
     clips = {s: ur.starts[s][0] for s in ur.clips}
-    frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END"], bt, clips=clips)
+    frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END", "DAILY"], bt, clips=clips)
+    legacy = types.SimpleNamespace(HIGH_WINDOW_FETCH=bt.HIGH_WINDOW_FETCH,
+                                   SIGNAL_TOLERANCE_DAYS=bt.SIGNAL_TOLERANCE_DAYS)
+    old_frames = mod.lookback_frames(con, [reb.isoformat()], ["DUP_END"], legacy)
     dup_seqs = mod.daily_sequences(con, ["DUP_SPLIT"], set())
     dup_tested = mod.test_split_rows(dup_seqs, [{"symbol": "DUP_SPLIT", "date": split_d, "numerator": 2, "denominator": 1}])
     con.close()
 
     if not dup_tested or dup_tested[0]["verdict"] != "unabsorbed":
         out.append(f"DUP_SPLIT zero-volume tie-break gave {dup_tested}, want verdict='unabsorbed'")
+
+    daily = frames.get((reb.isoformat(), "DAILY"))
+    got = daily and (len(daily["bars"]), len({ts for ts, _ in daily["bars"]}), mod.day_iso(daily["frame_start"]),
+                     daily["close"], mod.rebuilt_ratio(daily, []))
+    want = (252, 252, (reb - timedelta(days=251)).isoformat(), 100.0, 0.5)
+    if got != want:
+        out.append(f"DAILY frame rows, days, start, close and ratio {got}, want {want}")
 
     fr_g = frames.get((reb.isoformat(), "GETY"))
     if fr_g is None:
@@ -503,6 +517,8 @@ def check_lookback_clip_and_duplicates(mod, bt):
     fr_d = frames.get((reb.isoformat(), "DUP_END"))
     if fr_d is None:
         return out + ["duplicate frame bounds: DUP_END frame missing"]
+    if old_frames.get((reb.isoformat(), "DUP_END")) != fr_d:
+        out.append("legacy row bounds let a DUP_END twin into the frame")
     if len(fr_d["bars"]) != 252:
         out.append(f"duplicate frame bounds: DUP_END has {len(fr_d['bars'])} frame rows, want 252")
     got_reb = mod.rebuilt_ratio(fr_d, [{"step_epoch": epoch((reb - timedelta(days=30)).isoformat()), "pf_use": 0.5}])
@@ -1105,6 +1121,7 @@ MUTANTS = {
     "in_lookback excludes signal_epoch": [('ev["step_epoch"] <= frame["signal_epoch"]',
                                            'ev["step_epoch"] < frame["signal_epoch"]')],
     "lookback_clip ignored": [("AND {clip_sql}", "AND TRUE")],
+    "daily bar selection skipped": [("{daily_rule}", "")],
     "frame rows ignore sig_rn row bounds": [
         ("JOIN ord o ON o.symbol = s.symbol AND o.rn BETWEEN s.sig_rn - 251 AND s.sig_rn",
          "JOIN ord o ON o.symbol = s.symbol AND o.trade_epoch BETWEEN s.frame_start AND s.signal_epoch")],

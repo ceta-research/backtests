@@ -8,7 +8,7 @@ within each exchange. Quarterly rebalancing.
 Signal: close / MAX(high over 252 trading days) per George & Hwang (2004).
         Both split-adjusted, neither dividend-adjusted; adjClose prices returns only.
         Signal bar: the latest bar in [R - 10d, R] with volume > 0 (none: not ranked);
-        the high spans the 252 bars ending there, untraded (zero or NULL volume) bars included,
+        the high spans the 252 bars ending there, one per day, preferring a traded bar,
         and fewer than 100 of them is not ranked either (signal_guard in the results counts both).
         Higher ratio = stock closer to its 52-week high = stronger momentum signal.
         Exact ties rank by larger market cap, then symbol.
@@ -286,6 +286,18 @@ def leg_rules(exchanges, data_checks="on", full_holdings=False):
 _signaled = partial(guarded_sql, "signal_guard")
 
 
+# The split scanner reconstructs the same frame. Keep the highest traded close and its own high.
+# On a day without a trade, keep the day's highest high and one slot in the history.
+DAILY_BAR_QUALIFY = """
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY symbol, trade_epoch
+        ORDER BY CASE WHEN volume > 0 THEN 1 ELSE 0 END DESC,
+                 CASE WHEN volume > 0 THEN close END DESC NULLS LAST,
+                 high DESC NULLS LAST, close DESC NULLS LAST, volume DESC NULLS LAST
+    ) = 1
+"""
+
+
 def _frame_start_sql(clips):
     """clips: {symbol: first own day} of the leg's lookback_clip lines (ur-4), whose earlier bars are another
     company's or instrument's. A condition on a prices_cache row: such a line's frame starts on its first own day."""
@@ -305,8 +317,8 @@ def _candidates_sql(target_date, cap_test, events=False, clips=None):
     floor clause ("km.cap_used > ?", or CAP_FAIL_TEST for M's events, which also read km_epoch and raw_cap). The
     candidates carry cap_used as marketCap, so the tie-break and the cost tier read it. clips: _frame_start_sql's.
 
-    proximity_ratio = close(S) / MAX(high) over the 252 bars ending at S, untraded (zero or NULL volume)
-    bars included, S being the latest bar in [R - 10d, R] with volume > 0; a line with no such bar, or with fewer
+    proximity_ratio = close(S) / MAX(high) over the 252 daily bars ending at S (DAILY_BAR_QUALIFY).
+    S is the latest bar in [R - 10d, R] with volume > 0. A line with no such bar, or with fewer
     than MIN_HISTORY_ROWS bars, is not ranked, and a line whose signal bar has no positive close drops.
 
     Price basis on both sides: split-adjusted, dividends left in. adjClose is back-adjusted for
@@ -322,7 +334,6 @@ def _candidates_sql(target_date, cap_test, events=False, clips=None):
     target_epoch = utc_epoch(target_date)
     signal_floor_epoch = utc_epoch(target_date - timedelta(days=SIGNAL_TOLERANCE_DAYS))
 
-    # Duplicates sort by close, high, volume DESC NULLS LAST: fixed frames, untraded twin outside the traded bar's frame.
     return f"""
         WITH km AS (
             SELECT m.symbol, m.marketCap, m.filing_epoch,
@@ -339,21 +350,26 @@ def _candidates_sql(target_date, cap_test, events=False, clips=None):
               AND km.symbol IN (SELECT symbol FROM universe)
               AND {cap_test}
         ),
-        windowed AS (
-            SELECT symbol, trade_epoch, close, high, volume,
-                MAX(high) OVER (
-                    PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST
-                    ROWS BETWEEN 251 PRECEDING AND CURRENT ROW
-                ) AS high_52w,
-                COUNT(*) OVER (
-                    PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST
-                    ROWS BETWEEN 251 PRECEDING AND CURRENT ROW
-                ) AS row_count
+        daily AS (
+            SELECT *
             FROM prices_cache
             WHERE symbol IN (SELECT symbol FROM eligible)
               AND trade_epoch >= {start_epoch}
               AND trade_epoch <= {target_epoch}
               AND {_frame_start_sql(clips)}
+            {DAILY_BAR_QUALIFY}
+        ),
+        windowed AS (
+            SELECT symbol, trade_epoch, close, high, volume,
+                MAX(high) OVER (
+                    PARTITION BY symbol ORDER BY trade_epoch
+                    ROWS BETWEEN 251 PRECEDING AND CURRENT ROW
+                ) AS high_52w,
+                COUNT(*) OVER (
+                    PARTITION BY symbol ORDER BY trade_epoch
+                    ROWS BETWEEN 251 PRECEDING AND CURRENT ROW
+                ) AS row_count
+            FROM daily
         ),
         latest AS (
             SELECT symbol, close, high_52w, row_count
@@ -361,8 +377,7 @@ def _candidates_sql(target_date, cap_test, events=False, clips=None):
             WHERE trade_epoch <= {target_epoch}
               AND trade_epoch >= {signal_floor_epoch}
               AND volume > 0
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch DESC, close DESC NULLS LAST,
-                                       high_52w DESC NULLS LAST, row_count DESC) = 1
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch DESC) = 1
         ),
         signal AS (
             SELECT w.symbol, l.close, l.high_52w, l.row_count,
