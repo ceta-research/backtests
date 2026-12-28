@@ -2500,6 +2500,11 @@ def main_failures(patch=None):
 
 # ---------------------------------------------------------------- cyclical-timing
 CYC = "cyclical-timing"
+# The 23 topics rerun in full, whose screens all list what their backtests pick
+RERUN = {"cyclical-timing", "asset-growth", "fcf-conversion", "cash-conversion", "graham-net-net", "dogs-of-dow",
+         "low-debt", "fcf-compounders", "fcf-yield", "price-to-sales", "revenue-accel", "dividend-growth",
+         "deleveraging", "pe-mean-revert", "dividend-sustainability", "rising-yield", "graham-number", "52-week-high",
+         "dcf-discount", "defensive-quality", "pairs-fundamentals", "pairs-zscore", "pairs-multi-pair"}
 CYC_LEGS = ("NYSE", "XETRA", "LSE")
 CYC_GRID = du.generate_rebalance_dates(2001, TYPED_END, "annual", [7])
 OLD_CYC = "9321cf6"     # main before cyclical-timing's backtest gave select
@@ -3465,8 +3470,21 @@ CYC_MUTANTS = {
 }
 
 
+def covered_failures(cases=None):
+    """Every topic in RERUN has its screen checked against its backtest: here, or, for the pairs topics, in
+    test_pairs_screens.py's TOPICS."""
+    with open(os.path.join(ROOT, "scripts", "test_pairs_screens.py")) as fh:
+        pairs = next(ast.literal_eval(n.value) for n in ast.parse(fh.read()).body
+                     if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "TOPICS")
+    got = {*(CASES if cases is None else cases), CYC, *pairs}
+    return [] if got == RERUN else [f"checked but not in RERUN: {sorted(got - RERUN)}; not checked: {sorted(RERUN - got)}"]
+
+
 def main():
-    checks = [("window_dates", window_failures), ("screen_day", day_failures),
+    if not covered_failures([t for t in CASES if t != DELEV]):
+        print("test_screen_parity: FAIL (a topic left out of CASES passes covered_failures)")
+        sys.exit(1)
+    checks = [("the rerun topics", covered_failures), ("window_dates", window_failures), ("screen_day", day_failures),
               ("an empty --global leg", empty_leg_failures),
               ("dcf-discount --global singapore SES", dcf_singapore_global_failures),
               ("a closed day before today", closed_day_failures),

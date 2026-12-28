@@ -2,7 +2,8 @@
 """Offline checks of live screens (no network).
 
 deleveraging's, cyclical-timing's, low-debt's, graham-net-net's, revenue-accel's and fcf-compounders' screens run
-their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them.
+their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them. So do pairs-fundamentals',
+pairs-zscore's and pairs-multi-pair's: scripts/test_pairs_screens.py checks those.
 
 stock-split: with --min-ratio alone, main() prints the row in the columns its query returns.
 
@@ -17,13 +18,11 @@ the fetch's progress on stderr; --global runs too.
 
 Its runner, screens.live_screen, closes each fetched connection, one whose selector fails included.
 
-Nine screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-momentum, price-momentum,
-relative-strength, value-momentum, volume-confirmed-momentum, oversold-quality, pairs-fundamentals, pairs-zscore and
-pairs-multi-pair. With --preset us, main() sends SQL that runs on the typed warehouse, its last query returns the
-rows DATED wants, and it prints the first of them. The pairs' figures come from pair_reference, built on the pairs
-tests' own arithmetic, and their returns pair only within a sector. Each date cast taken out (CASTS per screen)
-must fail on the binder's refusal; each widened window and the cross-sector join must change the
-rows.
+Six screens bound stock_eod's text date by CURRENT_DATE (DATED): quality-momentum, price-momentum,
+relative-strength, value-momentum, volume-confirmed-momentum and oversold-quality. With --preset us, main() sends SQL
+that runs on the typed warehouse, its last query returns the rows DATED wants, and it prints the first of them. So
+does pairs-screening's, whose correlation comes from the pairs tests' own arithmetic (pair_correlation). Each date
+cast taken out (CASTS per screen) must fail on the binder's refusal; each widened window must change the rows.
 
 Seven screens named a column or table the warehouse doesn't hold (NAMED): 52-week-low, etf-concentration,
 industry-leader, price-to-book, small-value, pead and pre-earnings. Each runs the
@@ -72,7 +71,6 @@ import io
 import math
 import os
 import re
-import statistics
 import sys
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock
@@ -480,22 +478,10 @@ def pair_closes():
 PA, PB = pair_closes()
 
 
-def pair_reference(log_days):
-    """The pair's figures from the pairs tests' own arithmetic: the correlation of bar-to-bar returns over every
-    bar, then, over the last log_days days, the OLS beta of the log closes, the spread's last value, its 40-bar
-    mean, sample stddev and z-score, and the annualised deviation of its daily change (over 110 days, 54 changes:
-    the whole window sits inside pairs-multi-pair's 60-bar frame, whose first bar has none)."""
+def pair_correlation():
+    """The correlation of PA's and PB's bar-to-bar returns over every bar, from the pairs tests' own arithmetic."""
     days = sorted(PA)
-    rets = [[(s[d] - s[p]) / s[p] for p, d in zip(days, days[1:])] for s in (PA, PB)]
-    first, last = day(log_days), day(1)
-    beta = pm.ols_beta(PA, PB, first, last)
-    la, lb = pm.common_logs(PA, PB, first, last)
-    spread = [x - beta * y for x, y in zip(la, lb)][-40:]
-    return {"corr": pm.pearson(*rets), "beta": beta, "spread": spread[-1], "mean": pm.mean(spread),
-            "std": statistics.stdev(spread), "z": pm.zscore(spread), "vol": pm.spread_vol(PA, PB, first, last, beta)}
-
-
-ZS, MP = pair_reference(100), pair_reference(110)
+    return pm.pearson(*([(s[d] - s[p]) / s[p] for p, d in zip(days, days[1:])] for s in (PA, PB)))
 
 
 def beside(freq, other):
@@ -510,7 +496,7 @@ def beside(freq, other):
 
 
 LAST_BAR = len(PA) - 1
-# Pairs no screen may list, each ending on a move apart, so its z-score passes: 0.997 correlated; the same return on
+# Pairs the screen may not list: 0.997 correlated; the same return on
 # 285 of 302 bars, at 0.9; two lines of one company at 0.95; a line whose price is frozen
 NEAR_ONE = beside(1.1, lambda i, r: r + (0.005 if i == LAST_BAR else 0.0003 * (-1) ** i))
 SAME_DAYS = beside(1.7, lambda i, r: r + (0.02 if i == LAST_BAR else 0.012 * (-1) ** (i // 19) if i % 19 == 0 else 0.0))
@@ -518,7 +504,7 @@ COMPANY = beside(2.3, lambda i, r: r + (0.02 if i == LAST_BAR else 0.002 * (-1) 
 FROZEN = ({d: 20.0 for d in PA}, beside(2.9, lambda i, r: r)[0])
 # None of PA's company's other lines may stand for it: P, a shorter ticker with ten bars, too few to pair; O, a shorter
 # one that stopped trading 20 days ago; OA, first of its length and hardly traded.
-# PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would rank first
+# PA and PB in Technology; PC in Energy on PB's closes, which a pair across sectors would match
 PAIRS = sum((listed(s, sector=sector, bars=[((TODAY - d).days, px, 1.0 if s == "OA" else 1e6)
                                              for d, px in px_by_day.items()],
                     fy_cap=True, country="US", currency="USD", industry="Software", isin=f"US{s}", cik=cik)
@@ -576,29 +562,10 @@ DATED = {
         + listed("OST", ttm=OVERSOLD, bars=closes({68 - 2 * i: px for i, px in enumerate(RSI_PX)})),
         [{"symbol": "OQ", "rsi_14": 14.3}],
         ["OQ", "OQ Inc", "14.3", "18.0", "8.0", "1.5", "2.0", "1.0", "5.0"]),
-    "pairs-fundamentals": (
-        PAIRS,
-        [{"symbol_a": "PA", "symbol_b": "PB", "sector": "Technology", "correlation": Near(ZS["corr"], 4),
-          "common_days": 303}],
-        ["PA", "PB", "Technology", "303"]),
-    "pairs-zscore": (
-        PAIRS,
-        [{"sym_a": "PA", "sym_b": "PB", "sector": "Technology", "corr": Near(round(ZS["corr"], 4), 3),
-          "beta": Near(ZS["beta"], 3),
-          "spread": Near(ZS["spread"], 4), "spread_mean": Near(ZS["mean"], 4), "spread_std": Near(ZS["std"], 4),
-          "z_score": Near(ZS["z"], 3), "last_date": day(1)}],
-        ["PA", "PB", "Technology"]),
-    "pairs-multi-pair": (
-        PAIRS,
-        [{"sym_a": "PA", "sym_b": "PB", "sector": "Technology", "corr": Near(round(MP["corr"], 4), 3),
-          "beta": Near(MP["beta"], 3),
-          "z_score": Near(MP["z"], 3), "spread_vol_ann": Near(MP["vol"], 4), "last_date": day(1),
-          "price_a": Near(PA[day(1)], 2), "price_b": Near(PB[day(1)], 2)}],
-        ["PA", "PB", "Technology"]),
     "pairs-screening": (
         PAIRS,
         [{"symbol_a": "PA", "symbol_b": "PB", "sector": "Technology", "industry_a": "Software", "industry_b": "Software",
-          "same_industry": True, "correlation": Near(ZS["corr"], 4), "common_days": 303, "mktcap_a_bn": 5.0,
+          "same_industry": True, "correlation": Near(pair_correlation(), 4), "common_days": 303, "mktcap_a_bn": 5.0,
           "mktcap_b_bn": 5.0, "mktcap_ratio": 1.0}],
         ["PA", "PB", "Software", "1.0x"]),
 }
@@ -606,10 +573,9 @@ DATED = {
 PAIRS_UNIVERSE = ([{"sector": "Technology", "stocks": 10}, {"sector": "Energy", "stocks": 1}], ["Technology", "10"])
 # The date bounds each screen casts, one mutant each
 CASTS = {"quality-momentum": 2, "price-momentum": 3, "relative-strength": 3, "value-momentum": 2,
-         "volume-confirmed-momentum": 6, "oversold-quality": 1, "pairs-fundamentals": 1, "pairs-zscore": 2,
-         "pairs-multi-pair": 2}
-# oversold-quality: its TTM filter, then its RSI on the lines that pass; the pairs screens: each company's other lines first
-QUERIES = {"oversold-quality": 2, "pairs-fundamentals": 2, "pairs-zscore": 2, "pairs-multi-pair": 2, "pairs-screening": 2}
+         "volume-confirmed-momentum": 6, "oversold-quality": 1}
+# oversold-quality: its TTM filter, then its RSI on the lines that pass; pairs-screening: each company's other lines first
+QUERIES = {"oversold-quality": 2, "pairs-screening": 2}
 ARGS = {"pairs-screening": ["--sector", "Technology"], "pre-earnings": ["--preset", "us", "--category", "habitual_beater"]}
 ANSWER = "its last query returned"
 BINDER = "Binder Error"     # DuckDB's refusal of a column or table the warehouse doesn't hold
@@ -663,9 +629,7 @@ NOW_15 = "WHERE CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '15' DAY"
 WIDER_NOW = {"the latest price read 25 days back": (NOW_15, NOW_15.replace("'15'", "'25'"), ANSWER)}
 # The SELECT's 3-month average, not HAVING's
 VOL_3M = "           AVG(CASE WHEN CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '95' DAY"
-# Keyed on the day alone, the US leg's every pair of large caps a day ran out of 16 GB; PC then pairs across sectors
-CROSS = {"returns paired across sectors": (" AND a.sector = b.sector", "", ANSWER)}
-# The windows and keys the screens' rows depend on, each loosened: the SQL runs and returns other rows
+# The windows the screens' rows depend on, each loosened: the SQL runs and returns other rows
 DATED_MUTANTS = {
     "quality-momentum": WIDER_NOW,
     "price-momentum": WIDER_NOW,
@@ -675,10 +639,6 @@ DATED_MUTANTS = {
                                                                             ANSWER)},
     "oversold-quality": {"prices read 70 days back": ("(CURRENT_DATE - INTERVAL 35 DAY)",
                                                       "(CURRENT_DATE - INTERVAL 70 DAY)", ANSWER)},
-    "pairs-fundamentals": CROSS,
-    "pairs-zscore": CROSS,
-    "pairs-multi-pair": {**CROSS, "spread vol over 40 days": ("ROWS BETWEEN 59 PRECEDING", "ROWS BETWEEN 39 PRECEDING",
-                                                              ANSWER)},
 }
 
 
