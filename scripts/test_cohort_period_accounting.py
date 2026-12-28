@@ -31,6 +31,7 @@ BOOKS = {
     "roe-dupont": ("quality_roe", "margin_driven"),
     "sustained-roic": ("sustained",),
 }
+AUDIT_TOPICS = ("altman-z", "asset-light", "roe-dupont")
 LATE = (None, None, 0.0, -0.02, 0.04)
 FULL = (0.03, -0.01, *LATE[2:])
 
@@ -63,7 +64,7 @@ def selected(topic, year):
     return stocks
 
 
-def run(topic, method="drop", benchmark=LATE):
+def run(topic, method="drop", benchmark=LATE, *, skip_year=None):
     """Run real book selection, filter, returns, both exit summaries and JSON construction."""
     mod = load_topic(topic)
     mod.CetaResearch = lambda **kw: SimpleNamespace(query=lambda *args, **kw: [])
@@ -72,7 +73,7 @@ def run(topic, method="drop", benchmark=LATE):
     mod.get_benchmark_return = lambda con, sym, d, x, **kw: benchmark[d.year - 2011]
     selector = {"altman-z": "compute_z_scores", "asset-light": "compute_asset_light_scores",
                 "margin-expansion": "screen_stocks", "roe-dupont": "compute_dupont"}.get(topic, "classify_stocks")
-    setattr(mod, selector, lambda con, d, minimum: selected(topic, d.year))
+    setattr(mod, selector, lambda con, d, minimum: {} if d.year == skip_year else selected(topic, d.year))
 
     def price(con, symbol, d, **kw):
         if symbol == "A" and d.year == 2012:
@@ -234,10 +235,24 @@ class Scan(unittest.TestCase):
                 for suffix, measured in (("", primary), ("_ltp", alternate)):
                     for name, low in zip(books, measured):
                         high = low + prices.count(None)
+                        if suffix and prices == LATE and topic in AUDIT_TOPICS:
+                            # The audit proves both books held in 2011 and the second also held in 2012.
+                            high = 2 if name == books[0] else 1
                         for cash in range(len(prices) + 1):
                             with self.subTest(topic=topic, field=name + suffix, cash=cash, bounds=(low, high)):
                                 problem = scan.cohort_problem(with_cash(result, name, cash, suffix), books)
                                 self.assertEqual(problem is None, low <= cash <= high, problem)
+
+    def test_unpriced_audit_zero(self):
+        for topic in AUDIT_TOPICS:
+            books = BOOKS[topic]
+            result = run(topic, "both")[0]
+            result["period_ltp_audit"][0][books[0] + "_count_ltp"] = 0
+            # 2011 and 2014 are cash. Only 2012 lacks a survivor count.
+            for cash in (1, 2, 3, 4):
+                with self.subTest(topic=topic, cash=cash):
+                    changed = with_cash(result, books[0], cash, "_ltp")
+                    self.assertEqual(scan.cohort_problem(changed, books) is None, cash in (2, 3))
 
     def test_survivor_fields(self):
         for topic, books in BOOKS.items():
@@ -289,11 +304,23 @@ class Scan(unittest.TestCase):
                            unordered=dict(gap, annual_returns=[gapped[i] for i in (0, 2, 1, 3)]))
                 name = BOOKS[topic][0]
                 bad["contradictory_cash"] = with_cash(full, name, 0)
-                if "period_ltp_audit" in late:
+                if topic in AUDIT_TOPICS:
+                    sparse = run(topic, "ltp", (None, None, 0.03, -0.02, None), skip_year=2012)[0]
+                    records["sparse"] = sparse
                     audit = late["period_ltp_audit"]
                     bad["invalid_audit"] = dict(late, period_ltp_audit=None)
-                    bad["missing_year"] = dict(late, period_ltp_audit=audit[:-1])
-                    bad["duplicate_year"] = dict(late, period_ltp_audit=[*audit, audit[0]])
+                    bad["no_audit"] = dict(late)
+                    del bad["no_audit"]["period_ltp_audit"]
+                    bad["priced_only"] = dict(late, period_ltp_audit=audit[2:])
+                    bad["missing_interior"] = dict(late, period_ltp_audit=audit[:1] + audit[2:])
+                    bad["extra_row"] = dict(late, period_ltp_audit=[*audit, audit[0]])
+                    bad["short_ltp"] = dict(gap, period_ltp_audit=gap["period_ltp_audit"][1:])
+                    for case, leg, index, year in (
+                            ("duplicate_year", late, 1, 2011), ("before_start", late, 0, 2010),
+                            ("missing_start", sparse, 0, 2012), ("past_end", sparse, -1, 2016),
+                            ("missing_measured", sparse, 1, 2012)):
+                        bad[case] = copy.deepcopy(leg)
+                        bad[case]["period_ltp_audit"][index]["year"] = year
                     bad["bad_survivors"] = copy.deepcopy(late)
                     bad["bad_survivors"]["period_ltp_audit"][0][name + "_count_ltp"] = -1
                 for name, index, field, value in (
@@ -305,8 +332,8 @@ class Scan(unittest.TestCase):
                     changed = copy.deepcopy(rows)
                     changed[index][field] = value
                     bad[name] = dict(late, annual_returns=changed)
+                expected[topic] = list(records), list(bad)
                 records.update(bad)
-                expected[topic] = list(bad)
                 for market, record in records.items():
                     record["universe"] = market
                 (folder / "exchange_comparison.json").write_text(json.dumps(records))
@@ -315,13 +342,13 @@ class Scan(unittest.TestCase):
             with redirect_stdout(buf):
                 ok = scan.cohort_scan(root, strict=True)
             report = buf.getvalue()
-            for topic, markets in expected.items():
+            for topic, (valid, markets) in expected.items():
                 path = f"{topic}/results/exchange_comparison.json"
-                for market in ("late", "full", "gap", "skipped"):
+                for market in valid:
                     self.assertIn(f"{path} {market}: checked", report)
                 with self.subTest(topic=topic):
                     self.assertEqual([m for m in markets if f"COHORT FAIL {path} {m}:" not in report], [])
-                    self.assertIn(f"cohorts {topic}: 4 checked, 0 legacy, 0 errors", report)
+                    self.assertIn(f"cohorts {topic}: {len(valid)} checked, 0 legacy, 0 errors", report)
             self.assertFalse(ok)
 
     def test_inventory(self):

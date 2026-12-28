@@ -75,6 +75,7 @@ COHORTS = {
     "roe-dupont": ("quality_roe", "margin_driven"),
     "sustained-roic": ("sustained",),
 }
+AUDITED_COHORTS = {COHORTS[topic] for topic in ("altman-z", "asset-light", "roe-dupont")}
 
 # The known-bad node, as (topic-relative path, json pointer): 1 node, 1 topic.
 # qarp's JNB leg is the separate 100%-cash class (no local index, nothing priced).
@@ -195,20 +196,21 @@ def _cohort_window_problem(record, n, total):
             or any(a >= b for a, b in zip(years, years[1:]))):
         return "annual return years disagree with the measured window"
 
+    if "period_ltp_audit" in record:
+        rows = record["period_ltp_audit"]
+        if not isinstance(rows, list) or len(rows) != total or any(
+                not isinstance(r, dict) or type(r.get("year")) is not int for r in rows):
+            return "invalid period_ltp_audit for executed rebalances"
+        audited = {r["year"] for r in rows}
+        if (len(audited) != total or min(audited) != start.year or max(audited) + 1 != end.year
+                or not audited.issuperset(years)):
+            return "period_ltp_audit years disagree with requested or measured years"
+
 
 def _survivor_problem(record, cash, suffix):
-    """Only unmeasured years can add cash beyond the priced zero-survivor rows."""
+    """Only years without survivor evidence can add cash beyond the known zeros."""
     annual = record["annual_returns"]
-    rows = annual
-    if suffix and "period_ltp_audit" in record:
-        # Match by year because the audit also covers unpriced periods.
-        rows = record["period_ltp_audit"]
-        if not isinstance(rows, list) or any(
-                not isinstance(r, dict) or type(r.get("year")) is not int for r in rows):
-            return "invalid period_ltp_audit"
-        years = {r["year"] for r in rows}
-        if len(years) != len(rows) or any(r["year"] not in years for r in annual):
-            return "duplicate or missing measured year in period_ltp_audit"
+    rows = record.get("period_ltp_audit", annual) if suffix else annual
 
     for name, reported in cash.items():
         field = name + "_count" + suffix
@@ -220,8 +222,8 @@ def _survivor_problem(record, cash, suffix):
                 counts.setdefault(row["year"], row[name + "_count"])
         elif len(counts) != len(annual):
             return f"missing {field} survivor count"
-        low = sum(counts[row["year"]] == 0 for row in annual)
-        high = low + record["unmeasured_periods"]
+        low = sum(value == 0 for value in counts.values())
+        high = low + (record["total_rebalances"] - len(counts))
         if not low <= reported <= high:
             return f"{name}{suffix}: cash({reported}) outside survivor bounds [{low},{high}]"
 
@@ -241,6 +243,8 @@ def cohort_problem(record, names):
             or (method == "drop" and "ltp" in record)
             or (method != "drop" and ltp.get("exit_method") != method)):
         return "missing or inconsistent exit method"
+    if method != "drop" and tuple(names) in AUDITED_COHORTS and "period_ltp_audit" not in record:
+        return "missing period_ltp_audit"
     books = [(record, "")]
     if method == "both":
         books.append((ltp, "_ltp"))
