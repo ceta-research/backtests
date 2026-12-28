@@ -356,7 +356,8 @@ def failures(src):
 
 def hand_list_failures(mod):
     """YIELD_HAND as written: each entry a symbol, an ISO period end, a leg GLOBAL_LEGS names, a kind on HAND_KINDS, a
-    positive vendor yield and raw cap, and one line of evidence that cites no tracker; no entry twice."""
+    positive vendor yield and raw cap, and one line of evidence that cites no tracker; no entry twice. A run over
+    every exchange (None) has no leg, so no entry."""
     legs, out, seen = {"_".join(ex) for _, ex in mod.GLOBAL_LEGS}, [], set()
     for e in mod.YIELD_HAND:
         if len(e) != 7:
@@ -376,6 +377,8 @@ def hand_list_failures(mod):
         if (s, fy, leg) in seen:
             out.append(f"hand entry {s} {fy} {leg} twice")
         seen.add((s, fy, leg))
+    if mod.leg_rules(None)["yields"].hand:
+        out.append("a run over every exchange takes hand entries")
     return out
 
 

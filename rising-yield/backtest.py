@@ -639,7 +639,7 @@ def leg_rules(exchanges, data_checks="on", full_holdings=False):
         "dc": DataChecks(data_checks, DATA_CHECKS, full_holdings=full_holdings),
         "ur": UniverseRules(UNIVERSE_RULES),
         "guard": TrajectoryGuard(),
-        "yields": YieldGuard("_".join(exchanges)),
+        "yields": YieldGuard("_".join(exchanges or ())),
     }
 
 
