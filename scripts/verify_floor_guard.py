@@ -2872,8 +2872,9 @@ def main():
                 for d, x, p in (("2024-07-01", "2024-10-01", 0.095), ("2024-10-01", "2025-01-01", 0.1),
                                 ("2025-01-01", "2025-04-01", 0.1))]
         res = {"frequency": "quarterly", "period_data": rows, "cost_model": {"turnover": "trades"},
-               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {"factor_hand": {
-                   **data_utils.DATA_CHECKS_BY_VERSION[version]["factor_hand"], "entries": []}}}}
+               "data_checks": {"mode": "on", "version": version, "events": events, "rules": {
+                   k: {**v, "entries": []} for k, v in data_utils.DATA_CHECKS_BY_VERSION[version].items()
+                   if k in ("factor_hand", "fill_hand")}}}
         c, x = factor_review._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
         return {**res, "portfolio": {"cagr": round(c, 2)}, "comparison": {"excess_cagr": round(x, 2)}}
 

@@ -11,7 +11,9 @@
              hand list, and a topic whose lag rule is new or of another version at HEAD without that block and its
              guard's rule sentence (without_moved_lag, held to its own cases in lag_strip_failures); a grown hand
              list must compare equal, another data-checks key changed must not, and each wrong removal in
-             STRIP_MUTANTS must fail that. The base
+             STRIP_MUTANTS must fail that. A topic whose data checks are of another version at HEAD is compared
+             without that version, its hand lists and its fill-list counts (without_moved_checks, held to its own
+             cases in checks_strip_failures). The base
              runs in a subprocess on its own tree (its .py files archived to a temp dir) and its own
              test_data_checks.py, with the shared modules checked to load from there
   2 WINDOW   with FY2025 rows and 2026 bars to 2026-11-10 added, each topic runs pinned to 2026-11-06
@@ -186,6 +188,43 @@ def lag_strip_failures():
     return [f"{what} compares {'equal' if got else 'unequal'}" for what, got, want in cases if got != want]
 
 
+def without_moved_checks(base, head):
+    """Both files re-dumped without what a move onto another data checks version rewrites, when the two versions
+    differ: the version, its hand lists (rules.factor_hand and rules.fill_hand) and the ltp block's fill_hand counts.
+    Every other key, each other rule included, must still match. Otherwise both as given."""
+    b, h = json.loads(base), json.loads(head)
+    if b.get("data_checks", {}).get("version") == h.get("data_checks", {}).get("version"):
+        return base, head
+    for d in (b, h):
+        dcb = d.get("data_checks", {})
+        dcb.pop("version", None)
+        for k in ("factor_hand", "fill_hand"):
+            dcb.get("rules", {}).pop(k, None)
+        for k in [k for k in d.get("ltp", {}) if k.startswith("fill_hand_")]:
+            d["ltp"].pop(k)
+    return json.dumps(b, indent=2).encode(), json.dumps(h, indent=2).encode()
+
+
+def checks_strip_failures():
+    """without_moved_checks on small files: another version with its lists and counts compares equal; a changed
+    result, another changed rule, a changed fill, or a changed list under one version doesn't."""
+    base = {"cagr": 1, "data_checks": {"version": "dc-3", "rules": {"band": 1, "factor_hand": {"rule": "a"}}},
+            "ltp": {"fills": [{"ltp": 2.0}]}}
+
+    def same(cagr=1, version="dc-4", band=1, ltp=2.0, rule="b"):
+        head = {"cagr": cagr, "data_checks": {"version": version, "rules": {
+            "band": band, "factor_hand": {"rule": rule}, **({"fill_hand": {}} if version != "dc-3" else {})}},
+            "ltp": {"fills": [{"ltp": ltp}], **({"fill_hand_rebuilt": 0} if version != "dc-3" else {})}}
+        a, b = without_moved_checks(json.dumps(base).encode(), json.dumps(head).encode())
+        return a == b
+    cases = [("another version", same(), True), ("another version and a result changed", same(cagr=2), False),
+             ("another version and another rule changed", same(band=2), False),
+             ("another version and a fill changed", same(ltp=3.0), False),
+             ("the same version with another list", same(version="dc-3"), False),
+             ("the same version and list", same(version="dc-3", rule="a"), True)]
+    return [f"data checks, {what} compares {'equal' if got else 'unequal'}" for what, got, want in cases if got != want]
+
+
 def strip_failures(name, data, out=HAND_LIST):
     """The removal on one fcf-conversion file: a copy with a hand-list entry added compares equal to it, and a copy
     with another data_checks key changed (rules.fetch_window_days, version) doesn't."""
@@ -234,8 +273,8 @@ def bytes_failures(ref, tmp):
     if names != sorted(os.listdir(outs["head"])) or len(names) != 5 * len(TOPICS):
         return [f"files differ: base {names}, head {sorted(os.listdir(outs['head']))}"]
     for n in names:
-        a, b = without_moved_lag(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
-                                   for s in ("base", "head")))
+        a, b = without_moved_checks(*without_moved_lag(*(comparable(n, open(os.path.join(outs[s], n), "rb").read())
+                                                         for s in ("base", "head"))))
         if a != b:
             f.append(f"{n} differs: {first_diff(json.loads(a), json.loads(b))}")
     probe = "fcf-conversion.ltp.on.json"
@@ -532,7 +571,7 @@ def main():
     print(f"base {ref[:12]}")
     with tempfile.TemporaryDirectory() as tmp:
         print("1 BYTES")
-        for x in lag_strip_failures() + bytes_failures(ref, tmp):
+        for x in lag_strip_failures() + checks_strip_failures() + bytes_failures(ref, tmp):
             check(False, x)
         print("2 WINDOW")
         for x in benchmark_failures(tdc.load_topic("defensive-quality")):
