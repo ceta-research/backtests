@@ -3338,7 +3338,7 @@ def _sql_list(values):
 def non_ordinary_sql(p="p", profile="profile", known=None, cfg=None):
     """A CASE over a profile row aliased `p`: the first reason in cfg's rules (UNIVERSE_RULES_V1 when None)
     the line is not a company's ordinary share, else NULL; a cfg whose `index_rule` is False has no us_adr,
-    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1). `us_note_terms` checks US names for note terms or a coupon.
+    us_trust_lp or jpx_reit reason (SCREEN_RULES_V1), and one with `us_note_terms` ends with us_note_name.
     `profile` is the table the German and Brazil sibling tests read; `known` replaces cfg's hand list (tests).
     Paste as `AND (<this>) IS NULL` to keep ordinary lines only (the share-link SQL)."""
     cfg = UNIVERSE_RULES_V1 if cfg is None else cfg
@@ -3489,7 +3489,7 @@ def cik_shared(rows):
 
 
 class UniverseRules:
-    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V5): the
+    """One leg's universe rules (cfg: UNIVERSE_RULES_V1 when None, or UNIVERSE_RULES_V2 to V7): the
     ordinary-shares removals and, when cfg has the yield rule, the yield drops, for the results file's universe_rules
     block (screen inputs only: equal in drop, ltp and both). clips: the leg's lookback_clip lines (ur-4), whose price
     lookback starts on their first own day (starts)."""
@@ -4725,12 +4725,11 @@ SCREEN_FINDS_SR1 = (
                            "a day against WHLR's 0.2359 to 1.54 on 855,266"),
 )
 
-# Universe rules ur-7 add sr-1's finds and a name rule for US notes.
-# BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
+# Universe rules ur-7. BCE.TO now has BCE's bars from 1996-04-09. BCE-PY.TO switches between the common's
 # price and the preferred's from 2025-11-28. The six Korean lines would read kosdaq_line once they stop trading.
-# Note and debenture terms after the first word, or a name cut off at " - Senior".
+# us_note_name's terms: NT, SNT or DEB after the name's first word, or a name the vendor cut off at " - Senior".
 US_NOTE_TERMS_V7 = r"\ss?nts?\d*\b|\sdeb(s|ent\w*)?\b|\s-\ssenior$"
-# A coupon can end at the decimal point or a single digit. Blank-check companies number their names.
+# A coupon ending a name, whole (5.95) or cut short (6. or a lone 6). Blank-check companies number their names too.
 US_COUPON_END_V7 = r"\s([4-9]|\d{1,2}[.]\d*)$"
 ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") + tuple(
     (code + ".KS", f"{name} moved from KOSDAQ to KOSPI. On 2026-12-25 {code}.KS trades and {code}.KQ's last bar is "
@@ -4782,7 +4781,7 @@ UNIVERSE_RULES_V7 = {**UNIVERSE_RULES_V6, "version": "ur-7", "ordinary": ORDINAR
                      "line_starts": LINE_STARTS_V7, "line_ends": LINE_ENDS_V7, "line_end_rule": LINE_END_RULE_V7,
                      "lookback_clip": LOOKBACK_CLIP_V7}
 
-# Screen rules sr-1 use the ur-6 hand list without ADRs, plus the finds above.
+# sr-1's config: ur-6's hand list without its ADR lines, then the finds above.
 NON_ORDINARY_KNOWN_SR1 = tuple(e for e in NON_ORDINARY_KNOWN_V6 if e[1] != "ADR") + SCREEN_FINDS_SR1
 ORDINARY_RULES_SR1 = {
     "rule": ORDINARY_RULES["rule"].replace("the first reason", "a `keep` line stays whatever a pattern or flag says, "

@@ -2149,7 +2149,8 @@ No pattern in any version removes KTH (Corts Trust, a trust certificate) or US n
 under plain tickers that the suffix rules can't read: TANNL, KKRS, DHCNL, OPINL, WHLRL and ADAMH,
 or NYMTL, a preferred. NSS (NuStar Logistics notes; its profile name ends "SB NT FX/FL 43",
 and `nt` isn't a name term) goes under ur-2 to ur-6 only as a trust or LP line. ur-6
-hand-lists KKRS, which sr-1 takes in, and sr-1 the rest, each checked against its closes.
+hand-lists KKRS, which sr-1 takes in, and sr-1 the rest, each checked against its closes. ur-7 takes
+in sr-1's list and removes US lines whose name says NT or ends in a coupon (METHODOLOGY.md, ur-7).
 The probe behind ur-2's trust and LP rule read US names with trust, LP, partners, LLC or
 royalty in them, so a note under another name isn't covered.
 
