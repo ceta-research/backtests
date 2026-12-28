@@ -4,10 +4,6 @@
 The entry z-score uses the last common bar of the previous calendar year.
 Its date can differ from last_bar, which shows recent trading in the screen year.
 
-side gives the direction implied by the entry threshold on z_date. It does
-not report an open position. The January entry test may have excluded the
-pair, and an earlier trade may still be open, have stopped out or have closed.
-
 Usage:
     python3 pairs-fundamentals/screen.py --preset germany
     python3 pairs-fundamentals/screen.py --exchange XETRA --date 2024-07-01 --csv
@@ -29,10 +25,10 @@ def figures(con, pair, day, bar):
     start, end = backtest.formation_dates(day.year)
     params = backtest.compute_spread_params(con, a, b, start, end)
     if params is None:
-        return {"beta": None, "z": None, "z_date": None}
+        return None, None, None, {}
     beta, mean, std, spread_end = params
     common = last_common_bar(con, a, b, start - timedelta(days=1), end, {})
-    return {"beta": beta, "z": (spread_end - mean) / std, "z_date": common[0]}
+    return beta, (spread_end - mean) / std, common[0], {}
 
 
 def main():

@@ -568,10 +568,13 @@ def simulate_pair_trades(con, sym_a, sym_b, beta,
     return trades if trades else None
 
 
+def formation_dates(year):
+    return date(year - 1, 1, 1), date(year - 1, 12, 31)
+
+
 def form_pairs(con, year):
     """Return the year's formed pairs, correlation count and same-company count before entry."""
-    formation_start = date(year - 1, 1, 1)
-    formation_end   = date(year - 1, 12, 31)
+    formation_start, formation_end = formation_dates(year)
 
     # ── Step 1: Find correlated same-sector pairs ─────────────────────────
     candidates = compute_pair_candidates(con, formation_start, formation_end)
@@ -638,8 +641,7 @@ def run_backtest_multi(con, use_costs=True, verbose=False,
     all_trades    = []
 
     for year in range(START_YEAR, END_YEAR + 1):
-        formation_start = date(year - 1, 1, 1)
-        formation_end   = date(year - 1, 12, 31)
+        formation_start, formation_end = formation_dates(year)
         trading_start   = date(year, 1, 1)
         trading_end     = date(year, 12, 31)
 

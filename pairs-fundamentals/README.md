@@ -176,7 +176,7 @@ Use `--exchange` as shown: the exchange list sets the universe name written into
 - **Missing cost caps.** In the committed results, a candidate without a fiscal-year market cap whose year ended 45 to 540 days before the trading year pays the 0.5% tier. In Korea 2005-2008 that is 194 to 234 of 243 to 245 candidates a year, in Taiwan 2005-2007 183 to 219 of 225 to 229, in India 2005 177 of 259 and in Japan 2005 174 of 311.
 - **Annual signal.** One z-score check a year misses most of the year's divergences. A daily rule would trade differently and pay more in costs.
 - **Short selling and borrow costs** aren't modelled; China and India restrict short selling.
-- `screen.py` lists the pairs this backtest forms for the screen day's year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). A pair on the list can have been left out at its January entry, and `side` isn't an open position. Its z-score is the one the backtest enters on, from the pair's last common bar of the year before, so it doesn't change during the year.
+- `screen.py` lists the pairs this backtest forms for the screen day's year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). Its z-score is the one the backtest enters on, from the pair's last common bar of the year before, so it doesn't change during the year.
 
 ## Data Requirements
 

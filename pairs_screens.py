@@ -1,13 +1,14 @@
 """Screen the pairs formed by a backtest for a single trading year, in formation order."""
 
 import contextlib
+import functools
 import math
 import sys
 from datetime import date, timedelta
 
 import screens
 from data_utils import RunWindow, SCREEN_TRADED_DAYS
-from pairs_universe import PairLtp, last_common_bar, load_delist_bounds
+from pairs_universe import last_common_bar, load_delist_bounds
 
 BASE_COLUMNS = ("rank", "symbol_a", "symbol_b", "sector", "correlation", "beta", "z", "z_date", "side", "last_bar")
 
@@ -25,9 +26,8 @@ def side(z, entry):
 def last_bar(con, a, b, day, bounds):
     """Last recent common bar, with delistings judged from the start of the trading year."""
     start = date(day.year, 1, 1)
-    hi = PairLtp(con, bounds).bound(a, b, start, day)
     after = max(start - timedelta(days=1), day - timedelta(days=SCREEN_TRADED_DAYS))
-    row = last_common_bar(con, a, b, after, hi, {})
+    row = last_common_bar(con, a, b, after, day, bounds, anchors={a: start, b: start})
     return row[0] if row else None
 
 
@@ -42,12 +42,16 @@ def rolling_z(mod, con, pair, bar):
     return float(z) if z is not None and math.isfinite(z) else None
 
 
-def rolling_figures(mod, con, pair, bar):
-    return {"beta": pair[4], "z": rolling_z(mod, con, pair, bar), "z_date": bar, "half_life": pair[7]}
+def rolling_figures(mod, con, pair, day, bar):
+    return pair[4], rolling_z(mod, con, pair, bar), bar, {"half_life": pair[7]}
 
 
-def run_day(mod, figures, client, exchanges, day, verbose=False, offset_days=1, today=None):
-    """Return all formed pairs and the candidate count after twins for this leg and year."""
+def run_day(mod, figures, client, exchanges, day, verbose=False, offset_days=1, today=None,
+            load_bounds=load_delist_bounds):
+    """Return all formed pairs and the candidate count after twins for this leg and year.
+
+    figures(con, pair, day, last bar) gives a pair's (beta, z, z's date, {column: value}).
+    """
     end = screens.price_end(day, today or screens.utc_today())
     fetched = mod.fetch_data_via_api(client, exchanges, verbose=verbose, offset_days=offset_days,
                                      years=[day.year], win=RunWindow(end_date=end))
@@ -56,19 +60,17 @@ def run_day(mod, figures, client, exchanges, day, verbose=False, offset_days=1, 
     con, per_year = fetched
     with contextlib.closing(con):
         selected, _, _ = mod.form_pairs(con, day.year)
-        bounds = load_delist_bounds(client) if selected else {}
+        bounds = load_bounds(client) if selected else {}
         rows = []
         for pair in selected:
             a, b, sector, correlation = pair[:4]
             bar = last_bar(con, a, b, day, bounds)
-            values = figures(con, pair, day, bar)
-            z, z_date = values.pop("z"), values.pop("z_date")
+            beta, z, z_date, extra = figures(con, pair, day, bar)
             rows.append({
                 "symbol_a": a, "symbol_b": b, "sector": sector, "correlation": correlation,
-                "beta": values.pop("beta"), "z": z,
-                "z_date": z_date.isoformat() if z is not None and z_date is not None else None,
+                "beta": beta, "z": z, "z_date": z_date.isoformat() if z is not None else None,
                 "side": side(z, mod.Z_ENTRY), "last_bar": bar.isoformat() if bar else None,
-                **values,
+                **extra,
             })
         return rows, per_year[day.year]["candidates"]
 
@@ -87,9 +89,7 @@ def rolling_rules(mod, limit):
 
 
 def _print_table(doc, title, columns, rules_text, minimum):
-    print(f"{title} Screen: {doc['leg']} on {doc['day']}")
-    if doc["provisional"]:
-        print("The pairs are provisional: later prints and filings can still change them.")
+    screens.print_head(doc, title, "pairs")
     count = doc["candidates"]
     line = f"Candidates: {count}"
     if 0 < count < minimum:
@@ -98,7 +98,7 @@ def _print_table(doc, title, columns, rules_text, minimum):
     for line in rules_text:
         print(line)
     if doc["pairs"]:
-        table = [columns] + [[screens._figure(pair[key]) for key in columns] for pair in doc["pairs"]]
+        table = [columns] + [[screens.figure_text(pair[key]) for key in columns] for pair in doc["pairs"]]
         widths = [max(map(len, cells)) for cells in zip(*table)]
         for row in table:
             print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
@@ -112,10 +112,10 @@ def main(mod, title, figures, columns, rules_text):
     args, client, legs, day, offset_days, today = screens.setup(
         title, mod.GLOBAL_LEGS, first_day=date(mod.START_YEAR, 1, 1))
     late = args.date is None or screens.provisional(date(day.year, 1, 1), today, offset_days)
-    documents = []
+    documents, load_bounds = [], functools.cache(load_delist_bounds)   # one table serves every leg
     with contextlib.redirect_stdout(sys.stderr):
         for name, exchanges in legs:
-            rows, count = run_day(mod, figures, client, exchanges, day, args.verbose, offset_days, today)
+            rows, count = run_day(mod, figures, client, exchanges, day, args.verbose, offset_days, today, load_bounds)
             documents.append({
                 "leg": name, "day": day.isoformat(), "provisional": late, "candidates": count,
                 "pairs": [{"rank": rank, **row} for rank, row in enumerate(rows, 1)],
@@ -136,7 +136,4 @@ def main(mod, title, figures, columns, rules_text):
         print(f"{title} screen on {day}{', provisional' if late else ''}.", *rules, sep="\n", file=sys.stderr)
         screens.print_csv(documents, fields, args.global_bt, "pairs")
     else:
-        for index, doc in enumerate(documents):
-            if index:
-                print()
-            _print_table(doc, title, fields, rules, mod.MIN_CANDIDATES)
+        screens.print_tables(documents, lambda doc: _print_table(doc, title, fields, rules, mod.MIN_CANDIDATES))

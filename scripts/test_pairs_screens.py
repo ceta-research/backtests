@@ -23,14 +23,14 @@ import csv
 import functools
 import importlib.util
 import io
+import itertools
 import json
 import math
 import os
-import subprocess
 import sys
 import tempfile
-import types
 from datetime import date, timedelta
+from unittest import mock
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
@@ -46,8 +46,11 @@ import data_utils  # noqa: E402
 import pairs_screens  # noqa: E402
 import pairs_universe  # noqa: E402
 import screens  # noqa: E402
+from bulk_rows import insert_rows  # noqa: E402
 from lag_fixture import fixture_lag  # noqa: E402
 from pairs_math import ols_beta, spread_vol, zscore  # noqa: E402
+from source_text import from_text, git_text  # noqa: E402
+from test_52wh_selection import bound  # noqa: E402
 
 Z = M.Z
 BEFORE = "e0efc0ac"   # main before the screens ran their backtests' code
@@ -67,20 +70,8 @@ SHORT_A, LONG_A = "short A, long B", "long A, short B"
 # --- lines this file adds to the z-score market -----------------------------------------------------
 
 def slow(target, amp):
-    """(A, B) bars that form on 2019 with a half-life of `target` days: a sine of the right period and size `amp`,
-    then flat as formed() leaves them."""
-    days = Z.span(Z.T19, Z.Y19_END)
-
-    def build(omega):
-        return ({d: Z.wave(d) * math.exp(amp * math.sin(omega * i)) for i, d in enumerate(days)},
-                {d: Z.wave(d) for d in days})
-
-    centre = math.acos(2.0 ** (-1.0 / target))
-    lo, hi = 0.9 * centre, 1.1 * centre
-    for _ in range(60):
-        mid = (lo + hi) / 2.0
-        lo, hi = (mid, hi) if Z.half_life(*build(mid)) > target else (lo, mid)
-    a, b = build(hi)
+    """(A, B) bars that form on 2019 with a half-life of `target` days, then flat as formed() leaves them."""
+    a, b = Z.tuned(target, amp)
     for d in Z.span(Z.T20, Z.END):
         a[d], b[d] = 100.0 * math.exp(Z.noise(d)), 100.0
     return a, b
@@ -120,50 +111,13 @@ for _leg, _pairs in ADDED.items():
 Z.line("XH3AX", "ZHALF", "XH3", {d: 1.1 * p for d, p in ADDED["ZHALF"]["XH3"][0].items()})
 CLASH = sorted(_taken & (set(ADDED) | {row[0] for row in Z.PROFILE[_mark[0]:]}))
 for _table, _rows, _n in zip(("profile", "key_metrics", "stock_eod"), (Z.PROFILE, Z.METRICS, Z.EOD), _mark):
-    for _i in range(_n, len(_rows), 2000):   # the stand-in warehouse was loaded before these lines existed
-        _part = _rows[_i:_i + 2000]
-        Z.WH.con.execute(f"INSERT INTO {_table} VALUES " + ", ".join(["(" + ", ".join("?" * len(_part[0])) + ")"] * len(_part)),
-                         [v for r in _part for v in r])
+    insert_rows(Z.WH.con, _table, _rows[_n:])   # the stand-in warehouse was loaded before these lines existed
 Z.WH.con.execute("INSERT INTO delisted_companies VALUES ('XB0A', '2020-03-02'), ('XB1A', '2019-12-01')")
 
 
 # --- the two sides ----------------------------------------------------------------------------------
 
-@contextlib.contextmanager
-def module(name, mod):
-    """sys.modules[name] is mod while the block runs."""
-    saved = sys.modules.get(name)
-    sys.modules[name] = mod
-    try:
-        yield
-    finally:
-        if saved is None:
-            sys.modules.pop(name, None)
-        else:
-            sys.modules[name] = saved
-
-
-@contextlib.contextmanager
-def put(obj, name, value):
-    """obj.name is value while the block runs."""
-    saved = getattr(obj, name)
-    setattr(obj, name, value)
-    try:
-        yield
-    finally:
-        setattr(obj, name, saved)
-
-
-def git_text(path):
-    return subprocess.run(["git", "-C", ROOT, "show", f"{BEFORE}:{path}"], capture_output=True, text=True,
-                          check=True).stdout
-
-
-def from_text(name, text):
-    mod = types.ModuleType(name)
-    mod.__file__ = os.path.join(ROOT, name + ".py")
-    exec(compile(text, mod.__file__, "exec"), mod.__dict__)
-    return mod
+put = mock.patch.object
 
 
 def file_text(path):
@@ -177,17 +131,17 @@ OLD, NOW, SCREEN = {}, {}, {}      # {topic: module}, filled by load_all
 
 def load_all():
     """The three topics at BEFORE, on its pairs_universe.py, and as they are, each with its screen.py."""
-    old = from_text("pairs_universe", git_text("pairs_universe.py"))
+    old = from_text(git_text(ROOT, BEFORE, "pairs_universe.py"), pairs_universe.__file__, "pairs_universe")
     old.print = lambda *a, **k: None
     old.LAG_RULES = pairs_universe.LAG_RULES = LAG
     for topic, test in TESTS.items():
-        with module("pairs_universe", old):
-            OLD[topic] = test.load(git_text(f"{topic}/backtest.py"))
+        with bound("pairs_universe", old):
+            OLD[topic] = test.load(git_text(ROOT, BEFORE, f"{topic}/backtest.py"))
         NOW[topic] = test.load(file_text(f"{topic}/backtest.py"))
         spec = importlib.util.spec_from_file_location("screen_" + topic.replace("-", "_"),
                                                       os.path.join(ROOT, topic, "screen.py"))
         SCREEN[topic] = importlib.util.module_from_spec(spec)
-        with module("backtest", NOW[topic]):
+        with bound("backtest", NOW[topic]):
             spec.loader.exec_module(SCREEN[topic])
 
 
@@ -359,29 +313,30 @@ def side_checks():
 
 def last_bar_checks():
     """The pair's last common bar: of the year, on one of the 14 days to the day, inside the delisting bound."""
-    cases = [(["ZSTOP"], "Y2", D(2020, 1, 25), "2020-01-12"),       # A stops on 12 January: 13 days before
-             (["ZSTOP"], "Y2", D(2020, 1, 26), None),               # 14
-             (["ZWIN"], "W2", D(2020, 1, 5), None),                 # no bar of 2020 yet, though December's are near
-             (["ZWIN"], "W2", D(2020, 1, 12), "2020-01-12"),
-             (["ZLAST"], "XB0", MAR2, "2020-03-02"),                # delisted that day: bars count 7 days on
-             (["ZLAST"], "XB0", D(2020, 3, 20), "2020-03-09"),
-             (["ZLAST"], "XB0", JUL1, None),                        # its repeats still print
-             (["ZLAST"], "XB1", JUL1, "2020-07-01"),                # an earlier holder's delisting
-             (["ZLAST"], "XB2", D(2020, 1, 30), "2020-01-30"),
-             (["ZLAST"], "XB3", JUL1, "2020-07-01")]
+    cases = [("ZSTOP", "Y2", D(2020, 1, 25), "2020-01-12"),       # A stops on 12 January: 13 days before
+             ("ZSTOP", "Y2", D(2020, 1, 26), None),               # 14
+             ("ZWIN", "W2", D(2020, 1, 5), None),                 # no bar of 2020 yet, though December's are near
+             ("ZWIN", "W2", D(2020, 1, 12), "2020-01-12"),
+             ("ZLAST", "XB0", MAR2, "2020-03-02"),                # delisted that day: bars count 7 days on
+             ("ZLAST", "XB0", D(2020, 3, 20), "2020-03-09"),
+             ("ZLAST", "XB0", JUL1, None),                        # its repeats still print
+             ("ZLAST", "XB1", JUL1, "2020-07-01"),                # an earlier holder's delisting
+             ("ZLAST", "XB2", D(2020, 1, 30), "2020-01-30"),
+             ("ZLAST", "XB3", JUL1, "2020-07-01")]
     for topic in ROLLING:
+        rows_at = functools.cache(lambda leg, day, topic=topic: by_pair(topic, [leg], day))
         for leg, name, day, want in cases:
-            r = by_pair(topic, leg, day).get(name)
+            r = rows_at(leg, day).get(name)
             if r is None or r["last_bar"] != want:
                 yield f"{topic} {name} on {day}: last bar {r and r['last_bar']}, want {want}"
             elif want is None and any(r[k] is not None for k in ("z", "z_date", "side")):
                 yield f"{topic} {name} on {day}: a z without a last bar: {r}"
-        rows = by_pair(topic, ["ZLAST"], D(2020, 1, 30))
+        rows = rows_at("ZLAST", D(2020, 1, 30))
         if any(rows["XB2"][k] is not None for k in ("z", "z_date", "side")):
             yield f"{topic}: a z on 39 common bars: {rows['XB2']}"
-        if by_pair(topic, ["ZLAST"], D(2020, 1, 31))["XB2"]["z"] is None:
+        if rows_at("ZLAST", D(2020, 1, 31))["XB2"]["z"] is None:
             yield f"{topic}: no z on 40 common bars"
-        flat = by_pair(topic, ["ZLAST"], JUL1)["XB3"]
+        flat = rows_at("ZLAST", JUL1)["XB3"]
         if any(flat[k] is not None for k in ("z", "z_date", "side")):
             yield f"{topic}: a z on a flat window: {flat}"
     dead = by_pair("pairs-fundamentals", XETRA, D(2020, 6, 25))["P16"]     # B delisted on 10 June, bars to 10 July
@@ -454,27 +409,24 @@ def window_checks():
     """fetch_universe and fetch_prices read no entry bar and no price past the window's end; a typed window and
     none send the same SQL."""
     years, end = (2020, 2021), D(2020, 1, 5)
-    for win, last in ((data_utils.RunWindow(end_date=end), end), (None, Z.END)):
-        con = duckdb.connect()
-        with M.quiet():
-            pairs_universe.fetch_universe(Z.WH, con, XETRA, years, win=win)
-            pairs_universe.build_candidates(con, years, 1, 1.0, 30, 200)
-            pairs_universe.fetch_prices(Z.WH, con, None, [Z.BENCH], win=win)
-        entry = con.execute("SELECT MIN(trade_epoch), MAX(trade_epoch) FROM entry_px").fetchone()
-        price = con.execute("SELECT MIN(trade_date), MAX(trade_date) FROM prices_cache").fetchone()
-        con.close()
-        if entry != (Z.ep(Z.T20), Z.ep(last)) or price != (Z.ORIGIN, last):
-            yield f"a window ending {win and end}: entry bars {entry}, prices {price}"
-    sqls = []
-    for win in (None, data_utils.RunWindow.typed(2020)):
+
+    def fetched(win):
         con, sent = duckdb.connect(), len(Z.WH.sent)
-        with M.quiet():
-            pairs_universe.fetch_universe(Z.WH, con, XETRA, years, win=win)
-            pairs_universe.build_candidates(con, years, 1, 1.0, 30, 200)
-            pairs_universe.fetch_prices(Z.WH, con, None, [Z.BENCH], win=win)
-        con.close()
-        sqls.append(Z.WH.sent[sent:])
-    if sqls[0] != sqls[1]:
+        with contextlib.closing(con):
+            with M.quiet():
+                pairs_universe.fetch_universe(Z.WH, con, XETRA, years, win=win)
+                pairs_universe.build_candidates(con, years, 1, 1.0, 30, 200)
+                pairs_universe.fetch_prices(Z.WH, con, None, [Z.BENCH], win=win)
+            return (con.execute("SELECT MIN(trade_epoch), MAX(trade_epoch) FROM entry_px").fetchone(),
+                    con.execute("SELECT MIN(trade_date), MAX(trade_date) FROM prices_cache").fetchone(),
+                    Z.WH.sent[sent:])
+
+    ended, plain, typed = (fetched(win) for win in (data_utils.RunWindow(end_date=end), None,
+                                                    data_utils.RunWindow.typed(2020)))
+    for (entry, price, _), last in ((ended, end), (plain, Z.END)):
+        if entry != (Z.ep(Z.T20), Z.ep(last)) or price != (Z.ORIGIN, last):
+            yield f"a fetch whose last day is {last}: entry bars {entry}, prices {price}"
+    if plain[2] != typed[2]:
         yield "a typed window changes the SQL"
 
 
@@ -579,7 +531,7 @@ class Boom:
 
 def old_legs(topic):
     """The --global legs main() held at BEFORE."""
-    for node in ast.walk(ast.parse(git_text(f"{topic}/backtest.py"))):
+    for node in ast.walk(ast.parse(git_text(ROOT, BEFORE, f"{topic}/backtest.py"))):
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "presets_to_run":
             return ast.literal_eval(node.value)
 
@@ -649,7 +601,7 @@ def screens_checks():
     """screens.main's stdout, stderr, --output file and refusals equal BEFORE's, with run_day, the day's choice, the
     names and the clock replaced on both sides."""
     if "old" not in _OLD_OUTPUT:
-        _OLD_OUTPUT["old"] = from_text("screens", git_text("screens.py"))
+        _OLD_OUTPUT["old"] = from_text(git_text(ROOT, BEFORE, "screens.py"), screens.__file__, "screens")
     outs = []
     today = D(2020, 7, 20)
     for mod in (_OLD_OUTPUT["old"], screens):
@@ -743,7 +695,7 @@ def text(path, name, old, new):
         if src.count(old) != 1:
             raise AssertionError(f"mutant anchor not unique in {path}: {old!r}")
         saved = dict(real.__dict__)
-        real.__dict__.update({k: v for k, v in from_text(name, src.replace(old, new)).__dict__.items()
+        real.__dict__.update({k: v for k, v in from_text(src.replace(old, new), os.path.join(ROOT, path), name).__dict__.items()
                               if not k.startswith("__")})
         try:
             yield
@@ -839,19 +791,21 @@ MUTANTS = {
         "max(start - timedelta(days=1), day - timedelta(days=SCREEN_TRADED_DAYS))",
         "day - timedelta(days=SCREEN_TRADED_DAYS)")),
     "the delisting judged from the 14 days": (last_bar_checks, runner(
-        "bound(a, b, start, day)", "bound(a, b, day - timedelta(days=SCREEN_TRADED_DAYS), day)")),
-    "the last bar past the delisting bound": (last_bar_checks, runner("after, hi, {})", "after, day, {})")),
+        "anchors={a: start, b: start}", "anchors=None")),
+    "the last bar past the delisting bound": (last_bar_checks, runner("day, bounds, anchors", "day, {}, anchors")),
     "the newest z whatever its date": (last_bar_checks, runner("if not rows or rows[-1][0] != bar:", "if not rows:")),
     "a pair without a last bar left out": (last_bar_checks, runner(
-        "            values = figures(", "            if bar is None:\n                continue\n            values = figures(")),
+        "            beta, z, z_date, extra = figures(",
+        "            if bar is None:\n                continue\n            beta, z, z_date, extra = figures(")),
     "prices read from today": (day_checks, runner("win=RunWindow(end_date=end)", "win=RunWindow(end_date=end + timedelta(days=1))")),
     "provisional judged on the screen day": (provisional_checks, runner(
         "screens.provisional(date(day.year, 1, 1), today, offset_days)", "screens.provisional(day, today, offset_days)")),
     "--no-next-day not passed on": (main_checks, runner(
-        "args.verbose, offset_days, today)", "args.verbose, 1, today)")),
+        "args.verbose, offset_days, today, load_bounds)", "args.verbose, 1, today, load_bounds)")),
     "days before the first year run": (main_checks, runner("first_day=date(mod.START_YEAR, 1, 1)", "first_day=None")),
     "a column's values under the next one's name": (main_checks, runner(
-        "[screens._figure(pair[key]) for key in columns]", "[screens._figure(pair[key]) for key in (*columns[1:], columns[0])]")),
+        "screens.figure_text(pair[key]) for key in columns]",
+        "screens.figure_text(pair[key]) for key in (*columns[1:], columns[0])]")),
     "a thin leg not named": (main_checks, runner("if 0 < count < minimum:", "if False:")),
     "no lines told as no pairs": (global_checks, runner(
         'print("No pairs formed." if count else "No line qualifies as a candidate.")', 'print("No pairs formed.")')),
@@ -873,9 +827,11 @@ CHECKS = (book_checks, cut_checks, spread_none_checks, rolling_checks, fundament
           no_pairs_checks, screens_checks)
 
 
-def problems(check):
+def problems(check, limit=None):
+    """A check's first `limit` problems, or the error it raised."""
     try:
-        return list(check())
+        with contextlib.closing(check()) as found:
+            return list(itertools.islice(found, limit))
     except (Exception, SystemExit) as e:
         return [f"error: {type(e).__name__}: {e}"]
 
@@ -892,7 +848,7 @@ def main():
     survived, errored = [], []
     for name, (check, patch) in MUTANTS.items():
         with patch():
-            got = problems(check)
+            got = problems(check, 1)
         if not got:
             survived.append(name)
         elif all(g.startswith("error:") for g in got):

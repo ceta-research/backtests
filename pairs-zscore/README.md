@@ -172,7 +172,7 @@ Use `--exchange` as shown. The exchange list sets the universe name written into
 - **Short selling** is assumed in every market with no borrow cost. China and India restrict it in practice.
 - **Hedge ratio and half-life:** the ratio is fixed for the year, and the AR(1) half-life filter isn't a formal cointegration test.
 - **Charts:** the convergence chart prints a fixed note, "All exchanges: 77-87% convergence"; the seven markets it draws run from 76.3% to 87.9%. It labels both the US and the UK "United". The CAGR chart draws one dashed line at SPY's 9.81%, though each market has its own benchmark.
-- `screen.py` lists the pairs this backtest forms for the screen day's year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). A pair on the list can have been left out at its January entry, and `side` isn't an open position. Its z-score is the 40-bar one on the pair's last common bar, given when that bar is of the same year and on one of the 14 days ending on the screen day.
+- `screen.py` lists the pairs this backtest forms for the screen day's year, before the entry test and the cash rule ([rules](../METHODOLOGY.md#pairs-universe-rerun-topics)). Its z-score is the 40-bar one on the pair's last common bar.
 
 ## Data Requirements
 

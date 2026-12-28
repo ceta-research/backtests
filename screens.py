@@ -244,7 +244,7 @@ def print_csv(documents, columns, global_run, key):
         writer.writerows({**leg, **pick} for pick in doc[key])
 
 
-def _figure(value):
+def figure_text(value):
     return "N/A" if value is None else f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
@@ -256,15 +256,27 @@ def _print_picks(doc, figures):
         cap = "N/A" if pick["market_cap"] is None else f"{pick['market_cap'] / 1e9:.2f}"
         print(f"{pick['rank']:>4}  {pick['symbol']:<14}  {(pick['name'] or '')[:32]:<32}  "
               f"{cap:>10}" +
-              "".join(f"  {_figure(pick[field]):>{width}}" for field, width in columns))
+              "".join(f"  {figure_text(pick[field]):>{width}}" for field, width in columns))
     if not doc["picks"]:
         print("No qualifying stocks found.")
 
 
-def _print_table(doc, title, figures, rules_text, signal_text=None):
+def print_head(doc, title, noun):
     print(f"{title} Screen: {doc['leg']} on {doc['day']}")
     if doc["provisional"]:
-        print("The picks are provisional: later prints and filings can still change them.")
+        print(f"The {noun} are provisional: later prints and filings can still change them.")
+
+
+def print_tables(documents, print_table):
+    """print_table(doc) for each leg, a blank line between two."""
+    for index, doc in enumerate(documents):
+        if index:
+            print()
+        print_table(doc)
+
+
+def _print_table(doc, title, figures, rules_text, signal_text=None):
+    print_head(doc, title, "picks")
     for line in rules_text:
         print(line)
     if signal_text is not None:
@@ -346,10 +358,7 @@ def main(mod, title, figures, rules_text, signal_text=None, ordinary=False):
                 print(f"{doc['leg']}: {signal_text(doc['signal'])}", file=sys.stderr)
         print_csv(documents, ["rank", "symbol", "name", "market_cap", *figures], args.global_bt, "picks")
     else:
-        for index, doc in enumerate(documents):
-            if index:
-                print()
-            _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text)
+        print_tables(documents, lambda doc: _print_table(doc, title, figures, (*rules_text, *screen_rules), signal_text))
 
 
 def live_screen(mod, client, exchanges, day=None, verbose=False):

@@ -463,14 +463,13 @@ OVERSOLD = {"returnOnAssetsTTM": 0.08, "returnOnEquityTTM": 0.18, "incomeQuality
 
 def pair_closes():
     """PA's and PB's closes {day: adjClose}: one a day from 360 to 112 days back, then every other day from 109 to
-    1, so the 100- and 110-day windows hold 50 and 55 bars, none on their edge. PB's return cycles a 7-bar pattern,
-    PA's adds a 5-bar one, and PA alone gains 3% on the last bar."""
+    1. PB's return cycles a 7-bar pattern, PA's adds a 5-bar one."""
     pa, pb, a, b = 40.0, 50.0, {}, {}
     for i, back in enumerate([*range(360, 111, -1), *range(109, 0, -2)]):
         if i:
             rb = 0.01 * [1.0, -0.6, 0.8, -1.1, 0.4, -0.3, 0.9][i % 7]
             pb *= 1 + rb
-            pa *= 1 + rb + 0.003 * [1.0, -1.0, 0.5, -0.5, 0.0][i % 5] + (0.03 if back == 1 else 0)
+            pa *= 1 + rb + 0.003 * [1.0, -1.0, 0.5, -0.5, 0.0][i % 5]
         a[day(back)], b[day(back)] = pa, pb
     return a, b
 
@@ -495,12 +494,11 @@ def beside(freq, other):
     return a, b
 
 
-LAST_BAR = len(PA) - 1
-# Pairs the screen may not list: 0.997 correlated; the same return on
-# 285 of 302 bars, at 0.9; two lines of one company at 0.95; a line whose price is frozen
-NEAR_ONE = beside(1.1, lambda i, r: r + (0.005 if i == LAST_BAR else 0.0003 * (-1) ** i))
-SAME_DAYS = beside(1.7, lambda i, r: r + (0.02 if i == LAST_BAR else 0.012 * (-1) ** (i // 19) if i % 19 == 0 else 0.0))
-COMPANY = beside(2.3, lambda i, r: r + (0.02 if i == LAST_BAR else 0.002 * (-1) ** i))
+# Pairs the screen may not list: 0.999 correlated; the same return on 285 of 302 bars, at 0.93; two lines of one
+# company at 0.96; a line whose price is frozen
+NEAR_ONE = beside(1.1, lambda i, r: r + 0.0003 * (-1) ** i)
+SAME_DAYS = beside(1.7, lambda i, r: r + (0.012 * (-1) ** (i // 19) if i % 19 == 0 else 0.0))
+COMPANY = beside(2.3, lambda i, r: r + 0.002 * (-1) ** i)
 FROZEN = ({d: 20.0 for d in PA}, beside(2.9, lambda i, r: r)[0])
 # None of PA's company's other lines may stand for it: P, a shorter ticker with ten bars, too few to pair; O, a shorter
 # one that stopped trading 20 days ago; OA, first of its length and hardly traded.

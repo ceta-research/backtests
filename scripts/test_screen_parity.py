@@ -166,6 +166,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import campaign_fixture as cf  # noqa: E402
 import data_utils as du  # noqa: E402
 import screens  # noqa: E402
+import source_text  # noqa: E402
 import test_52wh_selection as wh  # noqa: E402  (bound, screen_main, listed, leg_rules_with, values)
 import test_data_checks as tdc  # noqa: E402  (FakeClient, cap_insert)
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold  # noqa: E402
@@ -1318,9 +1319,7 @@ GRAHAM_MAIN = "79cdcdb"     # main before the Graham screens moved onto screens.
 GRAHAM_CCY = {GNN: "ncav_ccy_excluded", GN: "gn_ccy_excluded"}
 
 
-def git_text(ref, path):
-    return subprocess.run(["git", "-C", ROOT, "show", f"{ref}:{path}"], capture_output=True, text=True,
-                          check=True).stdout
+git_text = functools.partial(source_text.git_text, ROOT)
 
 
 def graham_results_failures():

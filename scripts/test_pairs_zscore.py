@@ -382,12 +382,12 @@ def half_life(a, b, first=T19, last=Y19_END):
     return -math.log(2) / math.log(1 + phi) if -1 < phi < 0 else None
 
 
-def tuned(target):
-    """(A, B) 2019 bars whose spread has a half-life of `target` days: a sine of the right period."""
+def tuned(target, amp=0.02):
+    """(A, B) 2019 bars whose spread has a half-life of `target` days: a sine of the right period and size `amp`."""
     days = span(T19, Y19_END)
 
     def build(omega):
-        return {d: wave(d) * math.exp(0.02 * math.sin(omega * i)) for i, d in enumerate(days)}, {d: wave(d) for d in days}
+        return {d: wave(d) * math.exp(amp * math.sin(omega * i)) for i, d in enumerate(days)}, {d: wave(d) for d in days}
 
     centre = math.acos(2.0 ** (-1.0 / target))
     lo, hi = 0.9 * centre, 1.1 * centre           # a faster sine reverts sooner
