@@ -10,7 +10,7 @@ LTP fill's) or a confirmed or hand-booked candidate of the leg's split_check rec
 them, and each near miss fails, each basis on another symbol among them); factor_review finds the 35 flags at
 0.1pp or more with their recorded effects and nothing left against the list; gate 15 refuses a dc-3 file with an
 unreviewed flag, a stale entry, an entry the file held and didn't book, flagged or not, a row that lists fewer
-names than it held on an entry's dates, or a CAGR that doesn't reproduce; a found_in and the review read
+names than it held, or a CAGR that doesn't reproduce; a found_in and the review read
 a diagnostics file (results/diagnostics/<name>.json); each of the six topics books a listed holding end to end in
 drop, ltp and both; and source mutants of data_utils, factor_review and three topics each fail. No topic's
 committed files lack a data_checks block (NO_BLOCK_FILES).
@@ -4328,10 +4328,8 @@ def held_entry_failures(fr=None):
     pass, and each is refused as it stood before its entry. On a typed leg, GONE.ST held through 2012 with no event is
     refused, named in holdings or in holdings_full alone, and so is one booked as another kind or value; booked as
     listed, held to another exit date, held in another period or sold as an LTP fill, it passes. A fill hides no window
-    event. A row that lists fewer names than it held is refused for an entry on its dates that the file can't settle,
-    once a row, with the entries' symbols; the file's own window list settles its spans, on either of the code's lists,
-    and a fill settles its own, but the file's own fill list settles none. A full list, an entry on other dates and a
-    cash row pass."""
+    event. A file with a row that lists fewer names than it held is refused on dc-3 and dc-4, whatever it booked; a full
+    list and a cash row pass, and so does a dc-1 file, which has no hand list."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -4367,9 +4365,14 @@ def held_entry_failures(fr=None):
     with_gone, cut = [GONE[0], *NAMES[1:]], ",".join(NAMES[:3])
     unbooked = f"hand list entry {GONE[0]} {reb} not booked as listed: rerun the leg"
     on_bar = f"fill list entry {GONE[0]} {reb} left on a window bar: put it on the window list and rerun the leg"
-    short = lambda names=GONE[0], n=3: (f"{reb} lists {n} of its 10 names, so {names} on the hand lists may be among "
-                                        "the rest: rerun the leg with --full-holdings")
-    many = [row_(s) for s in ("D.ST", "B.ST", "A.ST", "C.ST", "E.ST")]
+    short = lambda n=3, rows=1: (f"rows that list fewer names than they held: {rows}, the first {reb} ({n} of 10): "
+                                 "rerun the leg with --full-holdings")
+    v3 = {**du.DATA_CHECKS_V3, "factor_hand": du._hand_config((row_(),))}
+
+    def on_dc3(res):
+        res["data_checks"].update(version="dc-3", rules={"factor_hand": copy.deepcopy(v3["factor_hand"])})
+        return res
+
     for label, cfg, res, want in (
             ("not held", listed, typed(listed), []),
             ("named in holdings", listed, typed(listed, ",".join(with_gone)), [unbooked]),
@@ -4387,36 +4390,32 @@ def held_entry_failures(fr=None):
             ("sold as a fill, with a window event at another value", listed,
              typed(listed, ",".join(with_gone), fill=True, hand={"booked": 0.02}), [unbooked]),
             ("a cut row", listed, typed(listed, cut), [short()]),
-            ("a cut row that names it", listed, typed(listed, ",".join(with_gone[:3])), [unbooked]),
-            ("a cut row, booked as listed", listed, typed(listed, cut, hand={}), []),
-            ("a cut row, on the file's own list", listed, typed(listed, cut, own=(row_(),)), []),
-            ("a cut row, sold as a fill", listed, typed(listed, cut, fill=True), []),
-            ("a cut row, an entry on another exit date", lists((row_(x=date(2013, 10, 1)),)),
-             typed(lists((row_(x=date(2013, 10, 1)),)), cut), []),
-            ("a cut row, an entry of another period", lists((row_(d=date(2011, 7, 1)),)),
-             typed(lists((row_(d=date(2011, 7, 1)),)), cut), []),
-            ("a cut row, five entries", lists(many), typed(lists(many), cut), [short("A.ST, B.ST, C.ST (+2 more)")]),
+            ("a cut row on dc-3", v3, on_dc3(typed(listed, cut)), [short()]),
+            ("a full row on dc-3", v3, on_dc3(typed(listed)), []),
+            ("held unbooked on dc-3", v3, on_dc3(typed(listed, ",".join(with_gone))), [unbooked]),
+            ("a cut row that names it", listed, typed(listed, ",".join(with_gone[:3])), [unbooked, short()]),
+            ("a cut row, booked as listed", listed, typed(listed, cut, hand={}), [short()]),
+            ("a cut row, nothing listed", lists(), typed(lists(), cut), [short()]),
             ("a cut row, a full list without it", listed, typed(listed, cut, NAMES), []),
-            ("a cut row, a short full list", listed, typed(listed, cut, NAMES[:4]), [short(n=4)]),
-            ("no holdings text", listed, typed(listed, ""), [short(n=0)]),
-            ("a blank name", listed, typed(listed, ",".join(NAMES[:9]) + ","), [short(n=9)]),
+            ("a cut row, a short full list", listed, typed(listed, cut, NAMES[:4]), [short(4)]),
+            ("no holdings text", listed, typed(listed, ""), [short(0)]),
+            ("a blank name", listed, typed(listed, ",".join(NAMES[:9]) + ","), [short(9)]),
             ("a cash row", listed, typed(listed, "CASH (2 buyable at entry of 4 screened)", held=0), []),
-            ("a cut row, a fill list entry", lists(fills=(row_(),)), typed(lists(fills=(row_(),)), cut), [short()]),
-            ("a cut row, a listed fill", lists(fills=(row_(),)), fill_file(lists(fills=(row_(),))), []),
-            ("a cut row, on both lists", both, typed(both, cut), [short()]),
-            ("a cut row, on both lists and the file's own window list", both, typed(both, cut, own=(row_(),)), []),
             ("named in holdings, on both lists", both, typed(both, ",".join(with_gone)), [on_bar, unbooked])):
-        if label == "a cut row, a listed fill":
-            res["period_data"][2]["holdings"] = cut
         with rules_as(fr, cfg):
             probs = fr.problems(res)
         if probs != want:
             f.append(f"{label}: {probs}, want {want}")
-    null = typed(listed)
+    null, two = typed(listed), typed(listed, cut)
     null["period_data"][2].update(holdings=None, holdings_full=None)
+    two["period_data"][5]["holdings"] = cut
     with rules_as(fr, listed):
-        if fr.problems(null) != [short(n=0)]:
-            f.append(f"null holdings: {fr.problems(null)}")
+        for label, res, want in (("null holdings", null, short(0)), ("two cut rows", two, short(rows=2))):
+            if fr.problems(res) != [want]:
+                f.append(f"{label}: {fr.problems(res)}")
+    old = json.load(open(results_file(ROOT, "cyclical-timing/JPX")))
+    if not any(map(factor_review.is_cut, old["period_data"])) or fr.problems(old):
+        f.append(f"cyclical-timing's dc-1 file: {fr.problems(old)}")
     return f
 
 
@@ -4516,10 +4515,11 @@ def hand_topic_failures(topic, src, tmp, mod_src=None):
     ltp, both and ltp with full holdings: that period's portfolio_return (and portfolio_return_ltp under both)
     moves by (booked minus raw) over the names held, costs unchanged; one hand event; the data_checks block is
     the same across exit methods and stage-a passes; holdings_full shows the booked return with return_adj
-    beside it; factor_review finds nothing. A topic that charges trades (COST_RATE_TOPICS) drifts its book on the
-    booked return, so the row after the hand row pays for it: every row of the full-holdings file reproduces from
-    its items (scripts/cost_conventions.py), and every row of both's portfolio_return_ltp is the ltp run's
-    portfolio_return. mod_src: the shared run source to substitute (a mutant)."""
+    beside it; factor_review finds nothing, but refuses cyclical-timing's files without full holdings, whose rows name
+    ten. A topic that charges trades (COST_RATE_TOPICS) drifts its book on the booked return, so the row after
+    the hand row pays for it: every row of the full-holdings file reproduces from its items
+    (scripts/cost_conventions.py), and every row of both's portfolio_return_ltp is the ltp run's portfolio_return.
+    mod_src: the shared run source to substitute (a mutant)."""
     import cost_conventions
     import factor_review as fr
 
@@ -4554,8 +4554,9 @@ def hand_topic_failures(topic, src, tmp, mod_src=None):
             f.append(f"{topic} {m}: hand events {hand}")
         with rules_as(fr, cfg):
             probs = fr.problems(res)
-        if probs:
-            f.append(f"{topic} {m}: factor_review {probs}")
+        cut = topic == "cyclical-timing" and not full   # its holdings text names ten
+        if len(probs) != cut or cut and "rerun the leg with --full-holdings" not in probs[0]:
+            f.append(f"{topic} {m}{' full' if full else ''}: factor_review {probs}")
     both = runs[("both", False)]
     rb = next(x for x in both["period_data"] if x["rebalance_date"] == row["rebalance_date"])
     rl = next(x for x in runs[("ltp", False)]["period_data"] if x["rebalance_date"] == row["rebalance_date"])
@@ -4718,16 +4719,10 @@ HELD_FR_MUTANTS = {
                                              "(events.keys() | held) - {_fill_span(f) for f in fills}"),
     "a wrong kind accepted": (' or h["kind"] != c["kind"]', ""),
     "a wrong rebuilt value accepted": (' or (c["kind"] == "rebuilt" and h["booked"] != _sig(c["booked"]))', ""),
-    "cut rows ignored": ("return out + _cut_problems(res, cfg)", "return out"),
-    "the file's window list ignored on a cut row": ("for f in fills} | own", "for f in fills}"),
-    "the file's fill list settles a cut row": (
-        "for f in fills} | own", 'for f in fills} | own | _keys(res["data_checks"]["rules"]["fill_hand"]["entries"])'),
-    "a fill fails to settle a cut row": (" | {_fill_span(f) for f in fills}", ""),
-    "a cut row's exit date ignored": ("if r == reb and x == end", "if r == reb"),
-    "a cut row's rebalance date ignored": ("if r == reb and x == end", "if x == end"),
-    "the code's fill list left out on a cut row": (' | _keys(cfg.get("fill_hand", {}).get("entries", ()))', ""),
+    "cut rows ignored": ("if cut:", "if False:"),
+    "cut rows ignored on dc-3": ("if cut:", "if cut and bar is not None:"),
+    "a cut row refused only when its file books nothing": ("if cut:", "if cut and not hands:"),
     "a blank name counted": ('names - {"", None}', "names - {None}"),
-    "symbols out of order": ("join(names[:3])", "join(names[:3][::-1])"),
 }
 HAND_CALL = "clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)"
 SKIP_SECOND_HAND = (HAND_CALL, HAND_CALL + " if record else clean")

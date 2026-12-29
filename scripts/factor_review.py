@@ -5,8 +5,8 @@ A window band flag needs a hand-list entry when swapping its holding to the clos
 by review_min_pp or more. From dc-4 the unlisted flags swapped together must move it by less than joint_max_pp.
 FACTOR_HAND and the dc-4 additions in FACTOR_HAND_V4 record each decision and its evidence. Fills have a
 separate list, FILL_HAND. From dc-4 each ltp or both file records the booking on the fill itself.
-A window exit on the list needs its hand booking, flagged or not. A row that lists fewer names than it held is
-refused when an entry on its dates could be one of the rest.
+A window exit on the list needs its hand booking, flagged or not. A file with a row that lists fewer
+names than it held is refused, since the rest could hold an entry's span.
 
 At onboarding and every rerun, run every leg and review the band flags listed here and the bars around each
 split in a fill's factor_check. Add the entries together and rerun every leg. Gate 15 of verify_floor_guard.py
@@ -172,36 +172,14 @@ def _fill_problems(res, listed, cfg):
     return out
 
 
-def _cut_problems(res, cfg):
-    """Entries on either list that could be among a row's omitted names. The file's own window list
-    settles a span even without an event, since holding it on a window exit would have written one."""
-    cut = [r for r in res["period_data"] if is_cut(r)]
-    if not cut:
-        return []
-    fills = (res.get("ltp") or {}).get("fills") or []
-    own = _keys(res["data_checks"]["rules"]["factor_hand"]["entries"])
-    settled = _window_spans(res, fills) | {_fill_span(f) for f in fills} | own
-    entries = _keys(cfg["factor_hand"]["entries"]) | _keys(cfg.get("fill_hand", {}).get("entries", ()))
-    out = []
-    for row in cut:
-        reb, end = row["rebalance_date"], row["exit_date"]
-        names = sorted(s for s, r, x in entries - settled if r == reb and x == end)
-        if names:
-            more = f" (+{len(names) - 3} more)" if len(names) > 3 else ""
-            out.append(f"{reb} lists {len(held_symbols(row))} of its {row['stocks_held']} names, so "
-                       f"{', '.join(names[:3])}{more} on the hand lists may be among the rest: "
-                       "rerun the leg with --full-holdings")
-    return out
-
-
 def problems(res):
     """Why a committed file can't stand on its hand list, [] when it can. The file's version picks the rules; a file
     with no version is read as dc-1. Refused: an unknown version, or one whose rules and the file disagree on having a
     list; a leg that doesn't reproduce; recorded terms that aren't the code's; a band flag at review_min_pp or more off
     the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; a
     hand_stale event; a listed window exit with no matching hand booking, flagged or not; a hand event whose span
-    left the code's list; or a cut row that can't settle an entry on its dates. _fill_problems checks the fill list
-    and its bookings separately, including the second book of both."""
+    left the code's list; or a row that lists fewer names than it held. _fill_problems checks the fill list and its
+    bookings separately, including the second book of both."""
     dcb = res.get("data_checks") or {}
     rules = dcb.get("rules") or {}
     fh = rules.get("factor_hand")
@@ -238,7 +216,11 @@ def problems(res):
             out.append(f"hand list entry {c['symbol']} {c['rebalance_date']} not booked as listed: rerun the leg")
     out += [f"hand event {s} {r} has no entry on the list any more: rerun the leg"
             for s, r, _ in sorted(hands.keys() - listed.keys())]
-    return out + _cut_problems(res, cfg)
+    cut = [r for r in res["period_data"] if is_cut(r)]
+    if cut:
+        out.append(f"rows that list fewer names than they held: {len(cut)}, the first {cut[0]['rebalance_date']} "
+                   f"({len(held_symbols(cut[0]))} of {cut[0]['stocks_held']}): rerun the leg with --full-holdings")
+    return out
 
 
 def main():
