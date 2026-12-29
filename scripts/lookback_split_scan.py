@@ -524,7 +524,7 @@ def _booked_returns(p, con, r_str, r_date, x_date, offset_days, x_off, min_entry
     if hf:
         return {h["symbol"]: h["return"] for h in hf if h.get("booked", True)}
     if invested(p):
-        syms_b = sorted(held_symbols(p) - {""})
+        syms_b = sorted(held_symbols(p))
         need = [s for s in syms_b if (s, r_str) not in hand_map and (s, r_str) not in ltp_map]
         ep_b = get_prices(con, need, r_date, offset_days=offset_days) if need else {}
         xp_b = get_prices(con, need, x_date, offset_days=x_off) if need else {}
@@ -778,7 +778,7 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
         if hf:
             listed = {h["symbol"] for h in hf if h.get("booked", True)}
         elif invested(p):
-            listed = held_symbols(p) - {""}
+            listed = held_symbols(p)
         else:
             listed = set()
         if listed and not listed <= top_set:

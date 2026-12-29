@@ -9,7 +9,8 @@ LTP fill's) or a confirmed or hand-booked candidate of the leg's split_check rec
 (on test trees, each basis passes, check_leg's record of test_split_check's leg after its hand entry books among
 them, and each near miss fails, each basis on another symbol among them); factor_review finds the 35 flags at
 0.1pp or more with their recorded effects and nothing left against the list; gate 15 refuses a dc-3 file with an
-unreviewed flag, a stale entry, an unbooked entry or a CAGR that doesn't reproduce; a found_in and the review read
+unreviewed flag, a stale entry, an entry the file held and didn't book, flagged or not, a row that lists fewer
+names than it held, or a CAGR that doesn't reproduce; a found_in and the review read
 a diagnostics file (results/diagnostics/<name>.json); each of the six topics books a listed holding end to end in
 drop, ltp and both; and source mutants of data_utils, factor_review and three topics each fail. No topic's
 committed files lack a data_checks block (NO_BLOCK_FILES).
@@ -3814,13 +3815,16 @@ def real_row(span, event, where="asset-growth/STO"):
     return (*span, "real", None, None, event["r_adj"], (where,), "a test row: the adjClose return is taken to stand")
 
 
+NAMES = [f"N{i}.ST" for i in range(10)]
+
+
 def flags_file(moves, code):
-    """An annual leg of ten 10% periods holding ten names each, with one band flag per (period, move) of `moves`,
+    """An annual leg of ten 10% periods holding ten names each (NAMES), with one band flag per (period, move) of `moves`,
     whose close-basis swap moves its period by move / 10; the hand block is code's with no entries. A move of
     0.09 is about 0.09pp of excess."""
     import factor_review as fr
     rows = [{"rebalance_date": f"{y}-07-01", "exit_date": f"{y + 1}-07-01", "portfolio_return": 0.1,
-             "spy_return": 0.02, "stocks_held": 10} for y in range(2010, 2020)]
+             "spy_return": 0.02, "stocks_held": 10, "holdings": ",".join(NAMES)} for y in range(2010, 2020)]
     events = [{"rebalance_date": rows[i]["rebalance_date"], "symbol": f"F{n}", "check": "factor_flag",
                "side": None, "reasons": ["band"], "r_adj": 0.05, "r_close": 0.05 + m}
               for n, (i, m) in enumerate(moves)]
@@ -4232,7 +4236,7 @@ def fill_review_failures(fr=None):
     named = fill_file(listed, method="drop")   # a file with no holdings_full
     filled = fill_file(listed)
     for res in (named, filled):
-        res["period_data"][2]["holdings"] = f"A.ST,{GONE[0]}"
+        res["period_data"][2]["holdings"] = ",".join([GONE[0], *NAMES[1:]])
     flagged = fill_file(listed, method="drop")
     flagged["data_checks"]["events"] = [{"rebalance_date": GONE[1].isoformat(), "symbol": GONE[0], "side": None,
                                          "check": "factor_flag", "reasons": ["split"], "r_adj": -0.5, "r_close": -0.5}]
@@ -4294,6 +4298,124 @@ def fill_review_failures(fr=None):
             probs = fr.problems(res)
         if (probs != []) if want is None else not any(want in p for p in probs):
             f.append(f"{label}: {probs}, want {want}")
+    return f
+
+
+FLAGLESS = (("JNB", "SNT.JO", "2007-04-01"), ("LSE", "REL.L", "2008-01-01"), ("SAO", "JBSS3.SA", "2025-04-01"))
+
+
+def before_entry(res, symbol, reb):
+    """A committed file as its leg stood before the window entry on (symbol, reb): no hand event, the holding and its
+    period back on the adjClose return, the CAGR and excess restated. Later trades' costs stay as booked."""
+    import factor_review as fr
+    res = copy.deepcopy(res)
+    dcb = res["data_checks"]
+    hand, = [e for e in dcb["events"] if e["check"] == "hand" and (e["symbol"], e["rebalance_date"]) == (symbol, reb)]
+    dcb["events"].remove(hand)
+    row, = [r for r in res["period_data"] if r["rebalance_date"] == reb]
+    row["portfolio_return"] += (hand["return_adj"] - hand["booked"]) / row["stocks_held"]
+    for h in row["holdings_full"]:
+        if h["symbol"] == symbol:
+            h["return"] = h.pop("return_adj", h["return"])
+    rows = fr._rows(res)
+    c, x = fr._cagr_excess(res, rows, [r["portfolio_return"] for r in rows])
+    res["portfolio"]["cagr"], res["comparison"]["excess_cagr"] = round(c, 2), round(x, 2)
+    return res
+
+
+def held_entry_failures(fr=None):
+    """factor_review.problems on a window entry whose span has no factor flag. The three committed files that book one
+    pass, and each is refused as it stood before its entry. On a typed leg, GONE.ST held through 2012 with no event is
+    refused, named in holdings or in holdings_full alone, and so is one booked as another kind or value; booked as
+    listed, held to another exit date, held in another period or sold as an LTP fill, it passes. A fill hides no window
+    event. A file with a row that lists fewer names than it held is refused on dc-3 and dc-4, whatever it booked; a full
+    list and a cash row pass, and so does a dc-1 file, which has no hand list."""
+    import factor_review
+    fr = fr or factor_review
+    f = []
+    for leg_, symbol, reb in FLAGLESS:
+        res = json.load(open(results_file(ROOT, f"52-week-high/{leg_}")))
+        old = before_entry(res, symbol, reb)
+        flags = [e for e in old["data_checks"]["events"] if (e["symbol"], e["rebalance_date"]) == (symbol, reb)]
+        want = [f"hand list entry {symbol} {reb} not booked as listed: rerun the leg"]
+        if fr.problems(res) or fr.problems(old) != want or flags:
+            f.append(f"{leg_}: as committed {fr.problems(res)}, before {symbol}'s entry {fr.problems(old)}, {flags}")
+
+    row_ = lambda symbol=GONE[0], d=GONE[1], x=GONE[2], **kw: fill_row(symbol, d, x, -0.5, **kw)
+    window = lambda *rows: du._hand_config(rows, du.FACTOR_HAND_RULE_V4, joint_max_pp=0.15)
+    lists = lambda rows=(), fills=(): {**fill_cfg(fills), "factor_hand": window(*rows)}
+    reb = GONE[1].isoformat()
+
+    def typed(cfg, holdings=None, full=None, own=(), hand=None, fill=False, held=10):
+        """fill_file()'s leg on cfg, its 2012 row holding `held` names: holdings and full name them (default NAMES and
+        no holdings_full), own is the file's own window list, hand a hand event for GONE.ST."""
+        res = fill_file(cfg, kind=None, method="ltp" if fill else "drop")
+        res["data_checks"]["rules"]["factor_hand"] = window(*own)
+        r = res["period_data"][2]
+        r["holdings"], r["stocks_held"] = ",".join(NAMES) if holdings is None else holdings, held
+        if full is not None:
+            r["holdings_full"] = [{"symbol": s, "return": 0.1} for s in full]
+        if hand is not None:
+            res["data_checks"]["events"] = [{"rebalance_date": reb, "symbol": GONE[0], "side": None, "check": "hand",
+                                             "kind": "rebuilt", "booked": 0.01, "return_adj": -0.5,
+                                             "listed_return_adj": -0.5, "range": None, **hand}]
+        return res
+
+    listed, both = lists((row_(),)), lists((row_(),), (row_(),))
+    with_gone, cut = [GONE[0], *NAMES[1:]], ",".join(NAMES[:3])
+    unbooked = f"hand list entry {GONE[0]} {reb} not booked as listed: rerun the leg"
+    on_bar = f"fill list entry {GONE[0]} {reb} left on a window bar: put it on the window list and rerun the leg"
+    short = lambda n=3, rows=1: (f"rows that list fewer names than they held: {rows}, the first {reb} ({n} of 10): "
+                                 "rerun the leg with --full-holdings")
+    v3 = {**du.DATA_CHECKS_V3, "factor_hand": du._hand_config((row_(),))}
+
+    def on_dc3(res):
+        res["data_checks"].update(version="dc-3", rules={"factor_hand": copy.deepcopy(v3["factor_hand"])})
+        return res
+
+    for label, cfg, res, want in (
+            ("not held", listed, typed(listed), []),
+            ("named in holdings", listed, typed(listed, ",".join(with_gone)), [unbooked]),
+            ("named in holdings, on the file's own list", listed, typed(listed, ",".join(with_gone), own=(row_(),)),
+             [unbooked]),
+            ("named in holdings_full alone", listed, typed(listed, cut, with_gone), [unbooked]),
+            ("booked as listed", listed, typed(listed, ",".join(with_gone), hand={}), []),
+            ("booked at another value", listed, typed(listed, ",".join(with_gone), hand={"booked": 0.02}), [unbooked]),
+            ("booked as another kind", listed, typed(listed, ",".join(with_gone), hand={"kind": "kept"}), [unbooked]),
+            ("held to another exit date", lists((row_(x=date(2013, 10, 1)),)),
+             typed(lists((row_(x=date(2013, 10, 1)),)), ",".join(with_gone)), []),
+            ("held in another period", lists((row_(d=date(2013, 7, 1), x=date(2014, 7, 1)),)),
+             typed(lists((row_(d=date(2013, 7, 1), x=date(2014, 7, 1)),)), ",".join(with_gone)), []),
+            ("sold as a fill", listed, typed(listed, ",".join(with_gone), fill=True), []),
+            ("sold as a fill, with a window event at another value", listed,
+             typed(listed, ",".join(with_gone), fill=True, hand={"booked": 0.02}), [unbooked]),
+            ("a cut row", listed, typed(listed, cut), [short()]),
+            ("a cut row on dc-3", v3, on_dc3(typed(listed, cut)), [short()]),
+            ("a full row on dc-3", v3, on_dc3(typed(listed)), []),
+            ("held unbooked on dc-3", v3, on_dc3(typed(listed, ",".join(with_gone))), [unbooked]),
+            ("a cut row that names it", listed, typed(listed, ",".join(with_gone[:3])), [unbooked, short()]),
+            ("a cut row, booked as listed", listed, typed(listed, cut, hand={}), [short()]),
+            ("a cut row, nothing listed", lists(), typed(lists(), cut), [short()]),
+            ("a cut row, a full list without it", listed, typed(listed, cut, NAMES), []),
+            ("a cut row, a short full list", listed, typed(listed, cut, NAMES[:4]), [short(4)]),
+            ("no holdings text", listed, typed(listed, ""), [short(0)]),
+            ("a blank name", listed, typed(listed, ",".join(NAMES[:9]) + ","), [short(9)]),
+            ("a cash row", listed, typed(listed, "CASH (2 buyable at entry of 4 screened)", held=0), []),
+            ("named in holdings, on both lists", both, typed(both, ",".join(with_gone)), [on_bar, unbooked])):
+        with rules_as(fr, cfg):
+            probs = fr.problems(res)
+        if probs != want:
+            f.append(f"{label}: {probs}, want {want}")
+    null, two = typed(listed), typed(listed, cut)
+    null["period_data"][2].update(holdings=None, holdings_full=None)
+    two["period_data"][5]["holdings"] = cut
+    with rules_as(fr, listed):
+        for label, res, want in (("null holdings", null, short(0)), ("two cut rows", two, short(rows=2))):
+            if fr.problems(res) != [want]:
+                f.append(f"{label}: {fr.problems(res)}")
+    old = json.load(open(results_file(ROOT, "cyclical-timing/JPX")))
+    if not any(map(factor_review.is_cut, old["period_data"])) or fr.problems(old):
+        f.append(f"cyclical-timing's dc-1 file: {fr.problems(old)}")
     return f
 
 
@@ -4393,10 +4515,11 @@ def hand_topic_failures(topic, src, tmp, mod_src=None):
     ltp, both and ltp with full holdings: that period's portfolio_return (and portfolio_return_ltp under both)
     moves by (booked minus raw) over the names held, costs unchanged; one hand event; the data_checks block is
     the same across exit methods and stage-a passes; holdings_full shows the booked return with return_adj
-    beside it; factor_review finds nothing. A topic that charges trades (COST_RATE_TOPICS) drifts its book on the
-    booked return, so the row after the hand row pays for it: every row of the full-holdings file reproduces from
-    its items (scripts/cost_conventions.py), and every row of both's portfolio_return_ltp is the ltp run's
-    portfolio_return. mod_src: the shared run source to substitute (a mutant)."""
+    beside it; factor_review finds nothing, but refuses cyclical-timing's files without full holdings, whose rows name
+    ten. A topic that charges trades (COST_RATE_TOPICS) drifts its book on the booked return, so the row after
+    the hand row pays for it: every row of the full-holdings file reproduces from its items
+    (scripts/cost_conventions.py), and every row of both's portfolio_return_ltp is the ltp run's portfolio_return.
+    mod_src: the shared run source to substitute (a mutant)."""
     import cost_conventions
     import factor_review as fr
 
@@ -4431,8 +4554,9 @@ def hand_topic_failures(topic, src, tmp, mod_src=None):
             f.append(f"{topic} {m}: hand events {hand}")
         with rules_as(fr, cfg):
             probs = fr.problems(res)
-        if probs:
-            f.append(f"{topic} {m}: factor_review {probs}")
+        cut = topic == "cyclical-timing" and not full   # its holdings text names ten
+        if len(probs) != cut or cut and "rerun the leg with --full-holdings" not in probs[0]:
+            f.append(f"{topic} {m}{' full' if full else ''}: factor_review {probs}")
     both = runs[("both", False)]
     rb = next(x for x in both["period_data"] if x["rebalance_date"] == row["rebalance_date"])
     rl = next(x for x in runs[("ltp", False)]["period_data"] if x["rebalance_date"] == row["rebalance_date"])
@@ -4497,10 +4621,9 @@ HAND_FR_MUTANTS = {
     "the review reads the code's list": ('unlisted(res, fh["entries"], code["entries"])', 'unlisted(res, code["entries"])'),
     "the recorded terms checked from dc-4 only": ("[] if terms(fh) == terms(code) else",
                                                   '[] if "joint_max_pp" not in code or terms(fh) == terms(code) else'),
-    "an entry taken off the list passes": ("for s, r in sorted(hands) if (s, r, exits.get(r)) not in listed]",
-                                           "for s, r in []]"),
-    "the removal check ignores the exit date": ("if (s, r, exits.get(r)) not in listed]",
-                                                "if (s, r) not in {k[:2] for k in listed}]"),
+    "an entry taken off the list passes": ("sorted(hands.keys() - listed.keys())", "[]"),
+    "the removal check ignores the exit date": ("sorted(hands.keys() - listed.keys())",
+                                                "sorted(k for k in hands if k[:2] not in {s[:2] for s in listed})"),
 }
 DC4_DU_MUTANTS = {
     "dc-4 without the fill rows": ("_hand_config(FILL_HAND, FILL_HAND_RULE)", "_hand_config((), FILL_HAND_RULE)"),
@@ -4566,24 +4689,40 @@ FILL_FR_MUTANTS = {
         ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
     "a fill held at another return passes": (
         " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
-    "a listed fill held to a window bar passes": ('(spans("factor_flag") | held)', 'spans("factor_flag")'),
-    "a listed fill flagged on a window bar passes": ('(spans("factor_flag") | held)', "held"),
-    "a name in holdings alone passes": ("for s in held_symbols(r)}",
-                                        'for s in [h["symbol"] for h in r.get("holdings_full", ())]}'),
+    "a listed fill held to a window bar passes": ("events.keys() | (held", "events.keys() | (set()"),
+    "a listed fill flagged on a window bar passes": ('"factor_flag", "hand", "hand_stale"', '"hand", "hand_stale"'),
+    "a name in holdings alone passes": ('names = set((row.get("holdings") or "").split(","))', "names = set()"),
     "a filled span read as a window exit": (" - {_fill_span(f) for f in fills}", ""),
-    "a window booking ignored for a listed fill": (' - spans("hand")', ""),
+    "a window booking ignored for a listed fill": (' - _event_spans(res, "hand").keys()', ""),
     "a window entry passes a file written before it": (
-        "sorted(entries.keys() & _window_spans(res, fills))",
-        'sorted((entries.keys() & _window_spans(res, fills)) - _keys(cfg["factor_hand"]["entries"]))'),
-    "a lost exit read as a window exit": ('(spans("factor_flag") | held)', '(spans("factor_flag") | spans("exit_lost") | held)'),
+        "sorted(entries.keys() & unbooked)",
+        'sorted((entries.keys() & unbooked) - _keys(cfg["factor_hand"]["entries"]))'),
+    "a lost exit read as a window exit": ('"factor_flag", "hand", "hand_stale"',
+                                          '"factor_flag", "hand", "hand_stale", "exit_lost"'),
     "a listed fill matched without its exit date": (
-        "sorted(entries.keys() & _window_spans(res, fills))",
-        "sorted(k for k in entries if k[:2] in {w[:2] for w in _window_spans(res, fills)})"),
+        "sorted(entries.keys() & unbooked)", "sorted(k for k in entries if k[:2] in {w[:2] for w in unbooked})"),
     "an older version's booked fill passes": ('if any(f.get("hand") for f in fills) else []', "if False else []"),
     "a fill missing from the file's list passes": ("if span not in own:", "if False:"),
     "a fill removed from the code's list passes": ("if hand:", "if False:"),
     "a fill whose exit moved passes": ("entries.get(span)",
                                        "next((v for k, v in entries.items() if k[:2] == span[:2]), None)"),
+}
+HELD_FR_MUTANTS = {
+    "events alone read": ('seen = _window_spans(res, (res.get("ltp") or {}).get("fills") or [])',
+                          'seen = _event_spans(res, "factor_flag", "hand", "hand_stale")'),
+    "holdings_full alone read": ('names = set((row.get("holdings") or "").split(","))', "names = set()"),
+    "holdings alone read": ('names.update(h.get("symbol") for h in row.get("holdings_full") or [])', "pass"),
+    "every entry read as held": ("if span not in seen:", "if False:"),
+    "a span matched without its exit date": ("if span not in seen:", "if span[:2] not in {k[:2] for k in seen}:"),
+    "a fill's span not subtracted": (" - {_fill_span(f) for f in fills}", ""),
+    "a fill hides its span's window event": ("events.keys() | (held - {_fill_span(f) for f in fills})",
+                                             "(events.keys() | held) - {_fill_span(f) for f in fills}"),
+    "a wrong kind accepted": (' or h["kind"] != c["kind"]', ""),
+    "a wrong rebuilt value accepted": (' or (c["kind"] == "rebuilt" and h["booked"] != _sig(c["booked"]))', ""),
+    "cut rows ignored": ("if cut:", "if False:"),
+    "cut rows ignored on dc-3": ("if cut:", "if cut and bar is not None:"),
+    "a cut row refused only when its file books nothing": ("if cut:", "if cut and not hands:"),
+    "a blank name counted": ('names - {"", None}', "names - {None}"),
 }
 HAND_CALL = "clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)"
 SKIP_SECOND_HAND = (HAND_CALL, HAND_CALL + " if record else clean")
@@ -4620,6 +4759,7 @@ def hand_mutant_failures(tmp):
                                              ("data_utils.py", FILL_DU_MUTANTS, fill_unit_failures),
                                              (review, HAND_FR_MUTANTS, gate_dc3_failures),
                                              (review, FILL_FR_MUTANTS, fill_review_failures),
+                                             (review, HELD_FR_MUTANTS, held_entry_failures),
                                              ("data_utils.py", DC4_DU_MUTANTS, dc4_config_failures),
                                              (review, JOINT_FR_MUTANTS, joint_failures),
                                              (review, VERSION_FR_MUTANTS, version_failures))):
@@ -5217,6 +5357,8 @@ def unit_checks(expect, expect_fail):
            fill_unit_failures())
     expect("H fill list entries", fill_list_failures())
     expect("H review of a file's fills against the fill list", fill_review_failures())
+    expect("H review of a held window entry with no factor flag, and of a row that lists fewer names than it held",
+           held_entry_failures())
     with tempfile.TemporaryDirectory() as tmp:
         for name, failures, must_fail in diagnostics_failures(tmp):
             (expect_fail if must_fail else expect)(f"H diagnostics: {name}", failures)

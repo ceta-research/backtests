@@ -106,7 +106,7 @@ def spans(res):
         if invested(p):
             xd = p["exit_date"][:10]
             end = xd if p.get("partial") else plus(xd, WINDOW_DAYS)
-            out += [(s, p["rebalance_date"][:10], xd, p["stocks_held"], end) for s in sorted(held_symbols(p) - {""})]
+            out += [(s, p["rebalance_date"][:10], xd, p["stocks_held"], end) for s in sorted(held_symbols(p))]
     return out
 
 
