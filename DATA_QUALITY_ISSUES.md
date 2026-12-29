@@ -766,6 +766,25 @@ moved TSX from 12.83% to 5.72% a year (2001-2006 go to cash: only
 the filing date, so these results can use a filing before it was public. The code now takes the
 latest row that is readable under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
+**graham-net-net and graham-number: per-share figures their own statements rule out (fixed
+2026-12, committed results not yet rerun).** On some fiscal-year rows `grahamNetNet` or
+`grahamNumber` is 3 to over 20,000 times what the company's statements allow, and a screen
+that ranks on price over the figure puts those lines first. Three causes:
+- the figure doesn't follow its own balance sheet (MSB, INR and KOPN);
+- the balance sheet is wrong: LOAN's shows $60.2 billion of receivables inside $1.87 million
+  of current assets;
+- the share count is on another split basis, as after a reverse split, where the figure is
+  often exactly 10, 15 or 20 times too high (WHLR).
+
+On 2026-12-28 MSB, LOAN, INR and KOPN ranked 1, 3, 4 and 5 on the live US net-net screen.
+Both screens now leave out a line whose figure times a share count comes to more than 3
+times its limit, and count it under `figure_check` (METHODOLOGY.md, Filing and Selection
+Rules, has the rule). Of the picks the committed files name that could be checked, it rules out
+179 of 1,382 in graham-net-net (50 of them at over 100 times) and 270 of 3,404 in
+graham-number (3 at over 100 times); each topic's README has the counts per market. These
+are counts of picks, not of what they did to the returns, which only a rerun can show. The
+check can't see a figure wrong by less than 3 times.
+
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
 early German and Swiss buckets held 1-5 names and drove -65% to -91% drawdowns. A bucket with

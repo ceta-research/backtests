@@ -15,9 +15,10 @@ On each January rebalance date, for every line FMP lists on the market's exchang
 1. Take the company's latest fiscal-year row that is readable on the rebalance date (lag rule lr-3-listed, below) and whose period ended no more than 540 days before it. A company with no such row drops out for that year.
 2. Keep it only if that row has a positive Graham number and a market cap above the market's floor (table below).
 3. Restate the Graham number in the unit the price is quoted in: x100 for lines quoted in pence or South African cents, and the newest USD exchange rate at most 7 days old when the reporting and quote currencies differ. A line with no currency, no fresh rate, or a depositary receipt quoted in a currency other than its reporting currency is excluded. In the US this excludes 2,762 receipt lines, summed over the 25 rebalances.
-4. Require the price (the first close on or after the rebalance date, within 10 days) to be below the Graham number.
-5. Keep one line per ISIN, so a security listed under two tickers counts once.
-6. Rank by price / Graham number, cheapest first, and take up to 30 names at equal weight. If fewer than 10 pass, or fewer than 10 of those have an entry price of at least 1.0 (local units), hold cash for the year.
+4. Drop a line whose own statements rule its Graham number out: Graham number times shares comes to more than 3 times sqrt(22.5 x net income x equity) (METHODOLOGY.md, the figure must fit its own statements). The committed results predate this step.
+5. Require the price (the first close on or after the rebalance date, within 10 days) to be below the Graham number.
+6. Keep one line per ISIN, so a security listed under two tickers counts once.
+7. Rank by price / Graham number, cheapest first, and take up to 30 names at equal weight. If fewer than 10 pass, or fewer than 10 of those have an entry price of at least 1.0 (local units), hold cash for the year.
 
 ## Parameters
 
@@ -96,6 +97,10 @@ A cash year is one where fewer than 10 names passed the screen, or 10 or more pa
 | Singapore (SES) | 2000-2004, 2009, 2012, 2019, 2023 | 2000-2002: 1 to 7 passed the screen; 2003: 5 of 11 screened had an entry price; 2004: 6 of 14 screened had an entry price; 2009: 7 of 30 screened had an entry price; 2012: 8 of 30 screened had an entry price; 2019: 9 of 30 screened had an entry price; 2023: 9 of 30 screened had an entry price |
 
 Some invested years sit on the 10-name line: Japan 2000, Germany 2001, Switzerland 2002, Norway 2007, Hong Kong 2009, South Africa 2010 and Singapore 2024 each held exactly 10. In Hong Kong 2009 and Singapore 2024 that was 10 names with an entry price out of 30 screened. In Hong Kong and Singapore the 1.0 entry floor is a real price filter: of the names screened, 10 to 25 had a usable entry price in Hong Kong and 10 to 19 in Singapore in invested years.
+
+### Lines whose Graham number is wrong
+
+Of the 3,404 picks the committed files name that could be checked, step 4 rules out 270: 74 of 250 in Canada, 43 of 190 in Korea, 36 of 250 in the UK, 23 of 220 in Sweden, 21 each in Hong Kong, Australia and Switzerland, 20 of 245 in the US, 7 of 150 in Brazil, 2 in Japan and 1 each in Germany and India. The next rerun replaces these results.
 
 ### Lines that are not ordinary shares
 
