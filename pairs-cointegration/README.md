@@ -32,6 +32,8 @@ what makes a pair tradeable.
 
 Fewer than 1 in 11 highly correlated pairs passes. A 5% test passes about 1 in 20 pairs with no real link, which is about 112 of 2,231, so many of the 197 can be chance.
 
+In 54 of the 197 pairs the shared prices end before 28 December 2026, because one of the two has no later price (SASR, PFC and IBTX, for example, were bought). `date_end` gives each pair's last shared day.
+
 This run replaces one of February 2026 (516 of 2,579 pairs, 20.0%), which judged the residuals on the plain ADF test's p-values. That rule would pass 514 of today's 2,231 candidates (23.0%). The old file is in the git history.
 
 ## Usage
@@ -122,8 +124,8 @@ is below the 5% critical value for estimated residuals.
 
 The plain ADF test's critical value (about -2.87) doesn't fit here. Step 1 picks the hedge
 ratio that makes the residuals look as stationary as possible, so two unrelated stocks pass
-it about 14% of the time, not 5%. The Engle-Granger value allows for that: about -3.35
-for two stocks and a constant.
+it about 15% of the time, not 5% (1,500 simulated pairs of random walks, 750 days each).
+The Engle-Granger value allows for that: about -3.34 for two stocks and a constant.
 
 Parameters: `statsmodels.tsa.stattools.coint` with trend='c', maxlag=20, autolag='aic'.
 

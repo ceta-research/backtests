@@ -4,7 +4,8 @@
   1 LINES     the screen pairs operating companies' shares only: a fund, an ETF, a note, a shell and a business
               development company leave, a line whose profile has no description stays, a fund never stands for the
               company it shares a CIK with, a bank that advises such companies stays, and --universe counts the lines
-              left. A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, is in the count and in no pair.
+              left. A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, is in the
+              count and in no pair.
   2 SUMMARY   a --global run with --output writes the pairs and screening_summary.json beside them, and one that
               finds no pair or whose query fails writes neither. Every query refuses a cut result.
   3 TEST      a pair passes on the Engle-Granger 5% critical value (two series, a constant), not the plain ADF one,
@@ -56,7 +57,8 @@ PROFILES = {
     "BDCO": ("Asset Management", "Lending Partners", "It is a Business Development Company that lends.", False,
              False, "7", SECTOR),
     # ORDCC's fund line has the shorter symbol, so it would stand for the company if funds counted
-    "ORDCC": (BANK, "Ordinary D Bancorp", "A bank that advises business development companies.", False, False, "8", SECTOR),
+    "ORDCC": (BANK, "Ordinary D Bancorp", "A bank that advises business development companies.", False, False, "8",
+              SECTOR),
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
@@ -77,8 +79,8 @@ class Client:
     def __init__(self, profiles=PROFILES, fail_on=None):
         self.fail_on, self.kwargs = fail_on, []
         c = self.con = duckdb.connect()
-        c.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, sector VARCHAR, industry VARCHAR, country VARCHAR,"
-                  " currency VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, description VARCHAR,"
+        c.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, sector VARCHAR, industry VARCHAR,"
+                  " country VARCHAR, currency VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, description VARCHAR,"
                   " isActivelyTrading BOOLEAN, isEtf BOOLEAN, isFund BOOLEAN, isAdr BOOLEAN, fetchedAtEpoch BIGINT)")
         c.execute("CREATE TABLE key_metrics(symbol VARCHAR, marketCap DOUBLE, date VARCHAR, period VARCHAR)")
         c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, close DOUBLE, adjClose DOUBLE, volume DOUBLE)")
@@ -153,8 +155,8 @@ def screen_failures(src=None):
         with open(summary_path) as fh:
             s = json.load(fh)
         want = {"total_pairs": 4, "same_industry_pairs": 4, "cross_industry_pairs": 0, "universe_size": IN_SECTOR + 1,
-                "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2, "min_correlation_threshold": 0.8, "max_mktcap_ratio": 5.0,
-                "min_common_days": 252, "screen_rules": "ur-7", "prices_from": str(FIRST),
+                "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2, "min_correlation_threshold": 0.8,
+                "max_mktcap_ratio": 5.0, "min_common_days": 252, "screen_rules": "ur-7", "prices_from": str(FIRST),
                 "prices_to": str(FIRST + timedelta(days=DAYS - 1))}
         wrong = {k: s.get(k) for k, v in want.items() if s.get(k) != v}
         if wrong:
@@ -257,7 +259,7 @@ def run_failures(mod):
     days = [str(FIRST + timedelta(days=i)) for i in range(len(a))]
     con = duckdb.connect()
     con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE)")
-    insert_rows(con, "stock_eod", [("A", d, float(p)) for d, p in zip(days, a)] + [("B", d, float(p)) for d, p in zip(days, b)])
+    insert_rows(con, "stock_eod", [(s, d, float(p)) for s, line in (("A", a), ("B", b)) for d, p in zip(days, line)])
 
     class Prices:
         fail = False
@@ -318,11 +320,12 @@ def file_failures():
     sectors = {r["sector"]: r["pair_count"] for r in summary["sector_breakdown"]}
     if sectors != Counter(r["sector"] for r in candidates):
         yield f"FILES: the summary's sectors {sectors} aren't the file's"
-    loose = [key(r) for r in passed if r.get("eg_crit_5pct") is None or not float(r["adf_stat"]) < float(r["eg_crit_5pct"])
+    loose = [key(r) for r in passed if r.get("eg_crit_5pct") is None
+             or not float(r["adf_stat"]) < float(r["eg_crit_5pct"])
              or abs(float(r["eg_crit_5pct"]) - mackinnoncrit(N=2, regression="c", nobs=int(r["n_observations"]) - 1)[1]) > 1e-4
              or not 5 <= float(r["half_life_days"]) <= 120]
     if loose:
-        yield f"FILES: {len(loose)} cointegrated pairs miss the Engle-Granger critical value or the half-life range, such as {loose[:3]}"
+        yield f"FILES: {len(loose)} pairs miss the Engle-Granger critical value or the half-life range: {loose[:3]}"
     if summary["total_pairs"] != len(candidates):
         yield f"FILES: the summary counts {summary['total_pairs']} pairs, the file {len(candidates)}"
     for topic, wants in (("pairs-screening", {"Candidate pairs (corr ≥ 0.80)": len(candidates),
