@@ -4,27 +4,30 @@
 
 ## What It Does
 
-Screens US large-cap stocks for pairs trading candidates using pairwise return correlation. Reduces ~4 million possible pairs to a focused set worth testing for cointegration.
+Screens US large-cap stocks for pairs trading candidates using pairwise return correlation. Reduces about 5.9 million possible pairs to a focused set worth testing for cointegration.
 
 **Strategy:**
-- Universe: US stocks with market cap > $1B (3,700+ stocks)
-- Method: Pairwise Pearson correlation of daily returns, 252-day rolling window
+- Universe: US operating companies with a fiscal-year market cap above $1B (3,400+ stocks)
+- Method: Pairwise Pearson correlation of daily returns since January 2024
 - One line per company, and no pair of one price series (correlation of 0.995 or more, or the same return on 90% of the days either stock moves)
 - Filters: Same sector, correlation ≥ 0.80, market cap ratio < 5x, ≥ 252 overlapping trading days
 - Output: Candidate pairs CSV with correlation, sector, industry, market cap metadata
 
-## Key Results (Feb 2026 production run)
+## Key Results (run of 29 December 2026)
 
 | Metric | Value |
 |--------|-------|
-| Universe | 3,701 US stocks > $1B |
-| Same-sector pairs tested | ~884,000 |
-| Candidate pairs (corr ≥ 0.80) | 2,579 |
-| Same-industry pairs | 2,359 (91.5%) |
-| Top sector | Financial Services (2,249 pairs, 87%) |
-| Average correlation | 0.833 |
+| Universe | 3,432 US stocks > $1B |
+| Possible same-sector pairs | 749,660 |
+| Candidate pairs (corr ≥ 0.80) | 2,231 |
+| Same-industry pairs | 2,226 (99.8%) |
+| Top sector | Financial Services (2,023 pairs, 90.7%) |
+| Average correlation | 0.829 |
+| Prices | 2 January 2024 to 28 December 2026 |
 
-The Financial Services dominance is structural: all banks share interest rate sensitivity, creating sector-wide co-movement even among very different business models.
+Almost all the Financial Services pairs, 2,004 of 2,023, are two regional banks. Healthcare and Consumer Defensive have no pair.
+
+This run replaces one of February 2026 (2,579 pairs), whose list held mutual funds, one company under two tickers and share classes. That file is in the git history.
 
 ## Usage
 
@@ -35,8 +38,8 @@ python3 pairs-screening/screen.py --universe
 # Screen a single sector (1-2 min)
 python3 pairs-screening/screen.py --sector Energy
 
-# Screen all sectors and save results (10-15 min)
-python3 pairs-screening/screen.py --global --output results/candidate_pairs.csv
+# Screen all sectors and save the pairs, with screening_summary.json beside them (about 3 min)
+python3 pairs-screening/screen.py --global --output pairs-screening/results/candidate_pairs.csv
 
 # Generate charts from existing results
 python3 pairs-screening/generate_charts.py
@@ -48,12 +51,19 @@ python3 pairs-screening/generate_charts.py
 pairs-screening/
   screen.py           # Runs the pairwise correlation screening
   generate_charts.py  # Creates sector distribution and correlation charts
-  results/            # Output directory (gitignored)
-  charts/             # Chart output (gitignored, move to content dir)
+  results/            # candidate_pairs.csv and screening_summary.json
+  charts/             # Chart output (gitignored)
   README.md           # This file
 ```
 
 ## Methodology
+
+**Which lines are left out?** The screen keeps operating companies' shares only. It leaves out:
+- Funds and ETFs, by the profile's `isFund` and `isEtf` flags, and notes, preferreds, units, warrants and reused tickers, by the repo's ordinary-share rules ([ur-7 without its index rule](../METHODOLOGY.md#universe-rules), so ADRs, trusts and partnerships stay).
+- Shell companies, by the profile's industry.
+- Business development companies, which are closed-end funds: any line whose profile description says "business development company". A line with no description stays.
+
+**What about price faults?** A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, reaches no pair. The price table can keep the days before a split on the old scale, and two lines with such a jump on one day look almost perfectly correlated. The rule also drops a stock that really moved that far, since one such day decides its correlations. The universe count keeps these lines.
 
 **Why same-sector only?** Cross-sector pairs with high correlation typically lack an economic anchor. XOM/CVX move together because they share commodity exposure. Cross-sector correlations are usually coincidental.
 
@@ -61,12 +71,12 @@ pairs-screening/
 
 **Why market cap ratio < 5x?** Asymmetric market caps create asymmetric risk. A $200B stock paired with a $2B stock has very different liquidity profiles, making execution and position sizing difficult.
 
-**Share-class pairs:** Pairs with correlation ≈ 1.000 are often share-class variants (e.g., GOOG/GOOGL) or corporate restructuring artifacts. The screen leaves them out ([rule](../METHODOLOGY.md#pairs-universe-rerun-topics)). The February 2026 run above predates that.
+**Share-class pairs:** Pairs with correlation ≈ 1.000 are often share-class variants (e.g., GOOG/GOOGL) or corporate restructuring artifacts. The screen leaves them out ([rule](../METHODOLOGY.md#pairs-universe-rerun-topics)).
 
 ## Data Source
 
 Data: Ceta Research (FMP financial data warehouse)
-- `profile` table: sector, industry, country
+- `profile` table: sector, industry, country, fund flags and description
 - `key_metrics` table: market cap (FY historical)
 - `stock_eod` table: adjusted close prices, and closes and volumes to pick one line per company
 - `forex_prices_daily` table: US dollar rates, to compare those lines' traded values

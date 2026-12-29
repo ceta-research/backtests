@@ -4,31 +4,35 @@
 
 ## What It Does
 
-Tests statistical cointegration on the 2,579 candidate pairs from the pairs-screening step.
+Tests statistical cointegration on the 2,231 candidate pairs from the pairs-screening step.
 A highly correlated pair is not necessarily a good trading pair. Cointegration tests whether
 the price spread is stationary, meaning it reverts to its mean over time. That reversion is
 what makes a pair tradeable.
 
 **Pipeline:**
-- Input: candidate_pairs.csv (2,579 pairs, from pairs-screening)
+- Input: candidate_pairs.csv (2,231 pairs, from pairs-screening)
 - Method: Engle-Granger two-step cointegration test (OLS + ADF on residual spread)
-- Filters: ADF p-value < 0.05 AND half-life between 5 and 120 trading days
+- Filters: Engle-Granger statistic below its 5% critical value AND half-life between 5 and 120 trading days
 - Output: cointegrated_pairs.csv with full stats for each passing pair
 
-## Key Results (Feb 2026 production run)
+## Key Results (run of 29 December 2026)
 
 | Metric | Value |
 |--------|-------|
-| Candidates tested | 2,579 |
-| Passed cointegration | 516 (20.0%) |
-| Avg half-life | 16.6 days |
-| Median half-life | 16.7 days |
-| Half-life range | 5.1 - 59.8 days |
-| Top sector (pass rate) | Utilities 31.4% (11/35) |
-| Financial Services | 453/2,249 = 20.1% |
-| Lookback window | 252 trading days (2024-01-09 to 2026-02-02) |
+| Candidates tested | 2,231 |
+| Passed cointegration | 197 (8.8%) |
+| Failed the Engle-Granger test | 2,034 |
+| Failed on half-life alone | 0 |
+| Avg half-life | 17.7 days |
+| Median half-life | 17.5 days |
+| Half-life range | 5.2 to 34.5 days |
+| Financial Services | 185/2,023 = 9.1% |
+| All other sectors | 12/208 = 5.8% |
+| Prices | 2 January 2024 to 28 December 2026, up to 750 trading days a pair |
 
-Only 1 in 5 highly correlated pairs passes cointegration. Correlation alone is not enough.
+Fewer than 1 in 11 highly correlated pairs passes. A 5% test passes about 1 in 20 pairs with no real link, which is about 112 of 2,231, so many of the 197 can be chance.
+
+This run replaces one of February 2026 (516 of 2,579 pairs, 20.0%), which judged the residuals on the plain ADF test's p-values. That rule would pass 514 of today's 2,231 candidates (23.0%). The old file is in the git history.
 
 ## Usage
 
@@ -66,8 +70,8 @@ pairs-cointegration/
   backtest.py         # Cointegration analysis pipeline (main script)
   screen.py           # Current z-score screen for top pairs
   generate_charts.py  # Creates pass rate and half-life distribution charts
-  charts/             # Chart output (gitignored, move to content dir)
-  results/            # Output directory (gitignored)
+  charts/             # Chart output (gitignored)
+  results/            # cointegrated_pairs.csv
   README.md           # This file
 ```
 
@@ -79,8 +83,9 @@ pairs-cointegration/
 | sector | Shared sector |
 | hedge_ratio | OLS beta (P_A = beta * P_B + intercept) |
 | intercept | OLS intercept |
-| adf_stat | ADF test statistic (more negative = more stationary) |
-| adf_pvalue | ADF p-value (< 0.05 required) |
+| adf_stat | Engle-Granger statistic: the ADF statistic of the regression's residuals (more negative = more stationary) |
+| adf_pvalue | Its p-value for two series, one estimated hedge ratio (MacKinnon). Ranks the pairs |
+| eg_crit_5pct | The 5% critical value for this many days. A pair passes only with adf_stat below it |
 | r_squared | OLS R-squared of price regression |
 | half_life_days | Mean reversion half-life in trading days |
 | ar1_beta | AR(1) coefficient of spread (< 1 = mean-reverting) |
@@ -109,13 +114,21 @@ order 1 (I(1)), which equities typically are.
 spread(t) = P_A(t) - beta * P_B(t)
 ```
 
-**Step 3: ADF Test (Augmented Dickey-Fuller)**
+**Step 3: Engle-Granger Test**
 
-Tests the null hypothesis that the spread has a unit root (non-stationary).
-Rejection of the null (p < 0.05) indicates the spread is stationary. That stationarity
-is the cointegration condition.
+Runs an Augmented Dickey-Fuller regression on the residuals. The null hypothesis is that
+they have a unit root, so the pair isn't cointegrated. The pair passes when the statistic
+is below the 5% critical value for estimated residuals.
 
-Parameters: maxlag=20, autolag='AIC' (AIC selects optimal lag count automatically).
+The plain ADF test's critical value (about -2.87) doesn't fit here. Step 1 picks the hedge
+ratio that makes the residuals look as stationary as possible, so two unrelated stocks pass
+it about 14% of the time, not 5%. The Engle-Granger value allows for that: about -3.35
+for two stocks and a constant.
+
+Parameters: `statsmodels.tsa.stattools.coint` with trend='c', maxlag=20, autolag='aic'.
+
+The regression takes the first symbol in the alphabet as A. The other direction can give
+another answer: 157 of the 197 pairs pass both ways.
 
 **Step 4: Half-Life Estimation**
 
