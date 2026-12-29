@@ -26,6 +26,7 @@ import argparse
 import csv
 import json
 import os
+import statistics
 import sys
 from datetime import date
 
@@ -114,12 +115,20 @@ def get_car_values(results, slug, category, window):
     )
 
 
-def footnote(event_data, lead=""):
-    """The significance key, the days the events span and the source, under a chart."""
-    days = [date.fromisoformat(row["event_date"]) for rows in event_data.values() for row in rows]
+def event_days(rows):
+    """The rows' event dates. A results folder from before the reasons were quoted has rows broken over two lines."""
+    for row in rows:
+        try:
+            yield date.fromisoformat(row["event_date"])
+        except (TypeError, ValueError):
+            pass
+
+
+def footnote(rows, lead="* |t-stat| above 1.96   ** above 2.576."):
+    """The significance key, the days the charted events span and the source, under a chart."""
+    days = list(event_days(rows))
     span = f" Events from {min(days):%Y} to {max(days):%B %Y}." if days else ""
-    key = lead or "* t-stat above 1.96   ** above 2.576."
-    plt.figtext(0.5, -0.04, f"{key}{span} Data: Ceta Research / FMP.",
+    plt.figtext(0.5, -0.04, f"{lead}{span} Data: Ceta Research / FMP.",
                 ha="center", fontsize=STYLE["fontsize_annot"] - 1, color="gray")
 
 
@@ -181,7 +190,7 @@ def chart_car_by_window(results, event_data, output_dir):
         ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
         ax.set_title(f"{category.title()}s", fontsize=STYLE["fontsize_axis"] + 1, fontweight="semibold")
         ax.legend(fontsize=STYLE["fontsize_tick"], loc=corner)
-    footnote(event_data)
+    footnote(sum(event_data.values(), []))
     save(fig, output_dir, "car_by_window.png")
 
 
@@ -212,15 +221,20 @@ def chart_car_comparison(results, event_data, output_dir, category):
         ax.text(0.98, 0.98, "\n".join(note), transform=ax.transAxes, ha="right", va="top",
                 fontsize=STYLE["fontsize_annot"], color="gray",
                 bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="lightgray"))
-    footnote(event_data)
+    footnote([row for rows in event_data.values() for row in rows if row["category"] == category])
     save(fig, output_dir, f"{category}_car_comparison.png")
 
 
 def chart_addition_decades(results, event_data, output_dir):
     """Bar chart: S&P 500 additions' mean CAR at T+5 and T+21 in each decade."""
-    decades = {d: summary["addition"] for d, summary in results.get("sp500", {}).get("car_by_decade", {}).items()}
+    shown = ("T+5", "T+21")
+    decades = {}
+    for name, summary in results.get("sp500", {}).get("car_by_decade", {}).items():
+        additions = summary.get("addition", {"windows": {}})
+        if all(w in additions["windows"] for w in shown):   # a window with under two returns has no summary
+            decades[name] = additions
     if not decades:
-        print("  Skipping the decade chart (no car_by_decade in the S&P 500 results)")
+        print("  Skipping the decade chart (no decade of S&P 500 additions in the results)")
         return
     fig, ax = plt.subplots(figsize=(STYLE["fig_width"], STYLE["fig_height"]))
     fig.suptitle("S&P 500 Additions: Return Relative to SPY, by Decade",
@@ -228,14 +242,14 @@ def chart_addition_decades(results, event_data, output_dir):
     series = [(f"{w} mean CAR", colour,
                [(c["mean_car_pct"], c["t_stat"], c["sig_5pct"], c["sig_1pct"], c["n"])
                 for c in (decades[d]["windows"][w] for d in decades)])
-              for w, colour in (("T+5", COLORS["sp500_addition"]), ("T+21", COLORS["ndx_removal"]))]
+              for w, colour in zip(shown, (COLORS["sp500_addition"], COLORS["ndx_removal"]))]
     x = paired_bars(ax, [f"{d}\n({decades[d]['n_events']} events)" for d in decades], series)
     for side, (_, _, cells) in zip((-0.5, 0.5), series):
         for i, cell in enumerate(cells):
             ax.text(x[i] + side * STYLE["bar_width"], cell[0] / 2, f"{cell[0]:.2f}%", ha="center", va="center",
                     fontsize=STYLE["fontsize_annot"], color="white", fontweight="bold")
     ax.legend(fontsize=STYLE["fontsize_tick"], loc="lower center")
-    footnote({"sp500": [row for row in event_data.get("sp500", []) if row["category"] == "addition"]})
+    footnote([row for row in event_data.get("sp500", []) if row["category"] == "addition"])
     save(fig, output_dir, "addition_car_by_decade.png")
 
 
@@ -246,18 +260,19 @@ def chart_removal_distribution(event_data, output_dir):
     fig.suptitle("S&P 500 vs NASDAQ-100 Removals: T+21 CAR Distribution",
                  fontsize=STYLE["fontsize_title"], fontweight="bold", y=1.02)
 
+    plotted = []
     for ax, (slug, label, color) in zip(axes, [
         ("sp500", "S&P 500", COLORS["sp500_removal"]),
         ("ndx", "NASDAQ-100", COLORS["ndx_removal"]),
     ]):
-        rows = event_data.get(slug, [])
         cars = []
-        for row in rows:
+        for row in event_data.get(slug, []):
             if row.get("category") == "removal":
                 val = row.get("car_T21")
                 if val not in (None, ""):
                     try:
                         cars.append(float(val))
+                        plotted.append(row)
                     except ValueError:
                         pass
 
@@ -272,7 +287,7 @@ def chart_removal_distribution(event_data, output_dir):
                         capprops=dict(color="gray"),
                         flierprops=dict(marker="o", color=color, alpha=0.4, markersize=4))
 
-        median = sorted(cars)[len(cars) // 2]
+        median = statistics.median(cars)
         mean = sum(cars) / len(cars)
         ax.axhline(mean, color="navy", linewidth=1.5, linestyle="--", alpha=0.8, label=f"Mean: {mean:+.1f}%")
         ax.axhline(0, color=COLORS["zero"], linewidth=1.0, linestyle=":")
@@ -285,7 +300,7 @@ def chart_removal_distribution(event_data, output_dir):
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
 
-    footnote(event_data, "Box: IQR. Whiskers: 1.5x IQR. Dots: outliers.")
+    footnote(plotted, "Box: IQR. Whiskers: 1.5x IQR. Dots: outliers.")
 
     save(fig, output_dir, "removal_distribution.png")
 

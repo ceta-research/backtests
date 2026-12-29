@@ -10,7 +10,7 @@ Expected effects (from the 2000-2025 backtest, results/):
   S&P 500 additions:  -0.84% T+5 (t=-3.52**), -1.51% T+21 (t=-3.21**)
   S&P 500 removals:   +4.01% T+21 mean (median +0.56%, outlier-driven)
   NDX additions:      -0.85% T+5 (t=-2.10*)
-  NDX removals:       +4.90% T+21 (t=3.11**), median +2.61%
+  NDX removals:       +4.90% T+21 (t=3.11**), median +2.50%
 
 Usage:
     # S&P 500 (default), last 90 days
@@ -57,7 +57,7 @@ EXPECTED_EFFECTS = {
     },
     "nasdaq100": {
         "addition": "-0.85% T+5 (t=-2.10*)",
-        "removal":  "+4.90% T+21 (t=3.11**), median +2.61%",
+        "removal":  "+4.90% T+21 (t=3.11**), median +2.50%",
     },
 }
 

@@ -7,10 +7,12 @@ A company that leaves an index with nobody named in its place has its own ticker
 Usage:  python scripts/test_index_events.py
 """
 import csv
+import io
 import json
 import pathlib
 import sys
 import tempfile
+from contextlib import redirect_stdout
 from datetime import date
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -20,6 +22,7 @@ TOPIC = ROOT / "event-index-recon"
 sys.path[:0] = [str(TOPIC), str(ROOT)]
 
 import backtest  # noqa: E402
+import generate_charts  # noqa: E402
 import screen  # noqa: E402
 
 FAILED = []
@@ -108,6 +111,50 @@ def decades_split_on_the_event_date():
     same({d: s["addition"]["windows"]["T+1"]["mean_car_pct"] for d, s in split.items()}, {"2000s": 2.0, "2010s": 6.0})
 
 
+def an_even_count_takes_the_middle_pair():
+    events = [{"category": "removal", "car_T1": car} for car in (9.0, -1.0, 2.0, 1.0)]
+    same(backtest.compute_car_summary(events, [1])["removal"]["windows"]["T+1"]["median_car_pct"], 1.5)
+
+
+def footnotes(draw, *args):
+    """The text a chart function writes under its chart, and the files it saves."""
+    said, written = [], generate_charts.plt.figtext
+    generate_charts.plt.figtext = lambda x, y, text, **_: said.append(text)
+    try:
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            draw(*(folder if a is FOLDER else a for a in args))
+            return said, sorted(p.name for p in pathlib.Path(folder).iterdir())
+    finally:
+        generate_charts.plt.figtext = written
+
+
+FOLDER = object()
+
+
+def a_footnote_dates_only_what_is_drawn():
+    def event(day, category, car):
+        return {"event_date": day, "category": category, "car_T21": car}
+    rows = {"sp500": [event("2001-02-03", "addition", "1"), event("2004-05-06", "removal", "2"),
+                      event("2005-06-07", "removal", "None"), event("2.97", "None", "x")]}   # an old, unquoted file's row
+    results = {"sp500": {}, "ndx": {}}
+    [note], _ = footnotes(generate_charts.chart_car_by_window, results, rows, FOLDER)
+    same(note, "* |t-stat| above 1.96   ** above 2.576. Events from 2001 to June 2005. Data: Ceta Research / FMP.")
+    [note], _ = footnotes(generate_charts.chart_car_comparison, results, rows, FOLDER, "removal")
+    assert "Events from 2004 to June 2005." in note, note
+    [note], _ = footnotes(generate_charts.chart_removal_distribution, rows, FOLDER)
+    assert "Events from 2004 to May 2004." in note, note
+
+
+def a_thin_decade_is_left_off_the_chart():
+    def cell(car):
+        return {"mean_car_pct": car, "t_stat": 1.0, "n": 2, "sig_5pct": False, "sig_1pct": False}
+    whole = {"addition": {"n_events": 2, "windows": {"T+5": cell(-1.0), "T+21": cell(-2.0)}}}
+    thin = {"addition": {"n_events": 1, "windows": {"T+5": cell(-1.0)}}}
+    for decades, files in (({"2000s": whole, "2010s": thin, "2020s": {"removal": {}}}, ["addition_car_by_decade.png"]),
+                           ({"2010s": thin}, []), ({}, [])):
+        same(footnotes(generate_charts.chart_addition_decades, {"sp500": {"car_by_decade": decades}}, {}, FOLDER)[1], files)
+
+
 def the_event_file_reads_back():
     events = [{"symbol": "AN", "reason": 'BHF replaced AN,\nsaid "S&P"', "car_T1": 1.5},
               {"symbol": "SOLS", "reason": None, "car_T1": None}]
@@ -153,7 +200,9 @@ def main():
     print("test_index_events")
     for fn in (an_exit_is_a_removal_only, a_padded_ticker_is_still_an_exit, a_swap_gives_both, one_sided_rows,
                two_rows_can_add_and_remove_one_ticker, repeated_rows_count_once_in_date_order,
-               the_study_and_the_screen_read_one_rule, decades_split_on_the_event_date, the_event_file_reads_back,
+               the_study_and_the_screen_read_one_rule, decades_split_on_the_event_date,
+               an_even_count_takes_the_middle_pair, a_footnote_dates_only_what_is_drawn,
+               a_thin_decade_is_left_off_the_chart, the_event_file_reads_back,
                committed_results_hold_no_exit_as_an_addition, committed_summaries_match_their_events):
         check(fn.__name__.replace("_", " "), fn)
     print(f"{len(FAILED)} failed" if FAILED else "all passed")

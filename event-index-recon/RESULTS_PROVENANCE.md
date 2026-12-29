@@ -14,8 +14,9 @@ The run of 15 April 2026 (e86c7a4), restated on 29 December 2026. That run count
 | T+63 | -1.37% | -1.27% | -1.40% | -1.64% |
 
 - `event_returns_*.csv`: those rows are gone, and reasons with a comma or a line break are now quoted. Every other value is as the run wrote it.
-- `results_*.json`: `n_events`, `n_additions` and the `addition` and `all` parts of `car_summary` are recomputed from the event files. `car_by_decade` is new: the same summary for each decade. The removals, the portfolio and the annual returns are as the run wrote them.
-- `index_comparison.json` holds removals only and hasn't changed.
+- Medians: the run took the upper of the two middle values when a count was even. They're now the average of the two. The largest move in a summary by category is the NASDAQ-100 removals' at T+21, from +2.61% to +2.50%.
+- `results_*.json`: `n_events`, `n_additions` and the `addition` and `all` parts of `car_summary` are recomputed from the event files. `car_by_decade` is new: the same summary for each decade. Medians aside, the removals, the portfolio and the annual returns are as the run wrote them.
+- `index_comparison.json` is superseded. It dates from an earlier run (1e4ae00, 5 April 2026), so its counts and returns differ from the `results_*.json` files: use those.
 
 `scripts/test_index_events.py` recomputes each summary from its event file.
 
@@ -23,4 +24,4 @@ The run of 15 April 2026 (e86c7a4), restated on 29 December 2026. That run count
 
 A run on 29 December 2026 brought in removals with faulty prices. Sovereign Bancorp (SOV, 29 January 2009) gains 735% in one day, which puts the S&P 500 removals' T+1 mean at +3.91% instead of +0.08%. Write a new run elsewhere with `--output` and check its largest events first.
 
-The files already hold two such faults, both S&P 500 removals: NCR (28 September 2007) and BBBY (25 July 2017).
+The files already hold four such faults, all removals: NCR (28 September 2007) and BBBY (25 July 2017) in the S&P 500, BBBY (9 December 2016) and AZN (20 January 2026, T+5 alone) in the NASDAQ-100.

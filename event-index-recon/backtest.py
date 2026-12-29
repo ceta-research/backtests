@@ -33,6 +33,7 @@ import argparse
 import csv
 import json
 import os
+import statistics
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -321,7 +322,7 @@ def compute_car_summary(results, windows):
                 continue
 
             mean_car = sum(cars) / n
-            median_car = sorted(cars)[n // 2]
+            median_car = statistics.median(cars)
             variance = sum((x - mean_car) ** 2 for x in cars) / (n - 1)
             std = math.sqrt(variance)
             t_stat = (mean_car / (std / math.sqrt(n))) if std > 0 else 0

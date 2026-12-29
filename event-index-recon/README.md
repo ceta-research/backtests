@@ -3,7 +3,7 @@
 **Type:** Event study (not a portfolio screener)
 **Metric:** Cumulative Abnormal Return (CAR) vs benchmark
 **Indices:** S&P 500 (SPY benchmark), NASDAQ-100 (QQQ benchmark)
-**Period:** 2000–2025
+**Period:** 2000 to January 2026 (the last S&P 500 event is in December 2025)
 **Events:** 632 S&P 500 events (434 additions, 198 removals) + 384 NDX events (221 additions, 163 removals)
 
 ---
@@ -19,14 +19,14 @@ This study measures cumulative abnormal return (CAR) at T+1, T+5, T+21, and T+63
 
 ---
 
-## Results Summary (2000–2025)
+## Results Summary
 
 ### S&P 500 Additions (N=427–434): Significant
 
 | Window | Mean CAR | Median CAR | t-stat | Sig? |
 |--------|----------|------------|--------|------|
-| T+1    | -0.15%   | -0.14%     | -0.96  |      |
-| T+5    | **-0.84%**   | **-0.59%** | **-3.52**  | **  |
+| T+1    | -0.15%   | -0.15%     | -0.96  |      |
+| T+5    | **-0.84%**   | **-0.60%** | **-3.52**  | **  |
 | T+21   | **-1.51%**   | **-1.23%** | **-3.21**  | **  |
 | T+63   | -1.27%   | -1.14%     | -1.56  |      |
 
@@ -34,8 +34,8 @@ This study measures cumulative abnormal return (CAR) at T+1, T+5, T+21, and T+63
 
 | Window | Mean CAR | Median CAR | t-stat | Sig? |
 |--------|----------|------------|--------|------|
-| T+1    | +0.08%   | -0.07%     | 0.13   |      |
-| T+5    | +0.80%   | -0.15%     | 0.73   |      |
+| T+1    | +0.08%   | -0.10%     | 0.13   |      |
+| T+5    | +0.80%   | -0.20%     | 0.73   |      |
 | T+21   | +4.01%   | +0.56%     | 1.96   | *    |
 | T+63   | +5.97%   | -0.51%     | 2.27   | *    |
 
@@ -47,19 +47,19 @@ Four events above +100% at T+21 pull the mean up: CCK +197%, PCG +173%, NCR +115
 |--------|----------|------------|--------|------|
 | T+1    | -0.29%   | -0.10%     | -1.27  |      |
 | T+5    | -0.85%   | -0.74%     | -2.10  | *    |
-| T+21   | -0.10%   | -0.97%     | -0.13  |      |
+| T+21   | -0.10%   | -1.00%     | -0.13  |      |
 | T+63   | -1.64%   | -3.00%     | -1.21  |      |
 
-### NASDAQ-100 Removals (N=149–163): Cleanest finding
+### NASDAQ-100 Removals (N=149–161): Cleanest finding
 
 | Window | Mean CAR | Median CAR | t-stat | Sig? |
 |--------|----------|------------|--------|------|
 | T+1    | -0.21%   | -0.16%     | -0.70  |      |
 | T+5    | +0.99%   | +0.06%     | 1.23   |      |
-| T+21   | **+4.90%**   | **+2.61%**     | **3.11**   | **   |
+| T+21   | **+4.90%**   | **+2.50%**     | **3.11**   | **   |
 | T+63   | **+6.22%**   | **+6.04%**     | **3.05**   | **   |
 
-Only one event is above +100% at T+21 (UAL, 2008). The NASDAQ-100 removal effect is the strongest, cleanest result in this dataset.
+Only one event is above +100% at T+21 (UAL, 2008). AZN's +105% at T+5 (January 2026) is a fault in the price data; without it the T+5 mean is +0.33%. The NASDAQ-100 removal effect is the strongest, cleanest result in this dataset.
 
 ---
 
@@ -74,9 +74,9 @@ TRY_STRPTIME(dateAdded, '%B %d, %Y')
 
 A removed stock leaves on the day its replacement joins, so removals use the same `dateAdded`. The `date` column holds the change date too, since April 2026. On some rows it falls a day or more off `dateAdded`, so the study doesn't use it. Before April 2026 it held the day the row was fetched.
 
-**Exits with no replacement.** When a company leaves and nobody is named in its place, the row has its ticker in both `symbol` and `removedTicker`. Such a row is a removal, never an addition:
+**Exits with no replacement.** When a company leaves and nobody is named in its place, the row has its ticker in both `symbol` and `removedTicker`. Such a row is a removal, never an addition. `log_events` in `backtest.py` holds the rule, and `screen.py` uses it too. It also drops blank tickers. In SQL, over rows that name an added ticker:
 ```sql
-symbol IS DISTINCT FROM removedTicker   -- the additions
+TRIM(symbol) IS DISTINCT FROM TRIM(removedTicker)   -- the additions
 ```
 
 ---
@@ -91,7 +91,7 @@ symbol IS DISTINCT FROM removedTicker   -- the additions
 | `results/` | Output from backtest.py, restated once: read `RESULTS_PROVENANCE.md` before you quote or rerun it |
 | `results/results_SP500.json` | S&P 500 CAR summary + portfolio metrics |
 | `results/results_NDX.json` | NASDAQ-100 CAR summary + portfolio metrics |
-| `results/index_comparison.json` | Cross-index comparison |
+| `results/index_comparison.json` | Cross-index comparison from an earlier run: use the two files above |
 | `results/event_returns_SP500.csv` | Event-level returns (632 rows) |
 | `results/event_returns_NDX.csv` | Event-level returns (384 rows) |
 
