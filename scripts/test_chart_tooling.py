@@ -479,6 +479,7 @@ CL = "scripts/classify_chart_bug.py"
 CASH = "cash-conversion/generate_charts.py"
 ONE_MARKET = 'market_entries({str(d["universe"]): d} if "universe" in d else d)'
 SERIES = "_benchmark_series(entry).items()"   # what the classifier's bench_series reads
+DIFFERS = "all(series_differ(bench_series(v), us) for us in references)"
 OLD_CONTENT = '"..", "ts-content-creator", "content", "_current", '
 
 MUTANTS = [   # (name, file, old, new, check of the mutated source)
@@ -597,6 +598,33 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
      "split_markets({k: v for k, v in d.items() if isinstance(v, dict)})", classify_failures),
     ("classifier counts unpriced markets as stale", CL, "elif differs is False:", "else:", classify_failures),
     ("classifier needs a stale majority", CL, "ident >= max(local, 1)", "ident > max(local, 1)", classify_failures),
+    ("classifier calls an unread comparison file stale", CL, 'if "exchange_comparison" in src:', "if True:",
+     classify_failures),
+    ("classifier needs as many rows in both entries", CL, DIFFERS,
+     DIFFERS.replace("series_differ(", "len(bench_series(v)) == len(us) and series_differ("), classify_failures),
+    ("classifier compares whole series", CL, DIFFERS, "all(bench_series(v) != us for us in references)",
+     classify_failures),
+    ("classifier takes no shared year as local", CL, DIFFERS,
+     "all(series_differ(bench_series(v), us) is not False for us in references)", classify_failures),
+    ("classifier takes a market that differs from any US file", CL, DIFFERS, DIFFERS.replace("all(", "any("),
+     classify_failures),
+    ("classifier reads the first US file alone", CL, DIFFERS, DIFFERS.replace("in references", "in references[:1]"),
+     classify_failures),
+    ("classifier reads the last US file alone", CL, DIFFERS, DIFFERS.replace("in references", "in references[-1:]"),
+     classify_failures),
+    ("classifier needs no US file", CL, "if references and all(", "if all(", classify_failures),
+    ("classifier leaves one-market files out", CL, "[*groups, (single_us, single_regional)]", "groups",
+     classify_failures),
+    ("classifier keeps each one-market file apart", CL, 'if "universe" in d:\n', "if False:\n", classify_failures),
+    ("classifier lets an empty US file veto", CL, "references = [bench_series(us)] if us else []",
+     'references = [bench_series(v) for k, v in market_entries({str(d.get("universe")): d}).items() if k in US_KEYS]'
+     ' if "universe" in d else [bench_series(us)] if us else []', classify_failures),
+    ("classifier reads AMEX as a local market", CL, '"NASDAQ", "AMEX"}', '"NASDAQ"}', classify_failures),
+    ("classifier holds one-market files against a comparison file", CL, "groups.append((references, regional.items()))",
+     "groups.append((references, regional.items())); single_us.extend(references)", classify_failures),
+    ("classifier holds a comparison file against a one-market US file", CL,
+     "groups.append((references, regional.items()))",
+     "groups.append((references, regional.items())); single_regional.extend(regional.items())", classify_failures),
 ]
 
 

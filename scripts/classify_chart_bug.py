@@ -9,12 +9,13 @@ Two severities:
 
 NO_BENCH_LINE marks reviewed event studies with no regional benchmark line to label.
 
-Affected = a successful non-US entry records a non-SPY benchmark name or its
-benchmark differs from each applicable US series in at least one shared year.
-A comparison file uses its own first successful US entry with a series.
-A one-market file uses all successful one-market US files with series in the
-topic. Without a US series, only the recorded name counts. Entries are read
-as the charts read them, through chart_utils.
+Affected = the topic's results prove at least one non-US exchange was measured
+against a non-SPY benchmark: its entry records a non-SPY benchmark name, or its
+stored benchmark series differs from the US one. A comparison file's entries
+are held against its own US entry, and a one-market file against the topic's
+one-market US files, since the two kinds can come from different runs. A failed
+market's entry proves nothing. An entry is read as the charts read it, through
+chart_utils.
 """
 import ast
 import glob
@@ -121,9 +122,8 @@ def comparison_is_stale(topic):
 
 
 def benchmark_groups(topic):
-    """Group US series and regional entries by comparison file, pooling one-market files separately."""
-    groups = []
-    single_us, single_regional = [], []
+    """[(US series, [(market, entry)])]: one for each comparison file, and one for all the one-market files."""
+    groups, single_us, single_regional = [], [], []
     for rf in sorted(glob.glob(f"{ROOT}/{topic}/results/*.json")):
         try:
             with open(rf) as f:
@@ -133,28 +133,25 @@ def benchmark_groups(topic):
         if not isinstance(d, dict):
             continue
         us, regional = split_markets(market_entries({str(d["universe"]): d} if "universe" in d else d))
-        references = [bench_series(us)] if us is not None else []
+        references = [bench_series(us)] if us else []
         if "universe" in d:
             single_us.extend(references)
             single_regional.extend(regional.items())
         else:
             groups.append((references, regional.items()))
-    groups.append((single_us, single_regional))
-    return groups
+    return [*groups, (single_us, single_regional)]
 
 
 def topic_is_affected(topic):
-    """Return evidence of a non-SPY benchmark and up to four recorded names."""
+    """(true if some non-US exchange was measured against a non-SPY benchmark, up to four recorded names)."""
     names, differs = set(), set()
     for references, regional in benchmark_groups(topic):
         for k, v in regional:
             name = next(iter(_benchmark_names(v)), None)
             if name and not _recorded_benchmark_is_spy({"benchmark_name": name}):
                 names.add(name)
-            if not references:
-                continue
-            series = bench_series(v)
-            if all(series_differ(series, ref) is True for ref in references):
+            # every one: a topic can keep US files of two runs, and matching either is the S&P 500
+            if references and all(series_differ(bench_series(v), us) for us in references):
                 differs.add(k)
     return names or differs, sorted(names)[:4]
 
@@ -171,6 +168,8 @@ def chart_functions(tree, src):
 def classify(topic):
     path = f"{ROOT}/{topic}/generate_charts.py"
     src = open(path).read()
+    # Data first. Where the charts read a stale comparison file, the labels are currently
+    # honest and the fix is a rerun, not an edit, whatever the code shape says.
     if "exchange_comparison" in src:
         stale, n_local, n_ident = comparison_is_stale(topic)
         if stale:
