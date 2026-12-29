@@ -177,6 +177,14 @@ def holiday_week_failures(m=du):
     kept = built(m, market(days, 30, lambda d: 0 if d in shut else 30))[0]
     f = []
     same(f, "dates kept over eight holidays", sorted({k[1] for k in kept}), [d for d in days if d not in shut])
+    # a line's prints of a closed day, day 6, are no reference for its next bar
+    base = market(days[:8], 30, lambda d: 1 if d == days[6] else 30, quoted=False)
+    for label, prices, vols in (("a trade", (10.0, 31.0, 31.0), (5.0, 5.0, 5.0)),
+                                ("a quote", (10.0, 13.0, 16.5), (5.0, 5.0, 0.0)),
+                                ("an early quote", (10.0, 31.0, 31.0), (0.0, 0.0, 0.0))):
+        rows = [("A", days[5 + i], p, v) for i, (p, v) in enumerate(zip(prices, vols))]
+        same(f, f"{label} after a closed day's print", [r[1] for r in left_out(m, base + rows) if r[0] == "A"],
+             days[6:8])
     return f
 
 
@@ -497,6 +505,14 @@ MUTANTS = {
     "no room for the division's rounding": ("quotes", "ratio * (1 + 1e-9)", "ratio"),
     "a nan price passes": ("stats", " OR NOT isfinite({price}::DOUBLE)", ""),
     "a rowid column let in": ("refusals", 'if "rowid" in columns:', "if False:"),
+    "closed day's trades vote": ("a holiday week", '_signal_history("trades", c)',
+                                 "_signal_history(\"(FROM _sp_rows WHERE traded AND COALESCE(reason, '') <> 'nonpositive')\", c)"),
+    "closed day's quotes vote": ("a holiday week", '_signal_history("early", c)', "_signal_history(\"(FROM early UNION ALL "
+                                 "BY NAME SELECT symbol, trade_epoch, px FROM _sp_rows WHERE reason = 'closed_day')\", c)"),
+    "closed day's trades vouch for quotes": (
+        "a holiday week", "MAX(px) AS px FROM _sp_trades\n                      WHERE NOT spike",
+        "MAX(px) AS px FROM (FROM _sp_trades UNION ALL BY NAME SELECT symbol, trade_epoch, px, FALSE AS spike "
+        "FROM _sp_rows WHERE traded AND reason = 'closed_day')\n                      WHERE NOT spike"),
     "no check before the first trade": ("lines that never trade", "FROM quotes WHERE before_trade)",
                                         "FROM quotes WHERE FALSE)"),
     "use the early quote test after a halt": ("lines that never trade", "t.trade_epoch IS NULL AS before_trade",

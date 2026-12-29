@@ -1742,7 +1742,7 @@ def validate_price_data(con, max_price_ratio=1000, verbose=True):
 #   S stale repeats dc-2 on (DATA_CHECKS_V2): a run of identical traded rows keeps its first row, in
 #                   clean_price_cache() and in LtpExits(traded_only=True, cfg=...) fills.
 #   Signal prices   dc-5: build_signal_prices() checks ranking bars against earlier dates, leaving the
-#                   price cache for entry, exit, dedup and fills.
+#                   price cache for entry, exit and dedup.
 # All thresholds live in DATA_CHECKS_V1 to DATA_CHECKS_V5 (dc-1 to dc-5, DATA_CHECKS_BY_VERSION); every results
 # file carries its own version's.
 # ---------------------------------------------------------------------------
