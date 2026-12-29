@@ -4785,7 +4785,8 @@ ORDINARY_KNOWN_V7 = tuple(e for e in ORDINARY_KNOWN_V2 if e[0] != "BCE-PY.TO") +
                    f"{day}")
     for code, name, day in (("022100", "Posco DX", "2024-01-25"), ("030190", "NICE Information Service", "2023-09-01"),
                             ("034230", "Paradise", "2025-03-14"), ("066970", "L&F", "2026-05-27"),
-                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14")))
+                            ("090460", "BH", "2023-06-19"), ("108320", "LX Semicon", "2025-03-14"))) + (
+    ("PFBC", "Preferred Bank's common stock: the bank's own name reads like a preferred's"),)
 NON_ORDINARY_KNOWN_V7 = NON_ORDINARY_KNOWN_V6 + (
     # twenty-one lines under the issuer's plain name, a guarantor's for TPGXL and GFZ, on the CIK of the company's main
     # line (closes over the 60 days to 2026-12-28, or to the line's last bar)
@@ -4908,17 +4909,17 @@ SCREEN_RULES_V1 = {**UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, 
                    "known": NON_ORDINARY_KNOWN_SR1}
 
 
-def screen_ordinary_sql(symbol, day=None):
-    """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a sr-1 reason, and no
-    sr-1 line end falls before day (UTC today by default). A line with no profile row stays. symbol must name its
-    table (k.symbol): a bare name would bind to the profile row inside the anti-join."""
+def screen_ordinary_sql(symbol, day=None, cfg=SCREEN_RULES_V1):
+    """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a reason of cfg (sr-1
+    by default), and no line end of cfg falls before day (UTC today by default). A line with no profile row stays.
+    symbol must name its table (k.symbol): a bare name would bind to the profile row inside the anti-join."""
     if "." not in symbol:
         raise ValueError(f"screen_ordinary_sql needs a table-qualified symbol, not {symbol!r}")
     from datetime import datetime, timezone
     screen_day = (day or datetime.now(timezone.utc).date()).isoformat()
-    ended = [s for s, last_day, _ in SCREEN_RULES_V1["line_ends"] if last_day < screen_day]
+    ended = [s for s, last_day, _ in cfg["line_ends"] if last_day < screen_day]
     sql = (f"NOT EXISTS (SELECT 1 FROM profile _sr WHERE _sr.symbol = {symbol}"
-           f" AND ({non_ordinary_sql('_sr', cfg=SCREEN_RULES_V1)}) IS NOT NULL)")
+           f" AND ({non_ordinary_sql('_sr', cfg=cfg)}) IS NOT NULL)")
     if ended:
         sql += f" AND {symbol} NOT IN ({_sql_list(ended)})"
     return sql

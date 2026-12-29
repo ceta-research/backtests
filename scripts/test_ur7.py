@@ -49,7 +49,8 @@ NEW_KNOWN = {**{s: kind for s, (kind, _) in PLAIN_NAMED.items()}, "BNY": "reused
 # hand-list lines the name rule removes with no hand list: ur-6's and sr-1's
 BY_NAME = ("AJXA", "CTBB", "GBLIL", "GMTA", "INBKL", "MHLA", "PRH", "UZA", "UZC", "AOMN", "TCPA", "ENBA", "WALA",
            "KKRS", "HGH", "ZIONL", "FGSN", "TANNL")
-NEW_KEEP = ("022100.KS", "030190.KS", "034230.KS", "066970.KS", "090460.KS", "108320.KS")   # moved to KOSPI
+MOVED = ("022100.KS", "030190.KS", "034230.KS", "066970.KS", "090460.KS", "108320.KS")   # to KOSPI
+NEW_KEEP = (*MOVED, "PFBC")
 NEW_STARTS = {"1186.HK": "2008-03-13", "3636.HK": "2026-01-09", "MIND.L": "2018-06-28", "B": "2024-03-15",
               "TEN": "2024-07-01", "GOLD": "2025-12-08"}
 NEW_ENDS = {"PARA": "2025-08-08", "SUPN": "2026-02-25"}
@@ -73,8 +74,8 @@ PROFILE_V7 = [
     ("121210.KS", "KSC", "Later Move Co.", T, None, None),
     ("121210.KQ", "KOE", "Later Move Co.", F, None, None),
     # the listed moves stay after their KSC lines stop too
-    *((code, "KSC", "Moved Co.", F, None, None) for code in NEW_KEEP),
-    *((code[:6] + ".KQ", "KOE", "Moved Co.", F, None, None) for code in NEW_KEEP),
+    *((code, "KSC", "Moved Co.", F, None, None) for code in MOVED),
+    *((code[:6] + ".KQ", "KOE", "Moved Co.", F, None, None) for code in MOVED),
     # both trade
     ("222220.KS", "KSC", "Both Trade Co.", T, None, None),
     ("222220.KQ", "KOE", "Both Trade Co.", T, None, None),
@@ -189,6 +190,7 @@ NOTES_V7 = [
     ("ARGD", "NYSE", "Argo Group US, Inc. 6.5% SR NTS 42", "Insurance - Property & Casualty", "name_term",
      "name_term"),
     # a keep-list line stays whatever its name says
+    ("PFBC", "NASDAQ", "Preferred Bank", "Banks - Regional", None, "name_term"),
     ("SALE", "NASDAQ", "RetailMeNot, Inc. 5.5", "Internet Content & Information", None, None),
     # US ordinary shares: numbers that aren't coupons, NT inside or at the start of a name, Senior in one
     ("PSX", "NYSE", "Phillips 66", "Oil & Gas Refining & Marketing", None, None),
@@ -353,7 +355,7 @@ def shape_failures(m=du):
     keep, old_keep = m.ORDINARY_KNOWN_V7, without("BCE-PY.TO")(m.ORDINARY_KNOWN_V2)
     if keep[:len(old_keep)] != old_keep or tuple(s for s, _ in keep[len(old_keep):]) != NEW_KEEP or v7["keep"] != keep \
             or not all(e.strip() for _, e in keep):
-        f.append("the keep list isn't ur-2's without BCE-PY.TO and with the six moves")
+        f.append("the keep list isn't ur-2's without BCE-PY.TO and with the six moves and PFBC")
     f += hand_list_failures("ur-7", known, keep)
     if starts[:len(v6["line_starts"])] != v6["line_starts"] or \
             [e[:2] for e in starts[len(v6["line_starts"]):]] != list(NEW_STARTS.items()):

@@ -40,7 +40,9 @@ SECTOR_COLORS = {
     "Consumer Defensive": "#bdc3c7",
 }
 
-FOOTER = "Data: Ceta Research (FMP warehouse) | US stocks > $1B market cap | Lookback: 252 trading days"
+FOOTER = ("Data: Ceta Research (FMP warehouse) | US stocks > $1B market cap | "
+          f"{summary['prices_from']} to {summary['prices_to']}")
+MIN_CORR = summary["min_correlation_threshold"]
 
 
 def chart_sector_distribution():
@@ -69,8 +71,8 @@ def chart_sector_distribution():
     ax.set_xticklabels(names, rotation=35, ha="right", fontsize=10)
     ax.set_ylabel("Candidate Pairs", fontsize=12, fontweight="bold")
     ax.set_title(
-        f"Pairs Trading Candidates by Sector (US, corr ≥ 0.80)\n"
-        f"Total: {summary['total_pairs']:,} pairs | Universe: {summary.get('universe_size', 3767):,} stocks",
+        f"Pairs Trading Candidates by Sector (US, corr ≥ {MIN_CORR:.2f})\n"
+        f"Total: {summary['total_pairs']:,} pairs | Universe: {summary['universe_size']:,} stocks",
         fontsize=13, fontweight="bold", pad=12
     )
     ax.grid(True, alpha=0.3, axis="y", linestyle="--")
@@ -107,19 +109,10 @@ def chart_correlation_distribution():
         print("  Skipping correlation distribution: no correlation data found")
         return
 
-    # Bucket into 0.80-0.85, 0.85-0.90, 0.90-0.95, 0.95-1.00
-    buckets = [
-        (0.80, 0.85, "0.80-0.85"),
-        (0.85, 0.90, "0.85-0.90"),
-        (0.90, 0.95, "0.90-0.95"),
-        (0.95, 1.01, "0.95-1.00"),
-    ]
-    counts = []
-    labels = []
-    for lo, hi, label in buckets:
-        count = sum(1 for c in correlations if lo <= c < hi)
-        counts.append(count)
-        labels.append(label)
+    # 0.80-0.85, 0.85-0.90, 0.90-0.95 and 0.95-1.00 at the default threshold. The file rounds to four digits
+    edges = [round(MIN_CORR, 4)] + [e for e in (0.85, 0.90, 0.95) if e > MIN_CORR] + [1.0]
+    labels = [f"{lo:.2f}-{hi:.2f}" for lo, hi in zip(edges, edges[1:])]
+    counts = [sum(lo <= c < hi for c in correlations) for lo, hi in zip(edges, edges[1:-1] + [1.01])]
 
     total = sum(counts)
     pcts = [100 * c / total for c in counts]
@@ -140,7 +133,7 @@ def chart_correlation_distribution():
     ax.set_ylabel("Number of Pairs", fontsize=12, fontweight="bold")
     ax.set_title(
         f"Correlation Distribution of {total:,} Candidate Pairs (US)\n"
-        f"Minimum threshold: 0.80 | Average: {sum(correlations)/len(correlations):.3f}",
+        f"Minimum threshold: {MIN_CORR:.2f} | Average: {sum(correlations)/len(correlations):.3f}",
         fontsize=13, fontweight="bold", pad=12
     )
     ax.grid(True, alpha=0.3, axis="y", linestyle="--")

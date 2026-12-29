@@ -165,15 +165,16 @@ def _waiting(client):
     return client if isinstance(client, _Waiting) else _Waiting(client)
 
 
-_PROFILE_RANK = """ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
+PROFILE_RANK = """ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
                        p.sector DESC NULLS LAST, p.isin DESC NULLS LAST, p.cik DESC NULLS LAST,
                        p.companyName DESC NULLS LAST, p.currency DESC NULLS LAST,
                        p.isEtf DESC NULLS LAST, p.isFund DESC NULLS LAST)"""
 
 
-def other_lines(client, where, since, min_days):
-    """Screen symbols to omit: of a company's lines that can pair, all but one. It keeps a line that still trades,
-    then the shortest symbol, the largest median traded value in USD (a line with no rate last) and the first symbol.
+def other_lines(client, where, since, min_days, sound="true"):
+    """Screen symbols to omit: of a company's lines that can pair, all but one. It keeps a line that meets `sound` (a
+    SQL condition on profile p), then one that still trades, the shortest symbol, the largest median traded value in
+    USD (a line with no rate last) and the first symbol.
 
     A line can pair with more than min_days bars from `since` (a SQL date) on: min_days common returns need one
     bar more. The rest reach no pair, so they neither stand for their company nor need leaving out.
@@ -182,7 +183,7 @@ def other_lines(client, where, since, min_days):
     fx_from = utc_epoch(datetime.now(timezone.utc).date() - timedelta(days=FX_MAX_STALE_DAYS))
     rows = _waiting(client).query(f"""
         SELECT p.symbol, p.isin, p.cik, p.companyName, p.currency, fx.per_usd, traded_value,
-               {screen_traded_sql("p.symbol")} AS traded
+               {screen_traded_sql("p.symbol")} AS traded, ({sound}) AS sound
         FROM profile p JOIN (
             SELECT symbol, {TRADED_VALUE_SQL} AS traded_value
             FROM stock_eod WHERE CAST(date AS DATE) >= {since} AND adjClose > 0
@@ -192,14 +193,14 @@ def other_lines(client, where, since, min_days):
             WHERE symbol LIKE 'USD___' AND close > 0 AND dateEpoch >= {fx_from}
             GROUP BY 1) fx ON fx.ccy = CASE p.currency {majors} ELSE p.currency END
         WHERE {where}
-        QUALIFY {_PROFILE_RANK} = 1
+        QUALIFY {PROFILE_RANK} = 1
     """, strict=True)
 
     def order(r):
         major, unit = SUB_UNITS.get(r["currency"], (r["currency"], 1.0))
         per_usd = 1.0 if major == "USD" else r["per_usd"]
         value = r["traded_value"] * unit / (per_usd or 1.0)
-        return not r["traded"], len(r["symbol"]), per_usd is None, -value, r["symbol"]
+        return not r["sound"], not r["traded"], len(r["symbol"]), per_usd is None, -value, r["symbol"]
 
     keys = company_keys(rows)
     kept = {}
@@ -293,7 +294,7 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, win=N
     _fetch(client, f"""
         WITH dedup AS (
             SELECT p.symbol, p.sector, p.isin, p.cik, p.companyName, p.currency, p.isEtf, p.isFund,
-                   {_PROFILE_RANK} AS rn
+                   {PROFILE_RANK} AS rn
             FROM profile p
             WHERE {profile_where}
         )

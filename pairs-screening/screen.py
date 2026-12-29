@@ -2,8 +2,8 @@
 """Pairs trading candidate screen.
 
 Finds US large-cap stock pairs with high return correlation (>= 0.80)
-within the same sector. Reduces the ~4M possible pairs among US stocks
-to a manageable set of candidates for cointegration testing.
+within the same sector. Reduces about 5.9 million possible pairs among US
+stocks to a manageable set of candidates for cointegration testing.
 
 The screen runs per-sector to keep memory and compute within API limits.
 For the full multi-sector run, use --global which runs each sector
@@ -13,8 +13,8 @@ Usage:
     # Screen a single sector (fast, 1-2 min)
     python3 pairs-screening/screen.py --sector Energy
 
-    # Screen all sectors and save results (10-15 min)
-    python3 pairs-screening/screen.py --global --output results/candidate_pairs.csv
+    # Screen all sectors and save results (about 3 min)
+    python3 pairs-screening/screen.py --global --output pairs-screening/results/candidate_pairs.csv
 
     # Show current universe size by sector
     python3 pairs-screening/screen.py --universe
@@ -24,13 +24,27 @@ See README.md for methodology and data source details.
 
 import argparse
 import csv
+import functools
 import json
 import os
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from pairs_universe import distinct_sql, leave_out_sql, other_lines
+from data_utils import UNIVERSE_RULES_V7, screen_not_shell_sql, screen_ordinary_sql
+from pairs_universe import PROFILE_RANK, distinct_sql, leave_out_sql, other_lines
+
+QUERY_OPTIONS = dict(memory_mb=16384, threads=6, timeout=600, strict=True)
+# Funds, ETFs, notes, preferreds, units and warrants out; ADRs, trusts and LPs stay (METHODOLOGY.md, "Universe Rules")
+LINE_RULES = {**UNIVERSE_RULES_V7, "version": "ur-7 without its index rule", "index_rule": False,
+              "known": tuple(e for e in UNIVERSE_RULES_V7["known"] if e[1] != "ADR")}
+# A line that moves this much in one day, up or down, has an unadjusted split or an event that decides its correlations.
+# It is 1.8 less a hair: as doubles, 10.50 * 1.8 is more than 18.90
+MAX_DAY_FACTOR = 1.799999999
+# A line with this many days between two bars stopped trading, or its ticker passed to another company
+MAX_GAP_DAYS = 60
 
 # Minimum correlation threshold (Gatev et al. 2006: 0.80 is industry standard)
 MIN_CORRELATION = 0.80
@@ -44,7 +58,7 @@ MAX_MKTCAP_RATIO = 5.0
 # US minimum market cap (large-cap: $1B USD)
 MIN_MKTCAP_USD = 1_000_000_000
 
-# Lookback: most recent ~252 trading days
+# First price day in the screening window
 LOOKBACK_DATE = "2024-01-01"
 
 SECTORS = [
@@ -61,11 +75,15 @@ SECTORS = [
     "Consumer Defensive",
 ]
 
-US_LINES = """p.country = 'US'
+US_LINES = f"""p.country = 'US'
       AND p.sector IS NOT NULL
       AND p.symbol NOT LIKE '%.%'
       AND p.symbol NOT LIKE '%-%'
-      AND LENGTH(p.symbol) <= 5"""
+      AND LENGTH(p.symbol) <= 5
+      AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}
+      AND {screen_not_shell_sql("p.symbol")}
+      AND NOT EXISTS (SELECT 1 FROM profile _b WHERE _b.symbol = p.symbol
+                      AND _b.description ILIKE '%business development company%')"""
 
 CAP_FILTER = f"""period = 'FY'
       AND marketCap IS NOT NULL
@@ -76,37 +94,52 @@ MKTCAP_SQL = f"""
     FROM key_metrics
     WHERE {CAP_FILTER}"""
 
-UNIVERSE_SQL = """
+UNIVERSE_CTE = """
 WITH mktcap AS ({mktcap_sql}
 ),
 universe AS (
-    SELECT p.symbol, p.sector, p.industry
+    SELECT p.symbol, p.sector, p.industry, m.marketCap
     FROM profile p JOIN mktcap m ON p.symbol = m.symbol AND m.rn = 1
     WHERE {us_lines} {leave_out}
+    QUALIFY {profile_rank} = 1
 )
+"""
+
+UNIVERSE_SQL = """
 SELECT sector, COUNT(*) AS stocks
 FROM universe
 GROUP BY sector
 ORDER BY stocks DESC
 """
 
+PRICE_WINDOW_SQL = f"""
+SELECT MIN(date) AS prices_from, MAX(date) AS prices_to
+FROM stock_eod
+WHERE symbol IN (SELECT symbol FROM universe) AND date >= '{LOOKBACK_DATE}'
+"""
+
+BARS_SQL = f"""
+    SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose,
+        LAG(adjClose) OVER (PARTITION BY symbol ORDER BY date) AS prev_close,
+        LAG(CAST(date AS DATE)) OVER (PARTITION BY symbol ORDER BY date) AS prev_date
+    FROM stock_eod
+    WHERE symbol IN (SELECT symbol FROM {{lines}})
+      AND date >= '{LOOKBACK_DATE}'"""
+# True on a bar of BARS_SQL that keeps its line out of every pair
+PRICE_FAULT = f"""adjClose >= {MAX_DAY_FACTOR} * prev_close
+                     OR prev_close >= {MAX_DAY_FACTOR} * adjClose
+                     OR trade_date - prev_date >= {MAX_GAP_DAYS}"""
+
 SECTOR_PAIRS_SQL = """
-WITH mktcap AS ({mktcap_sql}
+, sector_stocks AS (
+    SELECT * FROM universe WHERE sector = '{sector}'
 ),
-sector_stocks AS (
-    SELECT p.symbol, p.sector, p.industry, m.marketCap
-    FROM profile p JOIN mktcap m ON p.symbol = m.symbol AND m.rn = 1
-    WHERE {us_lines}
-      AND p.sector = '{sector}'
-      {leave_out}
+bars AS ({bars}
 ),
 daily_ret AS (
-    SELECT symbol, CAST(date AS DATE) AS trade_date,
-        (adjClose - LAG(adjClose) OVER (PARTITION BY symbol ORDER BY date))
-            / NULLIF(LAG(adjClose) OVER (PARTITION BY symbol ORDER BY date), 0) AS ret
-    FROM stock_eod
-    WHERE symbol IN (SELECT symbol FROM sector_stocks)
-      AND date >= '{lookback_date}'
+    SELECT symbol, trade_date, (adjClose - prev_close) / NULLIF(prev_close, 0) AS ret
+    FROM bars
+    QUALIFY NOT BOOL_OR({price_fault}) OVER (PARTITION BY symbol)
 )
 SELECT
     a.symbol AS symbol_a,
@@ -135,16 +168,12 @@ HAVING COUNT(*) >= {min_common_days}
   AND {distinct_returns}
   AND GREATEST(sa.marketCap, sb.marketCap)
       / NULLIF(LEAST(sa.marketCap, sb.marketCap), 0) <= {max_mktcap_ratio}
-ORDER BY correlation DESC
+ORDER BY correlation DESC, symbol_a, symbol_b
 """
 
 
-def run_universe(cr, verbose=False):
+def print_universe(rows):
     """Show current universe size by sector."""
-    if verbose:
-        print("Fetching universe stats...\n")
-    sql = UNIVERSE_SQL.format(mktcap_sql=MKTCAP_SQL, us_lines=US_LINES, leave_out=other_lines_term(cr))
-    rows = cr.query(sql, verbose=verbose)
     total = sum(r["stocks"] for r in rows)
     print(f"{'Sector':<30} {'Stocks':>6}")
     print("-" * 38)
@@ -156,22 +185,24 @@ def run_universe(cr, verbose=False):
 
 
 def other_lines_term(cr):
-    """The term that keeps one line of each company, the same in a one-sector run and a --global one."""
-    where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM key_metrics WHERE {CAP_FILTER})"
-    return leave_out_sql(other_lines(cr, where, f"DATE '{LOOKBACK_DATE}'", MIN_COMMON_DAYS), "p.symbol")
+    """The term that keeps one line of each company, the same in a one-sector run and a --global one. A line with a
+    price fault gives way to one without, such as a renamed company's old ticker."""
+    large = f"key_metrics WHERE {CAP_FILTER}"
+    where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM {large})"
+    sound = (f"p.symbol NOT IN (SELECT symbol FROM ({BARS_SQL.format(lines=large)}) "
+             f"GROUP BY symbol HAVING BOOL_OR({PRICE_FAULT}))")
+    return leave_out_sql(other_lines(cr, where, f"DATE '{LOOKBACK_DATE}'", MIN_COMMON_DAYS, sound), "p.symbol")
 
 
-def run_sector(cr, sector, leave_out, verbose=False):
-    """Run pairwise correlation screen for one sector. leave_out: other_lines_term's."""
-    sql = SECTOR_PAIRS_SQL.format(
+def run_sector(cr, sector, universe, min_corr, verbose=False):
+    """Run the pairwise correlation screen for one sector."""
+    sql = universe + SECTOR_PAIRS_SQL.format(
         sector=sector.replace("'", "''"),
-        us_lines=US_LINES,
-        mktcap_sql=MKTCAP_SQL,
-        leave_out=leave_out,
         distinct_returns=distinct_sql("a.ret", "b.ret"),
-        lookback_date=LOOKBACK_DATE,
+        bars=BARS_SQL.format(lines="sector_stocks"),
+        price_fault=PRICE_FAULT,
         min_common_days=MIN_COMMON_DAYS,
-        min_corr=MIN_CORRELATION,
+        min_corr=min_corr,
         max_mktcap_ratio=MAX_MKTCAP_RATIO,
     )
     if verbose:
@@ -189,8 +220,8 @@ def print_pairs(rows, sector=None, limit=20):
     print(header)
     print("-" * len(header))
     for r in rows[:limit]:
-        industry = r.get("industry_a", "")[:33]
-        if not r.get("same_industry"):
+        industry = (r.get("industry_a") or "")[:33]
+        if r.get("same_industry") is False:
             industry += "*"
         print(
             f"{r['symbol_a']:<10} {r['symbol_b']:<10} "
@@ -199,7 +230,7 @@ def print_pairs(rows, sector=None, limit=20):
     if len(rows) > limit:
         print(f"  ... and {len(rows) - limit} more pairs")
     print(f"\n  Total: {len(rows)} candidate pairs")
-    if any(not r.get("same_industry") for r in rows[:limit]):
+    if any(r.get("same_industry") is False for r in rows[:limit]):
         print("  * = cross-industry pair (same sector, different industry)")
 
 
@@ -213,6 +244,72 @@ def save_csv(rows, output_path):
         writer.writeheader()
         writer.writerows(rows)
     print(f"Saved {len(rows)} pairs to {output_path}")
+
+
+def correlation_stats(rows):
+    correlations = [float(r["correlation"]) for r in rows]
+    return {
+        "avg_correlation": round(sum(correlations) / len(correlations), 4),
+        "max_correlation": max(correlations),
+    }
+
+
+def screen_sectors(cr, universe, args):
+    pairs = []
+    breakdown = []
+    for sector in SECTORS:
+        rows = run_sector(cr, sector, universe, args.min_corr, args.verbose)
+        same = sum(1 for r in rows if r.get("same_industry"))
+        print(f"  {sector:<30} {len(rows):>5} pairs ({same} same-industry)")
+        if rows:
+            pairs.extend(rows)
+            breakdown.append({
+                "sector": sector,
+                "pair_count": len(rows),
+                "same_industry_count": same,
+                **correlation_stats(rows),
+                "min_correlation": min(float(r["correlation"]) for r in rows),
+            })
+
+    return pairs, breakdown
+
+
+def run_global(cr, universe, args):
+    pairs, breakdown = screen_sectors(cr, universe, args)
+    if not pairs:
+        print("No candidate pairs found.")
+        return
+
+    same = sum(s["same_industry_count"] for s in breakdown)
+    stats = correlation_stats(pairs)
+    print(f"\nTotal candidate pairs: {len(pairs)}")
+    print(f"Same-industry: {same} ({100 * same / len(pairs):.1f}%)")
+    print(f"Avg correlation: {stats['avg_correlation']:.4f}")
+    if not args.output:
+        return
+
+    sizes = [r["stocks"] for r in cr.query(universe + UNIVERSE_SQL, verbose=args.verbose)]
+    window, = cr.query(universe + PRICE_WINDOW_SQL, verbose=args.verbose)
+    summary = {
+        "run_date": datetime.now(timezone.utc).date().isoformat(),
+        "prices_from": str(window["prices_from"]),
+        "prices_to": str(window["prices_to"]),
+        "universe_size": sum(sizes),
+        "same_sector_pairs": sum(n * (n - 1) // 2 for n in sizes),
+        "screen_rules": LINE_RULES["version"],
+        "total_pairs": len(pairs),
+        "min_correlation_threshold": args.min_corr,
+        "max_mktcap_ratio": MAX_MKTCAP_RATIO,
+        "min_common_days": MIN_COMMON_DAYS,
+        **stats,
+        "same_industry_pairs": same,
+        "cross_industry_pairs": sum(r.get("same_industry") is False for r in pairs),
+        "sector_breakdown": sorted(breakdown, key=lambda s: s["sector"]),
+    }
+    save_csv(pairs, args.output)
+    with Path(args.output).with_name("screening_summary.json").open("w") as f:
+        json.dump(summary, f, indent=2)
+        f.write("\n")
 
 
 def main():
@@ -247,46 +344,31 @@ def main():
     args = parser.parse_args()
 
     cr = CetaResearch(api_key=args.api_key)
-
+    cr.query = functools.partial(cr.query, **QUERY_OPTIONS)
+    universe = UNIVERSE_CTE.format(mktcap_sql=MKTCAP_SQL, us_lines=US_LINES, leave_out=other_lines_term(cr),
+                                   profile_rank=PROFILE_RANK)
     if args.universe:
-        run_universe(cr, verbose=args.verbose)
+        print_universe(cr.query(universe + UNIVERSE_SQL, verbose=args.verbose))
         return
 
     print(f"Pairs Screening: US stocks > ${MIN_MKTCAP_USD/1e9:.0f}B market cap")
-    print(f"Filters: correlation >= {args.min_corr}, mktcap ratio < {MAX_MKTCAP_RATIO}x, >= {MIN_COMMON_DAYS} common days")
-    print()
+    print(f"Filters: correlation >= {args.min_corr}, mktcap ratio <= {MAX_MKTCAP_RATIO}x, "
+          f">= {MIN_COMMON_DAYS} common days\n")
 
     if args.global_screen:
-        all_pairs = []
-        leave_out = other_lines_term(cr)
-        for sector in SECTORS:
-            rows = run_sector(cr, sector, leave_out, verbose=args.verbose)
-            same_ind = sum(1 for r in rows if r.get("same_industry"))
-            print(f"  {sector:<30} {len(rows):>5} pairs ({same_ind} same-industry)")
-            all_pairs.extend(rows)
-        print(f"\nTotal candidate pairs: {len(all_pairs)}")
-        same_ind_total = sum(1 for r in all_pairs if r.get("same_industry"))
-        print(f"Same-industry: {same_ind_total} ({100*same_ind_total/len(all_pairs):.1f}%)")
-        avg_corr = sum(float(r["correlation"]) for r in all_pairs) / len(all_pairs)
-        print(f"Avg correlation: {avg_corr:.4f}")
-        if args.output:
-            save_csv(all_pairs, args.output)
+        run_global(cr, universe, args)
+        return
 
-    elif args.sector:
-        rows = run_sector(cr, args.sector, other_lines_term(cr), verbose=args.verbose)
-        print(f"Sector: {args.sector}")
-        print()
-        print_pairs(rows)
-        if args.output:
-            save_csv(rows, args.output)
-
+    sector = args.sector or "Energy"
+    if args.sector:
+        print(f"Sector: {sector}\n")
     else:
-        # Default: run Energy sector as a quick demo
-        sector = "Energy"
         print(f"Running demo sector: {sector}")
         print("(Use --sector <name> for a specific sector, or --global for all)\n")
-        rows = run_sector(cr, sector, other_lines_term(cr), verbose=args.verbose)
-        print_pairs(rows)
+    rows = run_sector(cr, sector, universe, args.min_corr, args.verbose)
+    print_pairs(rows)
+    if args.sector and args.output:
+        save_csv(rows, args.output)
 
 
 if __name__ == "__main__":

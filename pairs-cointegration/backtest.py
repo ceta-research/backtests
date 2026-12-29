@@ -2,9 +2,7 @@
 """Pairs Trading Cointegration Analysis.
 
 Tests statistical cointegration on candidate pairs from the pairs-screening step.
-Uses the Engle-Granger two-step method: OLS regression on price levels, then ADF
-test on the residual spread. Filters to pairs with statistically significant
-mean reversion (ADF p < 0.05) and a practical half-life (5-120 trading days).
+Uses the Engle-Granger two-step test with a constant on price levels.
 
 This is a statistical analysis pipeline, not a trading backtest. It produces
 cointegrated_pairs.csv for use in downstream z-score signal generation and
@@ -13,12 +11,12 @@ portfolio backtesting.
 Methodology:
     1. OLS: P_A = beta * P_B + intercept (price levels, not log)
     2. Spread = P_A - beta * P_B
-    3. ADF test on spread (maxlag=20, autolag='AIC')
+    3. Engle-Granger test of A on B (maxlag=20, autolag='AIC')
     4. Half-life from AR(1) fit: delta_spread(t) = alpha * spread(t-1) + epsilon
        half_life = -log(2) / log(ar1_beta) where ar1_beta is AR(1) coefficient
 
 Filters:
-    ADF p-value < 0.05 AND 5 <= half_life <= 120 trading days
+    Engle-Granger statistic below its 5% critical value and half-life of 5-120 trading days
 
 Academic references:
     Engle, R. & Granger, C. (1987). "Co-integration and Error Correction."
@@ -56,7 +54,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 from scipy.stats import linregress
-from statsmodels.tsa.stattools import adfuller
+from statsmodels.tsa.stattools import coint
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
@@ -67,10 +65,11 @@ DEFAULT_INPUT = os.path.join(_ROOT, "pairs-screening", "results", "candidate_pai
 DEFAULT_OUTPUT = os.path.join(_ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")
 
 # ─── Analysis parameters ──────────────────────────────────────────────────────
-ADF_PVALUE_THRESHOLD = 0.05     # ADF test significance level
 MIN_HALF_LIFE_DAYS   = 5        # Too fast to trade practically
 MAX_HALF_LIFE_DAYS   = 120      # Too slow for capital efficiency
 MIN_OVERLAP_DAYS     = 150      # Minimum common trading days required
+# The rest of the CSV has 6. The filters read full precision
+CSV_DIGITS = {"half_life_days": 2, "spread_skew": 4, "spread_kurt": 4}
 ADF_MAXLAG           = 20       # ADF test max lag (higher than default for daily data)
 PRICE_BATCH_SIZE     = 100      # Symbols per API batch to avoid payload limits
 DEFAULT_LOOKBACK_DATE = "2024-01-01"
@@ -106,7 +105,7 @@ def get_unique_symbols(pairs):
 
 
 def fetch_price_batch(cr, symbols, lookback_date, verbose=False):
-    """Fetch price data for a batch of symbols. Returns parquet bytes or None."""
+    """Fetch price data for a batch of symbols. Return Parquet bytes or raise after three attempts."""
     sym_list = ", ".join(f"'{s}'" for s in symbols)
     sql = f"""
         SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose
@@ -119,15 +118,15 @@ def fetch_price_batch(cr, symbols, lookback_date, verbose=False):
     """
     for attempt in range(3):
         try:
-            parquet_bytes = cr.query(
+            return cr.query(
                 sql,
                 format="parquet",
                 timeout=300,
                 verbose=verbose,
                 memory_mb=RESOURCES["memoryMb"],
                 threads=RESOURCES["threads"],
+                strict=True,
             )
-            return parquet_bytes
         except Exception as e:
             err_str = str(e)
             if "Rate limited" in err_str and attempt < 2:
@@ -139,8 +138,7 @@ def fetch_price_batch(cr, symbols, lookback_date, verbose=False):
                 time.sleep(5)
             else:
                 print(f"    Batch fetch failed after 3 attempts: {err_str[:200]}")
-                return None
-    return None
+                raise
 
 
 def fetch_all_prices(cr, symbols, lookback_date, verbose=False):
@@ -174,12 +172,10 @@ def fetch_all_prices(cr, symbols, lookback_date, verbose=False):
         else:
             # Show progress every 5 batches
             if batch_num == 1 or batch_num % 5 == 0 or batch_num == n_batches:
-                print(f"  Batch {batch_num}/{n_batches} ({i+1}-{min(i+PRICE_BATCH_SIZE, len(symbols))} of {len(symbols)} symbols)")
+                end = i + len(batch)
+                print(f"  Batch {batch_num}/{n_batches} ({i+1}-{end} of {len(symbols)} symbols)")
 
         parquet_bytes = fetch_price_batch(cr, batch, lookback_date, verbose=verbose)
-        if not parquet_bytes:
-            print(f"    WARNING: No data for batch {batch_num}, skipping")
-            continue
 
         # Write parquet to temp file and load into DuckDB
         with tempfile.NamedTemporaryFile(suffix=".parquet", delete=False) as f:
@@ -282,7 +278,7 @@ def test_cointegration(prices_a, prices_b):
 
     Step 1: OLS regression P_A = beta * P_B + intercept (price levels)
     Step 2: Construct spread = P_A - beta * P_B
-    Step 3: ADF test on spread to test for stationarity
+    Step 3: Engle-Granger statistic, p-value and 5% critical value for A on B
     Step 4: Half-life from AR(1) fit on spread differences
 
     Returns dict with all stats, or None on error.
@@ -309,10 +305,11 @@ def test_cointegration(prices_a, prices_b):
             # Degenerate spread — essentially identical prices
             return None
 
-        # ADF test (Augmented Dickey-Fuller) on the spread
-        adf_result = adfuller(spread, maxlag=ADF_MAXLAG, autolag="AIC")
-        adf_stat   = float(adf_result[0])
-        adf_pvalue = float(adf_result[1])
+        adf_stat, adf_pvalue, critical_values = coint(
+            prices_a, prices_b, trend="c", maxlag=ADF_MAXLAG, autolag="aic"
+        )
+        if not math.isfinite(adf_stat):
+            return None
 
         # Half-life from AR(1)
         hl_result = compute_half_life(spread)
@@ -321,17 +318,18 @@ def test_cointegration(prices_a, prices_b):
         half_life, ar1_beta = hl_result
 
         return {
-            "hedge_ratio":   round(beta, 6),
-            "intercept":     round(float(intercept), 6),
-            "adf_stat":      round(adf_stat, 6),
-            "adf_pvalue":    round(adf_pvalue, 6),
-            "r_squared":     round(r_squared, 6),
-            "half_life_days": round(half_life, 2) if half_life is not None else None,
-            "ar1_beta":      round(ar1_beta, 6),
-            "spread_mean":   round(spread_mean, 6),
-            "spread_std":    round(spread_std, 6),
-            "spread_skew":   round(spread_skew, 4),
-            "spread_kurt":   round(spread_kurt, 4),
+            "hedge_ratio":   beta,
+            "intercept":     float(intercept),
+            "adf_stat":      float(adf_stat),
+            "adf_pvalue":    float(adf_pvalue),
+            "eg_crit_5pct":  float(critical_values[1]),
+            "r_squared":     r_squared,
+            "half_life_days": half_life,
+            "ar1_beta":      ar1_beta,
+            "spread_mean":   spread_mean,
+            "spread_std":    spread_std,
+            "spread_skew":   spread_skew,
+            "spread_kurt":   spread_kurt,
             "n_observations": len(prices_a),
         }
 
@@ -339,17 +337,18 @@ def test_cointegration(prices_a, prices_b):
         return None
 
 
+def passes_engle_granger(stats):
+    return stats["adf_stat"] < stats["eg_crit_5pct"]
+
+
+def passes_half_life(stats):
+    days = stats["half_life_days"]
+    return days is not None and MIN_HALF_LIFE_DAYS <= days <= MAX_HALF_LIFE_DAYS
+
+
 def passes_filters(stats):
-    """Check if a pair passes all cointegration filters."""
-    if stats is None:
-        return False
-    if stats["adf_pvalue"] is None or stats["adf_pvalue"] >= ADF_PVALUE_THRESHOLD:
-        return False
-    if stats["half_life_days"] is None:
-        return False
-    if not (MIN_HALF_LIFE_DAYS <= stats["half_life_days"] <= MAX_HALF_LIFE_DAYS):
-        return False
-    return True
+    """Check both the Engle-Granger and half-life filters."""
+    return stats is not None and passes_engle_granger(stats) and passes_half_life(stats)
 
 
 def print_summary(total_candidates, results, sector_counts):
@@ -368,7 +367,7 @@ def print_summary(total_candidates, results, sector_counts):
     print("Cointegration Analysis Complete")
     print("================================")
     print(f"Candidates tested:    {total_candidates:,}")
-    print(f"Passed (ADF p<0.05):    {n_passed:,}")
+    print(f"Passed both filters:  {n_passed:,}")
     print(f"Pass rate:            {pass_rate:.1f}%")
     print(f"Avg half-life:        {avg_hl:.1f} days")
     print(f"Median half-life:     {median_hl:.1f} days")
@@ -394,15 +393,15 @@ def save_results(results, output_path):
     """Save cointegrated pairs to CSV."""
     passed = [r for r in results if passes_filters(r["stats"])]
 
-    # Sort by ADF p-value (most significant first), then half-life
-    passed.sort(key=lambda x: (x["stats"]["adf_pvalue"], x["stats"]["half_life_days"] or 999, x["symbol_a"], x["symbol_b"]))
+    # Rank by Engle-Granger p-value, then half-life.
+    passed.sort(key=lambda r: (r["stats"]["adf_pvalue"], r["stats"]["half_life_days"], r["symbol_a"], r["symbol_b"]))
 
     os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
 
     fieldnames = [
         "symbol_a", "symbol_b", "sector",
         "hedge_ratio", "intercept",
-        "adf_stat", "adf_pvalue",
+        "adf_stat", "adf_pvalue", "eg_crit_5pct",
         "r_squared",
         "half_life_days", "ar1_beta",
         "spread_mean", "spread_std", "spread_skew", "spread_kurt",
@@ -421,7 +420,7 @@ def save_results(results, output_path):
                 "date_start":    r["date_start"],
                 "date_end":      r["date_end"],
             }
-            row.update(r["stats"])
+            row.update({k: round(v, CSV_DIGITS.get(k, 6)) for k, v in r["stats"].items()})
             writer.writerow(row)
 
     print(f"\nSaved {len(passed)} cointegrated pairs to {output_path}")
@@ -469,7 +468,7 @@ def main():
     args = parser.parse_args()
 
     print("Pairs Cointegration Analysis")
-    print(f"ADF threshold: p < {ADF_PVALUE_THRESHOLD}  |  Half-life: {MIN_HALF_LIFE_DAYS}-{MAX_HALF_LIFE_DAYS} days")
+    print(f"Engle-Granger statistic < 5% critical value  |  Half-life: {MIN_HALF_LIFE_DAYS}-{MAX_HALF_LIFE_DAYS} days")
     print(f"Lookback start: {args.lookback_date}  |  Min overlap: {args.min_days} days")
     print()
 
@@ -477,7 +476,8 @@ def main():
     pairs = load_candidate_pairs(args.input)
     if not pairs:
         print("No candidate pairs to test.")
-        sys.exit(0)
+        save_results([], args.output)
+        return
 
     # ── Phase 2: Fetch price data ──────────────────────────────────────────────
     cr = CetaResearch(api_key=args.api_key)
@@ -494,7 +494,7 @@ def main():
 
     n_no_data     = 0
     n_insufficient = 0
-    n_adf_fail    = 0
+    n_eg_fail     = 0
     n_hl_fail     = 0
     n_passed      = 0
 
@@ -530,18 +530,18 @@ def main():
 
         sector_counts[sector]["total"] += 1
 
-        # Check filters
-        if stats["adf_pvalue"] >= ADF_PVALUE_THRESHOLD:
-            n_adf_fail += 1
+        if not passes_engle_granger(stats):
+            n_eg_fail += 1
             if args.verbose:
-                print(f"    FAIL {sym_a}/{sym_b}: ADF p={stats['adf_pvalue']:.3f} >= {ADF_PVALUE_THRESHOLD}")
+                print(f"    FAIL {sym_a}/{sym_b}: Engle-Granger statistic {stats['adf_stat']:.4f} "
+                      f">= 5% critical value {stats['eg_crit_5pct']:.4f}")
             continue
 
-        if stats["half_life_days"] is None or not (MIN_HALF_LIFE_DAYS <= stats["half_life_days"] <= MAX_HALF_LIFE_DAYS):
+        if not passes_half_life(stats):
             n_hl_fail += 1
-            hl_str = f"{stats['half_life_days']:.1f}" if stats["half_life_days"] else "None"
             if args.verbose:
-                print(f"    FAIL {sym_a}/{sym_b}: half_life={hl_str} outside [{MIN_HALF_LIFE_DAYS},{MAX_HALF_LIFE_DAYS}]")
+                print(f"    FAIL {sym_a}/{sym_b}: half-life {stats['half_life_days']} "
+                      f"outside [{MIN_HALF_LIFE_DAYS},{MAX_HALF_LIFE_DAYS}]")
             continue
 
         # Passed all filters
@@ -559,7 +559,7 @@ def main():
 
         if args.verbose:
             print(f"    PASS {sym_a}/{sym_b} ({sector}): "
-                  f"ADF p={stats['adf_pvalue']:.4f}, "
+                  f"Engle-Granger p={stats['adf_pvalue']:.4f}, "
                   f"half_life={stats['half_life_days']:.1f}d, "
                   f"beta={stats['hedge_ratio']:.3f}")
 
@@ -567,9 +567,8 @@ def main():
     con.close()
 
     # ── Phase 4: Save results ──────────────────────────────────────────────────
-    if results:
-        save_results(results, args.output)
-    else:
+    save_results(results, args.output)
+    if not results:
         print("\nNo pairs passed cointegration filters.")
 
     # ── Phase 5: Summary ───────────────────────────────────────────────────────
@@ -577,7 +576,7 @@ def main():
     print(f"\nFilter breakdown:")
     print(f"  No price overlap (<{args.min_days} days): {n_no_data:,}")
     print(f"  Computation errors:               {n_insufficient:,}")
-    print(f"  Failed ADF test:                  {n_adf_fail:,}")
+    print(f"  Failed Engle-Granger test:        {n_eg_fail:,}")
     print(f"  Failed half-life filter:          {n_hl_fail:,}")
     print(f"  Passed:                           {n_passed:,}")
     print(f"\nTotal time: {elapsed_total:.0f}s")

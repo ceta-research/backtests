@@ -86,13 +86,13 @@ def requirement_failures(text):
             + [f"requirements.txt lists {m}, which nothing imports" for m in sorted(listed - USED.keys())])
 
 
-def cointegration_failures(break_adf=False):
+def cointegration_failures(break_coint=False):
     """pairs-cointegration's own statistics on a pair whose spread reverts: it turns any error into None."""
     spec = importlib.util.spec_from_file_location("pairs_cointegration", ROOT / "pairs-cointegration" / "backtest.py")
     topic = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(topic)
-    if break_adf:
-        topic.adfuller = None
+    if break_coint:
+        topic.coint = None
     rng = topic.np.random.default_rng(1)
     other = 100 + topic.np.cumsum(rng.normal(size=600))
     spread = topic.np.zeros(600)
@@ -210,7 +210,7 @@ def main():
 
     fails = cointegration_failures()
     check(not fails, "; ".join(fails))
-    check(cointegration_failures(break_adf=True) != [], "a broken adfuller is not caught")
+    check(cointegration_failures(break_coint=True) != [], "a broken coint is not caught")
 
     scripts = [p for p in TRACKED if is_script(p)]
     check(ENTRY <= {pathlib.Path(p).name for p in scripts}, "a kind of entry script is missing from the list")
