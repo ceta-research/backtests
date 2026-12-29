@@ -47,6 +47,7 @@ def _quote(symbol):
 
 
 def _untraded_days(client, pending):
+    """The pending (symbol, day) pairs on which no bar of the source traded."""
     spans = {}
     for (symbol, day), index in pending.items():
         key = symbol, index
@@ -58,8 +59,9 @@ def _untraded_days(client, pending):
         hi = ((last - _EPOCH).days + 1) * 86400
         clauses.append(f"(symbol = {_quote(symbol)} AND dateEpoch >= {lo} AND dateEpoch < {hi})")
     sql = f"""
-        SELECT DISTINCT symbol, {_day_sql("dateEpoch", "BIGINT")} AS trade_date
-        FROM stock_eod WHERE {_UNTRADED} AND ({" OR ".join(clauses)})
+        SELECT symbol, {_day_sql("dateEpoch", "BIGINT")} AS trade_date
+        FROM stock_eod WHERE {" OR ".join(clauses)}
+        GROUP BY ALL HAVING BOOL_AND({_UNTRADED})
     """
     return {(r["symbol"], _day(r["trade_date"])) for r in client.query(sql, strict=True)}
 

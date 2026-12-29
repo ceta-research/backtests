@@ -229,6 +229,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         return None
 
     print(f"    -> {total_price_rows} total price rows")
+    known_defects.leave_out(con, "prices_cache", client)
     remove_price_oscillations(con, verbose=verbose)
 
     # 5. Compute daily log returns

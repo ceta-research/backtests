@@ -22,6 +22,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du  # noqa: E402
 import known_defect_ranges  # noqa: E402
 import known_defects as kd  # noqa: E402
+from bulk_rows import insert_rows  # noqa: E402
 
 
 def check(cond, what):
@@ -62,9 +63,7 @@ class Client:
         self.src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, dateEpoch BIGINT, adjClose DOUBLE,"
                          " close DOUBLE, volume DOUBLE)")
         self.src.execute("CREATE TABLE delisted_companies(symbol VARCHAR, delistedDate DATE)")
-        for s, d, adj, close, vol in bars:
-            self.src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)",
-                             [s, d.isoformat(), ep(d), adj, close, vol])
+        insert_rows(self.src, "stock_eod", [(s, d.isoformat(), ep(d), *rest) for s, d, *rest in bars])
 
     def query(self, sql, format="json", strict=False, **_):
         self.sqls.append(sql)
@@ -85,8 +84,7 @@ class Client:
 def table(rows, columns="symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE", name="px", con=None):
     con = con or duckdb.connect()
     con.execute(f"CREATE TABLE {name}({columns})")
-    if rows:
-        con.executemany(f"INSERT INTO {name} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+    insert_rows(con, name, rows)
     return con
 
 
@@ -155,6 +153,11 @@ def untraded_rows_go_traded_rows_stay():
         check("'BAD'" in client.sqls[0] and "GOOD" not in client.sqls[0], "it asks about the covered lines only")
         check(client.strict, "a lookup the plan's row cap cut must raise")
         same(kd.results_block(con), {"known_defects": [block("untraded", {"BAD": 3})]}, "the block, from the source")
+
+        twice = Client([*bars, ("BAD", D[1], 12.0, 13.0, 9.0)])     # 1 March: one bar without volume, one that traded
+        con = table([(s, ep(d), a) for s, d, a, _, _ in bars], bare)
+        kd.leave_out(con, "px", twice)
+        check(ep(D[1]) in left(con)[:5], "a day with a traded bar isn't untraded")
 
         con = table([(s, ep(d), a) for s, d, a, _, _ in bars], bare)
         try:

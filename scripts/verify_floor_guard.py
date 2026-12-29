@@ -1850,13 +1850,19 @@ def _defects_blocks(tree):
 
 
 def _reads_eod_directly(tree):
-    """Whether a function that names stock_eod in its SQL asks the client for rows and never uses query_parquet."""
-    for fn in ast.walk(tree):
-        if isinstance(fn, ast.FunctionDef) and any(
-                isinstance(n, ast.Constant) and isinstance(n.value, str) and EOD_READ.search(n.value) for n in ast.walk(fn)):
-            called = {getattr(n.func, "attr", getattr(n.func, "id", "")) for n in ast.walk(fn) if isinstance(n, ast.Call)}
-            if "query" in called and "query_parquet" not in called:
-                return True
+    """Whether a function hands SQL that names stock_eod, as text or through a name it set, to a client's query()."""
+    def names_eod(node):
+        return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and EOD_READ.search(n.value)
+                   for n in ast.walk(node))
+
+    for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+        sql = {t.id for n in ast.walk(fn) if isinstance(n, ast.Assign) and names_eod(n.value)
+               for t in n.targets if isinstance(t, ast.Name)}
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "query":
+                args = [*n.args, *(k.value for k in n.keywords)]
+                if any(names_eod(a) or (isinstance(a, ast.Name) and a.id in sql) for a in args):
+                    return True
     return False
 
 
@@ -3468,7 +3474,9 @@ def main():
             ("a block read after the close", own21.replace("    out", "    con.close()\n    out")),
             ("a block read after the close, one level in", own21.replace("    out", "    con.close()\n    if 1:\n        out")),
             ("a block dropped", own21.replace("out = {**known_defects.results_block(con)}", "known_defects.results_block(con)")),
-            ("a direct read", own21 + direct21)):
+            ("a direct read", own21 + direct21),
+            ("a direct read beside query_parquet", own21 + 'def fetch(client, con):\n    query_parquet(client, "x", con, "t")\n'
+             '    q = f"SELECT * FROM stock_eod WHERE {x}"\n    return client.query(q, format="parquet")\n')):
         if len(defects_census({**clean21, "own": src}, exempt21)) != 1:
             print(f"    SELF-TEST FAIL: gate 21 misses {label}")
             fails.append(("gate 21 census probe", label))

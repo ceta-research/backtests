@@ -248,6 +248,8 @@ def check_repo():
     check(passed_on(size_sent(RUNNER, bigger_run)), "run_backtest_cloud drops the caller's size")
     check(not over_free(size_sent(EXAMPLE, example_run)), f"{EXAMPLE} is over the free plan")
     check(key_reaches_backtest(), f"{EXAMPLE} gives its cloud run no API key")
+    missing = set(load(RUNNER)["_with_imports"]("qarp/backtest.py")) - set(FakeClient.files)
+    check(not missing, f"{EXAMPLE} uploads no {sorted(missing)}, which its backtest imports")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project")
     example_with(run_error="the run failed")
     check(key_removed(), f"{EXAMPLE} leaves the API key in the project when the run fails")
