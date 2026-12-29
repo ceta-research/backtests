@@ -17,7 +17,6 @@ import json
 import os
 import sys
 import tempfile
-import types
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -27,6 +26,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from bulk_rows import insert_rows  # noqa: E402
 from lag_fixture import PeriodEndLag  # noqa: E402
+from source_text import from_text  # noqa: E402
+from test_data_checks import FakeClient  # noqa: E402
+from window_mutants import mutated  # noqa: E402
 
 NET, GN = "graham-net-net", "graham-number"
 DAY = {NET: date(2020, 4, 1), GN: date(2020, 1, 1)}     # a rebalance of each topic
@@ -209,63 +211,29 @@ def basis_query(sql):
     return "totalCurrentAssets" in sql or "totalStockholdersEquity" in sql
 
 
-class Client:
+class Client(FakeClient):
     """CetaResearch on a source database. `basis` changes what the statement query returns: "cut" flags it as cut by
     the row cap, "empty" sends a typed file with no rows, "bytes" nothing at all, "fail" raises."""
 
-    def __init__(self, con, basis=None):
-        self.con, self.basis, self.last_query_cut = con, basis, None
+    def __init__(self, src, basis=None):
+        super().__init__(src)
+        self.basis, self.last_query_cut = basis, None
 
-    def query(self, sql, format="json", **_kw):
+    def query(self, sql, format="json", **kw):
         mode = self.basis if basis_query(sql) else None
         self.last_query_cut = mode == "cut"
         if mode == "fail":
             raise ConnectionError("the statement query failed")
         if mode == "bytes":
             return b""
-        if mode == "empty":
-            sql = f"SELECT * FROM ({sql}) LIMIT 0"
-        if format != "parquet":
-            cur = self.con.execute(sql)
-            names = [c[0] for c in cur.description]
-            return [dict(zip(names, r)) for r in cur.fetchall()]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "q.parquet")
-            self.con.execute(f"COPY ({sql}) TO '{path}' (FORMAT PARQUET)")
-            with open(path, "rb") as fh:
-                return fh.read()
-
-
-def read(name):
-    with open(os.path.join(ROOT, name)) as fh:
-        return fh.read()
-
-
-def module(name, path, src):
-    mod = types.ModuleType(name)
-    mod.__file__ = os.path.join(ROOT, path)
-    exec(compile(src, mod.__file__, "exec"), mod.__dict__)
-    return mod
+        return super().query(f"SELECT * FROM ({sql}) LIMIT 0" if mode == "empty" else sql, format=format, **kw)
 
 
 def load(topic, edits=()):
     """The topic's module, with `edits` applied to whichever of its source and data_utils.py holds each anchor."""
-    src, shared = read(f"{topic}/backtest.py"), read("data_utils.py")
-    plain = shared
-    for old, new in edits:
-        if src.count(old) + shared.count(old) != 1:
-            raise SystemExit(f"FAIL: anchor not found once across {topic} and data_utils.py: {old!r}")
-        src, shared = src.replace(old, new), shared.replace(old, new)
-    saved = sys.modules.get("data_utils")
-    if shared != plain:
-        sys.modules["data_utils"] = module("data_utils", "data_utils.py", shared)
-    try:
-        return module(topic.replace("-", "_"), f"{topic}/backtest.py", src)
-    finally:
-        if shared != plain:
-            sys.modules.pop("data_utils")
-            if saved is not None:
-                sys.modules["data_utils"] = saved
+    path = os.path.join(ROOT, topic, "backtest.py")
+    with open(path) as fh, mutated(fh.read(), edits, "data_utils") as src:
+        return from_text(src, path, topic.replace("-", "_"))
 
 
 def fetch(mod, client, topic):
@@ -380,21 +348,29 @@ def results_failures(mod, topic):
 CHECKS = (screen_failures, order_failures, fetch_failures, results_failures)
 
 
-def failures(topic, edits=(), checks=CHECKS):
+def failures(topic, edits=(), wanted=None):
+    """What the checks say; with `wanted`, only up to the first check that fails with it."""
     out = []
     mod = load(topic, edits)
-    for check in checks:
+    for check in CHECKS:
         try:
             out += check(mod, topic)
         except Exception as e:
             out.append(f"error: {check.__name__}: {type(e).__name__}: {str(e).splitlines()[0][:160]}")
+        if wanted and caught(out, wanted):
+            break
     return out
+
+
+def caught(found, wanted):
+    return any(wanted in x and not x.startswith("error:") for x in found)
 
 
 # ---- every rule can fail: name -> (topics, [(anchor, its replacement)], what a failure must say)
 FIG = {NET: "ncav", GN: "gn"}
 BOTH = (NET, GN)
-BALANCE, INCOME = "FROM balance_sheet WHERE period = 'FY' AND", "FROM income_statement WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)"
+BALANCE = "FROM balance_sheet WHERE period = 'FY' AND"
+INCOME = "FROM income_statement WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)"
 MUTANTS = {
     "no statement-share count": (BOTH, [("THEN p.{figure} * b.shares END", "THEN NULL::DOUBLE END")], "SHARES: in"),
     "no cap / close count": (BOTH, [("p.{figure_px} * p.marketCap / b.year_close", "NULL::DOUBLE")], "SPLIT: in"),
@@ -438,7 +414,7 @@ MUTANTS = {
                                   " 'reportedCurrency'))}) >= 1")], "conv rows"),
     "every income row": (BOTH, [("'netIncome', 'reportedCurrency'))}) = 1", "'netIncome', 'reportedCurrency'))}) >= 1")],
                          "conv rows"),
-    "a cut result passes": (BOTH, [("    if cut:\n", "    if False:\n")], "a cut result"),
+    "a cut result passes": (BOTH, [('if getattr(client, "last_query_cut", None):', "if False:")], "a cut result"),
     "an empty result passes": (BOTH, [('    if not n:\n        raise RuntimeError("The figure', '    if False:\n        raise'
                                        ' RuntimeError("The figure')], "an empty file"),
     "a balance sheet in another currency": (BOTH, [("b.reportedCurrency = k.reported_ccy AND", "")], "CCYBAL: out"),
@@ -458,8 +434,8 @@ def mutant_failures():
     for name, (topics, edits, expect) in MUTANTS.items():
         for topic in topics:
             here = [tuple(x.replace("{f}", FIG[topic]) for x in e) for e in edits]
-            got = failures(topic, here)
-            if not any(expect in x and not x.startswith("error:") for x in got):
+            got = failures(topic, here, expect)
+            if not caught(got, expect):
                 out.append(f"mutant '{name}' on {topic}: want '{expect}', got {got[:3]}")
     return out
 

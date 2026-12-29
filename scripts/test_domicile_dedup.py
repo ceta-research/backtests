@@ -40,8 +40,8 @@ from data_utils import (EXCHANGE_COUNTRY, FILTERED_DOMICILE_EXCHANGES, campaign_
                         get_prices, isin_dedup_sql, leg_quote_currency, load_isin_map, query_parquet)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from campaign_fixture import (BAR, D, HISTORY_BARS, LEGS, SLOT_LEG, SLOT_NAMES, WAVE3_ROWS, YIELD_CAP, ep,  # noqa: E402
-                              rows_52wh, rows_asset_growth, rows_dcf, rows_defensive, rows_dg, rows_fcf, rows_graham,
-                              rows_ry, source_db, wave3_source)
+                              rows_52wh, rows_asset_growth, rows_dcf, rows_defensive, rows_dg, rows_fcf, rows_ry,
+                              source_db, wave3_source)
 
 
 def check(cond, what):
@@ -546,8 +546,6 @@ check(ranked(con, isin_dedup_sql, n=3, where=" WHERE symbol LIKE '%.ST'") == pla
 SRC = source_db()
 MODS = {t: load_topic(t) for t in TOPICS}
 SRCS = {t: wave3_source(t) if t in WAVE3_ROWS else SRC for t in TOPICS}
-SRCS["graham-net-net"] = rows_graham(source_db(), "grahamNetNet")
-SRCS["graham-number"] = rows_graham(source_db(), "grahamNumber")
 for t, mod in MODS.items():
     fails = leg_failures(mod, t, SRCS[t]) + forwarding_failures(mod, t, SRCS[t]) + results_key_failures(t)
     check(fails == [], f"{t} wiring: {fails}")

@@ -191,7 +191,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print("  No qualifying data found.")
         return None
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
-    load_figure_basis(client, con, "graham_number", sym_filter_sql, verbose=verbose)
+    load_figure_basis(client, con, "grahamNumber", sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Prices at rebalance dates
@@ -314,8 +314,6 @@ def figure_counts(con, target_date, mktcap_min):
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for stocks trading below Graham Number (latest FY filing, restated in the
     price's unit by gn_lines_sql()).
-
-    The screen leaves out a line when its statements rule out its Graham Number.
 
     Return symbol and market cap in order of deepest discount. With figures=True each
     tuple also includes the price divided by the Graham Number.

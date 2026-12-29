@@ -17,7 +17,7 @@ import duckdb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bulk_rows import insert_rows  # noqa: E402
-from data_utils import get_local_currency  # noqa: E402
+from data_utils import SUBUNIT_CURRENCY, _sql_list, get_local_currency  # noqa: E402
 
 
 def ep(d):
@@ -209,7 +209,7 @@ def rows_graham(src, figure):
     src.execute(f"""
         CREATE TEMP TABLE graham_fy AS
         SELECT k.symbol, k.period, k.dateEpoch, epoch_ms(k.dateEpoch::BIGINT * 1000)::DATE AS date,
-               k.reportedCurrency, CASE WHEN p.currency IN ('GBp', 'ZAc', 'ILA') THEN 100 ELSE 1 END AS scale,
+               k.reportedCurrency, CASE WHEN p.currency IN ({_sql_list(SUBUNIT_CURRENCY)}) THEN 100 ELSE 1 END AS scale,
                coalesce(e.close, 50.0 * scale) AS px, k.marketCap * scale / px AS shares,
                greatest(k.{figure}, 0) * shares AS amount
         FROM key_metrics k LEFT JOIN (SELECT DISTINCT symbol, currency FROM profile) p USING (symbol)
@@ -228,17 +228,11 @@ def rows_graham(src, figure):
 
 
 def graham_cache(con, figure):
-    """Supply the same statements and closes to tests that build the screen's caches directly."""
-    from data_utils import load_figure_basis
-    from test_data_checks import FakeClient
-
-    con.execute(f"""CREATE VIEW key_metrics AS SELECT symbol, 'FY' AS period, filing_epoch AS dateEpoch,
-                    reportedCurrency, marketCap, {figure} FROM metrics_cache""")
-    con.execute("CREATE VIEW profile AS SELECT symbol, currency FROM ccy_map")
-    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, close DOUBLE)")
-    rows_graham(con, figure)
-    bound = "current_assets" if figure == "grahamNetNet" else "graham_number"
-    load_figure_basis(FakeClient(con), con, bound, "1=1")
+    """figure_basis for a test that builds the screen's caches directly: every figure within its bound."""
+    con.execute(f"""CREATE TABLE figure_basis AS
+        SELECT symbol, filing_epoch, reportedCurrency AS reported_ccy, 1::DOUBLE AS shares,
+               greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close
+        FROM metrics_cache GROUP BY 1, 2, 3""")
 
 
 def rows_52wh(src, bars=HISTORY_BARS):
@@ -366,7 +360,8 @@ def rows_checks(src):
 # What a screen needs that the shared fixture lacks. Each topic runs on its own source_db() plus these rows.
 WAVE3_ROWS = {"52-week-high": rows_52wh, "dcf-discount": rows_dcf, "defensive-quality": rows_defensive,
               "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf, "dividend-growth": rows_dg,
-              "rising-yield": rows_ry}
+              "rising-yield": rows_ry, "graham-net-net": functools.partial(rows_graham, figure="grahamNetNet"),
+              "graham-number": functools.partial(rows_graham, figure="grahamNumber")}
 
 
 def wave3_source(topic, rows=None):

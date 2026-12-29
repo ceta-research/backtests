@@ -5091,6 +5091,12 @@ def checked_metrics_sql(*figures, age=None):
                          join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
 
 
+def refuse_cut(client, message):
+    """Raise when the plan's row cap cut the client's last query."""
+    if getattr(client, "last_query_cut", None):
+        raise RuntimeError(message)
+
+
 def largest_first(figures):
     """The ORDER BY text that takes the largest of each figure in turn, a missing one last."""
     return ", ".join(f"{c} DESC NULLS LAST" for c in figures)
@@ -5100,17 +5106,17 @@ FIGURE_MAX_MULTIPLE = 3.0
 FIGURE_CLOSE_DAYS = 12
 
 
-def load_figure_basis(client, con, bound, sym_filter_sql, verbose=False):
-    """Load one statement bound and two ways to count shares per FY metric key, including uncheckable keys."""
-    if bound == "current_assets":
+def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
+    """Load the figure's statement bound and two ways to count shares per FY metric key, including uncheckable keys."""
+    if figure == "grahamNetNet":
         amount = "totalCurrentAssets"
         value = "CASE WHEN b.amount >= 0 THEN b.amount END"
-    elif bound == "graham_number":
+    elif figure == "grahamNumber":
         amount = "totalStockholdersEquity"
         value = """CASE WHEN i.reportedCurrency = k.reported_ccy AND isfinite(i.netIncome)
                         THEN sqrt(22.5 * GREATEST(i.netIncome, 0) * GREATEST(b.amount, 0)) END"""
     else:
-        raise ValueError(f"Unknown figure bound: {bound}")
+        raise ValueError(f"No statement bound for {figure}")
 
     sql = f"""
         WITH fy AS (
@@ -5129,7 +5135,7 @@ def load_figure_basis(client, con, bound, sym_filter_sql, verbose=False):
                 ORDER BY {largest_first(('weightedAverageShsOut', 'netIncome', 'reportedCurrency'))}) = 1
         ), closes AS (
             SELECT k.symbol, k.filing_epoch, arg_max(e.close, (e.dateEpoch, e.close))::DOUBLE AS year_close
-            FROM (SELECT DISTINCT symbol, filing_epoch FROM fy) k
+            FROM fy k
             JOIN stock_eod e ON e.symbol = k.symbol
                 AND e.dateEpoch BETWEEN k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400} AND k.filing_epoch
             WHERE e.close > 0 AND isfinite(e.close)
@@ -5145,18 +5151,17 @@ def load_figure_basis(client, con, bound, sym_filter_sql, verbose=False):
         LEFT JOIN closes c ON c.symbol = k.symbol AND c.filing_epoch = k.filing_epoch
     """
     n = query_parquet(client, sql, con, "figure_basis", verbose=verbose)
-    cut = getattr(client, "last_query_cut", None)   # another test counts on the one-line form elsewhere being unique
-    if cut:
-        raise RuntimeError("The plan's row cap cut the figure basis result.")
+    refuse_cut(client, "The plan's row cap cut the figure basis result.")
     if not n:
         raise RuntimeError("The figure basis query returned no rows despite a nonempty metrics cache.")
     return n
 
 
 def figure_check_sql(figure, figure_px):
-    """The conv SELECT. Both implied totals are in the reporting currency, even on a sub-unit quote."""
+    """The topic's CTE `priced` with ruled_out and unchecked. Both implied totals are in the reporting currency (rccy),
+    even on a sub-unit quote."""
     return f"""
-        SELECT symbol, marketCap, adjClose, dr, {figure_px},
+        SELECT * EXCLUDE (bound, implied),
                COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
                bound IS NULL OR implied IS NULL AS unchecked
         FROM (
@@ -5496,8 +5501,7 @@ class LagRule:
             SELECT symbol, CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch
             FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL
             GROUP BY symbol""", con, "_first_bars", verbose=verbose)
-        if getattr(client, "last_query_cut", None):
-            raise RuntimeError("The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
+        refuse_cut(client, "The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
         if not n:
             raise RuntimeError("The first-bar query returned no dated bars.")
 

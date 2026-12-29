@@ -229,7 +229,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print("  No metrics data found.")
         return None
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
-    load_figure_basis(client, con, "current_assets", sym_filter_sql, verbose=verbose)
+    load_figure_basis(client, con, "grahamNetNet", sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Stock prices at rebalance date windows
@@ -357,8 +357,6 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Reads each FY row from the day lag rule lr-3-listed makes it readable. Finds stocks
     priced below NCAV per share from the latest available FY filing, restated
     in the price's unit by ncav_lines_sql().
-
-    The screen leaves out a line when its statements rule out its NCAV per share.
 
     Return symbol and market cap, with price divided by NCAV per share when figures is true.
     """
