@@ -22,7 +22,7 @@ import argparse
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import add_footnotes, comparable_markets
+from chart_utils import add_footnotes, comparable_markets, coverage_label
 
 import matplotlib
 matplotlib.use("Agg")
@@ -50,21 +50,6 @@ EXCHANGE_LABELS = {
     "HKSE": "Hong Kong",
     "SAO": "Brazil",
     "TAI_TWO": "Taiwan",
-}
-
-EXCHANGE_COVERAGE = {
-    "NYSE_NASDAQ_AMEX": "NYSE+NASDAQ+AMEX, 2000–2025",
-    "TSX": "TSX, 2000–2025",
-    "LSE": "LSE, 2022–2025",
-    "JPX": "JPX, 2014–2025",
-    "NSE": "NSE, 2022–2025",
-    "XETRA": "XETRA, 2015–2025",
-    "SHZ_SHH": "SHZ+SHH, 2014–2025",
-    "KSC": "KSC, 2014–2025",
-    "STO": "STO, 2014–2025",
-    "HKSE": "HKSE, 2014–2025",
-    "SAO": "SAO, 2014–2025",
-    "TAI_TWO": "TAI+TWO, 2014–2025",
 }
 
 # Colour scheme
@@ -145,12 +130,13 @@ def chart_car_by_dip(data, output_dir, exchange_label="US",
 
     metrics = data.get("car_metrics", {})
     n_total = metrics.get("overall", {}).get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
     active = get_active_dip_categories(metrics)
 
     if not active:
         print(f"  Skipping {exchange_label}: no dip categories with n >= {MIN_N_FOR_CHART}")
         return
+
+    coverage = coverage_label(data, exchange_key)
 
     # Build CAR arrays for each active category
     car_data = {}
@@ -211,12 +197,12 @@ def chart_car_progression(data, output_dir, exchange_label="US",
 
     metrics = data.get("car_metrics", {})
     n_total = metrics.get("overall", {}).get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
     active = get_active_dip_categories(metrics)
 
     if not active:
         return
 
+    coverage = coverage_label(data, exchange_key)
     fig, ax = plt.subplots(figsize=(9, 5))
 
     for cat in active:
