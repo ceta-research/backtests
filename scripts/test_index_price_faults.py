@@ -111,6 +111,8 @@ LIVE_ONLY = {("BBBY", "2016-12-19"), ("KMG", "2006-08-10"), ("XOXO", "2001-12-17
              ("SOV", "2009-01-29")}   # a run after April 2026 prices these
 GONE = {"SP500": {("ATVI", "2023-10-17"), ("WBA", "2025-08-28")},
         "NDX": {("SGEN", "2023-12-18"), ("SPLK", "2024-03-18")}}   # the last trade came before T+0
+LAST_WINDOW = {"SP500": {("HOT", "2016-09-22"): 0, ("ABMD", "2022-12-21"): 0},
+               "NDX": {("ATVI", "2023-07-17"): 21}}   # the last window a trade reaches
 
 
 def the_faults_found_are_all_named():
@@ -180,7 +182,9 @@ def a_days_twin_bars_give_the_same_one_each_time():
 def bars_after_the_last_trade_are_no_price():
     traded, *after = days(3)   # ABMD, 21 December 2022: bought out, then the last price again
     bars = [("X", d.isoformat(), 381.02, 381.02, volume) for d, volume in zip((traded, *after), (20612257.0, 0.0, None))]
-    same(backtest.fetch_prices(Warehouse(bars), ["X"], "SPY")[0], {"X": {traded: 381.02}})
+    bars += [("SPY", d.isoformat(), 380.0, 380.0, 5.0) for d in days(3)]   # still trading
+    same(backtest.fetch_prices(Warehouse(bars), ["X"], "SPY")[0],
+         {"X": {traded: 381.02}, "SPY": dict.fromkeys(days(3), 380.0)})
     halt = [("X", d.isoformat(), p, p, v) for d, p, v in zip(days(3), (3.91, 3.91, 0.11), (5.0, 0.0, 7.0))]
     same(backtest.fetch_prices(Warehouse(halt), ["X"], "SPY")[0], {"X": dict(zip(days(3), (3.91, 3.91, 0.11)))})
 
@@ -223,10 +227,13 @@ def a_run_leaves_a_faulty_event_out_of_every_figure():
 def committed_results_leave_the_faults_out():
     for slug, want in COMMITTED.items():
         with open(TOPIC / "results" / f"event_returns_{slug}.csv", newline="") as f:
-            rows = {(r["symbol"], r["event_date"]) for r in csv.DictReader(f)}
+            rows = {(r["symbol"], r["event_date"]): r for r in csv.DictReader(f)}
         excluded = json.loads((TOPIC / "results" / f"results_{slug}.json").read_text())["excluded_events"]
         same(sorted((e["symbol"], e["event_date"]) for e in excluded), sorted(want))
-        same((rows & (want | GONE[slug]), [r for r in rows if price_faults.known_fault(*r)]), (set(), []))
+        same((rows.keys() & (want | GONE[slug]), [r for r in rows if price_faults.known_fault(*r)]), (set(), []))
+        for event, last in LAST_WINDOW[slug].items():
+            for w in backtest.WINDOWS:
+                same([rows[event][f"{kind}_T{w}"] == "None" for kind in ("ret", "bench", "car")], [w > last] * 3)
         for e in excluded:
             known = price_faults.known_fault(e["symbol"], e["event_date"])
             same(e["fault"], known or e["fault"])
