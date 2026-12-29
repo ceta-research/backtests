@@ -188,7 +188,7 @@ PRIOR_CALL = "prior_fy_sql("
 YEARS_READ = {t: ("year_chain_sql(", chain_edit) if t in YEAR_CHAINS else (PRIOR_CALL, prior_edit) for t in PAIRED}
 # The topics whose results record the lines with no year before.
 GUARDED = (*PAIRED, "low-debt", "dividend-sustainability", "piotroski", *F_SCORES)
-INC, CASH, UP, NO_GROWTH_TEST = "income_statement", "cash_flow_statement", (6.0, 5.0, 4.0, 3.0, 2.0, 1.0), "? IS NOT NULL"
+INC, UP, NO_GROWTH_TEST = "income_statement", (6.0, 5.0, 4.0, 3.0, 2.0, 1.0), "? IS NOT NULL"
 
 
 def flat(*pairs):
@@ -206,7 +206,7 @@ PICKS = {
     "small-cap": (INC, "revenue", [((1160, 1000), True), ((1140, 1000), False), ((5900, 1000), True), ((6100, 1000), False)]),
     "earnings-consistency": (INC, "netIncome", [(UP, True), ((5, 5, 4, 3), False), ((6, 4, 4, 3), False), ((6, 5, 3, 3), False),
                                                 ((6, 5, 4, 0), False)]),
-    "fcf-compounders": (CASH, "freeCashFlow", [
+    "fcf-compounders": ("cash_flow_statement", "freeCashFlow", [
         (UP, True), *((flat(k), True) for k in range(5)), *((flat(*two), False) for two in itertools.combinations(range(5), 2)),
         ((6, 5, 4, 3, 2, 0), False)]),
     "ocf-growth": (INC, "netIncome", [((1.29, 1), True), ((1.31, 1), False), ((0.5, 1), True)])}     # its cash flow is up 30%
