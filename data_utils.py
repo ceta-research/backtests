@@ -5104,51 +5104,72 @@ def largest_first(figures):
 
 FIGURE_MAX_MULTIPLE = 3.0
 FIGURE_CLOSE_DAYS = 12
+FIGURE_FX_DAYS = 7
+
+
+def _fy_statement_sql(table, figures):
+    """A CTE body: each `fy` key's one statement row, its own currency's first, with same_ccy when it is."""
+    return f"""
+            SELECT k.*, s.reportedCurrency = k.reported_ccy AS same_ccy,
+                   {", ".join(f"s.{c}::DOUBLE AS {c}" for c in figures)}
+            FROM fy k JOIN {table} s ON s.symbol = k.symbol AND s.dateEpoch = k.filing_epoch AND s.period = 'FY'
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy
+                ORDER BY same_ccy DESC NULLS LAST, {largest_first([f"s.{c}" for c in figures])}) = 1"""
 
 
 def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
-    """Load the figure's statement bound and two ways to count shares per FY metric key, including uncheckable keys."""
+    """Load the figure's statement bound and two ways to count shares per FY metric key, including uncheckable keys:
+    the statement's shares, and the year-end close in the reporting currency at the year end's own rate."""
     if figure == "grahamNetNet":
         amount = "totalCurrentAssets"
         value = "CASE WHEN b.amount >= 0 THEN b.amount END"
     elif figure == "grahamNumber":
         amount = "totalStockholdersEquity"
-        value = """CASE WHEN i.reportedCurrency = k.reported_ccy AND isfinite(i.netIncome)
+        value = """CASE WHEN i.same_ccy AND isfinite(i.netIncome)
                         THEN sqrt(22.5 * GREATEST(i.netIncome, 0) * GREATEST(b.amount, 0)) END"""
     else:
         raise ValueError(f"No statement bound for {figure}")
 
+    units = " ".join(f"WHEN '{c}' THEN 100" for c in SUBUNIT_CURRENCY)
     sql = f"""
         WITH fy AS (
             SELECT DISTINCT symbol, dateEpoch::BIGINT AS filing_epoch, reportedCurrency AS reported_ccy
             FROM key_metrics WHERE ({sym_filter_sql}) AND period = 'FY'
         ), balances AS (
-            SELECT symbol, dateEpoch, reportedCurrency, {amount}::DOUBLE AS amount
-            FROM balance_sheet WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, dateEpoch
-                ORDER BY {largest_first((amount, 'reportedCurrency'))}) = 1
-        ), incomes AS (
-            SELECT symbol, dateEpoch, reportedCurrency, netIncome::DOUBLE AS netIncome,
-                   weightedAverageShsOut::DOUBLE AS shares
-            FROM income_statement WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, dateEpoch
-                ORDER BY {largest_first(('weightedAverageShsOut', 'netIncome', 'reportedCurrency'))}) = 1
+            SELECT * RENAME ({amount} AS amount) FROM ({_fy_statement_sql("balance_sheet", [amount])})
+        ), incomes AS ({_fy_statement_sql("income_statement", ["weightedAverageShsOut", "netIncome"])}
+        ), quotes AS (
+            SELECT symbol, {_ccy_sql("MAX(currency)")} AS quote, CASE MAX(currency) {units} ELSE 1 END AS units
+            FROM profile WHERE symbol IN (SELECT symbol FROM fy) GROUP BY symbol
         ), closes AS (
-            SELECT k.symbol, k.filing_epoch, arg_max(e.close, (e.dateEpoch, e.close))::DOUBLE AS year_close
-            FROM fy k
+            SELECT k.*, any_value(q.quote) AS quote,
+                   arg_max(e.close, (e.dateEpoch, e.close))::DOUBLE / any_value(q.units) AS close
+            FROM fy k JOIN quotes q ON q.symbol = k.symbol
             JOIN stock_eod e ON e.symbol = k.symbol
                 AND e.dateEpoch BETWEEN k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400} AND k.filing_epoch
             WHERE e.close > 0 AND isfinite(e.close)
-            GROUP BY k.symbol, k.filing_epoch
+            GROUP BY k.symbol, k.filing_epoch, k.reported_ccy
+        ), rates AS (
+            SELECT SUBSTR(symbol, 4) AS ccy, dateEpoch::BIGINT AS fx_epoch, MAX(close)::DOUBLE AS per_usd
+            FROM forex_prices_daily WHERE symbol LIKE 'USD___' AND close > 0 AND isfinite(close)
+            GROUP BY symbol, dateEpoch
+        ), reported AS (
+            SELECT c.*, CASE WHEN c.reported_ccy = 'USD' THEN 1
+                             WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END AS r_usd
+            FROM closes c ASOF LEFT JOIN rates f ON f.ccy = c.reported_ccy AND c.filing_epoch >= f.fx_epoch
+        ), year_closes AS (
+            SELECT c.symbol, c.filing_epoch, c.reported_ccy, c.close * CASE WHEN c.quote = c.reported_ccy THEN 1
+                   ELSE c.r_usd / CASE WHEN c.quote = 'USD' THEN 1
+                                       WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END
+                   END AS year_close
+            FROM reported c ASOF LEFT JOIN rates f ON f.ccy = c.quote AND c.filing_epoch >= f.fx_epoch
         )
-        SELECT k.*, i.shares,
-               CASE WHEN b.reportedCurrency = k.reported_ccy AND isfinite(b.amount)
-                    THEN {value} END AS bound,
-               c.year_close
+        SELECT k.*, i.weightedAverageShsOut AS shares,
+               CASE WHEN b.same_ccy AND isfinite(b.amount) THEN {value} END AS bound, c.year_close
         FROM fy k
-        LEFT JOIN balances b ON b.symbol = k.symbol AND b.dateEpoch = k.filing_epoch
-        LEFT JOIN incomes i ON i.symbol = k.symbol AND i.dateEpoch = k.filing_epoch
-        LEFT JOIN closes c ON c.symbol = k.symbol AND c.filing_epoch = k.filing_epoch
+        LEFT JOIN balances b USING (symbol, filing_epoch, reported_ccy)
+        LEFT JOIN incomes i USING (symbol, filing_epoch, reported_ccy)
+        LEFT JOIN year_closes c USING (symbol, filing_epoch, reported_ccy)
     """
     n = query_parquet(client, sql, con, "figure_basis", verbose=verbose)
     refuse_cut(client, "The plan's row cap cut the figure basis result.")
@@ -5157,17 +5178,17 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
     return n
 
 
-def figure_check_sql(figure, figure_px):
-    """The topic's CTE `priced` with ruled_out and unchecked. Both implied totals are in the reporting currency (rccy),
-    even on a sub-unit quote."""
+def figure_check_sql(figure):
+    """The topic's CTE `priced` with ruled_out and unchecked. The figure, the bound, marketCap and year_close are all in
+    the reporting currency (rccy)."""
     return f"""
         SELECT * EXCLUDE (bound, implied),
                COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
                bound IS NULL OR implied IS NULL AS unchecked
         FROM (
-            SELECT p.*, b.bound, GREATEST(
-                CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN p.{figure} * b.shares END,
-                p.{figure_px} * p.marketCap / b.year_close
+            SELECT p.*, b.bound, p.{figure} * GREATEST(
+                CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN b.shares END,
+                CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END
             ) AS implied
             FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
                 AND b.reported_ccy IS NOT DISTINCT FROM p.rccy

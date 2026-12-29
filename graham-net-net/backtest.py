@@ -335,7 +335,7 @@ def ncav_lines_sql(target_date, mktcap_min):
                      END AS ncav_px
             FROM br
         ),
-        conv AS ({figure_check_sql("grahamNetNet", "ncav_px")})
+        conv AS ({figure_check_sql("grahamNetNet")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 

@@ -79,6 +79,14 @@ CASES = {
     "PENCEX": ({"quote": "GBp", "ccy": "GBP", "price": 500.0, "bars": [(FY, 500.0, 500.0)], "cap": 2e9}, OUT),
     "RUPEE": ({"ccy": "INR", "fig": 750.0, "cap": 500e6 * 75, "bound": 75e9}, IN),
     "RUPEEX": ({"ccy": "INR", "fig": 750.0, "cap": 2e9 * 75, "bound": 75e9}, OUT),
+    # the lira goes from 5 to 20 a dollar between the year end and the rebalance: the year end's rate gives the count
+    "DRIFT": ({"quote": "TRY", "price": 40.0, "bars": [(FY, 25.0, 25.0)]}, IN),
+    "DRIFTX": ({"ccy": "TRY", "fig": 200.0, "cap": 1e10, "bound": 2e10}, OUT),
+    # a rate 7 days old still serves, one 8 days old doesn't, on either side of the pair
+    "RATE7": ({"ccy": "PLN", "fig": 40.0, "cap": 8e9, "bound": 4e9}, OUT),
+    "RATE8": ({"ccy": "CZK", "fig": 40.0, "cap": 8e9, "bound": 4e9}, IN),
+    "QUOTE7": ({"quote": "PLN", "price": 20.0, "cap": 2e9, "bars": [(FY, 20.0, 20.0)]}, OUT),
+    "QUOTE8": ({"quote": "CZK", "price": 20.0, "cap": 2e9, "bars": [(FY, 20.0, 20.0)]}, IN),
     # the year-end close: close and not adjClose, the newest in the 12 days to the period end
     "ADJ": ({"bars": [(FY, 5.0, 1.0)]}, IN),
     "DAY12": ({"bars": [(days(-12), 1.0, 1.0)]}, OUT),
@@ -88,10 +96,14 @@ CASES = {
     "ZEROCL": ({"shares": None, "bars": [(days(-1), 5.0, 5.0), (FY, 0.0, 0.0)]}, IN),
     # a statement in another currency than the figure is no bound
     "CCYBAL": ({"balance_ccy": "EUR", "bound": 1e6}, UNCHECKED),
+    # and one beside it in the figure's own currency still is
+    "TWOBAL": ({"bound": 1e6, "second": {"balance_ccy": "EUR", "income_ccy": "EUR", "bound": 1e12}}, OUT),
+    "TWOINC": ({"second": {"income_ccy": "EUR", "shares": 900e6}}, IN),
     # unusable numbers switch off their own count or bound
     **{f"SH{k}": ({"shares": v}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -400e6))},
     **{f"SX{k}": ({"shares": v, "cap": 2e9}, OUT) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -1.0))},
     **{f"CL{k}": ({"bars": [(FY, v, v)]}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("NEG", -5.0))},
+    **{f"CAP{k}": ({"cap": v}, IN) for k, v in (("NAN", NAN), ("INF", INF))},
     "NEGALONE": ({"shares": -100e6, **NO_BARS}, UNCHECKED),
     # the latest filing decides, and only its own statements test it
     "LASTBAD": ({"cap": 2e9, "older": {}}, OUT),
@@ -180,6 +192,9 @@ class Source:
         self.fy(sym, spec, fy)
         if "older" in s:
             self.fy(sym, s["older"], OLD_FY)
+        if "second" in s:
+            self.fy(sym, s["second"], fy)
+            self.rows["key_metrics"].pop()
         if "quarter" in s:
             self.fy(sym, s["quarter"], fy, period="Q4")
         for d, close, adj in s["bars"]:
@@ -187,8 +202,10 @@ class Source:
         self.bar(sym, (day or DAY[self.topic]) + timedelta(days=1), s["price"])
 
     def fx(self, day):
-        for ccy, rate in (("INR", 75.0), ("TWD", 30.0), ("EUR", 0.9)):
-            self.rows["forex_prices_daily"].append((f"USD{ccy}", day, ep(day), rate))
+        for ccy, rate, year_end, age in (("INR", 75.0, 75.0, 0), ("TWD", 30.0, 30.0, 0), ("EUR", 0.9, 0.9, 0),
+                                         ("TRY", 20.0, 5.0, 0), ("PLN", 4.0, 4.0, 7), ("CZK", 4.0, 4.0, 8)):
+            for d, x in ((day, rate), (days(-age), year_end)):
+                self.rows["forex_prices_daily"].append((f"USD{ccy}", d, ep(d), x))
 
     def db(self, backwards=False):
         con = duckdb.connect()
@@ -369,13 +386,13 @@ def caught(found, wanted):
 # ---- every rule can fail: name -> (topics, [(anchor, its replacement)], what a failure must say)
 FIG = {NET: "ncav", GN: "gn"}
 BOTH = (NET, GN)
-BALANCE = "FROM balance_sheet WHERE period = 'FY' AND"
-INCOME = "FROM income_statement WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)"
+QUARTER = " AND s.period = 'FY'"
 MUTANTS = {
-    "no statement-share count": (BOTH, [("THEN p.{figure} * b.shares END", "THEN NULL::DOUBLE END")], "SHARES: in"),
-    "no cap / close count": (BOTH, [("p.{figure_px} * p.marketCap / b.year_close", "NULL::DOUBLE")], "SPLIT: in"),
-    "bound from the parts": ((NET,), [('amount = "totalCurrentAssets"', 'amount = "(cashAndShortTermInvestments'
-                                       ' + netReceivables + inventory + 0 * totalCurrentAssets)"')], "LOANLIKE: in"),
+    "no statement-share count": (BOTH, [("isfinite(b.shares) THEN b.shares END", "isfinite(b.shares) THEN NULL::DOUBLE END")], "SHARES: in"),
+    "no cap / close count": (BOTH, [("p.marketCap / b.year_close", "NULL::DOUBLE")], "SPLIT: in"),
+    "bound from the parts": ((NET,), [('_fy_statement_sql("balance_sheet", [amount])', '_fy_statement_sql("balance_sheet",'
+                                       ' [amount]).replace("s.totalCurrentAssets::DOUBLE", "(s.cashAndShortTermInvestments'
+                                       ' + s.netReceivables + s.inventory)")')], "LOANLIKE: in"),
     "limit 2": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 2.0")], "AT3S: out"),
     "limit 10": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 10.0")], "OVERC: in"),
     "no room for rounding": ((NET,), [(" * (1 + 1e-9)", "")], "DECI: out"),
@@ -384,11 +401,22 @@ MUTANTS = {
                                                      " AS implied\n")], "CAPOUT: unchecked"),
     "a loss read as income": ((GN,), [("GREATEST(i.netIncome, 0)", "abs(i.netIncome)")], "LOSS: in"),
     "negative equity read as equity": ((GN,), [("GREATEST(b.amount, 0)", "abs(b.amount)")], "NEGEQ: in"),
-    "missing income read as zero": ((GN,), [("AND isfinite(i.netIncome)", "")], "NONI: out"),
+    "missing income read as zero": ((GN,), [(" AND isfinite(i.netIncome)", "")], "NONI: out"),
     "missing equity read as zero": ((GN,), [("AND isfinite(b.amount)", "")], "NOEQ: out"),
     "a NaN bound": ((NET,), [("AND isfinite(b.amount)", "")], "CANAN: in"),
     "negative assets as a bound": ((NET,), [("CASE WHEN b.amount >= 0 THEN b.amount END", "b.amount")], "CANEG: out"),
-    "the figure in its own unit": (BOTH, [("p.{figure_px} * p.marketCap", "p.{figure} * p.marketCap")], "PENCEX: in"),
+    "pence read as pounds": (BOTH, [("THEN 100\" for c in", "THEN 1\" for c in")], "PENCEX: in"),
+    "no exchange rate": (BOTH, [("CASE WHEN c.quote = c.reported_ccy THEN 1", "CASE WHEN TRUE THEN 1")], "RUPEE: out"),
+    "a rate of any age for the reporting currency": (BOTH, [(
+        "WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END AS r_usd",
+        "WHEN TRUE THEN f.per_usd END AS r_usd")], "RATE8: out"),
+    "a rate of any age for the quote": (BOTH, [(
+        "WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END\n",
+        "WHEN TRUE THEN f.per_usd END\n")], "QUOTE8: out"),
+    "a rate 6 days old at most": (BOTH, [("FIGURE_FX_DAYS = 7", "FIGURE_FX_DAYS = 6")], "RATE7: in"),
+    "a NaN or infinite cap": (BOTH, [("CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END",
+                                     "p.marketCap / b.year_close")], "CAPNAN: out"),
+    "any currency's statement first": (BOTH, [("same_ccy DESC NULLS LAST, ", "")], "TWOBAL: unchecked"),
     "adjClose at the year end": (BOTH, [("arg_max(e.close, (", "arg_max(e.adjClose, (")], "ADJ: out"),
     "an 11-day window": (BOTH, [("FIGURE_CLOSE_DAYS = 12", "FIGURE_CLOSE_DAYS = 11")], "DAY12: in"),
     "a 13-day window": (BOTH, [("FIGURE_CLOSE_DAYS = 12", "FIGURE_CLOSE_DAYS = 13")], "DAY13: out"),
@@ -408,17 +436,14 @@ MUTANTS = {
         (topic,), [(f"{last} DESC NULLS LAST,\n                    reportedCurrency DESC NULLS LAST) AS rn",
                     f"{last} DESC NULLS LAST) AS rn")], "follows the row order")
        for topic, last in ((NET, "marketCap"), (GN, "grahamNumber"))},
-    "a quarter's balance sheet": (BOTH, [(BALANCE, "FROM balance_sheet WHERE")], "QUARTERX: in"),
-    "a quarter's income": (BOTH, [(INCOME, INCOME.replace("period = 'FY' AND ", ""))], "QUARTER: out"),
-    "every balance row": (BOTH, [("largest_first((amount, 'reportedCurrency'))}) = 1", "largest_first((amount,"
-                                  " 'reportedCurrency'))}) >= 1")], "conv rows"),
-    "every income row": (BOTH, [("'netIncome', 'reportedCurrency'))}) = 1", "'netIncome', 'reportedCurrency'))}) >= 1")],
-                         "conv rows"),
+    "a quarter's balance sheet": (BOTH, [(QUARTER, "")], "QUARTERX: in"),
+    "a quarter's income": (BOTH, [(QUARTER, "")], "QUARTER: out"),
+    "every statement row": (BOTH, [("for c in figures])}) = 1", "for c in figures])}) >= 1")], "conv rows"),
     "a cut result passes": (BOTH, [('if getattr(client, "last_query_cut", None):', "if False:")], "a cut result"),
     "an empty result passes": (BOTH, [('    if not n:\n        raise RuntimeError("The figure', '    if False:\n        raise'
                                        ' RuntimeError("The figure')], "an empty file"),
-    "a balance sheet in another currency": (BOTH, [("b.reportedCurrency = k.reported_ccy AND", "")], "CCYBAL: out"),
-    "income in another currency": ((GN,), [("i.reportedCurrency = k.reported_ccy AND", "")], "INCCCY: out"),
+    "a balance sheet in another currency": (BOTH, [("b.same_ccy AND", "")], "CCYBAL: out"),
+    "income in another currency": ((GN,), [("i.same_ccy AND", "")], "INCCCY: out"),
     "a negative share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "isfinite(b.shares)")], "NEGALONE: in"),
     "an infinite share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "b.shares > 0")], "SHINF: out"),
     "lines above their figure counted": (BOTH, [("FROM conv WHERE adjClose < {figure_px}", "FROM conv")], "counts ("),

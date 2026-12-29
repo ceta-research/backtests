@@ -295,7 +295,7 @@ def gn_lines_sql(target_date, mktcap_min):
                      END AS gn_px
             FROM br
         ),
-        conv AS ({figure_check_sql("grahamNumber", "gn_px")})
+        conv AS ({figure_check_sql("grahamNumber")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
