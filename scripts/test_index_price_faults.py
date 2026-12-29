@@ -161,6 +161,7 @@ def both_prices_come_from_one_bar():
     same(backtest.fetch_prices(client, ["X"], "SPY"),
          ({"X": {a: 10.0}, "SPY": {a: 4.0}}, {"X": {a: 20.0}, "SPY": {a: 5.0}}))
     assert "close" in client.sql[0].split("FROM")[0].replace("adjClose", ""), client.sql[0]
+    assert client.sql[0].split("ORDER BY")[1].split() == ["symbol,", "date,", "adjClose,", "close"], "a day's twin bars can swap"
     same(backtest.fetch_prices(Client([], []), ["X"], "SPY"), ({}, {}))
 
 
