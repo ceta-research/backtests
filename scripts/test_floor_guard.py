@@ -70,6 +70,7 @@ import json
 import pathlib
 import sys
 import traceback
+from types import SimpleNamespace
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
@@ -312,8 +313,8 @@ def drive_graham_timing(mod, stubs, symbols, verbose):
     """graham-timing drives its OWN connection, so the seam is one level up.
 
     run_backtest(exchanges, ...) builds a CetaResearch client, generates its own
-    rebalance dates and opens a DuckDB via fetch_data_via_api. Stub those four
-    and the period loop below them is the same screen/price loop as everywhere
+    rebalance dates and opens a DuckDB via fetch_data_via_api. Stub those four,
+    and the known-defect block it reads off that DuckDB, and the period loop below them is the same screen/price loop as everywhere
     else. It returns a metrics dict rather than a list, with the per-period
     records under 'period_data'.
     """
@@ -321,6 +322,7 @@ def drive_graham_timing(mod, stubs, symbols, verbose):
     mod.fetch_data_via_api = lambda *a, **k: stubs
     mod.generate_rebalance_dates = lambda *a, **k: [ENTRY, EXIT]
     mod.get_mktcap_threshold = lambda *a, **k: 0.0
+    mod.known_defects = SimpleNamespace(results_block=lambda con: {})
     res = mod.run_backtest(["NYSE"], apply_costs=False, verbose=verbose)
     return (res or {}).get("period_data", [])
 

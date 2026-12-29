@@ -387,7 +387,7 @@ def classify_failures(src):
 def stock_python_failures(src):
     """The script runs by path on a Python with no site packages."""
     with tempfile.TemporaryDirectory() as tmp:
-        for name in (CU, "data_utils.py"):
+        for name in (CU, "data_utils.py", "known_defects.py", "known_defect_ranges.py"):
             os.symlink(os.path.join(ROOT, name), os.path.join(tmp, name))
         script = write(os.path.join(tmp, "scripts", "classify_chart_bug.py"), src)
         run = run_stock_python(script)
