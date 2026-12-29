@@ -1534,8 +1534,9 @@ def guard_block(mod, topic):
     for t in FY_TABLES:
         rows[t] = [{**r, "reportedCurrency": "EUR"} if (r["symbol"], r["date"]) == (line, before) else r for r in rows[t]]
     blocks, mod.MIN_STOCKS, by_main = [], 1, topic in SHARED_AGE or not hasattr(mod, "run_single")
-    days, screen = [], mod.screen_stocks
+    days = []
     if topic in ("cash-conversion", "margin-expansion"):    # their files list no rebalance dates
+        screen = mod.screen_stocks
         mod.screen_stocks = lambda con, day, *a, **k: days.append(day.isoformat()) or screen(con, day, *a, **k)
     kwargs = {} if by_main else screens._accepted_kwargs(mod.run_single, {
         "win": du.RunWindow.typed(2020), "data_checks": "uncapped", "mktcap_min": get_mktcap_threshold(["NYSE"]),
