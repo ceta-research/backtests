@@ -30,6 +30,9 @@ from chart_utils import (_US_RESULT_KEYS, _benchmark_names, _benchmark_series,  
                          _recorded_benchmark_is_spy)
 
 US_KEYS = {*_US_RESULT_KEYS, "NASDAQ", "AMEX"}
+NOT_LOCAL = {*US_KEYS, "Global"}   # Global: --global as one combined universe, run against SPY
+# a string that ends in the file's name: a comment can name it to say the charts don't read it
+READS_COMPARISON = re.compile(r"""exchange_comparison\.json["']""")
 # Benchmark-awareness is spelled at least eight different ways across topics.
 # Every spelling missing from this list becomes a FALSE POSITIVE: the topic is
 # already correct but gets reported MISLABEL, and "fixing" it wastes a rerun.
@@ -72,9 +75,9 @@ def market_entries(d):
 
 
 def split_markets(entries):
-    """(the first US entry with a benchmark series, or None; the non-US entries)."""
+    """(the first US entry with a benchmark series, or None; the entries of single non-US markets)."""
     us = next((v for k, v in entries.items() if k in US_KEYS and bench_series(v)), None)
-    return us, {k: v for k, v in entries.items() if k not in US_KEYS}
+    return us, {k: v for k, v in entries.items() if k not in NOT_LOCAL}
 
 
 def series_differ(a, b):
@@ -170,11 +173,11 @@ def classify(topic):
     src = open(path).read()
     # Data first. Where the charts read a stale comparison file, the labels are currently
     # honest and the fix is a rerun, not an edit, whatever the code shape says.
-    if "exchange_comparison" in src:
+    if READS_COMPARISON.search(src):
         stale, n_local, n_ident = comparison_is_stale(topic)
         if stale:
             return "STALE_RESULTS", [f"{n_ident} of {n_local + n_ident} non-US series are "
-                                     f"identical to the US one: rerun --global BEFORE relabelling"]
+                                     f"identical to the US one: rerun the comparison file BEFORE relabelling"]
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -248,7 +251,7 @@ def main():
             print(f"      {r}")
     if out["STALE_RESULTS"]:
         print("\nDO NOT RELABEL THESE. Their charts read a pre-local-benchmark file, so")
-        print("'S&P 500' is currently TRUE. Rerun --global first; a label edit here lies:")
+        print("'S&P 500' is currently TRUE. Rerun that file first; a label edit here lies:")
         for topic, _, reasons in out["STALE_RESULTS"]:
             print(f"  {topic:<24}{reasons[0] if reasons else ''}")
 
