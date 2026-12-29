@@ -248,8 +248,13 @@ def quote_failures(m=du):
     for vol in (0.0, None, -1.0):
         rows = line("A", [10.0] * 3) + [("A", day(3 + i), p, vol) for i, p in enumerate((13.0, 13.01, 7.7, 7.6))]
         same(f, f"quotes about 1.3x, volume {vol}", left_out(m, rows), [("A", day(4), 13.01), ("A", day(6), 7.6)])
-    # 1.3 x 1.4 falls just under 1.82 in floating point
+    # 1.3 x 1.4 falls just under 1.82 in floating point, and 2.47 / 1.90 just over 1.3
     same(f, "2680.HK, exactly 1.3x", left_out(m, line("2680.HK", [1.4]) + [("2680.HK", day(1), 1.82, 0.0)]), [])
+    for cents in range(10, 2000, 10):   # every bound a two-decimal price can sit on, both ways: 2.47 / 1.90 rounds over
+        p, q = cents / 100, cents * 13 / 1000
+        if left_out(m, line("A", [p]) + [("A", day(1), q, 0.0)]) or left_out(m, line("A", [q]) + [("A", day(1), p, 0.0)]):
+            f.append(f"exactly 1.3x between {p} and {q} left out")
+            break
     return f
 
 
@@ -308,6 +313,9 @@ def stats_failures(m=du):
     same(f, "rows and kept", (stats.get("rows"), stats.get("kept")), (len(rows), len(kept)))
     same(f, "reasons", sum(stats.get(k, 0) for k in REASONS), len(rows) - len(kept))
     same(f, "nonpositive", stats.get("nonpositive"), 3)
+    for bad in (float("nan"), float("inf")):   # DuckDB orders nan above every number
+        kept, s = built(m, line("A", [bad, 5.0, 5.0]))
+        same(f, f"a price of {bad}", ([k[2] for k in kept], s["nonpositive"]), ([5.0, 5.0], 1))
     if not all(stats.get(k) for k in REASONS):
         f.append(f"a reason never met: {stats}")
     quoted = line("O'K.L", [10.0] * 4 + [31.0])
@@ -335,6 +343,9 @@ def refusal_failures(m=du):
     refused("dc-4", source(rows), m.DATA_CHECKS_V4, "dc-4")
     refused("no such price", source(rows), v5, "open", price="open")
     refused("the table as its own source", source(rows), v5, "prices_cache", table="prices_cache")
+    con = source(rows)
+    con.execute("ALTER TABLE prices_cache ADD COLUMN rowid INTEGER DEFAULT 1")
+    refused("a rowid column", con, v5, "rowid")
     con = duckdb.connect()
     con.execute("CREATE TABLE prices_cache(dummy INTEGER)")
     refused("an empty fetch", con, v5, "trade_epoch")
@@ -446,19 +457,20 @@ MUTANTS = {
                           "GROUP BY trade_epoch"),
     "benchmark tested": ("closed days", 'FROM {source} p WHERE {nonbench}"""', 'FROM {source} p"""'),
     "one reference date": ("spikes", '"spike_dates": 5', '"spike_dates": 1'),
-    "one agreeing price suffices": ("spikes", "{c['spike_ratio']}, 1, -1)", "{c['spike_ratio']}, {c['spike_dates']}, -1)"),
-    "all prices must agree": ("spikes", "{c['spike_ratio']}, 1, -1)", "{c['spike_ratio']}, 0, -1)"),
+    "one agreeing price suffices": ("spikes", "c['spike_ratio'])}, 1, -1)", "c['spike_ratio'])}, {c['spike_dates']}, -1)"),
+    "all prices must agree": ("spikes", "c['spike_ratio'])}, 1, -1)", "c['spike_ratio'])}, 0, -1)"),
     "quotes vote on trades": ("quotes", '_signal_history("trades", c)',
                               '_signal_history("(SELECT * FROM _sp_rows WHERE reason IS NULL)", c)'),
     "rejected trade vouches for quotes": ("quotes", "WHERE NOT spike GROUP BY symbol, trade_epoch",
                                          "GROUP BY symbol, trade_epoch"),
-    "three quarters must agree": ("spikes", "{c['spike_ratio']}, 1, -1)", "{c['spike_ratio']}, 1, -3)"),
-    "upward spikes only": ("spikes", "GREATEST(r.px, {px}) / LEAST(r.px, {px})", "r.px / {px}"),
-    "exclusive spike bound": ("spikes", "<= {c['spike_ratio']}, 1", "< {c['spike_ratio']}, 1"),
+    "three quarters must agree": ("spikes", "c['spike_ratio'])}, 1, -1)", "c['spike_ratio'])}, 1, -3)"),
+    "upward spikes only": ("spikes", "GREATEST({a}, {b}) / LEAST({a}, {b})", "{a} / {b}"),
+    "exclusive spike bound": ("spikes", "ratio * (1 + 1e-9)", "ratio * (1 - 1e-9)"),
     "closed dates in history": ("a holiday week", "continue\n        history.append((epoch, traded))",
                                 "pass\n        history.append((epoch, traded))"),
-    "quote bound by product": ("quotes", 'GREATEST(px, last_px) / LEAST(px, last_px) > {c["quote_ratio"]}',
-                               'GREATEST(px, last_px) > {c["quote_ratio"]} * LEAST(px, last_px)'),
+    "no room for the division's rounding": ("quotes", "ratio * (1 + 1e-9)", "ratio"),
+    "a nan price passes": ("stats", " OR NOT isfinite({price}::DOUBLE)", ""),
+    "a rowid column let in": ("refusals", 'if "rowid" in columns:', "if False:"),
     "no check before the first trade": ("lines that never trade", "FROM quotes WHERE before_trade)",
                                         "FROM quotes WHERE FALSE)"),
     "use the early quote test after a halt": ("lines that never trade", "t.trade_epoch IS NULL AS before_trade",

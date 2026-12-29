@@ -934,7 +934,7 @@ DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECK
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
 # The names that carry dc-5's signal_prices rule: a topic on one ranks on the table dc.rank_table makes
 DC_SIGNAL = tuple(n for n in DC_CONFIG_NAMES if "signal_prices" in getattr(data_utils, n))
-SIGNAL_READ = re.compile(r"\b(?:FROM|JOIN)\s+signal_prices\b", re.I)
+SIGNAL_READ, CACHE_READ = (re.compile(rf"\b(?:FROM|JOIN)\s+{t}\b", re.I) for t in ("signal_prices", "prices_cache"))
 DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "FILL_HAND", "DataChecks",
             "clean_price_cache", "build_signal_prices", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
             "window_backtest", "checked_metrics_sql", "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql",
@@ -1489,19 +1489,23 @@ def _sql_strings(tree):
 
 def signal_wiring(tree):
     """Why a topic on a version with signal_prices doesn't rank on that table, or []: its fetch calls dc.rank_table
-    before check T cleans the cache by later rows, and its SQL reads the table. A topic that picks its version from
-    DATA_CHECKS_BY_VERSION shows in its results instead (factor_review.problems)."""
-    fetch = [c for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "fetch_data_via_api"
-             for c in ast.walk(n) if isinstance(c, ast.Call)]
+    before anything cleans the cache by later rows, and its own SQL outside the fetch reads that table and never the
+    cache (booking reads the cache through data_utils)."""
+    fetches = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "fetch_data_via_api"]
+    fetch = [c for n in fetches for c in ast.walk(n) if isinstance(c, ast.Call)]
+    inside = {q for n in fetches for q in _sql_strings(n)}
+    ranking = [q for q in _sql_strings(tree) if q not in inside]
     built = [c.lineno for c in fetch if ast.unparse(c.func) == "dc.rank_table"]
-    cleaned = [c.lineno for c in fetch if _callee(c) == "clean_price_cache"]
+    cleaned = [c.lineno for c in fetch if _callee(c) in ("clean_price_cache", "remove_price_oscillations")]
     out = []
     if not built:
         out.append((0, "its fetch doesn't call dc.rank_table(con, ...)"))
     elif cleaned and min(cleaned) < max(built):
-        out.append((max(built), "dc.rank_table runs after clean_price_cache, which reads later rows"))
-    if not any(SIGNAL_READ.search(q) for q in _sql_strings(tree)):
-        out.append((0, "no SQL reads signal_prices, so it ranks on a cache cleaned by later rows"))
+        out.append((max(built), "dc.rank_table runs after a cleaner that reads later rows"))
+    if not any(SIGNAL_READ.search(q) for q in ranking):
+        out.append((0, "no SQL outside the fetch reads signal_prices, so it ranks on a cache cleaned by later rows"))
+    if any(CACHE_READ.search(q) for q in ranking):
+        out.append((0, "its own SQL outside the fetch reads prices_cache, which later rows cleaned"))
     return out
 
 
@@ -1515,6 +1519,9 @@ def dc_wiring(tree, n_floors, shared=None):
     tree = with_window_run(tree, shared)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     named = {what.removeprefix("import ") for _, what in dc_uses(tree)}
+    picked = {n.slice.value for n in ast.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant)
+              and ast.unparse(n.value).endswith("DATA_CHECKS_BY_VERSION")}   # a version picked from the registry
+    signal = any("signal_prices" in data_utils.DATA_CHECKS_BY_VERSION.get(v, {}) for v in picked)
     same_bars = not named.isdisjoint(DC_SAME_BARS)
     out = [(n.lineno, "MAX_SINGLE_RETURN is still defined or read") for n in ast.walk(tree)
            if isinstance(n, ast.Name) and n.id == "MAX_SINGLE_RETURN"]
@@ -1572,7 +1579,7 @@ def dc_wiring(tree, n_floors, shared=None):
         # Gate 14 can't resolve the topic callback passed to run_leg as a parameter.
         if leg and fn == "run_backtest" and not all(passes(c, "exit_method") for c in inner):
             out.append((0, "run_leg does not forward exit_method to run_backtest"))
-    if not named.isdisjoint(DC_SIGNAL):
+    if signal or not named.isdisjoint(DC_SIGNAL):
         out += signal_wiring(tree)
     if same_bars:
         is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)

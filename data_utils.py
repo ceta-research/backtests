@@ -2190,7 +2190,7 @@ DATA_CHECKS_V5 = {**DATA_CHECKS_V4, "version": "dc-5", "signal_prices": {
              "per date. Take the median count on the last closed_day_dates open dates within closed_day_days "
              "before it. With at least closed_day_min_dates dates and a median of at least closed_day_min_ref, "
              "drop the whole date when its count is below closed_day_ratio times the median. Never use a closed "
-             "date as a reference. Drop null and nonpositive prices. For a traded row take the highest traded "
+             "date as a reference. Drop null, nonfinite and nonpositive prices. For a traded row take the highest traded "
              "price on each of the line's last spike_dates traded dates within spike_days before it, including "
              "rejected spikes. Keep the row if at least half the prices are within a factor of spike_ratio of it "
              "in either direction, including the bounds, or there are none. Before any earlier trade, apply the "
@@ -2415,6 +2415,11 @@ def _sibling_gaps(con, siblings, c):
              "sibling_close": bc, "ratio": _sig(cl / bc), "ref": _sig(ref)} for s, e, cl, b, bc, ref in rows]
 
 
+def _within(a, b, ratio):
+    """SQL: a and b, both positive, are within a factor of ratio, the bound included whatever the division rounds to."""
+    return f"GREATEST({a}, {b}) / LEAST({a}, {b}) <= {ratio * (1 + 1e-9)!r}"
+
+
 def _signal_config(cfg):
     """Check all the inputs to the lookbacks before creating any working tables."""
     version = cfg.get("version", "unknown") if isinstance(cfg, dict) else "unknown"
@@ -2466,7 +2471,7 @@ def _signal_history(rows, c):
 def _signal_spike(c):
     """SQL for row r against history f. Each in-range date votes for or against, and a tie stays."""
     def vote(px):
-        return f"IF(GREATEST(r.px, {px}) / LEAST(r.px, {px}) <= {c['spike_ratio']}, 1, -1)"
+        return f"IF({_within('r.px', px, c['spike_ratio'])}, 1, -1)"
 
     span = c["spike_days"] * LAG_DAY
     votes = [vote("f.px")]
@@ -2482,7 +2487,8 @@ def _signal_rejections(con, source, price, nonbench, c):
     con.execute(f"""CREATE TEMP TABLE _sp_rows AS
         SELECT p.rowid AS rid, symbol, trade_epoch, {price} AS px, COALESCE(volume > 0, FALSE) AS traded,
                CASE WHEN trade_epoch IN (SELECT unnest(?::BIGINT[])) THEN 'closed_day'
-                    WHEN {price} IS NULL OR {price} <= 0 THEN 'nonpositive' END AS reason
+                    WHEN {price} IS NULL OR {price} <= 0 OR NOT isfinite({price}::DOUBLE)
+                        THEN 'nonpositive' END AS reason
         FROM {source} p WHERE {nonbench}""", [list(closed)])
 
     # A rejected trade still votes on later trades, but cannot vouch for a quote.
@@ -2508,7 +2514,7 @@ def _signal_rejections(con, source, price, nonbench, c):
         UNION ALL
         SELECT rid, 'stale_quote' FROM quotes
         WHERE NOT before_trade AND age <= {c["quote_days"] * LAG_DAY}
-          AND GREATEST(px, last_px) / LEAST(px, last_px) > {c["quote_ratio"]}
+          AND NOT {_within("px", "last_px", c["quote_ratio"])}
         UNION ALL
         SELECT r.rid, 'spike' FROM early r ASOF JOIN {_signal_history("early", c)} f
           ON r.symbol = f.symbol AND r.trade_epoch > f.trade_epoch
@@ -2537,6 +2543,8 @@ def build_signal_prices(con, bench_symbols, cfg, price="close", source="prices_c
     for name in ("trade_epoch", "symbol", "volume", price):
         if name.lower() not in columns:
             raise ValueError(f"{source} is missing {name}")
+    if "rowid" in columns:   # it would hide DuckDB's own, which names each row here
+        raise ValueError(f"{source} has a rowid column")
 
     price = identifier(price)
     bench = _sql_list(str(s).strip().strip("'") for s in bench_symbols)
