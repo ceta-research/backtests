@@ -291,8 +291,12 @@ def main():
         got, err = run_main(mod, os.path.join(tmp, "full.json"), PERIODS)
         check(err is None and got and "portfolios" in got and blocks_right(got, block),
               f"a run with valid periods writes its results, its guard count and its leg's lag_rule {block}, got {got} ({err})")
-        got, err = run_main(mod, os.path.join(tmp, "rising.json"), PERIODS[2:])
-        check(err is None and blocks_right(got, block), f"a run whose benchmark never fell writes its results, got {got} ({err})")
+        limit = "if n < 2:"
+        check(src.count(limit) == 1, f"{limit} is not once in piotroski/backtest.py")
+        for text, want in ((src, True), (src.replace(limit, "if n < 3:"), False)):
+            got, err = run_main(topic_from_text(text, tmp, f"piotroski_two_{want}"), os.path.join(tmp, "rising.json"), PERIODS[2:])
+            right = err is None and "portfolios" in got and blocks_right(got, block)
+            check(right == want, f"a run of two periods whose benchmark never fell writes its results: {want} wanted, got {got} ({err})")
         src_empty = src.replace(f"    output.update({BLOCK})", f'    if "error" in output:\n        output.update({BLOCK})')
         got, err = run_main(topic_from_text(src_empty, tmp, "piotroski_block_empty"), os.path.join(tmp, "full2.json"), PERIODS)
         check(err is None and "lag_rule" not in got, f"mutant missed: the lag_rule block on an error file alone ({err})")
