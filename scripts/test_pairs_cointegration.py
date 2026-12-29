@@ -5,7 +5,8 @@
               development company leave, a line whose profile has no description stays, a fund never stands for the
               company it shares a CIK with, a bank that advises such companies stays, and --universe counts the lines
               left. A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, or that has
-              60 days or more between two bars, is in the count and in no pair.
+              60 days or more between two bars, is in the count and in no pair, and gives way to its company's other
+              line.
   2 SUMMARY   a --global run with --output writes the pairs and screening_summary.json beside them, and one that
               finds no pair or whose query fails writes neither. Every query refuses a cut result. Both topics'
               charts count the files' pairs and name their threshold, figures and dates.
@@ -59,7 +60,7 @@ FIRST = date(2024, 1, 2)
 # on another two, and a real 1.5x day on the last two
 JUMPS = {"REVA": 10.0, "REVB": 2.0, "FWDA": 0.5, "FWDB": 0.5, "RLA": 1.5, "RLB": 1.5}
 # symbol: the days its later bars move on by, so two bars stand 60 days apart (a ticker that changed hands) or 59
-GAPS = {"GAPA": 59, "GAPB": 59, "HLTA": 58, "HLTB": 58}
+GAPS = {"GAPA": 59, "GAPB": 59, "HLTA": 58, "HLTB": 58, "NEWT": 59}
 # symbol: (industry, company name, description, isFund, isEtf, cik, sector)
 BANK = "Banks - Regional"
 PROFILES = {
@@ -76,6 +77,9 @@ PROFILES = {
               SECTOR),
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
     "PFBC": (BANK, "Preferred Bank", "A bank.", False, False, "21", SECTOR),   # common stock, on ur-7's keep list
+    # a renamed company: the new ticker is the shorter one, and its bars hold another company's before a long gap
+    "OLDCO": (BANK, "Renamed Bancorp", "A bank.", False, False, "22", SECTOR),
+    "NEWT": (BANK, "Renamed Bancorp", "A bank.", False, False, "22", SECTOR),
     # Paramount's ticker, which passed to another company inside the price window (ur-7's line ends)
     "PARA": (BANK, "Paramount Bancorp", "A bank.", False, False, "20", SECTOR),
     # in the last sector: a hand-listed ADR, a partnership and a trust stay, a preferred leaves
@@ -85,13 +89,14 @@ PROFILES = {
     "PREF": ("Packaged Foods", "Ordinary Foods Preferred Stock", "Food.", False, False, "34", LAST),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
-    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR) for i, s in enumerate((*JUMPS, *GAPS))},
+    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR)
+       for i, s in enumerate((*JUMPS, "GAPA", "GAPB", "HLTA", "HLTB"))},
 }
 PROFILES["RLB"] = (None, *PROFILES["RLB"][1:])   # no industry: its pair is neither same-industry nor cross-industry
 SECOND_ROWS = ("ORDA", "BDCO")   # lines with a second, older profile row, which has no description
-PAIRS = [*itertools.combinations(("ORDA", "ORDB", "ORDCC", "PFBC"), 2), ("RLA", "RLB"), ("HLTA", "HLTB"),
+PAIRS = [*itertools.combinations(("OLDCO", "ORDA", "ORDB", "ORDCC", "PFBC"), 2), ("RLA", "RLB"), ("HLTA", "HLTB"),
          *itertools.combinations(("LPCO", "TRST", "WIMI"), 2)]
-IN_SECTOR = 4 + len(JUMPS) + len(GAPS)   # ORDA, ORDB, ORDCC, PFBC and the jump and gap lines
+IN_SECTOR = 5 + len(JUMPS) + 4   # OLDCO, ORDA, ORDB, ORDCC, PFBC, the jump lines and the gap lines but NEWT
 UNIVERSE = IN_SECTOR + 3 + 1   # and the last sector's three and UTIL
 
 
@@ -172,7 +177,7 @@ def screen_failures(src=None):
             return
         with open(summary_path) as fh:
             s = json.load(fh)
-        want = {"total_pairs": 11, "same_industry_pairs": 10, "cross_industry_pairs": 0, "universe_size": UNIVERSE,
+        want = {"total_pairs": 15, "same_industry_pairs": 14, "cross_industry_pairs": 0, "universe_size": UNIVERSE,
                 "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2 + 3, "min_correlation_threshold": 0.8,
                 "max_mktcap_ratio": 5.0, "min_common_days": 252,
                 "screen_rules": "ur-7 without its index rule", "prices_from": str(FIRST),
@@ -181,7 +186,7 @@ def screen_failures(src=None):
         if wrong:
             yield f"SUMMARY: {wrong}, want {({k: want[k] for k in wrong})}"
         sectors = []
-        for name, count, same in ((LAST, 3, 3), (SECTOR, 8, 7)):
+        for name, count, same in ((LAST, 3, 3), (SECTOR, 12, 11)):
             mine = [r for r in pairs if r["sector"] == name]
             sectors.append({"sector": name, "pair_count": count, "same_industry_count": same,
                             **correlation_figures(mine),
@@ -306,12 +311,13 @@ def cointegration_failures(src=None):
 
 
 def run_failures(mod):
-    """backtest.py's main over a client whose price query fails, a pair that can't pass and an empty list."""
-    a, b = walks(0)
-    days = [str(FIRST + timedelta(days=i)) for i in range(len(a))]
+    """backtest.py's main over a client whose price query fails, a pair that can't pass, an empty list, and a pair
+    that passes beside one that can't."""
+    lines = dict(zip("ABCD", (*walks(0), *tied())))
+    days = [str(FIRST + timedelta(days=i)) for i in range(len(lines["A"]))]
     con = duckdb.connect()
     con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE)")
-    insert_rows(con, "stock_eod", [(s, d, float(p)) for s, line in (("A", a), ("B", b)) for d, p in zip(days, line)])
+    insert_rows(con, "stock_eod", [(s, d, float(p)) for s, line in lines.items() for d, p in zip(days, line)])
 
     class Prices(FakeClient):
         fail = False
@@ -337,14 +343,23 @@ def run_failures(mod):
             if (error is not None) != client.fail or (text == "old\n") != client.fail \
                     or (not client.fail and not re.fullmatch(r"symbol_a,.*eg_crit_5pct.*\n", text.replace("\r", ""))):
                 yield f"TEST: want {want}, got {text[:80]!r} and {type(error).__name__}: {error}"
+        with open(pairs, "w") as fh:
+            fh.write("symbol_a,symbol_b,sector\nA,B,Energy\nC,D,Utilities\n")
+        run(mod, client, "--input", pairs, "--output", out)
+        got = [(r["symbol_a"], r["symbol_b"], r["sector"], r["date_start"], r["date_end"],
+                round(float(r["adf_stat"]), 4), round(float(r["eg_crit_5pct"]), 4)) for r in rows_of(out)]
+        stats = mod.test_cointegration(lines["C"], lines["D"])
+        want = [("C", "D", "Utilities", days[0], days[-1], round(stats["adf_stat"], 4), round(crit_5pct(len(days)), 4))]
+        if got != want:
+            yield f"TEST: a run over one pair that passes and one that can't writes {got}, want {want}"
 
 
 CHART_FILES = {
     "pairs-screening/results/candidate_pairs.csv":
-        "sector,correlation\nEnergy,0.76\nEnergy,0.81\nUtilities,0.87\nUtilities,1.0\n",
+        "sector,correlation\nEnergy,0.75\nEnergy,0.81\nUtilities,0.88\nUtilities,1.0\n",
     "pairs-screening/results/screening_summary.json": json.dumps({
         "prices_from": "2024-01-02", "prices_to": "2024-10-27", "universe_size": 5, "total_pairs": 4,
-        "min_correlation_threshold": 0.75,
+        "min_correlation_threshold": 0.75001,   # 0.75002 passes the screen and the file gives it as 0.75
         "sector_breakdown": [{"sector": "Energy", "pair_count": 2}, {"sector": "Utilities", "pair_count": 2}]}),
     "pairs-cointegration/results/cointegrated_pairs.csv":
         "sector,half_life_days,date_start,date_end\nEnergy,10,2024-01-02,2024-10-27\n"
@@ -437,7 +452,7 @@ CHECKS = ((SCREEN, screen_failures), (CHARTS, functools.partial(chart_failures, 
           (BACKTEST, cointegration_failures),
           (TEST_CHARTS, functools.partial(chart_failures, TEST_CHARTS, COINTEGRATION_CHARTS)))
 FILTER = """      AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}\n"""
-UP, DOWN = "adjClose >= {max_day_factor} * prev_close", "prev_close >= {max_day_factor} * adjClose"
+UP, DOWN = "adjClose >= {MAX_DAY_FACTOR} * prev_close", "prev_close >= {MAX_DAY_FACTOR} * adjClose"
 COINT = "prices_a, prices_b, trend="
 MUTANTS = (   # (name, file, old, new)
     ("funds and notes stay", SCREEN, FILTER, ""),
@@ -454,7 +469,7 @@ MUTANTS = (   # (name, file, old, new)
     ("an unknown industry is another one", SCREEN,
      'sum(r.get("same_industry") is False for r in pairs)', "len(pairs) - same"),
     ("jumps read from raw closes", SCREEN, "LAG(adjClose)", "LAG(close)"),
-    ("pairs under 0.80 left off the chart", CHARTS, "edges = [MIN_CORR]", "edges = [0.80]"),
+    ("pairs under 0.80 left off the chart", CHARTS, "edges = [round(MIN_CORR, 4)]", "edges = [0.80]"),
     ("a bank that advises BDCs leaves", SCREEN, "development company%'", "development compan%'"),
     ("a line with no description leaves", SCREEN, "AND _b.description ILIKE '%business development company%'",
      "AND COALESCE(_b.description, 'business development company') ILIKE '%business development company%'"),
@@ -463,7 +478,10 @@ MUTANTS = (   # (name, file, old, new)
     ("a jump down stays", SCREEN, DOWN, "false"),
     ("a real 1.5x day leaves", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 1.4"),
     ("a 2:1 split stays", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 2.2"),
-    ("a ticker that changed hands pairs", SCREEN, "trade_date - prev_date >= {max_gap_days}", "false"),
+    ("a ticker that changed hands pairs", SCREEN, "trade_date - prev_date >= {MAX_GAP_DAYS}", "false"),
+    ("a faulty line stands for its company", SCREEN, "MIN_COMMON_DAYS, sound)", "MIN_COMMON_DAYS)"),
+    ("a passing pair left out of the file", BACKTEST, "        results.append({", "        [].append({"),
+    ("pairs that round to the threshold left off the chart", CHARTS, "round(MIN_CORR, 4)", "MIN_CORR"),
     ("a 60-day gap stays", SCREEN, "MAX_GAP_DAYS = 60", "MAX_GAP_DAYS = 61"),
     ("a 59-day gap leaves", SCREEN, "MAX_GAP_DAYS = 60", "MAX_GAP_DAYS = 59"),
     ("Preferred Bank leaves", SCREEN, "{**UNIVERSE_RULES_V7,", '{**UNIVERSE_RULES_V7, "keep": (),'),

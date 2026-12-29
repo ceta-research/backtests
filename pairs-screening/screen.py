@@ -117,24 +117,28 @@ FROM stock_eod
 WHERE symbol IN (SELECT symbol FROM universe) AND date >= '{LOOKBACK_DATE}'
 """
 
-SECTOR_PAIRS_SQL = """
-, sector_stocks AS (
-    SELECT * FROM universe WHERE sector = '{sector}'
-),
-bars AS (
+BARS_SQL = f"""
     SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose,
         LAG(adjClose) OVER (PARTITION BY symbol ORDER BY date) AS prev_close,
         LAG(CAST(date AS DATE)) OVER (PARTITION BY symbol ORDER BY date) AS prev_date
     FROM stock_eod
-    WHERE symbol IN (SELECT symbol FROM sector_stocks)
-      AND date >= '{lookback_date}'
+    WHERE symbol IN (SELECT symbol FROM {{lines}})
+      AND date >= '{LOOKBACK_DATE}'"""
+# True on a bar of BARS_SQL that keeps its line out of every pair
+PRICE_FAULT = f"""adjClose >= {MAX_DAY_FACTOR} * prev_close
+                     OR prev_close >= {MAX_DAY_FACTOR} * adjClose
+                     OR trade_date - prev_date >= {MAX_GAP_DAYS}"""
+
+SECTOR_PAIRS_SQL = """
+, sector_stocks AS (
+    SELECT * FROM universe WHERE sector = '{sector}'
+),
+bars AS ({bars}
 ),
 daily_ret AS (
     SELECT symbol, trade_date, (adjClose - prev_close) / NULLIF(prev_close, 0) AS ret
     FROM bars
-    QUALIFY NOT BOOL_OR(adjClose >= {max_day_factor} * prev_close
-                     OR prev_close >= {max_day_factor} * adjClose
-                     OR trade_date - prev_date >= {max_gap_days}) OVER (PARTITION BY symbol)
+    QUALIFY NOT BOOL_OR({price_fault}) OVER (PARTITION BY symbol)
 )
 SELECT
     a.symbol AS symbol_a,
@@ -180,9 +184,13 @@ def print_universe(rows):
 
 
 def other_lines_term(cr):
-    """The term that keeps one line of each company, the same in a one-sector run and a --global one."""
-    where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM key_metrics WHERE {CAP_FILTER})"
-    return leave_out_sql(other_lines(cr, where, f"DATE '{LOOKBACK_DATE}'", MIN_COMMON_DAYS), "p.symbol")
+    """The term that keeps one line of each company, the same in a one-sector run and a --global one. A line with a
+    price fault gives way to one without, such as a renamed company's old ticker."""
+    large = f"key_metrics WHERE {CAP_FILTER}"
+    where = f"{US_LINES} AND p.symbol IN (SELECT symbol FROM {large})"
+    sound = (f"p.symbol NOT IN (SELECT symbol FROM ({BARS_SQL.format(lines=large)}) "
+             f"GROUP BY symbol HAVING BOOL_OR({PRICE_FAULT}))")
+    return leave_out_sql(other_lines(cr, where, f"DATE '{LOOKBACK_DATE}'", MIN_COMMON_DAYS, sound), "p.symbol")
 
 
 def run_sector(cr, sector, universe, min_corr, verbose=False):
@@ -190,11 +198,10 @@ def run_sector(cr, sector, universe, min_corr, verbose=False):
     sql = universe + SECTOR_PAIRS_SQL.format(
         sector=sector.replace("'", "''"),
         distinct_returns=distinct_sql("a.ret", "b.ret"),
-        lookback_date=LOOKBACK_DATE,
+        bars=BARS_SQL.format(lines="sector_stocks"),
+        price_fault=PRICE_FAULT,
         min_common_days=MIN_COMMON_DAYS,
         min_corr=min_corr,
-        max_day_factor=MAX_DAY_FACTOR,
-        max_gap_days=MAX_GAP_DAYS,
         max_mktcap_ratio=MAX_MKTCAP_RATIO,
     )
     if verbose:

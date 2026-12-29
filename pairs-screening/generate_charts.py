@@ -109,8 +109,8 @@ def chart_correlation_distribution():
         print("  Skipping correlation distribution: no correlation data found")
         return
 
-    # 0.80-0.85, 0.85-0.90, 0.90-0.95 and 0.95-1.00 at the default threshold
-    edges = [MIN_CORR] + [e for e in (0.85, 0.90, 0.95) if e > MIN_CORR] + [1.0]
+    # 0.80-0.85, 0.85-0.90, 0.90-0.95 and 0.95-1.00 at the default threshold. The file rounds to four digits
+    edges = [round(MIN_CORR, 4)] + [e for e in (0.85, 0.90, 0.95) if e > MIN_CORR] + [1.0]
     labels = [f"{lo:.2f}-{hi:.2f}" for lo, hi in zip(edges, edges[1:])]
     counts = [sum(lo <= c < hi for c in correlations) for lo, hi in zip(edges, edges[1:-1] + [1.01])]
 
