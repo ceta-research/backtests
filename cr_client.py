@@ -54,13 +54,13 @@ import requests
 
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
 DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
-# Check the query, then its file, at these offsets from each first check, then every 5 s.
-# Calls with the same key share a per-route limit. Skip quick checks after QUICK_BELOW calls
-# on that route in the last minute or a 429 on either route.
+# A query, and then its file, is checked this many seconds after its first check, then every 5 s.
+# A key's calls to one route share a limit a minute, so a client that made QUICK_BELOW checks on
+# the route in the last minute, or has had a 429, checks every 5 s from the start.
 QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
 QUICK_BELOW = 13
-MAX_LINK_WAIT = 120
-DOWNLOAD_BUDGET = 600
+MAX_LINK_WAIT = 120  # the longest 429 on a file's link to wait out; a daily cap's lasts hours
+DOWNLOAD_BUDGET = 600  # seconds a download may take when its link stays rate limited
 _TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
 DEFAULT_TIMEOUT = 300  # seconds
 REQUEST_TIMEOUT = 60  # seconds per HTTP API request
@@ -521,7 +521,10 @@ class CetaResearch:
         return resp
 
     def _answers(self, route, url, unfinished):
-        """Yield the last quick check, then one response per regular check."""
+        """Yield the answer the quick checks end on, then one new check's answer each time.
+
+        The quick checks stay out of the caller's retry loop, where they would use up its attempts.
+        """
         start = time.time()
         calls = self._check_times[route]
         quick = not self._rate_limited and (len(calls) < QUICK_BELOW or calls[0] <= start - 60)
