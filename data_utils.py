@@ -1741,7 +1741,9 @@ def validate_price_data(con, max_price_ratio=1000, verbose=True):
 #   L large moves   DataChecks lists every kept window-bar holding with |ln(1+r)| >= ln 2.
 #   S stale repeats dc-2 on (DATA_CHECKS_V2): a run of identical traded rows keeps its first row, in
 #                   clean_price_cache() and in LtpExits(traded_only=True, cfg=...) fills.
-# All thresholds live in DATA_CHECKS_V1 to DATA_CHECKS_V4 (dc-1 to dc-4, DATA_CHECKS_BY_VERSION); every results
+#   Signal prices   dc-5: build_signal_prices() checks ranking bars against earlier dates, leaving the
+#                   price cache for entry, exit and dedup.
+# All thresholds live in DATA_CHECKS_V1 to DATA_CHECKS_V5 (dc-1 to dc-5, DATA_CHECKS_BY_VERSION); every results
 # file carries its own version's.
 # ---------------------------------------------------------------------------
 
@@ -2180,7 +2182,23 @@ DATA_CHECKS_V3 = {**DATA_CHECKS_V2, "version": "dc-3", "factor_hand": _hand_conf
 DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "version": "dc-4",
                   "factor_hand": _hand_config(FACTOR_HAND + FACTOR_HAND_V4, FACTOR_HAND_RULE_V4, joint_max_pp=0.15),
                   "fill_hand": _hand_config(FILL_HAND, FILL_HAND_RULE)}
-DATA_CHECKS_BY_VERSION = {c["version"]: c for c in (DATA_CHECKS_V1, DATA_CHECKS_V2, DATA_CHECKS_V3, DATA_CHECKS_V4)}
+DATA_CHECKS_V5 = {**DATA_CHECKS_V4, "version": "dc-5", "signal_prices": {
+    "closed_day_ratio": 0.5, "closed_day_dates": 10, "closed_day_days": 20, "closed_day_min_dates": 3,
+    "closed_day_min_ref": 20, "spike_ratio": 2.0, "spike_dates": 5, "spike_days": 20, "quote_ratio": 1.3,
+    "quote_days": 400,
+    "rule": ("Copy benchmarks unchanged and exclude them from all tests. Count distinct symbols with volume > 0 "
+             "per date. Take the median count on the last closed_day_dates open dates within closed_day_days "
+             "before it. With at least closed_day_min_dates dates and a median of at least closed_day_min_ref, "
+             "drop the whole date when its count is below closed_day_ratio times the median. Never use a closed "
+             "date as a reference. Drop null, nonfinite and nonpositive prices. For a traded row take the highest traded "
+             "price on each of the line's last spike_dates traded dates within spike_days before it, including "
+             "rejected spikes. Keep the row if at least half the prices are within a factor of spike_ratio of it "
+             "in either direction, including the bounds, or there are none. Before any earlier trade, apply the "
+             "same test to an untraded row using all earlier bars on the line. Otherwise keep a quote within a "
+             "factor of quote_ratio of the highest kept trade on the last earlier kept traded date, bounds "
+             "included, or if that date is more than quote_days old.")}}
+DATA_CHECKS_BY_VERSION = {c["version"]: c for c in (DATA_CHECKS_V1, DATA_CHECKS_V2, DATA_CHECKS_V3,
+                                                   DATA_CHECKS_V4, DATA_CHECKS_V5)}
 
 
 def _sig(x, digits=6):
@@ -2395,6 +2413,154 @@ def _sibling_gaps(con, siblings, c):
         ORDER BY v.symbol, v.trade_epoch""").fetchall()
     return [{"symbol": s, "date": utc_date(e).isoformat(), "epoch": int(e), "close": cl, "sibling": b,
              "sibling_close": bc, "ratio": _sig(cl / bc), "ref": _sig(ref)} for s, e, cl, b, bc, ref in rows]
+
+
+def _within(a, b, ratio):
+    """SQL: a and b, both positive, are within a factor of ratio, the bound included whatever the division rounds to."""
+    return f"GREATEST({a}, {b}) / LEAST({a}, {b}) <= {ratio * (1 + 1e-9)!r}"
+
+
+def _signal_config(cfg):
+    """Check all the inputs to the lookbacks before creating any working tables."""
+    version = cfg.get("version", "unknown") if isinstance(cfg, dict) else "unknown"
+    c = cfg.get("signal_prices") if isinstance(cfg, dict) else None
+    if not isinstance(c, dict):
+        raise ValueError(f"{version} has no signal_prices config")
+    for key in ("closed_day_dates", "closed_day_days", "closed_day_min_dates", "closed_day_min_ref",
+                "spike_dates", "spike_days", "quote_days"):
+        if type(c.get(key)) is not int or c[key] <= 0:
+            raise ValueError(f"{version}: invalid signal_prices {key}")
+    for key in ("closed_day_ratio", "spike_ratio", "quote_ratio"):
+        value = c.get(key)
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{version}: invalid signal_prices {key}")
+    return c
+
+
+def _signal_closed_dates(con, source, nonbench, c):
+    """Only this pass is sequential. A closure leaves the next date's reference unchanged."""
+    from collections import deque
+    from statistics import median
+
+    counts = con.execute(f"""
+        SELECT trade_epoch, COUNT(DISTINCT symbol) FILTER (WHERE volume > 0) AS traded
+        FROM {source} WHERE {nonbench}
+        GROUP BY trade_epoch ORDER BY trade_epoch ASC""").fetchall()
+    history = deque(maxlen=c["closed_day_dates"])
+    closed = {}
+    for epoch, traded in counts:
+        while history and epoch - history[0][0] > c["closed_day_days"] * LAG_DAY:
+            history.popleft()
+        if len(history) >= c["closed_day_min_dates"]:
+            ref = median(n for _, n in history)
+            if ref >= c["closed_day_min_ref"] and traded < c["closed_day_ratio"] * ref:
+                closed[epoch] = {"date": utc_date(epoch).isoformat(), "traded": traded, "ref": float(ref)}
+                continue
+        history.append((epoch, traded))
+    return closed
+
+
+def _signal_history(rows, c):
+    """Each ASOF match supplies the date's highest selected price and the preceding dates on that line."""
+    lags = "".join(f", LAG({col}, {i}) OVER w AS {col}{i}"
+                   for i in range(1, c["spike_dates"]) for col in ("trade_epoch", "px"))
+    daily = f"SELECT symbol, trade_epoch, MAX(px) AS px FROM {rows} GROUP BY symbol, trade_epoch"
+    return f"(SELECT *{lags} FROM ({daily}) WINDOW w AS (PARTITION BY symbol ORDER BY trade_epoch))"
+
+
+def _signal_spike(c):
+    """SQL for row r against history f. Each in-range date votes for or against, and a tie stays."""
+    def vote(px):
+        return f"IF({_within('r.px', px, c['spike_ratio'])}, 1, -1)"
+
+    span = c["spike_days"] * LAG_DAY
+    votes = [vote("f.px")]
+    for i in range(1, c["spike_dates"]):
+        votes.append(f"IF(r.trade_epoch - f.trade_epoch{i} <= {span}, {vote(f'f.px{i}')}, 0)")
+    return f"""r.trade_epoch - f.trade_epoch BETWEEN {LAG_DAY} AND {span}
+               AND ({" + ".join(votes)}) < 0"""
+
+
+def _signal_rejections(con, source, price, nonbench, c):
+    """Populate _sp_drop with one reason per rejected source row, even for duplicate prints."""
+    closed = _signal_closed_dates(con, source, nonbench, c)
+    con.execute(f"""CREATE TEMP TABLE _sp_rows AS
+        SELECT p.rowid AS rid, symbol, trade_epoch, {price} AS px, COALESCE(volume > 0, FALSE) AS traded,
+               CASE WHEN trade_epoch IN (SELECT unnest(?::BIGINT[])) THEN 'closed_day'
+                    WHEN {price} IS NULL OR {price} <= 0 OR NOT isfinite({price}::DOUBLE)
+                        THEN 'nonpositive' END AS reason
+        FROM {source} p WHERE {nonbench}""", [list(closed)])
+
+    # A rejected trade still votes on later trades, but cannot vouch for a quote.
+    spike = _signal_spike(c)
+    con.execute(f"""CREATE TEMP TABLE _sp_trades AS
+        WITH trades AS (SELECT rid, symbol, trade_epoch, px FROM _sp_rows WHERE traded AND reason IS NULL)
+        SELECT r.*, COALESCE({spike}, FALSE) AS spike
+        FROM trades r ASOF LEFT JOIN {_signal_history("trades", c)} f
+          ON r.symbol = f.symbol AND r.trade_epoch > f.trade_epoch""")
+
+    # The first valid trade always stays. No earlier kept trade means every earlier row was a quote.
+    con.execute(f"""CREATE TEMP TABLE _sp_drop AS
+        WITH kept AS (SELECT symbol, trade_epoch, MAX(px) AS px FROM _sp_trades
+                      WHERE NOT spike GROUP BY symbol, trade_epoch),
+        quotes AS (
+            SELECT r.rid, r.symbol, r.trade_epoch, r.px, t.px AS last_px,
+                   t.trade_epoch IS NULL AS before_trade, r.trade_epoch - t.trade_epoch AS age
+            FROM (SELECT * FROM _sp_rows WHERE NOT traded AND reason IS NULL) r
+            ASOF LEFT JOIN kept t ON r.symbol = t.symbol AND r.trade_epoch > t.trade_epoch),
+        early AS (SELECT * FROM quotes WHERE before_trade)
+        SELECT rid, reason FROM _sp_rows WHERE reason IS NOT NULL
+        UNION ALL SELECT rid, 'spike' FROM _sp_trades WHERE spike
+        UNION ALL
+        SELECT rid, 'stale_quote' FROM quotes
+        WHERE NOT before_trade AND age <= {c["quote_days"] * LAG_DAY}
+          AND NOT {_within("px", "last_px", c["quote_ratio"])}
+        UNION ALL
+        SELECT r.rid, 'spike' FROM early r ASOF JOIN {_signal_history("early", c)} f
+          ON r.symbol = f.symbol AND r.trade_epoch > f.trade_epoch
+        WHERE {spike}""")
+
+    rows = con.execute(f"SELECT COUNT(*) FROM {source}").fetchone()[0]
+    reasons = dict.fromkeys(("closed_day", "spike", "stale_quote", "nonpositive"), 0)
+    reasons.update(con.execute("SELECT reason, COUNT(*) FROM _sp_drop GROUP BY reason").fetchall())
+    return {"rows": rows, "kept": rows - sum(reasons.values()), **reasons, "closed_dates": list(closed.values())}
+
+
+def build_signal_prices(con, bench_symbols, cfg, price="close", source="prices_cache", table="signal_prices"):
+    """Build dc-5's ranking table from source, which it never changes: the rows of the raw fetch each kept or left out
+    on bars dated on or before them (METHODOLOGY.md, "Signal prices"). source must hold each line's days without gaps
+    over the lookback: a window a quarter leaves nothing to test a bar against. The counts returned include the exempt
+    benchmarks' rows."""
+    def identifier(name):
+        return '"' + name.replace('"', '""') + '"'
+
+    c = _signal_config(cfg)
+    temps = ("_sp_rows", "_sp_trades", "_sp_drop")
+    if source.lower() == table.lower() or source.lower() in temps or table.lower() in temps:
+        raise ValueError(f"signal_prices needs distinct source and output tables: {source}, {table}")
+    source, table = identifier(source), identifier(table)
+    columns = {row[0].lower() for row in con.execute(f"DESCRIBE {source}").fetchall()}
+    for name in ("trade_epoch", "symbol", "volume", price):
+        if name.lower() not in columns:
+            raise ValueError(f"{source} is missing {name}")
+    if "rowid" in columns:   # it would hide DuckDB's own, which names each row here
+        raise ValueError(f"{source} has a rowid column")
+
+    price = identifier(price)
+    bench = _sql_list(str(s).strip().strip("'") for s in bench_symbols)
+    nonbench = f"symbol NOT IN ({bench})" if bench else "TRUE"
+    # One transaction: an error at any statement rolls back the working tables and keeps an earlier output.
+    txn = con.execute("BEGIN TRANSACTION")
+    try:
+        stats = _signal_rejections(con, source, price, nonbench, c)
+        con.execute(f"""CREATE OR REPLACE TABLE {table} AS
+            SELECT p.* FROM {source} p ANTI JOIN _sp_drop d ON p.rowid = d.rid""")
+        con.execute("; ".join(f"DROP TABLE temp.{name}" for name in temps))
+        con.execute("COMMIT")
+    except BaseException:
+        txn.rollback()
+        raise
+    return stats
 
 
 def mark_nvdr_twins(con, table="isin_map"):
@@ -2872,12 +3038,12 @@ def hand_events(res):
 
 
 class DataChecks:
-    """One leg's data checks (dc-1 to dc-4 by cfg): collects what T, N, M, F and L did, for the results file.
+    """One leg's data checks (dc-1 to dc-5 by cfg): records the checks and signal price counts for the results file.
 
     mode "on" runs every check. mode "uncapped" runs none: it exists for the same-day attribution
     arm, issues no query and leaves every count at 0. Both modes book with max_single_return=None.
     A topic's run_backtest builds an "uncapped" instance when it is called without one.
-    The data_checks events and counts cover window bars only, so drop and both write the same block.
+    The data_checks events cover window bars only. dc-5 records ranking bars separately in signal_prices.
     annotate_ltp writes F and L for fills, including dc-4's hand bookings, into the ltp block.
     full_holdings=True (opt-in, either mode): holdings_full() gives each invested period row every
     booked name with its bars, prices and return (the holdings string may list only the first names).
@@ -2896,6 +3062,7 @@ class DataChecks:
                       "symbol_windows_without_volume": 0, "flat_windows_moved": 0, "closed_day_test_skipped": 0,
                       "closed_dates": [], "sibling_gap_rows": 0, "sibling_gaps": []}
         self.cap = {"cap_rows_checked": 0, "cap_rows_flagged": 0, "cap_unchecked": []}
+        self.signal_prices = None
         hand = cfg.get("factor_hand")
         self._hand = _hand_by_span(hand["entries"]) if hand else None
         self._fill_hand = _hand_by_span(cfg.get("fill_hand", {}).get("entries", ()))
@@ -2907,6 +3074,14 @@ class DataChecks:
     # ---- leg-wide steps, recorded by the topic's fetch
     def record_clean(self, stats):
         self.clean = stats
+
+    def rank_table(self, con, bench_symbols, price="close"):
+        """Make signal_prices, the table a dc-5 topic ranks on. Call it in either mode before check T: "uncapped" runs
+        no check, so its table is a view of prices_cache as the run leaves it."""
+        if self.on:
+            self.signal_prices = build_signal_prices(con, bench_symbols, self.cfg, price=price)
+        else:
+            con.execute("CREATE OR REPLACE VIEW signal_prices AS SELECT * FROM prices_cache")
 
     def record_cap(self, stats):
         self.cap = stats
@@ -3227,6 +3402,7 @@ class DataChecks:
             counts.update(_hand_counts(ev, "hand"))
         return {"version": self.cfg["version"], "mode": self.mode, "max_single_return": None,
                 "rules": {k: v for k, v in self.cfg.items() if k != "version"}, "counts": counts,
+                **({"signal_prices": self.signal_prices} if "signal_prices" in self.cfg else {}),
                 "closed_dates": list(self.clean["closed_dates"]), "events": ev,
                 "large_moves": sorted(self.large_moves, key=lambda m: (m["rebalance_date"], m["symbol"])),
                 "sibling_gaps": list(self.clean.get("sibling_gaps", [])),

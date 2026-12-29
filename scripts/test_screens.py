@@ -5,7 +5,10 @@ deleveraging's, cyclical-timing's, low-debt's, graham-net-net's, revenue-accel's
 their backtests' own fetch and screen now: scripts/test_screen_parity.py checks them. So do pairs-fundamentals',
 pairs-zscore's and pairs-multi-pair's: scripts/test_pairs_screens.py checks those.
 
-stock-split: with --min-ratio alone, main() prints the row in the columns its query returns.
+stock-split: with --min-ratio alone, main() prints the row in the columns its query returns. On a made-up calendar,
+the plain screen and the one with --min-mktcap list the splits dated from 90 days ago to today, both days included,
+and none dated later (SPLIT_DAYS); a line with a past and an upcoming split shows the past one. Each bound moved must
+change the rows.
 
 high-yield-quality: screen.py runs its backtest's own fetch and screen on the day it runs, and reads no prices.
 On a made-up NYSE warehouse on DAY its picks are NYSE_WANT: yield from 4% to 15% inclusive, ROE over 8%, FCF over
@@ -154,6 +157,7 @@ SCHEMA = {
     "etf_holder": {"symbol": "VARCHAR", "asset": "VARCHAR", "weightPercentage": "DOUBLE"},
     "earnings_surprises": {"symbol": "VARCHAR", "date": "VARCHAR", "epsActual": "DOUBLE", "epsEstimated": "DOUBLE"},
     "earnings_calendar": {"symbol": "VARCHAR", "date": "VARCHAR", "epsEstimated": "DOUBLE"},
+    "splits_calendar": {"symbol": "VARCHAR", "date": "VARCHAR", "numerator": "DOUBLE", "denominator": "DOUBLE"},
 }
 
 
@@ -210,7 +214,35 @@ class RowClient:
 SPLIT_ROW = {"symbol": "SPL", "split_date": "2026-12-01", "split_desc": "3-for-1", "split_ratio": 3.0, "mktcap_bn": 5.1}
 
 
+# symbol: the days back of its splits (negative: upcoming)
+SPLIT_DAYS = {"TODAY": [0], "BOTH": [5, -5], "OLDEST": [90], "TOO_OLD": [91], "TOMORROW": [-1], "FAR": [-90]}
+SPLIT_WANT = [("TODAY", 0), ("BOTH", 5), ("OLDEST", 90)]
+
+
+def split_window_failures(src, args):
+    """stock-split's screen.py from src, run with args on SPLIT_DAYS' calendar: SPLIT_WANT's rows, newest first."""
+    rows = [("splits_calendar", {"symbol": s, "date": str(day(back)), "numerator": 2.0, "denominator": 1.0})
+            for s, backs in SPLIT_DAYS.items() for back in backs]
+    rows += [("key_metrics", {"symbol": s, "marketCap": 5e9, "date": str(day(200)), "period": "FY"})
+             for s in SPLIT_DAYS]
+    con = typed_warehouse(rows)
+    client = tdc.FakeClient(con)
+    label = " ".join(["stock-split", *args])
+    try:
+        wh.screen_main(wh.load(src, path("stock-split")), client, args)
+        got = [(r["symbol"], r["split_date"]) for r in tdc.FakeClient(con).query(client.sqls[-1])]
+    except duckdb.Error as e:
+        return [f"error: {label}: its SQL fails on the warehouse: {str(e).splitlines()[0]}"]
+    want = [(s, day(back)) for s, back in SPLIT_WANT]
+    return [] if got == want else [f"{label}: {ANSWER} {got}, want {want}"]
+
+
 def split_failures(src):
+    return split_columns_failures(src) + [x for args in ([], ["--min-mktcap", "1000000000"])
+                                          for x in split_window_failures(src, args)]
+
+
+def split_columns_failures(src):
     client = RowClient(SPLIT_ROW)
     try:
         out = wh.screen_main(wh.load(src, path("stock-split")), client, ["--min-ratio", "2.0"])
@@ -221,6 +253,15 @@ def split_failures(src):
 
 SPLIT_MUTANTS = {"the columns picked by --min-mktcap alone": ("    if advanced:\n        headers",
                                                              "    if args.min_mktcap:\n        headers")}
+SPLIT_SINCE = "CAST(date AS DATE) {} CURRENT_DATE - INTERVAL '{{days}}' DAY"
+SPLIT_WINDOW = SPLIT_SINCE.format("BETWEEN") + " AND CURRENT_DATE"
+for _name, _at in (("plain", "\nWHERE "), ("--min-mktcap", "    WHERE ")):    # the start of each query's date line
+    SPLIT_MUTANTS.update({
+        f"the {_name} screen's upcoming splits let in": (_at + SPLIT_WINDOW, _at + SPLIT_SINCE.format(">=")),
+        f"the {_name} screen's splits of today left out": (_at + SPLIT_WINDOW,
+                                                           _at + SPLIT_WINDOW + " - INTERVAL 1 DAY"),
+        f"the {_name} screen's first day left out": (_at + SPLIT_WINDOW,
+                                                     _at + SPLIT_WINDOW.replace("DAY AND", "DAY + INTERVAL 1 DAY AND"))})
 
 
 # ---------------------------------------------------------------- high-yield-quality
