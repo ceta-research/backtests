@@ -98,7 +98,7 @@ class Client:
 
 def a_run_writes_both_files():
     days = [date(2019, 12, 2) + timedelta(days=n) for n in range(130)]
-    prices = [{"symbol": s, "trade_date": d.isoformat(), "adjClose": 50 + step * n}
+    prices = [{"symbol": s, "trade_date": d.isoformat(), "adjClose": 50 + step * n, "close": 50 + step * n}
               for s, step in (("SPY", 0), ("G", 0.1), ("MTD", 0.2), ("TYC", -0.1)) for n, d in enumerate(days)]
     client = Client([row("G", "G", "2019-12-10"), row("MTD", "TYC", "2020-01-10")], prices)
     with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
