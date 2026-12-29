@@ -131,8 +131,8 @@ TOPIC_DIRS = {
 CONTENT_OWN = {
     "ai-runbooks": "screenshots, not charts",
     "dividend-01-high-yield": "content/_ready/dividend-01-high-yield/generate_charts.py",
-    "index-02-additions": "content/_ready/index-02-additions/generate_charts.py",
-    "index-03-removals": "own backtest.sql study, no generator in either repo draws its two images",
+    "index-02-additions": "event-index-recon's addition_car_comparison.png and addition_car_by_decade.png, copied by hand",
+    "index-03-removals": "event-index-recon's car_by_window.png and removal_car_comparison.png, copied by hand",
 }
 
 # Post images that show a chart under another name. Germany never invested, so its post shows the comparison.

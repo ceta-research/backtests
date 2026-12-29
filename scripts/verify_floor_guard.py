@@ -382,6 +382,13 @@ SCOPE_ALLOW = {
     "examples/query_frame.R",
     "examples/query_frame.py",
     "README.md",
+    # Its screen reads the change log through the backtest's rule, and its results were restated without the
+    # companies that left counted as additions (RESULTS_PROVENANCE.md).
+    "event-index-recon/screen.py",
+    "event-index-recon/README.md",
+    "event-index-recon/RESULTS_PROVENANCE.md",
+    *(f"event-index-recon/results/{name}" for name in (
+        "event_returns_SP500.csv", "event_returns_NDX.csv", "results_SP500.json", "results_NDX.json")),
     # These passed the client a limit argument the API never applied.
     "beat-streaks/screen.py",
     "earnings-surprise/screen.py",

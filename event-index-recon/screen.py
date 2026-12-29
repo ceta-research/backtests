@@ -6,11 +6,11 @@ Shows stocks recently added to or removed from major US indices, with
 return vs benchmark since the event date. Use this to monitor active
 event windows (T+5, T+21, T+63).
 
-Expected effects (from 2000-2025 backtest, N=679 SP500 / N=406 NDX):
-  S&P 500 additions:  -0.98% T+5 (t=-3.68**), -1.06% T+21 (t=-2.11*)
-  S&P 500 removals:   +7.22% T+21 mean (median +0.73%, outlier-driven)
-  NDX additions:      -0.76% T+5 (t=-1.99*)
-  NDX removals:       +5.13% T+21 (t=3.29**), median +2.61%
+Expected effects (from the 2000-2025 backtest, results/):
+  S&P 500 additions:  -0.84% T+5 (t=-3.52**), -1.51% T+21 (t=-3.21**)
+  S&P 500 removals:   +4.01% T+21 mean (median +0.56%, outlier-driven)
+  NDX additions:      -0.85% T+5 (t=-2.10*)
+  NDX removals:       +4.90% T+21 (t=3.11**), median +2.61%
 
 Usage:
     # S&P 500 (default), last 90 days
@@ -32,6 +32,7 @@ import sys
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from backtest import log_events
 from cr_client import CetaResearch
 
 LOOKBACK_DAYS = 90
@@ -51,12 +52,12 @@ INDEX_CONFIGS = {
 
 EXPECTED_EFFECTS = {
     "sp500": {
-        "addition": "-0.98% T+5 (t=-3.68**), -1.06% T+21 (t=-2.11*)",
-        "removal":  "+7.22% T+21 mean (median +0.73%, outlier-driven)",
+        "addition": "-0.84% T+5 (t=-3.52**), -1.51% T+21 (t=-3.21**)",
+        "removal":  "+4.01% T+21 mean (median +0.56%, outlier-driven)",
     },
     "nasdaq100": {
-        "addition": "-0.76% T+5 (t=-1.99*)",
-        "removal":  "+5.13% T+21 (t=3.29**), median +2.61%",
+        "addition": "-0.85% T+5 (t=-2.10*)",
+        "removal":  "+4.90% T+21 (t=3.11**), median +2.61%",
     },
 }
 
@@ -74,45 +75,8 @@ def fetch_recent_events(client, table, since_date, verbose=False):
           AND TRY_STRPTIME(dateAdded, '%B %d, %Y') >= '{since_date}'
         ORDER BY event_date DESC
     """
-    rows = client.query(sql, verbose=verbose)
-    if not rows:
-        return []
-
-    events = []
-    seen = set()
-    for row in rows:
-        sym = row.get("symbol")
-        removed = row.get("removedTicker")
-        raw_dt = row.get("event_date")
-        reason = row.get("reason", "")
-
-        if raw_dt is None:
-            continue
-        if isinstance(raw_dt, str):
-            evt_date = date.fromisoformat(raw_dt[:10])
-        elif isinstance(raw_dt, datetime):
-            evt_date = raw_dt.date()
-        elif isinstance(raw_dt, date):
-            evt_date = raw_dt
-        else:
-            continue
-
-        if sym and sym.strip():
-            key = (sym.strip(), evt_date, "addition")
-            if key not in seen:
-                seen.add(key)
-                events.append({"symbol": sym.strip(), "event_date": evt_date,
-                               "category": "addition", "reason": reason})
-
-        if removed and removed.strip():
-            key = (removed.strip(), evt_date, "removal")
-            if key not in seen:
-                seen.add(key)
-                events.append({"symbol": removed.strip(), "event_date": evt_date,
-                               "category": "removal", "reason": reason})
-
-    events.sort(key=lambda e: e["event_date"], reverse=True)
-    return events
+    events = log_events(client.query(sql, verbose=verbose) or [])
+    return sorted(events, key=lambda e: e["event_date"], reverse=True)
 
 
 def fetch_prices_since(client, symbols, benchmark_etf, since_date, verbose=False):
