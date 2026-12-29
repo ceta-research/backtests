@@ -14,9 +14,9 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from factor_review import held_symbols, is_cut   # noqa: E402
 from same_bars_scan import rules   # noqa: E402
-from split_check import MAX_SQL, grouped, invested, spans, sql_list   # noqa: E402
-from verify_floor_guard import held_symbols   # noqa: E402
+from split_check import MAX_SQL, grouped, spans, sql_list   # noqa: E402
 
 
 def _same_cik(symbol, day, company, detail=" The bars run on."):
@@ -53,10 +53,9 @@ def holds(res):
     fills = {(f["symbol"], f["entry_date"][:10]): f["last_bar"][:10] for f in (res.get("ltp") or {}).get("fills") or []}
     out = dict(fills) if res.get("exit_method") == "both" else {}
     for row in res["period_data"]:
-        names = held_symbols(row) - {""}
-        if invested(row) and len(names) < row["stocks_held"]:
-            raise ValueError(f"{res.get('universe')} lists {len(names)} of the {row['stocks_held']} names held on "
-                             f"{row['rebalance_date'][:10]}: rerun its backtest with --full-holdings")
+        if is_cut(row):
+            raise ValueError(f"{res.get('universe')} lists {len(held_symbols(row))} of the {row['stocks_held']} names "
+                             f"held on {row['rebalance_date'][:10]}: rerun its backtest with --full-holdings")
         exits = {h["symbol"]: h["exit_bar"][:10] for h in row.get("holdings_full") or [] if h.get("exit_bar")}
         for symbol, reb, _, _, end in spans({"period_data": [row]}):
             out[symbol, reb] = exits.get(symbol) or fills.get((symbol, reb), end)

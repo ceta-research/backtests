@@ -4616,10 +4616,9 @@ HAND_FR_MUTANTS = {
     "the review reads the code's list": ('unlisted(res, fh["entries"], code["entries"])', 'unlisted(res, code["entries"])'),
     "the recorded terms checked from dc-4 only": ("[] if terms(fh) == terms(code) else",
                                                   '[] if "joint_max_pp" not in code or terms(fh) == terms(code) else'),
-    "an entry taken off the list passes": ("for s, r in sorted(hands) if (s, r, exits.get(r)) not in listed]",
-                                           "for s, r in []]"),
-    "the removal check ignores the exit date": ("if (s, r, exits.get(r)) not in listed]",
-                                                "if (s, r) not in {k[:2] for k in listed}]"),
+    "an entry taken off the list passes": ("sorted(hands.keys() - listed.keys())", "[]"),
+    "the removal check ignores the exit date": ("sorted(hands.keys() - listed.keys())",
+                                                "sorted(k for k in hands if k[:2] not in {s[:2] for s in listed})"),
 }
 DC4_DU_MUTANTS = {
     "dc-4 without the fill rows": ("_hand_config(FILL_HAND, FILL_HAND_RULE)", "_hand_config((), FILL_HAND_RULE)"),
@@ -4685,24 +4684,44 @@ FILL_FR_MUTANTS = {
         ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
     "a fill held at another return passes": (
         " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
-    "a listed fill held to a window bar passes": ('(spans("factor_flag") | held)', 'spans("factor_flag")'),
-    "a listed fill flagged on a window bar passes": ('(spans("factor_flag") | held)', "held"),
-    "a name in holdings alone passes": ("for s in held_symbols(r)}",
-                                        'for s in [h["symbol"] for h in r.get("holdings_full", ())]}'),
+    "a listed fill held to a window bar passes": ("(events.keys() | held)", "events.keys()"),
+    "a listed fill flagged on a window bar passes": ('"factor_flag", "hand", "hand_stale"', '"hand", "hand_stale"'),
+    "a name in holdings alone passes": ('names = set((row.get("holdings") or "").split(","))', "names = set()"),
     "a filled span read as a window exit": (" - {_fill_span(f) for f in fills}", ""),
-    "a window booking ignored for a listed fill": (' - spans("hand")', ""),
+    "a window booking ignored for a listed fill": (' - _event_spans(res, "hand").keys()', ""),
     "a window entry passes a file written before it": (
-        "sorted(entries.keys() & _window_spans(res, fills))",
-        'sorted((entries.keys() & _window_spans(res, fills)) - _keys(cfg["factor_hand"]["entries"]))'),
-    "a lost exit read as a window exit": ('(spans("factor_flag") | held)', '(spans("factor_flag") | spans("exit_lost") | held)'),
+        "sorted(entries.keys() & unbooked)",
+        'sorted((entries.keys() & unbooked) - _keys(cfg["factor_hand"]["entries"]))'),
+    "a lost exit read as a window exit": ('"factor_flag", "hand", "hand_stale"',
+                                          '"factor_flag", "hand", "hand_stale", "exit_lost"'),
     "a listed fill matched without its exit date": (
-        "sorted(entries.keys() & _window_spans(res, fills))",
-        "sorted(k for k in entries if k[:2] in {w[:2] for w in _window_spans(res, fills)})"),
+        "sorted(entries.keys() & unbooked)", "sorted(k for k in entries if k[:2] in {w[:2] for w in unbooked})"),
     "an older version's booked fill passes": ('if any(f.get("hand") for f in fills) else []', "if False else []"),
     "a fill missing from the file's list passes": ("if span not in own:", "if False:"),
     "a fill removed from the code's list passes": ("if hand:", "if False:"),
     "a fill whose exit moved passes": ("entries.get(span)",
                                        "next((v for k, v in entries.items() if k[:2] == span[:2]), None)"),
+}
+HELD_FR_MUTANTS = {
+    "events alone read": ('seen = _window_spans(res, (res.get("ltp") or {}).get("fills") or [])',
+                          'seen = _event_spans(res, "factor_flag", "hand", "hand_stale")'),
+    "holdings_full alone read": ('names = set((row.get("holdings") or "").split(","))', "names = set()"),
+    "holdings alone read": ('names.update(h.get("symbol") for h in row.get("holdings_full") or [])', "pass"),
+    "every entry read as held": ("if span not in seen:", "if False:"),
+    "a span matched without its exit date": ("if span not in seen:", "if span[:2] not in {k[:2] for k in seen}:"),
+    "a fill's span not subtracted": (" - {_fill_span(f) for f in fills}", ""),
+    "a wrong kind accepted": (' or h["kind"] != c["kind"]', ""),
+    "a wrong rebuilt value accepted": (' or (c["kind"] == "rebuilt" and h["booked"] != _sig(c["booked"]))', ""),
+    "cut rows ignored": ("return out + _cut_problems(res, cfg)", "return out"),
+    "the file's window list ignored on a cut row": ("for f in fills} | own", "for f in fills}"),
+    "the file's fill list settles a cut row": (
+        "for f in fills} | own", 'for f in fills} | own | _keys(res["data_checks"]["rules"]["fill_hand"]["entries"])'),
+    "a fill fails to settle a cut row": (" | {_fill_span(f) for f in fills}", ""),
+    "a cut row's exit date ignored": ("if r == reb and x == end", "if r == reb"),
+    "a cut row's rebalance date ignored": ("if r == reb and x == end", "if x == end"),
+    "the code's fill list left out on a cut row": (' | _keys(cfg.get("fill_hand", {}).get("entries", ()))', ""),
+    "a blank name counted": ('names - {"", None}', "names - {None}"),
+    "symbols out of order": ("join(names[:3])", "join(names[:3][::-1])"),
 }
 HAND_CALL = "clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill, record=record)"
 SKIP_SECOND_HAND = (HAND_CALL, HAND_CALL + " if record else clean")
@@ -4739,6 +4758,7 @@ def hand_mutant_failures(tmp):
                                              ("data_utils.py", FILL_DU_MUTANTS, fill_unit_failures),
                                              (review, HAND_FR_MUTANTS, gate_dc3_failures),
                                              (review, FILL_FR_MUTANTS, fill_review_failures),
+                                             (review, HELD_FR_MUTANTS, held_entry_failures),
                                              ("data_utils.py", DC4_DU_MUTANTS, dc4_config_failures),
                                              (review, JOINT_FR_MUTANTS, joint_failures),
                                              (review, VERSION_FR_MUTANTS, version_failures))):

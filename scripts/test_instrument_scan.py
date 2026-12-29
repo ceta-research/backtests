@@ -563,7 +563,7 @@ MUTANTS = {   # name: [(text in instrument_scan.py, its replacement), ...]
         ("fills.get((symbol, reb), end)", "{s: d for (s, _), d in fills.items()}.get(symbol, end)")],
     "the other book of both exit methods ignored": [('dict(fills) if res.get("exit_method") == "both" else {}', "{}")],
     "a line its row leaves out always held": [('dict(fills) if res.get("exit_method") == "both" else {}', "dict(fills)")],
-    "a row that lists fewer names accepted": [('len(names) < row["stocks_held"]', "False")],
+    "a row that lists fewer names accepted": [("is_cut(row)", "False")],
     "a second profile row adds shared days": [("SELECT DISTINCT a.symbol", "SELECT a.symbol")],
     "the record's folder not made": [("path.parent.mkdir(parents=True, exist_ok=True)", "pass")],
     "a file named twice recorded twice": [
