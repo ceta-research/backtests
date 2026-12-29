@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold
+from data_utils import year_chain_sql
 
 # Signal parameters (match backtest.py)
 PEG_MAX = 1.5
@@ -43,19 +44,18 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
         exchange_filter = ""
 
     sql = f"""
-        WITH latest_income AS (
-            SELECT symbol, revenue, dateEpoch,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        WITH inc AS (
+            SELECT symbol, revenue, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
             FROM income_statement
             WHERE period = 'FY' AND revenue > 0
         ),
+        {year_chain_sql("inc", ("revenue",), "revenue DESC NULLS LAST", 1)},
         rev_growth AS (
-            SELECT c.symbol,
-                   ROUND((c.revenue - p.revenue) / ABS(p.revenue) * 100, 1) AS rev_growth_pct
-            FROM latest_income c
-            JOIN latest_income p ON c.symbol = p.symbol AND c.rn = 1 AND p.rn = 2
-            WHERE p.revenue > 0
-              AND (c.revenue - p.revenue) / ABS(p.revenue) > {REV_GROWTH_MIN}
+            SELECT symbol,
+                   ROUND((revenue_0 - revenue_1) / ABS(revenue_1) * 100, 1) AS rev_growth_pct
+            FROM year_chain
+            WHERE prior_guard IS NULL AND revenue_1 > 0
+              AND (revenue_0 - revenue_1) / ABS(revenue_1) > {REV_GROWTH_MIN}
         )
         SELECT
             f.symbol,

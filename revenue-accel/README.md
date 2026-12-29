@@ -19,7 +19,7 @@ Buys companies whose revenue growth is speeding up: this year's growth rate is h
 
 **Sorting:** Largest acceleration first. Top 30.
 
-**Acceleration** = growth_current - growth_prior, where growth_current is the latest fiscal year's revenue against the year before, and growth_prior is that year against the one before it. A company needs three fiscal-year revenue rows.
+**Acceleration** = growth_current - growth_prior, where growth_current is the latest fiscal year's revenue against the year before, and growth_prior is that year against the one before it. Each earlier year is the company's own latest row ending 300 to 430 days before the year after it, in the same reporting currency. A company missing one isn't picked, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test.
 
 ## Parameters
 
@@ -152,7 +152,7 @@ The direction is not the same everywhere: excluding funds helps in the US and th
 - The committed results predate lag rule lr-3-listed and read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so an April 1 rebalance in them can use a December year-end report before it was public.
 - The size floor compares `key_metrics.marketCap`, which is in the company's reporting currency, with a floor set in the listing currency.
 - The entry-price floor of 1.0 is in local units. It is a bad-price guard, but in Singapore dollars and Hong Kong dollars it also removes real low-priced shares.
-- The three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.
+- In the committed results the three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.
 - Fiscal-year rows up to five years old can still be used for revenue and debt to equity.
 - ASX and SAO are not run: their adjusted closes carry split and consolidation artifacts. See `DATA_QUALITY_ISSUES.md`.
 - `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so funds stay in and `--exclude-funds` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its revenue growth, the year before's and the acceleration. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).

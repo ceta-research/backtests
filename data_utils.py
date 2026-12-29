@@ -5127,6 +5127,31 @@ def prior_fy_sql(table, current, cols, order, min_days=PRIOR_FY_MIN_DAYS, max_da
         FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol AND p.rn = 1"""
 
 
+def year_chain_sql(source, cols, order, years=1):
+    """CTEs that read each line's newest FY row and the `years` before it from the CTE `source` (unranked rows: symbol,
+    filing_epoch, reportedCurrency and cols, no rn or curr_ccy), to paste after it. Each earlier year is prior_fy_sql's
+    for the year after it. The last, year_chain, has one row a line: symbol, each column as <col>_0 (the newest year) to <col>_<years>, and
+    prior_guard: NULL when every year pairs, else the PRIOR_GUARD_REASONS reason of the first that doesn't, with _fy1 (the
+    year before the newest) to _fy<years> after it when years is over 1. Two rows of one newest day: `order`, then the
+    currency, decide."""
+    hops = range(1, years + 1)
+    current = [newest_year_sql("fy0"), *(f"SELECT symbol, prior_epoch AS curr_epoch, reportedCurrency AS curr_ccy "
+                                         f"FROM fy{h} WHERE prior_guard IS NULL" for h in hops)]
+    # MATERIALIZED: a hop reads the one before it several times
+    chain = "".join(f"""
+        fy{h} AS MATERIALIZED ({prior_fy_sql(source, current[h - 1], (*cols, "reportedCurrency"), order)}),""" for h in hops)
+    figures = ", ".join(f"fy{h}.{c} AS {c}_{h}" for h in (0, *hops) for c in cols)
+    reasons = ", ".join(f"fy{h}.prior_guard" + (f" || '_fy{h}'" if years > 1 else "") for h in hops)
+    joins = " ".join(f"LEFT JOIN fy{h} ON fy{h}.symbol = fy0.symbol" for h in hops)
+    return f"""fy0 AS MATERIALIZED (
+            SELECT * FROM (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, {order},
+                    reportedCurrency DESC NULLS LAST) AS rn
+                FROM {source}) WHERE rn = 1
+        ),{chain}
+        year_chain AS (SELECT fy0.symbol, {figures}, COALESCE({reasons}) AS prior_guard FROM fy0 {joins})"""
+
+
 def guarded_sql(column, candidates_sql, rule="IS NULL"):
     """candidates_sql's rows a screen guard pairs (rule "IS NULL") or leaves unranked ("IS NOT NULL"): column is the
     guard's reason column, NULL when paired. A topic binds its column once (functools.partial)."""
@@ -5153,8 +5178,8 @@ class RowGuard:
                 "by_period": by_period}
 
 
-def prior_year_guard(counted, statements=()):
-    """Count unpaired lines by reason, optionally split by statement."""
+def prior_year_guard(counted, statements=(), years=1):
+    """Count unpaired lines by reason, optionally split by statement or by the years of a year_chain_sql over one."""
     rule = (f"The prior FY is the latest row {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current one "
             "in the same reportedCurrency (NULL matches NULL). "
             f"Among {counted}, currency_switch means the window holds only rows in another currency "
@@ -5163,6 +5188,10 @@ def prior_year_guard(counted, statements=()):
     if statements:
         reasons = [f"{reason}_{statement}" for statement in statements for reason in PRIOR_GUARD_REASONS]
         rule += f" A line with no pair in either statement counts once, for its {statements[0]} statement."
+    if years > 1:
+        reasons = [f"{reason}_fy{hop}" for hop in range(1, years + 1) for reason in PRIOR_GUARD_REASONS]
+        rule += (f" A line needs {years} earlier years, each paired so with the year after it: it counts once, for the "
+                 "first year with no pair, _fy1 being the year before the current one.")
     return RowGuard(rule, reasons)
 
 

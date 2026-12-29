@@ -590,8 +590,9 @@ def rows_listed(topic, src):
                 src.execute("UPDATE cash_flow_statement SET freeCashFlow = ? WHERE symbol = ? AND date = ?",
                             [value, sym, fy])
         # a seventh filing, negative: the screen reads six
-        src.execute("INSERT INTO cash_flow_statement (symbol, period, date, dateEpoch, freeCashFlow)"
-                    " VALUES ('OMIN', 'FY', ?, ?, -1)", [date(2008, 12, 31), cf.ep(date(2008, 12, 31))])
+        src.execute("INSERT INTO cash_flow_statement (symbol, period, date, dateEpoch, freeCashFlow, reportedCurrency)"
+                    " SELECT 'OMIN', 'FY', ?, ?, -1, any_value(reportedCurrency) FROM cash_flow_statement"
+                    " WHERE symbol = 'OMIN'", [date(2008, 12, 31), cf.ep(date(2008, 12, 31))])
     if topic == RA:
         for sym, path in REVENUES.items():
             for fy, value in zip(cf.FYS[-3:], path):
@@ -3364,13 +3365,17 @@ MUTANTS = {
     **{f"{t}'s {name} at {value}": (at_leg(t, TYPED_LEG[t]), constant(name, value))
        for t, moved in MOVED.items() for name, value in moved.items()},
     **{f"{t}'s FY rows read on the period end": (at_leg(t, TYPED_LEG[t]), period_end_reads) for t in LISTED},
-    "fcf-compounders reading seven filings": (at_nyse(FC), selector_text(FC, "WHERE rn <= 6", "WHERE rn <= 7")),
-    "fcf-compounders on four changes": (at_leg(FC, ("NYSE", PRIOR_JULY)), selector_text(
-        FC, "HAVING COUNT(*) >= 5", "HAVING COUNT(*) >= 4")),
+    "fcf-compounders keeping lines short of six years": (at_leg(FC, ("NYSE", PRIOR_JULY)), selector_text(
+        FC, """guarded_sql("prior_guard", candidates) + \"\"\"
+        AND growth_years >= ?
+        AND freeCashFlow_1 > 0 AND freeCashFlow_2 > 0 AND freeCashFlow_3 > 0
+        AND freeCashFlow_4 > 0 AND freeCashFlow_5 > 0""", """f"SELECT * FROM ({candidates}) WHERE TRUE" + \"\"\"
+        AND growth_years >= ?""")),
     "fcf-compounders needing five growth years": (at_nyse(FC), constant("FCF_GROWTH_YEARS_MIN", 5)),
-    "fcf-compounders passing a zero prior FCF": (at_nyse(FC), selector_text(FC, "  AND fs.min_prev_fcf > 0\n", "\n")),
+    "fcf-compounders passing a zero prior FCF": (at_nyse(FC), selector_text(
+        FC, "AND freeCashFlow_4 > 0 AND freeCashFlow_5 > 0", "AND freeCashFlow_4 > 0")),
     "revenue-accel passing slower growth": (at_leg(RA, TYPED_LEG[RA]), selector_text(
-        RA, "WHERE rc.growth_current > rc.growth_prior", "WHERE rc.growth_current > 0")),
+        RA, "AND growth_current > growth_prior", "AND growth_current > 0")),
     "cash-conversion's Low CCC book cut at 30": (at_leg(CC, ("OSL", APRILS[0])), rows_through(lambda rows: rows[:30])),
     "cash-conversion's flat cycle called improving": (at_leg(CC, TYPED_LEG[CC]), selector_text(
         CC, '"decreasing" if ccc_change < 0', '"decreasing" if ccc_change <= 0')),

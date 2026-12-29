@@ -53,11 +53,18 @@ ANY_CURRENCY = '.replace("WHERE w.reportedCurrency IS NOT DISTINCT FROM w.curr_c
 NULLS_APART = '.replace("IS NOT DISTINCT FROM", "=")'
 # The last tie-break between two rows of a newest year, and its flip
 TIE, FLIPPED = "reportedCurrency DESC NULLS LAST", "reportedCurrency ASC NULLS LAST"
+FLIP_TIE = f'.replace("{TIE}", "{FLIPPED}")'
 
 
 def prior_edit(edit="", **days):
     """What replaces a source's `prior_fy_sql(`: the same call with other day bounds, or with edit applied to its SQL."""
     return f"(lambda *a, **k: prior_fy_sql(*a, **k{''.join(f', {k}={v}' for k, v in days.items())}){edit})("
+
+
+def chain_edit(edit="", min_days=300, max_days=430):
+    """What replaces a source's `year_chain_sql(`: as prior_edit, for every year the chain reads."""
+    window = f't.filing_epoch <= cur.curr_epoch - {min_days * 86400} AND t.filing_epoch >= cur.curr_epoch - {max_days * 86400}'
+    return f'(lambda *a, **k: year_chain_sql(*a, **k).replace("{PRIOR_WINDOW}", "{window}"){edit})('
 
 
 def prior_call(cache, edit="", **days):
