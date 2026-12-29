@@ -3,7 +3,8 @@
 
   1 LINES     the screen pairs operating companies' shares only: a fund, an ETF, a note, a shell and a business
               development company leave, a line whose profile has no description stays, a fund never stands for the
-              company it shares a CIK with, and --universe counts the lines the pairs come from.
+              company it shares a CIK with, and --universe counts the lines left. A line whose adjusted close moves
+              by a factor of 1.8 or more in one day, up or down, is in the count and in no pair.
   2 SUMMARY   a --global run with --output writes the pairs and screening_summary.json beside them, and one that
               finds no pair or whose query fails writes neither.
   3 TEST      a pair passes on the Engle-Granger 5% critical value (two series, a constant), not the plain ADF one,
@@ -55,9 +56,15 @@ PROFILES = {
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
+    # unadjusted reverse splits (1:10 and 1:2) on one day on two lines, a 2:1 split on another two, and a real 1.5x
+    # day on a last two
+    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR)
+       for i, s in enumerate(("REVA", "REVB", "FWDA", "FWDB", "RLA", "RLB"))},
 }
-KEPT = ["ORDA", "ORDB", "ORDCC"]
-PAIRS = [("ORDA", "ORDB"), ("ORDA", "ORDCC"), ("ORDB", "ORDCC")]
+JUMPS = {"REVA": 10.0, "REVB": 2.0, "FWDA": 0.5, "FWDB": 0.5, "RLA": 1.5, "RLB": 1.5}
+PLAIN = ["ORDA", "ORDB", "ORDCC"]
+PAIRS = [("ORDA", "ORDB"), ("ORDA", "ORDCC"), ("ORDB", "ORDCC"), ("RLA", "RLB")]
+IN_SECTOR = len(PLAIN) + len(JUMPS)
 
 
 class Client:
@@ -80,6 +87,7 @@ class Client:
         rows = []
         for s in profiles:
             prices = 50 * np.cumprod(1 + factor + rng.normal(0, 0.004, DAYS))
+            prices[150:] *= JUMPS.get(s, 1.0)
             rows += [(s, str(FIRST + timedelta(days=i)), float(p), float(p), 1e6) for i, p in enumerate(prices)]
         insert_rows(c, "stock_eod", rows)
 
@@ -140,23 +148,23 @@ def screen_failures(src=None):
             return
         with open(summary_path) as fh:
             s = json.load(fh)
-        want = {"total_pairs": 3, "same_industry_pairs": 3, "cross_industry_pairs": 0, "universe_size": 4,
-                "same_sector_pairs": 3, "min_correlation_threshold": 0.8, "max_mktcap_ratio": 5.0,
+        want = {"total_pairs": 4, "same_industry_pairs": 4, "cross_industry_pairs": 0, "universe_size": IN_SECTOR + 1,
+                "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2, "min_correlation_threshold": 0.8, "max_mktcap_ratio": 5.0,
                 "min_common_days": 252, "screen_rules": "sr-1", "prices_from": str(FIRST),
                 "prices_to": str(FIRST + timedelta(days=DAYS - 1))}
         wrong = {k: s.get(k) for k, v in want.items() if s.get(k) != v}
         if wrong:
             yield f"SUMMARY: {wrong}, want {({k: want[k] for k in wrong})}"
         sectors = [(r["sector"], r["pair_count"], r["same_industry_count"]) for r in s.get("sector_breakdown", [])]
-        if sectors != [(SECTOR, 3, 3)]:
+        if sectors != [(SECTOR, 4, 4)]:
             yield f"SUMMARY: sectors {sectors}"
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(s.get("run_date"))):
             yield f"SUMMARY: run_date {s.get('run_date')!r}"
 
     text, error = run(mod, Client(), "--universe")
-    if error is not None or not re.search(rf"{SECTOR}\s+{len(KEPT)}\b", text) or not re.search(r"TOTAL\s+4\b", text):
-        yield f"LINES: --universe doesn't count the 3 lines the pairs come from and the utility: {error} {text[:300]!r}"
-
+    if error is not None or not re.search(rf"{SECTOR}\s+{IN_SECTOR}\b", text) \
+            or not re.search(rf"TOTAL\s+{IN_SECTOR + 1}\b", text):
+        yield f"LINES: --universe doesn't count the {IN_SECTOR} bank lines and the utility: {error} {text[:300]!r}"
     lone = {s: PROFILES[s] for s in ("ORDA", "UTIL")}
     for what, client, stops in (("no pair", Client(lone), False),
                                 ("a failed sector", Client(fail_on="p.sector = 'Utilities'"), True)):
