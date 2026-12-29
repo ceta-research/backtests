@@ -5,6 +5,7 @@ Run with python scripts/test_cr_client_waits.py [repo root]. A fake session answ
 clock that moves only with a sleep or a call's latency, so no test waits or opens a socket.
 """
 import io
+import itertools
 import math
 import sys
 import tempfile
@@ -150,19 +151,20 @@ class WaitTests(unittest.TestCase):
 
     def test_loops_of_short_queries_on_one_key_stay_under_the_limit(self):
         self.limit = 60
-        for loops in (1, 2):
-            for done_at, stored_after in ((0.3, 0), (0.9, 1.9), (1.9, 0.5), (4.4, 0), (4.4, 1.9), (0, 1.9)):
-                with self.subTest(loops=loops, done_at=done_at, stored_after=stored_after):
-                    self.now += 60
-                    for _ in range(200):
-                        for route, ready_at in (("poll", done_at), ("download", stored_after)):
-                            sent = self.collect(route, ready_at, 0.1, loops)
-                            self.assertLess(sent[-1], math.ceil(ready_at / 5) * 5.1 + 0.01)  # the old pace
-                        self.now += 0.5  # the submit and the file itself
+        cases = ((0.3, 0), (0.9, 1.9), (1.9, 0.5), (4.4, 0), (4.4, 1.9), (0, 1.9))
+        for loops, (done_at, stored_after), latency, between in itertools.product((1, 2), cases, (0.05, 0.1), (0.2, 0.5)):
+            with self.subTest(loops=loops, done_at=done_at, stored_after=stored_after, latency=latency, between=between):
+                self.now = 60 * math.ceil(self.now / 60 + 1)
+                for _ in range(100):
+                    for route, ready_at in (("poll", done_at), ("download", stored_after)):
+                        sent = self.collect(route, ready_at, latency, loops)
+                        old_pace = math.ceil(ready_at / 5) * (5 + latency)
+                        self.assertLess(sent[-1], old_pace + 0.01)
+                    self.now += between  # the submit and the file itself
 
     def test_quick_checks_need_calls_to_spare(self):
         for route, (waiting, ready) in ANSWERS.items():
-            for left, expected in (("40", [0.5]), ("39", [5]), ("0", [5]), (None, [5]), ("many", [5])):
+            for left, expected in (("45", [0.5]), ("44", [5]), ("0", [5]), (None, [5]), ("many", [5])):
                 with self.subTest(route=route, left=left):
                     self.slept = []
                     self.serve(reply(waiting.content, headers=left and {"X-RateLimit-Remaining": left}), ready)
@@ -173,7 +175,7 @@ class WaitTests(unittest.TestCase):
         for route, (waiting, ready) in ANSWERS.items():
             with self.subTest(route=route):
                 start = self.now
-                short = reply(waiting.content, headers={"X-RateLimit-Remaining": "39"})
+                short = reply(waiting.content, headers={"X-RateLimit-Remaining": "44"})
                 sent = self.serve(waiting, waiting, short, short, short, ready)
                 self.run_route(route)
                 self.assertEqual([t - start for t in sent], [0, 0.5, 1, 5, 10, 15])

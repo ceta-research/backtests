@@ -55,9 +55,9 @@ DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
 DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
 # A query, and then its file, is checked this many seconds after its first check, then every 5 s.
 # A key's calls to one route share a limit a minute, 60 by default. Once an answer says fewer than
-# QUICK_CALLS_LEFT are left, checks go back to every 5 s, so clients on one key leave each other room.
+# QUICK_CALLS_LEFT are left, checks go back to every 5 s: two clients on one key need about that many.
 QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
-QUICK_CALLS_LEFT = 40
+QUICK_CALLS_LEFT = 45
 MAX_LINK_WAIT = 120  # the longest 429 on a file's link to wait out; a daily cap's lasts hours
 LINK_WAIT_BUDGET = 600  # seconds one download waits out 429s in all
 _TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
