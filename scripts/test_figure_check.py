@@ -83,6 +83,9 @@ CASES = {
                   "splits": [("fy", 9, 2, 1), ("entry", 0, 2, 1)]}, OUT),
     "SPLITNEAR": ({**PRESPLIT, "moves": [("entry", -9, 20.0), ("entry", -7, 10.0), ("entry", -2, 10.0)],
                    "splits": [("entry", -7, 2, 1), ("entry", 0, 2, 1)]}, OUT),
+    # one fall between a 4:1 and a 2:1 split: the nearer split has it, the earlier one on a tie
+    "SPLITCLOSER": ({**PRESPLIT, "moves": [("entry", -3, 20.0)], "splits": [("entry", -2, 4, 1), ("entry", 1, 2, 1)]}, IN),
+    "SPLITTIE": ({**PRESPLIT, "moves": [("entry", -3, 20.0)], "splits": [("entry", -1, 4, 1), ("entry", 1, 2, 1)]}, OUT),
     "SPLITTWICE": ({"fig": 20.0, "bars": [(FY, 10.0, 10.0)], "moves": [("entry", -2, 10.0)],
                     "splits": [("entry", 0, 2, 1), ("entry", 1, 2, 1)]}, IN),
     "SPLITDEEP": ({"fig": 20.0, "price": 3.0, "bars": [(FY, 10.0, 10.0)],
@@ -468,6 +471,10 @@ MUTANTS = {
                                                   " s.day) > 0")], "SPLITTWICE: out"),
     "a fall goes to the first split near it": (BOTH, [("ORDER BY abs(e.bar - s.day), s.day)", "ORDER BY s.day)")],
                                                "SPLITNEAR: in"),
+    "a fall goes to the farther split": (BOTH, [("ORDER BY abs(e.bar - s.day), s.day)", "ORDER BY abs(e.bar - s.day) DESC,"
+                                                 " s.day)")], "SPLITCLOSER: out"),
+    "a tie goes to the later split": (BOTH, [("ORDER BY abs(e.bar - s.day), s.day)", "ORDER BY abs(e.bar - s.day),"
+                                              " s.day DESC)")], "SPLITTIE: in"),
     "every fall near a split": (BOTH, [("MIN(bar) AS split_epoch FROM falls GROUP BY symbol, day, ratio",
                                         "bar AS split_epoch FROM falls")], "SPLITDEEP: out"),
     "the last fall near a split": (BOTH, [("MIN(bar)", "MAX(bar)")], "SPLITAFTER: in"),
