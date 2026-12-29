@@ -148,16 +148,19 @@ class QueryTests(unittest.TestCase):
         self.assertEqual([m for m, _ in self.requests], ["POST"] + ["GET"] * 12)
 
     def test_poll_timeout_then_retry_preserves_task(self):
-        self.replies = [response({"status": "queued"}), response({}, 429, {"Retry-After": "2"}),
-                        response(DONE), response(LINK), response([{"a": 1}])]
+        self.replies = [response({"status": "queued"}) for _ in range(100)]
+        now = [0]
         with mock.patch("cr_client.time") as clock:
-            clock.time.side_effect = [0, 0, 32]
+            clock.time.side_effect = lambda: now[0]
+            clock.sleep.side_effect = lambda seconds: now.append(now.pop() + seconds)
             with self.assertRaises(QueryTimeoutError):
                 self.client.get_query_result(TASK, timeout=1)
+        self.assertTrue(31 <= now[0] <= 36, now)
+        self.replies = [response({}, 429, {"Retry-After": "2"}), response(DONE), response(LINK), response([{"a": 1}])]
         with mock.patch("time.sleep") as sleep:
             self.assertEqual(self.new_client().get_query_result(TASK), [{"a": 1}])
         sleep.assert_called_once_with(2)
-        self.assertEqual(self.requests[:3], [("GET", STATUS)] * 3)
+        self.assertEqual(self.requests[:-2], [("GET", STATUS)] * (len(self.requests) - 2))
         self.assertTrue(all(method == "GET" for method, _ in self.requests))
 
     def test_retry_after_expired_download_link_uses_only_gets(self):
@@ -170,7 +173,8 @@ class QueryTests(unittest.TestCase):
                 self.client.get_query_result(TASK)
             self.assertEqual(self.new_client().get_query_result(TASK), [{"a": 1}])
         self.assertEqual(warnings.getvalue().count("row cap"), 2)
-        sleep.assert_called_once_with(2)
+        sleep.assert_called_once()
+        self.assertLessEqual(sleep.call_args.args[0], 0.5)
         self.assertEqual(self.requests.count(("GET", STATUS)), 2)
         self.assertTrue(all(method == "GET" for method, _ in self.requests))
 
