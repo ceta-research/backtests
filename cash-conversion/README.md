@@ -22,7 +22,7 @@ CCC = Days Sales Outstanding + Days Inventory Outstanding - Days Payables Outsta
 | Parameter | Value |
 |-----------|-------|
 | Period | 25 annual rebalances, April 2000 to April 2024, each held one year (last exit April 2025) |
-| Financial data lag | Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public |
+| Financial data lag | Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. The year before is the company's own latest row ending 300 to 430 days before the current one, in the same reporting currency. A company with none keeps its bucket but has no change, so it isn't in Low + Decreasing, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test |
 | Execution | Next-day close after the rebalance date |
 | Costs | Size-tiered transaction costs (0.1-0.5% per trade) |
 | Minimum book | 10 names per portfolio with a usable entry price, counted after same-ISIN dedup. Below that, the portfolio holds cash (0%) that year |

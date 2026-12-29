@@ -11,6 +11,9 @@ currency doesn't stop an earlier one in the current row's currency from pairing;
 currency is currency_switch, an empty one no_prior_in_window; a NULL currency pairs with NULL and not with USD; a tie on
 one day goes to the `order` argument; each current line gives one row, carrying the asked columns; and a second hop
 from the first hop's prior row reaches the year before it. Without min_days and max_days the window is 300 to 430.
+year_chain_sql takes one such hop a year from each line's newest row: every hop is measured from the row the one before
+it paired, the first year that doesn't pair gives the reason, with its hop when there is more than one, and a line keeps its
+row and the years before the break. Two rows of one newest day go to `order`, then to USD before EUR.
 prior_year_guard names each reason per statement, in order, and states its count's population, and
 fiscal_year_pair_guard is that of an F-Score's two statements, with the balance sheet's own rule; record_unpaired writes
 the lines whose prior_guard holds a reason, once each, and does nothing without a guard.
@@ -117,6 +120,59 @@ def pair_failures(mod, epoch_type):
     return f
 
 
+# year_chain_sql over three years. symbol: ([(days back, value, currency), ...] from the newest on, the values wanted, the
+# reason wanted). One line a hop's edge, a break at each hop, and newest rows that tie.
+CHAINS = {
+    "WHOLE": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, "USD")], (9.0, 8.0, 7.0, 6.0), None),
+    "LONGEST": ([(0, 9.0, "USD"), (430, 8.0, "USD"), (860, 7.0, "USD"), (1290, 6.0, "USD")], (9.0, 8.0, 7.0, 6.0), None),
+    "SHORTEST": ([(0, 9.0, "USD"), (300, 8.0, "USD"), (600, 7.0, "USD"), (900, 6.0, "USD")], (9.0, 8.0, 7.0, 6.0), None),
+    "NULLS": ([(0, 9.0, None), (365, 8.0, None), (730, 7.0, None), (1095, 6.0, None)], (9.0, 8.0, 7.0, 6.0), None),
+    "LATER": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (670, 5.0, "USD"), (730, 7.0, "USD"), (1035, 6.0, "USD")],
+              (9.0, 8.0, 5.0, 6.0), None),
+    "BEHIND": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (700, 5.0, "EUR"), (730, 7.0, "USD"), (1095, 6.0, "USD")],
+               (9.0, 8.0, 7.0, 6.0), None),
+    "ALONE": ([(0, 9.0, "USD")], (9.0, None, None, None), "no_prior_in_window_fy1"),
+    "HOP2_299": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (664, 7.0, "USD")], (9.0, 8.0, None, None), "no_prior_in_window_fy2"),
+    "HOP2_431": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (796, 7.0, "USD")], (9.0, 8.0, None, None), "no_prior_in_window_fy2"),
+    "HOP3_NONE": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1161, 6.0, "USD")], (9.0, 8.0, 7.0, None),
+                  "no_prior_in_window_fy3"),
+    "HOP1_EUR": ([(0, 9.0, "USD"), (365, 8.0, "EUR"), (730, 7.0, "USD"), (1095, 6.0, "USD")], (9.0, None, None, None),
+                 "currency_switch_fy1"),
+    "HOP2_EUR": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "EUR"), (1095, 6.0, "USD")], (9.0, 8.0, None, None),
+                 "currency_switch_fy2"),
+    "HOP3_NULL": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, None)], (9.0, 8.0, 7.0, None),
+                  "currency_switch_fy3"),
+    "TIE_CCY": ([(0, 9.0, "EUR"), (0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, "USD")],
+                (9.0, 8.0, 7.0, 6.0), None),
+    "TIE_CCY_TOO": ([(0, 9.0, "USD"), (0, 9.0, "EUR"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, "USD")],
+                    (9.0, 8.0, 7.0, 6.0), None),
+    "TIE_VALUE": ([(0, 9.0, "USD"), (0, 9.5, "EUR"), (365, 8.0, "EUR"), (730, 7.0, "EUR"), (1095, 6.0, "EUR")],
+                  (9.5, 8.0, 7.0, 6.0), None),
+}
+
+
+def chain_failures(mod, epoch_type):
+    con, f = duckdb.connect(), []
+    con.execute(f"CREATE TABLE fy(symbol VARCHAR, filing_epoch {epoch_type}, v DOUBLE, reportedCurrency VARCHAR)")
+    con.executemany("INSERT INTO fy VALUES (?, ?, ?, ?)",
+                    [(s, ep(back(d)), v, c) for s, (rows, _, _) in CHAINS.items() for d, v, c in rows])
+    for years in (3, 1):
+        ctes = mod.year_chain_sql("src", ("v",), "v DESC NULLS LAST", years)
+        cols = ", ".join(f"v_{i}" for i in range(years + 1))
+        rows = con.execute(f"WITH src AS (SELECT * FROM fy), {ctes} SELECT symbol, {cols}, prior_guard FROM year_chain"
+                           " ORDER BY symbol").fetchall()
+        want = []
+        for s, (_, values, why) in sorted(CHAINS.items()):
+            one = why[:-4] if why and why.endswith("_fy1") else None    # one year has no hop to name
+            want.append((s, *values[:years + 1], why if years > 1 else one))
+        f += [f"{epoch_type}, {years} years: {g}, want {w}" for g, w in zip(rows, want) if g != w]
+        if len(rows) != len(want):
+            f.append(f"{epoch_type}, {years} years: {len(rows)} rows for {len(want)} lines")
+    if mod.year_chain_sql("src", ("v",), "v DESC") != mod.year_chain_sql("src", ("v",), "v DESC", 1):
+        f.append("a chain's default isn't one year")
+    return f
+
+
 def guard_failures(mod):
     f, day = [], date(2020, 7, 1)
     plain, both = mod.prior_year_guard("the lines POP"), mod.prior_year_guard("the lines POP", ("income", "balance"))
@@ -127,6 +183,11 @@ def guard_failures(mod):
         rule = g.block()["rule"]
         if any(t not in rule for t in ("the lines POP", "300", "430", "reportedCurrency", *want)):
             f.append(f"guard rule {rule!r}")
+    one, three = mod.prior_year_guard("the lines POP", years=1), mod.prior_year_guard("the lines POP", years=3)
+    if one.block() != plain.block() or list(three.reasons) != [f"{w}_fy{h}" for h in (1, 2, 3) for w in want]:
+        f.append(f"guard reasons by year {one.reasons} {three.reasons}")
+    if any(t not in three.block()["rule"] for t in ("the lines POP", "3 earlier years", "_fy1", *want)):
+        f.append(f"guard rule {three.block()['rule']!r}")
     pair = mod.fiscal_year_pair_guard("the lines POP")
     if pair.reasons != both.reasons or any(t not in pair.block()["rule"] for t in ("the lines POP", "nearest", "180", *want)):
         f.append(f"F-Score guard {pair.reasons} {pair.block()['rule']!r}")
@@ -289,7 +350,7 @@ def latest_failures(mod):
 def unit_failures(mod):
     f = []
     for t in ("UINTEGER", "BIGINT"):
-        f += pair_failures(mod, t)
+        f += pair_failures(mod, t) + chain_failures(mod, t)
     return f + guard_failures(mod) + latest_failures(mod) + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
 
 
@@ -322,6 +383,16 @@ MUTANTS = {
     "the reasons swapped": ("switch, none = PRIOR_GUARD_REASONS", "none, switch = PRIOR_GUARD_REASONS"),
     "every row in the window kept": ("FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol AND p.rn = 1",
                                      "FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol"),
+    "a later year measured from the newest": ('f"SELECT symbol, prior_epoch AS curr_epoch, ',
+                                             'f"SELECT symbol, (SELECT MAX(filing_epoch) FROM fy0) AS curr_epoch, '),
+    "the newest year's currency tie flipped": ("reportedCurrency DESC NULLS LAST) AS rn\n                FROM {source})",
+                                               "reportedCurrency ASC NULLS LAST) AS rn\n                FROM {source})"),
+    "the newest year's order ignored": ("ORDER BY filing_epoch DESC, {order},\n                    reportedCurrency DESC",
+                                        "ORDER BY filing_epoch DESC,\n                    reportedCurrency DESC"),
+    "a line with a break dropped": ('f"LEFT JOIN fy{h} ON', 'f"JOIN fy{h} ON'),
+    "the hop never named": ("if years > 1 else", "if years > 9 else"),
+    "the hop named for one year": ("if years > 1 else", "if years > 0 else"),
+    "the guard's hops unnamed": ('reasons = [f"{reason}_fy{hop}" for hop', 'reasons = [f"{reason}" for hop'),
     "common paid only": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
                          "commonDividendsPaid AS paid"),
     "zero common paid kept": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
@@ -374,7 +445,7 @@ def main():
         print("test_screen_inputs: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
     print(f"test_screen_inputs: PASS ({len(PAIRS)} pairing lines on two epoch types and a second hop, "
-          f"{len(PAID_ROWS)} cash-flow rows, {len(ROWS)} yield rows; {len(MUTANTS)} mutants caught)")
+          f"{len(CHAINS)} chains, {len(PAID_ROWS)} cash-flow rows, {len(ROWS)} yield rows; {len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

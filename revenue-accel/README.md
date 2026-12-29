@@ -19,7 +19,7 @@ Buys companies whose revenue growth is speeding up: this year's growth rate is h
 
 **Sorting:** Largest acceleration first. Top 30.
 
-**Acceleration** = growth_current - growth_prior, where growth_current is the latest fiscal year's revenue against the year before, and growth_prior is that year against the one before it. A company needs three fiscal-year revenue rows.
+**Acceleration** = growth_current - growth_prior, where growth_current is the latest fiscal year's revenue against the year before, and growth_prior is that year against the one before it. Each earlier year is the company's own latest row ending 300 to 430 days before the year after it, in the same reporting currency. A company missing one isn't picked, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test.
 
 ## Parameters
 

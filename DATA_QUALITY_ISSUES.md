@@ -2165,7 +2165,7 @@ holdings can't show one.
 ### The prior-year pair
 
 **Status:** fixed in asset-growth by its prior-year guard (METHODOLOGY.md, Filing and Selection
-Rules); its November 2026 results apply it. rising-yield and twelve more topics now pair in one
+Rules); its November 2026 results apply it. rising-yield and twenty more topics now pair in one
 currency in code (METHODOLOGY.md, The year before, in one currency); their committed results don't
 yet.
 
