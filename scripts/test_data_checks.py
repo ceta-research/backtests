@@ -3755,7 +3755,7 @@ def dc4_config_failures(m=du):
     from factor_review import terms
     f = []
     vs = m.DATA_CHECKS_BY_VERSION
-    if list(vs) != ["dc-1", "dc-2", "dc-3", "dc-4"] or any(c["version"] != v for v, c in vs.items()):
+    if list(vs) != ["dc-1", "dc-2", "dc-3", "dc-4", "dc-5"] or any(c["version"] != v for v, c in vs.items()):
         f.append(f"DATA_CHECKS_BY_VERSION holds {[(v, c['version']) for v, c in vs.items()]}")
         return f
     for v, pin in DC_PINS.items():
@@ -3951,12 +3951,12 @@ def version_failures(fr=None):
     with rules_as(fr, full):
         for version, res, want in (("none", sto, None), ("dc-1", sto, None), ("dc-2", sto, None),
                                    ("dc-3", sto, "without its hand list"), ("dc-4", sto, "without its hand list"),
-                                   ("dc-5", sto, "unknown"), (None, sto, "unknown"),
+                                   ("dc-99", sto, "unknown"), (None, sto, "unknown"),
                                    ("none", listed3, "with a hand list"),
                                    ([], sto, "unknown"), ({}, listed4, "unknown"),
                                    ("dc-1", listed3, "with a hand list"), ("dc-2", listed3, "with a hand list"),
                                    ("dc-3", listed3, None), ("dc-4", listed4, None),
-                                   ("dc-5", listed4, "unknown")):
+                                   ("dc-99", listed4, "unknown")):
             probs = fr.problems(versioned(res, version))
             if (probs != []) if want is None else not any(want in p for p in probs):
                 f.append(f"version {version}, hand list {'factor_hand' in res['data_checks']['rules']}: {probs}, "

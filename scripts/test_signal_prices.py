@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""Offline tests for data checks dc-5's ranking table, data_utils.build_signal_prices (no key, no network).
+
+The table a price-ranked topic reads: each row of the raw fetch is kept or left out on bars dated on or before it.
+S1 cuts crafted and seeded random caches at each date and drops, changes or adds the rows after it: the rows kept up
+to the cut stay the same. The rest pin the rule on exact survivor sets, on the shapes it was measured on: the
+2009-12-24 and 2017-06-15 holiday rows on Sao Paulo, NATU3.SA's two prints of 36.86 in 2025, BRSR3.SA's untraded
+quotes in 2009 and HHI.L's adjClose flips in 2000, then bounds, halts, holiday weeks, duplicates and refusals. Each
+source mutant in MUTANTS has to fail the scenario it names.
+
+Usage: python scripts/test_signal_prices.py
+"""
+import json
+import os
+import random
+import sys
+import tempfile
+from datetime import date, timedelta
+
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+import duckdb
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import data_utils as du   # noqa: E402
+from bulk_rows import insert_rows   # noqa: E402
+from test_data_checks import topic_from_text, weekdays   # noqa: E402
+
+BENCH = {"'^BVSP'"}   # quoted, as the topics hold them
+D0 = date(2010, 1, 4)
+CONFIG = {"closed_day_ratio": 0.5, "closed_day_dates": 10, "closed_day_days": 20, "closed_day_min_dates": 3,
+          "closed_day_min_ref": 20, "spike_ratio": 2.0, "spike_dates": 5, "spike_days": 20, "quote_ratio": 1.3,
+          "quote_days": 400}
+REASONS = ("closed_day", "spike", "stale_quote", "nonpositive")
+
+
+def day(n, start=D0):
+    return start + timedelta(days=n)
+
+
+def source(rows, table="prices_cache"):
+    """(symbol, date, close, volume[, adjClose]) rows as a topic's fetch loads them."""
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE {table}(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
+                " high DOUBLE, volume DOUBLE)")
+    insert_rows(con, table, [(r[0], du.utc_epoch(r[1]), r[4] if len(r) > 4 else r[2], r[2], r[2], r[3]) for r in rows])
+    return con
+
+
+def in_order(rows):
+    return sorted(rows, key=lambda r: [(x is None, 0 if x is None else x) for x in r])
+
+
+def dump(con, table="signal_prices"):
+    return in_order((s, du.utc_date(e), c, v) for s, e, c, v in con.execute(
+        f"SELECT symbol, trade_epoch, close, volume FROM {table}").fetchall())
+
+
+def built(m, rows, cfg=None, **kw):
+    """(kept rows, stats) of the table built from rows."""
+    con = source(rows)
+    stats = m.build_signal_prices(con, BENCH, cfg or m.DATA_CHECKS_V5, **kw)
+    return dump(con), stats
+
+
+def left_out(m, rows, **kw):
+    """The (symbol, date, close) left out, sorted; a duplicate counts each time."""
+    kept = [k[:3] for k in built(m, rows, **kw)[0]]
+    gone = [(r[0], r[1], r[2]) for r in rows]
+    for k in kept:
+        gone.remove(k)
+    return in_order(gone)
+
+
+def line(sym, prices, start=D0, vol=1000.0, step=1):
+    return [(sym, day(i * step, start), p, vol) for i, p in enumerate(prices)]
+
+
+def same(f, label, got, want):
+    if got != want:
+        f.append(f"{label}: {got}, want {want}")
+
+
+def market(days, n=30, traded=lambda d: 30, quoted=True):
+    """n lines at 50; the first traded(d) trade on d, the others print an untraded copy (or nothing)."""
+    return [(f"F{i:03d}", d, 50.0, 1000.0 if i < traded(d) else 0.0) for d in days for i in range(n)
+            if quoted or i < traded(d)]
+
+
+# ---------------------------------------------------------------- S1: no later bar
+
+def random_rows(rng, n_days=45):
+    """Lines that jump, flip, halt, quote and duplicate over days on which the market sometimes shuts."""
+    rows, days = [], list(weekdays(D0, day(n_days)))
+    shut = {d for d in days if rng.random() < 0.08}
+    for i in range(40):
+        px, start = rng.choice((0.02, 5.0, 80.0)), rng.randrange(8)
+        for d in days[start:]:
+            r = rng.random()
+            if r < 0.05:
+                px *= rng.choice((0.3, 0.5, 2.0, 3.0))
+            if r > 0.97:
+                continue
+            p = px * (rng.choice((0.25, 1.4, 4.0)) if 0.05 < r < 0.13 else 1.0)
+            vol = rng.choice((0.0, None)) if d in shut or rng.random() < 0.2 else 500.0
+            if i == 39:
+                vol = 0.0   # a line that never trades
+            rows += [(f"L{i:02d}", d, p, vol)] * (2 if rng.random() < 0.03 else 1)
+    return rows + [("^BVSP", d, 1000.0, 0.0) for d in days]
+
+
+def later_bar_failures(m=du):
+    f = []
+    crafted = market([day(i) for i in range(12)], traded=lambda d: 2 if d == day(6) else 30) + \
+        line("STEP", [10.0] * 5 + [30.0] * 7) + line("PRINT", [10.0] * 6 + [40.0] + [10.0] * 5) + \
+        line("QUIET", [5.0, 5.0, 9.0, 5.0, 5.0, 5.0, 5.0, 5.0], vol=0.0) + line("QUIET", [2.0] * 4, day(8))
+    cases = [("crafted", crafted)] + [(f"seed {s}", random_rows(random.Random(s))) for s in range(6)]
+    for label, rows in cases:
+        full = built(m, rows)[0]
+        if len(full) == len(rows):
+            f.append(f"{label}: nothing left out, so the cuts show nothing")
+        for cut in sorted({r[1] for r in rows})[::3]:
+            want = [k for k in full if k[1] <= cut]
+            upto = [r for r in rows if r[1] <= cut]
+            after = [r for r in rows if r[1] > cut]
+            for how, more in (("dropped", []), ("changed", [(s, d, p * 7, 900.0) for s, d, p, _ in after]),
+                              ("added", after + [(s, day(1, cut), 1e4, 1.0) for s in {r[0] for r in rows}]
+                               + [(f"N{i:03d}", day(1, cut), 9.0, 1.0) for i in range(200)])):
+                got = [k for k in built(m, upto + more)[0] if k[1] <= cut]
+                if got != want:
+                    f.append(f"{label}: rows after {cut} {how} change "
+                             f"{in_order(set(got) ^ set(want))[:3]}")
+    return f[:5]
+
+
+def own_row_failures(m=du):
+    """A row never vouches for itself, nor one print of a date for another print of that date."""
+    f = []
+    same(f, "a print after two bars", left_out(m, line("A", [10.0, 10.0, 31.0])), [("A", day(2), 31.0)])
+    same(f, "two bad prints on one date", left_out(m, line("A", [10.0, 10.0]) + [("A", day(2), 31.0, 5.0),
+                                                                              ("A", day(2), 32.0, 5.0)]),
+         [("A", day(2), 31.0), ("A", day(2), 32.0)])
+    same(f, "a quote beside its date's own trade", left_out(m, line("A", [10.0, 10.0, 10.0]) + [
+        ("A", day(3), 14.0, 5.0), ("A", day(3), 14.0, 0.0)]), [("A", day(3), 14.0)])
+    same(f, "a volume-free line's spike", left_out(m, line("A", [10.0, 10.0, 31.0], vol=0.0)), [("A", day(2), 31.0)])
+    return f
+
+
+# ---------------------------------------------------------------- closed days
+
+def closed_day_failures(m=du):
+    """The two Sao Paulo holidays the ranking met, by their counts, and the benchmark's own row."""
+    f = []
+    for label, n, usual, on_day in (("2009-12-24", 335, 201, 2), ("2017-06-15", 376, 236, 1)):
+        days = list(weekdays(D0, day(15)))
+        rows = market(days, n, lambda d: on_day if d == days[10] else usual)
+        rows += [("^BVSP", d, 60000.0 if d != days[10] else 180000.0, 0.0) for d in days]
+        kept, stats = built(m, rows)
+        same(f, f"{label} rows kept on the day", [k[0] for k in kept if k[1] == days[10]], ["^BVSP"])
+        same(f, f"{label} rows kept", len(kept), len(rows) - n)
+        same(f, f"{label} dates", stats["closed_dates"],
+             [{"date": days[10].isoformat(), "traded": on_day, "ref": float(usual)}])
+    # 19 lines and a benchmark that trades: the benchmark would lift the count to the floor of 20
+    days = [day(i) for i in range(6)]
+    rows = market(days, 19, lambda d: 1 if d == days[5] else 19) + [("^BVSP", d, 100.0, 9.0) for d in days]
+    same(f, "a benchmark in the count", built(m, rows)[1]["closed_day"], 0)
+    return f
+
+
+def holiday_week_failures(m=du):
+    days = [day(i) for i in range(24)]
+    shut = set(days[10:18])
+    kept = built(m, market(days, 30, lambda d: 0 if d in shut else 30))[0]
+    f = []
+    same(f, "dates kept over eight holidays", sorted({k[1] for k in kept}), [d for d in days if d not in shut])
+    return f
+
+
+def closed_floor_failures(m=du):
+    f = []
+    run = lambda counts, step=1, n=100: [d["date"] for d in built(m, market(
+        [day(i * step) for i in range(len(counts))], n, lambda d: counts[(d - D0).days // step],
+        quoted=False))[1]["closed_dates"]]
+    iso = lambda *ns: [day(n).isoformat() for n in ns]
+    same(f, "two earlier dates", run([30, 30, 1]), [])
+    same(f, "three earlier dates", run([30, 30, 30, 1]), iso(3))
+    same(f, "a median of 19", run([19, 19, 19, 1]), [])
+    same(f, "a median of 20", run([20, 20, 20, 1]), iso(3))
+    same(f, "exactly half", run([100] * 5 + [50] * 5), [])
+    # the third reference date to age out frees the market: dates 0 to 4 at 100 lines, 49 from then on
+    same(f, "a market that falls for good", run([100] * 5 + [49] * 25), iso(*range(5, 23)))
+    same(f, "ten dates back and no more", run([100] * 6 + [60] * 10 + [40], n=100), [])
+    same(f, "references 20 days old", run([30, 30, 30, 1], step=6), iso(18))
+    same(f, "the oldest over 20 days old", run([30, 30, 30, 1], step=7), [])
+    return f
+
+
+# ---------------------------------------------------------------- traded rows
+
+NATU3 = [10.46, 10.5, 10.29, 10.51, 10.47, 10.99, 10.87, 36.86, 36.86, 10.19, 10.35, 10.51, 10.41, 10.42]
+
+
+def spike_failures(m=du):
+    f = []
+    same(f, "NATU3.SA", left_out(m, line("NATU3.SA", NATU3)), [("NATU3.SA", day(7), 36.86), ("NATU3.SA", day(8), 36.86)])
+    for to in (30.0, 10 / 3):
+        same(f, f"a lasting move to {to:.4g}", left_out(m, line("A", [10.0] * 6 + [to] * 6)),
+             [("A", day(i), to) for i in (6, 7, 8)])
+    for to in (20.0, 5.0):
+        same(f, f"exactly 2x, to {to}", left_out(m, line("A", [10.0] * 6 + [to] * 6)), [])
+    for to in (20.01, 4.99):
+        same(f, f"just past 2x, to {to}", left_out(m, line("A", [10.0] * 6 + [to] * 6)),
+             [("A", day(i), to) for i in (6, 7, 8)])
+    same(f, "a first bar", left_out(m, line("A", [10.0])), [])
+    same(f, "one agreeing bar of two", left_out(m, line("A", [10.0, 31.0, 10.0])), [("A", day(1), 31.0)])
+    return f
+
+
+def halt_failures(m=du):
+    f = []
+    for gap, want in ((20, [("A", day(24), 31.0)]), (21, [])):   # the last of five bars is gap days old
+        rows = line("A", [10.0], day(4)) + [("A", day(4 + gap), 31.0, 5.0)]
+        same(f, f"a move after {gap} days", left_out(m, rows), want)
+    for gap, want in ((400, [("A", day(400), 31.0)]), (401, [])):
+        same(f, f"a quote {gap} days after the last trade",
+             left_out(m, line("A", [10.0]) + [("A", day(gap), 31.0, 0.0)]), want)
+    weekly = line("W", [10.0, 10.0, 10.0, 31.0, 10.0], step=7)
+    same(f, "a line that trades weekly", left_out(m, weekly), [("W", day(21), 31.0)])
+    return f
+
+
+# ---------------------------------------------------------------- untraded rows
+
+BRSR3 = [(2.42, 1), (2.27, 1), (6.55, 0), (2.35, 1), (6.8, 0), (6.8, 0), (2.27, 1), (6.54, 0), (2.49, 1), (7.19, 0),
+         (7.19, 0), (2.49, 1), (2.5, 1), (7.22, 0), (7.22, 0), (2.51, 1), (2.51, 1), (7.0, 0), (2.51, 1)]
+
+
+def quote_failures(m=du):
+    f = []
+    rows = [("BRSR3.SA", day(i), p, 266.0 if t else 0.0) for i, (p, t) in enumerate(BRSR3)]
+    same(f, "BRSR3.SA", left_out(m, rows), sorted((s, d, p) for s, d, p, v in rows if not v))
+    a = line("A", [10.0] * 5) + [("A", day(5), 35.0, 9.0), ("A", day(6), 10.0, 0.0), ("A", day(7), 35.0, 0.0)]
+    same(f, "quotes after a rejected trade", left_out(m, a), [("A", day(5), 35.0), ("A", day(7), 35.0)])
+    for vol in (0.0, None, -1.0):
+        rows = line("A", [10.0] * 3) + [("A", day(3 + i), p, vol) for i, p in enumerate((13.0, 13.01, 7.7, 7.6))]
+        same(f, f"quotes about 1.3x, volume {vol}", left_out(m, rows), [("A", day(4), 13.01), ("A", day(6), 7.6)])
+    return f
+
+
+def never_traded_failures(m=du):
+    f = []
+    same(f, "a line with no volume", left_out(m, line("A", [10.0] * 5 + [31.0] + [15.0] * 4, vol=0.0)),
+         [("A", day(5), 31.0)])
+    # traded once, then 21 stale quotes at another price: the trade still judges them, and the resumed trade stays
+    rows = line("A", [10.0]) + line("A", [35.0] * 21, day(1), vol=0.0) + [("A", day(22), 10.0, 5.0)]
+    same(f, "stale quotes over a halt", left_out(m, rows), [("A", day(i), 35.0) for i in range(1, 22)])
+    # quotes before the first trade are judged on the quotes before them
+    rows = line("A", [35.0] * 4, vol=0.0) + line("A", [10.0] * 3, day(4))
+    same(f, "quotes before the first trade", left_out(m, rows), [])
+    return f
+
+
+# ---------------------------------------------------------------- shape of the call
+
+def duplicate_failures(m=du):
+    f, rng = [], random.Random(4)
+    rows = random_rows(rng) + [("L00", day(9), 7.0, 5.0), ("L00", day(9), 9.0, 0.0)]
+    want = built(m, rows)[0]
+    for _ in range(3):
+        rng.shuffle(rows)
+        same(f, "another insert order", built(m, rows)[0] == want, True)
+    # five copies of one bad print are one date, so the return bar still has three of its four dates
+    rows = line("A", [10.0] * 3) + [("A", day(3), 31.0, 5.0)] * 5 + [("A", day(4), 10.0, 5.0)]
+    same(f, "copies of a bad print", left_out(m, rows), [("A", day(3), 31.0)] * 5)
+    days = [day(i) for i in range(5)]
+    rows = market(days, 30, lambda d: 10 if d == days[4] else 30, quoted=False)
+    rows += [r for r in rows if r[1] == days[4]]
+    same(f, "copies in the closed-day count", built(m, rows)[1]["closed_dates"],
+         [{"date": days[4].isoformat(), "traded": 10, "ref": 30.0}])
+    return f
+
+
+HHI = [(118.0, 23.83), (116.25, 114.36), (118.0, 23.83), (116.5, 114.6), (117.0, 23.63), (119.5, 24.13),
+       (118.5, 116.57), (120.0, 24.23), (119.0, 117.06), (119.0, 24.03)]
+
+
+def price_column_failures(m=du):
+    f = []
+    rows = [("HHI.L", day(i), c, 1000.0, a) for i, (c, a) in enumerate(HHI)]
+    same(f, "HHI.L on the close", left_out(m, rows), [])
+    same(f, "HHI.L on adjClose", left_out(m, rows, price="adjClose"),
+         [("HHI.L", day(i), HHI[i][0]) for i in (1, 3, 6, 8)])
+    return f
+
+
+def stats_failures(m=du):
+    f = []
+    rows = random_rows(random.Random(9)) + [("L01", day(3), None, 5.0), ("L01", day(4), 0.0, 5.0),
+                                            ("L01", day(5), -2.0, 0.0)]
+    kept, stats = built(m, rows)
+    same(f, "keys", sorted(stats), sorted(("rows", "kept", "closed_dates", *REASONS)))
+    same(f, "rows and kept", (stats.get("rows"), stats.get("kept")), (len(rows), len(kept)))
+    same(f, "reasons", sum(stats.get(k, 0) for k in REASONS), len(rows) - len(kept))
+    same(f, "nonpositive", stats.get("nonpositive"), 3)
+    if not all(stats.get(k) for k in REASONS):
+        f.append(f"a reason never met: {stats}")
+    quoted = line("O'K.L", [10.0] * 4 + [31.0])
+    same(f, "a quote in a symbol", left_out(m, quoted), [("O'K.L", day(4), 31.0)])
+    return f
+
+
+def refusal_failures(m=du):
+    """A refused or broken call writes nothing; a second call gives the same table."""
+    f = []
+    rows = random_rows(random.Random(2))
+
+    def refused(label, con, cfg, say, src="prices_cache", **kw):
+        before = con.execute(f"SELECT * FROM {src} ORDER BY ALL").fetchall()
+        try:
+            m.build_signal_prices(con, BENCH, cfg, source=src, **kw)
+            f.append(f"{label}: not refused")
+        except ValueError as e:
+            if say not in str(e):
+                f.append(f"{label}: refused with {e}")
+        same(f, f"{label}: source", con.execute(f"SELECT * FROM {src} ORDER BY ALL").fetchall() == before, True)
+        same(f, f"{label}: tables", [t for t, in con.execute("SHOW TABLES").fetchall()], [src])
+
+    v5 = m.DATA_CHECKS_V5
+    refused("dc-4", source(rows), m.DATA_CHECKS_V4, "dc-4")
+    refused("no such price", source(rows), v5, "open", price="open")
+    refused("the table as its own source", source(rows), v5, "prices_cache", table="prices_cache")
+    con = duckdb.connect()
+    con.execute("CREATE TABLE prices_cache(dummy INTEGER)")
+    refused("an empty fetch", con, v5, "trade_epoch")
+
+    con = source([])
+    stats = m.build_signal_prices(con, BENCH, v5)
+    same(f, "a typed empty source", (dump(con), stats["rows"], stats["kept"]), ([], 0, 0))
+    con = source(rows, "fetched")
+    raw = dump(con, "fetched")
+    m.build_signal_prices(con, BENCH, v5, source="fetched", table="ranked")
+    first = dump(con, "ranked")
+    same(f, "other table names", first == built(m, rows)[0], True)
+    m.build_signal_prices(con, BENCH, v5, source="fetched", table="ranked")
+    same(f, "a second call", dump(con, "ranked") == first, True)
+    same(f, "the source after two calls", dump(con, "fetched") == raw, True)
+    same(f, "columns", [r[:2] for r in con.execute("DESCRIBE ranked").fetchall()],
+         [r[:2] for r in con.execute("DESCRIBE fetched").fetchall()])
+
+    class Breaks:
+        """A connection whose n-th statement raises."""
+
+        def __init__(self, con, n):
+            self.con, self.n = con, n
+
+        def _step(self):
+            self.n -= 1
+            if self.n < 0:
+                raise RuntimeError("injected")
+
+        def execute(self, *a):
+            self._step()
+            return self.con.execute(*a)
+
+        def executemany(self, *a):
+            self._step()
+            return self.con.executemany(*a)
+
+    broke = 0
+    for n in range(60):
+        con = source(rows)
+        con.execute("CREATE TABLE signal_prices AS SELECT * FROM prices_cache LIMIT 3")
+        old, raw = dump(con), dump(con, "prices_cache")
+        try:
+            m.build_signal_prices(Breaks(con, n), BENCH, v5)
+            break
+        except RuntimeError:
+            broke += 1
+        if dump(con, "prices_cache") != raw:
+            f.append(f"an error at statement {n} changed the source")
+        if dump(con) not in (old, first):
+            f.append(f"an error at statement {n} left part of a table")
+        m.build_signal_prices(con, BENCH, v5)
+        if dump(con) != first:
+            f.append(f"a retry after an error at statement {n} differs")
+    if broke < 3:
+        f.append(f"only {broke} statements to break")
+    return f[:6]
+
+
+def config_failures(m=du):
+    f = []
+    v4, v5 = m.DATA_CHECKS_V4, m.DATA_CHECKS_V5
+    same(f, "dc-5 beside dc-4", {k: v for k, v in v5.items() if k not in ("version", "signal_prices")},
+         {k: v for k, v in v4.items() if k != "version"})
+    same(f, "version", (v5["version"], m.DATA_CHECKS_BY_VERSION.get("dc-5") is v5), ("dc-5", True))
+    cfg = v5.get("signal_prices", {})
+    same(f, "numbers", {k: v for k, v in cfg.items() if k != "rule"}, CONFIG)
+    if not isinstance(cfg.get("rule"), str) or json.loads(json.dumps(v5)) != json.loads(json.dumps(v5)):
+        f.append("no rule text")
+    for v, c in m.DATA_CHECKS_BY_VERSION.items():
+        if ("signal_prices" in c) != (v == "dc-5"):
+            f.append(f"signal_prices on {v}")
+        dc = m.DataChecks("on", c)
+        if v != "dc-5" and "signal_prices" in dc.block():
+            f.append(f"{v}'s block writes signal_prices")
+    con = source(random_rows(random.Random(1)))
+    dc = m.DataChecks("on", v5)
+    same(f, "a block with nothing recorded", dc.block().get("signal_prices", "absent"), None)
+    stats = m.build_signal_prices(con, BENCH, dc.cfg)
+    dc.record_signal(stats)
+    same(f, "the block", dc.block().get("signal_prices"), stats)
+    try:
+        json.dumps(dc.block())
+    except TypeError as e:
+        f.append(f"the block isn't JSON: {e}")
+    return f
+
+
+SCENARIOS = {"no later bar": later_bar_failures, "own row": own_row_failures, "closed days": closed_day_failures,
+             "a holiday week": holiday_week_failures, "closed-day floors": closed_floor_failures,
+             "spikes": spike_failures, "halts": halt_failures, "quotes": quote_failures,
+             "lines that never trade": never_traded_failures, "duplicates": duplicate_failures,
+             "price column": price_column_failures, "stats": stats_failures, "refusals": refusal_failures,
+             "config": config_failures}
+# {label: (scenario, old, new)}: a replacement in data_utils.py that the scenario has to catch
+MUTANTS = {}
+
+
+def main():
+    ran = 0
+    for name, failures in SCENARIOS.items():
+        got = failures()
+        if got:
+            raise SystemExit(f"FAIL: {name}: {got}")
+        ran += 1
+    text = open(du.__file__).read()
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (label, (scenario, old, new)) in enumerate(MUTANTS.items()):
+            if text.count(old) != 1:
+                raise SystemExit(f"FAIL: mutant {label}: its text is in data_utils.py {text.count(old)} times")
+            if not SCENARIOS[scenario](topic_from_text(text.replace(old, new), tmp, f"signal_mutant_{i}")):
+                raise SystemExit(f"FAIL: must-fail mutant passed: {label}")
+            ran += 1
+    print(f"test_signal_prices: PASS ({ran} checks)")
+
+
+if __name__ == "__main__":
+    main()
