@@ -1,0 +1,399 @@
+#!/usr/bin/env python3
+"""Offline check that graham-net-net and graham-number leave out a line whose per-share figure its own statements
+rule out (data_utils.load_figure_basis, figure_check_sql; no network).
+
+A figure per share times a share count can't exceed what the statements hold: total current assets for the NCAV,
+sqrt(22.5 x net income x equity) for the Graham Number. Two counts are tried: weightedAverageShsOut, and market cap
+over the year-end close. Over 3x on either rules the line out; a line neither can test stays and is counted as
+unchecked. Each case is one line of a made-up warehouse that the topic's own fetch and screen read. Every mutant of
+data_utils.py or of a topic must trip a check, and not by an error.
+
+Usage:
+    python scripts/test_figure_check.py
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import types
+from datetime import date, datetime, timedelta, timezone
+
+import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+import duckdb
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from bulk_rows import insert_rows  # noqa: E402
+from lag_fixture import PeriodEndLag  # noqa: E402
+
+NET, GN = "graham-net-net", "graham-number"
+DAY = {NET: date(2020, 4, 1), GN: date(2020, 1, 1)}     # a rebalance of each topic
+FINAL = {NET: date(2025, 4, 1), GN: date(2025, 1, 1)}   # its last date, an exit only
+FY, OLD_FY, FINAL_FY = date(2019, 6, 30), date(2018, 12, 31), date(2024, 6, 30)
+FLOOR = 1e6
+NAN, INF = float("nan"), float("inf")
+IN, OUT, UNCHECKED = "in", "out", "unchecked"
+
+
+def ep(d):
+    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp())
+
+
+def days(n):
+    return FY + timedelta(days=n)
+
+
+# ---- one line per case. A sound line: figure 10 a share, price 5, 100M shares, cap 500M, year-end close 5, bound 1bn,
+# so either share count gives 1.0x the bound. `bars`: (day, close, adjClose) around the year end.
+SOUND = {"fig": 10.0, "price": 5.0, "shares": 100e6, "cap": 500e6, "bound": 1e9, "bars": [(FY, 5.0, 5.0)],
+         "quote": "USD", "ccy": "USD"}
+NO_BARS = {"bars": []}
+CASES = {
+    "SOUND": ({}, IN),
+    # one count over at a time
+    "SHARES": ({"shares": 400e6}, OUT),
+    "SPLIT": ({"cap": 2e9}, OUT),
+    # the limit: 3.0 on each count, a decimal product DuckDB rounds up, then just over
+    "AT3S": ({"shares": 300e6}, IN),
+    "AT3C": ({"cap": 1.5e9}, IN),
+    "DECI": ({"fig": 1.12, "price": 0.9, "shares": 300e6, "cap": 90e6, "bound": 112e6, "bars": [(FY, 0.9, 0.9)]}, IN),
+    "OVERS": ({"shares": 301e6}, OUT),
+    "OVERC": ({"cap": 1.505e9}, OUT),
+    # nothing to test with
+    "NOBAL": ({"no_balance": True}, UNCHECKED),
+    "NOARMS": ({"shares": None, **NO_BARS}, UNCHECKED),
+    # one count missing: the other decides
+    "CAPIN": ({"shares": None}, IN),
+    "CAPOUT": ({"shares": None, "cap": 2e9}, OUT),
+    "SHSIN": (NO_BARS, IN),
+    "SHSOUT": ({"shares": 400e6, **NO_BARS}, OUT),
+    # a zero bound rules a positive figure out, when a count can say so
+    "ZERO": ({"bound": 0.0}, OUT),
+    "ZERONA": ({"bound": 0.0, "shares": None, **NO_BARS}, UNCHECKED),
+    # units: the cap / close count needs the figure in the price's unit
+    "PENCE": ({"quote": "GBp", "ccy": "GBP", "price": 500.0, "bars": [(FY, 500.0, 500.0)]}, IN),
+    "PENCEX": ({"quote": "GBp", "ccy": "GBP", "price": 500.0, "bars": [(FY, 500.0, 500.0)], "cap": 2e9}, OUT),
+    "RUPEE": ({"ccy": "INR", "fig": 750.0, "cap": 500e6 * 75, "bound": 75e9}, IN),
+    "RUPEEX": ({"ccy": "INR", "fig": 750.0, "cap": 2e9 * 75, "bound": 75e9}, OUT),
+    # the year-end close: close and not adjClose, the newest in the 12 days to the period end
+    "ADJ": ({"bars": [(FY, 5.0, 1.0)]}, IN),
+    "DAY12": ({"bars": [(days(-12), 1.0, 1.0)]}, OUT),
+    "DAY13": ({"bars": [(days(-13), 1.0, 1.0)]}, IN),
+    "AFTER": ({"bars": [(days(1), 1.0, 1.0)]}, IN),
+    "NEWEST": ({"bars": [(days(-10), 1.0, 1.0), (days(-1), 5.0, 5.0)]}, IN),
+    "ZEROCL": ({"bars": [(days(-1), 1.0, 1.0), (FY, 0.0, 0.0)]}, OUT),
+    # a statement in another currency than the figure is no bound
+    "CCYBAL": ({"balance_ccy": "EUR", "bound": 1e6}, UNCHECKED),
+    # unusable numbers switch off their own count or bound
+    **{f"SH{k}": ({"shares": v}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -400e6))},
+    **{f"SX{k}": ({"shares": v, "cap": 2e9}, OUT) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -1.0))},
+    **{f"CL{k}": ({"bars": [(FY, v, v)]}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("NEG", -5.0))},
+    # the latest filing decides, and only its own statements test it
+    "LASTBAD": ({"cap": 2e9, "older": {}}, OUT),
+    "LASTOK": ({"older": {"cap": 2e9, "shares": 900e6, "bound": 1e6}}, IN),
+    # a quarter that ends on the same day isn't the year's statement
+    "QUARTER": ({"quarter": {"bound": 1e6, "shares": 900e6}}, IN),
+    # priced above its figure: ruled out, but no candidate, so not counted
+    "ABOVE": ({"price": 20.0, "shares": 400e6}, OUT),
+}
+ONLY = {
+    NET: {
+        # LOAN on 2025-12-31: receivables of 60bn inside current assets of 1.87M, and the figure follows them
+        "LOANLIKE": ({"fig": 3964.8, "price": 3.5, "shares": 11438024.0, "cap": 53186811.6, "bound": 1871064.0,
+                      "bars": [(FY, 4.65, 4.65)], "parts": (204889000.0, 60218841000.0, 0.0, 19251187.0)}, OUT),
+        "INCCCY": ({"income_ccy": "EUR"}, IN),              # the NCAV bound reads no income, and shares have no currency
+        "CANEG": ({"bound": -1e9}, UNCHECKED),
+        "CANAN": ({"bound": NAN}, UNCHECKED),
+        "CAINF": ({"bound": INF}, UNCHECKED),
+    },
+    GN: {
+        "LOSS": ({"ni": -1e8, "eq": 1e9}, OUT),
+        "NEGEQ": ({"ni": 1e8, "eq": -1e9}, OUT),
+        "BOTHNEG": ({"ni": -1e9, "eq": -1e10}, OUT),        # their product alone would allow the figure
+        "NONI": ({"ni": None, "eq": 1e9}, UNCHECKED),
+        "NOEQ": ({"ni": 1e8, "eq": None}, UNCHECKED),
+        "NANNI": ({"ni": NAN, "eq": 1e9}, UNCHECKED),
+        "INFEQ": ({"ni": 1e8, "eq": INF}, UNCHECKED),
+        "INCCCY": ({"income_ccy": "EUR", "ni": 1.0, "eq": 1e9}, UNCHECKED),
+    },
+}
+# Twins on one ISIN: TWA sorts first, so it takes the slot unless it is ruled out before the dedup
+TWINS = {"TWA": ({"shares": 400e6}, OUT), "TWB": ({}, IN)}
+RECEIPT = "ADRX"        # a receipt across currencies: dropped by the currency rule, in neither figure count
+
+
+def cases(topic):
+    return {**CASES, **ONLY[topic], **TWINS}
+
+
+def statements(topic, spec):
+    """(balance values, income values) that give the topic's bound: totalCurrentAssets, equity, the NCAV parts; net
+    income, shares."""
+    b = spec["bound"]
+    ni, eq = spec.get("ni", None if b is None else b / 22.5), spec.get("eq", b)     # sqrt(22.5 x b / 22.5 x b) = b
+    parts = spec.get("parts", (0.0, 0.0, 0.0, 0.0))
+    return (b, eq, *parts), (ni, spec["shares"])
+
+
+TABLES = {
+    "profile": "symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN,"
+               " currency VARCHAR, isAdr BOOLEAN",
+    "key_metrics": "symbol VARCHAR, period VARCHAR, date DATE, dateEpoch UINTEGER, grahamNetNet DOUBLE,"
+                   " grahamNumber DOUBLE, marketCap DOUBLE, currentRatio DOUBLE, reportedCurrency VARCHAR",
+    "balance_sheet": "symbol VARCHAR, period VARCHAR, date DATE, dateEpoch UINTEGER, reportedCurrency VARCHAR,"
+                     " totalCurrentAssets DOUBLE, totalStockholdersEquity DOUBLE, cashAndShortTermInvestments DOUBLE,"
+                     " netReceivables DOUBLE, inventory DOUBLE, totalLiabilities DOUBLE",
+    "income_statement": "symbol VARCHAR, period VARCHAR, date DATE, dateEpoch UINTEGER, reportedCurrency VARCHAR,"
+                        " netIncome DOUBLE, weightedAverageShsOut DOUBLE",
+    "stock_eod": "symbol VARCHAR, date DATE, dateEpoch UINTEGER, close DOUBLE, adjClose DOUBLE, volume DOUBLE",
+    "forex_prices_daily": "symbol VARCHAR, date DATE, dateEpoch UINTEGER, close DOUBLE",
+}
+
+
+class Source:
+    """The made-up warehouse: rows gathered per table, then loaded in the order given (or reversed)."""
+
+    def __init__(self, topic):
+        self.topic, self.rows = topic, {t: [] for t in TABLES}
+
+    def fy(self, sym, spec, fy, period="FY"):
+        s = {**SOUND, **spec}
+        bal, inc = statements(self.topic, s)
+        if period == "FY":
+            self.rows["key_metrics"].append((sym, period, fy, ep(fy), s["fig"], s["fig"], s["cap"], 2.0, s["ccy"]))
+        if not s.get("no_balance"):
+            self.rows["balance_sheet"].append((sym, period, fy, ep(fy), s.get("balance_ccy", s["ccy"]), *bal))
+        self.rows["income_statement"].append((sym, period, fy, ep(fy), s.get("income_ccy", s["ccy"]), *inc))
+
+    def bar(self, sym, day, close, adj=None):
+        self.rows["stock_eod"].append((sym, day, ep(day), close, close if adj is None else adj, 1e6))
+
+    def line(self, sym, spec, fy=FY, day=None, isin=None, adr=False):
+        s = {**SOUND, **spec}
+        self.rows["profile"].append((sym, "NYSE", "US", isin or f"US{sym:0<10}", True, s["quote"], adr))
+        self.fy(sym, spec, fy)
+        if "older" in s:
+            self.fy(sym, s["older"], OLD_FY)
+        if "quarter" in s:
+            self.fy(sym, s["quarter"], fy, period="Q4")
+        for d, close, adj in s["bars"]:
+            self.bar(sym, d + (fy - FY), close, adj)
+        self.bar(sym, (day or DAY[self.topic]) + timedelta(days=1), s["price"])
+
+    def fx(self, day):
+        for ccy, rate in (("INR", 75.0), ("TWD", 30.0), ("EUR", 0.9)):
+            self.rows["forex_prices_daily"].append((f"USD{ccy}", day, ep(day), rate))
+
+    def db(self, backwards=False):
+        con = duckdb.connect()
+        for table, cols in TABLES.items():
+            con.execute(f"CREATE TABLE {table}({cols})")
+            insert_rows(con, table, self.rows[table][::-1] if backwards else self.rows[table])
+        return con
+
+
+def case_source(topic):
+    src = Source(topic)
+    for sym, (spec, _) in cases(topic).items():
+        src.line(sym, spec, isin="US00000TWIN1" if sym in TWINS else None)
+    src.line(RECEIPT, {"ccy": "TWD", "fig": 300.0, "shares": 900e6}, adr=True)
+    src.fx(DAY[topic] + timedelta(days=1))
+    return src
+
+
+def basis_query(sql):
+    return "totalCurrentAssets" in sql or "totalStockholdersEquity" in sql
+
+
+class Client:
+    """CetaResearch on a source database. `basis` changes what the statement query returns: "cut" flags it as cut by
+    the row cap, "empty" sends a typed file with no rows, "bytes" nothing at all, "fail" raises."""
+
+    def __init__(self, con, basis=None):
+        self.con, self.basis, self.last_query_cut = con, basis, None
+
+    def query(self, sql, format="json", **_kw):
+        mode = self.basis if basis_query(sql) else None
+        self.last_query_cut = mode == "cut"
+        if mode == "fail":
+            raise ConnectionError("the statement query failed")
+        if mode == "bytes":
+            return b""
+        if mode == "empty":
+            sql = f"SELECT * FROM ({sql}) LIMIT 0"
+        if format != "parquet":
+            cur = self.con.execute(sql)
+            names = [c[0] for c in cur.description]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "q.parquet")
+            self.con.execute(f"COPY ({sql}) TO '{path}' (FORMAT PARQUET)")
+            with open(path, "rb") as fh:
+                return fh.read()
+
+
+def read(name):
+    with open(os.path.join(ROOT, name)) as fh:
+        return fh.read()
+
+
+def module(name, path, src):
+    mod = types.ModuleType(name)
+    mod.__file__ = os.path.join(ROOT, path)
+    exec(compile(src, mod.__file__, "exec"), mod.__dict__)
+    return mod
+
+
+def load(topic, edits=()):
+    """The topic's module, with `edits` applied to whichever of its source and data_utils.py holds each anchor."""
+    src, shared = read(f"{topic}/backtest.py"), read("data_utils.py")
+    plain = shared
+    for old, new in edits:
+        if src.count(old) + shared.count(old) != 1:
+            raise SystemExit(f"FAIL: anchor not found once across {topic} and data_utils.py: {old!r}")
+        src, shared = src.replace(old, new), shared.replace(old, new)
+    saved = sys.modules.get("data_utils")
+    if shared != plain:
+        sys.modules["data_utils"] = module("data_utils", "data_utils.py", shared)
+    try:
+        return module(topic.replace("-", "_"), f"{topic}/backtest.py", src)
+    finally:
+        if shared != plain:
+            sys.modules.pop("data_utils")
+            if saved is not None:
+                sys.modules["data_utils"] = saved
+
+
+def fetch(mod, client, topic):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return mod.fetch_data_via_api(client, ["NYSE"], [DAY[topic]], lag=PeriodEndLag(45))
+
+
+def conv(mod, con, topic):
+    ctes, params = (mod.ncav_lines_sql if topic == NET else mod.gn_lines_sql)(DAY[topic], FLOOR)
+    return con.execute(ctes + " SELECT symbol, ruled_out, unchecked FROM conv", params).fetchall()
+
+
+def book(mod, con, topic):
+    mod.MAX_STOCKS = 1000
+    return {r[0] for r in mod.screen_stocks(con, DAY[topic], FLOOR)}
+
+
+def screen_failures(mod, topic):
+    out, want = [], {s: w for s, (_, w) in cases(topic).items()}
+    con = fetch(mod, Client(case_source(topic).db()), topic)
+    rows = [r for r in conv(mod, con, topic) if r[0] != RECEIPT]
+    out += [f"{s}: a flag is NULL ({r}, {u})" for s, r, u in rows if r is None or u is None]
+    if sorted(r[0] for r in rows) != sorted(want):
+        out.append(f"conv holds {len(rows)} rows for {len(want)} lines")
+    got = {s: OUT if r else UNCHECKED if u else IN for s, r, u in rows}
+    out += [f"{s}: {got.get(s)}, want {w}" for s, w in want.items() if got.get(s) != w]
+    held = {s for s, w in want.items() if w != OUT}
+    if book(mod, con, topic) != held:
+        out.append(f"book differs by {sorted(book(mod, con, topic) ^ held)}")
+    n_out = sum(w == OUT for s, w in want.items() if s != "ABOVE")
+    counts = tuple(mod.figure_counts(con, DAY[topic], FLOOR))
+    if counts != (n_out, sum(w == UNCHECKED for w in want.values())):
+        out.append(f"counts {counts}, want {n_out} ruled out")
+    if mod.ccy_excluded(con, DAY[topic], FLOOR) != 1:
+        out.append("the currency count changed")
+    return out
+
+
+def order_failures(mod, topic):
+    """Two statements or two bars on one date: one conv row, and the same answer whichever came first."""
+    src = Source(topic)
+    for sym, spec in (("DUPB", {"bound": 1e6}), ("DUPI", {"shares": 900e6})):
+        src.line(sym, {})
+        src.fy(sym, spec, FY)
+        src.rows["key_metrics"].pop()
+    src.line("DUPC", {})
+    src.bar("DUPC", FY, 1.0)
+    got = [sorted(conv(mod, fetch(mod, Client(src.db(back)), topic), topic)) for back in (False, True)]
+    out = [] if got[0] == got[1] else [f"the answer follows the row order: {got}"]
+    if [r[0] for r in got[0]] != ["DUPB", "DUPC", "DUPI"]:
+        out.append(f"duplicate rows give {len(got[0])} conv rows for 3 lines")
+    return out
+
+
+def fetch_failures(mod, topic):
+    out, src = [], case_source(topic)
+    for basis, what in (("cut", "a cut result"), ("empty", "an empty file"), ("bytes", "no file")):
+        try:
+            fetch(mod, Client(src.db(), basis), topic)
+            out.append(f"{what} from the statement query passes")
+        except RuntimeError:
+            pass
+    try:
+        fetch(mod, Client(src.db(), "fail"), topic)
+        out.append("a failed statement query passes")
+    except ConnectionError:
+        pass
+    return out
+
+
+def results_failures(mod, topic):
+    """main()'s results block. One line of each kind on one rebalance, too few to invest, so a cash period counts;
+    and a ruled-out line on the last date, which is only an exit. BIG: over each topic's own size floor."""
+    big = {"cap": 5e9, "shares": 1e9, "bound": 1e10}
+    src = Source(topic)
+    src.line("GOOD", big)
+    src.line("BAD", {**big, "shares": 4e9}, isin="US00000TWIN1")
+    src.line("BADTWIN", {**big, "shares": 4e9}, isin="US00000TWIN1")
+    src.line("NOTEST", {**big, "no_balance": True})
+    src.line("DEAR", {**big, "price": 20.0, "shares": 4e9})
+    src.line(RECEIPT, {**big, "ccy": "TWD", "fig": 300.0}, adr=True)
+    src.line("LATE", {**big, "shares": 4e9}, fy=FINAL_FY, day=FINAL[topic])
+    grid = [date(y, DAY[topic].month, 1) for y in range(2000, 2026)]
+    for k, d in enumerate(grid):
+        src.fx(d + timedelta(days=1))
+        for n in (0, 1, 2):
+            src.bar("SPY", d + timedelta(days=n), 100.0 + k + (k % 3))
+    con = src.db()
+    argv, saved = sys.argv, (mod.CetaResearch, mod.LagRule)
+    lag = PeriodEndLag(45)
+    lag.block = lambda: {}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "r.json")
+        sys.argv = ["backtest.py", "--exchange", "NYSE", "--exit-method", "drop", "--output", path]
+        mod.CetaResearch, mod.LagRule = (lambda *a, **k: Client(con)), (lambda *a, **k: lag)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                mod.main()
+            with open(path) as fh:
+                block = json.load(fh).get("figure_check")
+        finally:
+            sys.argv, (mod.CetaResearch, mod.LagRule) = argv, saved
+    first = 2001 if topic == NET else 2000
+    want = {k: {"total": n, "by_period": {d.isoformat(): n * (d == DAY[topic]) for d in grid
+                                          if first <= d.year < 2025}} for k, n in (("ruled_out", 2), ("unchecked", 1))}
+    want["max_multiple"] = 3.0
+    return [] if block == want else [f"results block {block}"]
+
+
+CHECKS = (screen_failures, order_failures, fetch_failures, results_failures)
+
+
+def failures(topic, edits=(), checks=CHECKS):
+    out = []
+    mod = load(topic, edits)
+    for check in checks:
+        try:
+            out += check(mod, topic)
+        except Exception as e:
+            out.append(f"error: {check.__name__}: {type(e).__name__}: {str(e).splitlines()[0][:160]}")
+    return out
+
+
+def main():
+    bad = [f"{t}: {x}" for t in (NET, GN) for x in failures(t)]
+    if bad:
+        print("test_figure_check: FAIL\n  " + "\n  ".join(bad))
+        sys.exit(1)
+    print(f"test_figure_check: PASS ({sum(len(cases(t)) for t in (NET, GN))} lines on 2 topics)")
+
+
+if __name__ == "__main__":
+    main()
