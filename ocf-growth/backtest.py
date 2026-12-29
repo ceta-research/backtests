@@ -37,7 +37,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch,
-                        LagRule, LAG_RULES_V3_LISTED)
+                        LagRule, LAG_RULES_V3_LISTED,
+                        newest_year_sql, prior_fy_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -70,7 +71,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     Populates tables:
         universe(symbol VARCHAR)
         ocf_growth_cache(symbol, growthOCF, growthFCF, filing_epoch, period, avail_epoch)
-        income_cache(symbol, fiscalYear, netIncome, filing_epoch, period, avail_epoch)
+        income_cache(symbol, netIncome, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -115,12 +116,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
               AND growthOperatingCashFlow IS NOT NULL
               AND {sym_filter_sql}
         """, "cash flow growth (OCF, FCF)"),
-        # 3. Net income (FY). The warehouse income_statement_growth table lost its historical rows
-        # (only the most recent fiscal year is populated), so screen_stocks computes YoY growth from
-        # these rows, using FMP's (curr-prev)/prev convention. Signal is unchanged; only the data
-        # source is repaired.
+        # 3. Net income for the matched cash-flow year and its prior FY.
         ("income_cache", f"""
-            SELECT symbol, fiscalYear, netIncome,
+            SELECT symbol, netIncome, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
@@ -192,44 +190,35 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min):
+def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen for OCF momentum stocks with positive divergence.
 
     Reads each FY row from the day lag rule lr-3-listed makes it readable.
     Returns list of (symbol, market_cap, divergence) tuples."""
     target_epoch = utc_epoch(target_date)
 
-    rows = con.execute("""
+    candidates = f"""
         WITH ocf AS (
             SELECT * FROM ocf_growth_cache WHERE avail_epoch <= ?
         ),
-        -- Net income growth from the readable income rows: one row a fiscal year, against the year before.
-        ni_dedup AS (
-            SELECT symbol, fiscalYear, netIncome, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol, fiscalYear ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
+        inc AS (
+            SELECT symbol, netIncome, filing_epoch, reportedCurrency
             FROM income_cache WHERE avail_epoch <= ?
-        ),
-        ni_yoy AS (
-            SELECT symbol, filing_epoch,
-                (netIncome - LAG(netIncome) OVER (PARTITION BY symbol ORDER BY fiscalYear)) /
-                NULLIF(LAG(netIncome) OVER (PARTITION BY symbol ORDER BY fiscalYear), 0) AS growthNI
-            FROM ni_dedup WHERE rn = 1
-        ),
-        ni AS (
-            SELECT * FROM ni_yoy WHERE growthNI IS NOT NULL
         ),
         -- Match the latest readable cash-flow year to its nearest readable net income year.
         y AS (
-            SELECT ocf.symbol, ocf.growthOCF, ni.growthNI,
+            SELECT ocf.symbol, ocf.growthOCF, ni.netIncome, ni.filing_epoch, ni.reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY ocf.symbol ORDER BY ocf.filing_epoch DESC,
                     ABS(ni.filing_epoch - ocf.filing_epoch), ni.filing_epoch DESC,
-                    ocf.growthOCF DESC NULLS LAST, ni.growthNI DESC NULLS LAST) AS rn
-            FROM ocf JOIN ni ON ocf.symbol = ni.symbol
+                    ocf.growthOCF DESC NULLS LAST, ni.netIncome DESC NULLS LAST, ni.reportedCurrency DESC NULLS LAST) AS rn
+            FROM ocf JOIN inc ni ON ocf.symbol = ni.symbol
                 AND ABS(ni.filing_epoch - ocf.filing_epoch) < 180 * 86400
         ),
+        ni_prior AS ({prior_fy_sql("inc", newest_year_sql("y"), ("netIncome",), "netIncome DESC NULLS LAST")}),
         m AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
             FROM metrics_cache WHERE avail_epoch <= ?
         ),
         r AS (
@@ -237,27 +226,35 @@ def screen_stocks(con, target_date, mktcap_min):
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingProfitMargin DESC NULLS LAST) AS rn
             FROM ratios_cache WHERE avail_epoch <= ?
         )
-        SELECT y.symbol, m.marketCap, (y.growthOCF - y.growthNI) as divergence
+        SELECT y.symbol, m.marketCap, p.prior_guard, y.growthOCF,
+               (y.netIncome - p.netIncome) / NULLIF(p.netIncome, 0) AS growthNI
         FROM y
+        JOIN ni_prior p ON y.symbol = p.symbol
         JOIN m ON y.symbol = m.symbol AND m.rn = 1
         JOIN r ON y.symbol = r.symbol AND r.rn = 1
         WHERE y.rn = 1
           AND y.growthOCF > ?
           AND y.growthOCF < ?
-          AND y.growthOCF > y.growthNI
           AND m.returnOnEquity > ?
           AND r.operatingProfitMargin > ?
           AND m.marketCap > ?
-        ORDER BY (y.growthOCF - y.growthNI) DESC, y.symbol
+    """
+    params = [target_epoch, target_epoch, target_epoch, target_epoch,
+              OCF_GROWTH_MIN, OCF_GROWTH_MAX, ROE_MIN, OPM_MIN, mktcap_min]
+    picks = guarded_sql("prior_guard", candidates) + " AND growthOCF > growthNI"
+    rows = con.execute(f"""
+        SELECT symbol, marketCap, (growthOCF - growthNI) AS divergence
+        FROM ({picks})
+        ORDER BY divergence DESC, symbol
         LIMIT ?
-    """, [target_epoch, target_epoch, target_epoch, target_epoch,
-          OCF_GROWTH_MIN, OCF_GROWTH_MAX, ROE_MIN, OPM_MIN, mktcap_min, MAX_STOCKS]).fetchall()
+    """, params + [MAX_STOCKS]).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     return [(r[0], r[1], r[2]) for r in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run OCF growth backtest. Returns list of period result dicts."""
     results = []
 
@@ -265,7 +262,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             bench_return = get_benchmark_return(
@@ -481,6 +478,8 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard(
+        "lines with matching cash-flow and income years that pass the OCF growth, ROE, operating margin and market-cap tests")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("  No data available. Skipping.")
@@ -495,7 +494,7 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                            verbose=verbose, offset_days=offset_days,
-                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method)
+                           benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"  Backtest completed in {bt_time:.0f}s")
 
@@ -600,7 +599,7 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
             for ar in annual
         ],
     }
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
 
     if output_path:
         with open(output_path, "w") as f:

@@ -24,6 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, MKTCAP_THRESHOLD_MAP
+from data_utils import year_chain_sql
 
 # Signal parameters (match backtest.py)
 REV_GROWTH_MIN = 0.15
@@ -55,27 +56,17 @@ def run_screen(client, exchanges, small_cap_min, small_cap_max, verbose=False):
         exchange_filter = ""
 
     sql = f"""
-        WITH inc_curr AS (
-            SELECT symbol, revenue, netIncome, dateEpoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        WITH inc AS (
+            SELECT symbol, revenue, netIncome, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
             FROM income_statement
             WHERE period = 'FY' AND revenue > 0 AND revenue IS NOT NULL
         ),
-        inc_prev AS (
-            SELECT symbol, revenue, dateEpoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM income_statement
-            WHERE period = 'FY' AND revenue > 0 AND revenue IS NOT NULL
-        ),
+        {year_chain_sql("inc", ("revenue", "netIncome"), "revenue DESC NULLS LAST, netIncome DESC NULLS LAST", 1)},
         rev_growth AS (
-            SELECT c.symbol,
-                (c.revenue - p.revenue) / ABS(p.revenue) AS rev_growth,
-                c.netIncome,
-                c.revenue AS revenue_current,
-                p.revenue AS revenue_prior
-            FROM inc_curr c
-            JOIN inc_prev p ON c.symbol = p.symbol AND c.rn = 1 AND p.rn = 2
-            WHERE p.revenue > 0
+            SELECT symbol, (revenue_0 - revenue_1) / ABS(revenue_1) AS rev_growth,
+                netIncome_0 AS netIncome
+            FROM year_chain
+            WHERE prior_guard IS NULL AND revenue_1 > 0
         ),
         km AS (
             SELECT symbol, marketCap,

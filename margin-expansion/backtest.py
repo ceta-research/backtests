@@ -42,7 +42,8 @@ from data_utils import (query_parquet, generate_rebalance_dates, filter_returns,
                         get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, entry_usable, LtpExits, add_exit_method_arg,
-                        utc_epoch, LagRule, LAG_RULES_V3_LISTED)
+                        utc_epoch, LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -117,6 +118,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         SELECT symbol,
             operatingIncome,
             revenue,
+            reportedCurrency,
             dateEpoch as filing_epoch
         FROM income_statement
         WHERE period = 'FY'
@@ -187,7 +189,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min):
+def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen stocks by margin expansion at a rebalance date.
 
     Reads each FY row from the day lag rule lr-3-listed makes it readable.
@@ -201,43 +203,15 @@ def screen_stocks(con, target_date, mktcap_min):
     """
     target_epoch = utc_epoch(target_date)
 
-    # Same-epoch FY rows: rn fixes their order by value, and with_lags reuses rn in every window.
-    rows = con.execute("""
-        WITH income_ranked AS (
-            SELECT symbol,
-                CAST(operatingIncome AS DOUBLE) / CAST(revenue AS DOUBLE) AS opm,
-                filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    operatingIncome DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+    candidates = f"""
+        WITH inc AS (
+            SELECT symbol, operatingIncome, revenue, filing_epoch, reportedCurrency,
+                CAST(operatingIncome AS DOUBLE) / CAST(revenue AS DOUBLE) AS opm
             FROM income_cache
             WHERE avail_epoch <= ?
               AND revenue > 0
         ),
-        with_lags AS (
-            SELECT
-                symbol,
-                opm AS current_opm,
-                LAG(opm, 1) OVER (PARTITION BY symbol ORDER BY filing_epoch, rn DESC) AS opm_1,
-                LAG(opm, 2) OVER (PARTITION BY symbol ORDER BY filing_epoch, rn DESC) AS opm_2,
-                LAG(opm, 3) OVER (PARTITION BY symbol ORDER BY filing_epoch, rn DESC) AS opm_3,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, rn) AS rn2
-            FROM income_ranked
-            WHERE rn <= 10
-        ),
-        expansion_calc AS (
-            SELECT
-                symbol,
-                current_opm,
-                opm_1,
-                (opm_1 + opm_2 + opm_3) / 3.0 AS avg_prior_3yr,
-                current_opm - (opm_1 + opm_2 + opm_3) / 3.0 AS expansion,
-                CASE WHEN current_opm > opm_1 THEN 1 ELSE 0 END AS yoy_improving
-            FROM with_lags
-            WHERE rn2 = 1
-              AND opm_1 IS NOT NULL
-              AND opm_2 IS NOT NULL
-              AND opm_3 IS NOT NULL
-        ),
+        {year_chain_sql("inc", ("opm",), "operatingIncome DESC NULLS LAST, revenue DESC NULLS LAST", 3)},
         km AS (
             SELECT symbol, marketCap,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
@@ -245,14 +219,23 @@ def screen_stocks(con, target_date, mktcap_min):
             FROM metrics_cache
             WHERE avail_epoch <= ?
         )
-        SELECT e.symbol, e.expansion, e.current_opm, e.avg_prior_3yr,
-               e.yoy_improving, km.marketCap
-        FROM expansion_calc e
-        JOIN km ON e.symbol = km.symbol AND km.rn = 1
-        JOIN universe u ON e.symbol = u.symbol
+        SELECT c.symbol, c.prior_guard, km.marketCap, c.opm_0 AS current_opm, c.opm_1, c.opm_2, c.opm_3,
+            (c.opm_1 + c.opm_2 + c.opm_3) / 3.0 AS avg_prior_3yr,
+            c.opm_0 - (c.opm_1 + c.opm_2 + c.opm_3) / 3.0 AS expansion,
+            CASE WHEN c.opm_0 > c.opm_1 THEN 1 ELSE 0 END AS yoy_improving
+        FROM year_chain c
+        JOIN km ON c.symbol = km.symbol AND km.rn = 1
+        JOIN universe u ON c.symbol = u.symbol
         WHERE km.marketCap > ?
-        ORDER BY e.symbol
-    """, [target_epoch, target_epoch, mktcap_min]).fetchall()
+    """
+    params = [target_epoch, target_epoch, mktcap_min]
+    picks = guarded_sql("prior_guard", candidates) + " AND opm_1 IS NOT NULL AND opm_2 IS NOT NULL AND opm_3 IS NOT NULL"
+    rows = con.execute(f"""
+        SELECT symbol, expansion, current_opm, avg_prior_3yr, yoy_improving, marketCap
+        FROM ({picks})
+        ORDER BY symbol
+    """, params).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     result = {}
     for sym, expansion, current_opm, avg_prior, yoy_improving, mcap in rows:
@@ -324,7 +307,7 @@ def compute_portfolio_return(con, portfolio, entry_date, exit_date,
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run the full margin expansion backtest with portfolio tracks."""
     print(f"Phase 2: Running annual backtest "
           f"({rebalance_dates[0].year}-{rebalance_dates[-1].year})...")
@@ -334,7 +317,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        scored = screen_stocks(con, entry_date, mktcap_min)
+        scored = screen_stocks(con, entry_date, mktcap_min, guard=guard)
         if not scored:
             if verbose:
                 print(f"  {entry_date.year}: No scored stocks found, skipping")
@@ -427,6 +410,8 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year):
     n = len(valid)
     if n == 0:
         return {"universe": universe_name, "error": "No valid periods"}
+    if n == 1:
+        return {"universe": universe_name, "error": "Metrics require at least two valid periods"}
 
     spy_returns = [p["spy_return"] for p in valid]
 
@@ -710,6 +695,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     )
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("non-financial lines above the market-cap floor with a current operating margin", years=3)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
@@ -723,11 +709,11 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     periods = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=args.verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=args.exit_method)
+                           ltp=ltp, exit_method=args.exit_method, guard=guard)
     bt_time = time.time() - t1
 
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output["benchmark"] = f"{benchmark_name} ({benchmark_symbol})"
     output["execution"] = exec_model
     print_summary(output)
