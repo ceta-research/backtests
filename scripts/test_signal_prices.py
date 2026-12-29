@@ -43,7 +43,7 @@ def day(n, start=D0):
 def source(rows, table="prices_cache"):
     """(symbol, date, close, volume[, adjClose]) rows as a topic's fetch loads them."""
     con = duckdb.connect()
-    con.execute(f"CREATE TABLE {table}(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, close DOUBLE,"
+    con.execute(f"CREATE TABLE {table}(symbol VARCHAR, trade_epoch UINTEGER, adjClose DOUBLE, close DOUBLE,"
                 " high DOUBLE, volume DOUBLE)")
     insert_rows(con, table, [(r[0], du.utc_epoch(r[1]), r[4] if len(r) > 4 else r[2], r[2], r[2], r[3]) for r in rows])
     return con
@@ -193,7 +193,8 @@ def closed_floor_failures(m=du):
     same(f, "exactly half", run([100] * 5 + [50] * 5), [])
     # the third reference date to age out frees the market: dates 0 to 4 at 100 lines, 49 from then on
     same(f, "a market that falls for good", run([100] * 5 + [49] * 25), iso(*range(5, 23)))
-    same(f, "ten dates back and no more", run([100] * 6 + [60] * 10 + [40]), [])
+    # the median of the ten dates is 80, of the last nine or of all eleven 60
+    same(f, "ten dates back and no more", run([60] + [100] * 5 + [60] * 5 + [35]), iso(11))
     same(f, "references 20 days old", run([30, 30, 30, 1], step=6), iso(18))
     same(f, "the oldest over 20 days old", run([30, 30, 30, 1], step=7), [])
     return f
@@ -215,6 +216,9 @@ def spike_failures(m=du):
     for to in (20.01, 4.99):
         same(f, f"just past 2x, to {to}", left_out(m, line("A", [10.0] * 6 + [to] * 6)),
              [("A", day(i), to) for i in (6, 7, 8)])
+    # the last bar's five dates are 10, 10, 31, 31 and 31, and the sixth would be another 10
+    same(f, "five dates back and no more", left_out(m, line("A", [31.0, 10.0, 10.0, 10.0, 31.0, 31.0, 31.0])),
+         [("A", day(1), 10.0), ("A", day(4), 31.0), ("A", day(5), 31.0), ("A", day(6), 31.0)])
     same(f, "a first bar", left_out(m, line("A", [10.0])), [])
     same(f, "one agreeing bar of two", left_out(m, line("A", [10.0, 31.0, 10.0])), [("A", day(1), 31.0)])
     return f
@@ -283,6 +287,11 @@ def duplicate_failures(m=du):
     # five copies of one bad print are one date, so the return bar still has three of its four dates
     rows = line("A", [10.0] * 3) + [("A", day(3), 31.0, 5.0)] * 5 + [("A", day(4), 10.0, 5.0)]
     same(f, "copies of a bad print", left_out(m, rows), [("A", day(3), 31.0)] * 5)
+    # a date's highest price is the one that votes, and the one a quote is held to
+    two = line("A", [10.0]) + [("A", day(1), 10.0, 5.0)]
+    same(f, "two prints of a date vote", left_out(m, two + [("A", day(1), 31.0, 5.0), ("A", day(2), 31.0, 5.0)]),
+         [("A", day(1), 31.0)])
+    same(f, "a quote after two prints", left_out(m, two + [("A", day(1), 13.0, 5.0), ("A", day(2), 16.5, 0.0)]), [])
     days = [day(i) for i in range(5)]
     rows = market(days, 30, lambda d: 10 if d == days[4] else 30, quoted=False)
     rows += [r for r in rows if r[1] == days[4]]
@@ -341,7 +350,15 @@ def refusal_failures(m=du):
 
     v5 = m.DATA_CHECKS_V5
     refused("dc-4", source(rows), m.DATA_CHECKS_V4, "dc-4")
+    for key in CONFIG:
+        for bad in (None, "2", True, -1, float("nan")):
+            refused(f"{key} {bad}", source(rows[:9]), {**v5, "signal_prices": {**v5["signal_prices"], key: bad}}, key)
     refused("no such price", source(rows), v5, "open", price="open")
+    for col in ("symbol", "volume"):
+        con = source(rows[:9])
+        con.execute(f"ALTER TABLE prices_cache DROP COLUMN {col}")
+        refused(f"no {col}", con, v5, col)
+    refused("a working table's name", source(rows), v5, "_sp_rows", table="_sp_rows")
     refused("the table as its own source", source(rows), v5, "prices_cache", table="prices_cache")
     con = source(rows)
     con.execute("ALTER TABLE prices_cache ADD COLUMN rowid INTEGER DEFAULT 1")
@@ -441,11 +458,12 @@ SCENARIOS = {"no later bar": later_bar_failures, "own row": own_row_failures, "c
              "lines that never trade": never_traded_failures, "duplicates": duplicate_failures,
              "price column": price_column_failures, "stats": stats_failures, "refusals": refusal_failures,
              "config": config_failures}
+UNSIGNED = "an unsigned date subtracted the wrong way"   # the one that has to raise, as it would on a fetch
 # {label: (scenario, old, new)}: a replacement in data_utils.py that the scenario has to catch
 MUTANTS = {
     "closed-day reference looks ahead": ("no later bar", "GROUP BY trade_epoch ORDER BY trade_epoch ASC",
                                           "GROUP BY trade_epoch ORDER BY trade_epoch DESC"),
-    "later prices in the history": ("no later bar", "LAG({col}, {i}) OVER w", "LEAD({col}, {i}) OVER w"),
+    "later prices in the history": ("no later bar", "LAG({col}, {i}) OVER w", "{'LEAD' if col == 'px' else 'LAG'}({col}, {i}) OVER w"),
     "ever traded instead of traded before today": ("no later bar", "t.trade_epoch IS NULL AS before_trade",
                                                     "r.symbol NOT IN (SELECT symbol FROM kept) AS before_trade"),
     "trade sees its own date": ("own row", 'r.trade_epoch > f.trade_epoch"""', 'r.trade_epoch >= f.trade_epoch"""'),
@@ -463,6 +481,14 @@ MUTANTS = {
                               '_signal_history("(SELECT * FROM _sp_rows WHERE reason IS NULL)", c)'),
     "rejected trade vouches for quotes": ("quotes", "WHERE NOT spike GROUP BY symbol, trade_epoch",
                                          "GROUP BY symbol, trade_epoch"),
+    "six dates vote": ("spikes", '"spike_dates": 5', '"spike_dates": 6'),
+    "nine dates in the median": ("closed-day floors", '"closed_day_dates": 10', '"closed_day_dates": 9'),
+    "eleven dates in the median": ("closed-day floors", '"closed_day_dates": 10', '"closed_day_dates": 11'),
+    "a date's lowest price votes": ("duplicates", "MAX(px) AS px FROM {rows}", "MIN(px) AS px FROM {rows}"),
+    "a quote held to the lowest trade": ("duplicates", "MAX(px) AS px FROM _sp_trades", "MIN(px) AS px FROM _sp_trades"),
+    UNSIGNED: ("spikes", "r.trade_epoch - f.trade_epoch BETWEEN {LAG_DAY} AND {span}",
+               "f.trade_epoch - r.trade_epoch BETWEEN -{span} AND -{LAG_DAY}"),
+    "a working table's name let in": ("refusals", " or source.lower() in temps or table.lower() in temps", ""),
     "three quarters must agree": ("spikes", "c['spike_ratio'])}, 1, -1)", "c['spike_ratio'])}, 1, -3)"),
     "upward spikes only": ("spikes", "GREATEST({a}, {b}) / LEAST({a}, {b})", "{a} / {b}"),
     "exclusive spike bound": ("spikes", "ratio * (1 + 1e-9)", "ratio * (1 - 1e-9)"),
@@ -520,10 +546,15 @@ def main():
         ran += 1
     text = open(du.__file__).read()
     for label, (scenario, old, new) in MUTANTS.items():
-        survived, _ = mutant_results(text, {label: [(old, new)]}, lambda src, check=SCENARIOS[scenario]: check(
-            from_text(src, du.__file__, "data_utils_mutant")), "test_signal_prices")
-        if survived:
-            raise SystemExit(f"FAIL: must-fail mutant passed: {label}")
+        def check(src, failures=SCENARIOS[scenario]):
+            try:
+                return failures(from_text(src, du.__file__, "data_utils_mutant"))
+            except duckdb.OutOfRangeException as e:
+                return [f"error: {e}"]
+
+        survived, raised = mutant_results(text, {label: [(old, new)]}, check, "test_signal_prices")
+        if survived or bool(raised) != (label == UNSIGNED):
+            raise SystemExit(f"FAIL: must-fail mutant {'passed' if survived else 'failed by raising, or did not'}: {label}")
         ran += 1
     print(f"test_signal_prices: PASS ({ran} checks)")
 

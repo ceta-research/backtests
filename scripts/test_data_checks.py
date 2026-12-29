@@ -4653,6 +4653,9 @@ def signal_wiring_failures():
     n = DATA_CHECKS_TOPICS["52-week-high"]
     if dc_wiring(ast.parse(src), n):
         f.append(f"gate 15 flags 52-week-high wired for dc-5: {dc_wiring(ast.parse(src), n)}")
+    counted = src.replace(build, build + '    con.execute("SELECT COUNT(*) FROM prices_cache")\n')   # the fetch may read it
+    if counted == src or dc_wiring(ast.parse(counted), n):
+        f.append(f"gate 15 flags a fetch that reads its own cache: {dc_wiring(ast.parse(counted), n)}")
     unread = src.replace(frame, frame.replace("signal_prices", "prices_cache"))
     late = "    remove_price_oscillations(con,"
     for label, m in (("only its version moved", unread.replace(build, "")), ("the table never made", src.replace(build, "")),
@@ -4667,7 +4670,8 @@ def signal_wiring_failures():
                      ("the version picked from the registry", unread.replace(build, "").replace(
                          "DATA_CHECKS = DATA_CHECKS_V5", 'DATA_CHECKS = DATA_CHECKS_BY_VERSION["dc-5"]').replace(
                              "DATA_CHECKS_V5", "DATA_CHECKS_BY_VERSION")),
-                     ("the table never read", unread)):
+                     ("the table never read", unread),
+                     ("a table named by a variable", src.replace(frame, frame.replace("signal_prices", "{PRICES}")))):
         check(m != src, f"gate 15's dc-5 mutant {label} changed nothing")
         if not dc_wiring(ast.parse(m), n):
             f.append(f"gate 15 misses dc-5 with {label}")
@@ -4676,7 +4680,8 @@ def signal_wiring_failures():
     v5 = du.DATA_CHECKS_V5
     for cfg, block, want in ((v5, good, False), (du.DATA_CHECKS_V4, None, False), (v5, None, True), (v5, {}, True),
                              (v5, {**good, "kept": 6}, True), (v5, {**good, "rows": 9.0}, True),
-                             (v5, {**good, "spike": -1, "kept": 7}, True), (v5, {**good, "closed_dates": 1}, True)):
+                             (v5, {**good, "spike": -1, "kept": 7}, True), (v5, {**good, "closed_dates": 1}, True),
+                             (v5, {**dict.fromkeys(good, 0), "closed_dates": []}, True)):
         res = dc3_file(sto, cfg=cfg)
         res["data_checks"]["signal_prices"] = block
         if ("without signal_prices counts" in str(dc_results_problem(res))) != want:
