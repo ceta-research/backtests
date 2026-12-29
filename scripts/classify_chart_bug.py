@@ -9,10 +9,12 @@ Two severities:
 
 NO_BENCH_LINE marks reviewed event studies with no regional benchmark line to label.
 
-Affected = the topic's results prove at least one non-US exchange was measured
-against a non-SPY benchmark (its stored benchmark series differs from the US
-one, or it records a non-SPY benchmark name). A failed market's entry proves
-nothing. An entry is read as the charts read it, through chart_utils.
+Affected = a successful non-US entry records a non-SPY benchmark name or its
+benchmark differs from each applicable US series in at least one shared year.
+A comparison file uses its own first successful US entry with a series.
+A one-market file uses all successful one-market US files with series in the
+topic. Without a US series, only the recorded name counts. Entries are read
+as the charts read them, through chart_utils.
 """
 import ast
 import glob
@@ -26,7 +28,7 @@ sys.path.insert(0, ROOT)
 from chart_utils import (_US_RESULT_KEYS, _benchmark_names, _benchmark_series,   # noqa: E402
                          _recorded_benchmark_is_spy)
 
-US_KEYS = {*_US_RESULT_KEYS, "NASDAQ"}
+US_KEYS = {*_US_RESULT_KEYS, "NASDAQ", "AMEX"}
 # Benchmark-awareness is spelled at least eight different ways across topics.
 # Every spelling missing from this list becomes a FALSE POSITIVE: the topic is
 # already correct but gets reported MISLABEL, and "fixing" it wastes a rerun.
@@ -118,27 +120,41 @@ def comparison_is_stale(topic):
     return ident >= max(local, 1), local, ident
 
 
-def topic_is_affected(topic):
-    """True if some non-US exchange was measured against a non-SPY benchmark."""
-    names, differs = set(), set()
-    for rf in glob.glob(f"{ROOT}/{topic}/results/*.json"):
+def benchmark_groups(topic):
+    """Group US series and regional entries by comparison file, pooling one-market files separately."""
+    groups = []
+    single_us, single_regional = [], []
+    for rf in sorted(glob.glob(f"{ROOT}/{topic}/results/*.json")):
         try:
-            d = json.load(open(rf))
+            with open(rf) as f:
+                d = json.load(f)
         except Exception:
             continue
         if not isinstance(d, dict):
             continue
         us, regional = split_markets(market_entries({str(d["universe"]): d} if "universe" in d else d))
-        for v in regional.values():
+        references = [bench_series(us)] if us is not None else []
+        if "universe" in d:
+            single_us.extend(references)
+            single_regional.extend(regional.items())
+        else:
+            groups.append((references, regional.items()))
+    groups.append((single_us, single_regional))
+    return groups
+
+
+def topic_is_affected(topic):
+    """Return evidence of a non-SPY benchmark and up to four recorded names."""
+    names, differs = set(), set()
+    for references, regional in benchmark_groups(topic):
+        for k, v in regional:
             name = next(iter(_benchmark_names(v)), None)
             if name and not _recorded_benchmark_is_spy({"benchmark_name": name}):
                 names.add(name)
-        if us is None:
-            continue
-        us_series = bench_series(us)
-        for k, v in regional.items():
-            if (series_differ(bench_series(v), us_series)
-                    and len(v["annual_returns"]) == len(us["annual_returns"])):
+            if not references:
+                continue
+            series = bench_series(v)
+            if all(series_differ(series, ref) is True for ref in references):
                 differs.add(k)
     return names or differs, sorted(names)[:4]
 
@@ -153,14 +169,13 @@ def chart_functions(tree, src):
 
 
 def classify(topic):
-    # Data first. A stale comparison file means the labels are currently
-    # honest and the fix is a rerun, not an edit, whatever the code shape says.
-    stale, n_local, n_ident = comparison_is_stale(topic)
-    if stale:
-        return "STALE_RESULTS", [f"{n_ident} of {n_local + n_ident} non-US series are "
-                                 f"identical to the US one: rerun --global BEFORE relabelling"]
     path = f"{ROOT}/{topic}/generate_charts.py"
     src = open(path).read()
+    if "exchange_comparison" in src:
+        stale, n_local, n_ident = comparison_is_stale(topic)
+        if stale:
+            return "STALE_RESULTS", [f"{n_ident} of {n_local + n_ident} non-US series are "
+                                     f"identical to the US one: rerun --global BEFORE relabelling"]
     try:
         tree = ast.parse(src)
     except SyntaxError:
