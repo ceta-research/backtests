@@ -188,6 +188,59 @@ PRIOR_CALL = "prior_fy_sql("
 YEARS_READ = {t: ("year_chain_sql(", chain_edit) if t in YEAR_CHAINS else (PRIOR_CALL, prior_edit) for t in PAIRED}
 # The topics whose results record the lines with no year before.
 GUARDED = (*PAIRED, "low-debt", "dividend-sustainability", "piotroski", *F_SCORES)
+INC, CASH, UP, NO_GROWTH_TEST = "income_statement", "cash_flow_statement", (6.0, 5.0, 4.0, 3.0, 2.0, 1.0), "? IS NOT NULL"
+
+
+def flat(*pairs):
+    """Six years of a figure from the newest back, each up on the year before but in the pairs named (0 the newest)."""
+    years = [10.0]
+    for k in range(5):
+        years.append(years[-1] - (k not in pairs))
+    return tuple(years)
+
+
+# What the tests that read an earlier year keep. topic: (table, column, [(a line's figures from the newest year back, is it
+# in the book)]), its other figures passing.
+PICKS = {
+    "garp": (INC, "revenue", [((1160, 1000), True), ((1140, 1000), False), ((900, 1000), False)]),
+    "small-cap": (INC, "revenue", [((1160, 1000), True), ((1140, 1000), False), ((5900, 1000), True), ((6100, 1000), False)]),
+    "earnings-consistency": (INC, "netIncome", [(UP, True), ((5, 5, 4, 3), False), ((6, 4, 4, 3), False), ((6, 5, 3, 3), False),
+                                                ((6, 5, 4, 0), False)]),
+    "fcf-compounders": (CASH, "freeCashFlow", [
+        (UP, True), *((flat(k), True) for k in range(5)), *((flat(*two), False) for two in itertools.combinations(range(5), 2)),
+        ((6, 5, 4, 3, 2, 0), False)]),
+    "ocf-growth": (INC, "netIncome", [((1.29, 1), True), ((1.31, 1), False), ((0.5, 1), True)])}     # its cash flow is up 30%
+# A figure, from the newest year back, that puts any line of the book first.
+FIRST = {"garp": ("financial_ratios", "priceToEarningsGrowthRatio", (0.5,)), "small-cap": (INC, "revenue", (3000, 1000)),
+         "earnings-consistency": ("key_metrics", "returnOnEquity", (0.9,)), "ocf-growth": (INC, "netIncome", (0.1, 1))}
+# margin-expansion's first rows: symbol, expansion, newest margin, the three before it averaged, bucket, up on the year
+# before. margins gives L0 31, 24, 17 and 10% from the newest year back, L1 11, 32, 25 and 18%, and L2 19, 12, 33 and 26%.
+MARGIN_ROWS = [("L0", 0.14, 0.31, 0.17, "expanding", True), ("L1", -0.14, 0.11, 0.25, "contracting", False),
+               ("L2", -0.046666667, 0.19, 0.236666667, "contracting", True)]
+AVERAGE = "(c.opm_1 + c.opm_2 + c.opm_3) / 3.0"
+# A fault in each line PICKS, FIRST and MARGIN_ROWS hold. topic: [(what, its text, the fault's)]
+PICK_FAULTS = {
+    "garp": [("no growth test", "growth_rate > ?", NO_GROWTH_TEST), ("the highest PEG first", "Ratio ASC", "Ratio DESC"),
+             ("growth over the newest year", "/ ABS(c.revenue_1)", "/ ABS(c.revenue_0)")],
+    "small-cap": [("no growth test", "rev_growth > ?", NO_GROWTH_TEST), ("no growth cap", "rev_growth < ?", NO_GROWTH_TEST),
+                  ("growth over the newest year", "/ ABS(c.revenue_1)", "/ ABS(c.revenue_0)"),
+                  ("the lowest growth first", "ORDER BY rev_growth DESC", "ORDER BY rev_growth ASC")],
+    "earnings-consistency": [
+        *((f"no test of year {k} on year {k + 1}", f"netIncome_{k} > netIncome_{k + 1}", "TRUE") for k in range(3)),
+        ("no profit test on the oldest year", "netIncome_3 > 0", "TRUE"),
+        ("the lowest ROE first", "ORDER BY returnOnEquity DESC", "ORDER BY returnOnEquity ASC")],
+    "fcf-compounders": [
+        *((f"year {k} always counted", f"CASE WHEN c.freeCashFlow_{k} > c.freeCashFlow_{k + 1} AND c.freeCashFlow_{k + 1} > 0"
+           " THEN 1 ELSE 0 END", "1") for k in range(5)),
+        ("no growth-years test", "growth_years >= ?", NO_GROWTH_TEST),
+        ("a zero oldest year kept", "freeCashFlow_5 > 0\n", "TRUE\n")],
+    "ocf-growth": [("no test on net income growth", "growthOCF > growthNI", "growthNI IS NOT NULL"),
+                   ("net income growth over the newest year", "NULLIF(p.netIncome, 0)", "NULLIF(y.netIncome, 0)"),
+                   ("net income growth's sign", "(y.netIncome - p.netIncome)", "(p.netIncome - y.netIncome)"),
+                   ("the lowest divergence first", "ORDER BY divergence DESC", "ORDER BY divergence ASC")],
+    "margin-expansion": [("the average of other years", f"{AVERAGE} AS avg", "(c.opm_1 + c.opm_1 + c.opm_3) / 3.0 AS avg"),
+                         ("the expansion's sign", f"c.opm_0 - {AVERAGE}", f"{AVERAGE} - c.opm_0"),
+                         ("the newest margin against two years before", "c.opm_0 > c.opm_1", "c.opm_0 > c.opm_2")]}
 # The event topics, which keep an event by its line's newest FY cap public by then: the table of the events kept.
 EVENTS = {"analyst-revision": "events_filtered", "beat-streaks": "unique_events", "earnings-surprise": "unique_events",
           "ma-arbitrage": "events", "pead": "unique_events", "post-earnings-dip": "beats_mcap",
@@ -494,6 +547,7 @@ MUTANTS = [
        chain_edit(f""".replace("fy{years}.prior_guard || '_fy{years}'", "NULL")""")) for topic, years in YEAR_CHAINS.items() if years > 1],
     *[(topic, "prior_year", f"the test {test} dropped", test, "? IS NOT NULL" if test.endswith("?") else "TRUE")
       for topic, tests in FLOOR_TESTS.items() for test in tests],
+    *[(topic, "picks", label, text, fault) for topic, faults in PICK_FAULTS.items() for label, text, fault in faults],
     *[(topic, "prior_year", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,")
       for topic in (*PAIRED, *SHARED_AGE)],
     ("piotroski", "prior_year", "the P/B ranking over paired lines alone", "rat.priceToBookRatio > 0",
@@ -1506,6 +1560,40 @@ def prior_year(mod, topic):
           f"the guard counts {len(counted)} of {len(LINES)} lines")
 
 
+def picks(mod, topic):
+    """A PICK_FAULTS topic on a NYSE leg: a line just inside or outside each test that reads an earlier year is in the
+    book or not, any line of the book leads it once its ranking figure is the best, and margin-expansion's rows are
+    MARGIN_ROWS."""
+    def put(leg_rows, line, table, column, figures):
+        at = {fy_end("NYSE", D.year - 1 - k).isoformat(): v for k, v in enumerate(figures)}
+        return {**leg_rows, table: [{**r, column: float(at[r["date"]])} if r["symbol"] == line and r["date"] in at else r
+                                    for r in leg_rows[table]]}
+
+    def lines(leg_rows):
+        return [r[0] for r in book(mod, topic, leg_rows, ["NYSE"], 0, every=True)]
+
+    rows = leg(topic, [("NYSE", "USD", None)], D)
+    if topic == "margin-expansion":
+        got = [r[:6] for r in book(mod, topic, rows, ["NYSE"], 0, every=True)][:3]
+        check(got == MARGIN_ROWS, f"{topic}: the first rows are {got}, not {MARGIN_ROWS}")
+    if topic == "earnings-consistency":     # one line alone has the streak: give it to all that pass the other tests
+        for n in COUNTED[topic]:
+            rows = put(rows, f"L{n}", INC, "netIncome", UP)
+    if topic in PICKS:
+        table, column, cases = PICKS[topic]
+        line = lines(rows)[-1]
+        for figures, kept in cases:
+            got = lines(put(rows, line, table, column, figures))
+            check((line in got) == kept, f"{topic}: with {line}'s {column} at {figures} the book is {got}")
+    if topic in FIRST:
+        held = lines(rows)
+        check(len(held) > 1, f"{topic}: the book {held} has no order")
+        for line in held:
+            got = lines(put(rows, line, *FIRST[topic]))
+            check(got[0] == line, f"{topic}: with {line}'s {FIRST[topic][1]} at {FIRST[topic][2]} the book is {got}")
+    print(f"  {topic}: the earlier years' figures decide the picks and their order")
+
+
 def main_run(mod, client, mode):
     """The file main writes for a NYSE run of a topic that has no run_single, or whose run_single main feeds."""
     mod.CetaResearch = lambda **kw: client
@@ -1702,8 +1790,9 @@ def mutants(topics):
             mod = topic_from_text(src.replace(anchor, new), tmp, f"lag_mutant_{i}")
             try:
                 {"no_fy": no_fy, "undated": undated, "age_bound": age_bound, "stale": stale, "split_year": split_year,
-                 "negative_wc": negative_wc, "prior_year": prior_year, "guard_block": guard_block, "later_profit": later_profit,
-                 "quarter_lag": quarter_lag, "listed": listed}.get(name, lambda m, t: run(m, t, name))(mod, topic)
+                 "negative_wc": negative_wc, "prior_year": prior_year, "picks": picks, "guard_block": guard_block,
+                 "later_profit": later_profit, "quarter_lag": quarter_lag,
+                 "listed": listed}.get(name, lambda m, t: run(m, t, name))(mod, topic)
             except SystemExit:
                 print(f"  mutant caught: {topic} {name}, {label}")
                 continue
@@ -1736,6 +1825,8 @@ def main():
             split_year(mod, topic)
         if topic in (*PAIRED, *SHARED_AGE):
             prior_year(mod, topic)
+        if topic in PICK_FAULTS:
+            picks(mod, topic)
         if topic in GUARDED:
             guard_block(load_topic(topic), topic)
         if topic == "working-capital":

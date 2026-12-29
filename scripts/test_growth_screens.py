@@ -76,7 +76,6 @@ LINES = {
     "FALLING": (line((365, 1200.0, "USD")), False),
     "SMALL": (line((365, 800.0, "USD"), cap=1e6), False),
 }
-LISTED = {s for s, (_, listed) in LINES.items() if listed}
 
 
 def streak(spec):
@@ -122,9 +121,13 @@ COLUMNS = {
                              "ni_3yr_growth_pct", "ni_yr0_m", "ni_yr1_m", "ni_yr2_m", "ni_yr3_m"]}
 # The topics that read the years before from data_utils.year_chain_sql
 CHAINS = ("garp", "small-cap", "earnings-consistency")
-# A growth column of each screen that has one, and what each listed line shows there
-GROWTH = {"fcf-growth": ("fcf_growth_pct", 25.0), "earnings-consistency": ("ni_3yr_growth_pct", 150.0),
-          **dict.fromkeys(("industry-leader", "market-share", "garp", "small-cap"), ("rev_growth_pct", 25.0))}
+# What each listed line shows in the columns that read its years. small-cap's profit is its figure less 900: a loss the year
+# before.
+SHOWN = {"fcf-growth": {"fcf_growth_pct": 25.0},
+         **dict.fromkeys(("industry-leader", "market-share", "garp"), {"rev_growth_pct": 25.0}),
+         "small-cap": {"rev_growth_pct": 25.0, "net_income_m": 100.0},
+         "earnings-consistency": {"ni_3yr_growth_pct": 150.0, "ni_yr0_m": 1000.0, "ni_yr1_m": 800.0, "ni_yr2_m": 600.0,
+                                  "ni_yr3_m": 400.0}}
 FAIL = []
 
 
@@ -147,8 +150,9 @@ class Client:
         return self.rows
 
 
-def warehouse(lines, industry_each=False):
-    """The tables the screens read. industry_each puts each line in an industry of its own."""
+def warehouse(lines, industry_each=False, costs=0.0):
+    """The tables the screens read, the income statement's in millions: revenue, and net income costs below it. industry_each
+    puts each line in an industry of its own."""
     con = duckdb.connect()
     fy = "symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch UINTEGER, reportedCurrency VARCHAR"
     con.execute(f"CREATE TABLE income_statement({fy}, revenue DOUBLE, netIncome DOUBLE)")
@@ -168,7 +172,7 @@ def warehouse(lines, industry_each=False):
     for s, spec in lines.items():
         for d, v, ccy in spec["rows"]:
             key = (s, "FY", d.isoformat(), ep(d), ccy)
-            inc.append((*key, v, v))
+            inc.append((*key, v * 1e6, (v - costs) * 1e6))
             caps.append((*key, spec["cap"]))
             debts.append((*key, 0.2))
             cash.append((*key, v, v))
@@ -217,7 +221,7 @@ def failures(topic, src):
         lines.update(SLOW)
     if topic == "industry-leader":
         mod.MIN_INDUSTRY_SIZE = 1
-    client = Client(warehouse(lines, industry_each=topic == "industry-leader"))
+    client = Client(warehouse(lines, industry_each=topic == "industry-leader", costs=900.0 if topic == "small-cap" else 0.0))
     rows = screened(topic, mod, client)
     got = {r["symbol"] for r in rows}
     if got != listed or len(rows) != len(got):
@@ -226,10 +230,10 @@ def failures(topic, src):
         out.append(f"{topic}: columns {client.columns}")
     if topic in ("garp", "earnings-consistency") and [r["symbol"] for r in rows] != [s for s in cases if s in got]:
         out.append(f"{topic}: order {[r['symbol'] for r in rows]}")
-    column, want = GROWTH.get(topic, (None, None))
-    wrong = {r["symbol"]: r[column] for r in rows if r["symbol"] in listed and r[column] != want} if column else {}
-    if wrong:
-        out.append(f"{topic}: growth {wrong}, want {want}")
+    want = SHOWN.get(topic, {})
+    shown = {r["symbol"]: {c: r[c] for c in want} for r in rows if r["symbol"] in listed}
+    if wrong := {s: figures for s, figures in shown.items() if figures != want}:
+        out.append(f"{topic}: shows {wrong}, want {want}")
     return out
 
 
@@ -340,10 +344,15 @@ CHAIN_MUTANTS = {name: ("year_chain_sql(", chain_edit(edit, **days)) for name, (
                  {**MUTANTS, "the newest year's currency tie-break flipped": (FLIP_TIE, {})}.items()}
 MUTANTS = {name: (PRIOR_CALL, prior_edit(edit, **days)) for name, (edit, days) in MUTANTS.items()}
 MUTANTS["the newest year's currency tie-break flipped"] = (TIE, FLIPPED)
+YEAR_MUTANTS = {"small-cap": {"the year before's profit": ("netIncome_0 AS netIncome", "netIncome_1 AS netIncome")},
+                "earnings-consistency": {f"year {k + 1}'s profit shown for year {k}": (
+                    f"ROUND(netIncome_{k} / 1e6, 1)", f"ROUND(netIncome_{k + 1} / 1e6, 1)") for k in range(3)}}
 
 
 def main():
-    for topic, wrong, mutants in (*((t, failures, CHAIN_MUTANTS if t in CHAINS else MUTANTS) for t in COLUMNS), ("52-week-low", f_failures, F_MUTANTS)):
+    for topic, wrong, mutants in (
+            *((t, failures, {**(CHAIN_MUTANTS if t in CHAINS else MUTANTS), **YEAR_MUTANTS.get(t, {})}) for t in COLUMNS),
+            ("52-week-low", f_failures, F_MUTANTS)):
         with open(os.path.join(ROOT, topic, "screen.py")) as fh:
             src = fh.read()
         for f in wrong(topic, src):
