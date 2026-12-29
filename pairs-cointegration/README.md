@@ -122,9 +122,9 @@ Runs an Augmented Dickey-Fuller regression on the residuals. The null hypothesis
 they have a unit root, so the pair isn't cointegrated. The pair passes when the statistic
 is below the 5% critical value for estimated residuals.
 
-The plain ADF test's critical value (about -2.87) doesn't fit here. Step 1 picks the hedge
-ratio that makes the residuals look as stationary as possible, so two unrelated stocks pass
-it about 15% of the time, not 5% (1,500 simulated pairs of random walks, 750 days each).
+The plain ADF test's critical value (about -2.87) doesn't fit here. It assumes a series that
+was given, and step 1 fits the hedge ratio on the same prices. That fit makes the residuals of
+two unrelated stocks look more stationary than a given series would, so such pairs pass it about 15% of the time, not 5% (1,500 simulated pairs of random walks, 750 days each).
 The Engle-Granger value allows for that: about -3.34 for two stocks and a constant.
 
 Parameters: `statsmodels.tsa.stattools.coint` with trend='c', maxlag=20, autolag='aic'.

@@ -408,7 +408,7 @@ MUTANTS = {
     "a named pair missing": ('("CCL", "CUK"), ', ""),
     "a cut profile list accepted": ('    """, strict=True)', '    """)'),
     "other lines: no retry on a rate limit": ("rows = _waiting(client).query(", "rows = client.query("),
-    "other lines: every profile row": ("        QUALIFY {_PROFILE_RANK} = 1\n", ""),
+    "other lines: every profile row": ("        QUALIFY {PROFILE_RANK} = 1\n", ""),
     "other lines: the oldest profile row": ("ORDER BY p.fetchedAtEpoch DESC NULLS LAST", "ORDER BY p.fetchedAtEpoch ASC NULLS LAST"),
     "other lines: the screen's filter ignored": ("        WHERE {where}\n        QUALIFY", "        QUALIFY"),
     "other lines: a line with too few bars stands for its company": (BARS_TEST, "HAVING true"),

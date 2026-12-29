@@ -34,11 +34,12 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import UNIVERSE_RULES_V7, screen_not_shell_sql, screen_ordinary_sql
-from pairs_universe import distinct_sql, leave_out_sql, other_lines
+from pairs_universe import PROFILE_RANK, distinct_sql, leave_out_sql, other_lines
 
 QUERY_OPTIONS = dict(memory_mb=16384, threads=6, timeout=600, strict=True)
 # Funds, ETFs, notes, preferreds, units and warrants out; ADRs, trusts and LPs stay (METHODOLOGY.md, "Universe Rules")
-LINE_RULES = {**UNIVERSE_RULES_V7, "version": "ur-7 without its index rule", "index_rule": False}
+LINE_RULES = {**UNIVERSE_RULES_V7, "version": "ur-7 without its index rule", "index_rule": False,
+              "known": tuple(e for e in UNIVERSE_RULES_V7["known"] if e[1] != "ADR")}
 # A line that moves this much in one day, up or down, has an unadjusted split or an event that decides its correlations
 MAX_DAY_FACTOR = 1.8
 
@@ -78,7 +79,8 @@ US_LINES = f"""p.country = 'US'
       AND LENGTH(p.symbol) <= 5
       AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}
       AND {screen_not_shell_sql("p.symbol")}
-      AND COALESCE(p.description, '') NOT ILIKE '%business development company%'"""
+      AND NOT EXISTS (SELECT 1 FROM profile _b WHERE _b.symbol = p.symbol
+                      AND _b.description ILIKE '%business development company%')"""
 
 CAP_FILTER = f"""period = 'FY'
       AND marketCap IS NOT NULL
@@ -96,6 +98,7 @@ universe AS (
     SELECT p.symbol, p.sector, p.industry, m.marketCap
     FROM profile p JOIN mktcap m ON p.symbol = m.symbol AND m.rn = 1
     WHERE {us_lines} {leave_out}
+    QUALIFY {profile_rank} = 1
 )
 """
 
@@ -287,7 +290,7 @@ def run_global(cr, universe, args):
         "min_common_days": MIN_COMMON_DAYS,
         **stats,
         "same_industry_pairs": same,
-        "cross_industry_pairs": len(pairs) - same,
+        "cross_industry_pairs": sum(r.get("same_industry") is False for r in pairs),
         "sector_breakdown": sorted(breakdown, key=lambda s: s["sector"]),
     }
     save_csv(pairs, args.output)
@@ -329,7 +332,8 @@ def main():
 
     cr = CetaResearch(api_key=args.api_key)
     cr.query = functools.partial(cr.query, **QUERY_OPTIONS)
-    universe = UNIVERSE_CTE.format(mktcap_sql=MKTCAP_SQL, us_lines=US_LINES, leave_out=other_lines_term(cr))
+    universe = UNIVERSE_CTE.format(mktcap_sql=MKTCAP_SQL, us_lines=US_LINES, leave_out=other_lines_term(cr),
+                                   profile_rank=PROFILE_RANK)
     if args.universe:
         print_universe(cr.query(universe + UNIVERSE_SQL, verbose=args.verbose))
         return

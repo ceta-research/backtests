@@ -68,6 +68,8 @@ DEFAULT_OUTPUT = os.path.join(_ROOT, "pairs-cointegration", "results", "cointegr
 MIN_HALF_LIFE_DAYS   = 5        # Too fast to trade practically
 MAX_HALF_LIFE_DAYS   = 120      # Too slow for capital efficiency
 MIN_OVERLAP_DAYS     = 150      # Minimum common trading days required
+# The rest of the CSV has 6. The filters read full precision
+CSV_DIGITS = {"half_life_days": 2, "spread_skew": 4, "spread_kurt": 4}
 ADF_MAXLAG           = 20       # ADF test max lag (higher than default for daily data)
 PRICE_BATCH_SIZE     = 100      # Symbols per API batch to avoid payload limits
 DEFAULT_LOOKBACK_DATE = "2024-01-01"
@@ -316,18 +318,18 @@ def test_cointegration(prices_a, prices_b):
         half_life, ar1_beta = hl_result
 
         return {
-            "hedge_ratio":   round(beta, 6),
-            "intercept":     round(float(intercept), 6),
-            "adf_stat":      round(float(adf_stat), 6),
-            "adf_pvalue":    round(float(adf_pvalue), 6),
-            "eg_crit_5pct":  round(float(critical_values[1]), 6),
-            "r_squared":     round(r_squared, 6),
-            "half_life_days": round(half_life, 2) if half_life is not None else None,
-            "ar1_beta":      round(ar1_beta, 6),
-            "spread_mean":   round(spread_mean, 6),
-            "spread_std":    round(spread_std, 6),
-            "spread_skew":   round(spread_skew, 4),
-            "spread_kurt":   round(spread_kurt, 4),
+            "hedge_ratio":   beta,
+            "intercept":     float(intercept),
+            "adf_stat":      float(adf_stat),
+            "adf_pvalue":    float(adf_pvalue),
+            "eg_crit_5pct":  float(critical_values[1]),
+            "r_squared":     r_squared,
+            "half_life_days": half_life,
+            "ar1_beta":      ar1_beta,
+            "spread_mean":   spread_mean,
+            "spread_std":    spread_std,
+            "spread_skew":   spread_skew,
+            "spread_kurt":   spread_kurt,
             "n_observations": len(prices_a),
         }
 
@@ -418,7 +420,7 @@ def save_results(results, output_path):
                 "date_start":    r["date_start"],
                 "date_end":      r["date_end"],
             }
-            row.update(r["stats"])
+            row.update({k: round(v, CSV_DIGITS.get(k, 6)) for k, v in r["stats"].items()})
             writer.writerow(row)
 
     print(f"\nSaved {len(passed)} cointegrated pairs to {output_path}")
@@ -531,8 +533,8 @@ def main():
         if not passes_engle_granger(stats):
             n_eg_fail += 1
             if args.verbose:
-                print(f"    FAIL {sym_a}/{sym_b}: Engle-Granger statistic {stats['adf_stat']} "
-                      f">= 5% critical value {stats['eg_crit_5pct']}")
+                print(f"    FAIL {sym_a}/{sym_b}: Engle-Granger statistic {stats['adf_stat']:.4f} "
+                      f">= 5% critical value {stats['eg_crit_5pct']:.4f}")
             continue
 
         if not passes_half_life(stats):

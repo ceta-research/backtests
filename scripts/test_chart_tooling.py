@@ -268,9 +268,10 @@ def zscore_failures(src=None):
     env = {}
     exec(compile(ast.Module([fn], []), SC, "exec"), env)
     beta, c, sd = 1.037188, -8.1239, 0.5939
-    pair = {"symbol_a": "CNOB", "symbol_b": "UCBI", "hedge_ratio": beta, "intercept": c, "spread_std": sd}
+    pair = {"symbol_a": "CNOB", "symbol_b": "UCBI", "hedge_ratio": str(beta), "intercept": str(c),
+            "spread_std": str(sd)}   # strings, as csv.DictReader gives them
     out = []
-    for name, row in (("February 2026", {**pair, "spread_mean": 0.0}), ("fresh", {**pair, "spread_mean": c})):
+    for name, row in (("February 2026", {**pair, "spread_mean": "0.0"}), ("fresh", {**pair, "spread_mean": str(c)})):
         for off, want in ((0.0, 0.0), (sd, 1.0)):
             con = duckdb.connect()
             con.execute("CREATE TABLE prices (symbol VARCHAR, trade_date DATE, adjClose DOUBLE)")

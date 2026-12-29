@@ -165,7 +165,7 @@ def _waiting(client):
     return client if isinstance(client, _Waiting) else _Waiting(client)
 
 
-_PROFILE_RANK = """ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
+PROFILE_RANK = """ROW_NUMBER() OVER (PARTITION BY p.symbol ORDER BY p.fetchedAtEpoch DESC NULLS LAST,
                        p.sector DESC NULLS LAST, p.isin DESC NULLS LAST, p.cik DESC NULLS LAST,
                        p.companyName DESC NULLS LAST, p.currency DESC NULLS LAST,
                        p.isEtf DESC NULLS LAST, p.isFund DESC NULLS LAST)"""
@@ -192,7 +192,7 @@ def other_lines(client, where, since, min_days):
             WHERE symbol LIKE 'USD___' AND close > 0 AND dateEpoch >= {fx_from}
             GROUP BY 1) fx ON fx.ccy = CASE p.currency {majors} ELSE p.currency END
         WHERE {where}
-        QUALIFY {_PROFILE_RANK} = 1
+        QUALIFY {PROFILE_RANK} = 1
     """, strict=True)
 
     def order(r):
@@ -293,7 +293,7 @@ def fetch_universe(client, con, exchanges, years, verbose=False, lag=None, win=N
     _fetch(client, f"""
         WITH dedup AS (
             SELECT p.symbol, p.sector, p.isin, p.cik, p.companyName, p.currency, p.isEtf, p.isFund,
-                   {_PROFILE_RANK} AS rn
+                   {PROFILE_RANK} AS rn
             FROM profile p
             WHERE {profile_where}
         )

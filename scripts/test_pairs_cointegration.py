@@ -38,6 +38,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from bulk_rows import insert_rows  # noqa: E402
+from chart_record import recorded  # noqa: E402
 from source_text import from_text  # noqa: E402
 from test_52wh_selection import screen_main  # noqa: E402
 from test_data_checks import FakeClient  # noqa: E402
@@ -45,8 +46,9 @@ from test_low_debt_selection import mutant_results  # noqa: E402
 from test_screens import typed_warehouse  # noqa: E402
 
 SCREEN = os.path.join(ROOT, "pairs-screening", "screen.py")
+CHARTS = os.path.join(ROOT, "pairs-screening", "generate_charts.py")
 BACKTEST = os.path.join(ROOT, "pairs-cointegration", "backtest.py")
-SECTOR = "Financial Services"
+SECTOR, LAST = "Financial Services", "Consumer Defensive"
 DAYS = 300
 FIRST = date(2024, 1, 2)
 
@@ -70,12 +72,21 @@ PROFILES = {
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
     # Paramount's ticker, which passed to another company inside the price window (ur-7's line ends)
     "PARA": (BANK, "Paramount Bancorp", "A bank.", False, False, "20", SECTOR),
+    # in the last sector: a hand-listed ADR, a partnership and a trust stay, a preferred leaves
+    "WIMI": ("Packaged Foods", "Depositary Foods", "Food.", False, False, "31", LAST),
+    "LPCO": ("Packaged Foods", "Ordinary Partners LP", "Food.", False, False, "32", LAST),
+    "TRST": ("Packaged Foods", "Ordinary Royalty Trust", "Food.", False, False, "33", LAST),
+    "PREF": ("Packaged Foods", "Ordinary Foods Preferred Stock", "Food.", False, False, "34", LAST),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
     **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR) for i, s in enumerate(JUMPS)},
 }
-PAIRS = [("ORDA", "ORDB"), ("ORDA", "ORDCC"), ("ORDB", "ORDCC"), ("RLA", "RLB")]
+PROFILES["RLB"] = (None, *PROFILES["RLB"][1:])   # no industry: its pair is neither same-industry nor cross-industry
+SECOND_ROWS = ("ORDA", "BDCO")   # lines with a second, older profile row, which has no description
+PAIRS = [("ORDA", "ORDB"), ("ORDA", "ORDCC"), ("ORDB", "ORDCC"), ("RLA", "RLB"),
+         ("LPCO", "TRST"), ("LPCO", "WIMI"), ("TRST", "WIMI")]
 IN_SECTOR = 3 + len(JUMPS)   # ORDA, ORDB, ORDCC and the jump lines
+UNIVERSE = IN_SECTOR + 3 + 1   # and the last sector's three and UTIL
 
 
 class Client(FakeClient):
@@ -85,16 +96,19 @@ class Client(FakeClient):
         self.fail_on, self.kwargs = fail_on, []
         rows = [("profile", dict(symbol=s, exchange="NYSE", sector=sec, industry=ind, country="US", currency="USD",
                                  isin=f"US{s}", cik=cik, companyName=name, description=text, isActivelyTrading=True,
-                                 isEtf=etf, isFund=fund, isAdr=False, fetchedAtEpoch=9))
+                                 isEtf=etf, isFund=fund, isAdr=s == "WIMI", fetchedAtEpoch=9))
                 for s, (ind, name, text, fund, etf, cik, sec) in profiles.items()]
+        rows += [(t, {**r, "description": None, "fetchedAtEpoch": 8}) for t, r in rows if r["symbol"] in SECOND_ROWS]
         rows += [("key_metrics", dict(symbol=s, marketCap=2e9, date="2025-12-31", period="FY")) for s in profiles]
         rng = np.random.RandomState(7)
         factor = rng.normal(0, 0.02, DAYS)
         for s in profiles:
             prices = 50 * np.cumprod(1 + factor + rng.normal(0, 0.004, DAYS))
+            raw = prices.copy()   # the raw close jumps on an adjusted split (ORDA's), the adjusted one on JUMPS
+            raw[150:] *= 10.0 if s == "ORDA" else 1.0
             prices[150:] *= JUMPS.get(s, 1.0)
-            rows += [("stock_eod", dict(symbol=s, date=str(FIRST + timedelta(days=i)), close=float(p),
-                                        adjClose=float(p), volume=1e6)) for i, p in enumerate(prices)]
+            rows += [("stock_eod", dict(symbol=s, date=str(FIRST + timedelta(days=i)), close=float(c),
+                                        adjClose=float(p), volume=1e6)) for i, (c, p) in enumerate(zip(raw, prices))]
         super().__init__(typed_warehouse(rows))
 
     def query(self, sql, **kw):
@@ -136,8 +150,8 @@ def screen_failures(src=None):
             yield f"SUMMARY: the --global run stopped: {type(error).__name__}: {error}"
             return
         got = sorted((r["symbol_a"], r["symbol_b"]) for r in rows_of(out))
-        if got != PAIRS:
-            yield f"LINES: pairs {got}, want {PAIRS}"
+        if got != sorted(PAIRS):
+            yield f"LINES: pairs {got}, want {sorted(PAIRS)}"
         if not all(kw.get("strict") is True and kw.get("memory_mb") == 16384 for kw in client.kwargs):
             yield "SUMMARY: a pair query runs on the plan's default memory or takes a cut result"
         if not os.path.exists(summary_path):
@@ -145,8 +159,8 @@ def screen_failures(src=None):
             return
         with open(summary_path) as fh:
             s = json.load(fh)
-        want = {"total_pairs": 4, "same_industry_pairs": 4, "cross_industry_pairs": 0, "universe_size": IN_SECTOR + 1,
-                "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2, "min_correlation_threshold": 0.8,
+        want = {"total_pairs": 7, "same_industry_pairs": 6, "cross_industry_pairs": 0, "universe_size": UNIVERSE,
+                "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2 + 3, "min_correlation_threshold": 0.8,
                 "max_mktcap_ratio": 5.0, "min_common_days": 252,
                 "screen_rules": "ur-7 without its index rule", "prices_from": str(FIRST),
                 "prices_to": str(FIRST + timedelta(days=DAYS - 1))}
@@ -154,20 +168,21 @@ def screen_failures(src=None):
         if wrong:
             yield f"SUMMARY: {wrong}, want {({k: want[k] for k in wrong})}"
         sectors = [(r["sector"], r["pair_count"], r["same_industry_count"]) for r in s.get("sector_breakdown", [])]
-        if sectors != [(SECTOR, 4, 4)]:
+        if sectors != [(LAST, 3, 3), (SECTOR, 4, 3)]:
             yield f"SUMMARY: sectors {sectors}"
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(s.get("run_date"))):
             yield f"SUMMARY: run_date {s.get('run_date')!r}"
 
     text, error = run(mod, Client(), "--universe")
     if error is not None or not re.search(rf"{SECTOR}\s+{IN_SECTOR}\b", text) \
-            or not re.search(rf"TOTAL\s+{IN_SECTOR + 1}\b", text):
-        yield f"LINES: --universe doesn't count the {IN_SECTOR} bank lines and the utility: {error} {text[:300]!r}"
+            or not re.search(rf"TOTAL\s+{UNIVERSE}\b", text):
+        yield f"LINES: --universe doesn't count {IN_SECTOR} bank lines of {UNIVERSE}: {error} {text[:300]!r}"
     lone = {s: PROFILES[s] for s in ("ORDA", "UTIL")}
-    for what, client, stops in (("no pair", Client(lone), False),
-                                ("a failed sector", Client(fail_on="WHERE sector = 'Utilities'"), True)):
+    for what, client, stops, *flags in (("no pair", Client(lone), False),
+                                        ("no pair over --min-corr", Client(), False, "--min-corr", "0.9999"),
+                                        ("a failed sector", Client(fail_on=f"WHERE sector = '{LAST}'"), True)):
         with tempfile.TemporaryDirectory() as tmp:
-            text, error = run(mod, client, "--global", "--output", os.path.join(tmp, "candidate_pairs.csv"))
+            text, error = run(mod, client, "--global", *flags, "--output", os.path.join(tmp, "candidate_pairs.csv"))
             if os.listdir(tmp):
                 yield f"SUMMARY: {what} still wrote {sorted(os.listdir(tmp))}"
             if stops != (error is not None):
@@ -194,19 +209,26 @@ def tied(n=518):
 LENIENT_SEEDS = (5, 23, 48)   # walks() whose residuals clear the plain ADF cutoff, -2.87, and not -3.35
 
 
-def cointegration_failures(src=None):
+def crit_5pct(days):
     from statsmodels.tsa.adfvalues import mackinnoncrit
+    return mackinnoncrit(N=2, regression="c", nobs=days - 1)[1]
+
+
+def cointegration_failures(src=None):
     from statsmodels.tsa.stattools import coint
     mod = load(BACKTEST, src)
     a, b = tied()
     stats = mod.test_cointegration(a, b)
-    crit = mackinnoncrit(N=2, regression="c", nobs=len(a) - 1)[1]
     if stats is None or not mod.passes_filters(stats):
         yield f"TEST: a pair tied by an AR(1) gap fails: {stats}"
         return
-    if abs(stats.get("eg_crit_5pct", 0) - crit) > 1e-3 or abs(stats["hedge_ratio"] - 1.5) > 0.1:
-        yield f"TEST: critical value {stats.get('eg_crit_5pct')} (want {crit:.4f}), hedge ratio {stats['hedge_ratio']}"
+    if abs(stats["hedge_ratio"] - 1.5) > 0.1:
+        yield f"TEST: hedge ratio {stats['hedge_ratio']}"
         return
+    for n in (300, 518, 750):
+        got, crit = mod.test_cointegration(*tied(n)).get("eg_crit_5pct", 0), crit_5pct(n)
+        if abs(got - crit) > 1e-9:
+            yield f"TEST: critical value {got} on {n} days, want {crit}"
     for seed in LENIENT_SEEDS:
         s = mod.test_cointegration(*walks(seed))
         if not -3.35 < s["adf_stat"] < -2.87 or not 5 <= s["half_life_days"] <= 120:
@@ -233,6 +255,11 @@ def cointegration_failures(src=None):
                          ({"half_life_days": None}, False)):
         if mod.passes_filters({**base, **change}) is not want:
             yield f"TEST: {change or 'the base row'} should {'pass' if want else 'fail'}"
+    for stat, days, want in ((-3.3500001, 20, True), (-4, 4.999, False), (-4, 120.004, False), (-4, 5, True)):
+        with patch.object(mod, "coint", lambda *a, **kw: (stat, 0.01, [-3.9, -3.35, -3.05])), \
+                patch.object(mod, "compute_half_life", lambda spread: (days, 0.9)):
+            if mod.passes_filters(mod.test_cointegration(a, b)) is not want:
+                yield f"TEST: a statistic of {stat} and a half-life of {days} should {'pass' if want else 'fail'}"
     if mod.passes_filters(None):
         yield "TEST: a pair with no result passes"
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
@@ -240,7 +267,7 @@ def cointegration_failures(src=None):
         mod.save_results([{"symbol_a": "A", "symbol_b": "B", "sector": SECTOR, "date_start": "2024-01-02",
                            "date_end": "2026-01-02", "stats": stats}], path)
         row = rows_of(path)[0]
-    if float(row["eg_crit_5pct"]) != stats["eg_crit_5pct"] or float(row["adf_stat"]) != stats["adf_stat"]:
+    if any(abs(float(row[k]) - stats[k]) > 1e-6 for k in ("eg_crit_5pct", "adf_stat")):
         yield f"TEST: the file's row reads {row}"
     yield from run_failures(mod)
 
@@ -277,6 +304,25 @@ def run_failures(mod):
                 yield f"TEST: want {want}, got {text[:80]!r} and {type(error).__name__}: {error}"
 
 
+def chart_failures(src=None):
+    """The correlation chart counts every pair of a screen run with a lower --min-corr."""
+    heights = lambda fig: [p.get_height() for p in fig.axes[0].patches]
+    with tempfile.TemporaryDirectory() as tmp, recorded(heights) as figs:
+        os.makedirs(os.path.join(tmp, "results"))
+        with open(os.path.join(tmp, "results", "candidate_pairs.csv"), "w") as fh:
+            fh.write("correlation\n0.76\n0.81\n0.86\n1.0\n")
+        with open(os.path.join(tmp, "results", "screening_summary.json"), "w") as fh:
+            json.dump({"prices_from": "2024-01-02", "prices_to": "2024-10-27", "universe_size": 5, "total_pairs": 4,
+                       "min_correlation_threshold": 0.75,
+                       "sector_breakdown": [{"sector": SECTOR, "pair_count": 4}]}, fh)
+        if src is None:
+            with open(CHARTS) as fh:
+                src = fh.read()
+        from_text(src, os.path.join(tmp, "generate_charts.py"), "under_test")
+        if figs["2_correlation_distribution.png"] != [2, 1, 0, 1]:
+            yield f"SUMMARY: the correlation chart's bars are {figs['2_correlation_distribution.png']}, want 2, 1, 0, 1"
+
+
 # 4 ----------------------------------------------------------------------------------------------------
 
 def count_after(text, label):
@@ -286,7 +332,6 @@ def count_after(text, label):
 
 
 def file_failures():
-    from statsmodels.tsa.adfvalues import mackinnoncrit
     candidates = rows_of(os.path.join(ROOT, "pairs-screening", "results", "candidate_pairs.csv"))
     passed = rows_of(os.path.join(ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv"))
     with open(os.path.join(ROOT, "pairs-screening", "results", "screening_summary.json")) as fh:
@@ -295,17 +340,18 @@ def file_failures():
     funds = sorted({s for r in candidates for s in key(r) if re.fullmatch(r"[A-Z]{4}X", s)})
     if funds:
         yield f"FILES: fund-pattern tickers among the candidates: {funds[:10]}"
-    if not {key(r) for r in passed} <= {key(r) for r in candidates}:
+    if not {(*key(r), r["sector"]) for r in passed} <= {(*key(r), r["sector"]) for r in candidates}:
         yield "FILES: a cointegrated pair isn't a candidate"
+    if len({key(r) for r in passed}) != len(passed):
+        yield "FILES: a cointegrated pair is there twice"
     if len({key(r) for r in candidates}) != len(candidates) or any(None in r or None in r.values() for r in candidates):
         yield "FILES: a candidate row is there twice or has the wrong number of fields"
     sectors = {r["sector"]: r["pair_count"] for r in summary["sector_breakdown"]}
     if sectors != Counter(r["sector"] for r in candidates):
         yield f"FILES: the summary's sectors {sectors} aren't the file's"
-    crit = lambda r: mackinnoncrit(N=2, regression="c", nobs=int(r["n_observations"]) - 1)[1]
     loose = [key(r) for r in passed if r.get("eg_crit_5pct") is None
              or not float(r["adf_stat"]) < float(r["eg_crit_5pct"])
-             or abs(float(r["eg_crit_5pct"]) - crit(r)) > 1e-4
+             or abs(float(r["eg_crit_5pct"]) - crit_5pct(int(r["n_observations"]))) > 1e-6
              or not 5 <= float(r["half_life_days"]) <= 120]
     if loose:
         yield f"FILES: {len(loose)} pairs miss the Engle-Granger critical value or the half-life range: {loose[:3]}"
@@ -322,7 +368,7 @@ def file_failures():
                 yield f"FILES: {topic}/README.md gives {count_after(text, label)} for {label!r}, the files {n}"
 
 
-CHECKS = ((SCREEN, screen_failures), (BACKTEST, cointegration_failures))
+CHECKS = ((SCREEN, screen_failures), (CHARTS, chart_failures), (BACKTEST, cointegration_failures))
 FILTER = """      AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}\n"""
 UP, DOWN = "adjClose >= {max_day_factor} * prev_close", "prev_close >= {max_day_factor} * adjClose"
 COINT = "prices_a, prices_b, trend="
@@ -330,9 +376,21 @@ MUTANTS = (   # (name, file, old, new)
     ("funds and notes stay", SCREEN, FILTER, ""),
     ("the older screen rules, sr-1", SCREEN, '"p.symbol", cfg=LINE_RULES', '"p.symbol"'),
     ("shells stay", SCREEN, """      AND {screen_not_shell_sql("p.symbol")}\n""", ""),
-    ("BDCs stay", SCREEN, "NOT ILIKE '%business development company%'", "IS NOT NULL"),
+    ("BDCs stay", SCREEN, "AND _b.description ILIKE", "AND false AND _b.description ILIKE"),
+    ("a BDC's other profile row keeps it", SCREEN, "WHERE _b.symbol = p.symbol\n", "WHERE _b.symbol = p.symbol"
+     " AND _b.description IS NOT DISTINCT FROM p.description\n"),
+    ("every profile row counts", SCREEN, "    QUALIFY {profile_rank} = 1\n", ""),
+    ("ADRs, trusts and partnerships leave", SCREEN, '"index_rule": False', '"index_rule": True'),
+    ("hand-listed ADRs leave", SCREEN, ' if e[1] != "ADR"', ""),
+    ("the first sectors only", SCREEN, "for sector in SECTORS:", "for sector in SECTORS[:5]:"),
+    ("--min-corr ignored", SCREEN, "min_corr=min_corr,", "min_corr=MIN_CORRELATION,"),
+    ("an unknown industry is another one", SCREEN,
+     'sum(r.get("same_industry") is False for r in pairs)', "len(pairs) - same"),
+    ("jumps read from raw closes", SCREEN, "LAG(adjClose)", "LAG(close)"),
+    ("pairs under 0.80 left off the chart", CHARTS, "edges = [MIN_CORR]", "edges = [0.80]"),
     ("a bank that advises BDCs leaves", SCREEN, "development company%'", "development compan%'"),
-    ("a line with no description leaves", SCREEN, "COALESCE(p.description, '')", "p.description"),
+    ("a line with no description leaves", SCREEN, "AND _b.description ILIKE '%business development company%'",
+     "AND COALESCE(_b.description, 'business development company') ILIKE '%business development company%'"),
     ("a fund stands for its company", SCREEN, 'where = f"{US_LINES} AND', 'where = f"p.country = \'US\' AND'),
     ("a jump up stays", SCREEN, UP, "false"),
     ("a jump down stays", SCREEN, DOWN, "false"),
@@ -345,6 +403,9 @@ MUTANTS = (   # (name, file, old, new)
      """        print("No candidate pairs found.")\n        open(args.output, "w").close()\n        return"""),
     ("the plain ADF critical value", BACKTEST, "float(critical_values[1])", "-2.867"),
     ("the 10% critical value", BACKTEST, "float(critical_values[1])", "float(critical_values[2])"),
+    ("one critical value for every length", BACKTEST, "float(critical_values[1])", "-3.348371"),
+    ("a half-life rounded before the filter", BACKTEST,
+     '"half_life_days": half_life,', '"half_life_days": round(half_life, 2),'),
     ("B regressed on A", BACKTEST, COINT, "prices_b, prices_a, trend="),
     ("a statistic at the critical value passes", BACKTEST, 'stats["adf_stat"] < stats', 'stats["adf_stat"] <= stats'),
     ("the p-value decides", BACKTEST, 'stats["adf_stat"] < stats["eg_crit_5pct"]', 'stats["adf_pvalue"] < 0.05'),

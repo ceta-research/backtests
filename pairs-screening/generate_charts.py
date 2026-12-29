@@ -109,19 +109,10 @@ def chart_correlation_distribution():
         print("  Skipping correlation distribution: no correlation data found")
         return
 
-    # Bucket into 0.80-0.85, 0.85-0.90, 0.90-0.95, 0.95-1.00
-    buckets = [
-        (0.80, 0.85, "0.80-0.85"),
-        (0.85, 0.90, "0.85-0.90"),
-        (0.90, 0.95, "0.90-0.95"),
-        (0.95, 1.01, "0.95-1.00"),
-    ]
-    counts = []
-    labels = []
-    for lo, hi, label in buckets:
-        count = sum(1 for c in correlations if lo <= c < hi)
-        counts.append(count)
-        labels.append(label)
+    # 0.80-0.85, 0.85-0.90, 0.90-0.95 and 0.95-1.00 at the default threshold
+    edges = [MIN_CORR] + [e for e in (0.85, 0.90, 0.95) if e > MIN_CORR] + [1.0]
+    labels = [f"{lo:.2f}-{hi:.2f}" for lo, hi in zip(edges, edges[1:])]
+    counts = [sum(lo <= c < hi for c in correlations) for lo, hi in zip(edges, edges[1:-1] + [1.01])]
 
     total = sum(counts)
     pcts = [100 * c / total for c in counts]
