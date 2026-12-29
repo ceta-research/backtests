@@ -60,7 +60,7 @@ DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
 QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
 QUICK_BELOW = 13
 MAX_LINK_WAIT = 120  # the longest 429 on a file's link to wait out; a daily cap's lasts hours
-DOWNLOAD_BUDGET = 600  # seconds a download may take when its link stays rate limited
+LINK_WAIT_BUDGET = 600  # seconds one download waits out 429s in all
 _TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
 DEFAULT_TIMEOUT = 300  # seconds
 REQUEST_TIMEOUT = 60  # seconds per HTTP API request
@@ -378,7 +378,7 @@ class CetaResearch:
 
         This doesn't wait, download results or retry a rate-limited request.
         """
-        resp = self.session.get(self._query_status_url(task_id))
+        resp = self._check("poll", self._query_status_url(task_id))
         if resp.status_code == 429:
             raise CetaResearchError(f"Rate limited (429). Retry after {resp.headers.get('Retry-After', '60')}s")
         return self._query_status_json(resp, task_id)
@@ -641,9 +641,9 @@ class CetaResearch:
             body = resp.json()
             return body.get("available") is False and body.get("retryAfter", 0) <= DEFAULT_POLL_INTERVAL
 
-        start = time.time()
         answers = self._answers("download", url, unfinished)
         wait_time = initial_wait
+        limited_for = 0
         for attempt in range(max_retries):
             resp = next(answers)
             if resp.status_code == 429:
@@ -653,7 +653,8 @@ class CetaResearch:
                     wait = 60
                 wait = 60 if math.isnan(wait) else max(DEFAULT_POLL_INTERVAL, wait)
                 if (attempt + 1 < max_retries and wait <= MAX_LINK_WAIT
-                        and time.time() - start + wait < DOWNLOAD_BUDGET):
+                        and limited_for + wait < LINK_WAIT_BUDGET):
+                    limited_for += wait
                     if self.verbose:
                         print(f"  Rate limited on download link, waiting {wait}s...")
                     time.sleep(wait)

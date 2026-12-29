@@ -4,7 +4,6 @@
 Run with python scripts/test_cr_client_waits.py [repo root]. A fake session answers by a fake
 clock that moves only with a sleep or a call's latency, so no test waits or opens a socket.
 """
-import json
 import math
 import sys
 import tempfile
@@ -15,27 +14,17 @@ from unittest import mock
 
 import duckdb_threads  # noqa: F401
 
-import requests
-
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import cr_client  # noqa: E402
 from cr_client import CetaResearch, CetaResearchError, QueryTimeoutError  # noqa: E402
+from test_cr_client_query import response as reply  # noqa: E402
 
 KEY_LIMIT = 60  # a key's calls to one route in a minute
 QUICK = [0, 0.5, 1, 2, 3, 4, 5, 7.5, 10]
 LINK_URL = "https://api.example.test/artifacts/art-1/download/result.json?response_type=url"
 PARQUET = b"PAR1data\x04\x00\x00\x00PAR1"
 CAPPED = {"code": "DAILY_DOWNLOAD_LIMIT", "message": "50 results a day"}
-
-
-def reply(body, code=200, headers=None):
-    resp = requests.Response()
-    resp.status_code = code
-    resp.headers.update(headers or {})
-    resp._content = body if isinstance(body, bytes) else json.dumps(body).encode()
-    resp._content_consumed = True
-    return resp
 
 
 def limited(retry_after=None, body=CAPPED):
@@ -182,6 +171,17 @@ class WaitTests(unittest.TestCase):
                     self.assertEqual(self.collect(route, 0.5, client=client), [0, expected])
                     self.assertEqual(self.collect(other, 0.5, client=client), [0, 0.5])
 
+    def test_status_requests_count_as_checks(self):
+        self.serve(DONE)
+        for _ in range(13):
+            self.client.get_query_status("task-1")
+        self.assertEqual(self.collect("poll", 0.5), [0, 5])
+        self.client = self.new_client()
+        self.serve(limited("7"))
+        with self.assertRaisesRegex(CetaResearchError, "Retry after 7s"):
+            self.client.get_query_status("task-1")
+        self.assertEqual(self.collect("poll", 0.5), [0, 5])
+
     def test_a_rate_limited_client_makes_no_more_quick_checks(self):
         for route, (_, ready) in ANSWERS.items():
             with self.subTest(route=route):
@@ -306,6 +306,15 @@ class WaitTests(unittest.TestCase):
                     self.client._fetch_with_retry(LINK_URL)
                 self.assertEqual(self.slept, waits)
                 self.assertEqual(len(sent), len(waits) + 1)
+
+    def test_a_clock_set_back_never_lengthens_the_wait_for_a_limited_link(self):
+        def get(url, **kwargs):
+            self.now -= 3600
+            return limited("120")
+        self.client.session.get = get
+        with self.assertRaisesRegex(CetaResearchError, r"Download failed \(429\)"):
+            self.client._fetch_with_retry(LINK_URL)
+        self.assertEqual(self.slept, [120] * 4)
 
 
 if __name__ == "__main__":
