@@ -2,16 +2,16 @@
   "run_date": "2026-12-29",
   "prices_from": "2024-01-02",
   "prices_to": "2026-12-28",
-  "universe_size": 3427,
-  "same_sector_pairs": 748339,
+  "universe_size": 3428,
+  "same_sector_pairs": 748750,
   "screen_rules": "ur-7 without its index rule",
-  "total_pairs": 2231,
+  "total_pairs": 2232,
   "min_correlation_threshold": 0.8,
   "max_mktcap_ratio": 5.0,
   "min_common_days": 252,
   "avg_correlation": 0.8294,
   "max_correlation": 0.9671,
-  "same_industry_pairs": 2226,
+  "same_industry_pairs": 2227,
   "cross_industry_pairs": 5,
   "sector_breakdown": [
     {
@@ -48,8 +48,8 @@
     },
     {
       "sector": "Financial Services",
-      "pair_count": 2023,
-      "same_industry_count": 2023,
+      "pair_count": 2024,
+      "same_industry_count": 2024,
       "avg_correlation": 0.8286,
       "max_correlation": 0.9183,
       "min_correlation": 0.8

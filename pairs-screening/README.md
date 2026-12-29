@@ -17,15 +17,17 @@ Screens US large-cap stocks for pairs trading candidates using pairwise return c
 
 | Metric | Value |
 |--------|-------|
-| Universe | 3,427 US stocks > $1B |
-| Possible same-sector pairs | 748,339 |
-| Candidate pairs (corr ≥ 0.80) | 2,231 |
-| Same-industry pairs | 2,226 (99.8%) |
-| Top sector | Financial Services (2,023 pairs, 90.7%) |
+| Universe | 3,428 US stocks > $1B |
+| Possible same-sector pairs | 748,750 |
+| Candidate pairs (corr ≥ 0.80) | 2,232 |
+| Same-industry pairs | 2,227 (99.8%) |
+| Top sector | Financial Services (2,024 pairs, 90.7%) |
 | Average correlation | 0.829 |
 | Prices | 2 January 2024 to 28 December 2026 |
 
-Almost all the Financial Services pairs, 2,004 of 2,023, are two regional banks. Healthcare and Consumer Defensive have no pair.
+The universe and the possible pairs count every stock above $1B, and 1,065 of the 3,428 can't reach a pair: 616 have fewer than 252 daily returns since January 2024, and 449 have a price fault (below). The other 2,363 make 326,283 same-sector pairs.
+
+Almost all the Financial Services pairs, 2,005 of 2,024, are two regional banks. Healthcare and Consumer Defensive have no pair.
 
 This run replaces one of February 2026 (2,579 pairs), whose list held mutual funds, one company under two tickers and share classes. That file is in the git history.
 
@@ -63,7 +65,7 @@ pairs-screening/
 - Shell companies, by the profile's industry.
 - Business development companies, which are closed-end funds: any line whose profile description says "business development company". A line with no description stays.
 
-**What about price faults?** A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, reaches no pair. The price table can keep the days before a split on the old scale, and two lines with such a jump on one day look almost perfectly correlated. The rule also drops a stock that really moved that far, since one such day decides its correlations. The universe count keeps these lines.
+**What about price faults?** A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, reaches no pair. The price table can keep the days before a split on the old scale, and two lines with such a jump on one day look almost perfectly correlated. The rule also drops a stock that really moved that far, since one such day decides its correlations. A line with 60 days or more between two bars reaches no pair either: it stopped trading, or its ticker passed to another company (GOLD's bars to July 2025 are Barrick's, and OSG's to July 2024 are Overseas Shipholding's). The universe count keeps all these lines.
 
 **Why same-sector only?** Cross-sector pairs with high correlation typically lack an economic anchor. XOM/CVX move together because they share commodity exposure. Cross-sector correlations are usually coincidental.
 

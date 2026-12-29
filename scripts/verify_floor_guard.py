@@ -388,7 +388,8 @@ SCOPE_ALLOW = {
     "examples/query_frame.py",
     "README.md",
     # Its screen reads the change log through the backtest's rule, and its results were restated without the
-    # companies that left counted as additions (RESULTS_PROVENANCE.md).
+    # companies that left counted as additions, then without the events with wrong prices (RESULTS_PROVENANCE.md).
+    "event-index-recon/price_faults.py",
     "event-index-recon/screen.py",
     "event-index-recon/README.md",
     "event-index-recon/RESULTS_PROVENANCE.md",

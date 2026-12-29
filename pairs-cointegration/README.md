@@ -4,13 +4,13 @@
 
 ## What It Does
 
-Tests statistical cointegration on the 2,231 candidate pairs from the pairs-screening step.
+Tests statistical cointegration on the 2,232 candidate pairs from the pairs-screening step.
 A highly correlated pair is not necessarily a good trading pair. Cointegration tests whether
 the price spread is stationary, meaning it reverts to its mean over time. That reversion is
 what makes a pair tradeable.
 
 **Pipeline:**
-- Input: candidate_pairs.csv (2,231 pairs, from pairs-screening)
+- Input: candidate_pairs.csv (2,232 pairs, from pairs-screening)
 - Method: Engle-Granger two-step cointegration test (OLS + ADF on residual spread)
 - Filters: Engle-Granger statistic below its 5% critical value AND half-life between 5 and 120 trading days
 - Output: cointegrated_pairs.csv with full stats for each passing pair
@@ -19,22 +19,22 @@ what makes a pair tradeable.
 
 | Metric | Value |
 |--------|-------|
-| Candidates tested | 2,231 |
+| Candidates tested | 2,232 |
 | Passed cointegration | 197 (8.8%) |
-| Failed the Engle-Granger test | 2,034 |
+| Failed the Engle-Granger test | 2,035 |
 | Failed on half-life alone | 0 |
 | Avg half-life | 17.7 days |
 | Median half-life | 17.5 days |
 | Half-life range | 5.2 to 34.5 days |
-| Financial Services | 185/2,023 = 9.1% |
+| Financial Services | 185/2,024 = 9.1% |
 | All other sectors | 12/208 = 5.8% |
 | Prices | 2 January 2024 to 28 December 2026, up to 750 trading days a pair |
 
-Fewer than 1 in 11 highly correlated pairs passes. A 5% test passes about 1 in 20 pairs with no real link, which is about 112 of 2,231, so many of the 197 can be chance.
+Fewer than 1 in 11 highly correlated pairs passes. A 5% test passes about 1 in 20 pairs with no real link, which is about 112 of 2,232, so many of the 197 can be chance.
 
 In 54 of the 197 pairs the shared prices end before 28 December 2026, because one of the two has no later price (SASR, PFC and IBTX, for example, were bought). `date_end` gives each pair's last shared day.
 
-This run replaces one of February 2026 (516 of 2,579 pairs, 20.0%), which judged the residuals on the plain ADF test's p-values. That rule would pass 514 of today's 2,231 candidates (23.0%). The old file is in the git history.
+This run replaces one of February 2026 (516 of 2,579 pairs, 20.0%), which judged the residuals on the plain ADF test's p-values. That rule would pass 514 of today's 2,232 candidates (23.0%). The old file is in the git history.
 
 ## Usage
 

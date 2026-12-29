@@ -2,8 +2,8 @@
 """Pairs trading candidate screen.
 
 Finds US large-cap stock pairs with high return correlation (>= 0.80)
-within the same sector. Reduces the ~4M possible pairs among US stocks
-to a manageable set of candidates for cointegration testing.
+within the same sector. Reduces about 5.9 million possible pairs among US
+stocks to a manageable set of candidates for cointegration testing.
 
 The screen runs per-sector to keep memory and compute within API limits.
 For the full multi-sector run, use --global which runs each sector
@@ -13,7 +13,7 @@ Usage:
     # Screen a single sector (fast, 1-2 min)
     python3 pairs-screening/screen.py --sector Energy
 
-    # Screen all sectors and save results (10-15 min)
+    # Screen all sectors and save results (about 3 min)
     python3 pairs-screening/screen.py --global --output pairs-screening/results/candidate_pairs.csv
 
     # Show current universe size by sector
@@ -42,6 +42,8 @@ LINE_RULES = {**UNIVERSE_RULES_V7, "version": "ur-7 without its index rule", "in
               "known": tuple(e for e in UNIVERSE_RULES_V7["known"] if e[1] != "ADR")}
 # A line that moves this much in one day, up or down, has an unadjusted split or an event that decides its correlations
 MAX_DAY_FACTOR = 1.8
+# A line with this many days between two bars stopped trading, or its ticker passed to another company
+MAX_GAP_DAYS = 60
 
 # Minimum correlation threshold (Gatev et al. 2006: 0.80 is industry standard)
 MIN_CORRELATION = 0.80
@@ -121,7 +123,8 @@ SECTOR_PAIRS_SQL = """
 ),
 bars AS (
     SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose,
-        LAG(adjClose) OVER (PARTITION BY symbol ORDER BY date) AS prev_close
+        LAG(adjClose) OVER (PARTITION BY symbol ORDER BY date) AS prev_close,
+        LAG(CAST(date AS DATE)) OVER (PARTITION BY symbol ORDER BY date) AS prev_date
     FROM stock_eod
     WHERE symbol IN (SELECT symbol FROM sector_stocks)
       AND date >= '{lookback_date}'
@@ -130,7 +133,8 @@ daily_ret AS (
     SELECT symbol, trade_date, (adjClose - prev_close) / NULLIF(prev_close, 0) AS ret
     FROM bars
     QUALIFY NOT BOOL_OR(adjClose >= {max_day_factor} * prev_close
-                     OR prev_close >= {max_day_factor} * adjClose) OVER (PARTITION BY symbol)
+                     OR prev_close >= {max_day_factor} * adjClose
+                     OR trade_date - prev_date >= {max_gap_days}) OVER (PARTITION BY symbol)
 )
 SELECT
     a.symbol AS symbol_a,
@@ -190,6 +194,7 @@ def run_sector(cr, sector, universe, min_corr, verbose=False):
         min_common_days=MIN_COMMON_DAYS,
         min_corr=min_corr,
         max_day_factor=MAX_DAY_FACTOR,
+        max_gap_days=MAX_GAP_DAYS,
         max_mktcap_ratio=MAX_MKTCAP_RATIO,
     )
     if verbose:

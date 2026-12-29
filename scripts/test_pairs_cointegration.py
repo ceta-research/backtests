@@ -4,14 +4,15 @@
   1 LINES     the screen pairs operating companies' shares only: a fund, an ETF, a note, a shell and a business
               development company leave, a line whose profile has no description stays, a fund never stands for the
               company it shares a CIK with, a bank that advises such companies stays, and --universe counts the lines
-              left. A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, is in the
-              count and in no pair.
+              left. A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, or that has
+              60 days or more between two bars, is in the count and in no pair.
   2 SUMMARY   a --global run with --output writes the pairs and screening_summary.json beside them, and one that
-              finds no pair or whose query fails writes neither. Every query refuses a cut result.
+              finds no pair or whose query fails writes neither. Every query refuses a cut result. Both topics'
+              charts count the files' pairs and name their threshold, figures and dates.
   3 TEST      a pair passes on the Engle-Granger 5% critical value (two series, a constant), not the plain ADF one,
-              with a half-life of 5 to 120 days, on the regression of A on B, and two lines with one price series, or
-              nearly one, have no result. A failed price query stops the run with the old file untouched, and a run
-              with no passing pair writes a file with no rows.
+              with a half-life of 5 to 120 days, on the regression of A on B with up to 20 lags picked by AIC, and two
+              lines with one price series, or nearly one, have no result. A failed price query stops the run with the
+              old file untouched, and a run with no candidate or no passing pair writes a file with no rows.
   4 FILES     the committed pairs hold no fund-pattern ticker, each committed cointegrated pair is a candidate that
               beats its critical value, and the READMEs give the files' counts.
 
@@ -19,6 +20,7 @@ Every mutant must fail a check. Offline. Run from the repo root: python3 scripts
 """
 import contextlib
 import csv
+import functools
 import io
 import itertools
 import json
@@ -48,6 +50,7 @@ from test_screens import typed_warehouse  # noqa: E402
 SCREEN = os.path.join(ROOT, "pairs-screening", "screen.py")
 CHARTS = os.path.join(ROOT, "pairs-screening", "generate_charts.py")
 BACKTEST = os.path.join(ROOT, "pairs-cointegration", "backtest.py")
+TEST_CHARTS = os.path.join(ROOT, "pairs-cointegration", "generate_charts.py")
 SECTOR, LAST = "Financial Services", "Consumer Defensive"
 DAYS = 300
 FIRST = date(2024, 1, 2)
@@ -55,6 +58,8 @@ FIRST = date(2024, 1, 2)
 # symbol: the factor its price moves by on one day. Unadjusted reverse splits (1:10 and 1:2) on two lines, a 2:1 split
 # on another two, and a real 1.5x day on the last two
 JUMPS = {"REVA": 10.0, "REVB": 2.0, "FWDA": 0.5, "FWDB": 0.5, "RLA": 1.5, "RLB": 1.5}
+# symbol: the days its later bars move on by, so two bars stand 60 days apart (a ticker that changed hands) or 59
+GAPS = {"GAPA": 59, "GAPB": 59, "HLTA": 58, "HLTB": 58}
 # symbol: (industry, company name, description, isFund, isEtf, cik, sector)
 BANK = "Banks - Regional"
 PROFILES = {
@@ -70,6 +75,7 @@ PROFILES = {
     "ORDCC": (BANK, "Ordinary D Bancorp", "A bank that advises business development companies.", False, False, "8",
               SECTOR),
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
+    "PFBC": (BANK, "Preferred Bank", "A bank.", False, False, "21", SECTOR),   # common stock, on ur-7's keep list
     # Paramount's ticker, which passed to another company inside the price window (ur-7's line ends)
     "PARA": (BANK, "Paramount Bancorp", "A bank.", False, False, "20", SECTOR),
     # in the last sector: a hand-listed ADR, a partnership and a trust stay, a preferred leaves
@@ -79,13 +85,13 @@ PROFILES = {
     "PREF": ("Packaged Foods", "Ordinary Foods Preferred Stock", "Food.", False, False, "34", LAST),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
-    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR) for i, s in enumerate(JUMPS)},
+    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR) for i, s in enumerate((*JUMPS, *GAPS))},
 }
 PROFILES["RLB"] = (None, *PROFILES["RLB"][1:])   # no industry: its pair is neither same-industry nor cross-industry
 SECOND_ROWS = ("ORDA", "BDCO")   # lines with a second, older profile row, which has no description
-PAIRS = [("ORDA", "ORDB"), ("ORDA", "ORDCC"), ("ORDB", "ORDCC"), ("RLA", "RLB"),
-         ("LPCO", "TRST"), ("LPCO", "WIMI"), ("TRST", "WIMI")]
-IN_SECTOR = 3 + len(JUMPS)   # ORDA, ORDB, ORDCC and the jump lines
+PAIRS = [*itertools.combinations(("ORDA", "ORDB", "ORDCC", "PFBC"), 2), ("RLA", "RLB"), ("HLTA", "HLTB"),
+         *itertools.combinations(("LPCO", "TRST", "WIMI"), 2)]
+IN_SECTOR = 4 + len(JUMPS) + len(GAPS)   # ORDA, ORDB, ORDCC, PFBC and the jump and gap lines
 UNIVERSE = IN_SECTOR + 3 + 1   # and the last sector's three and UTIL
 
 
@@ -107,8 +113,9 @@ class Client(FakeClient):
             raw = prices.copy()   # the raw close jumps on an adjusted split (ORDA's), the adjusted one on JUMPS
             raw[150:] *= 10.0 if s == "ORDA" else 1.0
             prices[150:] *= JUMPS.get(s, 1.0)
-            rows += [("stock_eod", dict(symbol=s, date=str(FIRST + timedelta(days=i)), close=float(c),
-                                        adjClose=float(p), volume=1e6)) for i, (c, p) in enumerate(zip(raw, prices))]
+            days = [FIRST + timedelta(days=i + (GAPS.get(s, 0) if i >= 150 else 0)) for i in range(DAYS)]
+            rows += [("stock_eod", dict(symbol=s, date=str(d), close=float(c), adjClose=float(p), volume=1e6))
+                     for d, c, p in zip(days, raw, prices)]
         super().__init__(typed_warehouse(rows))
 
     def query(self, sql, **kw):
@@ -139,6 +146,11 @@ def rows_of(path):
 
 # 1, 2 -------------------------------------------------------------------------------------------------
 
+def correlation_figures(pairs):
+    values = [float(r["correlation"]) for r in pairs]
+    return {"avg_correlation": round(sum(values) / len(values), 4), "max_correlation": max(values)}
+
+
 def screen_failures(src=None):
     mod = load(SCREEN, src)
     with tempfile.TemporaryDirectory() as tmp:
@@ -149,7 +161,8 @@ def screen_failures(src=None):
         if error is not None:
             yield f"SUMMARY: the --global run stopped: {type(error).__name__}: {error}"
             return
-        got = sorted((r["symbol_a"], r["symbol_b"]) for r in rows_of(out))
+        pairs = rows_of(out)
+        got = sorted((r["symbol_a"], r["symbol_b"]) for r in pairs)
         if got != sorted(PAIRS):
             yield f"LINES: pairs {got}, want {sorted(PAIRS)}"
         if not all(kw.get("strict") is True and kw.get("memory_mb") == 16384 for kw in client.kwargs):
@@ -159,19 +172,29 @@ def screen_failures(src=None):
             return
         with open(summary_path) as fh:
             s = json.load(fh)
-        want = {"total_pairs": 7, "same_industry_pairs": 6, "cross_industry_pairs": 0, "universe_size": UNIVERSE,
+        want = {"total_pairs": 11, "same_industry_pairs": 10, "cross_industry_pairs": 0, "universe_size": UNIVERSE,
                 "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2 + 3, "min_correlation_threshold": 0.8,
                 "max_mktcap_ratio": 5.0, "min_common_days": 252,
                 "screen_rules": "ur-7 without its index rule", "prices_from": str(FIRST),
-                "prices_to": str(FIRST + timedelta(days=DAYS - 1))}
+                "prices_to": str(FIRST + timedelta(days=DAYS - 1 + max(GAPS.values()))), **correlation_figures(pairs)}
         wrong = {k: s.get(k) for k, v in want.items() if s.get(k) != v}
         if wrong:
             yield f"SUMMARY: {wrong}, want {({k: want[k] for k in wrong})}"
-        sectors = [(r["sector"], r["pair_count"], r["same_industry_count"]) for r in s.get("sector_breakdown", [])]
-        if sectors != [(LAST, 3, 3), (SECTOR, 4, 3)]:
-            yield f"SUMMARY: sectors {sectors}"
+        sectors = []
+        for name, count, same in ((LAST, 3, 3), (SECTOR, 8, 7)):
+            mine = [r for r in pairs if r["sector"] == name]
+            sectors.append({"sector": name, "pair_count": count, "same_industry_count": same,
+                            **correlation_figures(mine),
+                            "min_correlation": min(float(r["correlation"]) for r in mine)})
+        if s.get("sector_breakdown") != sectors:
+            yield f"SUMMARY: sectors {s.get('sector_breakdown')}, want {sectors}"
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(s.get("run_date"))):
             yield f"SUMMARY: run_date {s.get('run_date')!r}"
+        run(mod, client, "--global", "--min-corr", "0.5", "--output", out)
+        with open(summary_path) as fh:
+            threshold = json.load(fh)["min_correlation_threshold"]
+        if threshold != 0.5:
+            yield f"SUMMARY: a --min-corr 0.5 run's summary gives the threshold {threshold}"
 
     text, error = run(mod, Client(), "--universe")
     if error is not None or not re.search(rf"{SECTOR}\s+{IN_SECTOR}\b", text) \
@@ -197,12 +220,13 @@ def walks(seed, n=518):
     return 100 + np.cumsum(rng.normal(size=n)), 100 + np.cumsum(rng.normal(size=n))
 
 
-def tied(n=518):
-    """b a random walk, a on it with an AR(1) gap that halves in about 7 days."""
+def tied(n=518, echo=0.0):
+    """b a random walk, a on it with an AR(1) gap that halves in about 7 days. With an echo, that share of each move
+    of the gap comes back 20 days later."""
     rng = np.random.RandomState(1)
     b, gap = 100 + np.cumsum(rng.normal(size=n)), [0.0]
     for e in rng.normal(size=n - 1):
-        gap.append(0.9 * gap[-1] + e)
+        gap.append(0.9 * gap[-1] + e + (echo * (gap[-20] - gap[-21]) if len(gap) > 20 else 0.0))
     return 1.5 * b + 10 + np.array(gap), b
 
 
@@ -237,10 +261,19 @@ def cointegration_failures(src=None):
             yield f"TEST: two independent walks pass at {s['adf_stat']}, the plain ADF test's cutoff"
         if s["adf_pvalue"] < 0.05:
             yield f"TEST: walks({seed}) carry the plain ADF p-value {s['adf_pvalue']}"
-    want = coint(a, b, trend="c", maxlag=20, autolag="aic")
-    other = coint(b, a, trend="c", maxlag=20, autolag="aic")
-    if abs(stats["adf_stat"] - want[0]) > 1e-5 or abs(want[0] - other[0]) < 1e-3:
-        yield f"TEST: statistic {stats['adf_stat']}, want {want[0]:.6f} (B on A gives {other[0]:.6f})"
+    rule = dict(trend="c", maxlag=20, autolag="aic")
+    lagged = tied(echo=0.3)   # AIC takes all 20 lags here and none for a and b
+    for what, pair, others in (
+            ("the tied pair", (a, b), {"B on A": coint(b, a, **rule), "20 fixed lags": coint(
+                a, b, **{**rule, "autolag": None})}),
+            ("the pair with an echo", lagged, {name: coint(*lagged, **{**rule, **change}) for name, change in (
+                ("no lag", {"maxlag": 0}), ("the default lags", {"maxlag": None}), ("BIC", {"autolag": "bic"}))})):
+        got, want = mod.test_cointegration(*pair)["adf_stat"], coint(*pair, **rule)[0]
+        if abs(got - want) > 1e-9:
+            yield f"TEST: {what} has the statistic {got}, want {want}"
+        same = [name for name, other in others.items() if abs(other[0] - want) < 1e-3]
+        if same:
+            yield f"TEST: {what} no longer tells the rule from {same}"
     wobble = 1e-6 * np.random.RandomState(3).normal(size=len(b))
     for what, line in (("one price series", 2 * b + 1), ("nearly one price series", 2 * b + 1 + wobble)):
         with warnings.catch_warnings():
@@ -273,7 +306,7 @@ def cointegration_failures(src=None):
 
 
 def run_failures(mod):
-    """backtest.py's main over a client whose price query fails, and over a pair that can't pass."""
+    """backtest.py's main over a client whose price query fails, a pair that can't pass and an empty list."""
     a, b = walks(0)
     days = [str(FIRST + timedelta(days=i)) for i in range(len(a))]
     con = duckdb.connect()
@@ -291,9 +324,11 @@ def run_failures(mod):
     client = Prices(con)
     with tempfile.TemporaryDirectory() as tmp, patch.object(mod.time, "sleep", lambda s: None):
         pairs, out = os.path.join(tmp, "in.csv"), os.path.join(tmp, "out.csv")
-        with open(pairs, "w") as fh:
-            fh.write("symbol_a,symbol_b,sector\nA,B,Energy\n")
-        for client.fail, want in ((True, "the old file"), (False, "a header and no rows")):
+        for client.fail, row, want in ((True, "A,B,Energy\n", "the old file"),
+                                       (False, "A,B,Energy\n", "a header and no rows"),
+                                       (False, "", "a header and no rows for no candidate")):
+            with open(pairs, "w") as fh:
+                fh.write("symbol_a,symbol_b,sector\n" + row)
             with open(out, "w") as fh:
                 fh.write("old\n")
             _, error = run(mod, client, "--input", pairs, "--output", out)
@@ -304,23 +339,53 @@ def run_failures(mod):
                 yield f"TEST: want {want}, got {text[:80]!r} and {type(error).__name__}: {error}"
 
 
-def chart_failures(src=None):
-    """The correlation chart counts every pair of a screen run with a lower --min-corr."""
-    heights = lambda fig: [p.get_height() for p in fig.axes[0].patches]
-    with tempfile.TemporaryDirectory() as tmp, recorded(heights) as figs:
-        os.makedirs(os.path.join(tmp, "results"))
-        with open(os.path.join(tmp, "results", "candidate_pairs.csv"), "w") as fh:
-            fh.write("correlation\n0.76\n0.81\n0.86\n1.0\n")
-        with open(os.path.join(tmp, "results", "screening_summary.json"), "w") as fh:
-            json.dump({"prices_from": "2024-01-02", "prices_to": "2024-10-27", "universe_size": 5, "total_pairs": 4,
-                       "min_correlation_threshold": 0.75,
-                       "sector_breakdown": [{"sector": SECTOR, "pair_count": 4}]}, fh)
+CHART_FILES = {
+    "pairs-screening/results/candidate_pairs.csv":
+        "sector,correlation\nEnergy,0.76\nEnergy,0.81\nUtilities,0.87\nUtilities,1.0\n",
+    "pairs-screening/results/screening_summary.json": json.dumps({
+        "prices_from": "2024-01-02", "prices_to": "2024-10-27", "universe_size": 5, "total_pairs": 4,
+        "min_correlation_threshold": 0.75,
+        "sector_breakdown": [{"sector": "Energy", "pair_count": 2}, {"sector": "Utilities", "pair_count": 2}]}),
+    "pairs-cointegration/results/cointegrated_pairs.csv":
+        "sector,half_life_days,date_start,date_end\nEnergy,10,2024-01-02,2024-10-27\n"
+        "Energy,11,2024-01-03,2024-10-25\nUtilities,21,2024-01-04,2024-10-26\n",
+}
+SOURCE = "Data: Ceta Research (FMP warehouse) | US stocks > $1B"
+# file: (bar heights, title, footer)
+SCREEN_CHARTS = {
+    "1_sector_distribution.png": (
+        [2, 2], "Pairs Trading Candidates by Sector (US, corr ≥ 0.75)\nTotal: 4 pairs | Universe: 5 stocks",
+        SOURCE + " market cap | 2024-01-02 to 2024-10-27"),
+    "2_correlation_distribution.png": (
+        [2, 1, 0, 1],
+        "Correlation Distribution of 4 Candidate Pairs (US)\nMinimum threshold: 0.75 | Average: 0.860",
+        SOURCE + " market cap | 2024-01-02 to 2024-10-27")}
+COINTEGRATION_CHARTS = {
+    "1_cointegration_pass_rates.png": (
+        [2, 2, 2, 1], "Cointegration Pass Rates by Sector (US)\nEngle-Granger 5%, Half-life 5-120 days | "
+        "4 candidates → 3 passed (75.0%)", SOURCE + " | 2024-01-02 to 2024-10-27"),
+    "2_halflife_distribution.png": (
+        [0, 2, 0, 1] + [0] * 7, "Half-Life Distribution of Cointegrated Pairs\n3 pairs | Mean: 14.0 days, "
+        "Median: 11.0 days, Range: 10.0–21.0 days", SOURCE + " | 2024-01-02 to 2024-10-27")}
+
+
+def chart_failures(path, want, src=None):
+    """A topic's charts over made-up files: a screen run at a lower --min-corr, and three pairs that passed."""
+    read = lambda fig: ([p.get_height() for p in fig.axes[0].patches], fig.axes[0].get_title(), fig.texts[0].get_text())
+    with tempfile.TemporaryDirectory() as tmp, recorded(read) as figs:
+        for name, text in CHART_FILES.items():
+            os.makedirs(os.path.dirname(os.path.join(tmp, name)), exist_ok=True)
+            with open(os.path.join(tmp, name), "w") as fh:
+                fh.write(text)
         if src is None:
-            with open(CHARTS) as fh:
+            with open(path) as fh:
                 src = fh.read()
-        from_text(src, os.path.join(tmp, "generate_charts.py"), "under_test")
-        if figs["2_correlation_distribution.png"] != [2, 1, 0, 1]:
-            yield f"SUMMARY: the correlation chart's bars are {figs['2_correlation_distribution.png']}, want 2, 1, 0, 1"
+        mod = from_text(src, os.path.join(tmp, os.path.relpath(path, ROOT)), "under_test")
+        if hasattr(mod, "main"):   # pairs-screening's draws on import
+            mod.main()
+        for name, chart in want.items():
+            if figs.get(name) != chart:
+                yield f"SUMMARY: {name} shows {figs.get(name)}, want {chart}"
 
 
 # 4 ----------------------------------------------------------------------------------------------------
@@ -368,7 +433,9 @@ def file_failures():
                 yield f"FILES: {topic}/README.md gives {count_after(text, label)} for {label!r}, the files {n}"
 
 
-CHECKS = ((SCREEN, screen_failures), (CHARTS, chart_failures), (BACKTEST, cointegration_failures))
+CHECKS = ((SCREEN, screen_failures), (CHARTS, functools.partial(chart_failures, CHARTS, SCREEN_CHARTS)),
+          (BACKTEST, cointegration_failures),
+          (TEST_CHARTS, functools.partial(chart_failures, TEST_CHARTS, COINTEGRATION_CHARTS)))
 FILTER = """      AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}\n"""
 UP, DOWN = "adjClose >= {max_day_factor} * prev_close", "prev_close >= {max_day_factor} * adjClose"
 COINT = "prices_a, prices_b, trend="
@@ -396,6 +463,27 @@ MUTANTS = (   # (name, file, old, new)
     ("a jump down stays", SCREEN, DOWN, "false"),
     ("a real 1.5x day leaves", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 1.4"),
     ("a 2:1 split stays", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 2.2"),
+    ("a ticker that changed hands pairs", SCREEN, "trade_date - prev_date >= {max_gap_days}", "false"),
+    ("a 60-day gap stays", SCREEN, "MAX_GAP_DAYS = 60", "MAX_GAP_DAYS = 61"),
+    ("a 59-day gap leaves", SCREEN, "MAX_GAP_DAYS = 60", "MAX_GAP_DAYS = 59"),
+    ("Preferred Bank leaves", SCREEN, "{**UNIVERSE_RULES_V7,", '{**UNIVERSE_RULES_V7, "keep": (),'),
+    ("the lowest correlation as the highest", SCREEN, '"max_correlation": max(', '"max_correlation": min('),
+    ("a wrong average", SCREEN, "sum(correlations) / len(correlations)", "sum(correlations) / len(rows[1:])"),
+    ("the highest correlation as the lowest", SCREEN, '"min_correlation": min(', '"min_correlation": max('),
+    ("the summary's threshold fixed", SCREEN, '"min_correlation_threshold": args.min_corr',
+     '"min_correlation_threshold": MIN_CORRELATION'),
+    ("the caption's threshold fixed", CHARTS, "Minimum threshold: {MIN_CORR:.2f}", "Minimum threshold: 0.80"),
+    ("the sector chart's threshold fixed", CHARTS, "corr ≥ {MIN_CORR:.2f}", "corr ≥ 0.80"),
+    ("the footer's last day wrong", CHARTS, "{summary['prices_to']}", "{summary['prices_from']}"),
+    ("the mean as the median", TEST_CHARTS, "np.median(half_lives)", "np.mean(half_lives)"),
+    ("the footer starts late", TEST_CHARTS, 'min(r["date_start"]', 'max(r["date_start"]'),
+    ("the pass rate of the other base", TEST_CHARTS, "100.0 * total_coint / total_cand",
+     "100.0 * total_cand / total_coint"),
+    ("no lags", BACKTEST, "maxlag=ADF_MAXLAG", "maxlag=0"),
+    ("the library's own most lags", BACKTEST, "maxlag=ADF_MAXLAG, ", ""),
+    ("lags picked by BIC", BACKTEST, 'autolag="aic"', 'autolag="bic"'),
+    ("every lag taken", BACKTEST, 'autolag="aic"', "autolag=None"),
+    ("no file for no candidate", BACKTEST, "        save_results([], args.output)\n        return", "        return"),
     ("a cut result accepted", SCREEN, "timeout=600, strict=True)", "timeout=600, strict=False)"),
     ("the plan's default memory", SCREEN, "    cr.query = functools.partial(cr.query, **QUERY_OPTIONS)\n", ""),
     ("a line paired with itself in the count", SCREEN, "n * (n - 1) // 2", "n * n // 2"),
