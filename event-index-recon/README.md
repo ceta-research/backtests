@@ -96,7 +96,7 @@ TRIM(symbol) IS DISTINCT FROM TRIM(removedTicker)   -- the additions
 
 - **By name.** `KNOWN_FAULTS` in `price_faults.py` lists each ticker, the event days it covers and what is wrong. An event was put there after comparing the change log's company with the ticker's, looking for the same prices and volume under another ticker, and reading its volume and one-day moves.
 - **By rule.** An event is left out when adjClose's one-day move differs from close's by over 10% and is the larger of the two, on any day from T+1 to T+63. A split or a dividend moves close and leaves adjClose alone. A large payout on a day the stock rose can look the same, so read each one the run names.
-- **By volume.** A bar with no volume is no price, so the study doesn't read it. An event with no trade on T+0 is dropped, and one whose stock stops trading later has no return from then on: HOT, ABMD, and ATVI's NASDAQ-100 removal at T+63.
+- **By last trade.** The study reads no bar after a ticker's last trade. An event whose last trade came before T+0 is dropped, and one whose stock stops trading later has no return from then on: HOT, ABMD, and ATVI's NASDAQ-100 removal at T+63. A halted stock trades again, so its bars and its loss stay in.
 - An event left out counts in no window, no decade and not in the portfolio. `excluded_events` in each `results_*.json` lists those left out by name or by rule, with the reason.
 
 Spin-offs stay in when T+0 is their last when-issued day, since those are real trades: LILAK's was one price on 212 shares. Ten S&P 500 additions are such cases (DFS, PYPL, DOW, CTVA, CARR, OTIS, VNT, OGN, GEHC, GEV). Without them the T+5 mean is -0.70% (t -3.02), and the same windows are significant.

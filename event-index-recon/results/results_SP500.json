@@ -83,6 +83,12 @@
       "fault": "prices are Triarc's, which bought Wendy's that day"
     },
     {
+      "symbol": "CVG",
+      "event_date": "2009-12-18",
+      "category": "removal",
+      "fault": "prices are those of Clairvest (Toronto), not Convergys"
+    },
+    {
       "symbol": "SII",
       "event_date": "2010-08-26",
       "category": "removal",

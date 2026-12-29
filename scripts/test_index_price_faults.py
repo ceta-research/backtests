@@ -100,7 +100,7 @@ COMMITTED = {   # the events left out of the committed run; NCR and TRIP by the 
     "SP500": {("CVG", "2000-06-12"), ("CSR", "2000-06-15"), ("GAP", "2000-08-29"), ("TWX", "2001-01-12"),
               ("GEN", "2001-04-02"), ("TT", "2002-05-10"), ("PLD", "2003-07-07"), ("T", "2005-11-18"),
               ("PAR", "2006-12-29"), ("NCR", "2007-09-28"), ("TT", "2008-06-06"), ("WEN", "2008-09-29"),
-              ("SII", "2010-08-26"), ("TRIP", "2011-12-20"), ("SUN", "2012-10-04"),
+              ("CVG", "2009-12-18"), ("SII", "2010-08-26"), ("TRIP", "2011-12-20"), ("SUN", "2012-10-04"),
               ("TMUS", "2013-04-30"), ("LSI", "2014-05-07"), ("BBBY", "2017-07-25"), ("DD", "2017-08-31"),
               ("SW", "2024-07-05")},
     "NDX": {("GOLD", "2011-12-19"), ("GOLD", "2013-11-18"), ("LILAK", "2015-07-01"), ("BBBY", "2016-12-09"),
@@ -109,12 +109,12 @@ COMMITTED = {   # the events left out of the committed run; NCR and TRIP by the 
 BY_RULE = {("NCR", "2007-09-28"), ("TRIP", "2011-12-20")}
 LIVE_ONLY = {("BBBY", "2016-12-19"), ("KMG", "2006-08-10"), ("XOXO", "2001-12-17"), ("CPWR", "2011-12-30"),
              ("SOV", "2009-01-29")}   # a run after April 2026 prices these
-UNTRADED = {"SP500": {("CVG", "2009-12-18"), ("ATVI", "2023-10-17"), ("WBA", "2025-08-28")},
-            "NDX": {("SGEN", "2023-12-18"), ("SPLK", "2024-03-18")}}   # no trade on the event day
+GONE = {"SP500": {("ATVI", "2023-10-17"), ("WBA", "2025-08-28")},
+        "NDX": {("SGEN", "2023-12-18"), ("SPLK", "2024-03-18")}}   # the last trade came before T+0
 
 
 def the_faults_found_are_all_named():
-    for symbol, day in (COMMITTED["SP500"] | COMMITTED["NDX"] | LIVE_ONLY | {("CVG", "2009-12-18")}) - BY_RULE:
+    for symbol, day in (COMMITTED["SP500"] | COMMITTED["NDX"] | LIVE_ONLY) - BY_RULE:
         assert price_faults.known_fault(symbol, day), f"{symbol} {day}"
     for symbol, day in BY_RULE:
         same(price_faults.known_fault(symbol, day), None)
@@ -177,10 +177,12 @@ def a_days_twin_bars_give_the_same_one_each_time():
                  ({"X": {DAY: 50.0}}, {"X": {DAY: 100.0}}))
 
 
-def a_bar_with_no_volume_is_no_price():
+def bars_after_the_last_trade_are_no_price():
     traded, *after = days(3)   # ABMD, 21 December 2022: bought out, then the last price again
     bars = [("X", d.isoformat(), 381.02, 381.02, volume) for d, volume in zip((traded, *after), (20612257.0, 0.0, None))]
     same(backtest.fetch_prices(Warehouse(bars), ["X"], "SPY")[0], {"X": {traded: 381.02}})
+    halt = [("X", d.isoformat(), p, p, v) for d, p, v in zip(days(3), (3.91, 3.91, 0.11), (5.0, 0.0, 7.0))]
+    same(backtest.fetch_prices(Warehouse(halt), ["X"], "SPY")[0], {"X": dict(zip(days(3), (3.91, 3.91, 0.11)))})
 
 
 def a_faulty_benchmark_stops_the_run():
@@ -224,7 +226,7 @@ def committed_results_leave_the_faults_out():
             rows = {(r["symbol"], r["event_date"]) for r in csv.DictReader(f)}
         excluded = json.loads((TOPIC / "results" / f"results_{slug}.json").read_text())["excluded_events"]
         same(sorted((e["symbol"], e["event_date"]) for e in excluded), sorted(want))
-        same((rows & (want | UNTRADED[slug]), [r for r in rows if price_faults.known_fault(*r)]), (set(), []))
+        same((rows & (want | GONE[slug]), [r for r in rows if price_faults.known_fault(*r)]), (set(), []))
         for e in excluded:
             known = price_faults.known_fault(e["symbol"], e["event_date"])
             same(e["fault"], known or e["fault"])
@@ -237,7 +239,7 @@ def main():
                only_the_cleaned_bars_of_trading_days_are_read, a_jump_counts_only_inside_the_window,
                a_known_fault_holds_for_its_days_alone, the_faults_found_are_all_named,
                the_rest_keep_their_rows_and_order, both_prices_come_from_one_bar,
-               a_days_twin_bars_give_the_same_one_each_time, a_bar_with_no_volume_is_no_price,
+               a_days_twin_bars_give_the_same_one_each_time, bars_after_the_last_trade_are_no_price,
                a_faulty_benchmark_stops_the_run,
                a_run_leaves_a_faulty_event_out_of_every_figure, committed_results_leave_the_faults_out):
         check(fn.__name__.replace("_", " "), fn)
