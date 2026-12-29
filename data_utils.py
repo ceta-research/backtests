@@ -2521,7 +2521,10 @@ def _signal_rejections(con, source, price, nonbench, c):
 
 
 def build_signal_prices(con, bench_symbols, cfg, price="close", source="prices_cache", table="signal_prices"):
-    """Build dc-5's ranking table without changing the fetch. Row totals include the exempt benchmarks."""
+    """Build dc-5's ranking table from source, which it never changes: the rows of the raw fetch each kept or left out
+    on bars dated on or before them (METHODOLOGY.md, "Signal prices"). source must hold each line's days without gaps
+    over the lookback: a window a quarter leaves nothing to test a bar against. The counts returned include the exempt
+    benchmarks' rows."""
     def identifier(name):
         return '"' + name.replace('"', '""') + '"'
 
@@ -2536,18 +2539,15 @@ def build_signal_prices(con, bench_symbols, cfg, price="close", source="prices_c
             raise ValueError(f"{source} is missing {name}")
 
     price = identifier(price)
-    symbols = (str(s).strip() for s in bench_symbols)
-    bench = _sql_list(s[1:-1].replace("''", "'") if s.startswith("'") and s.endswith("'") else s for s in symbols)
+    bench = _sql_list(str(s).strip().strip("'") for s in bench_symbols)
     nonbench = f"symbol NOT IN ({bench})" if bench else "TRUE"
-    cleanup = "; ".join(f"DROP TABLE IF EXISTS temp.{name}" for name in temps)
-    con.execute(cleanup)
-    # Publish and clean up together so even a failed DROP leaves the previous table intact.
+    # One transaction: an error at any statement rolls back the working tables and keeps an earlier output.
     txn = con.execute("BEGIN TRANSACTION")
     try:
         stats = _signal_rejections(con, source, price, nonbench, c)
         con.execute(f"""CREATE OR REPLACE TABLE {table} AS
             SELECT p.* FROM {source} p ANTI JOIN _sp_drop d ON p.rowid = d.rid""")
-        con.execute(cleanup)
+        con.execute("; ".join(f"DROP TABLE temp.{name}" for name in temps))
         con.execute("COMMIT")
     except BaseException:
         txn.rollback()
@@ -3067,8 +3067,13 @@ class DataChecks:
     def record_clean(self, stats):
         self.clean = stats
 
-    def record_signal(self, stats):
-        self.signal_prices = stats
+    def rank_table(self, con, bench_symbols, price="close"):
+        """Make signal_prices, the table a dc-5 topic ranks on. Call it in either mode before check T: "uncapped" runs
+        no check, so its table is a view of prices_cache as the run leaves it."""
+        if self.on:
+            self.signal_prices = build_signal_prices(con, bench_symbols, self.cfg, price=price)
+        else:
+            con.execute("CREATE OR REPLACE VIEW signal_prices AS SELECT * FROM prices_cache")
 
     def record_cap(self, stats):
         self.cap = stats

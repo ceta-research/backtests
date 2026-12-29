@@ -164,7 +164,7 @@ def problems(res):
     """Why a committed file can't stand on its hand list, [] when it can. The file's version picks the rules; a file
     with no version is read as dc-1. Refused: an unknown version, or one whose rules and the file disagree on having a
     list; a leg that doesn't reproduce; recorded terms that aren't the code's; a band flag at review_min_pp or more off
-    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; a
+    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; from dc-5, no signal_prices counts; a
     hand_stale event; an entry of the code's list whose span the file flagged, with no matching hand event (so adding
     one there forces the leg's rerun); and a hand event whose span the code's list no longer holds (so does removing
     one). _fill_problems checks the fill list and its bookings separately, including the second book of both."""
@@ -179,6 +179,8 @@ def problems(res):
     if (fh is None) != (code is None):
         return [f"data checks {version} {'without its' if fh is None else 'with a'} hand list"]
     out = _fill_problems(res, rules.get("fill_hand"), cfg)
+    if "signal_prices" in cfg and not isinstance(dcb.get("signal_prices"), dict):
+        out.append(f"data checks {version} without signal_prices counts: the run didn't make its ranking table")
     if fh is None:
         return out
     if not reproduces(res):

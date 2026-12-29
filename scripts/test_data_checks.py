@@ -4638,36 +4638,41 @@ def hand_mutant_failures(tmp):
 
 
 def signal_wiring_failures():
-    """Gate 15 on 52-week-high's real source moved to dc-5: passes when the ranking reads the table, and each way of
-    leaving it on the cleaned cache is flagged. A committed dc-5 file carries the table's counts."""
+    """Gate 15 on 52-week-high's real source on dc-5: passes when the ranking reads the table, and each way of leaving
+    it on the cleaned cache is flagged. A dc-5 results file carries the table's counts."""
     f = []
     src = open(os.path.join(ROOT, "52-week-high", "backtest.py")).read()
-    clean = "        dc.record_clean(clean_price_cache("
-    build = "        dc.record_signal(build_signal_prices(con, bench_symbols, dc.cfg))\n"
-    frame = "            FROM prices_cache\n            WHERE symbol IN (SELECT symbol FROM eligible)"
-    for old in (clean, frame):
-        check(src.count(old) == 1, f"gate 15's dc-5 fixture needs one {old.strip()!r} in 52-week-high")
-    on5 = src.replace("DATA_CHECKS_V3", "DATA_CHECKS_V5")
-    wired = on5.replace(clean, build + clean).replace(frame, frame.replace("prices_cache", "signal_prices"))
+    clean = "    if checks:   # check T:"
+    build = "    dc.rank_table(con, bench_symbols)\n"
+    frame = "FROM signal_prices\n            WHERE symbol IN (SELECT symbol FROM eligible)"
+    if "signal_prices" not in src:   # until the topic moves to dc-5, its move
+        src = src.replace("DATA_CHECKS_V3", "DATA_CHECKS_V5").replace(clean, build + clean).replace(
+            frame.replace("signal_prices", "prices_cache"), frame)
+    for old in (build + clean, frame):
+        check(src.count(old) == 1, f"gate 15's dc-5 check needs one {old.strip()!r} in 52-week-high")
     n = DATA_CHECKS_TOPICS["52-week-high"]
-    if dc_wiring(ast.parse(wired), n):
-        f.append(f"gate 15 flags 52-week-high wired for dc-5: {dc_wiring(ast.parse(wired), n)}")
-    for label, m in (("only its version moved", on5), ("the table never built", wired.replace(build, "")),
-                     ("another config", wired.replace("bench_symbols, dc.cfg))\n", "bench_symbols, DATA_CHECKS))\n")),
-                     ("the counts dropped", wired.replace(build, build.replace("dc.record_signal(", "print("))),
-                     ("built after check T", on5.replace(frame, frame.replace("prices_cache", "signal_prices")).replace(
-                         "    remove_price_oscillations(con,", build[4:] + "    remove_price_oscillations(con,")),
-                     ("the table never read", on5.replace(clean, build + clean))):
-        check(m != wired, f"gate 15's dc-5 mutant {label} changed nothing")
+    if dc_wiring(ast.parse(src), n):
+        f.append(f"gate 15 flags 52-week-high wired for dc-5: {dc_wiring(ast.parse(src), n)}")
+    unread = src.replace(frame, frame.replace("signal_prices", "prices_cache"))
+    late = "    remove_price_oscillations(con,"
+    for label, m in (("only its version moved", unread.replace(build, "")), ("the table never made", src.replace(build, "")),
+                     ("another leg's DataChecks", src.replace(build, build.replace("dc.", "other."))),
+                     ("built past its DataChecks", src.replace(build, build.replace("dc.rank_table", "build_signal_prices"))),
+                     ("made after check T", src.replace(build, "").replace(late, build + late)),
+                     ("the table never read", unread)):
+        check(m != src, f"gate 15's dc-5 mutant {label} changed nothing")
         if not dc_wiring(ast.parse(m), n):
             f.append(f"gate 15 misses dc-5 with {label}")
-    for block, want in (({"version": "dc-5", "mode": "on"}, True),
-                        ({"version": "dc-5", "mode": "on", "signal_prices": None}, True),
-                        ({"version": "dc-5", "mode": "on", "signal_prices": {"rows": 1}}, False),
-                        ({"version": "dc-4", "mode": "on"}, False)):
-        why = dc_results_problem({"data_checks": block})
-        if ("signal_prices" in str(why)) != want:
-            f.append(f"gate 15 on a results block {block}: {why}")
+    sto = json.load(open(results_file(ROOT, "asset-growth/STO")))
+    for cfg, block, want in ((du.DATA_CHECKS_V5, None, True), (du.DATA_CHECKS_V5, {"rows": 1}, False),
+                             (du.DATA_CHECKS_V4, None, False)):
+        res = dc3_file(sto, cfg=cfg)
+        res["data_checks"]["signal_prices"] = block
+        if ("without signal_prices counts" in str(dc_results_problem(res))) != want:
+            f.append(f"gate 15 on a {cfg['version']} file whose signal_prices is {block}: {dc_results_problem(res)}")
+    why = dc_results_problem({"data_checks": {"version": [], "mode": "on"}})
+    if "unknown data checks version" not in str(why):
+        f.append(f"gate 15 on a version that is no text: {why}")
     return f
 
 

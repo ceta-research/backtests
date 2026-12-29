@@ -14,7 +14,6 @@ import json
 import os
 import random
 import sys
-import tempfile
 from datetime import date, timedelta
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -25,7 +24,9 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import data_utils as du   # noqa: E402
 from bulk_rows import insert_rows   # noqa: E402
-from test_data_checks import topic_from_text, weekdays   # noqa: E402
+from source_text import from_text   # noqa: E402
+from test_data_checks import weekdays   # noqa: E402
+from test_low_debt_selection import mutant_results   # noqa: E402
 
 BENCH = {"'^BVSP'"}   # quoted, as the topics hold them
 D0 = date(2010, 1, 4)
@@ -131,7 +132,9 @@ def later_bar_failures(m=du):
                 if got != want:
                     f.append(f"{label}: rows after {cut} {how} change "
                              f"{in_order(set(got) ^ set(want))[:3]}")
-    return f[:5]
+                    if len(f) == 5:   # enough to report, and a mutant caught
+                        return f
+    return f
 
 
 def own_row_failures(m=du):
@@ -179,8 +182,8 @@ def holiday_week_failures(m=du):
 
 def closed_floor_failures(m=du):
     f = []
-    run = lambda counts, step=1, n=100: [d["date"] for d in built(m, market(
-        [day(i * step) for i in range(len(counts))], n, lambda d: counts[(d - D0).days // step],
+    run = lambda counts, step=1: [d["date"] for d in built(m, market(
+        [day(i * step) for i in range(len(counts))], 100, lambda d: counts[(d - D0).days // step],
         quoted=False))[1]["closed_dates"]]
     iso = lambda *ns: [day(n).isoformat() for n in ns]
     same(f, "two earlier dates", run([30, 30, 1]), [])
@@ -190,7 +193,7 @@ def closed_floor_failures(m=du):
     same(f, "exactly half", run([100] * 5 + [50] * 5), [])
     # the third reference date to age out frees the market: dates 0 to 4 at 100 lines, 49 from then on
     same(f, "a market that falls for good", run([100] * 5 + [49] * 25), iso(*range(5, 23)))
-    same(f, "ten dates back and no more", run([100] * 6 + [60] * 10 + [40], n=100), [])
+    same(f, "ten dates back and no more", run([100] * 6 + [60] * 10 + [40]), [])
     same(f, "references 20 days old", run([30, 30, 30, 1], step=6), iso(18))
     same(f, "the oldest over 20 days old", run([30, 30, 30, 1], step=7), [])
     return f
@@ -356,18 +359,11 @@ def refusal_failures(m=du):
         def __init__(self, con, n):
             self.con, self.n = con, n
 
-        def _step(self):
+        def execute(self, *a):
             self.n -= 1
             if self.n < 0:
                 raise RuntimeError("injected")
-
-        def execute(self, *a):
-            self._step()
             return self.con.execute(*a)
-
-        def executemany(self, *a):
-            self._step()
-            return self.con.executemany(*a)
 
     broke = 0
     for n in range(60):
@@ -399,20 +395,28 @@ def config_failures(m=du):
     same(f, "version", (v5["version"], m.DATA_CHECKS_BY_VERSION.get("dc-5") is v5), ("dc-5", True))
     cfg = v5.get("signal_prices", {})
     same(f, "numbers", {k: v for k, v in cfg.items() if k != "rule"}, CONFIG)
-    if not isinstance(cfg.get("rule"), str) or json.loads(json.dumps(v5)) != json.loads(json.dumps(v5)):
+    if not isinstance(cfg.get("rule"), str):
         f.append("no rule text")
     for v, c in m.DATA_CHECKS_BY_VERSION.items():
-        if ("signal_prices" in c) != (v == "dc-5"):
+        if v in ("dc-1", "dc-2", "dc-3", "dc-4") and "signal_prices" in c:
             f.append(f"signal_prices on {v}")
-        dc = m.DataChecks("on", c)
-        if v != "dc-5" and "signal_prices" in dc.block():
-            f.append(f"{v}'s block writes signal_prices")
-    con = source(random_rows(random.Random(1)))
-    dc = m.DataChecks("on", v5)
+        if ("signal_prices" in m.DataChecks("on", c).block()) != ("signal_prices" in c):
+            f.append(f"{v}'s block and config disagree on signal_prices")
+    rows = random_rows(random.Random(1))
+    con, dc = source(rows), m.DataChecks("on", v5)
     same(f, "a block with nothing recorded", dc.block().get("signal_prices", "absent"), None)
-    stats = m.build_signal_prices(con, BENCH, dc.cfg)
-    dc.record_signal(stats)
-    same(f, "the block", dc.block().get("signal_prices"), stats)
+    dc.rank_table(con, BENCH)
+    kept, stats = built(m, rows)
+    same(f, "the table and the block", (dump(con) == kept, dc.block().get("signal_prices")), (True, stats))
+    con = source(line("HHI.L", [118.0, 118.0, 118.0]) + [("HHI.L", day(3), 118.0, 1000.0, 23.83)])
+    dc = m.DataChecks("on", v5)
+    dc.rank_table(con, BENCH, price="adjClose")
+    same(f, "the price ranked on", len(dump(con)), 3)
+    # uncapped checks nothing: the table is prices_cache as the run leaves it
+    con, off = source(rows), m.DataChecks("uncapped", v5)
+    off.rank_table(con, BENCH)
+    con.execute("DELETE FROM prices_cache WHERE symbol = 'L00'")
+    same(f, "uncapped", (dump(con) == dump(con, "prices_cache"), off.block()["signal_prices"]), (True, None))
     try:
         json.dumps(dc.block())
     except TypeError as e:
@@ -482,6 +486,9 @@ MUTANTS = {
                                       "COUNT(symbol) FILTER (WHERE volume > 0)"),
     "signal prices on dc-4": ("config", 'DATA_CHECKS_V4 = {**DATA_CHECKS_V3,',
                               'DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "signal_prices": {},'),
+    "rank table drops its counts": ("config", "self.signal_prices = build_signal_prices(", "build_signal_prices("),
+    "rank table drops its price": ("config", "self.cfg, price=price)", "self.cfg)"),
+    "rank table a copy when uncapped": ("config", "CREATE OR REPLACE VIEW signal_prices", "CREATE OR REPLACE TABLE signal_prices"),
     "always write signal prices": ("config", ' if "signal_prices" in self.cfg else {}', ""),
     "no same-table check": ("refusals", "source.lower() == table.lower() or ", ""),
     "delete rejected rows from source": ("refusals", "p.rowid = d.rid",
@@ -500,13 +507,12 @@ def main():
             raise SystemExit(f"FAIL: {name}: {got}")
         ran += 1
     text = open(du.__file__).read()
-    with tempfile.TemporaryDirectory() as tmp:
-        for i, (label, (scenario, old, new)) in enumerate(MUTANTS.items()):
-            if text.count(old) != 1:
-                raise SystemExit(f"FAIL: mutant {label}: its text is in data_utils.py {text.count(old)} times")
-            if not SCENARIOS[scenario](topic_from_text(text.replace(old, new), tmp, f"signal_mutant_{i}")):
-                raise SystemExit(f"FAIL: must-fail mutant passed: {label}")
-            ran += 1
+    for label, (scenario, old, new) in MUTANTS.items():
+        survived, _ = mutant_results(text, {label: [(old, new)]}, lambda src, check=SCENARIOS[scenario]: check(
+            from_text(src, du.__file__, "data_utils_mutant")), "test_signal_prices")
+        if survived:
+            raise SystemExit(f"FAIL: must-fail mutant passed: {label}")
+        ran += 1
     print(f"test_signal_prices: PASS ({ran} checks)")
 
 
