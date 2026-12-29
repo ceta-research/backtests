@@ -40,8 +40,9 @@ QUERY_OPTIONS = dict(memory_mb=16384, threads=6, timeout=600, strict=True)
 # Funds, ETFs, notes, preferreds, units and warrants out; ADRs, trusts and LPs stay (METHODOLOGY.md, "Universe Rules")
 LINE_RULES = {**UNIVERSE_RULES_V7, "version": "ur-7 without its index rule", "index_rule": False,
               "known": tuple(e for e in UNIVERSE_RULES_V7["known"] if e[1] != "ADR")}
-# A line that moves this much in one day, up or down, has an unadjusted split or an event that decides its correlations
-MAX_DAY_FACTOR = 1.8
+# A line that moves this much in one day, up or down, has an unadjusted split or an event that decides its correlations.
+# It is 1.8 less a hair: as doubles, 10.50 * 1.8 is more than 18.90
+MAX_DAY_FACTOR = 1.799999999
 # A line with this many days between two bars stopped trading, or its ticker passed to another company
 MAX_GAP_DAYS = 60
 

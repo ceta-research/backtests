@@ -59,6 +59,8 @@ FIRST = date(2024, 1, 2)
 # symbol: the factor its price moves by on one day. Unadjusted reverse splits (1:10 and 1:2) on two lines, a 2:1 split
 # on another two, and a real 1.5x day on the last two
 JUMPS = {"REVA": 10.0, "REVB": 2.0, "FWDA": 0.5, "FWDB": 0.5, "RLA": 1.5, "RLB": 1.5}
+# symbol: its closes before and on one day, a move of 1.8x to the cent
+EDGES = {"UPA": (10.5, 18.9), "UPB": (10.5, 18.9), "DOWNA": (18.9, 10.5), "DOWNB": (18.9, 10.5)}
 # symbol: the days its later bars move on by, so two bars stand 60 days apart (a ticker that changed hands) or 59
 GAPS = {"GAPA": 59, "GAPB": 59, "HLTA": 58, "HLTB": 58, "NEWT": 59}
 # symbol: (industry, company name, description, isFund, isEtf, cik, sector)
@@ -89,14 +91,14 @@ PROFILES = {
     "PREF": ("Packaged Foods", "Ordinary Foods Preferred Stock", "Food.", False, False, "34", LAST),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
-    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR)
-       for i, s in enumerate((*JUMPS, "GAPA", "GAPB", "HLTA", "HLTB"))},
+    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"10{i}", SECTOR)
+       for i, s in enumerate((*JUMPS, *EDGES, "GAPA", "GAPB", "HLTA", "HLTB"))},
 }
 PROFILES["RLB"] = (None, *PROFILES["RLB"][1:])   # no industry: its pair is neither same-industry nor cross-industry
 SECOND_ROWS = ("ORDA", "BDCO")   # lines with a second, older profile row, which has no description
 PAIRS = [*itertools.combinations(("OLDCO", "ORDA", "ORDB", "ORDCC", "PFBC"), 2), ("RLA", "RLB"), ("HLTA", "HLTB"),
          *itertools.combinations(("LPCO", "TRST", "WIMI"), 2)]
-IN_SECTOR = 5 + len(JUMPS) + 4   # OLDCO, ORDA, ORDB, ORDCC, PFBC, the jump lines and the gap lines but NEWT
+IN_SECTOR = 5 + len(JUMPS) + len(EDGES) + 4   # OLDCO, ORDA, ORDB, ORDCC, PFBC, the jump lines, the gap lines but NEWT
 UNIVERSE = IN_SECTOR + 3 + 1   # and the last sector's three and UTIL
 
 
@@ -118,6 +120,11 @@ class Client(FakeClient):
             raw = prices.copy()   # the raw close jumps on an adjusted split (ORDA's), the adjusted one on JUMPS
             raw[150:] *= 10.0 if s == "ORDA" else 1.0
             prices[150:] *= JUMPS.get(s, 1.0)
+            if s in EDGES:
+                before, on = EDGES[s]
+                prices[:150] *= before / prices[149]
+                prices[150:] *= on / prices[150]
+                prices[149:151] = before, on
             days = [FIRST + timedelta(days=i + (GAPS.get(s, 0) if i >= 150 else 0)) for i in range(DAYS)]
             rows += [("stock_eod", dict(symbol=s, date=str(d), close=float(c), adjClose=float(p), volume=1e6))
                      for d, c, p in zip(days, raw, prices)]
@@ -476,8 +483,9 @@ MUTANTS = (   # (name, file, old, new)
     ("a fund stands for its company", SCREEN, 'where = f"{US_LINES} AND', 'where = f"p.country = \'US\' AND'),
     ("a jump up stays", SCREEN, UP, "false"),
     ("a jump down stays", SCREEN, DOWN, "false"),
-    ("a real 1.5x day leaves", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 1.4"),
-    ("a 2:1 split stays", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 2.2"),
+    ("a real 1.5x day leaves", SCREEN, "MAX_DAY_FACTOR = 1.799999999", "MAX_DAY_FACTOR = 1.4"),
+    ("a 2:1 split stays", SCREEN, "MAX_DAY_FACTOR = 1.799999999", "MAX_DAY_FACTOR = 2.2"),
+    ("a day of 1.8x to the cent stays", SCREEN, "MAX_DAY_FACTOR = 1.799999999", "MAX_DAY_FACTOR = 1.8"),
     ("a ticker that changed hands pairs", SCREEN, "trade_date - prev_date >= {MAX_GAP_DAYS}", "false"),
     ("a faulty line stands for its company", SCREEN, "MIN_COMMON_DAYS, sound)", "MIN_COMMON_DAYS)"),
     ("a passing pair left out of the file", BACKTEST, "        results.append({", "        [].append({"),
