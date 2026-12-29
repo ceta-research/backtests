@@ -111,8 +111,8 @@ run to 2026-11-19, the date its wave 3 legs and its README's commands carry. Eac
 with `--full-holdings`: its code charges trades, not a round trip a period (METHODOLOGY.md,
 "Transaction Costs"), and gate 15 recomputes every committed row from the file's `holdings_full` lists
 (`scripts/cost_conventions.py`), so it refuses a costed leg file written without the flag. A rerun for
-new figures uses its own legs file with `--end-date <date>`, and for 52-week-high, dividend-growth and
-rising-yield with `--full-holdings` last. That file names its legs, as `wave3.json` does, or in a flat list with a `leg`
+new figures uses its own legs file with `--end-date <date>`, and for 52-week-high, dividend-growth,
+rising-yield and, from data checks dc-3 on, cyclical-timing with `--full-holdings` last. That file names its legs, as `wave3.json` does, or in a flat list with a `leg`
 key on each: a leg's default name is its last arg, which here is the flag, and two legs with one name
 stop the gate. `scripts/data_end.py --legs-file <file> --topic
 <topic>` prints the date every leg traded. Save its output in the gate's out-dir, since a pinned file's
