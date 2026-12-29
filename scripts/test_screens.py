@@ -145,7 +145,7 @@ SCHEMA = {
     "profile": {"symbol": "VARCHAR", "companyName": "VARCHAR", "exchange": "VARCHAR", "sector": "VARCHAR",
                 "industry": "VARCHAR", "marketCap": "DOUBLE", "isActivelyTrading": "BOOLEAN", "isFund": "BOOLEAN",
                 "isEtf": "BOOLEAN", "isAdr": "BOOLEAN", "isin": "VARCHAR", "currency": "VARCHAR", "cik": "VARCHAR",
-                "country": "VARCHAR", "fetchedAtEpoch": "BIGINT"},
+                "country": "VARCHAR", "fetchedAtEpoch": "BIGINT", "description": "VARCHAR"},
     "key_metrics": {"symbol": "VARCHAR", "marketCap": "DOUBLE", "returnOnEquity": "DOUBLE", "date": "VARCHAR",
                     "dateEpoch": "INTEGER", "period": "VARCHAR"},
     "stock_eod": {"symbol": "VARCHAR", "date": "VARCHAR", "dateEpoch": "INTEGER", "close": "DOUBLE",

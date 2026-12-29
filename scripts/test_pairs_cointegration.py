@@ -3,12 +3,14 @@
 
   1 LINES     the screen pairs operating companies' shares only: a fund, an ETF, a note, a shell and a business
               development company leave, a line whose profile has no description stays, a fund never stands for the
-              company it shares a CIK with, and --universe counts the lines left. A line whose adjusted close moves
-              by a factor of 1.8 or more in one day, up or down, is in the count and in no pair.
+              company it shares a CIK with, a bank that advises such companies stays, and --universe counts the lines
+              left. A line whose adjusted close moves by a factor of 1.8 or more in one day, up or down, is in the count and in no pair.
   2 SUMMARY   a --global run with --output writes the pairs and screening_summary.json beside them, and one that
-              finds no pair or whose query fails writes neither.
+              finds no pair or whose query fails writes neither. Every query refuses a cut result.
   3 TEST      a pair passes on the Engle-Granger 5% critical value (two series, a constant), not the plain ADF one,
-              with a half-life of 5 to 120 days, and two lines with one price series have no result.
+              with a half-life of 5 to 120 days, on the regression of A on B, and two lines with one price series, or
+              nearly one, have no result. A failed price query stops the run with the old file untouched, and a run
+              with no passing pair writes a file with no rows.
   4 FILES     the committed pairs hold no fund-pattern ticker, each committed cointegrated pair is a candidate that
               beats its critical value, and the READMEs give the files' counts.
 
@@ -23,6 +25,8 @@ import re
 import sys
 import tempfile
 import types
+import warnings
+from collections import Counter
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -52,7 +56,7 @@ PROFILES = {
     "BDCO": ("Asset Management", "Lending Partners", "It is a Business Development Company that lends.", False,
              False, "7", SECTOR),
     # ORDCC's fund line has the shorter symbol, so it would stand for the company if funds counted
-    "ORDCC": (BANK, "Ordinary D Bancorp", "A bank.", False, False, "8", SECTOR),
+    "ORDCC": (BANK, "Ordinary D Bancorp", "A bank that advises business development companies.", False, False, "8", SECTOR),
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
@@ -141,7 +145,7 @@ def screen_failures(src=None):
         got = sorted((r["symbol_a"], r["symbol_b"]) for r in rows_of(out))
         if got != PAIRS:
             yield f"LINES: pairs {got}, want {PAIRS}"
-        if not all(kw.get("strict") is True and kw.get("memory_mb") == 16384 for kw in client.kwargs[1:]):
+        if not all(kw.get("strict") is True and kw.get("memory_mb") == 16384 for kw in client.kwargs):
             yield "SUMMARY: a pair query runs on the plan's default memory or takes a cut result"
         if not os.path.exists(summary_path):
             yield "SUMMARY: no screening_summary.json beside the pairs"
@@ -150,7 +154,7 @@ def screen_failures(src=None):
             s = json.load(fh)
         want = {"total_pairs": 4, "same_industry_pairs": 4, "cross_industry_pairs": 0, "universe_size": IN_SECTOR + 1,
                 "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2, "min_correlation_threshold": 0.8, "max_mktcap_ratio": 5.0,
-                "min_common_days": 252, "screen_rules": "sr-1", "prices_from": str(FIRST),
+                "min_common_days": 252, "screen_rules": "ur-7", "prices_from": str(FIRST),
                 "prices_to": str(FIRST + timedelta(days=DAYS - 1))}
         wrong = {k: s.get(k) for k, v in want.items() if s.get(k) != v}
         if wrong:
@@ -198,6 +202,7 @@ LENIENT_SEEDS = (5, 23, 48)   # walks() whose residuals clear the plain ADF cuto
 
 def cointegration_failures(src=None):
     from statsmodels.tsa.adfvalues import mackinnoncrit
+    from statsmodels.tsa.stattools import coint
     mod = load(BACKTEST, src)
     a, b = tied()
     stats = mod.test_cointegration(a, b)
@@ -216,8 +221,17 @@ def cointegration_failures(src=None):
             yield f"TEST: two independent walks pass at {s['adf_stat']}, the plain ADF test's cutoff"
         if s["adf_pvalue"] < 0.05:
             yield f"TEST: walks({seed}) carry the plain ADF p-value {s['adf_pvalue']}"
-    if mod.test_cointegration(2 * b + 1, b) is not None:
-        yield "TEST: two lines with one price series have a result"
+    want = coint(a, b, trend="c", maxlag=20, autolag="aic")
+    other = coint(b, a, trend="c", maxlag=20, autolag="aic")
+    if abs(stats["adf_stat"] - want[0]) > 1e-5 or abs(want[0] - other[0]) < 1e-3:
+        yield f"TEST: statistic {stats['adf_stat']}, want {want[0]:.6f} (B on A gives {other[0]:.6f})"
+    wobble = 1e-6 * np.random.RandomState(3).normal(size=len(b))
+    for what, line in (("one price series", 2 * b + 1), ("nearly one price series", 2 * b + 1 + wobble)):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            got = mod.test_cointegration(line, b)
+        if got is not None:
+            yield f"TEST: two lines with {what} have a result: {got}"
     base = dict(stats, adf_stat=-4.0, eg_crit_5pct=-3.35, half_life_days=20.0)
     for change, want in (({}, True), ({"adf_stat": -3.35}, False), ({"adf_stat": -3.3501}, True),
                          ({"adf_stat": -3.3}, False), ({"half_life_days": 5}, True), ({"half_life_days": 120}, True),
@@ -234,6 +248,49 @@ def cointegration_failures(src=None):
         row = rows_of(path)[0]
     if float(row["eg_crit_5pct"]) != stats["eg_crit_5pct"] or float(row["adf_stat"]) != stats["adf_stat"]:
         yield f"TEST: the file's row reads {row}"
+    yield from run_failures(mod)
+
+
+def run_failures(mod):
+    """backtest.py's main over a client whose price query fails, and over a pair that can't pass."""
+    a, b = walks(0)
+    days = [str(FIRST + timedelta(days=i)) for i in range(len(a))]
+    con = duckdb.connect()
+    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE)")
+    insert_rows(con, "stock_eod", [("A", d, float(p)) for d, p in zip(days, a)] + [("B", d, float(p)) for d, p in zip(days, b)])
+
+    class Prices:
+        fail = False
+
+        def query(self, sql, **kw):
+            if self.fail or kw.get("strict") is not True:
+                raise RuntimeError("out of memory")
+            with tempfile.TemporaryDirectory() as tmp:
+                con.execute(f"COPY ({sql}) TO '{tmp}/p.parquet' (FORMAT parquet)")
+                with open(f"{tmp}/p.parquet", "rb") as fh:
+                    return fh.read()
+
+    client = Prices()
+    with tempfile.TemporaryDirectory() as tmp, patch.object(mod, "CetaResearch", lambda **kw: client), \
+            patch.object(mod.time, "sleep", lambda s: None):
+        pairs, out = os.path.join(tmp, "in.csv"), os.path.join(tmp, "out.csv")
+        with open(pairs, "w") as fh:
+            fh.write("symbol_a,symbol_b,sector\nA,B,Energy\n")
+        for client.fail, want in ((True, "the old file"), (False, "a header and no rows")):
+            with open(out, "w") as fh:
+                fh.write("old\n")
+            error = None
+            with patch.object(sys, "argv", ["backtest.py", "--input", pairs, "--output", out]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    mod.main()
+                except (Exception, SystemExit) as e:  # noqa: BLE001
+                    error = e
+            with open(out) as fh:
+                text = fh.read()
+            if (error is not None) != client.fail or (text == "old\n") != client.fail \
+                    or (not client.fail and not re.fullmatch(r"symbol_a,.*eg_crit_5pct.*\n", text.replace("\r", ""))):
+                yield f"TEST: want {want}, got {text[:80]!r} and {type(error).__name__}: {error}"
 
 
 # 4 ----------------------------------------------------------------------------------------------------
@@ -245,6 +302,7 @@ def count_after(text, label):
 
 
 def file_failures():
+    from statsmodels.tsa.adfvalues import mackinnoncrit
     candidates = rows_of(os.path.join(ROOT, "pairs-screening", "results", "candidate_pairs.csv"))
     passed = rows_of(os.path.join(ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv"))
     with open(os.path.join(ROOT, "pairs-screening", "results", "screening_summary.json")) as fh:
@@ -255,9 +313,16 @@ def file_failures():
         yield f"FILES: fund-pattern tickers among the candidates: {funds[:10]}"
     if not {key(r) for r in passed} <= {key(r) for r in candidates}:
         yield "FILES: a cointegrated pair isn't a candidate"
-    loose = [key(r) for r in passed if not float(r["adf_stat"]) < float(r.get("eg_crit_5pct") or "-inf")]
+    if len({key(r) for r in candidates}) != len(candidates) or any(None in r or None in r.values() for r in candidates):
+        yield "FILES: a candidate row is there twice or has the wrong number of fields"
+    sectors = {r["sector"]: r["pair_count"] for r in summary["sector_breakdown"]}
+    if sectors != Counter(r["sector"] for r in candidates):
+        yield f"FILES: the summary's sectors {sectors} aren't the file's"
+    loose = [key(r) for r in passed if r.get("eg_crit_5pct") is None or not float(r["adf_stat"]) < float(r["eg_crit_5pct"])
+             or abs(float(r["eg_crit_5pct"]) - mackinnoncrit(N=2, regression="c", nobs=int(r["n_observations"]) - 1)[1]) > 1e-4
+             or not 5 <= float(r["half_life_days"]) <= 120]
     if loose:
-        yield f"FILES: {len(loose)} cointegrated pairs don't beat an Engle-Granger critical value, such as {loose[:3]}"
+        yield f"FILES: {len(loose)} cointegrated pairs miss the Engle-Granger critical value or the half-life range, such as {loose[:3]}"
     if summary["total_pairs"] != len(candidates):
         yield f"FILES: the summary counts {summary['total_pairs']} pairs, the file {len(candidates)}"
     for topic, wants in (("pairs-screening", {"Candidate pairs (corr ≥ 0.80)": len(candidates),

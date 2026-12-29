@@ -13,7 +13,7 @@
               with years missing, dict names, failed markets and stale files.
   8 REPO      on this repo, every topic keeps the verdict BASE's classifier gives it, except those in MOVED.
   9 ZSCORE    pairs-cointegration's screen scores a pair at its fitted line as z = 0 and one spread_std above
-              it as z = 1, both for the committed file (residual stats, spread_mean 0) and for a fresh run's
+              it as z = 1, both for the February 2026 file (residual stats, spread_mean 0) and for a fresh run's
               (spread_mean = mean of price_a - beta * price_b, which OLS makes the intercept).
 
 Every mutant must fail a check. Offline; writes only under a temp dir. Run from the repo root:
@@ -254,9 +254,9 @@ def path_failures(sources=None):
         candidates = {(r["symbol_a"], r["symbol_b"]) for r in csv.DictReader(fh)}
     with open(COINTEGRATED_CSV) as fh:
         pairs = [(r["symbol_a"], r["symbol_b"]) for r in csv.DictReader(fh)]
-    if (len(candidates), len(pairs)) != (2579, 516) or not set(pairs) <= candidates:
+    if not pairs or not set(pairs) <= candidates:   # test_pairs_cointegration.py checks the READMEs' counts
         out.append(f"PATHS: {len(pairs)} cointegrated pairs from {len(candidates)} candidates, "
-                   f"{len(set(pairs) - candidates)} not among them; the README says 516 of 2,579")
+                   f"{len(set(pairs) - candidates)} not among them")
     return out
 
 
@@ -267,11 +267,10 @@ def zscore_failures(src=None):
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "compute_current_zscore")
     env = {}
     exec(compile(ast.Module([fn], []), SC, "exec"), env)
-    with open(COINTEGRATED_CSV) as fh:
-        pair = next(csv.DictReader(fh))
-    beta, c, sd = float(pair["hedge_ratio"]), float(pair["intercept"]), float(pair["spread_std"])
+    beta, c, sd = 1.037188, -8.1239, 0.5939
+    pair = {"symbol_a": "CNOB", "symbol_b": "UCBI", "hedge_ratio": beta, "intercept": c, "spread_std": sd}
     out = []
-    for name, row in (("committed", pair), ("fresh", {**pair, "spread_mean": pair["intercept"]})):
+    for name, row in (("February 2026", {**pair, "spread_mean": 0.0}), ("fresh", {**pair, "spread_mean": c})):
         for off, want in ((0.0, 0.0), (sd, 1.0)):
             con = duckdb.connect()
             con.execute("CREATE TABLE prices (symbol VARCHAR, trade_date DATE, adjClose DOUBLE)")
