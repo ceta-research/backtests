@@ -61,6 +61,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (get_local_benchmark, add_exit_method_arg, campaign_listing_label,
                         get_prices, utc_date)
@@ -1135,6 +1136,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate,
                        benchmark_symbol=benchmark_symbol,
                        per_year=per_year, listing_filter=campaign_listing_label(exchanges),
                        ltp_block=ltp.closes_block(exit_method))
+    out.update(known_defects.results_block(con))
 
     if output_path:
         out_dir = os.path.dirname(output_path)

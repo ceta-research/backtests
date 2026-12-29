@@ -5,7 +5,7 @@ magic-formula's run_exchange and interest-coverage's --resume, both asked for th
 default), rerun a leg saved with no lag_rule block (the 45-day results), another rule's, or another exit
 method's, and keep, as saved, one written under the backtest's LAG_RULES with drop (named, or no key, which
 older drop runs wrote). magic-formula's build_comparison and capex-efficiency's merge_results.py carry each
-leg's lag_rule block into its node and add none to a leg without one. No backtest starts: magic-formula's
+leg's lag_rule block and known-defect lists into its node and add none to a leg without one. No backtest starts: magic-formula's
 subprocess.run and interest-coverage's fetch are recorders, and capex-efficiency's merge runs in a temp
 folder on made-up returns, through a csv-backed stand-in for pandas.
 
@@ -27,6 +27,7 @@ import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: befo
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 METHOD = "drop"
+DEFECTS = {"known_defects": [{"id": "x", "symbols": {"A": 2}}], "known_defects_ltp": [{"id": "x", "symbols": {"A": 1}}]}
 
 
 def load(topic, argv=()):
@@ -53,6 +54,13 @@ def cases(current):
             (f"{current} under ltp", {"lag_rule": {"version": current}, "exit_method": "ltp"}, True),
             (f"{current} with no exit_method key", {"lag_rule": {"version": current}}, False),
             (f"{current} under {METHOD}", {"lag_rule": {"version": current}, "exit_method": METHOD}, False)]
+
+
+def defects_problem(topic, nodes, leg):
+    """The failure, if any, of a comparison whose leg alone was given DEFECTS."""
+    got = {k: {key: v[key] for key in DEFECTS if key in v} for k, v in nodes.items()}
+    want = {k: DEFECTS if k == leg else {} for k in nodes}
+    return [] if got == want else [f"{topic}: the comparison's known-defect lists {got}, want them on {leg} alone"]
 
 
 def ruled(runner, label, rerun, calls, kept_as_saved):
@@ -82,12 +90,12 @@ def magic_formula():
             failures += ruled("magic-formula", label, rerun, calls, got == saved)
         block = {"version": current, "counts": {"rows": 3}}
         with contextlib.redirect_stdout(io.StringIO()):
-            m.build_comparison({"X": {"portfolio": {}, "lag_rule": block}, "Y": {"portfolio": {}}})
+            m.build_comparison({"X": {"portfolio": {}, "lag_rule": block, **DEFECTS}, "Y": {"portfolio": {}}})
         nodes = json.loads((m.RESULTS_DIR / "exchange_comparison.json").read_text())["exchanges"]
     if nodes["X"].get("lag_rule") != block or "lag_rule" in nodes["Y"]:
         failures.append(f"magic-formula: comparison lag_rule nodes X {nodes['X'].get('lag_rule')}, "
                         f"Y {nodes['Y'].get('lag_rule')}")
-    return failures
+    return failures + defects_problem("magic-formula", nodes, "X")
 
 
 def interest_coverage():
@@ -138,7 +146,7 @@ def capex_merge():
             data = {k: v for k, v in json.loads(metrics.read_text()).items() if k != "lag_rule"}
             stem = metrics.stem.rsplit("_metrics_", 1)[1]
             if stem == "US_MAJOR":
-                data["lag_rule"] = block
+                data.update(lag_rule=block, **DEFECTS)
             (folder / "results" / metrics.name).write_text(json.dumps(data))
             (folder / "results" / f"returns_{stem}.csv").write_text(
                 "start_date,return,spy_return\n2020-07-01,0.1,0.05\n2021-07-01,-0.02,0.01\n")
@@ -159,7 +167,7 @@ def capex_merge():
     if "US_MAJOR" not in nodes or nodes["US_MAJOR"].get("lag_rule") != block or others or len(nodes) < 2:
         return [f"capex-efficiency: nodes {sorted(nodes)}, US_MAJOR lag_rule "
                 f"{nodes.get('US_MAJOR', {}).get('lag_rule')}, others with one {others}"]
-    return []
+    return defects_problem("capex-efficiency", nodes, "US_MAJOR")
 
 
 def main():

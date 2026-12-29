@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backtest as bt
+import known_defects
 from cr_client import CetaResearch
 from data_utils import LagRule, LtpExits, add_exit_method_arg, fiscal_year_pair_guard
 
@@ -53,6 +54,7 @@ for n in SIZES:
     summary[n] = {
         "prior_year_guard": guard.block(),
         "lag_rule": lag.block(),
+        **known_defects.results_block(con),
         "n_periods": len(valid),
         "avg_stocks": round(avg_stocks, 1),
         "cagr": round(p["cagr"] * 100, 2),

@@ -34,6 +34,7 @@ from datetime import date, timedelta
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, LOCAL_INDEX_BENCHMARKS, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
@@ -427,6 +428,7 @@ def save_results(con, overall, by_cat, all_windows, output_dir, args,
         "cumulative_abnormal_returns": overall,
         "by_category": by_cat,
         "lag_rule": lag.block(),
+        **known_defects.results_block(con),
     }
 
     json_path = os.path.join(output_dir, "summary_metrics.json")

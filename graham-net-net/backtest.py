@@ -45,6 +45,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
@@ -661,6 +662,7 @@ def main():
             "years": round(len(valid) / periods_per_year, 1),
             "frequency": frequency,
             "lag_rule": lag.block(),
+            **known_defects.results_block(con),
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
             "ncav_ccy_excluded": {"total": sum(ccy_excl.values()), "receipts": dr_excl, "by_period": ccy_excl},

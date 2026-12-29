@@ -35,6 +35,7 @@ import time
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, filter_returns, entry_buyable_prices,
                         get_local_benchmark,
@@ -647,6 +648,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                           benchmark_name=benchmark_name, domicile=domicile,
                           exclude_funds=exclude_funds)
     output["sector_frequency"] = sector_freq
+    output.update(known_defects.results_block(con))
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

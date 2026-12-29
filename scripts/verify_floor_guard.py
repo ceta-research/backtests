@@ -51,6 +51,10 @@ Gates:
                yield SQL in its live screen, or is listed in YIELD_PENDING
  20 FIRSTBAR   every backtest is in FIRST_BAR_TOPICS, on lag rule lr-3-listed, or in FIRST_BAR_EXEMPT, on lr-3 or on
                none; pairs_universe.py runs lr-3. Age limits use public_epoch.
+ 21 DEFECTS    every backtest, and every script beside one that calls its run_backtest, puts
+               known_defects.results_block, read while its connection is open, in what it writes
+               (window_backtest.run_leg does it for the topics that run there), or is in DEFECTS_EXEMPT; a file
+               that reads stock_eod rows without query_parquet leaves the known-defect rows out itself
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -122,6 +126,8 @@ SCOPE_ALLOW = {
     # The live screens' shared runner: a backtest's own fetch and selector on one day, and the printing.
     "screens.py",
     "window_backtest.py",   # the shared period loop and leg reporting
+    "known_defects.py",   # leaves the price rows known_defect_ranges.py marks as wrong out of every backtest
+    "known_defect_ranges.py",
     "pairs_screens.py",   # the three pairs topics' live screens: the backtest's own fetch and pairs for a year
     # The live screens run defensive-quality's, asset growth's and fcf-conversion's own fetch and screen.
     "defensive-quality/screen.py",
@@ -1797,6 +1803,95 @@ def first_bar_problems(files, pairs_src, **shared_sql):
                             {**FIRST_BAR_EXEMPT, "pairs_universe.py": "Pair strategies"}, **shared_sql)
 
 
+# ---------------------------------------------------------------------------
+# Known-defect rows (gate 21)
+DEFECTS_EXEMPT = {
+    **dict.fromkeys(("sector-correlation", "sector-pe-compression"), "A fixed list of US sector ETFs, none in a range"),
+    "gap-up-scalp": "NSE only, its prices computed at the source",
+}
+EOD_READ = re.compile(r"\b(?:FROM|JOIN)\s+(?:fmp\.)?stock_eod\b", re.I)
+
+
+def _defects_call(node, *names):
+    f = node.func if isinstance(node, ast.Call) else None
+    return isinstance(f, ast.Attribute) and f.attr in names and isinstance(f.value, ast.Name) and f.value.id == "known_defects"
+
+
+def _closes(stmt, con):
+    call = stmt.value if isinstance(stmt, ast.Expr) else None
+    return (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "close"
+            and ast.unparse(call.func.value) == con)
+
+
+def _defects_blocks(tree):
+    """(line, problem or None) for each known_defects.results_block call: dropped, or read off a closed connection."""
+    out = []
+
+    def walk(node, before):
+        """before: the statements that ran before node in its function."""
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            before = []
+        if _defects_call(node, "results_block"):
+            con = ast.unparse(node.args[0]) if node.args else ""
+            out.append((node.lineno, "reads the known-defect block after it closes the connection"
+                        if any(_closes(s, con) for s in before) else None))
+        if isinstance(node, ast.Expr) and _defects_call(node.value, "results_block"):
+            out.append((node.lineno, "drops the known-defect block it reads"))
+        for _, value in ast.iter_fields(node):
+            if isinstance(value, list):
+                for i, item in enumerate(value):
+                    if isinstance(item, ast.AST):
+                        walk(item, before + value[:i] if isinstance(item, ast.stmt) else before)
+            elif isinstance(value, ast.AST):
+                walk(value, before)
+
+    walk(tree, [])
+    return out
+
+
+def _reads_eod_directly(tree):
+    """Whether a function hands SQL that names stock_eod, as text or through a name it set, to a client's query()."""
+    def names_eod(node):
+        return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and EOD_READ.search(n.value)
+                   for n in ast.walk(node))
+
+    for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+        sql = {t.id for n in ast.walk(fn) if isinstance(n, ast.Assign) and names_eod(n.value)
+               for t in n.targets if isinstance(t, ast.Name)}
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "query":
+                args = [*n.args, *(k.value for k in n.keywords)]
+                if any(names_eod(a) or (isinstance(a, ast.Name) and a.id in sql) for a in args):
+                    return True
+    return False
+
+
+def defects_runners(root):
+    """{path: source} of the scripts beside a backtest that run its run_backtest and write a leg themselves."""
+    sources = {str(p.relative_to(root)): p.read_text() for p in sorted(root.glob("*/*.py"))
+               if p.name != "backtest.py" and p.parent.name != "scripts"}
+    return {name: src for name, src in sources.items() if re.search(r"\brun_backtest\(", src)}
+
+
+def defects_census(files, exempt):
+    """Gate 21's problems as (backtest, reason) pairs."""
+    out = [(name, "exempt, but no such backtest") for name in sorted(exempt.keys() - files.keys())]
+    for name, src in sorted(files.items()):
+        if name in exempt:
+            continue
+        tree = ast.parse(src)
+        blocks = _defects_blocks(tree)
+        shared = re.search(r"^import window_backtest$|^from window_backtest import\b", src, re.M) and re.search(r"\brun_leg\(", src)
+        if not blocks and not shared:
+            out.append((name, "writes no known_defects.results_block"))
+        out += [(name, f"line {line}: {why}") for line, why in blocks if why]
+        if blocks and not re.search(r"^import known_defects$", src, re.M):
+            out.append((name, "calls known_defects without importing it"))
+        if _reads_eod_directly(tree) and not any(_defects_call(n, "leave_out", "leave_out_rows") for n in ast.walk(tree)):
+            out.append((name, "reads stock_eod without query_parquet and leaves no known-defect row out"))
+    return out
+
+
 def main():
     fails = []
     all_topics = topics()
@@ -3352,6 +3447,42 @@ def main():
         if not found:
             print(f"    SELF-TEST FAIL: gate 20 misses {label}")
             fails.append(("gate 20 census probe", label))
+
+    # ---- gate 21: known-defect rows left out and listed
+    files21 = {**files19, "window_backtest.py": (ROOT / "window_backtest.py").read_text(), **defects_runners(ROOT)}
+    bad21 = defects_census(files21, DEFECTS_EXEMPT)
+    print(f"21 DEFECTS    {len(files21) - len(DEFECTS_EXEMPT)} files that write a leg, {len(DEFECTS_EXEMPT)} exempt, {len(bad21)} problems")
+    for b in bad21:
+        print("    DEFECTS:", b)
+    fails += [("known defects", b) for b in bad21]
+
+    own21 = "import known_defects\ndef run(con):\n    out = {**known_defects.results_block(con)}\n    con.close()\n    return out\n"
+    direct21 = 'def fetch(client):\n    return client.query("SELECT * FROM stock_eod")\n'
+    clean21 = {"own": own21, "leg": "from window_backtest import run_leg\nrun_leg(con)\n", "etf": direct21,
+               "early": own21.replace("    out", "    if not con:\n        con.close()\n        return\n    out"),
+               "rows": own21 + direct21.replace("return client", "return known_defects.leave_out_rows(client")
+               .replace('eod")', 'eod"), client, con)')}
+    exempt21 = {"etf": "Fixed list"}
+    problems = defects_census(clean21, exempt21)
+    if problems:
+        print(f"    SELF-TEST FAIL: gate 21 faults a clean census: {problems}")
+        fails.append(("gate 21 false positive", problems))
+    for label, src in (
+            ("no import", own21.replace("import known_defects\n", "")),
+            ("no block", "def run(con):\n    con.close()\n"),
+            ("window_backtest imported, run_leg not called", "from window_backtest import run_leg\n"),
+            ("a block read after the close", own21.replace("    out", "    con.close()\n    out")),
+            ("a block read after the close, one level in", own21.replace("    out", "    con.close()\n    if 1:\n        out")),
+            ("a block dropped", own21.replace("out = {**known_defects.results_block(con)}", "known_defects.results_block(con)")),
+            ("a direct read", own21 + direct21),
+            ("a direct read beside query_parquet", own21 + 'def fetch(client, con):\n    query_parquet(client, "x", con, "t")\n'
+             '    q = f"SELECT * FROM stock_eod WHERE {x}"\n    return client.query(q, format="parquet")\n')):
+        if len(defects_census({**clean21, "own": src}, exempt21)) != 1:
+            print(f"    SELF-TEST FAIL: gate 21 misses {label}")
+            fails.append(("gate 21 census probe", label))
+    if not defects_census(clean21, {**exempt21, "gone": "Fixed list"}):
+        print("    SELF-TEST FAIL: gate 21 misses a stale exemption")
+        fails.append(("gate 21 census probe", "stale exemption"))
 
     print()
     print("ALL GATES PASS" if not fails else f"GATE FAILURES: {len(fails)}")

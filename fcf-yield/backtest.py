@@ -39,6 +39,7 @@ import time
 from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow,
@@ -618,6 +619,7 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
         ],
     }
     output.update({"lag_rule": lag.block()})
+    output.update(known_defects.results_block(con))
 
     if output_path:
         with open(output_path, "w") as f:

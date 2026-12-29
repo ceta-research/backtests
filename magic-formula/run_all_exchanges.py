@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import known_defects
 from data_utils import add_exit_method_arg, reusable
 from backtest import LAG_RULES
 
@@ -129,6 +130,7 @@ def build_comparison(all_results):
             # size, which is what a re-run population scan needs to see.
             "period_data": data.get("period_data"),
             **({"lag_rule": data["lag_rule"]} if "lag_rule" in data else {}),
+            **known_defects.copied(data),
         }
 
     output = {

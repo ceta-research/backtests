@@ -1778,8 +1778,8 @@ def load_base(tmp, ref, name="data_utils.py"):
 
 CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return"}
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
-# query_parquet's new timeout default, the limit it no longer passes on, and their docstring lines: the only
-# edits it may carry
+# query_parquet's new timeout default, the limit it no longer passes on, their docstring lines, and the known-defect
+# rows it leaves out after the load: the only edits it may carry
 QUERY_PARQUET_EDITS = (("limit=1000000, timeout=", "limit=None, timeout="),
                        ("limit=None, timeout=300,", "limit=None, timeout=None,"),
                        ("limit=limit, timeout=timeout,", "timeout=timeout,"),
@@ -1787,7 +1787,15 @@ QUERY_PARQUET_EDITS = (("limit=1000000, timeout=", "limit=None, timeout="),
                         "limit: ignored - use LIMIT in the SQL. A result your plan's row cap cut loads as it is,\n"
                         "            with a line on stderr"),
                        ("timeout: int - query timeout in seconds",
-                        "timeout: int, float or None - query timeout in seconds (None uses the plan default)"))
+                        "timeout: int, float or None - query timeout in seconds (None uses the plan default)"),
+                       ("            row_count = con.execute(f\"SELECT count(*) FROM {table_name}\").fetchone()[0]\n", ""),
+                       ("            os.unlink(tmp_path)\n            return row_count\n",
+                        "            os.unlink(tmp_path)\n            break\n"),
+                       ("            # Not a retryable error, or max retries reached\n            raise\n",
+                        "            # Not a retryable error, or max retries reached\n            raise\n\n"
+                        "    if re.search(r\"\\bstock_eod\\b\", sql, re.IGNORECASE):\n"
+                        "        known_defects.leave_out(con, table_name, client)\n"
+                        "    return con.execute(f\"SELECT count(*) FROM {table_name}\").fetchone()[0]\n"))
 
 
 def ast_failures(base_src):
@@ -1796,7 +1804,7 @@ def ast_failures(base_src):
     exit_offset_days and LtpExits' end_date and results_block fractions come from the run window
     (scripts/test_run_window.py checks them off). query_parquet's timeout now defaults to None
     (scripts/test_cr_client_resources.py checks it), its limit is ignored (scripts/test_cr_client_row_limit.py
-    checks it), and nothing else in it may differ."""
+    checks it), it leaves known-defect rows out (scripts/test_known_defects.py checks it), and nothing else in it may differ."""
     for was, now in QUERY_PARQUET_EDITS:
         base_src = base_src.replace(was, now)
     old, new = ast.parse(base_src), ast.parse(open(os.path.join(ROOT, "data_utils.py")).read())

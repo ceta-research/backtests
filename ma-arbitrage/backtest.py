@@ -50,6 +50,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, get_benchmark_return,
                         remove_price_oscillations, filter_returns, LagRule, LAG_RULES_V3,
@@ -553,6 +554,7 @@ def run(args):
 
     output = build_output(metrics, yearly, results, args)
     output.update({"lag_rule": lag.block()})
+    output.update(known_defects.results_block(con))
 
     if args.output:
         os.makedirs(args.output, exist_ok=True)

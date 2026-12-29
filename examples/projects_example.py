@@ -17,7 +17,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cloud_runner import _make_wrapper
+from cloud_runner import SHARED_FILES, _make_wrapper
 from cr_client import CetaResearch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,14 +31,7 @@ def read_file(path):
 def main():
     cr = CetaResearch()
 
-    files = [
-        "cr_client.py",
-        "data_utils.py",
-        "metrics.py",
-        "costs.py",
-        "cli_utils.py",
-        "qarp/backtest.py",
-    ]
+    files = [*SHARED_FILES, "qarp/backtest.py"]
     run_script = _make_wrapper("qarp/backtest.py", ["--preset", "us"], cr.api_key, cr.base_url)
 
     # 1. Create project

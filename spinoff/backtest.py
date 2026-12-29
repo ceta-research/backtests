@@ -41,6 +41,7 @@ import time
 from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import query_parquet
 
@@ -400,7 +401,7 @@ def print_results(metrics):
     print(f"\n  * p<0.05  ** p<0.01")
 
 
-def save_results(results, metrics, output_dir, execution_model="Event-date close (T+0)"):
+def save_results(results, metrics, output_dir, execution_model="Event-date close (T+0)", defects=None):
     """Save results to output_dir."""
     os.makedirs(output_dir, exist_ok=True)
 
@@ -413,6 +414,7 @@ def save_results(results, metrics, output_dir, execution_model="Event-date close
         "windows": WINDOWS,
         "methodology": "Curated list of major US corporate spinoffs, 2011-2024",
         "categories": metrics,
+        **(defects or {}),
     }
     summary_path = os.path.join(output_dir, "summary_metrics.json")
     with open(summary_path, "w") as f:
@@ -547,7 +549,8 @@ def main():
 
     # Save results
     print("\nPhase 4: Saving results...")
-    save_results(results, metrics, args.output, execution_model=exec_model)
+    defects = known_defects.results_block(con)
+    save_results(results, metrics, args.output, execution_model=exec_model, defects=defects)
     print("\nDone.")
 
     con.close()

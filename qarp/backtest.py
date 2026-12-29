@@ -37,6 +37,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
@@ -593,6 +594,7 @@ def main():
     if args.output:
         output = build_output(raw_metrics, results, universe_name, periods_per_year)
         output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
+        output.update(known_defects.results_block(con))
         if ltp_block:
             output.update({"exit_method": args.exit_method, "ltp": ltp_block})
         with open(args.output, "w") as f:

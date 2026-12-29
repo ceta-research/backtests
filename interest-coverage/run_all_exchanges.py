@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import known_defects
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg, reusable
 from metrics import compute_metrics, compute_annual_returns, period_accounting
@@ -179,6 +180,7 @@ def main():
                 "avg_stocks_when_invested": round(avg_stocks, 1),
                 **({"exit_method": args.exit_method, "ltp": ltp_block} if ltp_block else {}),
                 "lag_rule": lag.block(),
+                **known_defects.results_block(con),
                 "portfolio": format_series(p),
                 "spy": format_series(b),
                 "comparison": {

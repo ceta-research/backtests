@@ -174,10 +174,11 @@ def start_failures(topic, runner_src):
 
 
 def import_failures(runner_src):
-    """VIA_UTILS' upload holds data_utils.py and the module only data_utils.py imports."""
+    """VIA_UTILS' upload holds data_utils.py and the modules only data_utils.py and its own imports name."""
     with fake_cloud(runner_src) as runner:
         runner.run_screen_cloud(VIA_UTILS)
-    want = {f"{VIA_UTILS}/screen.py", "cr_client.py", "cli_utils.py", "data_utils.py", "metrics.py", ENTRY}
+    want = {f"{VIA_UTILS}/screen.py", "cr_client.py", "cli_utils.py", "data_utils.py", "metrics.py",
+            "known_defects.py", "known_defect_ranges.py", ENTRY}
     f = [] if set(FakeClient.files) == want else [f"{VIA_UTILS} uploaded {sorted(FakeClient.files)}"]
     with tempfile.TemporaryDirectory() as folder, fake_cloud(runner_src) as runner:
         (Path(folder) / "topic").mkdir()

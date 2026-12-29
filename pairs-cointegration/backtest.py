@@ -42,6 +42,7 @@ See README.md for full methodology and data source details.
 import argparse
 import csv
 import io
+import json
 import math
 import os
 import sys
@@ -57,6 +58,7 @@ from scipy.stats import linregress
 from statsmodels.tsa.stattools import coint
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 
 # ─── Default paths ────────────────────────────────────────────────────────────
@@ -197,6 +199,7 @@ def fetch_all_prices(cr, symbols, lookback_date, verbose=False):
 
     print(f"Total price rows loaded: {total_rows:,}")
 
+    known_defects.leave_out(con, "prices", cr)
     # Create index for fast lookups
     con.execute("CREATE INDEX idx_prices ON prices(symbol, trade_date)")
 
@@ -564,7 +567,10 @@ def main():
                   f"beta={stats['hedge_ratio']:.3f}")
 
     elapsed_total = time.time() - t_start
+    defects = known_defects.results_block(con)
     con.close()
+    if defects:
+        print(json.dumps(defects))
 
     # ── Phase 4: Save results ──────────────────────────────────────────────────
     save_results(results, args.output)

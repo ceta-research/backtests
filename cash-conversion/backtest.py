@@ -33,6 +33,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         generate_rebalance_dates, RunWindow, filter_returns,
@@ -728,6 +729,7 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
 
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
     output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
+    output.update(known_defects.results_block(con))
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["benchmark"] = {"symbol": benchmark_symbol, "name": benchmark_name}
     output["execution"] = exec_model
