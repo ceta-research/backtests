@@ -12,6 +12,8 @@ from contextlib import redirect_stdout
 from datetime import date, timedelta
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
+import duckdb  # noqa: E402
+from bulk_rows import insert_rows  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOPIC = ROOT / "event-index-recon"
@@ -19,22 +21,9 @@ sys.path[:0] = [str(TOPIC), str(ROOT)]
 
 import backtest  # noqa: E402
 import price_faults  # noqa: E402
+from test_index_events import FAILED, check, same  # noqa: E402
 
-FAILED = []
 DAY = date(2020, 1, 1)
-
-
-def check(name, fn):
-    try:
-        fn()
-        print(f"  PASS  {name}")
-    except Exception as e:
-        FAILED.append(name)
-        print(f"  FAIL  {name}: {e.__class__.__name__}: {e}")
-
-
-def same(got, want):
-    assert got == want, f"got {got}, want {want}"
 
 
 def days(n, first=DAY):
@@ -45,7 +34,7 @@ def jumps(*bars):
     """The jump days, as offsets, of one ticker's (close, adjClose) bars on consecutive days."""
     dates = days(len(bars))
     found = price_faults.adjustment_jumps({"X": {d: b[1] for d, b in zip(dates, bars)}},
-                                          {"X": {d: b[0] for d, b in zip(dates, bars)}})
+                                          {"X": {d: b[0] for d, b in zip(dates, bars)}}, dates)
     assert all(found.values()), "a symbol with no jump is listed"
     return [dates.index(d) for d in found.get("X", {})]
 
@@ -62,7 +51,8 @@ def ordinary_moves_are_no_jump():
     same(jumps((31.5, 9.0), (28.4, 9.0)), [])             # a special dividend of 10%, paid out of the price
     same(jumps((10.0, 10.0), (4.0, 4.0), (8.0, 8.0)), [])   # real moves show in both
     same(jumps((10.0, 10.0)), [])
-    same(jumps((10.0, 10.0), (0.0, 30.0), (None, 30.0), (10.0, 10.0)), [])   # a bar with no close is passed over
+    same(jumps((10.0, 10.0), (0.0, 30.0), (None, 30.0), (10.0, 10.0)), [])   # no close, no comparison
+    same(jumps((10.0, 5.0), (None, 10.0), (10.0, 10.0)), [])   # and the change isn't dated to a later day
 
 
 def a_step_of_a_tenth_is_the_limit():
@@ -70,12 +60,13 @@ def a_step_of_a_tenth_is_the_limit():
     same(jumps((100.0, 100.0), (100.0, 111.0)), [1])
 
 
-def only_the_cleaned_bars_are_read():
-    a, b, c = days(3)
+def only_the_cleaned_bars_of_trading_days_are_read():
+    a, b, c = calendar = days(3)
     closes = {"X": {a: 10.0, b: 10.0, c: 10.0}, "Y": {a: 1.0}}
-    same(price_faults.adjustment_jumps({"X": {a: 10.0, c: 10.0}}, closes), {})        # b was cleaned away
-    same(price_faults.adjustment_jumps({"X": {a: 10.0, c: 20.0}}, closes)["X"].keys(), {c})
-    same(price_faults.adjustment_jumps({"Z": {a: 10.0, c: 20.0}}, closes), {})        # no close at all
+    same(price_faults.adjustment_jumps({"X": {a: 10.0, c: 10.0}}, closes, calendar), {})        # b was cleaned away
+    same(price_faults.adjustment_jumps({"X": {a: 10.0, c: 20.0}}, closes, calendar)["X"].keys(), {c})
+    same(price_faults.adjustment_jumps({"Z": {a: 10.0, c: 20.0}}, closes, calendar), {})        # no close at all
+    same(price_faults.adjustment_jumps({"X": {a: 10.0, b: 11.5, c: 10.0}}, closes, [a, c]), {})   # b: market closed
 
 
 def row(symbol, event_date, category="removal", t0=None):
@@ -161,8 +152,40 @@ def both_prices_come_from_one_bar():
     same(backtest.fetch_prices(client, ["X"], "SPY"),
          ({"X": {a: 10.0}, "SPY": {a: 4.0}}, {"X": {a: 20.0}, "SPY": {a: 5.0}}))
     assert "close" in client.sql[0].split("FROM")[0].replace("adjClose", ""), client.sql[0]
-    assert client.sql[0].split("ORDER BY")[1].split() == ["symbol,", "date,", "adjClose,", "close"], "a day's twin bars can swap"
     same(backtest.fetch_prices(Client([], []), ["X"], "SPY"), ({}, {}))
+
+
+class Warehouse:
+    """Runs the price query on a made-up stock_eod."""
+    def __init__(self, bars):
+        self.con = duckdb.connect()
+        self.con.execute("CREATE TABLE stock_eod (symbol TEXT, date DATE, adjClose DOUBLE, close DOUBLE)")
+        insert_rows(self.con, "stock_eod", bars)
+
+    def query(self, sql, **_):
+        found = self.con.execute(sql)
+        return [dict(zip([c[0] for c in found.description], r)) for r in found.fetchall()]
+
+
+def a_days_twin_bars_give_the_same_one_each_time():
+    a = DAY.isoformat()
+    for twins in ([(50.0, 100.0), (50.0, None)], [(50.0, 90.0), (50.0, 100.0)]):
+        for order in (twins, twins[::-1]):
+            same(backtest.fetch_prices(Warehouse([("X", a, *t) for t in order]), ["X"], "SPY"),
+                 ({"X": {DAY: 50.0}}, {"X": {DAY: 100.0}}))
+
+
+def a_faulty_benchmark_stops_the_run():
+    span = days(120, date(2010, 1, 1))
+    log = [{"symbol": None, "removedTicker": "GOOD", "event_date": span[5].isoformat(), "reason": ""}]
+    bars = [bar(s, d, 10.0, 5.0 if s == "SPY" and d <= span[12] else 10.0) for s in ("SPY", "GOOD") for d in span]
+    try:
+        with redirect_stdout(io.StringIO()):
+            backtest.run_index(Client(log, bars), "sp500")
+    except ValueError as e:
+        assert "SPY" in str(e) and span[13].isoformat() in str(e), e
+    else:
+        raise AssertionError("a run on a faulty SPY gave results")
 
 
 def a_run_leaves_a_faulty_event_out_of_every_figure():
@@ -203,9 +226,10 @@ def committed_results_leave_the_faults_out():
 def main():
     print("test_index_price_faults")
     for fn in (a_jump_in_adjclose_alone_is_found, ordinary_moves_are_no_jump, a_step_of_a_tenth_is_the_limit,
-               only_the_cleaned_bars_are_read, a_jump_counts_only_inside_the_window,
+               only_the_cleaned_bars_of_trading_days_are_read, a_jump_counts_only_inside_the_window,
                a_known_fault_holds_for_its_days_alone, the_faults_found_are_all_named,
                the_rest_keep_their_rows_and_order, both_prices_come_from_one_bar,
+               a_days_twin_bars_give_the_same_one_each_time, a_faulty_benchmark_stops_the_run,
                a_run_leaves_a_faulty_event_out_of_every_figure, committed_results_leave_the_faults_out):
         check(fn.__name__.replace("_", " "), fn)
     print(f"{len(FAILED)} failed" if FAILED else "all passed")

@@ -51,17 +51,18 @@ def known_fault(symbol, event_date):
     return None
 
 
-def adjustment_jumps(prices, closes):
-    """Days adjClose jumps without close: {symbol: {day: both moves}}.
+def adjustment_jumps(prices, closes, calendar):
+    """Trading days adjClose jumps without close: {symbol: {day: both moves}}.
 
     A split or a dividend moves close and leaves adjClose alone, so an adjustment that moves adjClose further than
     close is a fault. A large payout on a day the stock rose can look the same: read each one the run names.
     """
-    jumps = {}
+    jumps, trading = {}, set(calendar)
     for symbol, adjusted in prices.items():
         raw = closes.get(symbol, {})
-        days = (day for day in sorted(adjusted) if (raw.get(day) or 0) > 0)
-        for previous, day in pairwise(days):
+        for previous, day in pairwise(sorted(adjusted.keys() & trading)):
+            if min(raw.get(previous) or 0, raw.get(day) or 0) <= 0:
+                continue
             adj_move = adjusted[day] / adjusted[previous]
             close_move = raw[day] / raw[previous]
             step = adj_move / close_move

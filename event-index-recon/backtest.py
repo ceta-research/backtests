@@ -149,7 +149,7 @@ def fetch_prices(client, symbols, benchmark_etf, verbose=False):
           AND CAST(date AS DATE) >= '{START_YEAR}-01-01'
           AND CAST(date AS DATE) <= '{END_DATE}'
           AND adjClose > 0
-        ORDER BY symbol, date, adjClose, close
+        ORDER BY symbol, date, adjClose, close NULLS FIRST
     """
     if verbose:
         print(f"  Fetching prices for {len(all_syms)} symbols...")
@@ -511,7 +511,9 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
     print(f"\nPhase 3: Computing event returns...")
     event_results = compute_event_returns(events, prices, benchmark_etf, calendar,
                                           WINDOWS, verbose=verbose)
-    jumps = adjustment_jumps(prices, closes)
+    jumps = adjustment_jumps(prices, closes, calendar)
+    if benchmark_etf in jumps:
+        raise ValueError(f"{benchmark_etf}'s adjClose jumps without its close on {min(jumps[benchmark_etf])}")
     event_results, excluded_events = split_faults(event_results, jumps, calendar, max(WINDOWS))
     for event in excluded_events:
         print(f"  Excluded {event['symbol']} {event['event_date']} {event['category']}: {event['fault']}")
