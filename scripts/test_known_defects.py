@@ -311,6 +311,14 @@ def a_last_price_is_never_a_covered_one():
         got = du.LtpExits(Client(bars), con).fill(["BAD"], {"BAD": 10.0}, {}, e, x, offset_days=1)
     same(got, {"BAD": 10.0 + last / 100}, "the last good bar, with wrong ones around it")
 
+    # A data-checks topic's fill (traded_only) on a halted line: the window's one traded bar is the wrong one of 1 March.
+    # Left in, it would be the fill, or would take the good bars without volume with it.
+    halted = [("BAD", d, 80.0 if d == D[1] else 10.0, 10.0, 100.0 if d in (date(2012, 1, 2), D[1]) else 0.0)
+              for d in days]
+    with ranges(SPAN):
+        got = du.LtpExits(Client(halted), con, traded_only=True).fill(["BAD"], {"BAD": 10.0}, {}, e, x, offset_days=1)
+    same(got, {"BAD": 10.0}, "a traded-only fill")
+
 
 def the_exit_mode_leaves_the_topics_list_alone():
     """graham-number holds HOME, whose exit bars are all covered: its drop run equals its both run without the ltp
