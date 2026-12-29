@@ -120,6 +120,12 @@ def benchmark_label(data, exchange_key, default="S&P 500"):
     return default
 
 
+def coverage_label(data, exchange_key, count="total"):
+    """Return the exchanges and the first and last years with counted events."""
+    years = [row["year"] for row in data["yearly_stats"] if row[count]]
+    return f"{exchange_key.replace('_', '+')}, {min(years)}–{max(years)}"
+
+
 PERIODS_PER_YEAR = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}
 
 

@@ -20,7 +20,7 @@ import argparse
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import add_footnotes, comparable_markets
+from chart_utils import add_footnotes, comparable_markets, coverage_label
 
 import matplotlib
 matplotlib.use("Agg")
@@ -76,19 +76,6 @@ CAT_LABELS = {
     "downgrade_cluster": "Downgrade (bearish delta ≥ 2)",
 }
 
-EXCHANGE_COVERAGE = {
-    "NYSE_NASDAQ_AMEX": "NYSE+NASDAQ+AMEX, 2019–2025",
-    "NSE": "NSE, 2019–2025",
-    "LSE": "LSE, 2019–2025",
-    "JPX": "JPX, 2019–2025",
-    "XETRA": "XETRA, 2019–2025",
-    "SHZ_SHH": "SHZ+SHH, 2019–2025",
-    "HKSE": "HKSE, 2019–2025",
-    "KSC": "KSC, 2019–2025",
-    "TAI_TWO": "TAI+TWO, 2019–2025",
-    "TSX": "TSX, 2019–2025",
-}
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -135,7 +122,7 @@ def chart_car_by_category(data, output_dir, exchange_label="US",
     metrics = data.get("car_metrics", {})
     overall = metrics.get("overall", {})
     n_total = overall.get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
+    coverage = coverage_label(data, exchange_key, "total_upgrade")
 
     car_data = {}
     for c in cats:
@@ -194,7 +181,7 @@ def chart_car_progression(data, output_dir, exchange_label="US",
     metrics = data.get("car_metrics", {})
     overall = metrics.get("overall", {})
     n_total = overall.get("n", 0)
-    coverage = EXCHANGE_COVERAGE.get(exchange_key, exchange_key)
+    coverage = coverage_label(data, exchange_key, "total_upgrade")
 
     fig, ax = plt.subplots(figsize=(9, 5))
 
@@ -340,6 +327,10 @@ def main():
         except FileNotFoundError as e:
             print(f"  Error: {e}")
             print(f"  Run backtest.py --exchange {ex_key} first")
+            continue
+
+        if not any(row["total_upgrade"] for row in ex_data["yearly_stats"]):
+            print(f"  Skipping {ex_label}: no upgrade events")
             continue
 
         print(f"Generating charts for {ex_label}...")

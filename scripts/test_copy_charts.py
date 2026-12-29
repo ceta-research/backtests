@@ -9,8 +9,9 @@ chart names with Brazil, charts/<region alias>/ after charts/ (pre-earnings), th
 never a skipped region, the bare --apply refusal, CONTENT_DIR, a post that shows a chart under another name
 (IMAGE_SOURCES) getting that chart and no other, the POSTS topics' generators drawing the listed post images
 from the results files git tracks, event-index-recon's six images across three topics, low-pe's UK chart drawing the UK leg, dcf-threshold's output folder, pead
---global rewriting pead's files, and
-beat-streaks' charts naming the years their events fall in, with the legend clear of the plot. The script runs with ROOT and CONTENT pointed at
+--global rewriting pead's files, and beat-streaks', post-earnings-dip's and upgrade-cluster's charts naming the
+years their events fall in, with beat-streaks' legend clear of the plot, and
+upgrade-cluster skipping a market without upgrades. The script runs with ROOT and CONTENT pointed at
 temporary trees, so nothing of either repo is written. Needs the history (git show ac956ee) and matplotlib.
 
 Usage:
@@ -477,34 +478,76 @@ def pead_global_run_rewrites_the_tracked_legs(mod, tmp):
     need(not stale, f"pead --global leaves {stale} as they were; it writes {sorted(written)}")
 
 
-def beat_streaks_charts_name_their_events_years(mod, tmp):
-    charts, titles = topic_module("beat-streaks", "generate_charts"), []
+def legend_is_clear_of_the_plot(fig):
+    ax = fig.axes[0]
+    fig.canvas.draw()
+    legend = ax.get_legend().get_window_extent()
+    need(legend.y1 < ax.bbox.y0, f"the legend covers the plot: {ax.get_title()!r}")
+    need([t.get_text()[:19] for t in fig.texts] == ["Data: Ceta Research"], f"no source line: {ax.get_title()!r}")
+    need(not legend.overlaps(fig.texts[0].get_window_extent()),
+         f"the legend runs into the source line: {ax.get_title()!r}")
+
+
+def names_their_events_years(topic, prefix, count, draws, tmp, look=lambda fig: None):
+    """Both charts of every tracked market name the first and last year with a `count` in its yearly_stats."""
+    charts, titles = topic_module(topic, "generate_charts"), []
 
     def save(fig, *a):
-        ax = fig.axes[0]
-        fig.canvas.draw()
-        legend = ax.get_legend().get_window_extent()
-        need(legend.y1 < ax.bbox.y0, f"the legend covers the plot: {ax.get_title()!r}")
-        need([t.get_text()[:19] for t in fig.texts] == ["Data: Ceta Research"], f"no source line: {ax.get_title()!r}")
-        need(not legend.overlaps(fig.texts[0].get_window_extent()),
-             f"the legend runs into the source line: {ax.get_title()!r}")
-        titles.append(ax.get_title())
+        look(fig)
+        titles.append(fig.axes[0].get_title())
         charts.plt.close(fig)
 
     charts.save = save
-    paths = tracked("beat-streaks/results/beat_streaks_*.json")
-    keys = [os.path.basename(p)[len("beat_streaks_"):-len(".json")] for p in paths]
-    legs = {key: charts.load_exchange_data(key) for key in keys}
-    # Every tracked file ends in 2025, so made-up years show the last one is read too, and an empty year isn't.
-    rows = [{"year": y, "total": n} for y, n in ((2003, 0), (2007, 2), (2011, 1), (2012, 0))]
-    legs["A_B"] = {**legs[keys[0]], "yearly_stats": rows}
+    paths = tracked(f"{topic}/results/{prefix}*.json")
+    legs = {key: charts.load_exchange_data(key) for key in
+            (os.path.basename(p)[len(prefix):-len(".json")] for p in paths)}
+    need(legs, f"{topic} has no tracked market file")
+    # Every tracked file ends in 2025, so made-up years, out of order, show the last one is read too, and a year
+    # without a counted event isn't, one that holds downgrades alone included.
+    rows = [{"year": y, "downgrade_cluster": 3, count: n} for y, n in ((2003, 0), (2031, 15), (2007, 20), (2033, 0))]
+    leg = next(iter(legs.values()))
+    metrics = {**leg["car_metrics"], "overall": {**leg["car_metrics"]["overall"], "n": 35}}
+    legs["A_B"] = {**leg, "yearly_stats": rows, "car_metrics": metrics}
     for key, data in legs.items():
-        years = [row["year"] for row in data["yearly_stats"] if row["total"]]
-        charts.chart_car_by_streak(data, tmp, key, key)
-        charts.chart_car_progression(data, tmp, key, key)
-        want = f"({key.replace('_', '+')}, {min(years)}–{max(years)}, N="
-        need(len(titles) == 2 and all(want in t for t in titles), f"{key}: {want!r} not in {titles}")
+        events = {row["year"]: row[count] for row in data["yearly_stats"] if row[count]}
+        for draw_chart in draws:
+            getattr(charts, draw_chart)(data, tmp, "Label", key)
+        want = f"({key.replace('_', '+')}, {min(events)}–{max(events)}, N={sum(events.values()):,} "
+        need(len(titles) == len(draws) and all(want in t for t in titles), f"{topic} {key}: {want!r} not in {titles}")
         titles.clear()
+
+
+def beat_streaks_charts_name_their_events_years(mod, tmp):
+    names_their_events_years("beat-streaks", "beat_streaks_", "total",
+                             ("chart_car_by_streak", "chart_car_progression"), tmp, legend_is_clear_of_the_plot)
+
+
+def post_earnings_dip_charts_name_their_events_years(mod, tmp):
+    names_their_events_years("post-earnings-dip", "post_dip_", "total",
+                             ("chart_car_by_dip", "chart_car_progression"), tmp)
+
+
+def upgrade_cluster_charts_name_their_events_years(mod, tmp):
+    names_their_events_years("upgrade-cluster", "upgrade_cluster_", "total_upgrade",
+                             ("chart_car_by_category", "chart_car_progression"), tmp)
+
+
+def upgrade_cluster_skips_a_market_without_upgrades(mod, tmp):
+    """A run can save a market whose only events are downgrades: it has no years to name, and the next still draws."""
+    charts, argv = topic_module("upgrade-cluster", "generate_charts"), sys.argv
+    japan = charts.load_exchange_data("JPX")
+    legs = {"JPX": japan, "NSE": {**japan, "car_metrics": {"downgrade_cluster": {"n": 3}},
+                                  "yearly_stats": [{"year": 2022, "total_upgrade": 0, "downgrade_cluster": 3}]}}
+    charts.load_exchange_data, charts.ALL_BLOG_EXCHANGES = legs.get, [("NSE", "India"), ("JPX", "Japan")]
+    sys.argv = ["generate_charts", "--all-exchanges", "--no-comparison", "--output", tmp]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            charts.main()
+    finally:
+        sys.argv = argv
+    drawn = sorted(os.path.basename(p) for p in pngs(tmp))
+    need(drawn == ["1_japan_car_by_category.png", "2_japan_car_progression.png"], f"drawn: {drawn}")
+    need("Skipping India" in out.getvalue(), f"it doesn't say India was skipped: {out.getvalue()}")
 
 
 def run_without_content_raises_nothing(mod, tmp):
@@ -521,7 +564,9 @@ CHECKS = [table_is_main_less_high_yield_plus_new, own_topics_have_no_source, bul
           apply_writes_only_the_named_topic, cli_refusals_and_content_dir,
           image_sources_win_and_never_stand_in, three_topics_show_the_index_studys_charts, posts_draw_from_tracked_results,
           low_pe_uk_chart_draws_the_uk_leg, dcf_threshold_output_folder, pead_global_run_rewrites_the_tracked_legs,
-          beat_streaks_charts_name_their_events_years, run_without_content_raises_nothing]
+          beat_streaks_charts_name_their_events_years, post_earnings_dip_charts_name_their_events_years,
+          upgrade_cluster_charts_name_their_events_years, upgrade_cluster_skips_a_market_without_upgrades,
+          run_without_content_raises_nothing]
 
 
 def main():
