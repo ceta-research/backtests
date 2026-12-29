@@ -791,9 +791,10 @@ times its limit, and count it under `figure_check` (METHODOLOGY.md, Filing and S
 Rules, has the rule). Of the picks the committed files name that could be checked, it rules out
 177 of 1,386 in graham-net-net (43 of them at over 100 times) and 260 of 3,430 in graham-number
 (3 at over 100 times). The figure matches its own statements to 1% in 68 and 225 of them. For
-the Graham number those are the last two causes; for net-nets 56 of the 68 are the third. Each
-topic's README has the counts per market. These are counts of picks, not of what they did to
-the returns, which only a rerun can show.
+the Graham number those are the last two causes. For net-nets 56 of the 68 are over the limit on
+the statement's own count too, nearly all of them by the third. Each topic's README has the
+counts per market. These are counts of picks, not of what they did to the returns, which only a
+rerun can show.
 
 The check can't see a figure wrong by less than its limit leaves room for. 1468.HK's NCAV is 5
 times too high on its 2018 row and stays, and so does a line that split 2 or 3 for 1 since its

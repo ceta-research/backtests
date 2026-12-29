@@ -5124,8 +5124,9 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
     the statement's shares, and the year-end close in the reporting currency at the year end's own rate. The vendor
     writes 0 for a total it doesn't have: total assets then stand in for current assets, and zero income or equity,
     which can't give a positive Graham number, is no bound. splits holds the forward splits after the year end that the
-    closes show: the ratio, and the day the close falls by it, which can be the bar before the split's own day. Under
-    1.5 for 1 a split looks like any day's move and is left out."""
+    closes show: the ratio, and the day the close falls by it, which can be the bar before the split's own day. A fall
+    goes to the nearest split, and a split takes its first, so a later close never changes an earlier entry. Under 1.5
+    for 1 a split looks like any day's move and is left out."""
     if figure == "grahamNetNet":
         amount, others = "totalCurrentAssets", ["totalAssets"]
         value = """CASE WHEN b.amount > 0 THEN b.amount
@@ -5174,18 +5175,18 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             SELECT symbol, dateEpoch::BIGINT AS day, MAX(numerator / denominator)::DOUBLE AS ratio
             FROM splits_calendar WHERE symbol IN (SELECT symbol FROM fy) AND numerator >= {FIGURE_SPLIT_RATIO} * denominator
             GROUP BY symbol, dateEpoch
-        ), moves AS (
-            SELECT s.symbol, s.day, s.ratio, e.dateEpoch::BIGINT AS split_epoch,
-                   LAG(MAX(e.close)) OVER (PARTITION BY s.symbol, s.day ORDER BY e.dateEpoch) / MAX(e.close) AS fall
-            FROM forward s JOIN stock_eod e ON e.symbol = s.symbol
-                AND e.dateEpoch BETWEEN s.day - {FIGURE_SPLIT_DAYS * 86400} AND s.day + {FIGURE_SPLIT_DAYS * 86400}
-            WHERE e.close > 0 AND isfinite(e.close)
-            GROUP BY s.symbol, s.day, s.ratio, e.dateEpoch
+        ), bars AS (
+            SELECT symbol, dateEpoch::BIGINT AS bar, MAX(close) AS close,
+                   LAG(MAX(close)) OVER (PARTITION BY symbol ORDER BY dateEpoch) AS before
+            FROM stock_eod WHERE symbol IN (SELECT symbol FROM forward) AND close > 0 AND isfinite(close)
+            GROUP BY symbol, dateEpoch
+        ), falls AS (
+            SELECT s.*, e.bar FROM bars e JOIN forward s ON s.symbol = e.symbol
+                AND e.bar BETWEEN s.day - {FIGURE_SPLIT_DAYS * 86400} AND s.day + {FIGURE_SPLIT_DAYS * 86400}
+            WHERE e.before / e.close >= sqrt(s.ratio)
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY s.symbol, e.bar ORDER BY abs(e.bar - s.day), s.day) = 1
         ), breaks AS (
-            SELECT symbol, split_epoch, MAX(ratio) AS ratio FROM (
-                SELECT * FROM moves WHERE fall >= sqrt(ratio)
-                QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, day ORDER BY fall DESC, split_epoch) = 1)
-            GROUP BY symbol, split_epoch
+            SELECT symbol, ratio, MIN(bar) AS split_epoch FROM falls GROUP BY symbol, day, ratio
         ), later AS (
             SELECT k.symbol, k.filing_epoch, k.reported_ccy,
                    list({{'split_epoch': s.split_epoch, 'ratio': s.ratio}}) AS splits
