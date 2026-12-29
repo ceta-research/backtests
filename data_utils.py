@@ -2466,7 +2466,7 @@ def _signal_history(rows, c):
 def _signal_spike(c):
     """SQL for row r against history f. Each in-range date votes for or against, and a tie stays."""
     def vote(px):
-        return f"IF(GREATEST(r.px, {px}) <= {c['spike_ratio']} * LEAST(r.px, {px}), 1, -1)"
+        return f"IF(GREATEST(r.px, {px}) / LEAST(r.px, {px}) <= {c['spike_ratio']}, 1, -1)"
 
     span = c["spike_days"] * LAG_DAY
     votes = [vote("f.px")]
@@ -2476,11 +2476,11 @@ def _signal_spike(c):
                AND ({" + ".join(votes)}) < 0"""
 
 
-def _signal_rejections(con, source, price, row_key, nonbench, c):
+def _signal_rejections(con, source, price, nonbench, c):
     """Populate _sp_drop with one reason per rejected source row, even for duplicate prints."""
     closed = _signal_closed_dates(con, source, nonbench, c)
     con.execute(f"""CREATE TEMP TABLE _sp_rows AS
-        SELECT {row_key} AS rid, symbol, trade_epoch, {price} AS px, COALESCE(volume > 0, FALSE) AS traded,
+        SELECT p.rowid AS rid, symbol, trade_epoch, {price} AS px, COALESCE(volume > 0, FALSE) AS traded,
                CASE WHEN trade_epoch IN (SELECT unnest(?::BIGINT[])) THEN 'closed_day'
                     WHEN {price} IS NULL OR {price} <= 0 THEN 'nonpositive' END AS reason
         FROM {source} p WHERE {nonbench}""", [list(closed)])
@@ -2508,7 +2508,7 @@ def _signal_rejections(con, source, price, row_key, nonbench, c):
         UNION ALL
         SELECT rid, 'stale_quote' FROM quotes
         WHERE NOT before_trade AND age <= {c["quote_days"] * LAG_DAY}
-          AND GREATEST(px, last_px) > {c["quote_ratio"]} * LEAST(px, last_px)
+          AND GREATEST(px, last_px) / LEAST(px, last_px) > {c["quote_ratio"]}
         UNION ALL
         SELECT r.rid, 'spike' FROM early r ASOF JOIN {_signal_history("early", c)} f
           ON r.symbol = f.symbol AND r.trade_epoch > f.trade_epoch
@@ -2535,9 +2535,7 @@ def build_signal_prices(con, bench_symbols, cfg, price="close", source="prices_c
         if name.lower() not in columns:
             raise ValueError(f"{source} is missing {name}")
 
-    # A user column named rowid hides DuckDB's row id. Prints equal on all four inputs share a verdict.
     price = identifier(price)
-    row_key = "p.rowid" if "rowid" not in columns else f"(p.symbol, p.trade_epoch, p.{price}, p.volume)"
     symbols = (str(s).strip() for s in bench_symbols)
     bench = _sql_list(s[1:-1].replace("''", "'") if s.startswith("'") and s.endswith("'") else s for s in symbols)
     nonbench = f"symbol NOT IN ({bench})" if bench else "TRUE"
@@ -2546,9 +2544,9 @@ def build_signal_prices(con, bench_symbols, cfg, price="close", source="prices_c
     # Publish and clean up together so even a failed DROP leaves the previous table intact.
     txn = con.execute("BEGIN TRANSACTION")
     try:
-        stats = _signal_rejections(con, source, price, row_key, nonbench, c)
+        stats = _signal_rejections(con, source, price, nonbench, c)
         con.execute(f"""CREATE OR REPLACE TABLE {table} AS
-            SELECT p.* FROM {source} p ANTI JOIN _sp_drop d ON {row_key} = d.rid""")
+            SELECT p.* FROM {source} p ANTI JOIN _sp_drop d ON p.rowid = d.rid""")
         con.execute(cleanup)
         con.execute("COMMIT")
     except BaseException:

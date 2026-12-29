@@ -245,6 +245,8 @@ def quote_failures(m=du):
     for vol in (0.0, None, -1.0):
         rows = line("A", [10.0] * 3) + [("A", day(3 + i), p, vol) for i, p in enumerate((13.0, 13.01, 7.7, 7.6))]
         same(f, f"quotes about 1.3x, volume {vol}", left_out(m, rows), [("A", day(4), 13.01), ("A", day(6), 7.6)])
+    # 1.3 x 1.4 falls just under 1.82 in floating point
+    same(f, "2680.HK, exactly 1.3x", left_out(m, line("2680.HK", [1.4]) + [("2680.HK", day(1), 1.82, 0.0)]), [])
     return f
 
 
@@ -440,18 +442,19 @@ MUTANTS = {
                           "GROUP BY trade_epoch"),
     "benchmark tested": ("closed days", 'FROM {source} p WHERE {nonbench}"""', 'FROM {source} p"""'),
     "one reference date": ("spikes", '"spike_dates": 5', '"spike_dates": 1'),
-    "one agreeing price suffices": ("spikes", "LEAST(r.px, {px}), 1, -1)", "LEAST(r.px, {px}), {c['spike_dates']}, -1)"),
-    "all prices must agree": ("spikes", "LEAST(r.px, {px}), 1, -1)", "LEAST(r.px, {px}), 0, -1)"),
+    "one agreeing price suffices": ("spikes", "{c['spike_ratio']}, 1, -1)", "{c['spike_ratio']}, {c['spike_dates']}, -1)"),
+    "all prices must agree": ("spikes", "{c['spike_ratio']}, 1, -1)", "{c['spike_ratio']}, 0, -1)"),
     "quotes vote on trades": ("quotes", '_signal_history("trades", c)',
                               '_signal_history("(SELECT * FROM _sp_rows WHERE reason IS NULL)", c)'),
     "rejected trade vouches for quotes": ("quotes", "WHERE NOT spike GROUP BY symbol, trade_epoch",
                                          "GROUP BY symbol, trade_epoch"),
-    "three quarters must agree": ("spikes", "LEAST(r.px, {px}), 1, -1)", "LEAST(r.px, {px}), 1, -3)"),
-    "upward spikes only": ("spikes", "GREATEST(r.px, {px}) <= {c['spike_ratio']} * LEAST(r.px, {px})",
-                          "r.px <= {c['spike_ratio']} * {px}"),
-    "exclusive spike bound": ("spikes", "GREATEST(r.px, {px}) <= ", "GREATEST(r.px, {px}) < "),
+    "three quarters must agree": ("spikes", "{c['spike_ratio']}, 1, -1)", "{c['spike_ratio']}, 1, -3)"),
+    "upward spikes only": ("spikes", "GREATEST(r.px, {px}) / LEAST(r.px, {px})", "r.px / {px}"),
+    "exclusive spike bound": ("spikes", "<= {c['spike_ratio']}, 1", "< {c['spike_ratio']}, 1"),
     "closed dates in history": ("a holiday week", "continue\n        history.append((epoch, traded))",
                                 "pass\n        history.append((epoch, traded))"),
+    "quote bound by product": ("quotes", 'GREATEST(px, last_px) / LEAST(px, last_px) > {c["quote_ratio"]}',
+                               'GREATEST(px, last_px) > {c["quote_ratio"]} * LEAST(px, last_px)'),
     "no check before the first trade": ("lines that never trade", "FROM quotes WHERE before_trade)",
                                         "FROM quotes WHERE FALSE)"),
     "use the early quote test after a halt": ("lines that never trade", "t.trade_epoch IS NULL AS before_trade",
@@ -481,8 +484,8 @@ MUTANTS = {
                               'DATA_CHECKS_V4 = {**DATA_CHECKS_V3, "signal_prices": {},'),
     "always write signal prices": ("config", ' if "signal_prices" in self.cfg else {}', ""),
     "no same-table check": ("refusals", "source.lower() == table.lower() or ", ""),
-    "delete rejected rows from source": ("refusals", "{row_key} = d.rid",
-                                         "{row_key} = d.rid; DELETE FROM {source} WHERE rowid IN (SELECT rid FROM _sp_drop)"),
+    "delete rejected rows from source": ("refusals", "p.rowid = d.rid",
+                                         "p.rowid = d.rid; DELETE FROM {source} WHERE rowid IN (SELECT rid FROM _sp_drop)"),
     "ignore price column": ("price column", "price = identifier(price)", 'price = identifier("close")'),
     "omit spike count": ("stats", "COUNT(*) FROM _sp_drop GROUP BY reason",
                          "COUNT(*) FROM _sp_drop WHERE reason <> 'spike' GROUP BY reason"),
