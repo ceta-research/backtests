@@ -337,7 +337,38 @@ def file_failures():
 
 
 CHECKS = ((SCREEN, screen_failures), (BACKTEST, cointegration_failures))
-MUTANTS = ()   # (name, file, old, new)
+FILTER = """      AND ({non_ordinary_sql("p", cfg=LINE_RULES)}) IS NULL\n"""
+UP, DOWN = "adjClose >= {max_day_factor} * prev_close", "adjClose <= (1.0 / {max_day_factor}) * prev_close"
+COINT = "prices_a, prices_b, trend="
+MUTANTS = (   # (name, file, old, new)
+    ("funds and notes stay", SCREEN, FILTER, ""),
+    ("shells stay", SCREEN, """      AND {screen_not_shell_sql("p.symbol")}\n""", ""),
+    ("BDCs stay", SCREEN, "NOT ILIKE '%business development company%'", "IS NOT NULL"),
+    ("a bank that advises BDCs leaves", SCREEN, "development company%'", "development compan%'"),
+    ("a line with no description leaves", SCREEN, "COALESCE(p.description, '')", "p.description"),
+    ("a fund stands for its company", SCREEN, 'where = f"{US_LINES} AND', 'where = f"p.country = \'US\' AND'),
+    ("a jump up stays", SCREEN, UP, "false"),
+    ("a jump down stays", SCREEN, DOWN, "false"),
+    ("a real 1.5x day leaves", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 1.4"),
+    ("a 2:1 split stays", SCREEN, "MAX_DAY_FACTOR = 1.8", "MAX_DAY_FACTOR = 2.2"),
+    ("a cut result accepted", SCREEN, "timeout=600, strict=True)", "timeout=600, strict=False)"),
+    ("the plan's default memory", SCREEN, "    cr.query = functools.partial(cr.query, **QUERY_OPTIONS)\n", ""),
+    ("a line paired with itself in the count", SCREEN, "n * (n - 1) // 2", "n * n // 2"),
+    ("a file for no pairs", SCREEN, """        print("No candidate pairs found.")\n        return""",
+     """        print("No candidate pairs found.")\n        open(args.output, "w").close()\n        return"""),
+    ("the plain ADF critical value", BACKTEST, "float(critical_values[1])", "-2.867"),
+    ("the 10% critical value", BACKTEST, "float(critical_values[1])", "float(critical_values[2])"),
+    ("B regressed on A", BACKTEST, COINT, "prices_b, prices_a, trend="),
+    ("a statistic at the critical value passes", BACKTEST, 'stats["adf_stat"] < stats', 'stats["adf_stat"] <= stats'),
+    ("the p-value decides", BACKTEST, 'stats["adf_stat"] < stats["eg_crit_5pct"]', 'stats["adf_pvalue"] < 0.05'),
+    ("no half-life filter", BACKTEST, " and passes_half_life(stats)", ""),
+    ("a half-life of 5 or 120 fails", BACKTEST, "MIN_HALF_LIFE_DAYS <= days <= MAX_HALF_LIFE_DAYS",
+     "MIN_HALF_LIFE_DAYS < days < MAX_HALF_LIFE_DAYS"),
+    ("nearly one series has a result", BACKTEST, "if not math.isfinite(adf_stat):", "if False:"),
+    ("a cut price list accepted", BACKTEST, "                strict=True,\n", ""),
+    ("no file for no passing pair", BACKTEST, "    save_results(results, args.output)\n    if not results:",
+     "    if results:\n        save_results(results, args.output)\n    else:"),
+)
 
 
 def main():
@@ -352,7 +383,9 @@ def main():
         if src.count(old) != 1:
             sys.exit(f"test_pairs_cointegration: FAIL (mutant anchor not unique: {name})")
         try:
-            caught = next(iter(checks[path](src.replace(old, new))), None)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                caught = next(iter(checks[path](src.replace(old, new))), None)
         except Exception as e:  # noqa: BLE001  (a mutant that breaks the module is caught)
             caught = f"{type(e).__name__}: {e}"
         if caught is None:

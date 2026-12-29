@@ -11,7 +11,7 @@ Signal interpretation:
     z-score < 0  → A undervalued vs B → LONG A / SHORT B
 
 Usage:
-    # Show top 20 pairs by current z-score magnitude
+    # Check the top 20 pairs by Engle-Granger p-value and show signals by z-score magnitude
     python3 pairs-cointegration/screen.py
 
     # Show top 50 Energy pairs
@@ -66,7 +66,7 @@ def load_cointegrated_pairs(input_path, sector_filter=None, top_n=None):
         print(f"No cointegrated pairs found{msg} in {input_path}")
         sys.exit(0)
 
-    # Sort by ADF p-value (most significant first) as default ranking
+    # Rank pairs by Engle-Granger p-value (most significant first).
     pairs.sort(key=lambda x: float(x.get("adf_pvalue", 1.0)))
 
     if top_n:
@@ -255,7 +255,7 @@ def main():
         type=int,
         default=DEFAULT_TOP_N,
         dest="top_n",
-        help=f"Number of top pairs to check (ranked by ADF significance, default: {DEFAULT_TOP_N})",
+        help=f"Number of top pairs to check (ranked by Engle-Granger p-value, default: {DEFAULT_TOP_N})",
     )
     parser.add_argument(
         "--sector",

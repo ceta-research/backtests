@@ -38,7 +38,17 @@ COLOR_CANDIDATES    = "#aed6f1"   # light blue
 COLOR_COINTEGRATED  = "#1a5276"   # dark blue
 COLOR_MEDIAN_LINE   = "#c0392b"   # red for median line
 
-FOOTER_TEXT = "Data: Ceta Research (FMP warehouse) | US stocks > $1B | Lookback: 252 trading days"
+
+def save_chart(fig, cointegrated, output_path):
+    footer = "Data: Ceta Research (FMP warehouse) | US stocks > $1B"
+    if cointegrated:
+        start = min(r["date_start"] for r in cointegrated)
+        end = max(r["date_end"] for r in cointegrated)
+        footer += f" | {start} to {end}"
+    fig.text(0.5, -0.02, footer, ha="center", fontsize=8, color="#666666")
+    fig.tight_layout()
+    fig.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
 
 
 def load_csv(path, label):
@@ -123,7 +133,7 @@ def chart_pass_rates(candidates, cointegrated, output_path):
     ax.set_ylabel("Pair Count", fontsize=11)
     ax.set_title(
         f"Cointegration Pass Rates by Sector (US)\n"
-        f"ADF p<0.05, Half-life 5-120 days | "
+        f"Engle-Granger 5%, Half-life 5-120 days | "
         f"{total_cand:,} candidates \u2192 {total_coint:,} passed ({overall_rate:.1f}%)",
         fontsize=12, pad=14,
     )
@@ -133,12 +143,7 @@ def chart_pass_rates(candidates, cointegrated, output_path):
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
-    # Footer
-    fig.text(0.5, -0.02, FOOTER_TEXT, ha="center", fontsize=8, color="#666666")
-
-    plt.tight_layout()
-    plt.savefig(output_path, dpi=150, bbox_inches="tight")
-    plt.close()
+    save_chart(fig, cointegrated, output_path)
     print(f"Chart 1 saved: {output_path}")
 
 
@@ -202,12 +207,7 @@ def chart_halflife_distribution(cointegrated, output_path):
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
-    # Footer
-    fig.text(0.5, -0.02, FOOTER_TEXT, ha="center", fontsize=8, color="#666666")
-
-    plt.tight_layout()
-    plt.savefig(output_path, dpi=150, bbox_inches="tight")
-    plt.close()
+    save_chart(fig, cointegrated, output_path)
     print(f"Chart 2 saved: {output_path}")
 
 
