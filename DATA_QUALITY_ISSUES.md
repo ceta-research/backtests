@@ -631,8 +631,8 @@ generalises to any topic that writes per-event CSVs. SQL-only version is Q9 in
 `event-index-recon`, `ma-arbitrage`, `spinoff`) were checked on 2026-08-29.
 Six (`upgrade-cluster`, `pead`, `revenue-surprise`, `pre-earnings`,
 `beat-streaks`, `stock-split`) received guards, chart fixes or
-`RESULTS_PROVENANCE.md` notes the same day; `event-index-recon`,
-`ma-arbitrage` and `spinoff` carry none.
+`RESULTS_PROVENANCE.md` notes the same day. `event-index-recon` got a
+note on 2026-12-29; `ma-arbitrage` and `spinoff` carry none.
 
 ### Backtests were not bit-reproducible until 2026-10-10 (found 2026-08-13)
 

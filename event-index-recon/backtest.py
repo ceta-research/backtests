@@ -6,14 +6,14 @@ S&P 500 and NASDAQ-100 addition/removal effects, 2000-2025.
 Measures cumulative abnormal returns (CAR) around index changes and simulates
 a "long removals at T+21" portfolio strategy to produce CAGR/Sharpe/MaxDD metrics.
 
-Key data note: All three constituent history tables (historical_sp500_constituent,
-historical_nasdaq_constituent, historical_dowjones_constituent) store a snapshot
-'date' field that reflects when FMP last updated the record (e.g., 2025-11-30),
-NOT the historical change date. The actual event date for BOTH additions and
-removals is derived from 'dateAdded' (text field parsed via TRY_STRPTIME).
+Key data note: each constituent history table (historical_sp500_constituent,
+historical_nasdaq_constituent, historical_dowjones_constituent) is a change log. The event
+date for BOTH additions and removals is 'dateAdded' (text, parsed via TRY_STRPTIME): a removed
+stock leaves on the day its replacement joins. The 'date' column has held the change date since
+April 2026, but on some rows it falls a day or more off 'dateAdded', so it isn't used.
 
-For removals: the stock that was removed (removedTicker) was removed on the same
-date its replacement was added. So removal_event_date = dateAdded of the pairing row.
+A row with the same ticker in symbol and removedTicker is a company that left with nobody named
+in its place: a removal, never an addition.
 
 Usage:
     # S&P 500 (default)
@@ -30,8 +30,10 @@ Usage:
 """
 
 import argparse
+import csv
 import json
 import os
+import statistics
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -76,12 +78,41 @@ ALL_INDICES = ["sp500", "nasdaq100"]
 # Phase 1: Fetch events from API
 # ---------------------------------------------------------------------------
 
-def fetch_events(client, table, verbose=False):
-    """Fetch addition and removal events from a constituent history table.
+def log_events(rows):
+    """Addition and removal events in the change log's rows, one per ticker, day and category, oldest first.
 
-    Returns list of dicts with keys: symbol, event_date, category, reason.
-    Both additions and removals use dateAdded as the event date (see module docstring).
+    Each is a dict with keys: symbol, event_date, category, reason.
     """
+    events = {}
+    for row in rows:
+        raw_dt = row.get("event_date")
+        if isinstance(raw_dt, str):
+            evt_date = date.fromisoformat(raw_dt[:10])
+        elif isinstance(raw_dt, datetime):
+            evt_date = raw_dt.date()
+        elif isinstance(raw_dt, date):
+            evt_date = raw_dt
+        else:
+            continue
+
+        added = (row.get("symbol") or "").strip()
+        removed = (row.get("removedTicker") or "").strip()
+        if added == removed:   # the company left and nobody is named in its place
+            added = ""
+        for symbol, category in ((added, "addition"), (removed, "removal")):
+            if symbol:
+                events.setdefault((symbol, evt_date, category), {
+                    "symbol": symbol,
+                    "event_date": evt_date,
+                    "category": category,
+                    "reason": row.get("reason", ""),
+                })
+
+    return sorted(events.values(), key=lambda e: e["event_date"])
+
+
+def fetch_events(client, table, verbose=False):
+    """Fetch addition and removal events from a constituent history table (see log_events)."""
     sql = f"""
         SELECT DISTINCT
             symbol,
@@ -94,58 +125,7 @@ def fetch_events(client, table, verbose=False):
           AND TRY_STRPTIME(dateAdded, '%B %d, %Y') <= '{END_DATE}'
         ORDER BY event_date, symbol, removedTicker, reason
     """
-    rows = client.query(sql, verbose=verbose)
-    if not rows:
-        return []
-
-    events = []
-    seen = set()
-    for row in rows:
-        sym = row.get("symbol")
-        removed = row.get("removedTicker")
-        raw_dt = row.get("event_date")
-        reason = row.get("reason", "")
-
-        if raw_dt is None:
-            continue
-
-        # Parse event date (may come back as string or datetime)
-        if isinstance(raw_dt, str):
-            raw_dt = raw_dt[:10]
-            evt_date = date.fromisoformat(raw_dt)
-        elif isinstance(raw_dt, datetime):
-            evt_date = raw_dt.date()
-        elif isinstance(raw_dt, date):
-            evt_date = raw_dt
-        else:
-            continue
-
-        # Addition event
-        if sym and sym.strip():
-            key = (sym.strip(), evt_date, "addition")
-            if key not in seen:
-                seen.add(key)
-                events.append({
-                    "symbol": sym.strip(),
-                    "event_date": evt_date,
-                    "category": "addition",
-                    "reason": reason,
-                })
-
-        # Removal event (use same dateAdded as event date)
-        if removed and removed.strip():
-            key = (removed.strip(), evt_date, "removal")
-            if key not in seen:
-                seen.add(key)
-                events.append({
-                    "symbol": removed.strip(),
-                    "event_date": evt_date,
-                    "category": "removal",
-                    "reason": reason,
-                })
-
-    events.sort(key=lambda e: e["event_date"])
-    return events
+    return log_events(client.query(sql, verbose=verbose) or [])
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +322,7 @@ def compute_car_summary(results, windows):
                 continue
 
             mean_car = sum(cars) / n
-            median_car = sorted(cars)[n // 2]
+            median_car = statistics.median(cars)
             variance = sum((x - mean_car) ** 2 for x in cars) / (n - 1)
             std = math.sqrt(variance)
             t_stat = (mean_car / (std / math.sqrt(n))) if std > 0 else 0
@@ -359,6 +339,14 @@ def compute_car_summary(results, windows):
             }
 
     return summary
+
+
+def car_by_decade(results, windows):
+    """{"2000s": the compute_car_summary of that decade's events, ...}, by event date."""
+    decades = {}
+    for r in results:
+        decades.setdefault(f"{str(r['event_date'])[:3]}0s", []).append(r)
+    return {decade: compute_car_summary(events, windows) for decade, events in sorted(decades.items())}
 
 
 # ---------------------------------------------------------------------------
@@ -467,6 +455,15 @@ def simulate_removal_portfolio(results, benchmark_etf, prices, calendar,
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
+def write_event_csv(path, event_results):
+    """One line an event, a missing value written as None; the reasons hold commas and line breaks."""
+    headers = list(event_results[0].keys())
+    with open(path, "w", newline="") as f:
+        out = csv.writer(f, lineterminator="\n")
+        out.writerow(headers)
+        out.writerows([str(row.get(h, "")) for h in headers] for row in event_results)
+
 
 def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1):
     """Run the full event study for one index. Returns summary dict."""
@@ -578,6 +575,7 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
         "n_removals": len([r for r in event_results if r["category"] == "removal"]),
         "hold_window_days": HOLD_WINDOW,
         "car_summary": car_summary,
+        "car_by_decade": car_by_decade(event_results, WINDOWS),
         "portfolio_simulation": {
             "strategy": f"Long removals at T+{HOLD_WINDOW}",
             "entry": f"T+{entry_offset}",
@@ -621,11 +619,7 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
         # Save event-level CSV
         csv_path = os.path.join(output_dir, f"event_returns_{slug}.csv")
         if event_results:
-            headers = list(event_results[0].keys())
-            with open(csv_path, "w") as f:
-                f.write(",".join(headers) + "\n")
-                for row in event_results:
-                    f.write(",".join(str(row.get(h, "")) for h in headers) + "\n")
+            write_event_csv(csv_path, event_results)
             print(f"  Event returns saved to {csv_path}")
 
     return result
