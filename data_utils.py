@@ -5129,8 +5129,8 @@ def prior_fy_sql(table, current, cols, order, min_days=PRIOR_FY_MIN_DAYS, max_da
 
 def year_chain_sql(source, cols, order, years=1):
     """CTEs that read each line's newest FY row and the `years` before it from the CTE `source` (unranked rows: symbol,
-    filing_epoch, reportedCurrency and cols, no rn or curr_ccy), to paste after it. Each earlier year is prior_fy_sql's for the year after it.
-    The last, year_chain, has one row a line: symbol, each column as <col>_0 (the newest year) to <col>_<years>, and
+    filing_epoch, reportedCurrency and cols, no rn or curr_ccy), to paste after it. Each earlier year is prior_fy_sql's
+    for the year after it. The last, year_chain, has one row a line: symbol, each column as <col>_0 (the newest year) to <col>_<years>, and
     prior_guard: NULL when every year pairs, else the PRIOR_GUARD_REASONS reason of the first that doesn't, with _fy1 (the
     year before the newest) to _fy<years> after it when years is over 1. Two rows of one newest day: `order`, then the
     currency, decide."""

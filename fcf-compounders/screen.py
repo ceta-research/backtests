@@ -3,9 +3,10 @@
 
 The backtest ranks up to 30 securities by highest return on invested capital
 (ROIC), using annual figures readable under lag rule lr-3-listed (METHODOLOGY.md,
-Filing Lag). Free cash flow (FCF) must be positive in the latest fiscal year
-and the five before it and grow in at least four of the five year-over-year comparisons. ROIC and
-operating margin must each exceed 15%, and market cap must exceed the leg's floor.
+Filing Lag). Free cash flow (FCF) must be positive in the latest fiscal year and
+the five before it and grow in at least four of the five year-over-year
+comparisons. ROIC and operating margin must each exceed 15%, and market cap must
+exceed the leg's floor.
 
 The backtest rebalances annually on July 1. On another day the screen shows
 what a rebalance would pick from that day's filings.
