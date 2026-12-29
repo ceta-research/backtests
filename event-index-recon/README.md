@@ -99,7 +99,7 @@ TRIM(symbol) IS DISTINCT FROM TRIM(removedTicker)   -- the additions
 - **By last trade.** The study reads no bar after a ticker's last trade. An event whose last trade came before T+0 is dropped, and one whose stock stops trading later has no return from then on: HOT, ABMD, and ATVI's NASDAQ-100 removal at T+63. A halted stock trades again, so its bars and its loss stay in.
 - An event left out counts in no window, no decade and not in the portfolio. `excluded_events` in each `results_*.json` lists those left out by name or by rule, with the reason.
 
-Spin-offs stay in when T+0 is their last when-issued day, since those are real trades: LILAK's was one price on 212 shares. The S&P 500 has 21 such additions: ZBH, AMP, WU, TEL, DFS, PM, MPC, XYL, PSX, NWSA, ALLE, PYPL, DOW, CTVA, CARR, OTIS, VNT, OGN, GEHC, VLTO and GEV. Without them the T+5 mean is -0.62% (t -2.66) and the T+21 mean -1.66% (t -3.53), and the same windows are significant.
+Spin-offs stay in when T+0 is their last when-issued day, since those are real trades: LILAK's was one price on 212 shares. The S&P 500 has 22 such additions: FLR, ZBH, AMP, WU, TEL (2007), DFS, PM, MPC, XYL, PSX, NWSA, ALLE, PYPL, DOW, CTVA, CARR, OTIS, VNT, OGN, GEHC, VLTO and GEV. Without them the T+5 mean is -0.65% (t -2.80) and the T+21 mean -1.68% (t -3.57), and the same windows are significant.
 
 The list also covers four events that today's prices would add: KMG (2006), XOXO (2001), CPWR (2011) and SOV (2009). A new event, or one whose date the change log moves past its listed days, needs the same check.
 
