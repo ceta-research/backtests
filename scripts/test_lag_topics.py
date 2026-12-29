@@ -1003,11 +1003,11 @@ SHAPE = {"trending-value": trending, "rising-yield": rising_yield, "dividend-gro
                                          {"operatingCashFlow": -1e9}),
          "garp": growth_screen({"priceToEarningsGrowthRatio": 1.0, "priceToEarningsRatio": 20.0}),
          "small-cap": small_cap(growth_screen({})), "revenue-accel": growth_screen({}), "cash-conversion": cycling,
-         # Net income up 20% a year and halved every fourth, offset by the line: of L0 to L3, L0 alone has the
+         # Net income up 20% a year and halved every fifth, offset by the line: of L0 to L3, L0 alone has the
          # streak without the us scenario's probe, and L3 alone with its own.
          "earnings-consistency": every_third(
              yearly(held({"key_metrics": {"returnOnEquity": 0.2}}), "income_statement", "netIncome",
-                    lambda k: 0.5 if k % 4 == 3 else 1.2),
+                    lambda k: 0.5 if k % 5 == 4 else 1.2),
              "financial_ratios", {"debtToEquityRatio": 0.5}, {"debtToEquityRatio": 3.0}),
          # Free cash flow up 30% a year and halved every third, offset by the line: five years in a row hold one fall
          # (the line passes) or two (it fails).
@@ -1081,7 +1081,7 @@ STALE = {"revenue-accel": (5 * 365 - 1, {("income_statement",): 3, ("financial_r
          "earnings-consistency": (5 * 365 - 1, {("income_statement",): 4, ("financial_ratios",): 1}),
          "sector-pe-compression": (int(5 * 365.25), {("financial_ratios", "key_metrics"): 3})}
 # The leg's years of FY rows, where a topic needs more than four: a book without the probe's year too.
-YEARS = {"earnings-consistency": 5, "margin-expansion": 5, "pe-compression": 5, "fcf-compounders": 7,
+YEARS = {"earnings-consistency": 5, "margin-expansion": 6, "pe-compression": 5, "fcf-compounders": 7,
          "equity-growth": 7}
 SELECT = {"piotroski": lambda mod, exchanges: (mod.screen_and_score, {}),
           # The prices pick from these scores: no FY row is read after them.
@@ -1333,14 +1333,14 @@ def split_year(mod, topic):
     days date them. While only one of the two is public on D the book is the one without that year's rows of both,
     never one table's year beside another year of the other; once both are, it is the one with them. A second row of
     the second table 60 days before each year's then leaves the book as it is, and so does a balance sheet a day after.
-    ocf-growth reads the net income row nearest its cash-flow year: one filed on D that ends on the cash-flow row's own day
+    ocf-growth reads the net income row nearest its cash-flow year: one filed on D that ends a day nearer than the year's own
     changes the book, and one filed the day after D, or farther off than the year's own, leaves it as it is."""
     full, last = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     pair = first, other = SPLIT_TABLES.get(topic, ("income_statement", "balance_sheet"))
     for t in {"key_metrics", "financial_ratios"} - set(pair):   # the cap and the ratios stay the year before's
         full[t] = [r for r in full[t] if r["date"] != last.isoformat()]
     without = {**full, **{t: [r for r in full[t] if r["date"] != last.isoformat()] for t in pair}}
-    late, early = D - timedelta(days=104), last - timedelta(days=1)
+    late, early = D - timedelta(days=104), last - timedelta(days=2)
     for what, end, filed, both in ((f"only the {first} rows", late, last + timedelta(days=50), False),
                                    (f"only the {other} rows", early, D + timedelta(days=1), False),
                                    ("both", early, last + timedelta(days=50), True)):
@@ -1356,11 +1356,12 @@ def split_year(mod, topic):
     if topic not in SPLIT_TABLES:   # each sheet on its year's end, so one a day later is newer
         rows, days = {**rows, other: full[other]}, (-60, 1)
         got = book(mod, topic, rows, ["NYSE"], 0)
+    nearer = last - timedelta(days=1)
     second = [{**r, **{k: 1000 * v for k, v in r.items() if isinstance(v, float)}, "date": e.isoformat(), "dateEpoch": ep(e)}
               for r in rows[matched] for d in days for e in [date.fromisoformat(r["date"]) + timedelta(days=d)]]
     two = book(mod, topic, {**rows, matched: rows[matched] + second}, ["NYSE"], 0)
     check(got and two == got, f"{topic}: with other {matched} rows {days} days from each year's, the book is {two}, and without {got}")
-    for end, wait, read in ((early, 0, True), (early, 1, False), (last + timedelta(days=1), 0, False)) if topic == "ocf-growth" else ():
+    for end, wait, read in ((nearer, 0, True), (nearer, 1, False), (last + timedelta(days=1), 0, False)) if topic == "ocf-growth" else ():
         filed = (D + timedelta(days=wait)).isoformat()
         extra = [{**r, "date": end.isoformat(), "dateEpoch": ep(end), "netIncome": 1000 * r["netIncome"], "filingDate": filed,
                   "acceptedDate": filed} for r in rows[matched] if r["date"] == last.isoformat()]

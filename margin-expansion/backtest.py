@@ -410,8 +410,6 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year):
     n = len(valid)
     if n == 0:
         return {"universe": universe_name, "error": "No valid periods"}
-    if n == 1:
-        return {"universe": universe_name, "error": "Metrics require at least two valid periods"}
 
     spy_returns = [p["spy_return"] for p in valid]
 

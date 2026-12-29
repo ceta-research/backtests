@@ -30,8 +30,12 @@ from cr_client import CetaResearch
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold
 from data_utils import year_chain_sql
 
+# TTM-based screen for live signal.
+# The earnings streak is computed from income_statement FY rows (not TTM),
+# because EPS growth requires annual comparison points.
 SCREEN_SQL_TEMPLATE = """
 WITH
+-- All FY netIncome filings; year_chain has a row per symbol, _0 the newest year to _3
 fy_income AS (
     SELECT symbol, netIncome, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
     FROM income_statement

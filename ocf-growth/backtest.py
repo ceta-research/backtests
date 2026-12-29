@@ -116,7 +116,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
               AND growthOperatingCashFlow IS NOT NULL
               AND {sym_filter_sql}
         """, "cash flow growth (OCF, FCF)"),
-        # 3. Net income for the matched cash-flow year and its prior FY.
+        # 3. Net income (FY). The warehouse income_statement_growth table lost its historical rows
+        # (only the most recent fiscal year is populated), so screen_stocks computes the growth from
+        # these rows, using FMP's (curr-prev)/prev convention.
         ("income_cache", f"""
             SELECT symbol, netIncome, reportedCurrency,
                    dateEpoch as filing_epoch, period
