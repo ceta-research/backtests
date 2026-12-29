@@ -171,8 +171,9 @@ ID identifies a run that's already been submitted.
 `submit_query()` accepts the same execution settings as `query()`. On
 `get_query_result()`, `timeout` controls polling, with 30 extra seconds for overhead.
 The client checks the query and then its file several times in the first 10 seconds
-of each wait, then every 5 seconds. It waits out short rate limits on the download
-link and raises `CetaResearchError` for waits over 120 seconds, such as a daily cap.
+of each wait, then every 5 seconds. It keeps to every 5 seconds while the key has few
+calls left in the minute. It waits out short rate limits on the download link and raises
+`CetaResearchError` for waits over 120 seconds, such as a daily cap.
 If polling raises `QueryTimeoutError` or the transfer breaks, retry with the same ID while the
 result is available. If the task fails, times out on the server or gets cancelled,
 the client raises `QueryFailedError`. Calling `submit_query()` again starts a new run.
