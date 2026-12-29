@@ -58,7 +58,6 @@ from functools import partial
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
-from window_backtest import leg_report
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
@@ -890,7 +889,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
         offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
         dc=dc, ur=ur, build_output=build_output,
         run_backtest=partial(run_backtest, ur=ur, guard=guard, yields=yields, fx=fx),
-        report=partial(leg_report, con, _report, ur, guard, yields, lag, fx, use_costs),
+        report=partial(_report, ur, guard, yields, lag, fx, use_costs),
         title="Rising Yield", table=dict(label="RisingYld", width=10, rule=40))
 
 

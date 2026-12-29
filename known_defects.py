@@ -6,7 +6,6 @@ from datetime import date, datetime, timedelta
 
 from known_defect_ranges import RANGES
 
-
 _EPOCH = date(1970, 1, 1)
 _UNTRADED = "(volume IS NULL OR volume <= 0)"
 
@@ -29,12 +28,9 @@ def _day(value):
 def _day_sql(column, dtype):
     if dtype == "TIMESTAMP WITH TIME ZONE":
         return f"timezone('UTC', {column})::DATE"
-    if dtype == "DATE" or dtype.startswith("TIMESTAMP") or dtype == "VARCHAR":
+    if dtype.startswith(("DATE", "TIMESTAMP", "VARCHAR")):
         return f"{column}::DATE"
-    # DuckDB's integer division truncates toward zero, including before 1970.
-    epoch = f"floor({column})::BIGINT" if dtype in ("FLOAT", "DOUBLE") or dtype.startswith("DECIMAL") else column
-    days = f"{epoch} // 86400 - ({epoch} % 86400 < 0)::INT"
-    return f"DATE '1970-01-01' + ({days})::INT"
+    return f"DATE '1970-01-01' + ({column}::BIGINT // 86400)::INT"
 
 
 def _by_symbol():
@@ -175,8 +171,6 @@ def leave_out_rows(rows, client, record=None):
 
 def results_block(con):
     """Summarize distinct days by range and symbol in the order the ranges were applied."""
-    if not hasattr(con, "execute"):
-        return {}
     if not con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = 'known_defects_left_out'").fetchone():
         return {}
     counts = con.execute("""

@@ -51,9 +51,10 @@ Gates:
                yield SQL in its live screen, or is listed in YIELD_PENDING
  20 FIRSTBAR   every backtest is in FIRST_BAR_TOPICS, on lag rule lr-3-listed, or in FIRST_BAR_EXEMPT, on lr-3 or on
                none; pairs_universe.py runs lr-3. Age limits use public_epoch.
- 21 DEFECTS    every backtest puts known_defects.results_block, read while its connection is open, in what it
-               writes (window_backtest.run_leg does it for the topics that run there), or is in DEFECTS_EXEMPT; a
-               file that reads stock_eod rows without query_parquet leaves the known-defect rows out itself
+ 21 DEFECTS    every backtest, and every script beside one that calls its run_backtest, puts
+               known_defects.results_block, read while its connection is open, in what it writes
+               (window_backtest.run_leg does it for the topics that run there), or is in DEFECTS_EXEMPT; a file
+               that reads stock_eod rows without query_parquet leaves the known-defect rows out itself
 
 Usage:  python3 scripts/verify_floor_guard.py
 """
@@ -1859,6 +1860,13 @@ def _reads_eod_directly(tree):
     return False
 
 
+def defects_runners(root):
+    """{path: source} of the scripts beside a backtest that run its run_backtest and write a leg themselves."""
+    sources = {str(p.relative_to(root)): p.read_text() for p in sorted(root.glob("*/*.py"))
+               if p.name != "backtest.py" and p.parent.name != "scripts"}
+    return {name: src for name, src in sources.items() if re.search(r"\brun_backtest\(", src)}
+
+
 def defects_census(files, exempt):
     """Gate 21's problems as (backtest, reason) pairs."""
     out = [(name, "exempt, but no such backtest") for name in sorted(exempt.keys() - files.keys())]
@@ -1867,10 +1875,12 @@ def defects_census(files, exempt):
             continue
         tree = ast.parse(src)
         blocks = _defects_blocks(tree)
-        shared = re.search(r"^from window_backtest import\b", src, re.M) and re.search(r"\brun_leg\(", src)
+        shared = re.search(r"^import window_backtest$|^from window_backtest import\b", src, re.M) and re.search(r"\brun_leg\(", src)
         if not blocks and not shared:
             out.append((name, "writes no known_defects.results_block"))
         out += [(name, f"line {line}: {why}") for line, why in blocks if why]
+        if blocks and not re.search(r"^import known_defects$", src, re.M):
+            out.append((name, "calls known_defects without importing it"))
         if _reads_eod_directly(tree) and not any(_defects_call(n, "leave_out", "leave_out_rows") for n in ast.walk(tree)):
             out.append((name, "reads stock_eod without query_parquet and leaves no known-defect row out"))
     return out
@@ -3433,13 +3443,14 @@ def main():
             fails.append(("gate 20 census probe", label))
 
     # ---- gate 21: known-defect rows left out and listed
-    bad21 = defects_census({**files19, "window_backtest.py": (ROOT / "window_backtest.py").read_text()}, DEFECTS_EXEMPT)
-    print(f"21 DEFECTS    {len(files19) - len(DEFECTS_EXEMPT)} backtests, {len(DEFECTS_EXEMPT)} exempt, {len(bad21)} problems")
+    files21 = {**files19, "window_backtest.py": (ROOT / "window_backtest.py").read_text(), **defects_runners(ROOT)}
+    bad21 = defects_census(files21, DEFECTS_EXEMPT)
+    print(f"21 DEFECTS    {len(files21) - len(DEFECTS_EXEMPT)} files that write a leg, {len(DEFECTS_EXEMPT)} exempt, {len(bad21)} problems")
     for b in bad21:
         print("    DEFECTS:", b)
     fails += [("known defects", b) for b in bad21]
 
-    own21 = "def run(con):\n    out = {**known_defects.results_block(con)}\n    con.close()\n    return out\n"
+    own21 = "import known_defects\ndef run(con):\n    out = {**known_defects.results_block(con)}\n    con.close()\n    return out\n"
     direct21 = 'def fetch(client):\n    return client.query("SELECT * FROM stock_eod")\n'
     clean21 = {"own": own21, "leg": "from window_backtest import run_leg\nrun_leg(con)\n", "etf": direct21,
                "early": own21.replace("    out", "    if not con:\n        con.close()\n        return\n    out"),
@@ -3451,6 +3462,7 @@ def main():
         print(f"    SELF-TEST FAIL: gate 21 faults a clean census: {problems}")
         fails.append(("gate 21 false positive", problems))
     for label, src in (
+            ("no import", own21.replace("import known_defects\n", "")),
             ("no block", "def run(con):\n    con.close()\n"),
             ("window_backtest imported, run_leg not called", "from window_backtest import run_leg\n"),
             ("a block read after the close", own21.replace("    out", "    con.close()\n    out")),

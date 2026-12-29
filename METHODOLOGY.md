@@ -1181,6 +1181,15 @@ FMP's EOD price data contains phantom rows on non-trading days (exchange holiday
 
 **Mitigation (warehouse layer):** The data pipeline cleanup worker detects and removes rows with extreme day-over-day ratios (>5x threshold).
 
+### Known-Defect Rows
+
+Some rows of `stock_eod` are known to be wrong and can't be repaired from the data, such as a Johannesburg line's adjusted close on a second adjustment factor. `known_defect_ranges.py` lists them by line, first day and last day, each range taking every row or only those without volume. It is generated from the register behind [DATA_QUALITY_ISSUES.md](DATA_QUALITY_ISSUES.md), "Known defects in FMP's data", which gives the reason for each range.
+
+- **What happens.** `known_defects.leave_out` deletes these rows from a price table as soon as it is loaded, before the data checks, the oscillation filter or an entry price reads one. No price is filled in: an entry or exit moves to the window's next bar, and a line with none left takes the missing-price path. A last-traded-price fill skips the rows too.
+- **What the results say.** A run that left rows out lists them under `known_defects`: the range's `id`, `first`, `last` and `rows`, and for each line the number of days left out. The ids are in `known_defect_ranges.py`. A run that held none of these rows writes no such key. pairs-cointegration, whose output is a CSV, prints the list.
+- **Which topics.** Every backtest except sector-correlation and sector-pe-compression, which hold a fixed list of US sector ETFs, and gap-up-scalp, which reads NSE prices computed at the source. Gate 21 of `scripts/verify_floor_guard.py` keeps it so.
+- **Limits.** A figure the API computes over raw rows, such as a liquidity median, a count of bars or check M's price factor, still includes them. A results file committed before this rule keeps its old figures until its topic is rerun, and a runner's resume keeps such a leg as it is: delete the leg's file first. ABG.JO, TSG.JO, SNT.JO and TKG.JO have entries in `FACTOR_HAND` from before these ranges, so review those entries at 52-week-high's next rerun.
+
 ### Benchmark Limitations
 
 **SPY for non-US:** The S&P 500 (SPY) is used as the primary benchmark for all strategies, even those on non-US exchanges. This provides consistency but introduces two issues:

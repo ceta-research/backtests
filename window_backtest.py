@@ -172,11 +172,6 @@ def _print_years(annual, partial_year, benchmark_name, *, label, width=12, bench
               f"{ar['benchmark']*100:>{bench_width-1}.1f}% {ar['excess']*100:>+9.1f}%")
 
 
-def leg_report(con, report, *args):
-    """Read the leg's rule counts and excluded days together after its last fill."""
-    return {**report(*args), **known_defects.results_block(con)}
-
-
 def run_leg(cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
             offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name,
             t0, *, dc, run_backtest, build_output, report, title, table, ur=None):
@@ -244,6 +239,7 @@ def run_leg(cr, con, exchanges, universe_name, frequency, use_costs, risk_free_r
                        "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
         output["data_checks"] = dc.block()
         output.update(blocks)
+        output.update(known_defects.results_block(con))
         if ur is not None:
             same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)
             if same_bars_block:

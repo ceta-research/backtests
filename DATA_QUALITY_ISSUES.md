@@ -16,14 +16,14 @@ Generated from our register of known defects in FMP's data. The register is kept
 ### South African adjusted closes switch between two adjustment factors on consecutive days
 
 - Data: `fmp.stock_eod.adjClose`
-- Scope: JNB (Johannesburg) lines, mostly 2003 to 2018; 52 lines on days without trades
+- Scope: JNB (Johannesburg) lines, mostly 2003 to 2018; 54 lines on days without trades
 - Status: open
 - Known since: 2026-04-09
-- Last checked: 2026-12-26
-- Next check: 2027-03-26
+- Last checked: 2026-12-29
+- Next check: 2027-03-29
 - Reported to FMP: Not yet
 - What it does: On Johannesburg (JNB) lines, mostly from 2003 to 2018, the adjusted close of some days uses another adjustment factor than the days around it, so a single day can read as a jump of up to several times the price that reverses the next day. Most of these days had no trades, and many were public holidays. FMP's live data no longer shows this on the lines checked, but the table still holds the older rows.
-- What to do: First drop the bars with no volume, but only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years. Then drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. The other way round, the filter drops about twice as many good bars, since it takes good bars near a wrong one for the spike.
+- What to do: First drop the bars with no volume, but only where the line traded on at least a tenth of that year's days: some Johannesburg ETFs and indices, such as STX40, carry real daily prices at zero volume for years. Then drop one-day spikes that revert (the oscillation filter in data_utils), and cap single-period returns. The other way round, the filter drops about twice as many good bars, since it takes good bars near a wrong one for the spike. On 15 dates, such as 2 January 2013, many lines are wrong although they traded: leave those days out. The backtests here leave out both groups.
 
 ### Some Indian dividend rows are about 86 times too large
 
@@ -111,15 +111,15 @@ Generated from our register of known defects in FMP's data. The register is kept
 
 ### Some US lines switch between two price scales from one day to the next
 
-- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`, `fmp.stock_prices_non_split_adjusted_daily`
-- Scope: At least HUBB, RLI, UVV, HBAN, TM and SJW, mostly 1972 to 1990, NGLOY 2005 to 2024 and HWM-P 2014 to 2017; 271 lines checked
+- Data: `fmp.stock_eod`, `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`, `fmp.stock_prices_non_split_adjusted_daily`
+- Scope: At least HUBB, RLI, UVV, HBAN, TM and SJW, mostly 1972 to 1990, NGLOY 2005 to 2024 and HWM-P 2014 to 2021; 271 lines checked
 - Status: open
 - Known since: 2026-12-26
-- Last checked: 2026-12-27
-- Next check: 2027-03-27
+- Last checked: 2026-12-29
+- Next check: 2027-03-29
 - Reported to FMP: Not yet
 - What it does: Some lines jump to a second price scale for a day or some weeks and back again, often on a day without trades. RLI closes at 0.0525, 0.1050 and 0.0525 on 3, 4 and 5 September 1974, and TM at 4.85, 3.30 and 4.85 on 18, 19 and 20 March 1980. SJW shows it only in the dividend-adjusted prices, the other seven in every daily price table that holds those years.
-- What to do: On these US lines, drop days without volume first. Then look for a move over 18% that the opposite move undoes within 40 trading days, and leave that stretch out, or leave the line out of a test that covers those years.
+- What to do: On these US lines, drop days without volume first. Then look for a move over 18% that the opposite move undoes within 40 trading days, and leave that stretch out, or leave the line out of a test that covers those years. The backtests here leave out NGLOY from 28 September 2005 to 24 May 2024, where some stretches last for years, HWM-P from 22 September 2014 to 21 September 2021, and the days without volume up to 1990 of HUBB, RLI, UVV, HBAN, TM, LEN and EFX.
 
 ### Dividend-adjusted prices of some US lines jump far more in a day than the price itself
 
@@ -135,27 +135,27 @@ Generated from our register of known defects in FMP's data. The register is kept
 
 ### Daily prices of some US lines aren't adjusted for an old split or spin-off
 
-- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`
+- Data: `fmp.stock_eod`, `fmp.stock_prices_daily`, `fmp.stock_prices_dividend_adjusted_daily`
 - Scope: At least MO 2008, NX 2008, EFX 2001, LEN 1997 and TRV 1986, one day each; 271 lines checked
 - Status: open
 - Known since: 2026-12-26
-- Last checked: 2026-12-27
-- Next check: 2027-03-27
+- Last checked: 2026-12-29
+- Next check: 2027-03-29
 - Reported to FMP: Not yet
-- What it does: On some lines the price falls by 40% to 70% on the day of an old split or spin-off, because the earlier prices were not adjusted for it. MO goes from 73.83 to 22.20 on 31 March 2008. The dividend-adjusted price has the same fall, except on NX.
-- What to do: Check a one-day fall over 35% against the company's own history before you use it, and read it as a loss only when no split or spin-off explains it.
+- What it does: On some lines the price falls by 40% to 70% on the day of an old split or spin-off, because the earlier prices were not adjusted for it. MO goes from 73.83 to 22.20 on 31 March 2008. The dividend-adjusted price has the same fall, except on NX. In the end-of-day table (stock_eod), of these five lines only NX is wrong: its adjusted close jumps from 3.36 to 13.31 on 24 April 2008, when its close goes from 14.97 to 16.37.
+- What to do: Check a one-day fall over 35% against the company's own history before you use it, and read it as a loss only when no split or spin-off explains it. The backtests here start NX on 24 April 2008.
 
 ### The first prices of 1970 stand on another scale than later ones on four lines
 
-- Data: `fmp.stock_prices_daily`, `fmp.stock_prices_non_split_adjusted_daily`, `fmp.stock_prices_dividend_adjusted_daily`
+- Data: `fmp.stock_eod`, `fmp.stock_prices_daily`, `fmp.stock_prices_non_split_adjusted_daily`, `fmp.stock_prices_dividend_adjusted_daily`
 - Scope: CTY.L, BGCG.L, NX and MO, 1970-01-01 to 1970-03-10; 271 lines checked; BGCG.L also up to 1995-06-08
 - Status: open
 - Known since: 2026-12-26
-- Last checked: 2026-12-27
-- Next check: 2027-03-27
+- Last checked: 2026-12-29
+- Next check: 2027-03-29
 - Reported to FMP: Not yet
-- What it does: Up to 10 March 1970 four lines stand on another price scale than afterwards. MO closes at 0.084 that day and at 0.333 the next. For the other three FMP has no later price until 1995 (CTY.L), 2020 (BGCG.L) and 1980 (NX). The table keeps older rows for them that start on 5 March 1973, and against those CTY.L goes from 923 to 13.13, BGCG.L from 425 to 6.52 and NX from 0.35 to 1.32. BGCG.L also doubles on 9 June 1995, from 76.75 to 153.50: a 2 for 1 split is listed that day, but the price itself didn't fall.
-- What to do: Start MO on 11 March 1970, CTY.L and NX on 5 March 1973, and BGCG.L on 9 June 1995.
+- What it does: Up to 10 March 1970 four lines stand on another price scale than afterwards. MO closes at 0.084 that day and at 0.333 the next. For the other three FMP has no later price until 1995 (CTY.L), 2020 (BGCG.L) and 1980 (NX). The table keeps older rows for them that start on 5 March 1973, and against those CTY.L goes from 923 to 13.13, BGCG.L from 425 to 6.52 and NX from 0.35 to 1.32. BGCG.L also doubles on 9 June 1995, from 76.75 to 153.50: a 2 for 1 split is listed that day, but the price itself didn't fall. Of all this, the end-of-day table (stock_eod), which starts on 17 December 1970, has only that last step, and CTY.L switches there between about 10 and 950 until 28 January 1977.
+- What to do: Start MO on 11 March 1970, CTY.L and NX on 5 March 1973, and BGCG.L on 9 June 1995. In the end-of-day table, start CTY.L on 31 January 1977. The backtests here leave out BGCG.L's earlier rows; none of them reads a price from before 1984.
 <!-- END fmp-known-defects -->
 
 ---

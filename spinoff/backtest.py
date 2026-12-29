@@ -435,7 +435,7 @@ def save_results(results, metrics, output_dir, execution_model="Event-date close
     print(f"  Saved {csv_path}")
 
     # --- parent_vs_child.json (legacy format for content compatibility) ---
-    pvc = dict(defects or {})
+    pvc = {}
     for w in WINDOWS:
         pvc[f"T+{w}"] = {}
         for cat in ["parent", "child"]:

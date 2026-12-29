@@ -1024,7 +1024,7 @@ class LtpExits:
         return out
 
     def _clean_traded_bars(self, tmp, remote):
-        # T rule 2: a line that traded inside its LTP window loses its zero-volume rows
+        """T rule 2: a line that traded inside its LTP window loses its zero-volume rows; rule S after it."""
         day_end = lambda d: utc_epoch(d + timedelta(days=1))
         tmp.execute("CREATE TABLE ltp_win(symbol VARCHAR, lo BIGINT, hi BIGINT)")
         tmp.executemany("INSERT INTO ltp_win VALUES (?, ?, ?)",

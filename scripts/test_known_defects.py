@@ -58,15 +58,17 @@ class Client:
     """Runs SQL on a local stock_eod of (symbol, day, adjClose, close, volume), parquet like the API."""
 
     def __init__(self, bars=(), fail=None):
-        self.src, self.sqls, self.fail = duckdb.connect(), [], fail
+        self.src, self.sqls, self.fail, self.strict = duckdb.connect(), [], fail, None
         self.src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, dateEpoch BIGINT, adjClose DOUBLE,"
                          " close DOUBLE, volume DOUBLE)")
         self.src.execute("CREATE TABLE delisted_companies(symbol VARCHAR, delistedDate DATE)")
         for s, d, adj, close, vol in bars:
-            self.src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)", [s, d.isoformat(), ep(d), adj, close, vol])
+            self.src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, ?, ?)",
+                             [s, d.isoformat(), ep(d), adj, close, vol])
 
-    def query(self, sql, format="json", **_):
+    def query(self, sql, format="json", strict=False, **_):
         self.sqls.append(sql)
+        self.strict = strict
         if self.fail:
             raise self.fail
         if format != "parquet":
@@ -105,7 +107,7 @@ SPAN = rng("2012-03-01", "2012-03-05")
 
 
 def a_covered_row_goes_and_is_listed():
-    """T1, T2, T5: both ends are inside, a bar late on the last UTC day too; the days either side and other lines stay."""
+    """T1, T2, T5: both ends are in, a bar late on the last UTC day too; the days either side and other lines stay."""
     con = table([("BAD", ep(d, h), 10.0, 5.0) for d, h in zip(D, (23, 0, 0, 0, 0, 23, 0))]
                 + [("GOOD", ep(d), 10.0, 5.0) for d in D])
     with ranges(SPAN):
@@ -117,9 +119,10 @@ def a_covered_row_goes_and_is_listed():
 
 
 def days_are_utc_in_any_zone():
-    """T3: an epoch, DATE, TIMESTAMP or dateEpoch column gives the same rows whatever DuckDB's session zone is."""
+    """T3: an epoch, dateEpoch, DATE or TIMESTAMP column (with a zone or without) gives the same rows whatever DuckDB's session zone is."""
     cases = {"trade_epoch BIGINT": [ep(d) for d in D], "dateEpoch BIGINT": [ep(d) for d in D], "trade_date DATE": D,
-             "trade_date TIMESTAMP": [datetime(d.year, d.month, d.day, 21) for d in D]}
+             "trade_date TIMESTAMP": [datetime(d.year, d.month, d.day, 21) for d in D],
+             "trade_date TIMESTAMPTZ": [datetime(d.year, d.month, d.day, 21, tzinfo=timezone.utc) for d in D]}
     for zone in ("UTC", "Pacific/Auckland", "America/Los_Angeles"):
         for column, days in cases.items():
             con = duckdb.connect()
@@ -149,7 +152,8 @@ def untraded_rows_go_traded_rows_stay():
         con = table([(s, ep(d), a) for s, d, a, _, _ in bars], bare)
         kd.leave_out(con, "px", client)
         same((left(con), len(client.sqls)), (want, 1), "a table without volume, one question to the source")
-        check("GOOD" not in client.sqls[0], "the source is asked about the covered lines only")
+        check("'BAD'" in client.sqls[0] and "GOOD" not in client.sqls[0], "it asks about the covered lines only")
+        check(client.strict, "a lookup the plan's row cap cut must raise")
         same(kd.results_block(con), {"known_defects": [block("untraded", {"BAD": 3})]}, "the block, from the source")
 
         con = table([(s, ep(d), a) for s, d, a, _, _ in bars], bare)
@@ -232,15 +236,16 @@ def the_first_range_takes_a_shared_row():
 
 def rows_as_dicts():
     """leave_out_rows: the same rule for rows a topic reads as JSON; the record is optional."""
+    days = [D[0].isoformat(), D[1].isoformat() + "T00:00:00", D[5], D[6]]
     rows = [{"symbol": s, "trade_date": d, "adjClose": 10.0, "n": n}
-            for s in ("BAD", "GOOD") for n, d in enumerate([D[0].isoformat(), D[1].isoformat() + "T00:00:00", D[5], D[6]])]
+            for s in ("BAD", "GOOD") for n, d in enumerate(days)]
     with ranges(SPAN):
         con = duckdb.connect()
         kept = kd.leave_out_rows(rows, Client(), con)
         same([(r["symbol"], r["n"]) for r in kept], [("BAD", 0), ("BAD", 3)] + [("GOOD", n) for n in range(4)], "kept")
         same(kd.results_block(con), {"known_defects": [block("all", {"BAD": 2})]}, "the block")
         same(kd.leave_out_rows(rows, Client(), None), kept, "without a record")
-        same((kd.leave_out_rows([], Client(), con), kd.leave_out_rows(rows[4:], Client(), con)), ([], rows[4:]), "as is")
+        same([kd.leave_out_rows(some, Client(), con) for some in ([], rows[4:])], [[], rows[4:]], "as is")
 
 
 def the_load_filters_first():
@@ -280,7 +285,8 @@ def a_last_price_is_never_a_covered_one():
     e, x = date(2012, 1, 1), date(2012, 4, 1)
     days = [d for d in (date(2011, 12, 1) + timedelta(days=n) for n in range(95)) if d.weekday() < 5]   # to 4 March
     bars = [("BAD", d, 10.0 if d < D[1] else 80.0, 10.0, 100.0) for d in days]
-    con = table([("BAD", ep(days[0]), 10.0)], "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE", "prices_cache")
+    con = table([("BAD", ep(date(2012, 1, 2)), 10.0)], "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE",
+                "prices_cache")
     with ranges():
         got = du.LtpExits(Client(bars), con).fill(["BAD"], {"BAD": 10.0}, {}, e, x, offset_days=1)
         same(got, {"BAD": 80.0}, "without a range (else this test shows nothing)")
@@ -302,8 +308,11 @@ def graham_number_leaves_the_line_out():
             text = sp.results_json(mod, src, "NYSE", tmp)
         return text, json.loads(text)
 
+    def names(period):   # the last of the ten names shown carries the dots of a cut list
+        return period["holdings"].rstrip(".").split(",")
+
     def held(results):
-        return {p["rebalance_date"][:4] for p in results["period_data"] if "HOME" in p["holdings"].split(",")}
+        return {p["rebalance_date"][:4] for p in results["period_data"] if "HOME" in names(p)}
 
     none, before = run()
     same(held(before), {"2013", "2014", "2015", "2016"}, "years HOME is held with no range")
@@ -313,12 +322,27 @@ def graham_number_leaves_the_line_out():
     same(held(after), {"2015", "2016"}, "years HOME is held with its first two covered")
     same([(b["id"], b["last"], list(b["symbols"])) for b in after["known_defects"]], [("one", "2014-06-30", ["HOME"])],
          "the results file's block")
-    check(all("COG" in p["holdings"].split(",") for r in (before, after) for p in r["period_data"] if p["stocks_held"]),
+    check(all("COG" in names(p) for r in (before, after) for p in r["period_data"] if p["stocks_held"]),
           "the control line is held every year")
 
 
+def run_window_topics_list_the_line():
+    """The eight topics on window_backtest.run_leg share one report: deleveraging's file lists the line's days."""
+    import test_screen_parity as sp
+    mod = sp.load(sp.DELEV, modname="deleveraging_known_defects")
+    src = sp.priced_source(sp.DELEV, mod)
+    blocks = []
+    for item in (rng("1970-01-01", "2014-06-30", symbols=("HOME",)), rng("1970-01-01", "2014-06-30")):
+        with ranges(item), tempfile.TemporaryDirectory() as tmp:
+            results = json.loads(sp.results_json(mod, src, "NYSE", tmp, ["--end-year", "2017"]))
+            blocks.append(results.get("known_defects"))
+    same([list(b["symbols"]) for b in blocks[0]], [["HOME"]], "deleveraging's block")
+    same(blocks[1], None, "deleveraging's file with no covered row")
+
+
 def load(topic):
-    spec = importlib.util.spec_from_file_location("kd_" + topic.replace("-", "_"), os.path.join(ROOT, topic, "backtest.py"))
+    path = os.path.join(ROOT, topic, "backtest.py")
+    spec = importlib.util.spec_from_file_location("kd_" + topic.replace("-", "_"), path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -364,8 +388,9 @@ def the_committed_ranges_load():
     check(kd.RANGES is known_defect_ranges.RANGES and kd.RANGES, "known_defects reads the generated file")
     for r in kd.RANGES:
         same(set(r), {"id", "table", "first", "last", "rows", "symbols"}, "a range's keys")
-        same((r["table"], date.fromisoformat(r["first"]) <= date.fromisoformat(r["last"]), r["rows"] in ("all", "untraded")),
-             ("fmp.stock_eod", True, True), f"{r['id']} {r['first']}")
+        first, last = date.fromisoformat(r["first"]), date.fromisoformat(r["last"])
+        same((r["table"], first <= last, r["rows"] in ("all", "untraded")), ("fmp.stock_eod", True, True),
+             f"{r['id']} {first}")
     con = table([(s, ep(d), 10.0, 100.0) for s in ("NX", "KO") for d in (date(2008, 4, 23), date(2008, 4, 24))])
     kd.leave_out(con, "px", Client())
     same(left(con), [ep(date(2008, 4, 23)), ep(date(2008, 4, 24)), ep(date(2008, 4, 24))], "NX starts on 24 April 2008")
@@ -374,7 +399,8 @@ def the_committed_ranges_load():
 TESTS = [a_covered_row_goes_and_is_listed, days_are_utc_in_any_zone, untraded_rows_go_traded_rows_stay,
          a_day_counts_once, nothing_covered_changes_nothing, the_first_range_takes_a_shared_row, rows_as_dicts,
          the_load_filters_first, a_last_price_is_never_a_covered_one, graham_number_leaves_the_line_out,
-         event_index_recon_leaves_the_rows_out, pairs_cointegration_leaves_the_rows_out, the_committed_ranges_load]
+         run_window_topics_list_the_line, event_index_recon_leaves_the_rows_out,
+         pairs_cointegration_leaves_the_rows_out, the_committed_ranges_load]
 
 
 def main():
