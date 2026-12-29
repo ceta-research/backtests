@@ -314,7 +314,7 @@ def failures(src):
         clip = fetch(mod, CLIP, EX, [CLIP_T])
         early, early_m = early_rows(clip, "ratios_cache"), early_rows(clip, "metrics_cache")
         clip.close()
-        # no bar in D's entry window, which the API sends as no bytes
+        # no bar in D's entry window, answered with no bytes
         no_bar = fetch(mod, MAIN, EX, [D], client=tdc.EmptyBytesClient, bars=[D - timedelta(days=8)])
         got_no_bar = screen(mod, no_bar, D)
         no_bar.close()

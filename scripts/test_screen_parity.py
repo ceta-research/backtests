@@ -90,7 +90,7 @@ doesn't, a bar with no volume or no adjusted close is passed over, a real entry 
 buy or looks like a bad print beside the days before, the twin at 50 beats the one at 0.75, and once the window is
 over, a day sooner with --no-next-day, only an entry bar counts). Its US leg ranks the whole Dow whichever exchange it
 names, and shows no cap for a member with none filed (dow_failures). GLOBAL_LEGS is run_all_exchanges.py's list, and
-run_all writes the results it wrote before (dogs_runall_failures). For every LISTED topic, an FY table the API sends as
+run_all writes the results it wrote before (dogs_runall_failures). For every LISTED topic, an FY table answered with
 no bytes gives the picks of an empty one (no_filings_failures).
 
 dividend-growth and rising-yield (WINDOW), July topics on the run window with data checks, on july_source: their books
@@ -116,7 +116,7 @@ counts; 14 days before, with no volume, with no positive adjClose, or after the 
 table and on a CSV run's stderr, a table row as wide as its header whatever its company name's length,
 run_day's end (a screen on D the day before today reads no bar from today: BBB's entry bar on D + 1 is today's, so the
 twin goes to AAA, alphabetical; a screen on today itself is refused; the typed topics on a Sunday the day
-before today, whose price window the API sends as no bytes, give the picks of an empty price table), main(): a table, --csv (with its day on
+before today, whose price window is answered with no bytes, give the picks of an empty price table), main(): a table, --csv (with its day on
 stderr), --json and --output, a leg with no picks printing "No qualifying stocks found.", the fetch's progress on
 stderr only, --global running the topic's GLOBAL_LEGS one leg each (JSON, one table per leg, and CSV with a leading
 leg column on one screen_day for every leg), a run without --date taking screen_day's day for the leg and marking the
@@ -1148,7 +1148,7 @@ FILINGS = {FY: (KM, FR), FC: ("cash_flow_statement", KM, FR), RA: ("income_state
 
 
 def no_filings_failures(patch=None):
-    """Each FILINGS topic on XETRA and NYSE with one of its FY tables empty at a time: no bytes from the API give the
+    """Each FILINGS topic on XETRA and NYSE with one of its FY tables empty at a time: an answer of no bytes gives the
     picks an empty table gives. patch: as parity_failures'."""
     out = []
     for topic, tables in FILINGS.items():
@@ -1604,8 +1604,8 @@ def standin_failures(patch=None):
     """dogs-of-dow outside the US on LIVE while its entry window is open: STANDIN_BOOKS through the screen, the day
     after LIVE also from the fetch and the selector themselves, without the screen's traded test; the same selector
     not told the day is provisional lists nothing; the same-day window ends a day earlier (STANDIN_SAME_DAY); the
-    other legs' live books are their finished ones; and a leg with no price since 2009 lists nothing, whether the API
-    sends an empty table or no bytes. patch: as parity_failures'."""
+    other legs' live books are their finished ones; and a leg with no price since 2009 lists nothing, whether the
+    client sends an empty table or no bytes. patch: as parity_failures'."""
     scr, bt = screen_module(DOGS)
     src, out, leg = standin_source(), [], ["XETRA"]
     with patch(scr, bt, screens) if patch else contextlib.nullcontext():
@@ -2239,7 +2239,7 @@ CLOSED_DAY = date(2015, 7, 5)   # a Sunday: with today the Monday after, the scr
 
 def closed_day_failures(patch=None, topics=None):
     """Each typed or WINDOW topic screened on NYSE on CLOSED_DAY, the day before today: its fetch's price window holds
-    no bar, which the API sends as no bytes (EmptyBytesClient). The picks are those of a client sending the empty table
+    no bar, answered with no bytes (EmptyBytesClient). The picks are those of a client sending the empty table
     with its columns (FakeClient), and the run raises nothing. The fetch gets the day alone: a data-checks topic's
     nearby windows hold bars. patch: as parity_failures'; topics: these alone."""
     out = []
