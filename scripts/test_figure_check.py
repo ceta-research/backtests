@@ -127,6 +127,7 @@ ONLY = {
     },
     GN: {
         "LOSS": ({"ni": -1e8, "eq": 1e9}, OUT),
+        "LOSSNA": ({"ni": -1e8, "eq": 1e9, "shares": None, **NO_BARS}, UNCHECKED),
         "NEGEQ": ({"ni": 1e8, "eq": -1e9}, OUT),
         "BOTHNEG": ({"ni": -1e9, "eq": -1e10}, OUT),        # their product alone would allow the figure
         "ZERONI": ({"ni": 0.0, "eq": 1e9}, UNCHECKED),
@@ -222,7 +223,7 @@ def case_source(topic):
     src = Source(topic)
     for sym, (spec, _) in cases(topic).items():
         src.line(sym, spec, isin="US00000TWIN1" if sym in TWINS else None)
-    src.line(RECEIPT, {"ccy": "TWD", "fig": 300.0, "shares": 900e6}, adr=True)
+    src.line(RECEIPT, {"ccy": "TWD", "fig": 300.0, "cap": 2e9}, adr=True)
     src.fx(DAY[topic] + timedelta(days=1))
     return src
 
@@ -274,7 +275,10 @@ def book(mod, con, topic):
 def screen_failures(mod, topic):
     out, want = [], {s: w for s, (_, w) in cases(topic).items()}
     con = fetch(mod, Client(case_source(topic).db()), topic)
-    rows = [r for r in conv(mod, con, topic) if r[0] != RECEIPT]
+    rows = conv(mod, con, topic)
+    if (RECEIPT, True, False) not in rows:
+        out.append("the receipt isn't over its limit, so its absence from the counts shows nothing")
+    rows = [r for r in rows if r[0] != RECEIPT]
     out += [f"{s}: a flag is NULL ({r}, {u})" for s, r, u in rows if r is None or u is None]
     if sorted(r[0] for r in rows) != sorted(want):
         out.append(f"conv holds {len(rows)} rows for {len(want)} lines")
@@ -336,7 +340,7 @@ def results_failures(mod, topic):
     src.line("BADTWIN", {**big, "cap": 2e10}, isin="US00000TWIN1")
     src.line("NOTEST", {**big, "no_balance": True})
     src.line("DEAR", {**big, "price": 20.0, "cap": 2e10})
-    src.line(RECEIPT, {**big, "ccy": "TWD", "fig": 300.0}, adr=True)
+    src.line(RECEIPT, {**big, "ccy": "TWD", "fig": 300.0, "cap": 2e10}, adr=True)
     src.line("LATE", {**big, "cap": 2e10}, fy=FINAL_FY, day=FINAL[topic])
     grid = [date(y, DAY[topic].month, 1) for y in range(2000, 2026)]
     for k, d in enumerate(grid):
@@ -402,6 +406,12 @@ MUTANTS = {
     "nothing to test with means out": (BOTH, [("(1 + 1e-9), FALSE)", "(1 + 1e-9), TRUE)")], "NOBAL: out"),
     "either count over": (BOTH, [("p.{figure} * COALESCE(", "p.{figure} * GREATEST(")], "SHARES: out"),
     "the statement's count first": (BOTH, [("* COALESCE(\n", "* COALESCE(b.shares,\n")], "SPLIT: in"),
+    "both counts needed": (BOTH, [(") AS implied\n", ") * CASE WHEN b.shares > 0 AND b.year_close > 0 THEN 1 END"
+                                                     " AS implied\n")], "CAPOUT: unchecked"),
+    "a zero bound is out without a count": ((GN,), [("COALESCE(implied >", "COALESCE(bound = 0 OR implied >")],
+                                            "LOSSNA: out"),
+    "receipts counted": (BOTH, [("FROM conv WHERE adjClose < {figure_px}", "FROM conv WHERE adjClose < {figure_px} OR dr")],
+                         "counts ("),
     "a loss read as income": ((GN,), [("GREATEST(i.netIncome, 0)", "abs(i.netIncome)")], "LOSS: in"),
     "negative equity read as equity": ((GN,), [("GREATEST(b.amount, 0)", "abs(b.amount)")], "NEGEQ: in"),
     "a NaN income as a bound": ((GN,), [(" AND isfinite(i.netIncome)", "")], "NANNI: in"),
