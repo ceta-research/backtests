@@ -169,7 +169,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
         metrics_cache(symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency, filing_epoch, avail_epoch)
-        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, year_adj, step, splits)
+        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, year_adj, next_count, splits)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose) + index
 

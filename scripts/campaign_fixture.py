@@ -234,7 +234,7 @@ def graham_cache(con, figure):
     con.execute(f"""CREATE TABLE figure_basis AS
         SELECT symbol, filing_epoch, reportedCurrency AS reported_ccy, 1::DOUBLE AS shares,
                greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close,
-               NULL::DOUBLE AS year_adj, NULL::DOUBLE AS step,
+               NULL::DOUBLE AS year_adj, NULL::DOUBLE AS next_count,
                NULL::STRUCT(day BIGINT, ratio DOUBLE)[] AS splits
         FROM metrics_cache GROUP BY 1, 2, 3""")
 
