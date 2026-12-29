@@ -33,12 +33,12 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import UNIVERSE_RULES_V7, non_ordinary_sql, screen_not_shell_sql
+from data_utils import UNIVERSE_RULES_V7, screen_not_shell_sql, screen_ordinary_sql
 from pairs_universe import distinct_sql, leave_out_sql, other_lines
 
 QUERY_OPTIONS = dict(memory_mb=16384, threads=6, timeout=600, strict=True)
 # Funds, ETFs, notes, preferreds, units and warrants out; ADRs, trusts and LPs stay (METHODOLOGY.md, "Universe Rules")
-LINE_RULES = {**UNIVERSE_RULES_V7, "index_rule": False}
+LINE_RULES = {**UNIVERSE_RULES_V7, "version": "ur-7 without its index rule", "index_rule": False}
 # A line that moves this much in one day, up or down, has an unadjusted split or an event that decides its correlations
 MAX_DAY_FACTOR = 1.8
 
@@ -76,7 +76,7 @@ US_LINES = f"""p.country = 'US'
       AND p.symbol NOT LIKE '%.%'
       AND p.symbol NOT LIKE '%-%'
       AND LENGTH(p.symbol) <= 5
-      AND ({non_ordinary_sql("p", cfg=LINE_RULES)}) IS NULL
+      AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}
       AND {screen_not_shell_sql("p.symbol")}
       AND COALESCE(p.description, '') NOT ILIKE '%business development company%'"""
 
@@ -114,7 +114,7 @@ WHERE symbol IN (SELECT symbol FROM universe) AND date >= '{LOOKBACK_DATE}'
 
 SECTOR_PAIRS_SQL = """
 , sector_stocks AS (
-    SELECT * FROM universe p WHERE p.sector = '{sector}'
+    SELECT * FROM universe WHERE sector = '{sector}'
 ),
 bars AS (
     SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose,
@@ -127,7 +127,7 @@ daily_ret AS (
     SELECT symbol, trade_date, (adjClose - prev_close) / NULLIF(prev_close, 0) AS ret
     FROM bars
     QUALIFY NOT BOOL_OR(adjClose >= {max_day_factor} * prev_close
-                     OR adjClose <= (1.0 / {max_day_factor}) * prev_close) OVER (PARTITION BY symbol)
+                     OR prev_close >= {max_day_factor} * adjClose) OVER (PARTITION BY symbol)
 )
 SELECT
     a.symbol AS symbol_a,
@@ -156,7 +156,7 @@ HAVING COUNT(*) >= {min_common_days}
   AND {distinct_returns}
   AND GREATEST(sa.marketCap, sb.marketCap)
       / NULLIF(LEAST(sa.marketCap, sb.marketCap), 0) <= {max_mktcap_ratio}
-ORDER BY correlation DESC
+ORDER BY correlation DESC, symbol_a, symbol_b
 """
 
 
@@ -205,7 +205,7 @@ def print_pairs(rows, sector=None, limit=20):
     print("-" * len(header))
     for r in rows[:limit]:
         industry = (r.get("industry_a") or "")[:33]
-        if industry and r.get("same_industry") is False:
+        if r.get("same_industry") is False:
             industry += "*"
         print(
             f"{r['symbol_a']:<10} {r['symbol_b']:<10} "

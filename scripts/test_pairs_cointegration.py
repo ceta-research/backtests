@@ -20,12 +20,12 @@ Every mutant must fail a check. Offline. Run from the repo root: python3 scripts
 import contextlib
 import csv
 import io
+import itertools
 import json
 import os
 import re
 import sys
 import tempfile
-import types
 import warnings
 from collections import Counter
 from datetime import date, timedelta
@@ -38,6 +38,11 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from bulk_rows import insert_rows  # noqa: E402
+from source_text import from_text  # noqa: E402
+from test_52wh_selection import screen_main  # noqa: E402
+from test_data_checks import FakeClient  # noqa: E402
+from test_low_debt_selection import mutant_results  # noqa: E402
+from test_screens import typed_warehouse  # noqa: E402
 
 SCREEN = os.path.join(ROOT, "pairs-screening", "screen.py")
 BACKTEST = os.path.join(ROOT, "pairs-cointegration", "backtest.py")
@@ -45,6 +50,9 @@ SECTOR = "Financial Services"
 DAYS = 300
 FIRST = date(2024, 1, 2)
 
+# symbol: the factor its price moves by on one day. Unadjusted reverse splits (1:10 and 1:2) on two lines, a 2:1 split
+# on another two, and a real 1.5x day on the last two
+JUMPS = {"REVA": 10.0, "REVB": 2.0, "FWDA": 0.5, "FWDB": 0.5, "RLA": 1.5, "RLB": 1.5}
 # symbol: (industry, company name, description, isFund, isEtf, cik, sector)
 BANK = "Banks - Regional"
 PROFILES = {
@@ -60,71 +68,54 @@ PROFILES = {
     "ORDCC": (BANK, "Ordinary D Bancorp", "A bank that advises business development companies.", False, False, "8",
               SECTOR),
     "ORD": ("Asset Management", "Ordinary D Fund", "Invests.", True, False, "8", SECTOR),
+    # Paramount's ticker, which passed to another company inside the price window (ur-7's line ends)
+    "PARA": (BANK, "Paramount Bancorp", "A bank.", False, False, "20", SECTOR),
     # alone in another sector: counted in the universe, in no pair
     "UTIL": ("Regulated Electric", "Ordinary Power", "A utility.", False, False, "9", "Utilities"),
-    # unadjusted reverse splits (1:10 and 1:2) on one day on two lines, a 2:1 split on another two, and a real 1.5x
-    # day on a last two
-    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR)
-       for i, s in enumerate(("REVA", "REVB", "FWDA", "FWDB", "RLA", "RLB"))},
+    **{s: (BANK, f"{s} Bancorp", "A bank.", False, False, f"1{i}", SECTOR) for i, s in enumerate(JUMPS)},
 }
-JUMPS = {"REVA": 10.0, "REVB": 2.0, "FWDA": 0.5, "FWDB": 0.5, "RLA": 1.5, "RLB": 1.5}
-PLAIN = ["ORDA", "ORDB", "ORDCC"]
 PAIRS = [("ORDA", "ORDB"), ("ORDA", "ORDCC"), ("ORDB", "ORDCC"), ("RLA", "RLB")]
-IN_SECTOR = len(PLAIN) + len(JUMPS)
+IN_SECTOR = 3 + len(JUMPS)   # ORDA, ORDB, ORDCC and the jump lines
 
 
-class Client:
+class Client(FakeClient):
     """The warehouse tables the screen reads, over made-up lines whose returns share one factor."""
 
     def __init__(self, profiles=PROFILES, fail_on=None):
         self.fail_on, self.kwargs = fail_on, []
-        c = self.con = duckdb.connect()
-        c.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, sector VARCHAR, industry VARCHAR,"
-                  " country VARCHAR, currency VARCHAR, isin VARCHAR, cik VARCHAR, companyName VARCHAR, description VARCHAR,"
-                  " isActivelyTrading BOOLEAN, isEtf BOOLEAN, isFund BOOLEAN, isAdr BOOLEAN, fetchedAtEpoch BIGINT)")
-        c.execute("CREATE TABLE key_metrics(symbol VARCHAR, marketCap DOUBLE, date VARCHAR, period VARCHAR)")
-        c.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, close DOUBLE, adjClose DOUBLE, volume DOUBLE)")
-        c.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, dateEpoch BIGINT, close DOUBLE)")
-        insert_rows(c, "profile", [(s, "NYSE", sec, ind, "US", "USD", f"US{s}", cik, name, text, True, etf, fund, False, 9)
-                                   for s, (ind, name, text, fund, etf, cik, sec) in profiles.items()])
-        insert_rows(c, "key_metrics", [(s, 2e9, "2025-12-31", "FY") for s in profiles])
+        rows = [("profile", dict(symbol=s, exchange="NYSE", sector=sec, industry=ind, country="US", currency="USD",
+                                 isin=f"US{s}", cik=cik, companyName=name, description=text, isActivelyTrading=True,
+                                 isEtf=etf, isFund=fund, isAdr=False, fetchedAtEpoch=9))
+                for s, (ind, name, text, fund, etf, cik, sec) in profiles.items()]
+        rows += [("key_metrics", dict(symbol=s, marketCap=2e9, date="2025-12-31", period="FY")) for s in profiles]
         rng = np.random.RandomState(7)
         factor = rng.normal(0, 0.02, DAYS)
-        rows = []
         for s in profiles:
             prices = 50 * np.cumprod(1 + factor + rng.normal(0, 0.004, DAYS))
             prices[150:] *= JUMPS.get(s, 1.0)
-            rows += [(s, str(FIRST + timedelta(days=i)), float(p), float(p), 1e6) for i, p in enumerate(prices)]
-        insert_rows(c, "stock_eod", rows)
+            rows += [("stock_eod", dict(symbol=s, date=str(FIRST + timedelta(days=i)), close=float(p),
+                                        adjClose=float(p), volume=1e6)) for i, p in enumerate(prices)]
+        super().__init__(typed_warehouse(rows))
 
     def query(self, sql, **kw):
         self.kwargs.append(kw)
         if self.fail_on and self.fail_on in sql:
             raise RuntimeError("out of memory")
-        cur = self.con.execute(sql)
-        return [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
+        return super().query(sql, **kw)
 
 
 def load(path, src=None):
-    mod = types.ModuleType(os.path.basename(path)[:-3] + "_under_test")
-    mod.__file__ = path
     if src is None:
         with open(path) as fh:
             src = fh.read()
-    exec(compile(src, path, "exec"), mod.__dict__)
-    return mod
+    return from_text(src, path, "under_test")
 
 
 def run(mod, client, *argv):
-    """The screen's own main over client: (stdout, the error it raised or None)."""
-    out, error = io.StringIO(), None
-    with patch.object(mod, "CetaResearch", lambda **kw: client), patch.object(sys, "argv", ["screen.py", *argv]), \
-            contextlib.redirect_stdout(out):
-        try:
-            mod.main()
-        except (Exception, SystemExit) as e:  # noqa: BLE001
-            error = e
-    return out.getvalue(), error
+    try:
+        return screen_main(mod, client, argv), None
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        return "", e
 
 
 def rows_of(path):
@@ -156,7 +147,8 @@ def screen_failures(src=None):
             s = json.load(fh)
         want = {"total_pairs": 4, "same_industry_pairs": 4, "cross_industry_pairs": 0, "universe_size": IN_SECTOR + 1,
                 "same_sector_pairs": IN_SECTOR * (IN_SECTOR - 1) // 2, "min_correlation_threshold": 0.8,
-                "max_mktcap_ratio": 5.0, "min_common_days": 252, "screen_rules": "ur-7", "prices_from": str(FIRST),
+                "max_mktcap_ratio": 5.0, "min_common_days": 252,
+                "screen_rules": "ur-7 without its index rule", "prices_from": str(FIRST),
                 "prices_to": str(FIRST + timedelta(days=DAYS - 1))}
         wrong = {k: s.get(k) for k, v in want.items() if s.get(k) != v}
         if wrong:
@@ -173,7 +165,7 @@ def screen_failures(src=None):
         yield f"LINES: --universe doesn't count the {IN_SECTOR} bank lines and the utility: {error} {text[:300]!r}"
     lone = {s: PROFILES[s] for s in ("ORDA", "UTIL")}
     for what, client, stops in (("no pair", Client(lone), False),
-                                ("a failed sector", Client(fail_on="p.sector = 'Utilities'"), True)):
+                                ("a failed sector", Client(fail_on="WHERE sector = 'Utilities'"), True)):
         with tempfile.TemporaryDirectory() as tmp:
             text, error = run(mod, client, "--global", "--output", os.path.join(tmp, "candidate_pairs.csv"))
             if os.listdir(tmp):
@@ -261,33 +253,23 @@ def run_failures(mod):
     con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date VARCHAR, adjClose DOUBLE)")
     insert_rows(con, "stock_eod", [(s, d, float(p)) for s, line in (("A", a), ("B", b)) for d, p in zip(days, line)])
 
-    class Prices:
+    class Prices(FakeClient):
         fail = False
 
         def query(self, sql, **kw):
             if self.fail or kw.get("strict") is not True:
                 raise RuntimeError("out of memory")
-            with tempfile.TemporaryDirectory() as tmp:
-                con.execute(f"COPY ({sql}) TO '{tmp}/p.parquet' (FORMAT parquet)")
-                with open(f"{tmp}/p.parquet", "rb") as fh:
-                    return fh.read()
+            return super().query(sql, **kw)
 
-    client = Prices()
-    with tempfile.TemporaryDirectory() as tmp, patch.object(mod, "CetaResearch", lambda **kw: client), \
-            patch.object(mod.time, "sleep", lambda s: None):
+    client = Prices(con)
+    with tempfile.TemporaryDirectory() as tmp, patch.object(mod.time, "sleep", lambda s: None):
         pairs, out = os.path.join(tmp, "in.csv"), os.path.join(tmp, "out.csv")
         with open(pairs, "w") as fh:
             fh.write("symbol_a,symbol_b,sector\nA,B,Energy\n")
         for client.fail, want in ((True, "the old file"), (False, "a header and no rows")):
             with open(out, "w") as fh:
                 fh.write("old\n")
-            error = None
-            with patch.object(sys, "argv", ["backtest.py", "--input", pairs, "--output", out]), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                try:
-                    mod.main()
-                except (Exception, SystemExit) as e:  # noqa: BLE001
-                    error = e
+            _, error = run(mod, client, "--input", pairs, "--output", out)
             with open(out) as fh:
                 text = fh.read()
             if (error is not None) != client.fail or (text == "old\n") != client.fail \
@@ -320,9 +302,10 @@ def file_failures():
     sectors = {r["sector"]: r["pair_count"] for r in summary["sector_breakdown"]}
     if sectors != Counter(r["sector"] for r in candidates):
         yield f"FILES: the summary's sectors {sectors} aren't the file's"
+    crit = lambda r: mackinnoncrit(N=2, regression="c", nobs=int(r["n_observations"]) - 1)[1]
     loose = [key(r) for r in passed if r.get("eg_crit_5pct") is None
              or not float(r["adf_stat"]) < float(r["eg_crit_5pct"])
-             or abs(float(r["eg_crit_5pct"]) - mackinnoncrit(N=2, regression="c", nobs=int(r["n_observations"]) - 1)[1]) > 1e-4
+             or abs(float(r["eg_crit_5pct"]) - crit(r)) > 1e-4
              or not 5 <= float(r["half_life_days"]) <= 120]
     if loose:
         yield f"FILES: {len(loose)} pairs miss the Engle-Granger critical value or the half-life range: {loose[:3]}"
@@ -340,11 +323,12 @@ def file_failures():
 
 
 CHECKS = ((SCREEN, screen_failures), (BACKTEST, cointegration_failures))
-FILTER = """      AND ({non_ordinary_sql("p", cfg=LINE_RULES)}) IS NULL\n"""
-UP, DOWN = "adjClose >= {max_day_factor} * prev_close", "adjClose <= (1.0 / {max_day_factor}) * prev_close"
+FILTER = """      AND {screen_ordinary_sql("p.symbol", cfg=LINE_RULES)}\n"""
+UP, DOWN = "adjClose >= {max_day_factor} * prev_close", "prev_close >= {max_day_factor} * adjClose"
 COINT = "prices_a, prices_b, trend="
 MUTANTS = (   # (name, file, old, new)
     ("funds and notes stay", SCREEN, FILTER, ""),
+    ("the older screen rules, sr-1", SCREEN, '"p.symbol", cfg=LINE_RULES', '"p.symbol"'),
     ("shells stay", SCREEN, """      AND {screen_not_shell_sql("p.symbol")}\n""", ""),
     ("BDCs stay", SCREEN, "NOT ILIKE '%business development company%'", "IS NOT NULL"),
     ("a bank that advises BDCs leaves", SCREEN, "development company%'", "development compan%'"),
@@ -379,20 +363,20 @@ def main():
     if failures:
         print("test_pairs_cointegration: FAIL", *failures, sep="\n  ")
         sys.exit(1)
-    checks, survived = dict(CHECKS), []
-    for name, path, old, new in MUTANTS:
+    survived = []
+    for path, check in CHECKS:
+        def first(src, check=check):
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    return list(itertools.islice(check(src), 1))
+            except Exception as e:  # noqa: BLE001
+                return [f"error: {type(e).__name__}: {e}"]
         with open(path) as fh:
             src = fh.read()
-        if src.count(old) != 1:
-            sys.exit(f"test_pairs_cointegration: FAIL (mutant anchor not unique: {name})")
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                caught = next(iter(checks[path](src.replace(old, new))), None)
-        except Exception as e:  # noqa: BLE001  (a mutant that breaks the module is caught)
-            caught = f"{type(e).__name__}: {e}"
-        if caught is None:
-            survived.append(name)
+        mine = {name: [(old, new)] for name, p, old, new in MUTANTS if p == path}
+        missed, raised = mutant_results(src, mine, first, "test_pairs_cointegration")
+        survived += missed + raised
     if survived:
         print("test_pairs_cointegration: FAIL, mutants that pass:", *survived, sep="\n  ")
         sys.exit(1)

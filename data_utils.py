@@ -4908,17 +4908,17 @@ SCREEN_RULES_V1 = {**UNIVERSE_RULES_V6, "version": "sr-1", "index_rule": False, 
                    "known": NON_ORDINARY_KNOWN_SR1}
 
 
-def screen_ordinary_sql(symbol, day=None):
-    """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a sr-1 reason, and no
-    sr-1 line end falls before day (UTC today by default). A line with no profile row stays. symbol must name its
+def screen_ordinary_sql(symbol, day=None, cfg=SCREEN_RULES_V1):
+    """A live screen's WHERE term on symbol (a SQL expression): no profile row of the line reads a reason of cfg (sr-1
+    by default), and no line end of cfg falls before day (UTC today by default). A line with no profile row stays. symbol must name its
     table (k.symbol): a bare name would bind to the profile row inside the anti-join."""
     if "." not in symbol:
         raise ValueError(f"screen_ordinary_sql needs a table-qualified symbol, not {symbol!r}")
     from datetime import datetime, timezone
     screen_day = (day or datetime.now(timezone.utc).date()).isoformat()
-    ended = [s for s, last_day, _ in SCREEN_RULES_V1["line_ends"] if last_day < screen_day]
+    ended = [s for s, last_day, _ in cfg["line_ends"] if last_day < screen_day]
     sql = (f"NOT EXISTS (SELECT 1 FROM profile _sr WHERE _sr.symbol = {symbol}"
-           f" AND ({non_ordinary_sql('_sr', cfg=SCREEN_RULES_V1)}) IS NOT NULL)")
+           f" AND ({non_ordinary_sql('_sr', cfg=cfg)}) IS NOT NULL)")
     if ended:
         sql += f" AND {symbol} NOT IN ({_sql_list(ended)})"
     return sql

@@ -40,9 +40,8 @@ SECTOR_COLORS = {
     "Consumer Defensive": "#bdc3c7",
 }
 
-FOOTER = "Data: Ceta Research (FMP warehouse) | US stocks > $1B market cap"
-if summary.get("prices_from") and summary.get("prices_to"):
-    FOOTER += f" | {summary['prices_from']} to {summary['prices_to']}"
+FOOTER = ("Data: Ceta Research (FMP warehouse) | US stocks > $1B market cap | "
+          f"{summary['prices_from']} to {summary['prices_to']}")
 MIN_CORR = summary["min_correlation_threshold"]
 
 
@@ -71,11 +70,9 @@ def chart_sector_distribution():
     ax.set_xticks(range(len(names)))
     ax.set_xticklabels(names, rotation=35, ha="right", fontsize=10)
     ax.set_ylabel("Candidate Pairs", fontsize=12, fontweight="bold")
-    caption = f"Total: {summary['total_pairs']:,} pairs"
-    if summary.get("universe_size") is not None:
-        caption += f" | Universe: {summary['universe_size']:,} stocks"
     ax.set_title(
-        f"Pairs Trading Candidates by Sector (US, corr ≥ {MIN_CORR})\n{caption}",
+        f"Pairs Trading Candidates by Sector (US, corr ≥ {MIN_CORR:.2f})\n"
+        f"Total: {summary['total_pairs']:,} pairs | Universe: {summary['universe_size']:,} stocks",
         fontsize=13, fontweight="bold", pad=12
     )
     ax.grid(True, alpha=0.3, axis="y", linestyle="--")
@@ -145,7 +142,7 @@ def chart_correlation_distribution():
     ax.set_ylabel("Number of Pairs", fontsize=12, fontweight="bold")
     ax.set_title(
         f"Correlation Distribution of {total:,} Candidate Pairs (US)\n"
-        f"Minimum threshold: {MIN_CORR} | Average: {sum(correlations)/len(correlations):.3f}",
+        f"Minimum threshold: {MIN_CORR:.2f} | Average: {sum(correlations)/len(correlations):.3f}",
         fontsize=13, fontweight="bold", pad=12
     )
     ax.grid(True, alpha=0.3, axis="y", linestyle="--")

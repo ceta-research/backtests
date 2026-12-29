@@ -17,8 +17,8 @@ Screens US large-cap stocks for pairs trading candidates using pairwise return c
 
 | Metric | Value |
 |--------|-------|
-| Universe | 3,432 US stocks > $1B |
-| Possible same-sector pairs | 749,660 |
+| Universe | 3,427 US stocks > $1B |
+| Possible same-sector pairs | 748,339 |
 | Candidate pairs (corr ≥ 0.80) | 2,231 |
 | Same-industry pairs | 2,226 (99.8%) |
 | Top sector | Financial Services (2,023 pairs, 90.7%) |
@@ -59,7 +59,7 @@ pairs-screening/
 ## Methodology
 
 **Which lines are left out?** The screen keeps operating companies' shares only. It leaves out:
-- Funds and ETFs, by the profile's `isFund` and `isEtf` flags, and notes, preferreds, units, warrants and reused tickers, by the repo's ordinary-share rules ([ur-7 without its index rule](../METHODOLOGY.md#universe-rules), so ADRs, trusts and partnerships stay).
+- Funds and ETFs, by the profile's `isFund` and `isEtf` flags, and notes, preferreds, units, warrants and tickers that passed to another company, by the repo's ordinary-share rules ([ur-7 without its index rule](../METHODOLOGY.md#universe-rules), so ADRs, trusts and partnerships stay).
 - Shell companies, by the profile's industry.
 - Business development companies, which are closed-end funds: any line whose profile description says "business development company". A line with no description stays.
 
