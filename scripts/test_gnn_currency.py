@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline checks for graham-net-net's price/NCAV currency handling (no network, no backtest).
 
-adjClose is in profile.currency, grahamNetNet in key_metrics.reportedCurrency. The screen
+The close is in profile.currency, grahamNetNet in key_metrics.reportedCurrency. The screen
 restates NCAV in the price's unit: x100 on sub-unit quotes (GBp), and the newest USDxxx close
 on/before the price bar, at most FX_MAX_STALE_DAYS old, when the currencies differ. A line with
 no currency on either side, no fresh rate on either side, or a depositary receipt (profile.isAdr)
@@ -48,7 +48,7 @@ def load(src):
     return mod
 
 
-# symbol, trading ccy (profile), reporting ccy (key_metrics), adjClose, grahamNetNet
+# symbol, trading ccy (profile), reporting ccy (key_metrics), close, grahamNetNet
 LINES = [
     ("INFY", "USD", "INR", 15.0, 300.0),      # USD line vs INR NCAV: 15 / (300/75) = 3.75 -> out (raw 0.05)
     ("WIT", "USD", "INR", 2.8, 300.0),        # 2.8 / 4 = 0.70 -> in at the converted ratio (not flagged isAdr)
@@ -83,13 +83,13 @@ def screen_db(lines=LINES, fx=FX, isin=()):
     con = duckdb.connect()
     con.execute("CREATE TABLE metrics_cache(symbol VARCHAR, grahamNetNet DOUBLE, marketCap DOUBLE,"
                 " currentRatio DOUBLE, reportedCurrency VARCHAR, filing_epoch BIGINT)")
-    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
+    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE, close DOUBLE)")
     con.execute("CREATE TABLE ccy_map(symbol VARCHAR, currency VARCHAR, is_adr BOOLEAN)")
     con.execute("CREATE TABLE fx_cache(ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE)")
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     for s, t, r, px, g in lines:
         con.execute("INSERT INTO metrics_cache VALUES (?, ?, 1e12, 2.0, ?, ?)", [s, g, r, ep(FY)])
-        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6)", [s, ep(BAR), px])
+        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6, ?)", [s, ep(BAR), px, px])
         if t is not None:
             con.execute("INSERT INTO ccy_map VALUES (?, ?, ?)", [s, t, s in ADR])
     for c, d, v in fx:
@@ -106,7 +106,7 @@ def book(mod, con):
 
 def ratios(mod, con):
     ctes, params = mod.ncav_lines_sql(D, 1e6)
-    return dict(con.execute(ctes + " SELECT symbol, adjClose / ncav_px FROM conv", params).fetchall())
+    return dict(con.execute(ctes + " SELECT symbol, close / ncav_px FROM conv", params).fetchall())
 
 
 class FakeClient:
@@ -138,7 +138,7 @@ def fx_source():
 
 
 # profile + key_metrics + stock_eod + forex_prices_daily: what fetch_data_via_api reads.
-E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, grahamNetNet
+E2E = [  # symbol, exchange, trading ccy, reporting ccy, close, grahamNetNet
     ("INFY", "NYSE", "USD", "INR", 15.0, 300.0), ("WIT", "NYSE", "USD", "INR", 2.8, 300.0),
     ("AAA", "NYSE", "USD", "USD", 4.0, 5.0), ("NULLR", "NYSE", "USD", None, 1.0, 5.0),
     ("ADRX", "NYSE", "USD", "TWD", 1.0, 300.0),   # receipt across currencies: dropped once isAdr is read
@@ -153,11 +153,12 @@ def e2e_source():
                 " isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, grahamNetNet DOUBLE,"
                 " marketCap DOUBLE, currentRatio DOUBLE, reportedCurrency VARCHAR)")
-    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE,"
+                " close DOUBLE)")
     for i, (s, ex, t, r, px, g) in enumerate(E2E):
         src.execute("INSERT INTO profile VALUES (?, ?, 'XX', ?, TRUE, ?, ?)", [s, ex, f"XX{i:010d}", t, s in ADR])
         src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 1e12, 2.0, ?)", [s, ep(FY), g, r])
-        src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6)", [s, BAR, ep(BAR), px])
+        src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6, ?)", [s, BAR, ep(BAR), px, px])
     return src
 
 
@@ -301,11 +302,11 @@ MUTANTS = {
         [("km.reportedCurrency AS rccy", "COALESCE(km.reportedCurrency, {major_ccy_sql('u.currency')}) AS rccy")],
         "NULL reportedCurrency: dropped"),
     "screen filter after the dedup": (
-        [("FROM conv\n        WHERE adjClose < ncav_px", "FROM conv"),
+        [("FROM conv\n        WHERE close < ncav_px", "FROM conv"),
          ("ORDER BY price_to_ncav ASC, symbol", "WHERE price_to_ncav < 1 ORDER BY price_to_ncav ASC, symbol")],
         "dedup sees converted candidates"),
     "count misses lines without a currency": (
-        [("SELECT COUNT(*) FROM conv WHERE ncav_px IS NULL", "SELECT COUNT(*) FROM conv WHERE NOT adjClose < ncav_px")],
+        [("SELECT COUNT(*) FROM conv WHERE ncav_px IS NULL", "SELECT COUNT(*) FROM conv WHERE NOT close < ncav_px")],
         "ccy_excluded with FX"),
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "USDxxx for exactly the needed currencies"),
     "FX fetched for matched lines": ([("WHERE t <> r)", "WHERE TRUE)")], "no mismatch -> no FX query"),

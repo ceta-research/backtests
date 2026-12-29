@@ -8,7 +8,7 @@ floor. Testing first (a positive-only fetch, then rn = 1) kept a company whose E
 had turned negative on its last positive filing for years; FMP stores that undefined Graham Number
 as NULL, so the fetch must load NULL rows too.
 
-Units. adjClose is in profile.currency, grahamNumber in key_metrics.reportedCurrency. The screen
+Units. The close is in profile.currency, grahamNumber in key_metrics.reportedCurrency. The screen
 restates the Graham Number in the price's unit before the price < GN test and the ranking: x100 on
 sub-unit quotes (GBp, ZAc, ILA), and the newest USDxxx close on/before the price bar, at most
 FX_MAX_STALE_DAYS old, when the currencies differ. A line with no currency or no fresh rate on
@@ -63,7 +63,7 @@ def load(src):
     return mod
 
 
-# ---- latest filing: symbol -> ([(filing date, grahamNumber, marketCap)], adjClose, bar date); all USD/USD
+# ---- latest filing: symbol -> ([(filing date, grahamNumber, marketCap)], close, bar date); all USD/USD
 FILINGS = {
     "OK": ([(FY_PREV, 10.0, MC), (FY_LAST, 10.0, MC)], 5.0, BAR),
     "TURNED": ([(FY_PREV, 10.0, MC), (FY_LAST, None, MC)], 1.0, BAR),   # latest undefined (NULL): out
@@ -85,7 +85,7 @@ FILINGS = {
 EXPECT = [("LAGGED", MC), ("OK", MC), ("EDGE_LAG", MC), ("LAG44", MC), ("EDGE_AGE", MC), ("DAY0", MC),
           ("DAY10", MC)]   # price/GN ascending
 
-# ---- units: symbol, trading ccy (profile), reporting ccy (key_metrics), adjClose, grahamNumber
+# ---- units: symbol, trading ccy (profile), reporting ccy (key_metrics), close, grahamNumber
 LINES = [
     ("INFY", "USD", "INR", 15.0, 300.0),      # USD line vs INR GN: 15 / (300/75) = 3.75 -> out (raw 0.05, rank 1)
     ("WIT", "USD", "INR", 2.8, 300.0),        # 2.8 / 4 = 0.70 -> in at the converted ratio (not flagged isAdr)
@@ -123,7 +123,7 @@ def empty_db():
     con = duckdb.connect()
     con.execute("CREATE TABLE metrics_cache(symbol VARCHAR, grahamNumber DOUBLE, marketCap DOUBLE,"
                 " reportedCurrency VARCHAR, filing_epoch BIGINT, period VARCHAR)")
-    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
+    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE, close DOUBLE)")
     con.execute("CREATE TABLE ccy_map(symbol VARCHAR, currency VARCHAR, is_adr BOOLEAN)")
     con.execute("CREATE TABLE fx_cache(ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE)")
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
@@ -135,7 +135,7 @@ def filing_db(isin=()):
     for s, (rows, px, bar) in FILINGS.items():
         for d, g, m in rows:
             con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 'USD', ?, 'FY')", [s, g, m, ep(d)])
-        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6)", [s, ep(bar), px])
+        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6, ?)", [s, ep(bar), px, px])
         con.execute("INSERT INTO ccy_map VALUES (?, 'USD', FALSE)", [s])
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
@@ -147,7 +147,7 @@ def ccy_db(lines=LINES, fx=FX, isin=()):
     con = empty_db()
     for s, t, r, px, g in lines:
         con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, ?, ?, 'FY')", [s, g, MC, r, ep(FY_LAST)])
-        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6)", [s, ep(BAR), px])
+        con.execute("INSERT INTO prices_cache VALUES (?, ?, ?, 1e6, ?)", [s, ep(BAR), px, px])
         if t is not None:
             con.execute("INSERT INTO ccy_map VALUES (?, ?, ?)", [s, t, s in ADR])
     for c, d, v in fx:
@@ -164,7 +164,7 @@ def book(mod, con):
 
 def ratios(mod, con):
     ctes, params = mod.gn_lines_sql(D, FLOOR)
-    return dict(con.execute(ctes + " SELECT symbol, adjClose / gn_px FROM conv", params).fetchall())
+    return dict(con.execute(ctes + " SELECT symbol, close / gn_px FROM conv", params).fetchall())
 
 
 class FakeClient:
@@ -196,7 +196,7 @@ def fx_source():
 
 
 # profile + key_metrics + stock_eod + forex_prices_daily: what fetch_data_via_api reads.
-E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, [(filing date, grahamNumber, marketCap)]
+E2E = [  # symbol, exchange, trading ccy, reporting ccy, close, [(filing date, grahamNumber, marketCap)]
     ("INFY", "NYSE", "USD", "INR", 15.0, [(FY_LAST, 300.0, MC)]),
     ("WIT", "NYSE", "USD", "INR", 2.8, [(FY_LAST, 300.0, MC)]),
     ("AAA", "NYSE", "USD", "USD", 4.0, [(FY_LAST, 5.0, MC)]),
@@ -216,12 +216,13 @@ def e2e_source():
                 " isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, grahamNumber DOUBLE,"
                 " marketCap DOUBLE, reportedCurrency VARCHAR)")
-    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
+    src.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, adjClose DOUBLE, volume DOUBLE,"
+                " close DOUBLE)")
     for i, (s, ex, t, r, px, rows) in enumerate(E2E):
         src.execute("INSERT INTO profile VALUES (?, ?, 'XX', ?, TRUE, ?, ?)", [s, ex, f"XX{i:010d}", t, s in ADR])
         for d, g, m in rows:
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?, ?)", [s, ep(d), g, m, r])
-        src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6)", [s, BAR, ep(BAR), px])
+        src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6, ?)", [s, BAR, ep(BAR), px, px])
     return src
 
 
@@ -384,8 +385,9 @@ MUTANTS = {
                        "filing book"),
     "no size floor": ([(K_WHERE, "WHERE rn = 1 AND grahamNumber > 0 AND ? IS NOT NULL")], "filing book"),
     "no positive-GN test": ([(K_WHERE, "WHERE rn = 1 AND marketCap > ?")], "filing ccy_excluded"),
-    "no price < GN test": ([("WHERE adjClose < gn_px", "WHERE gn_px IS NOT NULL")], "filing book"),
-    "zero prices screened": ([("WHERE prices.adjClose > 0", "WHERE prices.adjClose >= 0")], "filing book"),
+    "no price < GN test": ([("WHERE close < gn_px", "WHERE gn_px IS NOT NULL")], "filing book"),
+    "zero prices screened": ([("WHERE prices.adjClose > 0 AND prices.close > 0",
+                                "WHERE prices.adjClose >= 0 AND prices.close >= 0")], "filing book"),
     "screen bar from d+1": ([(GN_PARAMS, GN_PARAMS.replace("mktcap_min, target_epoch,", "mktcap_min, target_epoch + 86400,"))],
                             "filing book"),
     "screen bar to d+11": ([("end_epoch = utc_epoch(target_date + timedelta(days=10))",
@@ -427,11 +429,11 @@ MUTANTS = {
         [("km.reportedCurrency AS rccy", "COALESCE(km.reportedCurrency, {major_ccy_sql('u.currency')}) AS rccy")],
         "NULL reportedCurrency: dropped"),
     "screen filter after the dedup": (
-        [("FROM conv\n        WHERE adjClose < gn_px", "FROM conv"),
+        [("FROM conv\n        WHERE close < gn_px", "FROM conv"),
          ("ORDER BY price_to_gn ASC, symbol", "WHERE price_to_gn < 1 ORDER BY price_to_gn ASC, symbol")],
         "dedup sees converted candidates"),
     "count misses lines without a currency": (
-        [("SELECT COUNT(*) FROM conv WHERE gn_px IS NULL", "SELECT COUNT(*) FROM conv WHERE NOT adjClose < gn_px")],
+        [("SELECT COUNT(*) FROM conv WHERE gn_px IS NULL", "SELECT COUNT(*) FROM conv WHERE NOT close < gn_px")],
         "ccy_excluded with FX"),
     "xxxUSD pairs": ([("'USD{c}'", "'{c}USD'")], "USDxxx for exactly the needed currencies"),
     "FX fetched for matched lines": ([("WHERE t <> r)", "WHERE TRUE)")], "no mismatch -> no FX query"),

@@ -57,14 +57,14 @@ def db():
     con = duckdb.connect()
     con.execute("CREATE TABLE metrics_cache(symbol VARCHAR, grahamNetNet DOUBLE, marketCap DOUBLE,"
                 " currentRatio DOUBLE, reportedCurrency VARCHAR, filing_epoch BIGINT)")
-    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE)")
+    con.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE, close DOUBLE)")
     con.execute("CREATE TABLE ccy_map(symbol VARCHAR, currency VARCHAR, is_adr BOOLEAN)")
     con.execute("CREATE TABLE fx_cache(ccy VARCHAR, fx_epoch BIGINT, per_usd DOUBLE)")
     con.execute("CREATE TABLE isin_map(symbol VARCHAR, isin VARCHAR, isActivelyTrading BOOLEAN, home_ccy BOOLEAN)")
     for s, rows in FILINGS.items():
         for d, g, m in rows:
             con.execute("INSERT INTO metrics_cache VALUES (?, ?, ?, 2.0, 'USD', ?)", [s, g, m, ep(d)])
-        con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(date(2020, 4, 2))])
+        con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6, 5.0)", [s, ep(date(2020, 4, 2))])
         con.execute("INSERT INTO ccy_map VALUES (?, 'USD', FALSE)", [s])
     readable_after(con, ("metrics_cache",), 45)
     return con
