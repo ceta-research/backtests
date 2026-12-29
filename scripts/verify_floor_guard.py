@@ -28,7 +28,9 @@ Gates:
                data_utils names), each of them has
                dropped MAX_SINGLE_RETURN only with check M at every market-cap floor, passes its
                DataChecks cfg (cfg=dc.cfg) to LtpExits, calls dc.hand after each filter_returns, and
-               their committed results hold no data_checks block but mode "on" (on dc-3 or later, also
+               on dc-5 ranks on build_signal_prices's table, built before check T, and
+               their committed results hold no data_checks block but mode "on" (on dc-5 with its
+               signal_prices counts, on dc-3 or later, also
                nothing scripts/factor_review.py's problems() refuses, and no
                unexplained identical-bars pair in same_bars), none holds
                BCE-PY.TO in a period exiting on or after BCE_PY_FROM or a stale one-off entry in its
@@ -913,7 +915,7 @@ def forward_hits(tree):
 
 
 # ---------------------------------------------------------------------------
-# Data checks dc-1 to dc-4 (gate 15). They replace filter_returns' 200% return cap one topic at a time,
+# Data checks dc-1 to dc-5 (gate 15). They replace filter_returns' 200% return cap one topic at a time,
 # each at its own rerun: a topic opts in by joining DATA_CHECKS_TOPICS with its number of
 # market-cap floors. The cap may go only where check M reads every floor (cap_used): without M an
 # inflated market cap lets a name into the book whose return only the cap used to drop (SOS, ZEST).
@@ -930,8 +932,11 @@ INSTRUMENT_RECORD = "instrument_scan/legs.json"
 # The names a topic can take dc-3 or a later version from: its run writes the same_bars block
 DC_CONFIG_NAMES = tuple(n for n in vars(data_utils) if re.fullmatch(r"DATA_CHECKS_(V\d+|BY_VERSION)", n))
 DC_SAME_BARS = tuple(n for n in DC_CONFIG_NAMES if n not in ("DATA_CHECKS_V1", "DATA_CHECKS_V2"))
+# The names that carry dc-5's signal_prices rule: a topic on one ranks on the table build_signal_prices makes
+DC_SIGNAL = tuple(n for n in DC_CONFIG_NAMES if "signal_prices" in getattr(data_utils, n))
+SIGNAL_READ = re.compile(r"\b(?:FROM|JOIN)\s+signal_prices\b", re.I)
 DC_NAMES = (*DC_CONFIG_NAMES, "FACTOR_HAND", "FACTOR_HAND_V4", "FILL_HAND", "DataChecks",
-            "clean_price_cache", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
+            "clean_price_cache", "build_signal_prices", "mark_nvdr_twins", "load_cap_check", "load_splits", "empty_cap_check",
             "window_backtest", "checked_metrics_sql", "cap_used_sql", "CAP_FAIL_TEST", "nvdr_twins_sql",
             "apply_cap_rule", "cap_check_sql", "stale_repeat_sql",
             "SAME_BARS_MIN_WINDOWS", "same_bars_twin", "same_bars_pairs")
@@ -1352,6 +1357,10 @@ def dc_results_problem(res, stated=False, lagged=False):
     mode = b.get("mode") if isinstance(b, dict) else None
     if mode != "on":
         return f"data_checks mode {mode!r}: only mode 'on' is published"
+    # a topic that picks its version from DATA_CHECKS_BY_VERSION shows here, not in its source
+    if "signal_prices" in data_utils.DATA_CHECKS_BY_VERSION.get(b.get("version"), {}) and \
+            not isinstance(b.get("signal_prices"), dict):
+        return f"data_checks {b['version']} with no signal_prices counts: the run didn't rank on that table"
     if lagged:
         why = lag_results_problem(res)
         if why:
@@ -1482,6 +1491,27 @@ def _sql_strings(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
 
 
+def signal_wiring(tree):
+    """Why a topic on a version with signal_prices doesn't rank on that table, or []: its fetch hands
+    build_signal_prices(con, ..., dc.cfg) to dc.record_signal before check T cleans the cache by later rows, and its
+    SQL reads the table."""
+    fetch = [c for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "fetch_data_via_api"
+             for c in ast.walk(n) if isinstance(c, ast.Call)]
+    cfg = lambda c: next((k.value for k in c.keywords if k.arg == "cfg"), c.args[2] if len(c.args) > 2 else None)
+    built = [c.lineno for c in fetch if ast.unparse(c.func) == "dc.record_signal" and len(c.args) == 1
+             and isinstance(c.args[0], ast.Call) and _callee(c.args[0]) == "build_signal_prices"
+             and cfg(c.args[0]) is not None and ast.unparse(cfg(c.args[0])) == "dc.cfg"]
+    cleaned = [c.lineno for c in fetch if _callee(c) == "clean_price_cache"]
+    out = []
+    if not built:
+        out.append((0, "its fetch doesn't call dc.record_signal(build_signal_prices(con, ..., dc.cfg))"))
+    elif cleaned and min(cleaned) < max(built):
+        out.append((max(built), "build_signal_prices runs after clean_price_cache, which reads later rows"))
+    if not any(SIGNAL_READ.search(q) for q in _sql_strings(tree)):
+        out.append((0, "no SQL reads signal_prices, so it ranks on a cache cleaned by later rows"))
+    return out
+
+
 def dc_wiring(tree, n_floors, shared=None):
     """(lineno, why) for an opted-in topic whose wiring is incomplete (see the gate 15 header)."""
     def passes(call, key):
@@ -1548,6 +1578,8 @@ def dc_wiring(tree, n_floors, shared=None):
         # Gate 14 can't resolve the topic callback passed to run_leg as a parameter.
         if leg and fn == "run_backtest" and not all(passes(c, "exit_method") for c in inner):
             out.append((0, "run_leg does not forward exit_method to run_backtest"))
+    if any(what.removeprefix("import ") in DC_SIGNAL for _, what in dc_uses(tree)):
+        out += signal_wiring(tree)
     if same_bars:
         is_dc_sb = lambda c: (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                               and isinstance(c.func.value, ast.Name) and c.func.value.id == "dc"
@@ -2854,6 +2886,24 @@ def main():
     if dc_wiring(ast.parse(ok15_v3), 1):
         print(f"    SELF-TEST FAIL: gate 15 flags the CORRECT dc-3 wiring: {dc_wiring(ast.parse(ok15_v3), 1)}")
         fails.append(("gate 15 false positive", "wired dc-3 probe"))
+    ok15_v5 = (ok15_v3.replace("DATA_CHECKS_V3", "DATA_CHECKS_V5")
+               .replace("    clean_price_cache(", "    dc.record_signal(build_signal_prices(con, b, dc.cfg))\n    clean_price_cache(")
+               .replace("def run_backtest(", "def rank(con):\n    return con.execute('SELECT 1 FROM signal_prices')\n"
+                                             "def run_backtest("))
+    for label, src in (
+            ("dc-5 with the table never built", ok15_v5.replace("    dc.record_signal(build_signal_prices(con, b, dc.cfg))\n", "")),
+            ("dc-5 on another config", ok15_v5.replace("(con, b, dc.cfg)", "(con, b, DATA_CHECKS_V5)")),
+            ("dc-5 with the counts dropped", ok15_v5.replace("dc.record_signal(build_signal_prices(con, b, dc.cfg))",
+                                                             "build_signal_prices(con, b, dc.cfg)")),
+            ("dc-5 built after check T", ok15_v5.replace("    clean_price_cache(con, b, d)\n", "").replace(
+                "    dc.record_signal(", "    clean_price_cache(con, b, d)\n    dc.record_signal(")),
+            ("dc-5 with the table never read", ok15_v5.replace("FROM signal_prices", "FROM prices_cache"))):
+        if src == ok15_v5 or not dc_wiring(ast.parse(src), 1):
+            print(f"    SELF-TEST FAIL: gate 15 no longer flags {label}")
+            fails.append(("gate 15 probe", label))
+    if dc_wiring(ast.parse(ok15_v5), 1):
+        print(f"    SELF-TEST FAIL: gate 15 flags the CORRECT dc-5 wiring: {dc_wiring(ast.parse(ok15_v5), 1)}")
+        fails.append(("gate 15 false positive", "wired dc-5 probe"))
     for label, src in (("twin_key=", "isin_dedup_sql(c, d, 1, 1.0, twin_key=True)\n"),
                        ("traded_only=", "LtpExits(cr, con, traded_only=True)\n"),
                        ("max_single_return=None", "filter_returns(d, max_single_return=None)\n"),
