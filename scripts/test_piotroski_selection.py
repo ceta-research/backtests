@@ -325,7 +325,7 @@ def main():
         check(pair.count(anchor) == 1, f"mutant anchor {anchor!r} is not once in data_utils.fiscal_year_pair_sql")
         mod.fiscal_year_pair_sql = lambda epoch, sql=pair.replace(anchor, new): sql
         check(scored(mod) != SCORED, f"mutant missed: {label}")
-    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 9} mutants caught)")
+    print(f"test_piotroski_selection: PASS ({len(MUTANTS) + 10} mutants caught)")
 
 
 if __name__ == "__main__":
