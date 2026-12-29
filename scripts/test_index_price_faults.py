@@ -100,19 +100,21 @@ COMMITTED = {   # the events left out of the committed run; NCR and TRIP by the 
     "SP500": {("CVG", "2000-06-12"), ("CSR", "2000-06-15"), ("GAP", "2000-08-29"), ("TWX", "2001-01-12"),
               ("GEN", "2001-04-02"), ("TT", "2002-05-10"), ("PLD", "2003-07-07"), ("T", "2005-11-18"),
               ("PAR", "2006-12-29"), ("NCR", "2007-09-28"), ("TT", "2008-06-06"), ("WEN", "2008-09-29"),
-              ("CVG", "2009-12-18"), ("SII", "2010-08-26"), ("TRIP", "2011-12-20"), ("SUN", "2012-10-04"),
-              ("TMUS", "2013-04-30"), ("LSI", "2014-05-07"), ("HOT", "2016-09-22"), ("BBBY", "2017-07-25"),
-              ("DD", "2017-08-31"), ("ATVI", "2023-10-17")},
+              ("SII", "2010-08-26"), ("TRIP", "2011-12-20"), ("SUN", "2012-10-04"),
+              ("TMUS", "2013-04-30"), ("LSI", "2014-05-07"), ("BBBY", "2017-07-25"), ("DD", "2017-08-31"),
+              ("SW", "2024-07-05")},
     "NDX": {("GOLD", "2011-12-19"), ("GOLD", "2013-11-18"), ("LILAK", "2015-07-01"), ("BBBY", "2016-12-09"),
-            ("SGEN", "2023-12-18"), ("AZN", "2026-01-20")},
+            ("AZN", "2026-01-20")},
 }
 BY_RULE = {("NCR", "2007-09-28"), ("TRIP", "2011-12-20")}
-LIVE_ONLY = {("BBBY", "2016-12-19"), ("SGEN", "2023-12-14"), ("KMG", "2006-08-10"), ("XOXO", "2001-12-17"),
-             ("CPWR", "2011-12-30"), ("SOV", "2009-01-29")}   # a run after April 2026 prices these
+LIVE_ONLY = {("BBBY", "2016-12-19"), ("KMG", "2006-08-10"), ("XOXO", "2001-12-17"), ("CPWR", "2011-12-30"),
+             ("SOV", "2009-01-29")}   # a run after April 2026 prices these
+UNTRADED = {"SP500": {("CVG", "2009-12-18"), ("ATVI", "2023-10-17"), ("WBA", "2025-08-28")},
+            "NDX": {("SGEN", "2023-12-18"), ("SPLK", "2024-03-18")}}   # no trade on the event day
 
 
 def the_faults_found_are_all_named():
-    for symbol, day in (COMMITTED["SP500"] | COMMITTED["NDX"] | LIVE_ONLY) - BY_RULE:
+    for symbol, day in (COMMITTED["SP500"] | COMMITTED["NDX"] | LIVE_ONLY | {("CVG", "2009-12-18")}) - BY_RULE:
         assert price_faults.known_fault(symbol, day), f"{symbol} {day}"
     for symbol, day in BY_RULE:
         same(price_faults.known_fault(symbol, day), None)
@@ -159,7 +161,7 @@ class Warehouse:
     """Runs the price query on a made-up stock_eod."""
     def __init__(self, bars):
         self.con = duckdb.connect()
-        self.con.execute("CREATE TABLE stock_eod (symbol TEXT, date DATE, adjClose DOUBLE, close DOUBLE)")
+        self.con.execute("CREATE TABLE stock_eod (symbol TEXT, date DATE, adjClose DOUBLE, close DOUBLE, volume DOUBLE)")
         insert_rows(self.con, "stock_eod", bars)
 
     def query(self, sql, **_):
@@ -171,8 +173,14 @@ def a_days_twin_bars_give_the_same_one_each_time():
     a = DAY.isoformat()
     for twins in ([(50.0, 100.0), (50.0, None)], [(50.0, 90.0), (50.0, 100.0)]):
         for order in (twins, twins[::-1]):
-            same(backtest.fetch_prices(Warehouse([("X", a, *t) for t in order]), ["X"], "SPY"),
+            same(backtest.fetch_prices(Warehouse([("X", a, *t, 9.0) for t in order]), ["X"], "SPY"),
                  ({"X": {DAY: 50.0}}, {"X": {DAY: 100.0}}))
+
+
+def a_bar_with_no_volume_is_no_price():
+    traded, *after = days(3)   # ABMD, 21 December 2022: bought out, then the last price again
+    bars = [("X", d.isoformat(), 381.02, 381.02, volume) for d, volume in zip((traded, *after), (20612257.0, 0.0, None))]
+    same(backtest.fetch_prices(Warehouse(bars), ["X"], "SPY")[0], {"X": {traded: 381.02}})
 
 
 def a_faulty_benchmark_stops_the_run():
@@ -192,7 +200,7 @@ def a_run_leaves_a_faulty_event_out_of_every_figure():
     span = days(420, date(2010, 1, 1))
     events = [("GOOD", span[5 + 30 * i]) for i in range(12)] + [("JUMP", span[10]), ("BBBY", span[20])]
     log = [{"symbol": None, "removedTicker": s, "event_date": d.isoformat(), "reason": ""} for s, d in events]
-    bars = [bar(s, d, 10.0, 5.0 if s == "JUMP" and d <= span[12] else 10.0)
+    bars = [bar(s, d, 10.0, 5.0 if s == "JUMP" and d <= span[72] else 10.0)   # it jumps on T+63
             for s in ("SPY", "GOOD", "JUMP", "BBBY") for d in span]
     known = price_faults.KNOWN_FAULTS
     price_faults.KNOWN_FAULTS = (("BBBY", "2010-01-01", "2010-12-31", "another company's"),)
@@ -216,7 +224,7 @@ def committed_results_leave_the_faults_out():
             rows = {(r["symbol"], r["event_date"]) for r in csv.DictReader(f)}
         excluded = json.loads((TOPIC / "results" / f"results_{slug}.json").read_text())["excluded_events"]
         same(sorted((e["symbol"], e["event_date"]) for e in excluded), sorted(want))
-        same((rows & want, [r for r in rows if price_faults.known_fault(*r)]), (set(), []))
+        same((rows & (want | UNTRADED[slug]), [r for r in rows if price_faults.known_fault(*r)]), (set(), []))
         for e in excluded:
             known = price_faults.known_fault(e["symbol"], e["event_date"])
             same(e["fault"], known or e["fault"])
@@ -229,7 +237,8 @@ def main():
                only_the_cleaned_bars_of_trading_days_are_read, a_jump_counts_only_inside_the_window,
                a_known_fault_holds_for_its_days_alone, the_faults_found_are_all_named,
                the_rest_keep_their_rows_and_order, both_prices_come_from_one_bar,
-               a_days_twin_bars_give_the_same_one_each_time, a_faulty_benchmark_stops_the_run,
+               a_days_twin_bars_give_the_same_one_each_time, a_bar_with_no_volume_is_no_price,
+               a_faulty_benchmark_stops_the_run,
                a_run_leaves_a_faulty_event_out_of_every_figure, committed_results_leave_the_faults_out):
         check(fn.__name__.replace("_", " "), fn)
     print(f"{len(FAILED)} failed" if FAILED else "all passed")

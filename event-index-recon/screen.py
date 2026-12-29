@@ -7,7 +7,7 @@ return vs benchmark since the event date. Use this to monitor active
 event windows (T+5, T+21, T+63).
 
 Expected effects (from the 2000-2025 backtest, results/):
-  S&P 500 additions:  -0.82% T+5 (t=-3.46**), -1.63% T+21 (t=-3.55**)
+  S&P 500 additions:  -0.81% T+5 (t=-3.41**), -1.60% T+21 (t=-3.48**)
   S&P 500 removals:   +3.62% T+21 mean, not significant (median +0.51%)
   NDX additions:      -0.67% T+5 (t=-1.82), not significant
   NDX removals:       +5.02% T+21 (t=3.15**), median +2.71%
@@ -52,7 +52,7 @@ INDEX_CONFIGS = {
 
 EXPECTED_EFFECTS = {
     "sp500": {
-        "addition": "-0.82% T+5 (t=-3.46**), -1.63% T+21 (t=-3.55**)",
+        "addition": "-0.81% T+5 (t=-3.41**), -1.60% T+21 (t=-3.48**)",
         "removal":  "+3.62% T+21 mean, not significant (median +0.51%)",
     },
     "nasdaq100": {

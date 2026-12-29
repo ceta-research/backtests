@@ -7,8 +7,6 @@ from math import log
 
 MAX_ADJUSTMENT_STEP = 0.10
 
-BOUGHT = "bought out, and the bars after repeat the last price with no volume"
-
 # (symbol, first event day, last event day, what is wrong). A ticker whose history is another company's starts at
 # 2000, the study's first year.
 KNOWN_FAULTS = (
@@ -36,10 +34,8 @@ KNOWN_FAULTS = (
      "MetroPCS's cash payout, set per share before a 1-for-2 reverse split, is adjusted at half its size"),
     ("AZN", "2026-01-20", "2026-01-20",
      "bars go from half a share to a whole one on 22 January, not on the split date"),
-    ("LILAK", "2015-07-01", "2015-07-01", "T+0 is 65.81 on 212 shares, the day before regular trading opened near 48"),
-    ("HOT", "2016-09-22", "2016-09-22", BOUGHT),
-    ("ATVI", "2023-10-17", "2023-10-17", BOUGHT),
-    ("SGEN", "2023-12-14", "2023-12-18", BOUGHT),
+    ("LILAK", "2015-07-01", "2015-07-01", "T+0 is 65.81 on 212 shares, and the next day opened regular trading near 48"),
+    ("SW", "2024-07-05", "2024-07-05", "T+0 is WestRock's price, which held $5.00 of cash the new stock didn't"),
 )
 
 

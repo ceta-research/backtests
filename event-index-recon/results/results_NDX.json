@@ -6,9 +6,9 @@
   "period": "2000-2025",
   "execution_model": "T+1 (next-day close, MOC)",
   "entry_offset": 1,
-  "n_events": 378,
+  "n_events": 377,
   "n_additions": 219,
-  "n_removals": 159,
+  "n_removals": 158,
   "excluded_events": [
     {
       "symbol": "GOLD",
@@ -26,19 +26,13 @@
       "symbol": "LILAK",
       "event_date": "2015-07-01",
       "category": "addition",
-      "fault": "T+0 is 65.81 on 212 shares, the day before regular trading opened near 48"
+      "fault": "T+0 is 65.81 on 212 shares, and the next day opened regular trading near 48"
     },
     {
       "symbol": "BBBY",
       "event_date": "2016-12-09",
       "category": "removal",
       "fault": "prices are Overstock's, which took the ticker years later"
-    },
-    {
-      "symbol": "SGEN",
-      "event_date": "2023-12-18",
-      "category": "removal",
-      "fault": "bought out, and the bars after repeat the last price with no volume"
     },
     {
       "symbol": "AZN",
@@ -91,7 +85,7 @@
       }
     },
     "removal": {
-      "n_events": 159,
+      "n_events": 158,
       "windows": {
         "T+1": {
           "mean_car_pct": -0.2056,
@@ -121,18 +115,18 @@
           "sig_1pct": true
         },
         "T+63": {
-          "mean_car_pct": 6.2914,
-          "median_car_pct": 6.0407,
-          "t_stat": 3.045,
-          "n": 147,
-          "hit_rate_pct": 61.2,
+          "mean_car_pct": 6.288,
+          "median_car_pct": 5.9435,
+          "t_stat": 3.022,
+          "n": 146,
+          "hit_rate_pct": 61.0,
           "sig_5pct": true,
           "sig_1pct": true
         }
       }
     },
     "all": {
-      "n_events": 378,
+      "n_events": 377,
       "windows": {
         "T+1": {
           "mean_car_pct": -0.1744,
@@ -162,11 +156,11 @@
           "sig_1pct": true
         },
         "T+63": {
-          "mean_car_pct": 1.8088,
-          "median_car_pct": 0.4279,
-          "t_stat": 1.54,
-          "n": 358,
-          "hit_rate_pct": 50.8,
+          "mean_car_pct": 1.7949,
+          "median_car_pct": 0.3732,
+          "t_stat": 1.524,
+          "n": 357,
+          "hit_rate_pct": 50.7,
           "sig_5pct": false,
           "sig_1pct": false
         }
@@ -467,7 +461,7 @@
         }
       },
       "removal": {
-        "n_events": 54,
+        "n_events": 53,
         "windows": {
           "T+1": {
             "mean_car_pct": -0.0936,
@@ -497,18 +491,18 @@
             "sig_1pct": false
           },
           "T+63": {
-            "mean_car_pct": 2.9146,
-            "median_car_pct": 6.7285,
-            "t_stat": 1.02,
-            "n": 45,
-            "hit_rate_pct": 57.8,
+            "mean_car_pct": 2.8267,
+            "median_car_pct": 6.6056,
+            "t_stat": 0.967,
+            "n": 44,
+            "hit_rate_pct": 56.8,
             "sig_5pct": false,
             "sig_1pct": false
           }
         }
       },
       "all": {
-        "n_events": 110,
+        "n_events": 109,
         "windows": {
           "T+1": {
             "mean_car_pct": 0.1901,
@@ -538,11 +532,11 @@
             "sig_1pct": false
           },
           "T+63": {
-            "mean_car_pct": 0.2135,
-            "median_car_pct": -0.4846,
-            "t_stat": 0.092,
-            "n": 93,
-            "hit_rate_pct": 49.5,
+            "mean_car_pct": 0.1421,
+            "median_car_pct": -0.6788,
+            "t_stat": 0.061,
+            "n": 92,
+            "hit_rate_pct": 48.9,
             "sig_5pct": false,
             "sig_1pct": false
           }

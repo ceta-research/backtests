@@ -347,6 +347,7 @@ LNT,2016-06-30,2016-06-30,addition,GAS acquired by SO,29.44,1.7323,0.2056,1.5267
 MTD,2016-09-06,2016-09-06,addition,TYC acquires JCI (and retains JCI ticker).,404.809998,0.4916,-0.0106,0.5022,-2.5073,-2.6472,0.1399,2.9298,-1.0578,3.9876,2.0059,1.4087,0.5972
 CHTR,2016-09-07,2016-09-07,addition,Dell acquires EMC,277.559998,-3.2065,-0.2286,-2.9779,-3.9163,-2.6741,-1.2422,-3.383,-0.9782,-2.4048,-0.4467,1.7384,-2.1852
 COO,2016-09-22,2016-09-22,addition,MAR acquires HOT,45.87,-1.9185,-0.5494,-1.369,-4.6,-1.1522,-3.4478,-3.1175,-1.4722,-1.6453,-5.363,4.5714,-9.9344
+HOT,2016-09-22,2016-09-22,removal,MAR acquires HOT,77.05,None,None,None,None,None,None,None,None,None,None,None,None
 COTY,2016-09-30,2016-09-30,addition,COTY replaces DO,20.643461,1.234,-0.241,1.4751,0.4681,-0.5838,1.0518,-2.1702,-1.73,-0.4402,-21.5585,3.9527,-25.5112
 HWM,2016-11-01,2016-11-01,addition,Annual Re-ranking,18.22,-5.1592,-0.6039,-4.5553,-7.629,1.4658,-9.0948,3.4577,4.0516,-0.5939,33.9188,8.5753,25.3434
 AA,2016-11-01,2016-11-01,removal,Annual Re-ranking,21.89,0.0,-0.6039,0.6039,15.2124,1.4658,13.7466,26.0393,4.0516,21.9877,64.4587,8.5753,55.8833
@@ -535,7 +536,7 @@ MBC,2022-12-19,2022-12-19,removal,Market capitalization change.,8.47,-11.4522,0.
 FSLR,2022-12-20,2022-12-20,addition,Market capitalization change.,156.59,3.4932,1.4964,1.9968,-6.6543,-1.0194,-5.6349,12.5295,5.2797,7.2499,34.2295,3.7124,30.5171
 FBIN,2022-12-20,2022-12-20,removal,Market capitalization change.,52.85,2.0057,1.4964,0.5093,0.8893,-1.0194,1.9087,14.0019,5.2797,8.7222,3.3869,3.7124,-0.3254
 STLD,2022-12-21,2022-12-21,addition,S&P 500 constituent Johnson & Johnson acquired Abiomed.,100.22,-1.8759,-1.4287,-0.4472,-5.7873,-0.7224,-5.0649,3.4225,3.6174,-0.1949,3.7617,2.8547,0.907
-ABMD,2022-12-21,2022-12-21,removal,S&P 500 constituent Johnson & Johnson acquired Abiomed.,381.019989,0.0,-1.4287,1.4287,None,None,None,None,None,None,None,None,None
+ABMD,2022-12-21,2022-12-21,removal,S&P 500 constituent Johnson & Johnson acquired Abiomed.,381.019989,None,None,None,None,None,None,None,None,None,None,None,None
 GEHC,2023-01-03,2023-01-03,addition,S&P 500 constituent General Electric spun off GE HealthCare.,55.75,8.0179,0.7735,7.2444,7.157,2.563,4.594,26.1704,9.443,16.7274,45.704,7.7216,37.9824
 VNO,2023-01-05,2023-01-05,removal,Market capitalization change.,20.45,1.8093,2.2939,-0.4846,7.7751,4.6342,3.1409,13.8875,8.0271,5.8604,-26.8949,8.2705,-35.1653
 BG,2023-03-14,2023-03-14,addition,The FDIC placed Signature Bank into FDIC Receivership.,96.36,-7.4824,-0.6249,-6.8575,-7.088,2.2215,-9.3095,-10.824,5.9523,-16.7763,-7.4305,11.894,-19.3245
@@ -577,7 +578,6 @@ CMA,2024-06-24,2024-06-24,removal,Market capitalization change.,45.77,-0.5025,0.
 KKR,2024-06-24,2024-06-24,addition,Market capitalization change.,106.56,-0.0469,0.3853,-0.4323,-2.7496,0.4789,-3.2285,7.6858,-0.2787,7.9645,23.5736,5.2845,18.2891
 CRWD,2024-06-24,2024-06-24,addition,Market capitalization change.,377.93,2.3364,0.3853,1.9511,3.7626,0.4789,3.2837,-31.6963,-0.2787,-31.4176,-22.4354,5.2845,-27.7199
 GDDY,2024-06-24,2024-06-24,addition,Market capitalization change.,138.41,2.0013,0.3853,1.616,2.2325,0.4789,1.7536,3.468,-0.2787,3.7467,14.5365,5.2845,9.252
-SW,2024-07-05,2024-07-05,addition,Smurfit Kappa and WestRock combined under SW.,48.86,-10.2743,0.1153,-10.3896,-4.7073,0.9647,-5.672,-22.2677,-6.7179,-15.5498,-8.8007,2.6908,-11.4915
 WRK,2024-07-05,2024-07-05,removal,Smurfit Kappa and WestRock combined under SW.,51.51,None,None,None,None,None,None,None,None,None,None,None,None
 DELL,2024-09-23,2024-09-23,addition,Market capitalization change.,115.05,-0.2173,0.2861,-0.5034,0.8257,0.7178,0.1079,2.7727,2.395,0.3777,-1.1821,4.1202,-5.3023
 ETSY,2024-09-23,2024-09-23,removal,Market capitalization change.,54.83,0.3465,0.2861,0.0605,1.2767,0.7178,0.5589,-10.031,2.395,-12.426,3.6112,4.1202,-0.5091
@@ -607,7 +607,6 @@ DDOG,2025-07-09,2025-07-09,addition,S&P 500 constituent Hewlett Packard Enterpri
 TTD,2025-07-18,2025-07-18,addition,S&P 500 constituent Synopsys Inc. acquired Ansys.,80.21,-0.2244,0.1901,-0.4146,7.3931,1.518,5.8751,-31.4923,2.5054,-33.9978,-37.7883,5.5605,-43.3488
 XYZ,2025-07-23,2025-07-23,addition,S&P 500 and S&P 100 constituent Chevron Corp. acquired Hess Corp.,79.7,0.0878,0.0332,0.0546,-2.6474,0.0395,-2.687,-7.0389,0.2103,-7.2492,-2.4718,6.1395,-8.6113
 IBKR,2025-08-28,2025-08-28,addition,Sycamore acquired Walgreen Boots Alliance.,62.62,-0.7346,-0.5965,-0.1381,-4.0402,-0.2596,-3.7806,9.7413,2.5574,7.1839,2.3794,5.0299,-2.6505
-WBA,2025-08-28,2025-08-28,removal,Sycamore acquired Walgreen Boots Alliance.,11.98,None,None,None,None,None,None,None,None,None,None,None,None
 EME,2025-09-22,2025-09-22,addition,Market capitalization changes,655.59,-1.6977,-0.5444,-1.1533,-2.3185,-0.4739,-1.8446,5.2411,0.6673,4.5738,-6.739,2.062,-8.8009
 ENPH,2025-09-22,2025-09-22,removal,Market capitalization changes,40.5,-7.7531,-0.5444,-7.2087,-10.9136,-0.4739,-10.4397,-8.4198,0.6673,-9.0871,-17.9012,2.062,-19.9632
 APP,2025-09-22,2025-09-22,addition,Market capitalization changes,643.5,1.1935,-0.5444,1.7378,10.7009,-0.4739,11.1747,-14.1197,0.6673,-14.787,12.101,2.062,10.039

@@ -135,7 +135,8 @@ def fetch_events(client, table, verbose=False):
 # ---------------------------------------------------------------------------
 
 def fetch_prices(client, symbols, benchmark_etf, verbose=False):
-    """Fetch daily prices for event symbols + benchmark.
+    """Fetch daily prices for event symbols + benchmark, traded days only: after a takeover, bars repeat the last
+    price with no volume.
 
     Returns (adjClose, close), each {symbol -> {date_obj -> price}}
     """
@@ -148,7 +149,7 @@ def fetch_prices(client, symbols, benchmark_etf, verbose=False):
         WHERE symbol IN ({sym_list})
           AND CAST(date AS DATE) >= '{START_YEAR}-01-01'
           AND CAST(date AS DATE) <= '{END_DATE}'
-          AND adjClose > 0
+          AND adjClose > 0 AND volume > 0
         ORDER BY symbol, date, adjClose, close NULLS FIRST
     """
     if verbose:

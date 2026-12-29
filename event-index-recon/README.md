@@ -4,7 +4,7 @@
 **Metric:** Cumulative Abnormal Return (CAR) vs benchmark
 **Indices:** S&P 500 (SPY benchmark), NASDAQ-100 (QQQ benchmark)
 **Period:** 2000 to January 2026 (the last S&P 500 event is in December 2025)
-**Events:** 610 S&P 500 events (429 additions, 181 removals) + 378 NDX events (219 additions, 159 removals)
+**Events:** 609 S&P 500 events (428 additions, 181 removals) + 377 NDX events (219 additions, 158 removals)
 
 ---
 
@@ -21,20 +21,20 @@ This study measures cumulative abnormal return (CAR) at T+1, T+5, T+21, and T+63
 
 ## Results Summary
 
-### S&P 500 Additions (N=422–429): Significant
+### S&P 500 Additions (N=421–428): Significant
 
 | Window | Mean CAR | Median CAR | t-stat | Sig? |
 |--------|----------|------------|--------|------|
-| T+1    | -0.11% | -0.14% | -0.73 |  |
-| T+5    | **-0.82%** | **-0.56%** | **-3.46** | ** |
-| T+21   | **-1.63%** | **-1.23%** | **-3.55** | ** |
-| T+63   | -1.24% | -0.86% | -1.51 |  |
+| T+1    | -0.09% | -0.14% | -0.58 |  |
+| T+5    | **-0.81%** | **-0.54%** | **-3.41** | ** |
+| T+21   | **-1.60%** | **-1.23%** | **-3.48** | ** |
+| T+63   | -1.22% | -0.85% | -1.47 |  |
 
-### S&P 500 Removals (N=157–163): Not significant
+### S&P 500 Removals (N=157–162): Not significant
 
 | Window | Mean CAR | Median CAR | t-stat | Sig? |
 |--------|----------|------------|--------|------|
-| T+1    | -0.32% | -0.07% | -1.21 |  |
+| T+1    | -0.33% | -0.10% | -1.25 |  |
 | T+5    | +0.41% | -0.13% | 0.44 |  |
 | T+21   | +3.62% | +0.51% | 1.71 |  |
 | T+63   | +4.33% | -1.36% | 1.61 |  |
@@ -50,14 +50,14 @@ Three events above +100% at T+21 pull the mean up: CCK +197%, PCG +173%, OI +110
 | T+21   | +0.12% | -0.94% | 0.16 |  |
 | T+63   | -1.31% | -2.86% | -0.98 |  |
 
-### NASDAQ-100 Removals (N=147–158): Cleanest finding
+### NASDAQ-100 Removals (N=146–158): Cleanest finding
 
 | Window | Mean CAR | Median CAR | t-stat | Sig? |
 |--------|----------|------------|--------|------|
 | T+1    | -0.21% | -0.15% | -0.68 |  |
 | T+5    | +0.36% | +0.06% | 0.76 |  |
 | T+21   | **+5.02%** | **+2.71%** | **3.15** | ** |
-| T+63   | **+6.29%** | **+6.04%** | **3.04** | ** |
+| T+63   | **+6.29%** | **+5.94%** | **3.02** | ** |
 
 Only one event is above +100% at T+21 (UAL, 2008). The NASDAQ-100 removal effect is the strongest, cleanest result in this dataset.
 
@@ -83,19 +83,23 @@ TRIM(symbol) IS DISTINCT FROM TRIM(removedTicker)   -- the additions
 
 ## Data Note: Events Left Out for Wrong Prices
 
-`stock_eod` names a stock by its ticker alone, and a ticker can pass to another company. All 1,016 events of the committed run were checked, and 28 are left out: 22 in the S&P 500 and 6 in the NASDAQ-100.
+`stock_eod` names a stock by its ticker alone, and a ticker can pass to another company. All 1,016 events of the committed run were checked, and 30 are left out: 23 in the S&P 500 and 7 in the NASDAQ-100.
 
 | Fault | S&P 500 | NASDAQ-100 |
 |---|---|---|
 | The prices are another company's | 17: BBBY, CSR, CVG (twice), DD, GAP, GEN, LSI, PAR, PLD, SII, SUN, T, TT (twice), TWX, WEN | 3: BBBY, GOLD (twice) |
+| T+0 alone is another company's | 1: SW | 0 |
 | adjClose jumps on a day close doesn't | 2: NCR, TRIP | 0 |
 | A payout or a share basis is wrongly adjusted | 1: TMUS | 1: AZN |
-| T+0 falls before regular trading began | 0 | 1: LILAK |
-| Bought out: the bars after repeat the last price | 2: HOT, ATVI | 1: SGEN |
+| T+0 is a stray print | 0 | 1: LILAK |
+| Bought out before T+0, whose bar repeats the last price | 2: ATVI, WBA | 2: SGEN, SPLK |
 
 - **By name.** `KNOWN_FAULTS` in `price_faults.py` lists each ticker, the event days it covers and what is wrong. An event was put there after comparing the change log's company with the ticker's, looking for the same prices and volume under another ticker, and reading its volume and one-day moves.
 - **By rule.** An event is left out when adjClose's one-day move differs from close's by over 10% and is the larger of the two, on any day from T+1 to T+63. A split or a dividend moves close and leaves adjClose alone. A large payout on a day the stock rose can look the same, so read each one the run names.
-- An event left out counts in no window, no decade and not in the portfolio. `excluded_events` in each `results_*.json` lists them with the reason.
+- **By volume.** A bar with no volume is no price, so the study doesn't read it. An event with no trade on T+0 is dropped, and one whose stock stops trading later has no return from then on: HOT, ABMD, and ATVI's NASDAQ-100 removal at T+63.
+- An event left out counts in no window, no decade and not in the portfolio. `excluded_events` in each `results_*.json` lists those left out by name or by rule, with the reason.
+
+Spin-offs stay in when T+0 is their last when-issued day, since those are real trades: LILAK's was one price on 212 shares. Ten S&P 500 additions are such cases (DFS, PYPL, DOW, CTVA, CARR, OTIS, VNT, OGN, GEHC, GEV). Without them the T+5 mean is -0.70% (t -3.02), and the same windows are significant.
 
 The list also covers four events that today's prices would add: KMG (2006), XOXO (2001), CPWR (2011) and SOV (2009). A new event, or one whose date the change log moves past its listed days, needs the same check.
 
@@ -113,8 +117,8 @@ The list also covers four events that today's prices would add: KMG (2006), XOXO
 | `results/results_SP500.json` | S&P 500 CAR summary + portfolio metrics |
 | `results/results_NDX.json` | NASDAQ-100 CAR summary + portfolio metrics |
 | `results/index_comparison.json` | Cross-index comparison from an earlier run: use the two files above |
-| `results/event_returns_SP500.csv` | Event-level returns (610 rows) |
-| `results/event_returns_NDX.csv` | Event-level returns (378 rows) |
+| `results/event_returns_SP500.csv` | Event-level returns (609 rows) |
+| `results/event_returns_NDX.csv` | Event-level returns (377 rows) |
 
 ---
 
