@@ -811,7 +811,7 @@ def graham_source(topic):
     name_lines(src)
     src.execute("UPDATE profile SET isFund = TRUE WHERE symbol IN (?, ?)", ["GNETF", GRAHAM_FUND])
     src.execute("UPDATE profile SET companyName = 'Chesapeake Energy Corporation' WHERE symbol = 'CHKEL'")
-    return fy_shifted(src)
+    return cf.rows_graham(fy_shifted(src), col)
 
 
 ODD_NYSE = ["GNET-PA", "GNET-WT", "GNETF"]
@@ -1342,6 +1342,11 @@ def graham_results_failures():
                     if problem:
                         out.append(f"{topic} {ex}: {problem}")
                     got = [json.loads(got[0]), json.loads(text)]
+                    zeros = {p["rebalance_date"]: 0 for p in got[1]["period_data"]}
+                    clean = {"total": 0, "by_period": zeros}
+                    block = got[1].pop("figure_check", None)
+                    if block != {"max_multiple": 3.0, "ruled_out": clean, "unchecked": clean}:
+                        out.append(f"{topic} {ex}: expected a clean figure check on every entry date, got {block}")
                     if got[0] != got[1]:
                         out.append(f"{topic} {ex}: main()'s results changed from {GRAHAM_MAIN}'s")
                     if not any(not str(p.get("holdings", "CASH")).startswith("CASH") for p in got[1]["period_data"]):

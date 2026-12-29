@@ -13,6 +13,8 @@ Topics with DATA_CHECKS fetch nearby windows for the sibling comparison. Without
 needs only the screen day and any calendar windows that overlap the topic's PRICE_LOOKBACK_DAYS.
 With neither data checks nor a price lookback it takes just the day.
 
+The graham-net-net and graham-number screens leave out a line when its own statements rule out
+the per-share figure used to rank it. They keep lines whose figures cannot be checked.
 The graham-net-net screen passes ordinary=True. After the traded filter, this drops picks that fail
 the sr-1 ordinary-share rule on the screen day without filling their places.
 """

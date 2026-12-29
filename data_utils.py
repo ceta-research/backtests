@@ -5096,6 +5096,100 @@ def largest_first(figures):
     return ", ".join(f"{c} DESC NULLS LAST" for c in figures)
 
 
+FIGURE_MAX_MULTIPLE = 3.0
+FIGURE_CLOSE_DAYS = 12
+
+
+def load_figure_basis(client, con, bound, sym_filter_sql, verbose=False):
+    """Load one statement bound and two ways to count shares per FY metric key, including uncheckable keys."""
+    if bound == "current_assets":
+        amount = "totalCurrentAssets"
+        value = "CASE WHEN b.amount >= 0 THEN b.amount END"
+    elif bound == "graham_number":
+        amount = "totalStockholdersEquity"
+        value = """CASE WHEN i.reportedCurrency = k.reported_ccy AND isfinite(i.netIncome)
+                        THEN sqrt(22.5 * GREATEST(i.netIncome, 0) * GREATEST(b.amount, 0)) END"""
+    else:
+        raise ValueError(f"Unknown figure bound: {bound}")
+
+    sql = f"""
+        WITH fy AS (
+            SELECT DISTINCT symbol, dateEpoch::BIGINT AS filing_epoch, reportedCurrency AS reported_ccy
+            FROM key_metrics WHERE ({sym_filter_sql}) AND period = 'FY'
+        ), balances AS (
+            SELECT symbol, dateEpoch, reportedCurrency, {amount}::DOUBLE AS amount
+            FROM balance_sheet WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, dateEpoch
+                ORDER BY {largest_first((amount, 'reportedCurrency'))}) = 1
+        ), incomes AS (
+            SELECT symbol, dateEpoch, reportedCurrency, netIncome::DOUBLE AS netIncome,
+                   weightedAverageShsOut::DOUBLE AS shares
+            FROM income_statement WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, dateEpoch
+                ORDER BY {largest_first(('weightedAverageShsOut', 'netIncome', 'reportedCurrency'))}) = 1
+        ), closes AS (
+            SELECT k.symbol, k.filing_epoch, arg_max(e.close, (e.dateEpoch, e.close))::DOUBLE AS year_close
+            FROM (SELECT DISTINCT symbol, filing_epoch FROM fy) k
+            JOIN stock_eod e ON e.symbol = k.symbol
+                AND e.dateEpoch BETWEEN k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400} AND k.filing_epoch
+            WHERE e.close > 0 AND isfinite(e.close)
+            GROUP BY k.symbol, k.filing_epoch
+        )
+        SELECT k.*, i.shares,
+               CASE WHEN b.reportedCurrency = k.reported_ccy AND isfinite(b.amount)
+                    THEN {value} END AS bound,
+               c.year_close
+        FROM fy k
+        LEFT JOIN balances b ON b.symbol = k.symbol AND b.dateEpoch = k.filing_epoch
+        LEFT JOIN incomes i ON i.symbol = k.symbol AND i.dateEpoch = k.filing_epoch
+        LEFT JOIN closes c ON c.symbol = k.symbol AND c.filing_epoch = k.filing_epoch
+    """
+    n = query_parquet(client, sql, con, "figure_basis", verbose=verbose)
+    cut = getattr(client, "last_query_cut", None)
+    if cut:
+        raise RuntimeError("The plan's row cap cut the figure basis result.")
+    if not n:
+        raise RuntimeError("The figure basis query returned no rows despite a nonempty metrics cache.")
+    return n
+
+
+def figure_check_sql(figure, figure_px):
+    """The conv SELECT. Both implied totals are in the reporting currency, even on a sub-unit quote."""
+    return f"""
+        SELECT symbol, marketCap, adjClose, dr, {figure_px},
+               COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
+               bound IS NULL OR implied IS NULL AS unchecked
+        FROM (
+            SELECT p.*, b.bound, GREATEST(
+                CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN p.{figure} * b.shares END,
+                CASE WHEN b.year_close > 0 AND isfinite(b.year_close)
+                     THEN p.{figure_px} * p.marketCap / b.year_close END
+            ) AS implied
+            FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
+                AND b.reported_ccy IS NOT DISTINCT FROM p.rccy
+        )"""
+
+
+def count_figures(con, lines, figure_px):
+    """Counts before ISIN deduplication and ranking, only where the price is below the converted figure."""
+    ctes, params = lines
+    return con.execute(ctes + f"""
+        SELECT COUNT(*) FILTER (WHERE ruled_out), COUNT(*) FILTER (WHERE unchecked)
+        FROM conv WHERE adjClose < {figure_px}
+    """, params).fetchone()
+
+
+def figure_check_block(con, rebalance_dates, mktcap_min, figure_counts):
+    """Report each entry date, including cash periods and dates with no candidates."""
+    counts = {d.isoformat(): figure_counts(con, d, mktcap_min) for d in rebalance_dates[:-1]}
+    block = {"max_multiple": FIGURE_MAX_MULTIPLE}
+    for i, flag in enumerate(("ruled_out", "unchecked")):
+        by_period = {d: pair[i] for d, pair in counts.items()}
+        block[flag] = {"total": sum(by_period.values()), "by_period": by_period}
+    print(f"  Figure check: {block['ruled_out']['total']} lines ruled out, {block['unchecked']['total']} unchecked")
+    return block
+
+
 def newest_year_sql(ranked):
     """prior_fy_sql's `current` from a CTE that ranks each symbol's FY rows newest first in rn."""
     return f"SELECT symbol, filing_epoch AS curr_epoch, reportedCurrency AS curr_ccy FROM {ranked} WHERE rn = 1"

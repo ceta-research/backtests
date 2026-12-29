@@ -203,6 +203,44 @@ HISTORY_BARS = 100      # 52-week-high's MIN_HISTORY_ROWS: exactly enough bars
 YIELD_CAP = 0.50        # dcf-discount's FCF_YIELD_MAX: a yield of exactly this is still held
 
 
+def rows_graham(src, figure):
+    """Match both statements to the final figure, filling missing year-end bars at 50 in major units."""
+    src.execute("ALTER TABLE stock_eod ADD COLUMN IF NOT EXISTS close DOUBLE")
+    src.execute(f"""
+        CREATE TEMP TABLE graham_fy AS
+        SELECT k.symbol, k.period, k.dateEpoch, epoch_ms(k.dateEpoch::BIGINT * 1000)::DATE AS date,
+               k.reportedCurrency, CASE WHEN p.currency IN ('GBp', 'ZAc', 'ILA') THEN 100 ELSE 1 END AS scale,
+               coalesce(e.close, 50.0 * scale) AS px, k.marketCap * scale / px AS shares,
+               greatest(k.{figure}, 0) * shares AS amount
+        FROM key_metrics k LEFT JOIN (SELECT DISTINCT symbol, currency FROM profile) p USING (symbol)
+        LEFT JOIN stock_eod e USING (symbol, dateEpoch)
+    """)
+    src.execute("""CREATE OR REPLACE TABLE balance_sheet AS
+        SELECT symbol, period, date, dateEpoch, reportedCurrency, amount AS totalCurrentAssets,
+               amount AS totalStockholdersEquity FROM graham_fy""")
+    src.execute("""CREATE OR REPLACE TABLE income_statement AS
+        SELECT symbol, period, date, dateEpoch, reportedCurrency, NULL::DATE AS filingDate,
+               shares AS weightedAverageShsOut, amount / 22.5 AS netIncome FROM graham_fy""")
+    src.execute("""INSERT INTO stock_eod (symbol, date, dateEpoch, close)
+        SELECT symbol, date, dateEpoch, px FROM graham_fy ANTI JOIN stock_eod USING (symbol, dateEpoch)""")
+    src.execute("DROP TABLE graham_fy")
+    return src
+
+
+def graham_cache(con, figure):
+    """Supply the same statements and closes to tests that build the screen's caches directly."""
+    from data_utils import load_figure_basis
+    from test_data_checks import FakeClient
+
+    con.execute(f"""CREATE VIEW key_metrics AS SELECT symbol, 'FY' AS period, filing_epoch AS dateEpoch,
+                    reportedCurrency, marketCap, {figure} FROM metrics_cache""")
+    con.execute("CREATE VIEW profile AS SELECT symbol, currency FROM ccy_map")
+    con.execute("CREATE TABLE stock_eod(symbol VARCHAR, date DATE, dateEpoch BIGINT, close DOUBLE)")
+    rows_graham(con, figure)
+    bound = "current_assets" if figure == "grahamNetNet" else "graham_number"
+    load_figure_basis(FakeClient(con), con, bound, "1=1")
+
+
 def rows_52wh(src, bars=HISTORY_BARS):
     """`bars` daily bars ending at D-1 with close = high: every line is at its 52-week high and ranks by the
     tie-break (larger market cap, then symbol). adjClose runs lower, by more on S29, where it also stood twice
