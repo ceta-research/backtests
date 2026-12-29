@@ -10,7 +10,7 @@ Mohanram, P. (2005) "Separating Winners from Losers among Low Book-to-Market Sto
 
 | Filter | Threshold | Read from |
 |--------|-----------|-----------|
-| FCF growth | Up in at least 4 of the last 5 fiscal years | The 6 most recent fiscal-year rows of `cash_flow_statement`. A year counts as growth when FCF is above the prior year's and the prior year's is positive |
+| FCF growth | Up in at least 4 of the last 5 fiscal years | The newest fiscal year of `cash_flow_statement` and the 5 before it. A year counts as growth when FCF is above the prior year's and the prior year's is positive |
 | FCF level | Positive in all 6 rows | Same rows |
 | Return on invested capital | > 15% | Latest fiscal-year row of `key_metrics` |
 | Operating margin | > 15% | Latest fiscal-year row of `financial_ratios` |

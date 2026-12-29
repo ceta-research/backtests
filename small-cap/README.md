@@ -17,7 +17,7 @@ This combines the academic size premium (Fama-French SMB factor) with a growth q
 |--------|-----------|--------|
 | Market cap (lower) | 5% of exchange standard | `key_metrics` FY |
 | Market cap (upper) | 200% of exchange standard | `key_metrics` FY |
-| Revenue growth (YoY) | > 15% | `income_statement` FY (two consecutive) |
+| Revenue growth (YoY) | > 15% | `income_statement` FY, against the year before |
 | Net income | > 0 (profitable) | `income_statement` FY |
 | Debt-to-equity | < 2.0 | `financial_ratios` FY |
 

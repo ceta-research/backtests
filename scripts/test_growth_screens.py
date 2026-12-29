@@ -200,8 +200,7 @@ def load(topic, src):
 def screened(topic, mod, client):
     """The rows the topic's screen lists on the client's warehouse, small-cap's under a ceiling every line is under."""
     if topic != "earnings-consistency":
-        mod.run_screen(client, ["NYSE"], FLOOR, *((1e10,) if topic == "small-cap" else ()))
-        return client.rows
+        return mod.run_screen(client, ["NYSE"], FLOOR, *((1e10,) if topic == "small-cap" else ()))
     mod.CetaResearch = lambda **_kw: client
     with patch.object(sys, "argv", ["screen.py", "--exchange", "NYSE"]), contextlib.redirect_stdout(io.StringIO()):
         mod.main()

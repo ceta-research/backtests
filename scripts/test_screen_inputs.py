@@ -43,6 +43,7 @@ DU_PATH = os.path.join(ROOT, "data_utils.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 import test_data_checks as tdc   # noqa: E402  (its fake clients and topic_from_text)
+from bulk_rows import insert_rows   # noqa: E402
 
 C = date(2020, 3, 31)          # the current rows' period end
 DAY = 86400
@@ -154,8 +155,7 @@ CHAINS = {
 def chain_failures(mod, epoch_type):
     con, f = duckdb.connect(), []
     con.execute(f"CREATE TABLE fy(symbol VARCHAR, filing_epoch {epoch_type}, v DOUBLE, reportedCurrency VARCHAR)")
-    con.executemany("INSERT INTO fy VALUES (?, ?, ?, ?)",
-                    [(s, ep(back(d)), v, c) for s, (rows, _, _) in CHAINS.items() for d, v, c in rows])
+    insert_rows(con, "fy", [(s, ep(back(d)), v, c) for s, (rows, _, _) in CHAINS.items() for d, v, c in rows])
     for years in (3, 1):
         ctes = mod.year_chain_sql("src", ("v",), "v DESC NULLS LAST", years)
         cols = ", ".join(f"v_{i}" for i in range(years + 1))
