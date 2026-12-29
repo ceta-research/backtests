@@ -40,10 +40,12 @@ from datetime import date, datetime, timedelta
 
 import duckdb
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TOPIC_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [TOPIC_DIR, os.path.dirname(TOPIC_DIR)]
 from cr_client import CetaResearch
 from data_utils import remove_price_oscillations
 from metrics import compute_metrics, compute_annual_returns, format_metrics
+from price_faults import adjustment_jumps, split_faults
 
 STRATEGY_NAME = "Index Reconstitution Event Study"
 START_YEAR = 2000
@@ -125,7 +127,7 @@ def fetch_events(client, table, verbose=False):
           AND TRY_STRPTIME(dateAdded, '%B %d, %Y') <= '{END_DATE}'
         ORDER BY event_date, symbol, removedTicker, reason
     """
-    return log_events(client.query(sql, verbose=verbose) or [])
+    return log_events(client.query(sql, verbose=verbose, strict=True) or [])
 
 
 # ---------------------------------------------------------------------------
@@ -133,30 +135,24 @@ def fetch_events(client, table, verbose=False):
 # ---------------------------------------------------------------------------
 
 def fetch_prices(client, symbols, benchmark_etf, verbose=False):
-    """Fetch daily adjusted close prices for event symbols + benchmark.
-
-    Returns dict: {symbol -> {date_obj -> price}}
-    """
+    """Return adjusted and raw closes by symbol and trading date, including the benchmark."""
     all_syms = list(set(symbols) | {benchmark_etf})
     sym_list = ", ".join(f"'{s}'" for s in all_syms)
 
     sql = f"""
-        SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose
+        SELECT symbol, CAST(date AS DATE) AS trade_date, adjClose, close
         FROM stock_eod
         WHERE symbol IN ({sym_list})
           AND CAST(date AS DATE) >= '{START_YEAR}-01-01'
           AND CAST(date AS DATE) <= '{END_DATE}'
           AND adjClose > 0
-        ORDER BY symbol, date, adjClose
+        ORDER BY symbol, date, adjClose, close
     """
     if verbose:
         print(f"  Fetching prices for {len(all_syms)} symbols...")
-    rows = client.query(sql, format="json", verbose=verbose, timeout=600)
-    if not rows:
-        return {}
-
-    prices = {}
-    for row in rows:
+    rows = client.query(sql, format="json", verbose=verbose, timeout=600, strict=True)
+    prices, closes = {}, {}
+    for row in rows or []:
         sym = row["symbol"]
         raw_dt = row["trade_date"]
         px = row["adjClose"]
@@ -168,11 +164,11 @@ def fetch_prices(client, symbols, benchmark_etf, verbose=False):
             trade_date = raw_dt.date()
         else:
             trade_date = raw_dt
-        if sym not in prices:
-            prices[sym] = {}
-        prices[sym][trade_date] = float(px)
+        close = row["close"]
+        prices.setdefault(sym, {})[trade_date] = float(px)
+        closes.setdefault(sym, {})[trade_date] = float(close) if close is not None else None
 
-    return prices
+    return prices, closes
 
 
 def build_trading_calendar(prices, benchmark_etf):
@@ -500,7 +496,7 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
     # 2. Fetch prices
     print(f"\nPhase 2: Fetching prices...")
     event_symbols = list(set(e["symbol"] for e in events))
-    prices = fetch_prices(client, event_symbols, benchmark_etf, verbose=verbose)
+    prices, closes = fetch_prices(client, event_symbols, benchmark_etf, verbose=verbose)
 
     # Data quality: remove price oscillations (phantom holidays, broken splits)
     prices = clean_price_oscillations(prices, verbose=verbose)
@@ -512,6 +508,10 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
     print(f"\nPhase 3: Computing event returns...")
     event_results = compute_event_returns(events, prices, benchmark_etf, calendar,
                                           WINDOWS, verbose=verbose)
+    jumps = adjustment_jumps(prices, closes)
+    event_results, excluded_events = split_faults(event_results, jumps, calendar, max(WINDOWS))
+    for event in excluded_events:
+        print(f"  Excluded {event['symbol']} {event['event_date']} {event['category']}: {event['fault']}")
     car_summary = compute_car_summary(event_results, WINDOWS)
 
     # Print CAR table
@@ -571,6 +571,7 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
         "execution_model": exec_model,
         "entry_offset": entry_offset,
         "n_events": len(event_results),
+        "excluded_events": excluded_events,
         "n_additions": len([r for r in event_results if r["category"] == "addition"]),
         "n_removals": len([r for r in event_results if r["category"] == "removal"]),
         "hold_window_days": HOLD_WINDOW,
