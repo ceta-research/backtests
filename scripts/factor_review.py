@@ -128,10 +128,10 @@ def _event_spans(res, *checks):
 
 
 def _window_spans(res, fills):
-    """Spans the file holds, flags or records as hand or hand_stale, less those sold as fills."""
+    """Spans the file flags, records as hand or hand_stale, or holds and didn't sell as a fill."""
     events = _event_spans(res, "factor_flag", "hand", "hand_stale")
     held = {(s, r["rebalance_date"], r["exit_date"]) for r in res["period_data"] for s in held_symbols(r)}
-    return (events.keys() | held) - {_fill_span(f) for f in fills}
+    return events.keys() | (held - {_fill_span(f) for f in fills})
 
 
 def _fill_problems(res, listed, cfg):

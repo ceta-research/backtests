@@ -4327,10 +4327,11 @@ def held_entry_failures(fr=None):
     """factor_review.problems on a window entry whose span has no factor flag. The three committed files that book one
     pass, and each is refused as it stood before its entry. On a typed leg, GONE.ST held through 2012 with no event is
     refused, named in holdings or in holdings_full alone, and so is one booked as another kind or value; booked as
-    listed, held to another exit date, held in another period or sold as an LTP fill, it passes. A row that lists fewer
-    names than it held is refused for an entry on its dates that the file can't settle, once a row, with the entries'
-    symbols; the file's own window list settles its spans, on either of the code's lists, and a fill settles its own,
-    but the file's own fill list settles none. A full list, an entry on other dates and a cash row pass."""
+    listed, held to another exit date, held in another period or sold as an LTP fill, it passes. A fill hides no window
+    event. A row that lists fewer names than it held is refused for an entry on its dates that the file can't settle,
+    once a row, with the entries' symbols; the file's own window list settles its spans, on either of the code's lists,
+    and a fill settles its own, but the file's own fill list settles none. A full list, an entry on other dates and a
+    cash row pass."""
     import factor_review
     fr = fr or factor_review
     f = []
@@ -4383,6 +4384,8 @@ def held_entry_failures(fr=None):
             ("held in another period", lists((row_(d=date(2013, 7, 1), x=date(2014, 7, 1)),)),
              typed(lists((row_(d=date(2013, 7, 1), x=date(2014, 7, 1)),)), ",".join(with_gone)), []),
             ("sold as a fill", listed, typed(listed, ",".join(with_gone), fill=True), []),
+            ("sold as a fill, with a window event at another value", listed,
+             typed(listed, ",".join(with_gone), fill=True, hand={"booked": 0.02}), [unbooked]),
             ("a cut row", listed, typed(listed, cut), [short()]),
             ("a cut row that names it", listed, typed(listed, ",".join(with_gone[:3])), [unbooked]),
             ("a cut row, booked as listed", listed, typed(listed, cut, hand={}), []),
@@ -4685,7 +4688,7 @@ FILL_FR_MUTANTS = {
         ' \\\n                or hand.get("listed_return_adj") != entry["return_adj"]', ""),
     "a fill held at another return passes": (
         " \\\n                or held.get(span, round(booked, 6)) != round(booked, 6)", ""),
-    "a listed fill held to a window bar passes": ("(events.keys() | held)", "events.keys()"),
+    "a listed fill held to a window bar passes": ("events.keys() | (held", "events.keys() | (set()"),
     "a listed fill flagged on a window bar passes": ('"factor_flag", "hand", "hand_stale"', '"hand", "hand_stale"'),
     "a name in holdings alone passes": ('names = set((row.get("holdings") or "").split(","))', "names = set()"),
     "a filled span read as a window exit": (" - {_fill_span(f) for f in fills}", ""),
@@ -4711,6 +4714,8 @@ HELD_FR_MUTANTS = {
     "every entry read as held": ("if span not in seen:", "if False:"),
     "a span matched without its exit date": ("if span not in seen:", "if span[:2] not in {k[:2] for k in seen}:"),
     "a fill's span not subtracted": (" - {_fill_span(f) for f in fills}", ""),
+    "a fill hides its span's window event": ("events.keys() | (held - {_fill_span(f) for f in fills})",
+                                             "(events.keys() | held) - {_fill_span(f) for f in fills}"),
     "a wrong kind accepted": (' or h["kind"] != c["kind"]', ""),
     "a wrong rebuilt value accepted": (' or (c["kind"] == "rebuilt" and h["booked"] != _sig(c["booked"]))', ""),
     "cut rows ignored": ("return out + _cut_problems(res, cfg)", "return out"),
