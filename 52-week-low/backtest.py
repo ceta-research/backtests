@@ -45,7 +45,8 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
+                        fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -56,6 +57,8 @@ from cli_utils import (add_common_args, resolve_exchanges, print_header,
 PROXIMITY_THRESHOLD = 0.15   # Within 15% of 52-week low: (price - low) / low <= 0.15
 PIOTROSKI_MIN = 7            # Minimum Piotroski F-score (0-9 scale)
 MAX_STOCKS = 30
+COUNTED_LINES = (            # the lines prior_year_guard counts
+    "lines with every current statement at or above the market-cap floor, before the F-Score and price tests")
 MIN_STOCKS = 5               # Lower threshold: strategy has sparse universe by design
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan, Apr, Jul, Oct
@@ -69,9 +72,9 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     """Load DuckDB tables. FY caches also include public_epoch.
 
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
+        income_cache(symbol, netIncome, grossProfit, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                      longTermDebt, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+                      longTermDebt, totalStockholdersEquity, reportedCurrency, filing_epoch, period, avail_epoch)
         cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -111,7 +114,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     # 2. Annual financial data (for Piotroski score)
     queries = [
         ("income_cache", f"""
-            SELECT symbol, netIncome, grossProfit, revenue, dateEpoch as filing_epoch, period
+            SELECT symbol, netIncome, grossProfit, revenue, reportedCurrency, dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
               AND netIncome IS NOT NULL
@@ -119,7 +122,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         """, "income statements (net income, gross profit, revenue)"),
         ("balance_cache", f"""
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity, dateEpoch as filing_epoch, period
+                   longTermDebt, totalStockholdersEquity, reportedCurrency, dateEpoch as filing_epoch, period
             FROM balance_sheet
             WHERE period = 'FY'
               AND totalAssets IS NOT NULL
@@ -186,8 +189,8 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def compute_piotroski_scores(con, target_date):
-    """Compute Piotroski F-scores for all symbols with data.
+def compute_piotroski_scores(con, target_date, mktcap_min, guard=None):
+    """Compute Piotroski F-scores for stocks at or above the market-cap floor.
 
     Returns dict: {symbol: (score, market_cap)}
 
@@ -206,7 +209,7 @@ def compute_piotroski_scores(con, target_date):
     """
     target_epoch = utc_epoch(target_date)
 
-    rows = con.execute(f"""
+    candidates = f"""
         WITH
         {fiscal_year_pair_sql(target_epoch)},
         met AS (
@@ -217,7 +220,7 @@ def compute_piotroski_scores(con, target_date):
             WHERE avail_epoch <= ?
         ),
         scored AS (
-            SELECT ic.symbol,
+            SELECT ic.symbol, g.prior_guard,
                 -- Profitability signals
                 CASE WHEN ic.netIncome > 0 THEN 1 ELSE 0 END AS f1_ni,
                 CASE WHEN cf.operatingCashFlow > 0 THEN 1 ELSE 0 END AS f2_ocf,
@@ -247,34 +250,32 @@ def compute_piotroski_scores(con, target_date):
                      AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue)
                      THEN 1 ELSE 0 END AS f9_margin,
                 m.marketCap
-            FROM inc_curr ic
-            JOIN inc_prev ip ON ic.symbol = ip.symbol AND ip.rn = 1
-            JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
-            JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1
-            JOIN cf_curr cf ON ic.symbol = cf.symbol AND cf.rn = 1
+            FROM {FISCAL_YEAR_ROWS}
             JOIN met m ON ic.symbol = m.symbol AND m.rn = 1
             WHERE ic.rn = 1
+              AND m.marketCap >= ? AND NOT isnan(m.marketCap)
         )
         SELECT symbol,
             (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity
              + f7_no_dilution + f8_turnover + f9_margin) AS f_score,
-            marketCap
+            marketCap, prior_guard
         FROM scored
-        ORDER BY symbol
-    """, [target_epoch]).fetchall()
+    """
+    params = [target_epoch, mktcap_min]
+    rows = con.execute(guarded_sql("prior_guard", candidates) + " ORDER BY symbol", params).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     return {r[0]: (r[1], r[2]) for r in rows}
 
 
-def screen_stocks(con, target_date, mktcap_min):
+def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen for quality stocks near 52-week lows.
 
     Steps:
-    1. Get current price and 52-week low per stock
-    2. Filter: (current_price - low_52w) / low_52w <= PROXIMITY_THRESHOLD
-    3. Filter: Piotroski F-score >= PIOTROSKI_MIN
-    4. Filter: market cap >= mktcap_min
-    5. Sort by proximity to 52-week low (most depressed first)
+    1. Score each stock with a market cap >= mktcap_min and keep Piotroski F-score >= PIOTROSKI_MIN
+    2. Get current price and 52-week low per stock
+    3. Filter: (current_price - low_52w) / low_52w <= PROXIMITY_THRESHOLD
+    4. Sort by proximity to 52-week low (most depressed first)
 
     Returns list of (symbol, market_cap, pct_above_low) sorted by pct_above_low ASC.
     """
@@ -286,14 +287,12 @@ def screen_stocks(con, target_date, mktcap_min):
     lookback_start_epoch = utc_epoch(target_date - timedelta(days=LOOKBACK_DAYS))
     lookback_end_epoch = utc_epoch(target_date - timedelta(days=1))
 
-    # 1. Compute Piotroski scores for all symbols with data
-    piotroski = compute_piotroski_scores(con, target_date)
-
-    # 2. Get high-quality symbols (F-score >= threshold, market cap filter)
+    # Score stocks at or above the market-cap floor before checking prices.
+    piotroski = compute_piotroski_scores(con, target_date, mktcap_min, guard=guard)
     quality_syms = {
         sym: (score, mcap)
         for sym, (score, mcap) in piotroski.items()
-        if score >= PIOTROSKI_MIN and mcap is not None and mcap >= mktcap_min
+        if score >= PIOTROSKI_MIN
     }
 
     if not quality_syms:
@@ -301,7 +300,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
     sym_list = ", ".join(f"'{s}'" for s in quality_syms.keys())
 
-    # 3. Compute current price and 52-week low
+    # Compute current price and 52-week low
     rows = con.execute(f"""
         WITH current_prices AS (
             SELECT symbol,
@@ -346,7 +345,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run 52-Week Low Quality backtest. Returns list of period result dicts."""
     results = []
 
@@ -354,7 +353,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             bench_return = get_benchmark_return(
@@ -558,7 +557,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     mktcap_threshold = get_mktcap_threshold(exchanges)
     mktcap_label = f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9 else f"{mktcap_threshold/1e6:.0f}M"
     signal_desc = (f"Price within {PROXIMITY_THRESHOLD*100:.0f}% of 52w low, "
-                   f"Piotroski >= {PIOTROSKI_MIN}, MCap > {mktcap_label} local, top {MAX_STOCKS}")
+                   f"Piotroski >= {PIOTROSKI_MIN}, MCap >= {mktcap_label} local, top {MAX_STOCKS}")
     print_header("52-WEEK LOW QUALITY BACKTEST", universe_name, exchanges, signal_desc)
     print(f"  Frequency: {frequency}, Costs: {'size-tiered' if use_costs else 'none'}")
     print(f"  Execution: {exec_model}, Benchmark: {benchmark_name} ({benchmark_symbol})")
@@ -571,6 +570,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = fiscal_year_pair_guard(COUNTED_LINES)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
@@ -587,7 +587,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                            use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days,
                            benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -644,7 +644,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

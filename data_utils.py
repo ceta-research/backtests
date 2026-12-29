@@ -5162,6 +5162,7 @@ def prior_year_guard(counted, statements=()):
     reasons = PRIOR_GUARD_REASONS
     if statements:
         reasons = [f"{reason}_{statement}" for statement in statements for reason in PRIOR_GUARD_REASONS]
+        rule += f" A line with no pair in either statement counts once, for its {statements[0]} statement."
     return RowGuard(rule, reasons)
 
 
@@ -5494,62 +5495,86 @@ def undated_cap_sql(caps, symbol, day_epoch):
 
 
 def fiscal_year_pair_sql(target_epoch):
-    """Return the CTEs that select two fiscal years for the Piotroski F-Score.
+    """Return the CTEs that select two fiscal years for the Piotroski F-Score, year_guard last.
 
-    The current income row is the latest readable one made public in the 400 days up to the rebalance.
-    The prior row is the latest ending 300 to 430 days before the current one. For each year, take
-    the nearest readable balance sheet within 180 days of its end, the prior one ending 300 to 430 days before the
-    current one, so one sheet never stands for both years. Match current cash flow as the current balance sheet: the
-    F-Score reads no prior cash flow.
+    The current income row (inc_curr, rn = 1) is the latest readable one made public in the 400 days up to the rebalance.
+    The prior row (inc_prev, one a line, NULL figures without a pair) is prior_fy_sql's: the latest ending 300 to 430 days
+    before the current one in its reportedCurrency. For each year, take the nearest readable balance sheet within 180 days
+    of its end (bal_curr and bal_prev, rn = 1), the prior one ending 300 to 430 days before the current one and in its
+    currency, so one sheet never stands for both years. Match current cash flow (cf_curr, rn = 1) as the current balance
+    sheet: the F-Score reads no prior cash flow. year_guard has a row for each line with a current income row: prior_guard
+    is NULL when both statements pair, else the PRIOR_GUARD_REASONS reason and its statement, the income statement's first.
+    target_epoch None reads every row the caches hold, however old: a live screen's rows are all public.
     """
-    target_epoch = int(target_epoch)
+    readable, recent = "TRUE", "TRUE"
+    if target_epoch is not None:
+        target_epoch = int(target_epoch)
+        readable, recent = f"avail_epoch <= {target_epoch}", f"public_epoch > {target_epoch - 400 * 86400}"
+    income, balance = largest_first(INCOME_FIGURES), largest_first(BALANCE_FIGURES)
     return f"""inc_curr AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+            SELECT symbol, {", ".join(INCOME_FIGURES)}, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE avail_epoch <= {target_epoch} AND public_epoch > {target_epoch - 400 * 86400}
+                    {income}, reportedCurrency DESC NULLS LAST) AS rn
+            FROM income_cache WHERE {readable} AND {recent}
         ),
-        inc_prev AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            JOIN (SELECT symbol, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) ic USING (symbol)
-            WHERE filing_epoch BETWEEN ic.curr_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND ic.curr_epoch - {PRIOR_FY_MIN_DAYS * 86400}
+        inc_prev AS ({prior_fy_sql("income_cache", newest_year_sql("inc_curr"), INCOME_FIGURES, income)}
         ),
         years AS (
-            SELECT c.symbol, c.filing_epoch AS curr_epoch, p.filing_epoch AS prev_epoch
-            FROM inc_curr c JOIN inc_prev p ON p.symbol = c.symbol AND p.rn = 1
+            SELECT c.symbol, c.filing_epoch AS curr_epoch, p.prior_epoch AS prev_epoch, p.prior_guard
+            FROM inc_curr c JOIN inc_prev p ON p.symbol = c.symbol
             WHERE c.rn = 1
         ),
         bal_curr AS (
-            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                longTermDebt, totalStockholdersEquity, filing_epoch,
+            SELECT symbol, {", ".join(BALANCE_FIGURES)}, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch),
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST, filing_epoch DESC) AS rn
+                    {balance}, filing_epoch DESC, reportedCurrency DESC NULLS LAST) AS rn
             FROM balance_cache JOIN years y USING (symbol)
-            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+            WHERE {readable} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+        ),
+        bal_window AS (
+            SELECT symbol, {", ".join(BALANCE_FIGURES)}, filing_epoch, reportedCurrency, y.prev_epoch, b.bal_ccy
+            FROM balance_cache JOIN years y USING (symbol)
+            JOIN (SELECT symbol, filing_epoch AS bal_epoch, reportedCurrency AS bal_ccy
+                  FROM bal_curr WHERE rn = 1) b USING (symbol)
+            WHERE {readable} AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
+              AND filing_epoch BETWEEN b.bal_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND b.bal_epoch - {PRIOR_FY_MIN_DAYS * 86400}
         ),
         bal_prev AS (
-            SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets, totalCurrentLiabilities,
-                totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.prev_epoch),
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache JOIN years y USING (symbol)
-            JOIN (SELECT symbol, filing_epoch AS bal_epoch FROM bal_curr WHERE rn = 1) b USING (symbol)
-            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.prev_epoch) < 180 * 86400
-              AND filing_epoch BETWEEN b.bal_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND b.bal_epoch - {PRIOR_FY_MIN_DAYS * 86400}
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - prev_epoch), {balance}) AS rn
+            FROM bal_window WHERE reportedCurrency IS NOT DISTINCT FROM bal_ccy
         ),
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY ABS(filing_epoch - y.curr_epoch), operatingCashFlow DESC NULLS LAST) AS rn
             FROM cashflow_cache JOIN years y USING (symbol)
-            WHERE avail_epoch <= {target_epoch} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+            WHERE {readable} AND ABS(filing_epoch - y.curr_epoch) < 180 * 86400
+        ),
+        year_guard AS (
+            SELECT y.symbol,
+                CASE WHEN y.prior_guard IS NOT NULL THEN y.prior_guard || '_income'
+                     WHEN p.symbol IS NOT NULL THEN NULL
+                     WHEN y.symbol IN (SELECT symbol FROM bal_window) THEN '{PRIOR_GUARD_REASONS[0]}_balance'
+                     ELSE '{PRIOR_GUARD_REASONS[1]}_balance' END AS prior_guard
+            FROM years y LEFT JOIN bal_prev p ON p.symbol = y.symbol AND p.rn = 1
         )"""
+
+
+# fiscal_year_pair_sql's rows joined: one a line WHERE ic.rn = 1, paired where g.prior_guard is NULL
+FISCAL_YEAR_ROWS = """inc_curr ic
+            JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
+            JOIN cf_curr cf ON ic.symbol = cf.symbol AND cf.rn = 1
+            JOIN year_guard g ON ic.symbol = g.symbol
+            LEFT JOIN inc_prev ip ON ic.symbol = ip.symbol
+            LEFT JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1"""
+
+
+def fiscal_year_pair_guard(counted):
+    """The prior_year_guard of a topic on fiscal_year_pair_sql."""
+    guard = prior_year_guard(counted, ("income", "balance"))
+    guard.rule += (" The latest-row rule is the income statement's: the prior balance sheet is the one nearest the prior income "
+                   f"row, under 180 days from it and {PRIOR_FY_MIN_DAYS} to {PRIOR_FY_MAX_DAYS} days before the current sheet, "
+                   "in the current sheet's currency.")
+    return guard
 
 
 def reusable(result, exit_method, lag_rules):

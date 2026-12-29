@@ -2165,8 +2165,8 @@ holdings can't show one.
 ### The prior-year pair
 
 **Status:** fixed in asset-growth by its prior-year guard (METHODOLOGY.md, Filing and Selection
-Rules); its November 2026 results apply it. rising-yield and eight more topics now pair through the
-same rule in code (METHODOLOGY.md, The year before, in one currency); their committed results don't
+Rules); its November 2026 results apply it. rising-yield and twelve more topics now pair in one
+currency in code (METHODOLOGY.md, The year before, in one currency); their committed results don't
 yet.
 
 The old screen paired each company's latest fiscal-year balance row on or before the 45-day cutoff
