@@ -361,8 +361,8 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year):
     """Build Piotroski output with all three tracks + strategy-specific analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
-    if n == 0:
-        return {"universe": universe_name, "error": "No valid periods"}
+    if n < 2:    # compute_metrics needs two
+        return {"universe": universe_name, "error": f"Fewer than two valid periods ({n})"}
 
     # Compute metrics for each track using shared metrics module
     spy_returns = [p["spy_return"] for p in valid]
@@ -514,13 +514,15 @@ def print_summary(m, benchmark_name="S&P 500"):
     for name, label in [("score_8_9", "Score 8-9"), ("all_value", "All Value"),
                          ("score_0_2", "Score 0-2"), ("sp500", benchmark_name)]:
         d = p[name]
+        sharpe = d.get('sharpe')
         sortino = d.get('sortino')
         calmar = d.get('calmar')
         var95 = d.get('var_95')
+        sh_str = f"{sharpe:>8.3f}" if sharpe is not None else f"{'N/A':>8}"
         s_str = f"{sortino:>8.3f}" if sortino is not None else f"{'N/A':>8}"
         c_str = f"{calmar:>8.3f}" if calmar is not None else f"{'N/A':>8}"
         v_str = f"{var95:>7.1f}%" if var95 is not None else f"{'N/A':>8}"
-        print(f"{label:<20} {d['cagr']:>7.1f}% {d['volatility']:>7.1f}% {d['sharpe']:>8.3f} "
+        print(f"{label:<20} {d['cagr']:>7.1f}% {d['volatility']:>7.1f}% {sh_str} "
               f"{s_str} {c_str} {d['max_drawdown']:>7.1f}% {v_str}")
 
     print(f"\nSpread (8-9 minus 0-2): {m['spread_cagr']:.1f}% per year")

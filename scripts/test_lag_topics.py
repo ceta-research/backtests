@@ -1430,7 +1430,6 @@ def prior_year(mod, topic):
 def main_run(mod, client, mode):
     """The file main writes for a NYSE run of a topic that has no run_single, or whose run_single main feeds."""
     mod.CetaResearch = lambda **kw: client
-    mod.print_summary = lambda *a, **kw: None     # piotroski's prints a Sharpe ratio, which its empty low track lacks here
     with tempfile.TemporaryDirectory() as tmp:
         out, argv = os.path.join(tmp, "out.json"), sys.argv
         sys.argv = ["backtest.py", "--exchange", "NYSE", "--exit-method", mode, "--output", out]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""piotroski's screen_and_score compares the same two fiscal years across its statements, a run with no valid
-period writes its error file, and every run's file carries its leg's lag_rule block.
+"""piotroski's screen_and_score compares the same two fiscal years across its statements, a run with fewer than
+two valid periods writes its error file, and every run's file carries its leg's lag_rule block.
 
 On a 90-day market in April 2020 the current-year window holds both FY2019 (readable 30 March 2020) and FY2018
 (readable 31 March 2019). The income rows set the two years: a line missing its FY2019 balance sheet, its FY2019
@@ -276,9 +276,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         mod = load_topic("piotroski")
         block = json.loads(json.dumps(mod.LagRule(mod.LAG_RULES, **COUNTS).block()))
-        got, err = run_main(mod, os.path.join(tmp, "out.json"))
-        check(err is None and got and "error" in got and blocks_right(got, block),
-              f"a run with no valid period writes its error, its guard count and its leg's lag_rule {block}, got {got} ({err})")
+        for n in (0, 1):    # metrics need two periods
+            got, err = run_main(mod, os.path.join(tmp, "out.json"), PERIODS[:n])
+            check(err is None and got and "error" in got and blocks_right(got, block),
+                  f"a run with {n} valid periods writes its error, its guard count and its leg's lag_rule {block}, got {got} ({err})")
         with open(os.path.join(ROOT, "piotroski", "backtest.py")) as fh:
             src = fh.read()
         check(src.count(BLOCK) == 1, "the two blocks are not once in piotroski/backtest.py")
