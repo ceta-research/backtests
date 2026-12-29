@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Earnings Growth Consistency screen — current qualifying stocks.
 
-Uses TTM (trailing twelve months) data for quality filters plus the most
-recent 4 FY income_statement records to compute the 3-year NI growth streak.
+Uses TTM (trailing twelve months) data for quality filters and four fiscal
+years in the same currency to compute the 3-year NI growth streak.
 
 Filters (point-in-time FY data):
   - Net income grew YoY for 3 consecutive years (4 FY data points)
@@ -28,38 +28,36 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import EXCHANGE_PRESETS, get_mktcap_threshold
+from data_utils import year_chain_sql
 
 # TTM-based screen for live signal.
 # The earnings streak is computed from income_statement FY rows (not TTM),
 # because EPS growth requires annual comparison points.
 SCREEN_SQL_TEMPLATE = """
 WITH
--- Rank all FY netIncome filings per symbol (most recent first)
+-- All FY netIncome filings; year_chain has a row per symbol, _0 the newest year to _3
 fy_income AS (
-    SELECT symbol, netIncome, dateEpoch,
-        ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+    SELECT symbol, netIncome, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
     FROM income_statement
     WHERE period = 'FY'
       AND netIncome IS NOT NULL
       {exchange_income_filter}
 ),
+{year_chain},
 -- Symbols with 3 consecutive years of net income growth, all profitable
 streak AS (
-    SELECT y1.symbol,
-        ROUND(y1.netIncome / 1e6, 1) AS ni_yr0_m,
-        ROUND(y2.netIncome / 1e6, 1) AS ni_yr1_m,
-        ROUND(y3.netIncome / 1e6, 1) AS ni_yr2_m,
-        ROUND(y4.netIncome / 1e6, 1) AS ni_yr3_m,
-        ROUND((y1.netIncome - y4.netIncome) / NULLIF(y4.netIncome, 0) * 100, 1) AS ni_3yr_growth_pct
-    FROM fy_income y1
-    JOIN fy_income y2 ON y1.symbol = y2.symbol AND y2.rn = 2
-    JOIN fy_income y3 ON y1.symbol = y3.symbol AND y3.rn = 3
-    JOIN fy_income y4 ON y1.symbol = y4.symbol AND y4.rn = 4
-    WHERE y1.rn = 1
-      AND y1.netIncome > y2.netIncome
-      AND y2.netIncome > y3.netIncome
-      AND y3.netIncome > y4.netIncome
-      AND y4.netIncome > 0
+    SELECT symbol,
+        ROUND(netIncome_0 / 1e6, 1) AS ni_yr0_m,
+        ROUND(netIncome_1 / 1e6, 1) AS ni_yr1_m,
+        ROUND(netIncome_2 / 1e6, 1) AS ni_yr2_m,
+        ROUND(netIncome_3 / 1e6, 1) AS ni_yr3_m,
+        ROUND((netIncome_0 - netIncome_3) / NULLIF(netIncome_3, 0) * 100, 1) AS ni_3yr_growth_pct
+    FROM year_chain
+    WHERE prior_guard IS NULL
+      AND netIncome_0 > netIncome_1
+      AND netIncome_1 > netIncome_2
+      AND netIncome_2 > netIncome_3
+      AND netIncome_3 > 0
 ),
 -- Quality filters from TTM tables
 quality AS (
@@ -177,6 +175,7 @@ def main():
         )
 
     sql = SCREEN_SQL_TEMPLATE.format(
+        year_chain=year_chain_sql("fy_income", ("netIncome",), "netIncome DESC NULLS LAST", 3),
         mktcap_min=mktcap_min,
         exchange_filter=exchange_filter,
         exchange_income_filter=exchange_income_filter,

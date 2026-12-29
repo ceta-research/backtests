@@ -39,7 +39,8 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V3_LISTED)
+                        LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -92,7 +93,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 
     Populates tables:
         universe(symbol VARCHAR)
-        cashflow_cache(symbol, freeCashFlow, filing_epoch, period, avail_epoch)
+        cashflow_cache(symbol, freeCashFlow, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnInvestedCapital, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -136,10 +137,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
 
-    # 2. Cash flow statement (need 6+ FY filings for 5-year growth window)
+    # 2. Cash flow statement for six fiscal years in the same currency
     queries = [
         ("cashflow_cache", f"""
-            SELECT symbol, freeCashFlow, dateEpoch as filing_epoch, period
+            SELECT symbol, freeCashFlow, reportedCurrency, dateEpoch as filing_epoch, period
             FROM cash_flow_statement
             WHERE period = 'FY'
               AND freeCashFlow IS NOT NULL
@@ -211,7 +212,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, guard=None):
     """Screen for FCF compounders: consistent multi-year FCF growth + quality.
 
     Computes 5-year FCF growth consistency score from FY cash flow statements.
@@ -222,42 +223,13 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """
     target_epoch = utc_epoch(target_date)
 
-    candidates = """
-        WITH ranked_fcf AS (
-            SELECT symbol, freeCashFlow, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST) AS rn
+    candidates = f"""
+        WITH cf AS (
+            SELECT symbol, freeCashFlow, filing_epoch, reportedCurrency
             FROM cashflow_cache
             WHERE avail_epoch <= ?
         ),
-        -- Get the most recent 6 filings (need 6 to compute 5 YoY changes)
-        recent_fcf AS (
-            SELECT symbol, freeCashFlow, filing_epoch, rn
-            FROM ranked_fcf
-            WHERE rn <= 6
-        ),
-        -- Compute YoY growth for each pair of consecutive filings
-        fcf_growth AS (
-            SELECT
-                curr.symbol,
-                curr.freeCashFlow AS curr_fcf,
-                prev.freeCashFlow AS prev_fcf,
-                curr.rn
-            FROM recent_fcf curr
-            JOIN recent_fcf prev ON curr.symbol = prev.symbol AND curr.rn = prev.rn - 1
-        ),
-        -- Aggregate: count growth years, check all positive
-        fcf_stats AS (
-            SELECT
-                symbol,
-                COUNT(*) AS total_pairs,
-                SUM(CASE WHEN curr_fcf > prev_fcf AND prev_fcf > 0 THEN 1 ELSE 0 END) AS growth_years,
-                MIN(curr_fcf) AS min_fcf,
-                MIN(prev_fcf) AS min_prev_fcf
-            FROM fcf_growth
-            GROUP BY symbol
-            HAVING COUNT(*) >= 5
-        ),
-        -- Quality filters from latest filings
+        {year_chain_sql("cf", ("freeCashFlow",), "freeCashFlow DESC NULLS LAST", 5)},
         km AS (
             SELECT symbol, returnOnInvestedCapital, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
@@ -271,32 +243,41 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             FROM ratios_cache
             WHERE avail_epoch <= ?
         )
-        SELECT fs.symbol, km.marketCap, fs.growth_years,
-               km.returnOnInvestedCapital AS roic
-        FROM fcf_stats fs
-        JOIN km ON fs.symbol = km.symbol AND km.rn = 1
-        JOIN fr ON fs.symbol = fr.symbol AND fr.rn = 1
-        WHERE fs.growth_years >= ?
-          AND fs.min_fcf > 0
-          AND fs.min_prev_fcf > 0
+        SELECT c.symbol, km.marketCap, c.prior_guard, km.returnOnInvestedCapital AS roic,
+            c.freeCashFlow_1, c.freeCashFlow_2, c.freeCashFlow_3, c.freeCashFlow_4, c.freeCashFlow_5,
+            CASE WHEN c.freeCashFlow_0 > c.freeCashFlow_1 AND c.freeCashFlow_1 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_1 > c.freeCashFlow_2 AND c.freeCashFlow_2 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_2 > c.freeCashFlow_3 AND c.freeCashFlow_3 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_3 > c.freeCashFlow_4 AND c.freeCashFlow_4 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_4 > c.freeCashFlow_5 AND c.freeCashFlow_5 > 0 THEN 1 ELSE 0 END AS growth_years
+        FROM year_chain c
+        JOIN km ON c.symbol = km.symbol AND km.rn = 1
+        JOIN fr ON c.symbol = fr.symbol AND fr.rn = 1
+        WHERE c.freeCashFlow_0 > 0
           AND km.returnOnInvestedCapital > ?
           AND fr.operatingProfitMargin > ?
           AND km.marketCap > ?
     """
+    params = [target_epoch, target_epoch, target_epoch, ROIC_MIN, OPM_MIN, mktcap_min]
+    picks = guarded_sql("prior_guard", candidates) + """
+        AND growth_years >= ?
+        AND freeCashFlow_1 > 0 AND freeCashFlow_2 > 0 AND freeCashFlow_3 > 0
+        AND freeCashFlow_4 > 0 AND freeCashFlow_5 > 0
+    """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
         SELECT symbol, marketCap, growth_years, roic
-        FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
+        FROM ({isin_dedup_sql(picks, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY roic DESC, symbol
         LIMIT ?
-    """, [target_epoch, target_epoch, target_epoch,
-          FCF_GROWTH_YEARS_MIN, ROIC_MIN, OPM_MIN, mktcap_min, MAX_STOCKS]).fetchall()
+    """, params + [FCF_GROWTH_YEARS_MIN, MAX_STOCKS]).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run FCF Compounders backtest. Returns list of period result dicts."""
     results = []
 
@@ -304,7 +285,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             spy_return = get_benchmark_return(con, benchmark_symbol, entry_date, exit_date,
@@ -512,6 +493,9 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard(
+        "lines with positive FCF that pass the ROIC, operating margin and market-cap tests, "
+        "before same-security deduplication", years=5)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("  No data available. Skipping.")
@@ -526,7 +510,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                             verbose=verbose, offset_days=offset_days,
-                            benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method)
+                            benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"  Backtest completed in {bt_time:.0f}s")
 
@@ -571,7 +555,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})

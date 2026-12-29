@@ -25,7 +25,7 @@ Secondary signal: **Consecutive Expanding** = expansion > 0 AND current OPM > pr
 |-----------|-------|
 | Universe | Non-financial stocks above exchange-specific market cap threshold |
 | Rebalancing | Annual (April 1) |
-| Filing lag | Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public |
+| Filing lag | Each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. Each earlier year is the company's own latest row ending 300 to 430 days before the year after it, in the same reporting currency. A company missing one isn't picked, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test. |
 | Weighting | Equal weight, top 30 expanders |
 | Transaction costs | Size-tiered (0.1-0.5% per trade) |
 | Benchmark | S&P 500 (SPY) |

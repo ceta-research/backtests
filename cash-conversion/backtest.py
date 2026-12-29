@@ -40,7 +40,8 @@ from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                          remove_price_oscillations, entry_usable, entry_buyable_prices, LtpExits,
                         add_exit_method_arg, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V3_LISTED)
+                        LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, prior_year_guard, record_unpaired)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -135,6 +136,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
             daysOfInventoryOutstanding,
             daysOfPayablesOutstanding,
             marketCap,
+            reportedCurrency,
             dateEpoch as filing_epoch
         FROM key_metrics
         WHERE period = 'FY'
@@ -145,7 +147,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
                           limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
     typed_if_empty(con, "metrics_cache", count, "symbol VARCHAR, cashConversionCycle DOUBLE, marketCap DOUBLE,"
-                                                " filing_epoch BIGINT")
+                                                " reportedCurrency VARCHAR, filing_epoch BIGINT")
     print(f"    -> {count:,} rows")
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
 
@@ -197,7 +199,7 @@ def low_ccc_rows(picks):
     return sorted(rows, key=lambda row: (row[2], row[0]))
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, guard=None):
     """Screen stocks by CCC at a rebalance date.
 
     Reads each FY row from the day lag rule lr-3-listed makes it readable.
@@ -209,40 +211,28 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """
     target_epoch = utc_epoch(target_date)
 
-    candidates = """
-        WITH ranked AS (
-            SELECT symbol,
-                cashConversionCycle AS ccc,
-                marketCap,
-                filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, cashConversionCycle DESC NULLS LAST) AS rn
+    candidates = f"""
+        WITH metrics AS (
+            SELECT symbol, cashConversionCycle AS ccc, marketCap, filing_epoch, reportedCurrency
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
-        current_and_prior AS (
-            SELECT
-                r1.symbol,
-                r1.ccc AS ccc,
-                r2.ccc AS ccc_prior,
-                r1.marketCap,
-                r1.ccc - r2.ccc AS ccc_change
-            FROM ranked r1
-            LEFT JOIN ranked r2 ON r1.symbol = r2.symbol AND r2.rn = 2
-            JOIN universe u ON r1.symbol = u.symbol
-            WHERE r1.rn = 1
-              AND r1.marketCap > ?
-        )
-        SELECT symbol, ccc, ccc_prior, ccc_change, marketCap
-        FROM current_and_prior
-        WHERE ccc IS NOT NULL
+        {year_chain_sql("metrics", ("marketCap", "ccc"), "marketCap DESC NULLS LAST, ccc DESC NULLS LAST", 1)}
+        SELECT c.symbol, c.ccc_0 AS ccc, c.ccc_1 AS ccc_prior, c.ccc_0 - c.ccc_1 AS ccc_change,
+               c.marketCap_0 AS marketCap, c.prior_guard
+        FROM year_chain c
+        JOIN universe u ON c.symbol = u.symbol
+        WHERE c.marketCap_0 > ?
+          AND c.ccc_0 IS NOT NULL
     """
-    # One row per ISIN before bucketing; 1.0 is the filter_returns floor this topic prices with.
+    params = [target_epoch, mktcap_min]
+    # Keep lines without a prior CCC in their bucket, with no change or direction.
     rows = con.execute(f"""
         SELECT symbol, ccc, ccc_prior, ccc_change, marketCap
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, 1.0)})
         ORDER BY symbol
-    """, [target_epoch, mktcap_min]).fetchall()
+    """, params).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     result = {}
     for sym, ccc, ccc_prior, ccc_change, mcap in rows:
@@ -318,7 +308,7 @@ def compute_portfolio_return(con, portfolio, entry_date, exit_date,
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run the full CCC backtest with four portfolio tracks."""
     print(f"Phase 2: Running annual backtest "
           f"({rebalance_dates[0].year}-{rebalance_dates[-1].year})...")
@@ -328,7 +318,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        scored = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days)
+        scored = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, guard=guard)
         if not scored:
             if verbose:
                 print(f"  {entry_date.year}: No scored stocks found, skipping")
@@ -718,6 +708,8 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     )
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard(
+        "non-financial lines above the market-cap floor with a current CCC, before same-security deduplication")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available.")
@@ -731,11 +723,11 @@ def run_single_exchange(args, preset_name=None, preset_data=None):
     periods = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=args.verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=args.exit_method)
+                           ltp=ltp, exit_method=args.exit_method, guard=guard)
     bt_time = time.time() - t1
 
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     output["benchmark"] = {"symbol": benchmark_symbol, "name": benchmark_name}
     output["execution"] = exec_model

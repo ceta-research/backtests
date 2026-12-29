@@ -63,7 +63,7 @@ def run(mod, spec, dates=(D0, D1), ltp=None, method="drop"):
     Drives each exit method on purpose, so `method`, not `exit_method` (gate 14 is for callers)."""
     scored = {s: {"ccc": 0.0, "ccc_prior": None, "ccc_change": None, "bucket": b,
                   "direction": d, "mcap": 5e9} for s, (b, d, _, _) in spec.items()}
-    mod.screen_stocks = lambda con, t, m, offset_days=1: dict(scored)
+    mod.screen_stocks = lambda con, t, m, offset_days=1, guard=None: dict(scored)
     mod.get_price = lambda con, s, t, offset_days=0: spec[s][2] if t == dates[0] else spec[s][3]
     mod.get_benchmark_return = lambda *a, **k: BENCH
     with contextlib.redirect_stdout(io.StringIO()):

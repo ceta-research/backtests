@@ -10,7 +10,7 @@ Mohanram, P. (2005) "Separating Winners from Losers among Low Book-to-Market Sto
 
 | Filter | Threshold | Read from |
 |--------|-----------|-----------|
-| FCF growth | Up in at least 4 of the last 5 fiscal years | The 6 most recent fiscal-year rows of `cash_flow_statement`. A year counts as growth when FCF is above the prior year's and the prior year's is positive |
+| FCF growth | Up in at least 4 of the last 5 fiscal years | The newest fiscal year of `cash_flow_statement` and the 5 before it. A year counts as growth when FCF is above the prior year's and the prior year's is positive |
 | FCF level | Positive in all 6 rows | Same rows |
 | Return on invested capital | > 15% | Latest fiscal-year row of `key_metrics` |
 | Operating margin | > 15% | Latest fiscal-year row of `financial_ratios` |
@@ -18,7 +18,7 @@ Mohanram, P. (2005) "Separating Winners from Losers among Low Book-to-Market Sto
 
 **Ranking:** highest ROIC first, ticker as the tie-break. Top 30.
 
-Every filter reads the fiscal-year rows readable by the rebalance (Data lag, below). There is no maximum filing age and no check that the 6 cash-flow rows are consecutive years, so a company that stopped filing can keep passing on its last rows.
+Every filter reads the fiscal-year rows readable by the rebalance (Data lag, below). Each earlier year is the company's own latest row ending 300 to 430 days before the year after it, in the same reporting currency. A company missing one isn't picked, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test. There is no maximum filing age, so a company that stopped filing can keep passing on its last rows.
 
 ## Parameters
 
