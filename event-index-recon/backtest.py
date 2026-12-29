@@ -135,7 +135,10 @@ def fetch_events(client, table, verbose=False):
 # ---------------------------------------------------------------------------
 
 def fetch_prices(client, symbols, benchmark_etf, verbose=False):
-    """Return adjusted and raw closes by symbol and trading date, including the benchmark."""
+    """Fetch daily prices for event symbols + benchmark.
+
+    Returns (adjClose, close), each {symbol -> {date_obj -> price}}
+    """
     all_syms = list(set(symbols) | {benchmark_etf})
     sym_list = ", ".join(f"'{s}'" for s in all_syms)
 
@@ -571,9 +574,9 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
         "execution_model": exec_model,
         "entry_offset": entry_offset,
         "n_events": len(event_results),
-        "excluded_events": excluded_events,
         "n_additions": len([r for r in event_results if r["category"] == "addition"]),
         "n_removals": len([r for r in event_results if r["category"] == "removal"]),
+        "excluded_events": excluded_events,
         "hold_window_days": HOLD_WINDOW,
         "car_summary": car_summary,
         "car_by_decade": car_by_decade(event_results, WINDOWS),
