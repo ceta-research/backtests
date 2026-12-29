@@ -475,6 +475,10 @@ MUTANTS = [
       for topic in SHARED_AGE],
     *[(topic, "prior_year", "the guard told after the F-Score cut", COUNTED_LINES,
        COUNTED_LINES.replace("candidates", 'f"SELECT * FROM ({candidates}) WHERE f_score >= 7"')) for topic in ("qarp", "oversold-quality")],
+    *[(topic, "prior_year", f"the F-Score cut {what}", cut, new) for topics, cut, news in (
+        (("qarp", "oversold-quality"), "AND f_score >= ?", ("AND ? IS NOT NULL", "AND f_score > ?")),
+        (("52-week-low",), "if score >= PIOTROSKI_MIN", ("if True", "if score > PIOTROSKI_MIN")))
+      for topic in topics for what, new in zip(("dropped", "over 7"), news)],
     *[(topic, "prior_year", "a line with no year before counted in its group", f"AND {test}",
        f"AND ({test} OR {test.split('.')[0]}.prior_guard IS NOT NULL)") for topic, test in GROUPS.items()],
     *[(topic, "guard_block", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,")
@@ -1350,7 +1354,8 @@ def prior_year(mod, topic):
     currency is read, and no currency matches no currency alone. Of two rows of the newest day the USD one is read before
     the EUR one. The guard counts each line that passes the tests on
     its own newest year, whatever stops its pair, and a line with no pair moves no figure of the others'. An F-Score's
-    reason names the statement, the income statement's first."""
+    reason names the statement, the income statement's first, and the topics with an F-Score cut hold a line at 7
+    points and not at 6."""
     statement = "_income" if topic in SHARED_AGE else ""
     rows, newest = leg(topic, [("NYSE", "USD", None)], D), fy_end("NYSE", D.year - 1)
     before = fy_end("NYSE", D.year - 2)
@@ -1423,6 +1428,18 @@ def prior_year(mod, topic):
         seen = screened(low)[1]
         want = {*counted[1:], *(["L2"] if topic == "piotroski" else [])}    # the next cheapest line takes its place
         check(set(seen) == want, f"{topic}: with {failing}'s {column} at {value} the guard counts {sorted(seen)}, not {sorted(want)}")
+    if topic in F_SCORES:    # each line scores 8, and the cut is 7
+        whole = {"whole": topic == "52-week-low"}    # its cut is in screen_stocks
+        full = {r[0] for r in screened(rows, **whole)[0]}
+        line = min(full)
+
+        def lowered(**figures):
+            return edited(lambda r: {**r, **{k: v for k, v in figures.items() if k in r}}
+                          if r["symbol"] == line and r["date"] == newest.isoformat() else r)
+        for score, figures in ((7, {"longTermDebt": 9e11}), (6, {"longTermDebt": 9e11, "grossProfit": 1.0})):
+            at = {r[0] for r in screened(lowered(**figures), **whole)[0]}
+            want = full - ({line} if score < 7 else set())
+            check(at == want, f"{topic}: with {line} at {score} points the book is {sorted(at)}, not {sorted(want)}")
     print(f"  {topic}: the year before ends 300 to 430 days before the newest in its currency, never the same year a day off; "
           f"the guard counts {len(counted)} of {len(LINES)} lines")
 

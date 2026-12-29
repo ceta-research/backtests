@@ -536,8 +536,8 @@ def print_summary(m, benchmark_name="S&P 500"):
         print(f"  Excess CAGR: {hvs['excess_cagr']:+.2f}%")
         if hvs.get('information_ratio') is not None:
             print(f"  Information Ratio: {hvs['information_ratio']:.3f}")
-        if hvs.get('up_capture') is not None:
-            print(f"  Up Capture: {hvs['up_capture']:.1f}%  |  Down Capture: {hvs['down_capture']:.1f}%")
+        up, down = (f"{hvs[k]:.1f}%" if hvs.get(k) is not None else "N/A" for k in ("up_capture", "down_capture"))
+        print(f"  Up Capture: {up}  |  Down Capture: {down}")
         if hvs.get('beta') is not None:
             print(f"  Beta: {hvs['beta']:.3f}  |  Alpha: {hvs['alpha']:+.2f}%")
 
