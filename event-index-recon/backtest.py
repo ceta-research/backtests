@@ -673,7 +673,7 @@ def main():
             sim = r.get("portfolio_simulation", {})
             comparison[r["index"]] = {
                 "n_removals": r["n_removals"],
-                **({"known_defects": r["known_defects"]} if "known_defects" in r else {}),
+                **known_defects.copied(r),
                 "cagr_pct": sim.get("cagr_pct"),
                 "benchmark_cagr_pct": sim.get("spy_cagr_pct"),
                 "excess_cagr_pct": sim.get("excess_cagr_pct"),

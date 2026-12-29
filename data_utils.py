@@ -1014,7 +1014,7 @@ class LtpExits:
                         tmp.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE)")
                         tmp.executemany("INSERT INTO prices_cache VALUES (?, ?, ?)",
                                         [(r["symbol"], int(r["dateEpoch"]), r["adjClose"]) for r in rows])
-                    known_defects.leave_out(tmp, "prices_cache", SimpleNamespace(query=self._query), record=self.con)
+                    known_defects.leave_out(tmp, "prices_cache", SimpleNamespace(query=self._query), fill_for=self.con)
                     if self.traded_only:
                         self._clean_traded_bars(tmp, remote)
                     remove_price_oscillations(tmp, verbose=False)

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import known_defects
 from metrics import compute_annual_returns
 
 results_dir = Path(__file__).parent / "results"
@@ -104,7 +105,7 @@ for chart_key, (metrics_stem, bench_name) in exchanges.items():
         "annual_returns": annual_returns,
         "invested_periods": len(period_returns),
         **({"lag_rule": metrics["lag_rule"]} if "lag_rule" in metrics else {}),
-        **({"known_defects": metrics["known_defects"]} if "known_defects" in metrics else {}),
+        **known_defects.copied(metrics),
     }
 
     print(f"  ✓ {chart_key}: {output[chart_key]['portfolio']['cagr']}% CAGR")

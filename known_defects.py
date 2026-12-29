@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta
 from known_defect_ranges import RANGES
 
 _EPOCH = date(1970, 1, 1)
+# A last-traded-price fill's days have their own key: the topic's list stays the same in every exit mode.
+_KEYS = "known_defects", "known_defects_ltp"
 _UNTRADED = "(volume IS NULL OR volume <= 0)"
 
 
@@ -100,11 +102,11 @@ def _transaction(con):
         raise
 
 
-def _record(con, matches):
+def _record(con, matches, fill=False):
     con.execute("""
         CREATE TABLE IF NOT EXISTS known_defects_left_out (
             range_no INTEGER, id VARCHAR, first_day VARCHAR, last_day VARCHAR, row_rule VARCHAR,
-            symbol VARCHAR, trade_day DATE, PRIMARY KEY (range_no, symbol, trade_day)
+            symbol VARCHAR, trade_day DATE, fill BOOLEAN, PRIMARY KEY (range_no, symbol, trade_day, fill)
         )
     """)
     days = defaultdict(set)
@@ -113,12 +115,13 @@ def _record(con, matches):
     for i, pairs in days.items():
         item = RANGES[i]
         symbols, dates = zip(*pairs)
-        con.execute("INSERT OR IGNORE INTO known_defects_left_out SELECT ?, ?, ?, ?, ?, unnest(?), unnest(?)",
-                    [i, item["id"], item["first"], item["last"], item["rows"], symbols, dates])
+        con.execute("INSERT OR IGNORE INTO known_defects_left_out SELECT ?, ?, ?, ?, ?, unnest(?), unnest(?), ?",
+                    [i, item["id"], item["first"], item["last"], item["rows"], symbols, dates, fill])
 
 
-def leave_out(con, table, client, record=None):
-    """Remove covered price rows and record each excluded day once on the leg's connection."""
+def leave_out(con, table, client, fill_for=None):
+    """Remove covered price rows from con's table and record each excluded day once: on con, or on fill_for, the leg's
+    connection, when the table holds the bars a last-traded-price fill fetched."""
     columns = {name.lower(): dtype for name, dtype, *_ in con.execute(f"DESCRIBE {table}").fetchall()}
     column = _price_day(columns)
     if not column or not RANGES:
@@ -136,11 +139,11 @@ def leave_out(con, table, client, record=None):
     if not matches:
         return
 
-    record = record or con
+    record = fill_for or con
     values = list(zip(*matches))
     params = ", ".join("unnest(?)" for _ in values)
     with _transaction(record), _transaction(con) if con is not record else nullcontext():
-        _record(record, matches)
+        _record(record, matches, fill=fill_for is not None)
         con.execute(f"DELETE FROM {table} WHERE ({fields}) IN (SELECT {params})", values)
 
 
@@ -172,16 +175,21 @@ def leave_out_rows(rows, client, record=None):
 
 
 def results_block(con):
-    """Summarize distinct days by range and symbol in the order the ranges were applied."""
+    """Distinct days by range and symbol, in the ranges' order: the leg's own, then those only a fill met."""
     if not con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = 'known_defects_left_out'").fetchone():
         return {}
     counts = con.execute("""
-        SELECT range_no, id, first_day, last_day, row_rule, symbol, count(*)
-        FROM known_defects_left_out GROUP BY ALL ORDER BY range_no, symbol
+        SELECT fill, range_no, id, first_day, last_day, row_rule, symbol, count(*)
+        FROM (SELECT * REPLACE (bool_and(fill) AS fill) FROM known_defects_left_out GROUP BY ALL)
+        GROUP BY ALL ORDER BY fill, range_no, symbol
     """).fetchall()
-    blocks = {}
-    for i, name, first, last, rows, symbol, count in counts:
-        if i not in blocks:
-            blocks[i] = {"id": name, "first": first, "last": last, "rows": rows, "symbols": {}}
-        blocks[i]["symbols"][symbol] = count
-    return {"known_defects": list(blocks.values())} if blocks else {}
+    out = defaultdict(dict)
+    for fill, i, name, first, last, rows, symbol, count in counts:
+        item = out[_KEYS[fill]].setdefault(i, {"id": name, "first": first, "last": last, "rows": rows, "symbols": {}})
+        item["symbols"][symbol] = count
+    return {key: list(items.values()) for key, items in out.items()}
+
+
+def copied(results):
+    """The lists a results file holds, for its node in a comparison file."""
+    return {key: results[key] for key in _KEYS if key in results}
