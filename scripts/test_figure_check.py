@@ -3,8 +3,8 @@
 rule out (data_utils.load_figure_basis, figure_check_sql; no network).
 
 A figure per share times a share count can't exceed what the statements hold: total current assets for the NCAV,
-sqrt(22.5 x net income x equity) for the Graham Number. Two counts are tried: weightedAverageShsOut, and market cap
-over the year-end close. Over 3x on either rules the line out; a line neither can test stays and is counted as
+sqrt(22.5 x net income x equity) for the Graham Number. The count is market cap over the year-end close, or
+weightedAverageShsOut without one. Over 3x rules the line out; a line with neither count stays and is counted as
 unchecked. Each case is one line of a made-up warehouse that the topic's own fetch and screen read. Every mutant of
 data_utils.py or of a topic must trip a check, and not by an error.
 
@@ -54,14 +54,14 @@ SOUND = {"fig": 10.0, "price": 5.0, "shares": 100e6, "cap": 500e6, "bound": 1e9,
 NO_BARS = {"bars": []}
 CASES = {
     "SOUND": ({}, IN),
-    # one count over at a time
-    "SHARES": ({"shares": 400e6}, OUT),
+    # one count over at a time: the statement's can be on another split basis than the price, so the cap's decides
+    "SHARES": ({"shares": 400e6}, IN),
     "SPLIT": ({"cap": 2e9}, OUT),
     # the limit: 3.0 on each count, a decimal product DuckDB rounds up, then just over
-    "AT3S": ({"shares": 300e6}, IN),
+    "AT3S": ({"shares": 300e6, **NO_BARS}, IN),
     "AT3C": ({"cap": 1.5e9}, IN),
-    "DECI": ({"fig": 1.12, "price": 0.9, "shares": 300e6, "cap": 90e6, "bound": 112e6, "bars": [(FY, 0.9, 0.9)]}, IN),
-    "OVERS": ({"shares": 301e6}, OUT),
+    "DECI": ({"fig": 1.12, "price": 0.9, "shares": 300e6, "cap": 90e6, "bound": 112e6, **NO_BARS}, IN),
+    "OVERS": ({"shares": 301e6, **NO_BARS}, OUT),
     "OVERC": ({"cap": 1.505e9}, OUT),
     # nothing to test with
     "NOBAL": ({"no_balance": True}, UNCHECKED),
@@ -71,9 +71,6 @@ CASES = {
     "CAPOUT": ({"shares": None, "cap": 2e9}, OUT),
     "SHSIN": (NO_BARS, IN),
     "SHSOUT": ({"shares": 400e6, **NO_BARS}, OUT),
-    # a zero bound rules a positive figure out, when a count can say so
-    "ZERO": ({"bound": 0.0}, OUT),
-    "ZERONA": ({"bound": 0.0, "shares": None, **NO_BARS}, UNCHECKED),
     # units: the cap / close count needs the figure in the price's unit
     "PENCE": ({"quote": "GBp", "ccy": "GBP", "price": 500.0, "bars": [(FY, 500.0, 500.0)]}, IN),
     "PENCEX": ({"quote": "GBp", "ccy": "GBP", "price": 500.0, "bars": [(FY, 500.0, 500.0)], "cap": 2e9}, OUT),
@@ -98,21 +95,20 @@ CASES = {
     "CCYBAL": ({"balance_ccy": "EUR", "bound": 1e6}, UNCHECKED),
     # and one beside it in the figure's own currency still is
     "TWOBAL": ({"bound": 1e6, "second": {"balance_ccy": "EUR", "income_ccy": "EUR", "bound": 1e12}}, OUT),
-    "TWOINC": ({"second": {"income_ccy": "EUR", "shares": 900e6}}, IN),
+    "TWOINC": ({"second": {"income_ccy": "EUR", "shares": 900e6}, **NO_BARS}, IN),
     # unusable numbers switch off their own count or bound
-    **{f"SH{k}": ({"shares": v}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -400e6))},
+    **{f"SH{k}": ({"shares": v, **NO_BARS}, UNCHECKED) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -400e6))},
     **{f"SX{k}": ({"shares": v, "cap": 2e9}, OUT) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -1.0))},
     **{f"CL{k}": ({"bars": [(FY, v, v)]}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("NEG", -5.0))},
     **{f"CAP{k}": ({"cap": v}, IN) for k, v in (("NAN", NAN), ("INF", INF))},
-    "NEGALONE": ({"shares": -100e6, **NO_BARS}, UNCHECKED),
     # the latest filing decides, and only its own statements test it
     "LASTBAD": ({"cap": 2e9, "older": {}}, OUT),
     "LASTOK": ({"older": {"cap": 2e9, "shares": 900e6, "bound": 1e6}}, IN),
     # a quarter that ends on the same day isn't the year's statement
-    "QUARTER": ({"quarter": {"shares": 900e6}}, IN),
+    "QUARTER": ({"quarter": {"shares": 900e6}, **NO_BARS}, IN),
     "QUARTERX": ({"bound": 1e6, "quarter": {"bound": 1e12}}, OUT),
     # priced above its figure: ruled out, but no candidate, so not counted
-    "ABOVE": ({"price": 20.0, "shares": 400e6}, OUT),
+    "ABOVE": ({"price": 20.0, "cap": 2e9}, OUT),
 }
 ONLY = {
     NET: {
@@ -121,6 +117,11 @@ ONLY = {
                       "bars": [(FY, 4.65, 4.65)], "parts": (204889000.0, 60218841000.0, 0.0, 19251187.0)}, OUT),
         "INCCCY": ({"income_ccy": "EUR"}, IN),              # the NCAV bound reads no income, and shares have no currency
         "CANEG": ({"bound": -1e9}, UNCHECKED),
+        # an insurer or broker reports no current assets and the vendor writes 0: total assets are the limit
+        "ZEROCA": ({"bound": 0.0, "ta": 1e9}, IN),
+        "ZEROCAX": ({"bound": 0.0, "ta": 1e8}, OUT),
+        "ZEROTA": ({"bound": 0.0, "ta": 0.0}, UNCHECKED),
+        "INFTA": ({"bound": 0.0, "ta": INF}, UNCHECKED),
         "CANAN": ({"bound": NAN}, UNCHECKED),
         "CAINF": ({"bound": INF}, UNCHECKED),
     },
@@ -128,6 +129,8 @@ ONLY = {
         "LOSS": ({"ni": -1e8, "eq": 1e9}, OUT),
         "NEGEQ": ({"ni": 1e8, "eq": -1e9}, OUT),
         "BOTHNEG": ({"ni": -1e9, "eq": -1e10}, OUT),        # their product alone would allow the figure
+        "ZERONI": ({"ni": 0.0, "eq": 1e9}, UNCHECKED),
+        "ZEROEQ": ({"ni": 1e8, "eq": 0.0}, UNCHECKED),
         "NONI": ({"ni": None, "eq": 1e9}, UNCHECKED),
         "NOEQ": ({"ni": 1e8, "eq": None}, UNCHECKED),
         "NANNI": ({"ni": NAN, "eq": 1e9}, UNCHECKED),
@@ -136,7 +139,7 @@ ONLY = {
     },
 }
 # Twins on one ISIN: TWA sorts first, so it takes the slot unless it is ruled out before the dedup
-TWINS = {"TWA": ({"shares": 400e6}, OUT), "TWB": ({}, IN)}
+TWINS = {"TWA": ({"cap": 2e9}, OUT), "TWB": ({}, IN)}
 RECEIPT = "ADRX"        # a receipt across currencies: dropped by the currency rule, in neither figure count
 
 
@@ -150,7 +153,7 @@ def statements(topic, spec):
     b = spec["bound"]
     ni, eq = spec.get("ni", None if b is None else b / 22.5), spec.get("eq", b)     # sqrt(22.5 x b / 22.5 x b) = b
     parts = spec.get("parts", (0.0, 0.0, 0.0, 0.0))
-    return (b, eq, *parts), (ni, spec["shares"])
+    return (b, eq, spec.get("ta", 1e12), *parts), (ni, spec["shares"])
 
 
 TABLES = {
@@ -159,7 +162,7 @@ TABLES = {
     "key_metrics": "symbol VARCHAR, period VARCHAR, date DATE, dateEpoch UINTEGER, grahamNetNet DOUBLE,"
                    " grahamNumber DOUBLE, marketCap DOUBLE, currentRatio DOUBLE, reportedCurrency VARCHAR",
     "balance_sheet": "symbol VARCHAR, period VARCHAR, date DATE, dateEpoch UINTEGER, reportedCurrency VARCHAR,"
-                     " totalCurrentAssets DOUBLE, totalStockholdersEquity DOUBLE, cashAndShortTermInvestments DOUBLE,"
+                     " totalCurrentAssets DOUBLE, totalStockholdersEquity DOUBLE, totalAssets DOUBLE, cashAndShortTermInvestments DOUBLE,"
                      " netReceivables DOUBLE, inventory DOUBLE, totalLiabilities DOUBLE",
     "income_statement": "symbol VARCHAR, period VARCHAR, date DATE, dateEpoch UINTEGER, reportedCurrency VARCHAR,"
                         " netIncome DOUBLE, weightedAverageShsOut DOUBLE",
@@ -293,7 +296,7 @@ def order_failures(mod, topic):
     """Two statements, two bars or two metric rows on one date: one conv row, and the same answer whichever came first."""
     src = Source(topic)
     for sym, spec in (("DUPB", {"bound": 1e6}), ("DUPI", {"shares": 900e6})):
-        src.line(sym, {})
+        src.line(sym, NO_BARS)
         src.fy(sym, spec, FY)
         src.rows["key_metrics"].pop()
     src.line("DUPC", {})
@@ -329,12 +332,12 @@ def results_failures(mod, topic):
     big = {"cap": 5e9, "shares": 1e9, "bound": 1e10}
     src = Source(topic)
     src.line("GOOD", big)
-    src.line("BAD", {**big, "shares": 4e9}, isin="US00000TWIN1")
-    src.line("BADTWIN", {**big, "shares": 4e9}, isin="US00000TWIN1")
+    src.line("BAD", {**big, "cap": 2e10}, isin="US00000TWIN1")
+    src.line("BADTWIN", {**big, "cap": 2e10}, isin="US00000TWIN1")
     src.line("NOTEST", {**big, "no_balance": True})
-    src.line("DEAR", {**big, "price": 20.0, "shares": 4e9})
+    src.line("DEAR", {**big, "price": 20.0, "cap": 2e10})
     src.line(RECEIPT, {**big, "ccy": "TWD", "fig": 300.0}, adr=True)
-    src.line("LATE", {**big, "shares": 4e9}, fy=FINAL_FY, day=FINAL[topic])
+    src.line("LATE", {**big, "cap": 2e10}, fy=FINAL_FY, day=FINAL[topic])
     grid = [date(y, DAY[topic].month, 1) for y in range(2000, 2026)]
     for k, d in enumerate(grid):
         src.fx(d + timedelta(days=1))
@@ -388,23 +391,28 @@ FIG = {NET: "ncav", GN: "gn"}
 BOTH = (NET, GN)
 QUARTER = " AND s.period = 'FY'"
 MUTANTS = {
-    "no statement-share count": (BOTH, [("isfinite(b.shares) THEN b.shares END", "isfinite(b.shares) THEN NULL::DOUBLE END")], "SHARES: in"),
+    "no statement-share count": (BOTH, [("isfinite(b.shares) THEN b.shares END", "isfinite(b.shares) THEN NULL::DOUBLE END")], "SHSOUT: unchecked"),
     "no cap / close count": (BOTH, [("p.marketCap / b.year_close", "NULL::DOUBLE")], "SPLIT: in"),
-    "bound from the parts": ((NET,), [('_fy_statement_sql("balance_sheet", [amount])', '_fy_statement_sql("balance_sheet",'
-                                       ' [amount]).replace("s.totalCurrentAssets::DOUBLE", "(s.cashAndShortTermInvestments'
+    "bound from the parts": ((NET,), [('_fy_statement_sql("balance_sheet", [amount, *others])', '_fy_statement_sql("balance_sheet",'
+                                       ' [amount, *others]).replace("s.totalCurrentAssets::DOUBLE", "(s.cashAndShortTermInvestments'
                                        ' + s.netReceivables + s.inventory)")')], "LOANLIKE: in"),
     "limit 2": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 2.0")], "AT3S: out"),
     "limit 10": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 10.0")], "OVERC: in"),
     "no room for rounding": ((NET,), [(" * (1 + 1e-9)", "")], "DECI: out"),
     "nothing to test with means out": (BOTH, [("(1 + 1e-9), FALSE)", "(1 + 1e-9), TRUE)")], "NOBAL: out"),
-    "both counts needed": (BOTH, [(") AS implied\n", ") * CASE WHEN b.shares > 0 AND b.year_close > 0 THEN 1 END"
-                                                     " AS implied\n")], "CAPOUT: unchecked"),
+    "either count over": (BOTH, [("p.{figure} * COALESCE(", "p.{figure} * GREATEST(")], "SHARES: out"),
+    "the statement's count first": (BOTH, [("* COALESCE(\n", "* COALESCE(b.shares,\n")], "SPLIT: in"),
     "a loss read as income": ((GN,), [("GREATEST(i.netIncome, 0)", "abs(i.netIncome)")], "LOSS: in"),
     "negative equity read as equity": ((GN,), [("GREATEST(b.amount, 0)", "abs(b.amount)")], "NEGEQ: in"),
-    "missing income read as zero": ((GN,), [(" AND isfinite(i.netIncome)", "")], "NONI: out"),
-    "missing equity read as zero": ((GN,), [("AND isfinite(b.amount)", "")], "NOEQ: out"),
+    "a NaN income as a bound": ((GN,), [(" AND isfinite(i.netIncome)", "")], "NANNI: in"),
+    "an infinite equity as a bound": ((GN,), [("AND isfinite(b.amount)", "")], "INFEQ: in"),
     "a NaN bound": ((NET,), [("AND isfinite(b.amount)", "")], "CANAN: in"),
-    "negative assets as a bound": ((NET,), [("CASE WHEN b.amount >= 0 THEN b.amount END", "b.amount")], "CANEG: out"),
+    "negative assets as a bound": ((NET,), [("CASE WHEN b.amount > 0 THEN", "CASE WHEN b.amount <> 0 THEN")], "CANEG: out"),
+    "zero assets as a bound": ((NET,), [("CASE WHEN b.amount > 0 THEN", "CASE WHEN b.amount >= 0 THEN")], "ZEROCA: out"),
+    "zero total assets as a bound": ((NET,), [(" AND b.totalAssets > 0", "")], "ZEROTA: out"),
+    "infinite total assets as a bound": ((NET,), [(" AND isfinite(b.totalAssets)", "")], "INFTA: in"),
+    "zero income as a bound": ((GN,), [(" AND i.netIncome <> 0", "")], "ZERONI: out"),
+    "zero equity as a bound": ((GN,), [(" AND b.amount <> 0", "")], "ZEROEQ: out"),
     "pence read as pounds": (BOTH, [("THEN 100\" for c in", "THEN 1\" for c in")], "PENCEX: in"),
     "no exchange rate": (BOTH, [("CASE WHEN c.quote = c.reported_ccy THEN 1", "CASE WHEN TRUE THEN 1")], "RUPEE: out"),
     "a rate of any age for the reporting currency": (BOTH, [(
@@ -444,7 +452,7 @@ MUTANTS = {
                                        ' RuntimeError("The figure')], "an empty file"),
     "a balance sheet in another currency": (BOTH, [("b.same_ccy AND", "")], "CCYBAL: out"),
     "income in another currency": ((GN,), [("i.same_ccy AND", "")], "INCCCY: out"),
-    "a negative share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "isfinite(b.shares)")], "NEGALONE: in"),
+    "a negative share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "isfinite(b.shares)")], "SHNEG: in"),
     "an infinite share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "b.shares > 0")], "SHINF: out"),
     "lines above their figure counted": (BOTH, [("FROM conv WHERE adjClose < {figure_px}", "FROM conv")], "counts ("),
     "the last date counted": (BOTH, [("figure_counts(con, d, mktcap_min) for d in rebalance_dates[:-1]",

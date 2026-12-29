@@ -946,7 +946,7 @@ EXTRA = {**dict.fromkeys(EVENTS, events),
 PROFILE = {t: {"sector": "Industrials"} for t in ("ev-ebitda-relative", "pe-mean-revert", "relative-strength",
                                                   "market-share", "cyclical-timing")}
 PROFILE["defensive-quality"] = {"sector": "Utilities"}
-GRAHAM = held({"balance_sheet": {"totalCurrentAssets": 1e12, "totalStockholdersEquity": 1e12},
+GRAHAM = held({"balance_sheet": {"totalCurrentAssets": 1e12, "totalAssets": 1e12, "totalStockholdersEquity": 1e12},
                "income_statement": {"weightedAverageShsOut": 1e10, "netIncome": 1e11}})
 SHAPE = {"graham-net-net": GRAHAM, "graham-number": GRAHAM, "piotroski": cheap_by_line,
          "trending-value": trending, "rising-yield": rising_yield, "dividend-growth": cash_turning,

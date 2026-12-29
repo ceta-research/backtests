@@ -768,22 +768,29 @@ latest row that is readable under lag rule lr-3-listed (METHODOLOGY.md, Filing L
 
 **graham-net-net and graham-number: per-share figures their own statements rule out (fixed
 2026-12, committed results not yet rerun).** On some fiscal-year rows `grahamNetNet` or
-`grahamNumber` is 3 to over 20,000 times what the company's statements allow, and a screen
-that ranks on price over the figure puts those lines first. Three causes:
+`grahamNumber`, taken per share of the line as priced, is 3 to over 900,000 times (MSB) what
+the company's statements allow, and a screen that ranks on price over the figure puts those
+lines first. Four causes:
 - the figure doesn't follow its own balance sheet (MSB, INR and KOPN);
 - the balance sheet is wrong: LOAN's shows $60.2 billion of receivables inside $1.87 million
   of current assets;
-- the share count is on another split basis, as after a reverse split, where the figure is
-  often exactly 10, 15 or 20 times too high (WHLR).
+- the figure and the price are on different split bases, as after a reverse split, where the
+  figure is often exactly 10, 15 or 20 times too high (WHLR), or the price was restated for a
+  spin-off (Altria's early rows);
+- the figure is right for the company's ordinary share but the line is a preference line or
+  another share class with its own price (Bombardier's and Intact's preferred, Swire B, Swatch
+  registered).
 
 On 2026-12-28 MSB, LOAN, INR and KOPN ranked 1, 3, 4 and 5 on the live US net-net screen.
-Both screens now leave out a line whose figure times a share count comes to more than 3
+Both screens now leave out a line whose figure times its share count comes to more than 3
 times its limit, and count it under `figure_check` (METHODOLOGY.md, Filing and Selection
 Rules, has the rule). Of the picks the committed files name that could be checked, it rules out
-179 of 1,382 in graham-net-net (50 of them at over 100 times) and 270 of 3,404 in
-graham-number (3 at over 100 times); each topic's README has the counts per market. These
-are counts of picks, not of what they did to the returns, which only a rerun can show. The
-check can't see a figure wrong by less than 3 times.
+169 of 1,382 in graham-net-net (41 of them at over 100 times), where 68 of the figures match
+their own statements to 1%, and 257 of 3,404 in graham-number (3 at over 100 times), where 222
+do. Those that match are the last two causes. Each topic's README has the counts per market.
+These are counts of picks, not of what they did to the returns, which only a rerun can show.
+The check can't see a figure wrong by less than its limit leaves room for: 1468.HK's NCAV is 5
+times too high on its 2018 row and stays.
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its

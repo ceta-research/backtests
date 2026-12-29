@@ -5119,13 +5119,16 @@ def _fy_statement_sql(table, figures):
 
 def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
     """Load the figure's statement bound and two ways to count shares per FY metric key, including uncheckable keys:
-    the statement's shares, and the year-end close in the reporting currency at the year end's own rate."""
+    the statement's shares, and the year-end close in the reporting currency at the year end's own rate. The vendor
+    writes 0 for a total it doesn't have: total assets then stand in for current assets, and zero income or equity,
+    which can't give a positive Graham number, is no bound."""
     if figure == "grahamNetNet":
-        amount = "totalCurrentAssets"
-        value = "CASE WHEN b.amount >= 0 THEN b.amount END"
+        amount, others = "totalCurrentAssets", ["totalAssets"]
+        value = """CASE WHEN b.amount > 0 THEN b.amount
+                        WHEN b.amount = 0 AND b.totalAssets > 0 AND isfinite(b.totalAssets) THEN b.totalAssets END"""
     elif figure == "grahamNumber":
-        amount = "totalStockholdersEquity"
-        value = """CASE WHEN i.same_ccy AND isfinite(i.netIncome)
+        amount, others = "totalStockholdersEquity", []
+        value = """CASE WHEN i.same_ccy AND isfinite(i.netIncome) AND i.netIncome <> 0 AND b.amount <> 0
                         THEN sqrt(22.5 * GREATEST(i.netIncome, 0) * GREATEST(b.amount, 0)) END"""
     else:
         raise ValueError(f"No statement bound for {figure}")
@@ -5136,7 +5139,7 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             SELECT DISTINCT symbol, dateEpoch::BIGINT AS filing_epoch, reportedCurrency AS reported_ccy
             FROM key_metrics WHERE ({sym_filter_sql}) AND period = 'FY'
         ), balances AS (
-            SELECT * RENAME ({amount} AS amount) FROM ({_fy_statement_sql("balance_sheet", [amount])})
+            SELECT * RENAME ({amount} AS amount) FROM ({_fy_statement_sql("balance_sheet", [amount, *others])})
         ), incomes AS ({_fy_statement_sql("income_statement", ["weightedAverageShsOut", "netIncome"])}
         ), quotes AS (
             SELECT symbol, {_ccy_sql("MAX(currency)")} AS quote, CASE MAX(currency) {units} ELSE 1 END AS units
@@ -5180,15 +5183,16 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
 
 def figure_check_sql(figure):
     """The topic's CTE `priced` with ruled_out and unchecked. The figure, the bound, marketCap and year_close are all in
-    the reporting currency (rccy)."""
+    the reporting currency (rccy). marketCap / year_close counts shares on the price's own split basis, so it decides;
+    the statement's count, which can be on another basis, serves only without it."""
     return f"""
         SELECT * EXCLUDE (bound, implied),
                COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
                bound IS NULL OR implied IS NULL AS unchecked
         FROM (
-            SELECT p.*, b.bound, p.{figure} * GREATEST(
-                CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN b.shares END,
-                CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END
+            SELECT p.*, b.bound, p.{figure} * COALESCE(
+                CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END,
+                CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN b.shares END
             ) AS implied
             FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
                 AND b.reported_ccy IS NOT DISTINCT FROM p.rccy

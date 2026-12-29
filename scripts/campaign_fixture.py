@@ -216,7 +216,7 @@ def rows_graham(src, figure):
         LEFT JOIN stock_eod e USING (symbol, dateEpoch)
     """)
     src.execute("""CREATE OR REPLACE TABLE balance_sheet AS
-        SELECT symbol, period, date, dateEpoch, reportedCurrency, amount AS totalCurrentAssets,
+        SELECT symbol, period, date, dateEpoch, reportedCurrency, amount AS totalCurrentAssets, amount AS totalAssets,
                amount AS totalStockholdersEquity FROM graham_fy""")
     src.execute("""CREATE OR REPLACE TABLE income_statement AS
         SELECT symbol, period, date, dateEpoch, reportedCurrency, NULL::DATE AS filingDate,
