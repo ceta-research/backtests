@@ -46,13 +46,22 @@ import time
 import json
 import base64
 import warnings
+from collections import deque
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import requests
 
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
-DEFAULT_POLL_INTERVAL = 5.0  # seconds (keep low to avoid 1000 req/hr rate limit on polls)
+DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
+# Check the query, then its file, at these offsets from each first check, then every 5 s.
+# Calls with the same key share a per-route limit. Skip quick checks after QUICK_BELOW calls
+# on that route in the last minute or a 429 on either route.
+QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
+QUICK_BELOW = 13
+MAX_LINK_WAIT = 120
+DOWNLOAD_BUDGET = 600
+_TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
 DEFAULT_TIMEOUT = 300  # seconds
 REQUEST_TIMEOUT = 60  # seconds per HTTP API request
 CATALOG_TIMEOUT = REQUEST_TIMEOUT  # alias kept for callers importing CATALOG_TIMEOUT
@@ -308,6 +317,8 @@ class CetaResearch:
         self.last_query_cut = None
         self._plan_limits = {}
         self._lowered_by_task = {}
+        self._check_times = {route: deque(maxlen=QUICK_BELOW) for route in ("poll", "download")}
+        self._rate_limited = False
         self.session = _APISession(timeout=self.request_timeout)
         self.session.headers.update({
             "X-API-Key": self.api_key,
@@ -502,16 +513,47 @@ class CetaResearch:
             raise CetaResearchError("Query status returned a different task ID")
         return task
 
+    def _check(self, route, url):
+        self._check_times[route].append(time.time())
+        resp = self.session.get(url)
+        if resp.status_code == 429:
+            self._rate_limited = True
+        return resp
+
+    def _answers(self, route, url, unfinished):
+        """Yield the last quick check, then one response per regular check."""
+        start = time.time()
+        calls = self._check_times[route]
+        quick = not self._rate_limited and (len(calls) < QUICK_BELOW or calls[0] <= start - 60)
+        resp = self._check(route, url)
+        if quick:
+            for offset in QUICK_CHECKS:
+                if not unfinished(resp):
+                    break
+                delay = start + offset - time.time()
+                if delay < 0:
+                    continue
+                time.sleep(min(delay, offset))
+                resp = self._check(route, url)
+        yield resp
+        while True:
+            yield self._check(route, url)
+
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
+        def unfinished(resp):
+            return (resp.status_code != 429
+                    and self._query_status_json(resp, task_id)["status"] not in _TERMINAL_STATUSES)
+
         url = self._query_status_url(task_id)
         lowered = self._lowered_by_task.pop(task_id, {})
         deadline = time.time() + timeout + 30  # extra buffer for poll overhead
         backoff = DEFAULT_POLL_INTERVAL
+        answers = self._answers("poll", url, unfinished)
         while time.time() < deadline:
-            resp = self.session.get(url)
+            resp = next(answers)
             if resp.status_code == 429:
-                wait = int(resp.headers.get("Retry-After", 60))
+                wait = max(1, int(resp.headers.get("Retry-After", 60)))
                 if verbose:
                     print(f"  Rate limited on poll, waiting {wait}s...")
                 time.sleep(wait)
@@ -520,7 +562,7 @@ class CetaResearch:
             task = self._query_status_json(resp, task_id)
             status = task["status"]
 
-            if status in ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled"):
+            if status in _TERMINAL_STATUSES:
                 error = task.get("error") or status
                 out_of_memory = "memoryMb" in lowered and "[MEMORY_LIMIT_EXCEEDED]" in str(error)
                 if lowered and (status == "execution_timed_out" or out_of_memory):
@@ -590,9 +632,29 @@ class CetaResearch:
           - {"available": true, "url": "https://..."} - follow the presigned URL
           - {"available": false, "retryAfter": 5}     - file being prepared, retry
         """
+        def unfinished(resp):
+            if resp.status_code != 200:
+                return False
+            body = resp.json()
+            return body.get("available") is False and body.get("retryAfter", 0) <= DEFAULT_POLL_INTERVAL
+
+        start = time.time()
+        answers = self._answers("download", url, unfinished)
         wait_time = initial_wait
         for attempt in range(max_retries):
-            resp = self.session.get(url)
+            resp = next(answers)
+            if resp.status_code == 429:
+                try:
+                    wait = float(resp.headers.get("Retry-After", 60))
+                except (TypeError, ValueError):
+                    wait = 60
+                wait = 60 if math.isnan(wait) else max(DEFAULT_POLL_INTERVAL, wait)
+                if (attempt + 1 < max_retries and wait <= MAX_LINK_WAIT
+                        and time.time() - start + wait < DOWNLOAD_BUDGET):
+                    if self.verbose:
+                        print(f"  Rate limited on download link, waiting {wait}s...")
+                    time.sleep(wait)
+                    continue
 
             if resp.status_code != 200:
                 raise CetaResearchError(f"Download failed ({resp.status_code}): {resp.text[:500]}")
