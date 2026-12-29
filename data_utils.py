@@ -5281,7 +5281,7 @@ def largest_first(figures):
 FIGURE_MAX_MULTIPLE = 3.0
 FIGURE_CLOSE_DAYS = 12
 FIGURE_FX_DAYS = 7
-FIGURE_SPLIT_DAYS = 12
+FIGURE_SPLIT_AHEAD_DAYS = 365
 FIGURE_SPLIT_RATIO = 1.5
 
 
@@ -5299,10 +5299,9 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
     """Load the figure's statement bound and two ways to count shares per FY metric key, including uncheckable keys:
     the statement's shares, and the year-end close in the reporting currency at the year end's own rate. The vendor
     writes 0 for a total it doesn't have: total assets then stand in for current assets, and zero income or equity,
-    which can't give a positive Graham number, is no bound. splits holds the forward splits after the year end that the
-    closes show: the ratio, and the day the close falls by it, which can be the bar before the split's own day. A fall
-    goes to the nearest split, and a split takes its first, so a later close never changes an earlier entry. Under 1.5
-    for 1 a split looks like any day's move and is left out."""
+    which can't give a positive Graham number, is no bound. For a split since: splits holds each forward one of 1.5 for 1
+    or more with the product of the ratios up to it, year_adj is the year-end adjClose, and step is the next year's cap /
+    close count over this year's."""
     if figure == "grahamNetNet":
         amount, others = "totalCurrentAssets", ["totalAssets"]
         value = """CASE WHEN b.amount > 0 THEN b.amount
@@ -5327,7 +5326,8 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             FROM profile WHERE symbol IN (SELECT symbol FROM fy) GROUP BY symbol
         ), closes AS (
             SELECT k.*, any_value(q.quote) AS quote,
-                   arg_max(e.close, (e.dateEpoch, e.close))::DOUBLE / any_value(q.units) AS close
+                   arg_max(e.close, (e.dateEpoch, e.close))::DOUBLE / any_value(q.units) AS close,
+                   arg_max(e.adjClose, (e.dateEpoch, e.close))::DOUBLE AS year_adj
             FROM fy k JOIN quotes q ON q.symbol = k.symbol
             JOIN stock_eod e ON e.symbol = k.symbol
                 AND e.dateEpoch BETWEEN k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400} AND k.filing_epoch
@@ -5342,39 +5342,37 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
                              WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END AS r_usd
             FROM closes c ASOF LEFT JOIN rates f ON f.ccy = c.reported_ccy AND c.filing_epoch >= f.fx_epoch
         ), year_closes AS (
-            SELECT c.symbol, c.filing_epoch, c.reported_ccy, c.close * CASE WHEN c.quote = c.reported_ccy THEN 1
+            SELECT c.symbol, c.filing_epoch, c.reported_ccy, c.year_adj, c.close * CASE WHEN c.quote = c.reported_ccy THEN 1
                    ELSE c.r_usd / CASE WHEN c.quote = 'USD' THEN 1
                                        WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END
                    END AS year_close
             FROM reported c ASOF LEFT JOIN rates f ON f.ccy = c.quote AND c.filing_epoch >= f.fx_epoch
+        ), counts AS (
+            SELECT symbol, filing_epoch, LEAD(count) OVER (PARTITION BY symbol ORDER BY filing_epoch) / count AS step
+            FROM (SELECT c.symbol, c.filing_epoch, MAX(k.marketCap / c.year_close) AS count
+                  FROM year_closes c JOIN key_metrics k ON k.symbol = c.symbol AND k.dateEpoch = c.filing_epoch
+                      AND k.period = 'FY' AND k.reportedCurrency = c.reported_ccy
+                  WHERE k.marketCap > 0 AND c.year_close > 0
+                  GROUP BY c.symbol, c.filing_epoch)
         ), forward AS (
             SELECT symbol, dateEpoch::BIGINT AS day, MAX(numerator / denominator)::DOUBLE AS ratio
             FROM splits_calendar WHERE symbol IN (SELECT symbol FROM fy) AND numerator >= {FIGURE_SPLIT_RATIO} * denominator
             GROUP BY symbol, dateEpoch
-        ), bars AS (
-            SELECT symbol, dateEpoch::BIGINT AS bar, MAX(close) AS close,
-                   LAG(MAX(close)) OVER (PARTITION BY symbol ORDER BY dateEpoch) AS before
-            FROM stock_eod WHERE symbol IN (SELECT symbol FROM forward) AND close > 0 AND isfinite(close)
-            GROUP BY symbol, dateEpoch
-        ), falls AS (
-            SELECT s.*, e.bar FROM bars e JOIN forward s ON s.symbol = e.symbol
-                AND e.bar BETWEEN s.day - {FIGURE_SPLIT_DAYS * 86400} AND s.day + {FIGURE_SPLIT_DAYS * 86400}
-            WHERE e.before / e.close >= sqrt(s.ratio)
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY s.symbol, e.bar ORDER BY abs(e.bar - s.day), s.day) = 1
-        ), breaks AS (
-            SELECT symbol, ratio, MIN(bar) AS split_epoch FROM falls GROUP BY symbol, day, ratio
+        ), products AS (
+            SELECT k.*, s.day, product(s.ratio) OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy ORDER BY s.day) AS ratio
+            FROM fy k JOIN forward s ON s.symbol = k.symbol AND s.day > k.filing_epoch
         ), later AS (
-            SELECT k.symbol, k.filing_epoch, k.reported_ccy,
-                   list({{'split_epoch': s.split_epoch, 'ratio': s.ratio}}) AS splits
-            FROM fy k JOIN breaks s ON s.symbol = k.symbol AND s.split_epoch > k.filing_epoch
-            GROUP BY k.symbol, k.filing_epoch, k.reported_ccy
+            SELECT symbol, filing_epoch, reported_ccy, list({{'day': day, 'ratio': ratio}}) AS splits
+            FROM products GROUP BY symbol, filing_epoch, reported_ccy
         )
         SELECT k.*, i.weightedAverageShsOut AS shares,
-               CASE WHEN b.same_ccy AND isfinite(b.amount) THEN {value} END AS bound, c.year_close, x.splits
+               CASE WHEN b.same_ccy AND isfinite(b.amount) THEN {value} END AS bound, c.year_close,
+               CASE WHEN isfinite(c.year_adj) THEN c.year_adj END AS year_adj, n.step, x.splits
         FROM fy k
         LEFT JOIN balances b USING (symbol, filing_epoch, reported_ccy)
         LEFT JOIN incomes i USING (symbol, filing_epoch, reported_ccy)
         LEFT JOIN year_closes c USING (symbol, filing_epoch, reported_ccy)
+        LEFT JOIN counts n USING (symbol, filing_epoch)
         LEFT JOIN later x USING (symbol, filing_epoch, reported_ccy)
     """
     n = query_parquet(client, sql, con, "figure_basis", verbose=verbose)
@@ -5387,21 +5385,28 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
 def figure_check_sql(figure):
     """The topic's CTE `priced` with ruled_out and unchecked. The figure, the bound, marketCap and year_close are all in
     the reporting currency (rccy). marketCap / year_close counts shares on the price's own basis, so it decides; the
-    statement's count, which can be on another basis, serves only without it. After a split the closes show, that count
-    is multiplied by the split and the larger of the two decides: either can still be per old share."""
+    statement's count, which can be on another basis, serves only without it.
+
+    A split since the year end changes that when adjClose fell with it: `since` is the product of ratios nearest to the
+    fall, and the fall is nearer to it than to no split. The calendar's day can be up to a year after the entry, since the
+    vendor also restates prices from before a split. The count is then multiplied by `since` and the larger of the two decides, as
+    either can still be per old share, unless the next year's count shows no such step."""
     return f"""
-        SELECT * EXCLUDE (bound, by_cap, by_statement, since, implied),
+        SELECT * EXCLUDE (bound, step, by_cap, by_statement, fell, since, implied),
                COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
                bound IS NULL OR implied IS NULL AS unchecked
         FROM (
-            SELECT *, {figure} * CASE WHEN since IS NULL THEN COALESCE(by_cap, by_statement)
-                                      ELSE GREATEST(by_cap * since, by_statement) END AS implied
+            SELECT *, {figure} * CASE WHEN fell >= sqrt(since) AND (step IS NULL OR step >= sqrt(since))
+                                      THEN GREATEST(by_cap * since, by_statement)
+                                      ELSE COALESCE(by_cap, by_statement) END AS implied
             FROM (
-                SELECT p.*, b.bound,
+                SELECT p.*, b.bound, b.step, b.year_adj / p.adjClose AS fell,
                        CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END AS by_cap,
                        CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN b.shares END AS by_statement,
-                       (SELECT product(u.s.ratio) FROM UNNEST(b.splits) AS u(s)
-                        WHERE u.s.split_epoch <= p.trade_epoch) AS since
+                       (SELECT arg_min(u.s.ratio, GREATEST(b.year_adj / p.adjClose / u.s.ratio,
+                                                           u.s.ratio * p.adjClose / b.year_adj))
+                        FROM UNNEST(b.splits) AS u(s)
+                        WHERE u.s.day <= p.trade_epoch + {FIGURE_SPLIT_AHEAD_DAYS * 86400}) AS since
                 FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
                     AND b.reported_ccy IS NOT DISTINCT FROM p.rccy
             )

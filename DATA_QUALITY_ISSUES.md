@@ -789,8 +789,8 @@ On 2026-12-28 MSB, LOAN, INR and KOPN ranked 1, 3, 4 and 5 on the live US net-ne
 Both screens now leave out a line whose figure times its share count comes to more than 3
 times its limit, and count it under `figure_check` (METHODOLOGY.md, Filing and Selection
 Rules, has the rule). Of the picks the committed files name that could be checked, it rules out
-177 of 1,386 in graham-net-net (43 of them at over 100 times) and 260 of 3,430 in graham-number
-(3 at over 100 times). The figure matches its own statements to 1% in 68 and 225 of them. For
+177 of 1,386 in graham-net-net (43 of them at over 100 times) and 259 of 3,430 in graham-number
+(3 at over 100 times). The figure matches its own statements to 1% in 68 and 224 of them. For
 the Graham number those are the last two causes. For net-nets 56 of the 68 are over the limit on
 the statement's own count too, nearly all of them by the third. Each topic's README has the
 counts per market. These are counts of picks, not of what they did to the returns, which only a
@@ -798,7 +798,10 @@ rerun can show.
 
 The check can't see a figure wrong by less than its limit leaves room for. 1468.HK's NCAV is 5
 times too high on its 2018 row and stays, and so does a line that split 2 or 3 for 1 since its
-year end: on 2026-12-28 that was 14 of the 30 names on the live Japanese Graham number screen.
+year end: on 2026-12-28 that was 14 of the 30 names on the live Japanese Graham number screen. It also
+misses a larger split that `splits_calendar` doesn't list (TATAINVEST.NS, 10 for 1 in 2025), and
+one where the vendor restated the year-end close but not the cap (ZYDUSWELL.NS, 5 for 1 in
+September 2025).
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
