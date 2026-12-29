@@ -216,7 +216,7 @@ def spike_failures(m=du):
     for to in (20.01, 4.99):
         same(f, f"just past 2x, to {to}", left_out(m, line("A", [10.0] * 6 + [to] * 6)),
              [("A", day(i), to) for i in (6, 7, 8)])
-    # the last bar's five dates are 10, 10, 31, 31 and 31, and the sixth would be another 10
+    # the last bar's five dates are 10, 10, 10, 31 and 31, so it goes; a sixth, another 31, would tie and keep it
     same(f, "five dates back and no more", left_out(m, line("A", [31.0, 10.0, 10.0, 10.0, 31.0, 31.0, 31.0])),
          [("A", day(1), 10.0), ("A", day(4), 31.0), ("A", day(5), 31.0), ("A", day(6), 31.0)])
     same(f, "a first bar", left_out(m, line("A", [10.0])), [])
