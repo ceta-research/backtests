@@ -24,4 +24,6 @@ The run of 15 April 2026 (e86c7a4), restated on 29 December 2026. That run count
 
 A run on 29 December 2026 brought in removals with faulty prices. Sovereign Bancorp (SOV, 29 January 2009) gains 735% in one day, which puts the S&P 500 removals' T+1 mean at +3.91% instead of +0.08%. Write a new run elsewhere with `--output` and check its largest events first.
 
-The files already hold four such faults, all removals: NCR (28 September 2007) and BBBY (25 July 2017) in the S&P 500, BBBY (9 December 2016) and AZN (20 January 2026, T+5 alone) in the NASDAQ-100.
+The NASDAQ-100 log has also changed. It now lists NetEase (NTES) as added on 19 December 2022, the day it left, with no removed ticker. `log_events` can't tell that row from a real addition, so a new run counts it as one and loses the removal.
+
+The files already hold four faulty prices, all removals: NCR (28 September 2007) and BBBY (25 July 2017) in the S&P 500, BBBY (9 December 2016) and AZN (20 January 2026, T+5 alone) in the NASDAQ-100.

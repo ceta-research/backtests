@@ -13,7 +13,7 @@ import pathlib
 import sys
 import tempfile
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, timedelta
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
@@ -24,6 +24,7 @@ sys.path[:0] = [str(TOPIC), str(ROOT)]
 import backtest  # noqa: E402
 import generate_charts  # noqa: E402
 import screen  # noqa: E402
+from chart_record import recorded  # noqa: E402
 
 FAILED = []
 
@@ -88,11 +89,27 @@ def repeated_rows_count_once_in_date_order():
 
 
 class Client:
-    def __init__(self, rows):
-        self.rows = rows
+    def __init__(self, rows, prices=()):
+        self.rows, self.prices = rows, prices
 
     def query(self, sql, **_):
-        return self.rows
+        return self.prices if "FROM stock_eod" in sql else self.rows
+
+
+def a_run_writes_both_files():
+    days = [date(2019, 12, 2) + timedelta(days=n) for n in range(130)]
+    prices = [{"symbol": s, "trade_date": d.isoformat(), "adjClose": 50 + step * n}
+              for s, step in (("SPY", 0), ("G", 0.1), ("MTD", 0.2), ("TYC", -0.1)) for n, d in enumerate(days)]
+    client = Client([row("G", "G", "2019-12-10"), row("MTD", "TYC", "2020-01-10")], prices)
+    with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+        backtest.run_index(client, "sp500", output_dir=folder)
+        result = json.loads((pathlib.Path(folder) / "results_SP500.json").read_text())
+        with open(pathlib.Path(folder) / "event_returns_SP500.csv", newline="") as f:
+            events = [(r["symbol"], r["category"]) for r in csv.DictReader(f)]
+    same(events, [("G", "removal"), ("MTD", "addition"), ("TYC", "removal")])
+    same([result[k] for k in ("n_events", "n_additions", "n_removals")], [3, 1, 2])
+    same({d: {c: s["n_events"] for c, s in by.items()} for d, by in result["car_by_decade"].items()},
+         {"2010s": {"removal": 1, "all": 1}, "2020s": {"addition": 1, "removal": 1, "all": 2}})
 
 
 def the_study_and_the_screen_read_one_rule():
@@ -114,6 +131,71 @@ def decades_split_on_the_event_date():
 def an_even_count_takes_the_middle_pair():
     events = [{"category": "removal", "car_T1": car} for car in (9.0, -1.0, 2.0, 1.0)]
     same(backtest.compute_car_summary(events, [1])["removal"]["windows"]["T+1"]["median_car_pct"], 1.5)
+
+
+INDICES = {"SP500": "S&P 500", "NDX": "NASDAQ-100"}
+WINDOWS = ("T+1", "T+5", "T+21", "T+63")
+
+
+def seen(fig):
+    """Each panel's title, x labels, note, and bars: {legend name: [(height, stars, stars outside the bar, other text)]}."""
+    fig.canvas.draw()
+    panels = []
+    for ax in fig.axes:
+        placed = {}
+        for text in ax.texts:
+            at = getattr(text, "xy", None) or text.get_position()
+            placed.setdefault(round(at[0], 3), []).append((text, at[1]))
+        bars = {}
+        for name, group in zip([t.get_text() for t in ax.get_legend().get_texts()], ax.get_legend().legend_handles):
+            colour = group.get_facecolor()
+            drawn = []
+            for bar in (b for b in ax.patches if b.get_facecolor() == colour):
+                height = bar.get_height()
+                near = placed.get(round(bar.get_x() + bar.get_width() / 2, 3), [])
+                stars = [t for t, y in near if hasattr(t, "xy")]
+                assert len(stars) == 1 and stars[0].xy[1] == height, f"stars off the bar {name} {height}"
+                outside = (stars[0].get_position()[1] > 0) == (height >= 0) == (stars[0].get_va() == "bottom")
+                drawn.append((height, stars[0].get_text(), outside, [t.get_text() for t, _ in near if t is not stars[0]]))
+            bars[name] = drawn
+        note = [t.get_text() for t in ax.texts if "median" in t.get_text()]
+        panels.append((ax.get_title(), [t.get_text() for t in ax.get_xticklabels()], note, bars))
+    return panels
+
+
+def the_charts_draw_the_committed_figures():
+    summary = {name: committed(slug)[1] for slug, name in INDICES.items()}
+
+    def bars(category, counts):
+        out = {}
+        for name in INDICES.values():
+            cells = [summary[name]["car_summary"][category]["windows"][w] for w in WINDOWS]
+            out[name] = [(c["mean_car_pct"], star(c), True, [f"N={c['n']}"] if counts else []) for c in cells]
+        return out
+
+    def star(cell):
+        return "**" if cell["sig_1pct"] else "*" if cell["sig_5pct"] else ""
+
+    results, events = generate_charts.load_results(TOPIC / "results"), generate_charts.load_event_returns(TOPIC / "results")
+    with recorded(seen) as charts:
+        generate_charts.chart_car_by_window(results, events, "")
+        for category in ("addition", "removal"):
+            generate_charts.chart_car_comparison(results, events, "", category)
+        generate_charts.chart_addition_decades(results, events, "")
+    labels = list(WINDOWS)
+    same(charts["car_by_window.png"], [("Additions", labels, [], bars("addition", False)),
+                                       ("Removals", labels, [], bars("removal", False))])
+    same(charts["addition_car_comparison.png"], [("", labels, [], bars("addition", True))])
+    note = []
+    for name, short in (("S&P 500", "S&P 500"), ("NASDAQ-100", "NDX")):
+        c = summary[name]["car_summary"]["removal"]["windows"]["T+21"]
+        note.append(f"{short} T+21: {c['mean_car_pct']:+.2f}%{star(c)} mean ({c['median_car_pct']:+.2f}% median)")
+    same(charts["removal_car_comparison.png"], [("", labels, ["\n".join(note)], bars("removal", True))])
+    decades = {d: s["addition"] for d, s in summary["S&P 500"]["car_by_decade"].items()}
+    same(charts["addition_car_by_decade.png"],
+         [("", [f"{d}\n({s['n_events']} events)" for d, s in decades.items()], [],
+           {f"{w} mean CAR": [(c["mean_car_pct"], star(c), True, [f"{c['mean_car_pct']:.2f}%"])
+                              for c in (s["windows"][w] for s in decades.values())] for w in ("T+5", "T+21")})])
 
 
 def footnotes(draw, *args):
@@ -200,8 +282,8 @@ def main():
     print("test_index_events")
     for fn in (an_exit_is_a_removal_only, a_padded_ticker_is_still_an_exit, a_swap_gives_both, one_sided_rows,
                two_rows_can_add_and_remove_one_ticker, repeated_rows_count_once_in_date_order,
-               the_study_and_the_screen_read_one_rule, decades_split_on_the_event_date,
-               an_even_count_takes_the_middle_pair, a_footnote_dates_only_what_is_drawn,
+               the_study_and_the_screen_read_one_rule, a_run_writes_both_files, decades_split_on_the_event_date,
+               an_even_count_takes_the_middle_pair, the_charts_draw_the_committed_figures, a_footnote_dates_only_what_is_drawn,
                a_thin_decade_is_left_off_the_chart, the_event_file_reads_back,
                committed_results_hold_no_exit_as_an_addition, committed_summaries_match_their_events):
         check(fn.__name__.replace("_", " "), fn)

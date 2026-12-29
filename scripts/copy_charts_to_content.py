@@ -82,7 +82,7 @@ TOPIC_DIRS = {
     "etf-overlap": "etf-01-overlap",
     "etf-rebalancing": "etf-04-rebalancing",
     "etf-underowned": "etf-03-underowned",
-    "event-index-recon": "event-02-index-recon",
+    "event-index-recon": ["event-02-index-recon", "index-02-additions", "index-03-removals"],
     "fcf-compounders": "cashflow-04-compounders",
     "fcf-conversion": "cashflow-01-fcf-yield",
     "fcf-yield": "value-04-fcf-yield",
@@ -131,14 +131,17 @@ TOPIC_DIRS = {
 CONTENT_OWN = {
     "ai-runbooks": "screenshots, not charts",
     "dividend-01-high-yield": "content/_ready/dividend-01-high-yield/generate_charts.py",
-    "index-02-additions": "event-index-recon's addition_car_comparison.png and addition_car_by_decade.png, copied by hand",
-    "index-03-removals": "event-index-recon's car_by_window.png and removal_car_comparison.png, copied by hand",
 }
 
 # Post images that show a chart under another name. Germany never invested, so its post shows the comparison.
+# The two index posts' names are older than the charts they show.
 IMAGE_SOURCES = {
     ("cashflow-04-compounders", "germany", "1_germany_cumulative_growth.png"): "1_comparison_cagr.png",
     ("growth-06-market-share", "comparison", "comparison_cagr_excess.png"): "comparison_cagr.png",
+    ("index-02-additions", "us", "1_us_event_returns.png"): "addition_car_comparison.png",
+    ("index-02-additions", "us", "2_us_decade_comparison.png"): "addition_car_by_decade.png",
+    ("index-03-removals", "us", "1_us_car_by_decade.png"): "car_by_window.png",
+    ("index-03-removals", "us", "2_us_additions_vs_removals.png"): "removal_car_comparison.png",
 }
 
 # Regions whose blog is not live; copying into them is harmless but noisy.
