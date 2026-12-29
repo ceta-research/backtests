@@ -4,9 +4,9 @@ rule out (data_utils.load_figure_basis, figure_check_sql; no network).
 
 A figure per share times a share count can't exceed what the statements hold: total current assets for the NCAV,
 sqrt(22.5 x net income x equity) for the Graham Number. The count is market cap over the year-end close, or
-weightedAverageShsOut without one. Over 3x rules the line out; a line with neither count stays and is counted as
-unchecked. Each case is one line of a made-up warehouse that the topic's own fetch and screen read. Every mutant of
-data_utils.py or of a topic must trip a check, and not by an error.
+weightedAverageShsOut without a close; after a split, the larger of the first times the split and the second. Over 3x rules the line out; a line with neither count stays and
+is counted as unchecked. Each case is one line of a made-up warehouse that the topic's own fetch and screen read. Every
+mutant of data_utils.py or of a topic must trip a check, and not by an error.
 
 Usage:
     python scripts/test_figure_check.py
@@ -52,11 +52,37 @@ def days(n):
 SOUND = {"fig": 10.0, "price": 5.0, "shares": 100e6, "cap": 500e6, "bound": 1e9, "bars": [(FY, 5.0, 5.0)],
          "quote": "USD", "ccy": "USD"}
 NO_BARS = {"bars": []}
+PRESPLIT = {"fig": 40.0, "shares": 25e6, "bars": [(FY, 20.0, 20.0)]}     # SOUND before a 4:1 split
 CASES = {
     "SOUND": ({}, IN),
     # one count over at a time: the statement's can be on another split basis than the price, so the cap's decides
     "SHARES": ({"shares": 400e6}, IN),
     "SPLIT": ({"cap": 2e9}, OUT),
+    # a split after the year end that the closes show: the figure and the year-end close are per old share, and from the
+    # day the close falls the price is per new share. That day can come a bar before the split's own
+    "SPLITON": ({**PRESPLIT, "moves": [("entry", -2, 20.0)], "splits": [("entry", 0, 4, 1)]}, OUT),
+    "SPLITEVE": ({**PRESPLIT, "moves": [("entry", -2, 20.0)], "splits": [("entry", 1, 4, 1)]}, OUT),
+    "SPLITLATE": ({**PRESPLIT, "price": 20.0, "moves": [("entry", 1, 5.0)], "splits": [("entry", 1, 4, 1)]}, IN),
+    # SBSP3.SA: the vendor's cap is four times too small, and the statement counts the new shares
+    "SPLITCAP": ({**PRESPLIT, "cap": 125e6, "shares": 100e6, "moves": [("entry", -2, 20.0)],
+                  "splits": [("entry", 0, 4, 1)]}, OUT),
+    # a 1.03:1 stock dividend on a day the close falls 10%
+    "SPLITTINY": ({"shares": 400e6, "moves": [("entry", -2, 5.5)], "splits": [("entry", 0, 103, 100)]}, IN),
+    # two splits of 2:1, then one listed on two days, then one with a second fall beside it
+    "SPLITTWO": ({**PRESPLIT, "moves": [("fy", 8, 20.0), ("fy", 9, 10.0), ("entry", -2, 10.0)],
+                  "splits": [("fy", 9, 2, 1), ("entry", 0, 2, 1)]}, OUT),
+    "SPLITTWICE": ({"fig": 20.0, "bars": [(FY, 10.0, 10.0)], "moves": [("entry", -2, 10.0)],
+                    "splits": [("entry", 0, 2, 1), ("entry", 1, 2, 1)]}, IN),
+    "SPLITDEEP": ({"fig": 20.0, "price": 3.0, "bars": [(FY, 10.0, 10.0)],
+                   "moves": [("entry", -4, 10.0), ("entry", -3, 5.0)], "splits": [("entry", -3, 2, 1)]}, IN),
+    # closes the vendor has restated show no fall, or one that has nothing to do with the split
+    "SPLITDONE": ({"shares": 400e6, "moves": [("entry", -2, 5.0)], "splits": [("entry", 0, 4, 1)]}, IN),
+    **{f"SPLIT{k}": ({"moves": [("entry", -4, 5.0), ("entry", -3, v), ("entry", -2, 5.0)], "splits": [("entry", 0, 4, 1)]}, IN)
+       for k, v in (("ZERO", 0.0), ("NAN", NAN))},
+    "SPLITFAR": ({"moves": [("fy", 40, 5.0), ("fy", 41, 2.0)], "splits": [("fy", 60, 4, 1)]}, IN),
+    # the year-end close is already per new share
+    "SPLITFY": ({"bars": [(days(-1), 20.0, 20.0), (FY, 5.0, 5.0)], "splits": [("fy", 1, 4, 1)]}, IN),
+    "REVERSE": ({"cap": 2e9, "moves": [("fy", 8, 5.0), ("fy", 9, 5.0)], "splits": [("fy", 9, 1, 4)]}, OUT),
     # the limit: 3.0 on each count, a decimal product DuckDB rounds up, then just over
     "AT3S": ({"shares": 300e6, **NO_BARS}, IN),
     "AT3C": ({"cap": 1.5e9}, IN),
@@ -169,6 +195,7 @@ TABLES = {
                         " netIncome DOUBLE, weightedAverageShsOut DOUBLE",
     "stock_eod": "symbol VARCHAR, date DATE, dateEpoch UINTEGER, close DOUBLE, adjClose DOUBLE, volume DOUBLE",
     "forex_prices_daily": "symbol VARCHAR, date DATE, dateEpoch UINTEGER, close DOUBLE",
+    "splits_calendar": "symbol VARCHAR, date DATE, dateEpoch UINTEGER, numerator DOUBLE, denominator DOUBLE",
 }
 
 
@@ -203,7 +230,14 @@ class Source:
             self.fy(sym, s["quarter"], fy, period="Q4")
         for d, close, adj in s["bars"]:
             self.bar(sym, d + (fy - FY), close, adj)
-        self.bar(sym, (day or DAY[self.topic]) + timedelta(days=1), s["price"])
+        entry = (day or DAY[self.topic]) + timedelta(days=1)
+        self.bar(sym, entry, s["price"])
+        base = {"entry": entry, "fy": fy}
+        for start, after, close in s.get("moves", ()):
+            self.bar(sym, base[start] + timedelta(days=after), close)
+        for start, after, new, old in s.get("splits", ()):
+            d = base[start] + timedelta(days=after)
+            self.rows["splits_calendar"].append((sym, d, ep(d), new, old))
 
     def fx(self, day):
         for ccy, rate, year_end, age in (("INR", 75.0, 75.0, 0), ("TWD", 30.0, 30.0, 0), ("EUR", 0.9, 0.9, 0),
@@ -404,10 +438,29 @@ MUTANTS = {
     "limit 10": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 10.0")], "OVERC: in"),
     "no room for rounding": ((NET,), [(" * (1 + 1e-9)", "")], "DECI: out"),
     "nothing to test with means out": (BOTH, [("(1 + 1e-9), FALSE)", "(1 + 1e-9), TRUE)")], "NOBAL: out"),
-    "either count over": (BOTH, [("p.{figure} * COALESCE(", "p.{figure} * GREATEST(")], "SHARES: out"),
-    "the statement's count first": (BOTH, [("* COALESCE(\n", "* COALESCE(b.shares,\n")], "SPLIT: in"),
-    "both counts needed": (BOTH, [(") AS implied\n", ") * CASE WHEN b.shares > 0 AND b.year_close > 0 THEN 1 END"
-                                                     " AS implied\n")], "CAPOUT: unchecked"),
+    "either count over": (BOTH, [("COALESCE(by_cap, by_statement)", "GREATEST(by_cap, by_statement)")], "SHARES: out"),
+    "the statement's count first": (BOTH, [("COALESCE(by_cap, by_statement)", "COALESCE(by_statement, by_cap)")],
+                                    "SPLIT: in"),
+    "both counts needed": (BOTH, [("COALESCE(by_cap, by_statement)", "by_cap + 0 * by_statement")], "CAPOUT: unchecked"),
+    "the cap's count alone after a split": (BOTH, [("GREATEST(by_cap * since, by_statement)", "by_cap * since")],
+                                            "SPLITCAP: in"),
+    "the larger count, no split applied": (BOTH, [("GREATEST(by_cap * since,", "GREATEST(by_cap,")], "SPLITEVE: in"),
+    "a split of any size": (BOTH, [("FIGURE_SPLIT_RATIO = 1.5", "FIGURE_SPLIT_RATIO = 1.01")], "SPLITTINY: out"),
+    "no split": (BOTH, [("ELSE GREATEST(by_cap * since, by_statement)", "ELSE by_cap")], "SPLITON: in"),
+    "the last split only": (BOTH, [("product(u.s.ratio)", "max(u.s.ratio)")], "SPLITTWO: in"),
+    "a split from the day after": (BOTH, [("u.s.split_epoch <= p.trade_epoch", "u.s.split_epoch < p.trade_epoch")],
+                                   "SPLITON: in"),
+    "a split still to come": (BOTH, [("\n                        WHERE u.s.split_epoch <= p.trade_epoch", "")], "SPLITLATE: out"),
+    "a split from its own day": (BOTH, [("e.dateEpoch::BIGINT AS split_epoch", "s.day AS split_epoch")], "SPLITEVE: in"),
+    "a split listed twice counts twice": (BOTH, [("            GROUP BY symbol, split_epoch\n",
+                                                  "            GROUP BY symbol, split_epoch, day\n")], "SPLITTWICE: out"),
+    "every fall near a split": (BOTH, [("ORDER BY fall DESC, split_epoch) = 1)", "ORDER BY fall DESC, split_epoch) > 0)")],
+                                "SPLITDEEP: out"),
+    "a split with no fall": (BOTH, [("fall >= sqrt(ratio)", "fall >= 1")], "SPLITDONE: out"),
+    "a fall far from the split": (BOTH, [("FIGURE_SPLIT_DAYS = 12", "FIGURE_SPLIT_DAYS = 25")], "SPLITFAR: out"),
+    "a split on the year end": (BOTH, [("s.split_epoch > k.filing_epoch", "s.split_epoch >= k.filing_epoch")],
+                                "SPLITFY: out"),
+    "a reverse split": (BOTH, [(" AND numerator >= {FIGURE_SPLIT_RATIO} * denominator", "")], "REVERSE: in"),
     "a zero bound is out without a count": ((GN,), [("COALESCE(implied >", "COALESCE(bound = 0 OR implied >")],
                                             "LOSSNA: out"),
     "receipts counted": (BOTH, [("FROM conv WHERE adjClose < {figure_px}", "FROM conv WHERE adjClose < {figure_px} OR dr")],
@@ -432,8 +485,7 @@ MUTANTS = {
         "WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END\n",
         "WHEN TRUE THEN f.per_usd END\n")], "QUOTE8: out"),
     "a rate 6 days old at most": (BOTH, [("FIGURE_FX_DAYS = 7", "FIGURE_FX_DAYS = 6")], "RATE7: in"),
-    "a NaN or infinite cap": (BOTH, [("CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END",
-                                     "p.marketCap / b.year_close")], "CAPNAN: out"),
+    "a NaN or infinite cap": (BOTH, [("CASE WHEN isfinite(p.marketCap) THEN", "CASE WHEN p.marketCap IS NOT NULL THEN")], "CAPNAN: out"),
     "any currency's statement first": (BOTH, [("same_ccy DESC NULLS LAST, ", "")], "TWOBAL: unchecked"),
     "adjClose at the year end": (BOTH, [("arg_max(e.close, (", "arg_max(e.adjClose, (")], "ADJ: out"),
     "an 11-day window": (BOTH, [("FIGURE_CLOSE_DAYS = 12", "FIGURE_CLOSE_DAYS = 11")], "DAY12: in"),
@@ -441,8 +493,14 @@ MUTANTS = {
     "a close after the year end": (BOTH, [("AND k.filing_epoch\n            WHERE", "AND k.filing_epoch + 86400\n"
                                           "            WHERE")], "AFTER: out"),
     "the oldest close": (BOTH, [("arg_max(e.close, (", "arg_min(e.close, (")], "NEWEST: out"),
-    "a zero close": (BOTH, [("WHERE e.close > 0 AND", "WHERE e.close >= 0 AND")], "ZEROCL"),
-    "a NaN close": (BOTH, [("AND isfinite(e.close)", "")], "CLNAN: out"),
+    "a zero close": (BOTH, [("WHERE e.close > 0 AND isfinite(e.close)\n            GROUP BY k", "WHERE e.close >= 0 AND"
+                             " isfinite(e.close)\n            GROUP BY k")], "ZEROCL"),
+    "a NaN close": (BOTH, [("WHERE e.close > 0 AND isfinite(e.close)\n            GROUP BY k", "WHERE e.close > 0\n"
+                            "            GROUP BY k")], "CLNAN: out"),
+    "a zero close near a split": (BOTH, [("WHERE e.close > 0 AND isfinite(e.close)\n            GROUP BY s", "WHERE"
+                                          " e.close >= 0 AND isfinite(e.close)\n            GROUP BY s")], "SPLITZERO: out"),
+    "a NaN close near a split": (BOTH, [("WHERE e.close > 0 AND isfinite(e.close)\n            GROUP BY s", "WHERE"
+                                         " e.close > 0\n            GROUP BY s")], "SPLITNAN: out"),
     "the check after the dedup": (BOTH, [("AS price_to_{f}\n        FROM conv", "AS price_to_{f}, ruled_out\n        FROM conv"),
                                          ("< {f}_px AND NOT ruled_out", "< {f}_px"),
                                          ("ORDER BY price_to_{f} ASC", "WHERE NOT ruled_out ORDER BY price_to_{f} ASC")],

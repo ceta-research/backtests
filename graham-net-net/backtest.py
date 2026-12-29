@@ -169,7 +169,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
         metrics_cache(symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency, filing_epoch, avail_epoch)
-        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close)
+        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, splits)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose) + index
 
@@ -326,7 +326,7 @@ def ncav_lines_sql(target_date, mktcap_min):
         br AS (SELECT b.*, f.per_usd AS r_usd, f.fx_epoch AS r_ep FROM bt b
                ASOF LEFT JOIN fx_cache f ON f.ccy = b.rccy AND b.trade_epoch >= f.fx_epoch),
         priced AS (
-            SELECT symbol, filing_epoch, rccy, grahamNetNet, marketCap, adjClose, adr AND tmaj <> rccy AS dr,
+            SELECT symbol, filing_epoch, trade_epoch, rccy, grahamNetNet, marketCap, adjClose, adr AND tmaj <> rccy AS dr,
                    grahamNetNet * CASE WHEN tccy IN ({subunits}) THEN 100.0 ELSE 1.0 END
                    * CASE WHEN tmaj = rccy THEN 1.0
                           WHEN adr THEN NULL

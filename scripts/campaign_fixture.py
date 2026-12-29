@@ -224,6 +224,8 @@ def rows_graham(src, figure):
     src.execute("""INSERT INTO stock_eod (symbol, date, dateEpoch, close)
         SELECT symbol, date, dateEpoch, px FROM graham_fy ANTI JOIN stock_eod USING (symbol, dateEpoch)""")
     src.execute("DROP TABLE graham_fy")
+    src.execute("""CREATE TABLE IF NOT EXISTS splits_calendar(symbol VARCHAR, dateEpoch BIGINT, numerator DOUBLE,
+                   denominator DOUBLE)""")
     return src
 
 
@@ -231,7 +233,8 @@ def graham_cache(con, figure):
     """figure_basis for a test that builds the screen's caches directly: every figure within its bound."""
     con.execute(f"""CREATE TABLE figure_basis AS
         SELECT symbol, filing_epoch, reportedCurrency AS reported_ccy, 1::DOUBLE AS shares,
-               greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close
+               greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close,
+               NULL::STRUCT(split_epoch BIGINT, ratio DOUBLE)[] AS splits
         FROM metrics_cache GROUP BY 1, 2, 3""")
 
 
