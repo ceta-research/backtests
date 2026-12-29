@@ -50,6 +50,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
@@ -637,6 +638,7 @@ def run_single(cr, exchanges, universe_name, mktcap_min, leg="beat",
     }
 
     output.update({"lag_rule": lag.block()})
+    output.update(known_defects.results_block(con))
     if output_path:
         os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
         with open(output_path, "w") as f:

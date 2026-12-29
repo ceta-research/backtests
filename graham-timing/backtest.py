@@ -35,6 +35,7 @@ from datetime import date, datetime, timedelta
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED
 from metrics import (compute_metrics as _compute_metrics, compute_annual_returns,
@@ -448,6 +449,7 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
         if bench_return is None and verbose:
             print(f"    {benchmark_symbol}: Missing price data")
 
+    defects = known_defects.results_block(con)
     con.close()
 
     # Compute metrics over benchmark-priced periods only; unpriced periods stay
@@ -497,6 +499,7 @@ def run_backtest(exchanges, start_year=2000, end_year=2025, frequency=DEFAULT_FR
         "universe": universe,
         "frequency": frequency,
         "lag_rule": lag.block(),
+        **defects,
         # B006: n_periods, total_rebalances, cash_periods, invested_periods and
         # the window-provenance block, from the _acct computed above. No key
         # below may re-declare one of these -- gate 8 enforces that.

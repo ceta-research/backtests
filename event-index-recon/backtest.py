@@ -42,6 +42,7 @@ import duckdb
 
 TOPIC_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [TOPIC_DIR, os.path.dirname(TOPIC_DIR)]
+import known_defects
 from cr_client import CetaResearch
 from data_utils import remove_price_oscillations
 from metrics import compute_metrics, compute_annual_returns, format_metrics
@@ -134,7 +135,7 @@ def fetch_events(client, table, verbose=False):
 # Phase 2: Fetch prices
 # ---------------------------------------------------------------------------
 
-def fetch_prices(client, symbols, benchmark_etf, verbose=False):
+def fetch_prices(client, symbols, benchmark_etf, verbose=False, record=None):
     """Fetch daily prices for event symbols + benchmark, up to each one's last trade: after a takeover, bars repeat
     the last price with no volume. A halted stock trades again, so its bars stay.
 
@@ -156,6 +157,7 @@ def fetch_prices(client, symbols, benchmark_etf, verbose=False):
     if verbose:
         print(f"  Fetching prices for {len(all_syms)} symbols...")
     rows = client.query(sql, format="json", verbose=verbose, timeout=600, strict=True)
+    rows = known_defects.leave_out_rows(rows or [], client, record)
     prices, closes = {}, {}
     for row in rows or []:
         sym = row["symbol"]
@@ -501,7 +503,9 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
     # 2. Fetch prices
     print(f"\nPhase 2: Fetching prices...")
     event_symbols = list(set(e["symbol"] for e in events))
-    prices, closes = fetch_prices(client, event_symbols, benchmark_etf, verbose=verbose)
+    with duckdb.connect() as con:
+        prices, closes = fetch_prices(client, event_symbols, benchmark_etf, verbose=verbose, record=con)
+        defects = known_defects.results_block(con)
 
     # Data quality: remove price oscillations (phantom holidays, broken splits)
     prices = clean_price_oscillations(prices, verbose=verbose)
@@ -581,6 +585,7 @@ def run_index(client, index_key, verbose=False, output_dir=None, entry_offset=1)
         "n_additions": len([r for r in event_results if r["category"] == "addition"]),
         "n_removals": len([r for r in event_results if r["category"] == "removal"]),
         "excluded_events": excluded_events,
+        **defects,
         "hold_window_days": HOLD_WINDOW,
         "car_summary": car_summary,
         "car_by_decade": car_by_decade(event_results, WINDOWS),
@@ -668,6 +673,7 @@ def main():
             sim = r.get("portfolio_simulation", {})
             comparison[r["index"]] = {
                 "n_removals": r["n_removals"],
+                **({"known_defects": r["known_defects"]} if "known_defects" in r else {}),
                 "cagr_pct": sim.get("cagr_pct"),
                 "benchmark_cagr_pct": sim.get("spy_cagr_pct"),
                 "excess_cagr_pct": sim.get("excess_cagr_pct"),

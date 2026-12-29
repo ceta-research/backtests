@@ -35,6 +35,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map, get_local_currency
@@ -788,6 +789,7 @@ def main():
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
             "lag_rule": lag.block(),
+            **known_defects.results_block(con),
             **({"size_excluded": size_excl} if size_excl else {}),
             "avg_stocks_when_invested": round(avg_stocks, 1),
             "period_data": results,

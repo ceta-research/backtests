@@ -41,6 +41,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
+from window_backtest import leg_report
 from cr_client import CetaResearch
 from data_utils import (LagRule, LAG_RULES_V3_LISTED, newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg, utc_epoch,
@@ -413,7 +414,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
         offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
         dc=dc, build_output=build_output,
         run_backtest=partial(run_backtest, guard=guard),
-        report=partial(_report, guard, lag),
+        report=partial(leg_report, con, _report, guard, lag),
         title="Deleveraging", table=dict(label="Deleverag", width=10, limit=9))
 
 

@@ -8,6 +8,7 @@ import os
 import time
 from contextlib import closing
 
+import known_defects
 from costs import TradeWalk, apply_costs, tiered_cost
 from data_utils import (DataChecks, LtpExits, RunWindow, campaign_listing_label, entry_buyable,
                         entry_usable, filter_returns, with_partial_year)
@@ -169,6 +170,11 @@ def _print_years(annual, partial_year, benchmark_name, *, label, width=12, bench
     for ar in with_partial_year(annual, partial_year):
         print(f"  {ar['year']:<8} {ar['portfolio']*100:>{width-1}.1f}% "
               f"{ar['benchmark']*100:>{bench_width-1}.1f}% {ar['excess']*100:>+9.1f}%")
+
+
+def leg_report(con, report, *args):
+    """Read the leg's rule counts and excluded days together after its last fill."""
+    return {**report(*args), **known_defects.results_block(con)}
 
 
 def run_leg(cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,

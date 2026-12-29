@@ -17,6 +17,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import known_defects
 from cr_client import CetaResearch
 from data_utils import generate_rebalance_dates, get_local_benchmark, LtpExits, add_exit_method_arg, LagRule
 from data_utils import campaign_listing_label
@@ -152,6 +153,7 @@ def main():
                 "listing_filter": campaign_listing_label(exchanges),
                 "isin_dedup": True,
                 "lag_rule": lag.block(),
+                **known_defects.results_block(con),
                 **({} if use_dow else {"size_excluded": size_excluded(con, rebalance_dates, mktcap_threshold, offset_days=1)}),
                 "avg_stocks_when_invested": round(avg_stocks, 1),
                 **({"exit_method": args.exit_method,

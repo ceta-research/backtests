@@ -129,6 +129,7 @@ def build_comparison(all_results):
             # size, which is what a re-run population scan needs to see.
             "period_data": data.get("period_data"),
             **({"lag_rule": data["lag_rule"]} if "lag_rule" in data else {}),
+            **({"known_defects": data["known_defects"]} if "known_defects" in data else {}),
         }
 
     output = {

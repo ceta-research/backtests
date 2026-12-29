@@ -34,6 +34,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
                         remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
@@ -469,6 +470,7 @@ def main():
             "years": round(len(valid) / periods_per_year, 1),
             "frequency": frequency,
             "lag_rule": lag.block(),
+            **known_defects.results_block(con),
             "avg_stocks_when_invested": round(avg_stocks, 1),
             "period_data": results,
             **({"exit_method": args.exit_method, "ltp": ltp_block} if ltp_block else {}),

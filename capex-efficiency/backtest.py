@@ -36,6 +36,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg,
@@ -491,6 +492,7 @@ def main():
                     "annual_returns": annual_returns,
                     "period_results": period_results,
                     "lag_rule": lag.block(),
+                    **known_defects.results_block(con),
                     **acct,
                     **({"exit_method": args.exit_method, "ltp": ltp_block} if ltp_block else {}),
                 }
@@ -565,6 +567,7 @@ def main():
         metrics.update({"exit_method": args.exit_method, "ltp": ltp_block})
 
     metrics.update({"lag_rule": lag.block(), **acct})
+    metrics.update(known_defects.results_block(con))
 
     # Save if requested
     if args.output:

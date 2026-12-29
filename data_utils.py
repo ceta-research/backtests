@@ -23,9 +23,13 @@ import itertools
 import json
 import math
 import os
+import re
 import tempfile
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from types import SimpleNamespace
+
+import known_defects
 
 
 # Regional benchmark ETFs - iShares country ETFs (trade on US exchanges)
@@ -515,9 +519,8 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=None, timeo
 
         try:
             con.execute(f"CREATE TABLE {table_name} AS SELECT * FROM read_parquet('{tmp_path}')")
-            row_count = con.execute(f"SELECT count(*) FROM {table_name}").fetchone()[0]
             os.unlink(tmp_path)
-            return row_count
+            break
         except Exception as e:
             # Clean up tempfile before potentially retrying
             try:
@@ -539,6 +542,10 @@ def query_parquet(client, sql, con, table_name, verbose=False, limit=None, timeo
 
             # Not a retryable error, or max retries reached
             raise
+
+    if re.search(r"\bstock_eod\b", sql, re.IGNORECASE):
+        known_defects.leave_out(con, table_name, client)
+    return con.execute(f"SELECT count(*) FROM {table_name}").fetchone()[0]
 
 
 PRICES_CACHE_COLUMNS = "symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE, volume DOUBLE"
@@ -996,37 +1003,44 @@ class LtpExits:
             if rows:
                 import duckdb
                 tmp = duckdb.connect()   # never the topic's con: its prices_cache stays as it was
-                if self.traded_only:
-                    tmp.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE,"
-                                " close DOUBLE, volume DOUBLE)")
-                    tmp.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?)",
-                                    [(r["symbol"], int(r["dateEpoch"]), r["adjClose"], r.get("close"),
-                                      r.get("volume")) for r in rows])
-                    # T rule 2: a line that traded inside its LTP window loses its zero-volume rows
-                    day_end = lambda d: utc_epoch(d + timedelta(days=1))
-                    tmp.execute("CREATE TABLE ltp_win(symbol VARCHAR, lo BIGINT, hi BIGINT)")
-                    tmp.executemany("INSERT INTO ltp_win VALUES (?, ?, ?)",
-                                    [(s, day_end(lo), day_end(hi)) for s, (lo, hi, _, _) in remote.items()])
-                    self.zero_volume_moved += tmp.execute(
-                        "DELETE FROM prices_cache WHERE (volume IS NULL OR volume <= 0) AND symbol IN ("
-                        "SELECT p.symbol FROM prices_cache p JOIN ltp_win w ON p.symbol = w.symbol"
-                        " WHERE p.volume > 0 AND p.trade_epoch >= w.lo AND p.trade_epoch < w.hi)").fetchone()[0]
-                    self._flips.update(self._basis_flips(tmp, remote))   # before the filter drops either basis
-                    if self.stale:   # rule S over each fill's rows to its window end, after the flips are counted
-                        tmp.execute("CREATE TABLE _stale AS " + stale_repeat_sql(
-                            "SELECT p.symbol, 0 AS k, p.trade_epoch, p.adjClose, p.close, p.volume FROM prices_cache p"
-                            " JOIN ltp_win w ON p.symbol = w.symbol WHERE p.trade_epoch < w.hi",
-                            self.cfg["stale_repeat"]["min_run"]))
-                        self.stale_moved += tmp.execute("DELETE FROM prices_cache WHERE (symbol, trade_epoch) IN"
-                                                        " (SELECT symbol, trade_epoch FROM _stale)").fetchone()[0]
-                else:
-                    tmp.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE)")
-                    tmp.executemany("INSERT INTO prices_cache VALUES (?, ?, ?)",
-                                    [(r["symbol"], int(r["dateEpoch"]), r["adjClose"]) for r in rows])
-                remove_price_oscillations(tmp, verbose=False)
-                out.update({s: (e, px, "remote") for s, (e, px) in pick(tmp, remote).items()})
-                tmp.close()
+                try:
+                    if self.traded_only:
+                        tmp.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE,"
+                                    " close DOUBLE, volume DOUBLE)")
+                        tmp.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?)",
+                                        [(r["symbol"], int(r["dateEpoch"]), r["adjClose"], r.get("close"),
+                                          r.get("volume")) for r in rows])
+                    else:
+                        tmp.execute("CREATE TABLE prices_cache(symbol VARCHAR, trade_epoch BIGINT, adjClose DOUBLE)")
+                        tmp.executemany("INSERT INTO prices_cache VALUES (?, ?, ?)",
+                                        [(r["symbol"], int(r["dateEpoch"]), r["adjClose"]) for r in rows])
+                    known_defects.leave_out(tmp, "prices_cache", SimpleNamespace(query=self._query), record=self.con)
+                    if self.traded_only:
+                        self._clean_traded_bars(tmp, remote)
+                    remove_price_oscillations(tmp, verbose=False)
+                    out.update({s: (e, px, "remote") for s, (e, px) in pick(tmp, remote).items()})
+                finally:
+                    tmp.close()
         return out
+
+    def _clean_traded_bars(self, tmp, remote):
+        # T rule 2: a line that traded inside its LTP window loses its zero-volume rows
+        day_end = lambda d: utc_epoch(d + timedelta(days=1))
+        tmp.execute("CREATE TABLE ltp_win(symbol VARCHAR, lo BIGINT, hi BIGINT)")
+        tmp.executemany("INSERT INTO ltp_win VALUES (?, ?, ?)",
+                        [(s, day_end(lo), day_end(hi)) for s, (lo, hi, _, _) in remote.items()])
+        self.zero_volume_moved += tmp.execute(
+            "DELETE FROM prices_cache WHERE (volume IS NULL OR volume <= 0) AND symbol IN ("
+            "SELECT p.symbol FROM prices_cache p JOIN ltp_win w ON p.symbol = w.symbol"
+            " WHERE p.volume > 0 AND p.trade_epoch >= w.lo AND p.trade_epoch < w.hi)").fetchone()[0]
+        self._flips.update(self._basis_flips(tmp, remote))   # before the filter drops either basis
+        if self.stale:   # rule S over each fill's rows to its window end, after the flips are counted
+            tmp.execute("CREATE TABLE _stale AS " + stale_repeat_sql(
+                "SELECT p.symbol, 0 AS k, p.trade_epoch, p.adjClose, p.close, p.volume FROM prices_cache p"
+                " JOIN ltp_win w ON p.symbol = w.symbol WHERE p.trade_epoch < w.hi",
+                self.cfg["stale_repeat"]["min_run"]))
+            self.stale_moved += tmp.execute("DELETE FROM prices_cache WHERE (symbol, trade_epoch) IN"
+                                            " (SELECT symbol, trade_epoch FROM _stale)").fetchone()[0]
 
     def _basis_flips(self, con, bounds):
         """{symbol: reversals}: one row per date of con's prices_cache from the fetched context start to the

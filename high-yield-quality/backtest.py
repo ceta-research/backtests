@@ -25,6 +25,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates,
                         filter_returns, entry_buyable, remove_price_oscillations,
@@ -503,6 +504,7 @@ def main():
             "excess_cagr": pct(c.get("excess_cagr")),
             "win_rate_vs_spy": pct(c.get("win_rate")),
             "lag_rule": lag.block(),
+            **known_defects.results_block(con),
             "annual_returns": [
                 {"year": ar["year"],
                  "portfolio": round(ar["portfolio"] * 100, 2),

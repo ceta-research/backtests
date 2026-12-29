@@ -25,6 +25,8 @@ from cr_client import CetaResearch, ExecutionError
 SHARED_FILES = [
     "cr_client.py",
     "data_utils.py",
+    "known_defects.py",
+    "known_defect_ranges.py",
     "metrics.py",
     "costs.py",
     "cli_utils.py",

@@ -25,6 +25,7 @@ import time
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import known_defects
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, filter_returns, remove_price_oscillations,
                         entry_usable, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
@@ -640,6 +641,7 @@ def main():
 
     output = build_output(periods)
     output.update({"lag_rule": lag.block()})
+    output.update(known_defects.results_block(con))
     print_summary(output)
     if ltp and "error" not in output:
         # Top-level block = point-in-time (unbiased) book; the biased book rides under biased_track.
