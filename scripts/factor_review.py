@@ -172,14 +172,22 @@ def _fill_problems(res, listed, cfg):
     return out
 
 
+def _signal_counts(b):
+    """True for the block data_utils.build_signal_prices returns: whole counts whose reasons are the rows left out."""
+    keys = ("rows", "kept", "closed_day", "spike", "stale_quote", "nonpositive")
+    return (isinstance(b, dict) and isinstance(b.get("closed_dates"), list)
+            and all(type(b.get(k)) is int and b[k] >= 0 for k in keys)
+            and b["rows"] > 0 and b["rows"] - b["kept"] == sum(b[k] for k in keys[2:]))
+
+
 def problems(res):
     """Why a committed file can't stand on its hand list, [] when it can. The file's version picks the rules; a file
     with no version is read as dc-1. Refused: an unknown version, or one whose rules and the file disagree on having a
     list; a leg that doesn't reproduce; recorded terms that aren't the code's; a band flag at review_min_pp or more off
-    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; a
-    hand_stale event; a listed window exit with no matching hand booking, flagged or not; a hand event whose span
-    left the code's list; or a row that lists fewer names than it held. _fill_problems checks the fill list and its
-    bookings separately, including the second book of both."""
+    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more;
+    from dc-5, no signal_prices counts; a hand_stale event; a listed window exit with no matching hand booking, flagged
+    or not; a hand event whose span left the code's list; or a row that lists fewer names than it held. _fill_problems
+    checks the fill list and its bookings separately, including the second book of both."""
     dcb = res.get("data_checks") or {}
     rules = dcb.get("rules") or {}
     fh = rules.get("factor_hand")
@@ -191,6 +199,8 @@ def problems(res):
     if (fh is None) != (code is None):
         return [f"data checks {version} {'without its' if fh is None else 'with a'} hand list"]
     out = _fill_problems(res, rules.get("fill_hand"), cfg)
+    if "signal_prices" in cfg and not _signal_counts(dcb.get("signal_prices")):
+        out.append(f"data checks {version} without signal_prices counts that add up: the run didn't make its ranking table")
     if fh is None:
         return out
     if not reproduces(res):

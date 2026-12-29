@@ -3756,7 +3756,7 @@ def dc4_config_failures(m=du):
     from factor_review import terms
     f = []
     vs = m.DATA_CHECKS_BY_VERSION
-    if list(vs) != ["dc-1", "dc-2", "dc-3", "dc-4"] or any(c["version"] != v for v, c in vs.items()):
+    if list(vs) != ["dc-1", "dc-2", "dc-3", "dc-4", "dc-5"] or any(c["version"] != v for v, c in vs.items()):
         f.append(f"DATA_CHECKS_BY_VERSION holds {[(v, c['version']) for v, c in vs.items()]}")
         return f
     for v, pin in DC_PINS.items():
@@ -3955,12 +3955,12 @@ def version_failures(fr=None):
     with rules_as(fr, full):
         for version, res, want in (("none", sto, None), ("dc-1", sto, None), ("dc-2", sto, None),
                                    ("dc-3", sto, "without its hand list"), ("dc-4", sto, "without its hand list"),
-                                   ("dc-5", sto, "unknown"), (None, sto, "unknown"),
+                                   ("dc-99", sto, "unknown"), (None, sto, "unknown"),
                                    ("none", listed3, "with a hand list"),
                                    ([], sto, "unknown"), ({}, listed4, "unknown"),
                                    ("dc-1", listed3, "with a hand list"), ("dc-2", listed3, "with a hand list"),
                                    ("dc-3", listed3, None), ("dc-4", listed4, None),
-                                   ("dc-5", listed4, "unknown")):
+                                   ("dc-99", listed4, "unknown")):
             probs = fr.problems(versioned(res, version))
             if (probs != []) if want is None else not any(want in p for p in probs):
                 f.append(f"version {version}, hand list {'factor_hand' in res['data_checks']['rules']}: {probs}, "
@@ -4777,6 +4777,61 @@ def hand_mutant_failures(tmp):
     return f
 
 
+def signal_wiring_failures():
+    """Gate 15 on 52-week-high's real source on dc-5: passes when the ranking reads the table, and each way of leaving
+    it on the cleaned cache is flagged. A dc-5 results file carries the table's counts."""
+    f = []
+    src = open(os.path.join(ROOT, "52-week-high", "backtest.py")).read()
+    clean = "    if checks:   # check T:"
+    build = "    dc.rank_table(con, bench_symbols)\n"
+    frame = "FROM signal_prices\n            WHERE symbol IN (SELECT symbol FROM eligible)"
+    if "signal_prices" not in src:   # until the topic moves to dc-5, its move
+        src = src.replace("DATA_CHECKS_V3", "DATA_CHECKS_V5").replace(clean, build + clean).replace(
+            frame.replace("signal_prices", "prices_cache"), frame)
+    for old in (build + clean, frame):
+        check(src.count(old) == 1, f"gate 15's dc-5 check needs one {old.strip()!r} in 52-week-high")
+    n = DATA_CHECKS_TOPICS["52-week-high"]
+    if dc_wiring(ast.parse(src), n):
+        f.append(f"gate 15 flags 52-week-high wired for dc-5: {dc_wiring(ast.parse(src), n)}")
+    counted = src.replace(build, build + '    con.execute("SELECT COUNT(*) FROM prices_cache")\n')   # the fetch may read it
+    if counted == src or dc_wiring(ast.parse(counted), n):
+        f.append(f"gate 15 flags a fetch that reads its own cache: {dc_wiring(ast.parse(counted), n)}")
+    unread = src.replace(frame, frame.replace("signal_prices", "prices_cache"))
+    late = "    remove_price_oscillations(con,"
+    for label, m in (("only its version moved", unread.replace(build, "")), ("the table never made", src.replace(build, "")),
+                     ("another leg's DataChecks", src.replace(build, build.replace("dc.", "other."))),
+                     ("built past its DataChecks", src.replace(build, build.replace("dc.rank_table", "build_signal_prices"))),
+                     ("made after check T", src.replace(build, "").replace(late, build + late)),
+                     ("made after the oscillation filter", src.replace(late, "    print(con,").replace(
+                         build, late[:-1] + ")\n" + build)),
+                     ("the table read only to count it", unread.replace(build, build + '    con.execute("SELECT COUNT(*) FROM signal_prices")\n')),
+                     ("the table counted outside the fetch", unread.replace(
+                         "SIGNAL_GUARD_REASONS =", 'COUNT_SQL = "SELECT COUNT(*) FROM signal_prices"\nSIGNAL_GUARD_REASONS =', 1)),
+                     ("the version picked from the registry", unread.replace(build, "").replace(
+                         "DATA_CHECKS = DATA_CHECKS_V5", 'DATA_CHECKS = DATA_CHECKS_BY_VERSION["dc-5"]').replace(
+                             "DATA_CHECKS_V5", "DATA_CHECKS_BY_VERSION")),
+                     ("the table never read", unread),
+                     ("a table named by a variable", src.replace(frame, frame.replace("signal_prices", "{PRICES}")))):
+        check(m != src, f"gate 15's dc-5 mutant {label} changed nothing")
+        if not dc_wiring(ast.parse(m), n):
+            f.append(f"gate 15 misses dc-5 with {label}")
+    sto = json.load(open(results_file(ROOT, "asset-growth/STO")))
+    good = {"rows": 9, "kept": 5, "closed_day": 1, "spike": 1, "stale_quote": 1, "nonpositive": 1, "closed_dates": []}
+    v5 = du.DATA_CHECKS_V5
+    for cfg, block, want in ((v5, good, False), (du.DATA_CHECKS_V4, None, False), (v5, None, True), (v5, {}, True),
+                             (v5, {**good, "kept": 6}, True), (v5, {**good, "rows": 9.0}, True),
+                             (v5, {**good, "spike": -1, "kept": 7}, True), (v5, {**good, "closed_dates": 1}, True),
+                             (v5, {**dict.fromkeys(good, 0), "closed_dates": []}, True)):
+        res = dc3_file(sto, cfg=cfg)
+        res["data_checks"]["signal_prices"] = block
+        if ("without signal_prices counts" in str(dc_results_problem(res))) != want:
+            f.append(f"gate 15 on a {cfg['version']} file whose signal_prices is {block}: {dc_results_problem(res)}")
+    why = dc_results_problem({"data_checks": {"version": [], "mode": "on"}})
+    if "unknown data checks version" not in str(why):
+        f.append(f"gate 15 on a version that is no text: {why}")
+    return f
+
+
 def gate15_failures():
     f = []
     for t, n in DATA_CHECKS_TOPICS.items():
@@ -4848,10 +4903,12 @@ def gate15_failures():
                 for name in names:
                     if not dc_wiring(ast.parse(src.replace(own, name)), n, ast.parse(shared.replace(old, new))):
                         f.append(f"gate 15 misses {label} in {t} naming {name}")
+    f += signal_wiring_failures()
     for stmt in ("import window_backtest", "from window_backtest import run_periods as run"):
         if not dc_uses(ast.parse(stmt)):
             f.append(f"gate 15 misses {stmt} outside the list")
-    for name in ("DATA_CHECKS_V4", "DATA_CHECKS_BY_VERSION", "FACTOR_HAND_V4", "FILL_HAND"):
+    for name in ("DATA_CHECKS_V4", "DATA_CHECKS_BY_VERSION", "FACTOR_HAND_V4", "FILL_HAND", "DATA_CHECKS_V5",
+                 "build_signal_prices"):
         if not dc_uses(ast.parse(f"from data_utils import {name}\n")):
             f.append(f"gate 15 doesn't read {name} outside the list as a use")
     sto = json.load(open(results_file(ROOT, "asset-growth/STO")))
