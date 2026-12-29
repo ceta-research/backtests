@@ -5145,7 +5145,7 @@ def load_figure_basis(client, con, bound, sym_filter_sql, verbose=False):
         LEFT JOIN closes c ON c.symbol = k.symbol AND c.filing_epoch = k.filing_epoch
     """
     n = query_parquet(client, sql, con, "figure_basis", verbose=verbose)
-    cut = getattr(client, "last_query_cut", None)
+    cut = getattr(client, "last_query_cut", None)   # another test counts on the one-line form elsewhere being unique
     if cut:
         raise RuntimeError("The plan's row cap cut the figure basis result.")
     if not n:
@@ -5162,8 +5162,7 @@ def figure_check_sql(figure, figure_px):
         FROM (
             SELECT p.*, b.bound, GREATEST(
                 CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN p.{figure} * b.shares END,
-                CASE WHEN b.year_close > 0 AND isfinite(b.year_close)
-                     THEN p.{figure_px} * p.marketCap / b.year_close END
+                p.{figure_px} * p.marketCap / b.year_close
             ) AS implied
             FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
                 AND b.reported_ccy IS NOT DISTINCT FROM p.rccy

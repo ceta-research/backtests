@@ -83,18 +83,20 @@ CASES = {
     "DAY13": ({"bars": [(days(-13), 1.0, 1.0)]}, IN),
     "AFTER": ({"bars": [(days(1), 1.0, 1.0)]}, IN),
     "NEWEST": ({"bars": [(days(-10), 1.0, 1.0), (days(-1), 5.0, 5.0)]}, IN),
-    "ZEROCL": ({"bars": [(days(-1), 1.0, 1.0), (FY, 0.0, 0.0)]}, OUT),
+    "ZEROCL": ({"shares": None, "bars": [(days(-1), 5.0, 5.0), (FY, 0.0, 0.0)]}, IN),
     # a statement in another currency than the figure is no bound
     "CCYBAL": ({"balance_ccy": "EUR", "bound": 1e6}, UNCHECKED),
     # unusable numbers switch off their own count or bound
     **{f"SH{k}": ({"shares": v}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -400e6))},
     **{f"SX{k}": ({"shares": v, "cap": 2e9}, OUT) for k, v in (("NAN", NAN), ("INF", INF), ("ZERO", 0.0), ("NEG", -1.0))},
     **{f"CL{k}": ({"bars": [(FY, v, v)]}, IN) for k, v in (("NAN", NAN), ("INF", INF), ("NEG", -5.0))},
+    "NEGALONE": ({"shares": -100e6, **NO_BARS}, UNCHECKED),
     # the latest filing decides, and only its own statements test it
     "LASTBAD": ({"cap": 2e9, "older": {}}, OUT),
     "LASTOK": ({"older": {"cap": 2e9, "shares": 900e6, "bound": 1e6}}, IN),
     # a quarter that ends on the same day isn't the year's statement
-    "QUARTER": ({"quarter": {"bound": 1e6, "shares": 900e6}}, IN),
+    "QUARTER": ({"quarter": {"shares": 900e6}}, IN),
+    "QUARTERX": ({"bound": 1e6, "quarter": {"bound": 1e12}}, OUT),
     # priced above its figure: ruled out, but no candidate, so not counted
     "ABOVE": ({"price": 20.0, "shares": 400e6}, OUT),
 }
@@ -303,7 +305,7 @@ def screen_failures(mod, topic):
 
 
 def order_failures(mod, topic):
-    """Two statements or two bars on one date: one conv row, and the same answer whichever came first."""
+    """Two statements, two bars or two metric rows on one date: one conv row, and the same answer whichever came first."""
     src = Source(topic)
     for sym, spec in (("DUPB", {"bound": 1e6}), ("DUPI", {"shares": 900e6})):
         src.line(sym, {})
@@ -311,10 +313,12 @@ def order_failures(mod, topic):
         src.rows["key_metrics"].pop()
     src.line("DUPC", {})
     src.bar("DUPC", FY, 1.0)
+    src.line("DUPM", {})
+    src.rows["key_metrics"].append(src.rows["key_metrics"][-1][:-1] + ("EUR",))
     got = [sorted(conv(mod, fetch(mod, Client(src.db(back)), topic), topic)) for back in (False, True)]
     out = [] if got[0] == got[1] else [f"the answer follows the row order: {got}"]
-    if [r[0] for r in got[0]] != ["DUPB", "DUPC", "DUPI"]:
-        out.append(f"duplicate rows give {len(got[0])} conv rows for 3 lines")
+    if [r[0] for r in got[0]] != ["DUPB", "DUPC", "DUPI", "DUPM"]:
+        out.append(f"duplicate rows give {len(got[0])} conv rows for 4 lines")
     return out
 
 
@@ -387,12 +391,86 @@ def failures(topic, edits=(), checks=CHECKS):
     return out
 
 
+# ---- every rule can fail: name -> (topics, [(anchor, its replacement)], what a failure must say)
+FIG = {NET: "ncav", GN: "gn"}
+BOTH = (NET, GN)
+BALANCE, INCOME = "FROM balance_sheet WHERE period = 'FY' AND", "FROM income_statement WHERE period = 'FY' AND symbol IN (SELECT symbol FROM fy)"
+MUTANTS = {
+    "no statement-share count": (BOTH, [("THEN p.{figure} * b.shares END", "THEN NULL::DOUBLE END")], "SHARES: in"),
+    "no cap / close count": (BOTH, [("p.{figure_px} * p.marketCap / b.year_close", "NULL::DOUBLE")], "SPLIT: in"),
+    "bound from the parts": ((NET,), [('amount = "totalCurrentAssets"', 'amount = "(cashAndShortTermInvestments'
+                                       ' + netReceivables + inventory + 0 * totalCurrentAssets)"')], "LOANLIKE: in"),
+    "limit 2": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 2.0")], "AT3S: out"),
+    "limit 10": (BOTH, [("FIGURE_MAX_MULTIPLE = 3.0", "FIGURE_MAX_MULTIPLE = 10.0")], "OVERC: in"),
+    "no room for rounding": ((NET,), [(" * (1 + 1e-9)", "")], "DECI: out"),
+    "nothing to test with means out": (BOTH, [("(1 + 1e-9), FALSE)", "(1 + 1e-9), TRUE)")], "NOBAL: out"),
+    "both counts needed": (BOTH, [(") AS implied\n", ") * CASE WHEN b.shares > 0 AND b.year_close > 0 THEN 1 END"
+                                                     " AS implied\n")], "CAPOUT: unchecked"),
+    "a loss read as income": ((GN,), [("GREATEST(i.netIncome, 0)", "abs(i.netIncome)")], "LOSS: in"),
+    "negative equity read as equity": ((GN,), [("GREATEST(b.amount, 0)", "abs(b.amount)")], "NEGEQ: in"),
+    "missing income read as zero": ((GN,), [("AND isfinite(i.netIncome)", "")], "NONI: out"),
+    "missing equity read as zero": ((GN,), [("AND isfinite(b.amount)", "")], "NOEQ: out"),
+    "a NaN bound": ((NET,), [("AND isfinite(b.amount)", "")], "CANAN: in"),
+    "negative assets as a bound": ((NET,), [("CASE WHEN b.amount >= 0 THEN b.amount END", "b.amount")], "CANEG: out"),
+    "the figure in its own unit": (BOTH, [("p.{figure_px} * p.marketCap", "p.{figure} * p.marketCap")], "PENCEX: in"),
+    "adjClose at the year end": (BOTH, [("arg_max(e.close, (", "arg_max(e.adjClose, (")], "ADJ: out"),
+    "an 11-day window": (BOTH, [("FIGURE_CLOSE_DAYS = 12", "FIGURE_CLOSE_DAYS = 11")], "DAY12: in"),
+    "a 13-day window": (BOTH, [("FIGURE_CLOSE_DAYS = 12", "FIGURE_CLOSE_DAYS = 13")], "DAY13: out"),
+    "a close after the year end": (BOTH, [("AND k.filing_epoch\n            WHERE", "AND k.filing_epoch + 86400\n"
+                                          "            WHERE")], "AFTER: out"),
+    "the oldest close": (BOTH, [("arg_max(e.close, (", "arg_min(e.close, (")], "NEWEST: out"),
+    "a zero close": (BOTH, [("WHERE e.close > 0 AND", "WHERE e.close >= 0 AND")], "ZEROCL"),
+    "a NaN close": (BOTH, [("AND isfinite(e.close)", "")], "CLNAN: out"),
+    "the check after the dedup": (BOTH, [("AS price_to_{f}\n        FROM conv", "AS price_to_{f}, ruled_out\n        FROM conv"),
+                                         ("< {f}_px AND NOT ruled_out", "< {f}_px"),
+                                         ("ORDER BY price_to_{f} ASC", "WHERE NOT ruled_out ORDER BY price_to_{f} ASC")],
+                                  "book differs by ['TWB']"),
+    "no check in the screen": (BOTH, [(" AND NOT ruled_out", "")], "book differs"),
+    "any year's statement": (BOTH, [(" AND b.filing_epoch = p.filing_epoch", "")], "conv holds"),
+    "any currency's basis row": (BOTH, [("AND b.reported_ccy IS NOT DISTINCT FROM p.rccy", "")], "conv rows"),
+    **{f"no last tie-break on the currency, {topic}": (
+        (topic,), [(f"{last} DESC NULLS LAST,\n                    reportedCurrency DESC NULLS LAST) AS rn",
+                    f"{last} DESC NULLS LAST) AS rn")], "follows the row order")
+       for topic, last in ((NET, "marketCap"), (GN, "grahamNumber"))},
+    "a quarter's balance sheet": (BOTH, [(BALANCE, "FROM balance_sheet WHERE")], "QUARTERX: in"),
+    "a quarter's income": (BOTH, [(INCOME, INCOME.replace("period = 'FY' AND ", ""))], "QUARTER: out"),
+    "every balance row": (BOTH, [("largest_first((amount, 'reportedCurrency'))}) = 1", "largest_first((amount,"
+                                  " 'reportedCurrency'))}) >= 1")], "conv rows"),
+    "every income row": (BOTH, [("'netIncome', 'reportedCurrency'))}) = 1", "'netIncome', 'reportedCurrency'))}) >= 1")],
+                         "conv rows"),
+    "a cut result passes": (BOTH, [("    if cut:\n", "    if False:\n")], "a cut result"),
+    "an empty result passes": (BOTH, [('    if not n:\n        raise RuntimeError("The figure', '    if False:\n        raise'
+                                       ' RuntimeError("The figure')], "an empty file"),
+    "a balance sheet in another currency": (BOTH, [("b.reportedCurrency = k.reported_ccy AND", "")], "CCYBAL: out"),
+    "income in another currency": ((GN,), [("i.reportedCurrency = k.reported_ccy AND", "")], "INCCCY: out"),
+    "a negative share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "isfinite(b.shares)")], "NEGALONE: in"),
+    "an infinite share count": (BOTH, [("b.shares > 0 AND isfinite(b.shares)", "b.shares > 0")], "SHINF: out"),
+    "lines above their figure counted": (BOTH, [("FROM conv WHERE adjClose < {figure_px}", "FROM conv")], "counts ("),
+    "the last date counted": (BOTH, [("figure_counts(con, d, mktcap_min) for d in rebalance_dates[:-1]",
+                                      "figure_counts(con, d, mktcap_min) for d in rebalance_dates")], "results block"),
+    "no results block": (BOTH, [('            "figure_check": figure_check,\n', "")], "results block None"),
+}
+
+
+def mutant_failures():
+    """What is wrong with each mutant: it survived, or no failure of its own check named it."""
+    out = []
+    for name, (topics, edits, expect) in MUTANTS.items():
+        for topic in topics:
+            here = [tuple(x.replace("{f}", FIG[topic]) for x in e) for e in edits]
+            got = failures(topic, here)
+            if not any(expect in x and not x.startswith("error:") for x in got):
+                out.append(f"mutant '{name}' on {topic}: want '{expect}', got {got[:3]}")
+    return out
+
+
 def main():
-    bad = [f"{t}: {x}" for t in (NET, GN) for x in failures(t)]
+    bad = [f"{t}: {x}" for t in BOTH for x in failures(t)] or mutant_failures()
     if bad:
         print("test_figure_check: FAIL\n  " + "\n  ".join(bad))
         sys.exit(1)
-    print(f"test_figure_check: PASS ({sum(len(cases(t)) for t in (NET, GN))} lines on 2 topics)")
+    print(f"test_figure_check: PASS ({sum(len(cases(t)) for t in BOTH)} lines on 2 topics,"
+          f" {sum(len(m[0]) for m in MUTANTS.values())} mutants caught)")
 
 
 if __name__ == "__main__":
