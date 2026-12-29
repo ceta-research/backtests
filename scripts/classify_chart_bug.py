@@ -250,8 +250,8 @@ def main():
         for r in reasons[:3]:
             print(f"      {r}")
     if out["STALE_RESULTS"]:
-        print("\nDO NOT RELABEL THESE. Their charts read a pre-local-benchmark file, so")
-        print("'S&P 500' is currently TRUE. Rerun that file first; a label edit here lies:")
+        print("\nDO NOT RELABEL THESE. Their charts drawn from exchange_comparison.json read a pre-local-benchmark")
+        print("run, so 'S&P 500' is currently TRUE there. Rerun that file first; a label edit there lies:")
         for topic, _, reasons in out["STALE_RESULTS"]:
             print(f"  {topic:<24}{reasons[0] if reasons else ''}")
 

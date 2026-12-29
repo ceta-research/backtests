@@ -345,7 +345,7 @@ ALL_SP500 = {"US_MAJOR": market(US), "NSE": market(US)}
 
 PLOTS = "import matplotlib\n"
 LABELLED = "from chart_utils import benchmark_label\n"
-READS = "load('exchange_comparison.json')\n"
+READS = 'load("exchange_comparison.json")\n'
 SP500 = "label = 'S&P 500'\n"
 US_LINE = "def chart_cumulative(data):\n    return data['US_MAJOR']['spy']\n"
 
@@ -373,6 +373,7 @@ FAKE_REPOS = [
         "failed-name": ({"PAR": {"benchmark_name": "CAC 40", "error": "no data"}}, LABELLED, None),
         "failed-file": ({"universe": "PAR", "benchmark_name": "CAC 40", "error": "no data"}, LABELLED, None),
         "us-name": ({"US_MAJOR": {"benchmark": {"name": "NASDAQ 100"}}}, LABELLED, None),
+        "local-file": ({"universe": "PAR", "benchmark_name": "CAC 40"}, LABELLED, "OK"),
         "us-file": ({"universe": "US_MAJOR", "benchmark_name": "NASDAQ 100"}, LABELLED, None),
         "failed-markets": (FAILED, READS + LABELLED, "OK"),
         "failed-and-stale": ({**FAILED, "US_MAJOR": market([2, 4], error="no data")}, READS + LABELLED,
@@ -380,7 +381,8 @@ FAKE_REPOS = [
         "unpriced-markets": ({"US_MAJOR": market([2, 4]), "NSE": market([5, 7]), "JPX": market(), "LSE": market()},
                              READS + LABELLED, "OK"),
         "stale": ({**STALE, "JPX": market([4, 6], start=2001)}, READS + SP500, "STALE_RESULTS"),
-        "stale-tie": ({**STALE, "JPX": market([9, 9], start=2001)}, READS + SP500, "STALE_RESULTS"),
+        "stale-tie": ({**STALE, "JPX": market([9, 9], start=2001)}, READS.replace('"', "'") + SP500,
+                      "STALE_RESULTS"),
         "short-local": ({"US_MAJOR": market([2, 4, 6, 8]), "NSE": market([5, 7], start=2002)}, LABELLED, "OK"),
         "unread-stale": ({**STALE, "JPX": market([4, 6], start=2001)}, LABELLED, "OK"),
         "comment-stale": ({**STALE, "JPX": market([4, 6], start=2001)},
@@ -622,6 +624,10 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
     ("classifier lets an empty US file veto", CL, "references = [bench_series(us)] if us else []",
      'references = [bench_series(v) for k, v in market_entries({str(d.get("universe")): d}).items() if k in US_KEYS]'
      ' if "universe" in d else [bench_series(us)] if us else []', classify_failures),
+    ("classifier misses a double-quoted read", CL, """json["']""", "json[']", classify_failures),
+    ("classifier misses a single-quoted read", CL, """json["']""", 'json["]', classify_failures),
+    ("classifier skips a one-market file's name without a US file", CL, "(single_us, single_regional)]",
+     "(single_us, single_regional if single_us else [])]", classify_failures),
     ("classifier takes a comment for a read", CL, "READS_COMPARISON.search(src)", '"exchange_comparison" in src',
      classify_failures),
     ("classifier reads Global as a local market", CL, '{*US_KEYS, "Global"}', "US_KEYS", classify_failures),
