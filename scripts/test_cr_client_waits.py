@@ -151,9 +151,10 @@ class WaitTests(unittest.TestCase):
 
     def test_loops_of_short_queries_on_one_key_stay_under_the_limit(self):
         self.limit = 60
-        cases = ((0.3, 0), (0.9, 1.9), (1.9, 0.5), (4.4, 0), (4.4, 1.9), (0, 1.9))
-        for loops, (done_at, stored_after), latency, between in itertools.product((1, 2), cases, (0.05, 0.1), (0.2, 0.5)):
-            with self.subTest(loops=loops, done_at=done_at, stored_after=stored_after, latency=latency, between=between):
+        ready = ((0.3, 0), (0.9, 1.9), (1.9, 0.5), (4.4, 0), (4.4, 1.9), (0, 1.9))
+        for case in itertools.product((1, 2), ready, (0.05, 0.1), (0.2, 0.5)):
+            loops, (done_at, stored_after), latency, between = case
+            with self.subTest(case=case):
                 self.now = 60 * math.ceil(self.now / 60 + 1)
                 for _ in range(100):
                     for route, ready_at in (("poll", done_at), ("download", stored_after)):
