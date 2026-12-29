@@ -177,7 +177,8 @@ What each check changes, before the detail below:
     - The recorded rules or thresholds for either list differ from the code's.
     - An unreviewed window band flag moves excess by at least 0.1pp, or the joint swap on dc-4 moves it by at least 0.15pp.
     - A window event or fill records `hand_stale`.
-    - A flagged window span has a list entry and the file fails to book it as listed. A new window entry without a flag still needs a manual rerun.
+    - The file held a window span that has a list entry, flagged or not, and fails to book it as listed. A new window entry forces the rerun of every committed leg that held its span.
+    - A row lists fewer names than it held, as cyclical-timing's do without `--full-holdings`, and an entry on either list for its dates could be one of the rest. The file's own window list settles the entries it holds, since a run on that list records each one it held, and a fill settles its own span. Rerun the leg with `--full-holdings`.
     - A listed fill in an `ltp` or `both` file is missing from the file's own fill list, lacks a booking, books the wrong kind or return, was checked against a return the code's entry no longer holds, or has another return in `holdings_full`.
     - A holding on the fill list left on a window bar instead, and the file doesn't book it from the window list. A bar the vendor adds later can cause this.
     - A window or fill booking has lost its entry in the code's list for that version. A change of exit date also breaks the match.

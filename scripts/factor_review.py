@@ -5,8 +5,8 @@ A window band flag needs a hand-list entry when swapping its holding to the clos
 by review_min_pp or more. From dc-4 the unlisted flags swapped together must move it by less than joint_max_pp.
 FACTOR_HAND and the dc-4 additions in FACTOR_HAND_V4 record each decision and its evidence. Fills have a
 separate list, FILL_HAND. From dc-4 each ltp or both file records the booking on the fill itself.
-Every listed window exit needs its hand booking, even without a flag. A row that leaves names out must
-settle any entry on its dates or the leg needs a rerun with --full-holdings.
+A window exit on the list needs its hand booking, flagged or not. A row that lists fewer names than it held is
+refused when an entry on its dates could be one of the rest.
 
 At onboarding and every rerun, run every leg and review the band flags listed here and the bars around each
 split in a fill's factor_check. Add the entries together and rerun every leg. Gate 15 of verify_floor_guard.py
@@ -116,7 +116,7 @@ def held_symbols(row):
 
 
 def is_cut(row):
-    """Whether the row lists fewer names than it held."""
+    """Whether the row lists fewer names than it held, as cyclical-timing's do without --full-holdings."""
     return len(held_symbols(row)) < (row.get("stocks_held") or 0)
 
 

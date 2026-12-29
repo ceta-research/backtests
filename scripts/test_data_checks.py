@@ -9,7 +9,8 @@ LTP fill's) or a confirmed or hand-booked candidate of the leg's split_check rec
 (on test trees, each basis passes, check_leg's record of test_split_check's leg after its hand entry books among
 them, and each near miss fails, each basis on another symbol among them); factor_review finds the 35 flags at
 0.1pp or more with their recorded effects and nothing left against the list; gate 15 refuses a dc-3 file with an
-unreviewed flag, a stale entry, an unbooked entry or a CAGR that doesn't reproduce; a found_in and the review read
+unreviewed flag, a stale entry, an entry the file held and didn't book, flagged or not, a row that lists fewer
+names than it held on an entry's dates, or a CAGR that doesn't reproduce; a found_in and the review read
 a diagnostics file (results/diagnostics/<name>.json); each of the six topics books a listed holding end to end in
 drop, ltp and both; and source mutants of data_utils, factor_review and three topics each fail. No topic's
 committed files lack a data_checks block (NO_BLOCK_FILES).
@@ -4355,7 +4356,7 @@ def held_entry_failures(fr=None):
         r["holdings"], r["stocks_held"] = ",".join(NAMES) if holdings is None else holdings, held
         if full is not None:
             r["holdings_full"] = [{"symbol": s, "return": 0.1} for s in full]
-        if hand:
+        if hand is not None:
             res["data_checks"]["events"] = [{"rebalance_date": reb, "symbol": GONE[0], "side": None, "check": "hand",
                                              "kind": "rebuilt", "booked": 0.01, "return_adj": -0.5,
                                              "listed_return_adj": -0.5, "range": None, **hand}]
