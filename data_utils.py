@@ -5327,7 +5327,8 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             FROM profile WHERE symbol IN (SELECT symbol FROM fy) GROUP BY symbol
         ), closes AS (
             SELECT k.*, any_value(q.quote) AS quote,
-                   arg_max({{'close': e.close, 'adj': e.adjClose}}, (e.dateEpoch, e.close, COALESCE(e.adjClose, 0))) AS bar,
+                   arg_max({{'close': e.close, 'adj': e.adjClose}},
+                           (e.dateEpoch, e.close, CASE WHEN isfinite(e.adjClose) THEN e.adjClose ELSE 0 END)) AS bar,
                    (bar).close::DOUBLE / any_value(q.units) AS close, (bar).adj::DOUBLE AS year_adj
             FROM fy k JOIN quotes q ON q.symbol = k.symbol
             JOIN stock_eod e ON e.symbol = k.symbol
@@ -5352,7 +5353,7 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             SELECT symbol, filing_epoch, CASE WHEN LEAD(filing_epoch) OVER years - filing_epoch
                        <= {FIGURE_NEXT_YEAR_DAYS * 86400} THEN LEAD(count) OVER years END AS next_count
             FROM (SELECT k.symbol, k.dateEpoch::BIGINT AS filing_epoch,
-                         MAX(CASE WHEN k.marketCap > 0 THEN k.marketCap / c.year_close END) AS count
+                         MAX(CASE WHEN k.marketCap > 0 AND isfinite(k.marketCap) THEN k.marketCap / c.year_close END) AS count
                   FROM key_metrics k LEFT JOIN year_closes c ON c.symbol = k.symbol AND c.filing_epoch = k.dateEpoch
                       AND c.reported_ccy = k.reportedCurrency
                   WHERE k.period = 'FY' AND k.symbol IN (SELECT symbol FROM fy)
