@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from collections import Counter
+from email.utils import formatdate
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -23,11 +24,20 @@ import cr_client  # noqa: E402
 from cr_client import CetaResearch, CetaResearchError, QueryTimeoutError  # noqa: E402
 from test_cr_client_query import response as reply  # noqa: E402
 
-PLENTY = {"X-RateLimit-Remaining": "4999"}
+HOUR_LIMIT = 5000  # a key's calls to one route in a clock hour
 QUICK = [0, 0.5, 1, 2, 3, 4, 5, 7.5, 10]
 LINK_URL = "https://api.example.test/artifacts/art-1/download/result.json?response_type=url"
 PARQUET = b"PAR1data\x04\x00\x00\x00PAR1"
 CAPPED = {"code": "DAILY_DOWNLOAD_LIMIT", "message": "50 results a day"}
+
+
+def counts(left, limit=3600, reset_in=30):
+    """The headers of an answer: the calls left, the limit as calls an hour, and the seconds to a new count."""
+    return {"X-RateLimit-Remaining": str(left), "X-RateLimit-Limit": str(limit),
+            "X-RateLimit-Reset": str(int(1e9 + reset_in)), "Date": formatdate(1e9, usegmt=True)}
+
+
+PLENTY = counts(60)
 
 
 def limited(retry_after=None):
@@ -45,7 +55,7 @@ class WaitTests(unittest.TestCase):
     def setUp(self):
         self.now = 1000.0
         self.slept = []
-        self.limit = 5000  # a key's calls to one route in a clock minute
+        self.minute_limit = 100  # a key's calls to one route in a clock minute
         self.used = Counter()
         self.file = reply([{"a": 1}])
         for patch in (mock.patch.object(cr_client, "time", SimpleNamespace(time=lambda: self.now, sleep=self.sleep)),
@@ -53,6 +63,7 @@ class WaitTests(unittest.TestCase):
                       mock.patch("sys.stderr", new_callable=io.StringIO)):
             patch.start()
             self.addCleanup(patch.stop)
+        CetaResearch._most_left.clear()
         self.client = CetaResearch(api_key="test-key", base_url="https://api.example.test")
         self.addCleanup(self.client.session.close)
 
@@ -60,6 +71,21 @@ class WaitTests(unittest.TestCase):
         self.assertGreaterEqual(seconds, 0)
         self.slept.append(seconds)
         self.now += seconds
+
+    def next_hour(self):
+        self.now = 3600 * (self.now // 3600 + 1)
+
+    def count(self, route, calls):
+        """Count the calls in the minute and the hour, and return the headers: the lower count's, as the API does."""
+        minute, hour = self.now // 60, self.now // 3600
+        self.used.update({(route, "minute", minute): calls, (route, "hour", hour): calls})
+        minute_left = self.minute_limit - self.used[route, "minute", minute]
+        hour_left = HOUR_LIMIT - self.used[route, "hour", hour]
+        self.assertGreaterEqual(min(minute_left, hour_left), 0, "over the key's limit")
+        limit = min(HOUR_LIMIT, self.minute_limit * 60)
+        if minute_left < hour_left:
+            return counts(minute_left, limit, 60 - self.now % 60)
+        return counts(hour_left, limit, 3600 - self.now % 3600)
 
     def run_route(self, route):
         if route == "poll":
@@ -78,11 +104,7 @@ class WaitTests(unittest.TestCase):
             sent.append(self.now - start)
             self.assertLess(len(sent), 1000)
             self.now += latency
-            minute = (route, self.now // 60)
-            self.used[minute] += loops
-            self.assertLessEqual(self.used[minute], self.limit)
-            body = ANSWERS[route][self.now - start >= ready_at].content
-            return reply(body, headers={"X-RateLimit-Remaining": str(self.limit - self.used[minute])})
+            return reply(ANSWERS[route][self.now - start >= ready_at].content, headers=self.count(route, loops))
         self.client.session.get = get
         self.run_route(route)
         self.assertAlmostEqual(self.now - start, sent[-1] + latency)
@@ -106,6 +128,7 @@ class WaitTests(unittest.TestCase):
             for ready_at in (0, 0.3, 0.9, 1.9, 2.5, 3.1, 4.4, 4.9):
                 for latency in (0, 0.1, 0.4):
                     with self.subTest(route=route, ready_at=ready_at, latency=latency):
+                        self.next_hour()
                         sent = self.collect(route, ready_at, latency)
                         self.assertLessEqual(sent[-1] + latency, ready_at + 1 + latency)
 
@@ -113,6 +136,7 @@ class WaitTests(unittest.TestCase):
         for route in ANSWERS:
             for ready_at in (0.3, 1.9, 4.4, 5.5, 8, 15, 95):
                 with self.subTest(route=route, ready_at=ready_at):
+                    self.next_hour()
                     self.assertLessEqual(self.collect(route, ready_at)[-1], math.ceil(ready_at / 5) * 5)
 
     def test_public_calls_use_the_quick_checks(self):
@@ -142,20 +166,20 @@ class WaitTests(unittest.TestCase):
     # ---- the rate limit
 
     def test_a_long_query_goes_back_to_a_check_every_5_seconds(self):
+        self.next_hour()
         self.assertEqual(self.collect("poll", 600), QUICK + list(range(15, 601, 5)))
 
     def test_three_long_queries_side_by_side_stay_under_the_limit(self):
-        self.limit = 60
+        self.minute_limit = 60
         for _ in range(5):
             self.assertLessEqual(self.collect("poll", 600, loops=3)[-1], 600)
 
     def test_loops_of_short_queries_on_one_key_stay_under_the_limit(self):
-        self.limit = 60
         ready = ((0.3, 0), (0.9, 1.9), (1.9, 0.5), (4.4, 0), (4.4, 1.9), (0, 1.9))
-        for case in itertools.product((1, 2), ready, (0.05, 0.1), (0.2, 0.5)):
-            loops, (done_at, stored_after), latency, between = case
+        for case in itertools.product(((30, 1), (60, 1), (60, 2), (100, 2)), ready, (0.05, 0.1), (0.2, 0.5)):
+            (self.minute_limit, loops), (done_at, stored_after), latency, between = case
             with self.subTest(case=case):
-                self.now = 60 * math.ceil(self.now / 60 + 1)
+                self.next_hour()
                 for _ in range(100):
                     for route, ready_at in (("poll", done_at), ("download", stored_after)):
                         sent = self.collect(route, ready_at, latency, loops)
@@ -163,20 +187,54 @@ class WaitTests(unittest.TestCase):
                         self.assertLess(sent[-1], old_pace + 0.01)
                     self.now += between  # the submit and the file itself
 
+    def test_loops_of_short_queries_never_use_up_the_hour(self):
+        self.minute_limit = 450
+        for loops in (1, 2):
+            with self.subTest(loops=loops):
+                self.next_hour()
+                end = self.now + 3600
+                while self.now < end:
+                    self.collect("poll", 0.3, 0.05, loops)
+                    self.now += 0.2
+
     def test_quick_checks_need_calls_to_spare(self):
-        for route, (waiting, ready) in ANSWERS.items():
-            for left, expected in (("45", [0.5]), ("44", [5]), ("0", [5]), (None, [5]), ("many", [5])):
-                with self.subTest(route=route, left=left):
-                    self.slept = []
-                    self.serve(reply(waiting.content, headers=left and {"X-RateLimit-Remaining": left}), ready)
-                    self.run_route(route)
-                    self.assertEqual(self.slept, expected)
+        spare = (counts(45), counts(23, 1800), counts(63, 5000), counts(1250, 5000, 1200), counts(4999, 5000, 3600))
+        short = ({}, counts(44), counts(22, 1800), counts(62, 5000), counts(1249, 5000, 1200), counts("many"),
+                 {**counts(60), "X-RateLimit-Limit": ""}, {**counts(60), "Date": "today"},
+                 {"X-RateLimit-Remaining": "60"})
+        for (route, (waiting, ready)), (headers, expected) in itertools.product(
+                ANSWERS.items(), [(h, 0.5) for h in spare] + [(h, 5) for h in short]):
+            with self.subTest(route=route, headers=headers):
+                self.slept = []
+                CetaResearch._most_left.clear()
+                self.serve(reply(waiting.content, headers=headers), ready)
+                self.run_route(route)
+                self.assertEqual(self.slept, [expected])
+
+    def test_quick_checks_stop_at_a_quarter_of_the_minutes_calls(self):
+        def client(key):
+            self.client, self.slept = CetaResearch(api_key=key, base_url="https://api.example.test"), []
+
+        for (first, other), (left, key, same_route, expected) in itertools.product(
+                (("poll", "download"), ("download", "poll")),
+                ((430, "a", True, 0.5), (429, "a", True, 5), (429, "b", True, 0.5), (429, "a", False, 0.5))):
+            with self.subTest(first=first, left=left, key=key, same_route=same_route):
+                CetaResearch._most_left.clear()
+                client("a")
+                self.serve(reply(ANSWERS[first][1].content, headers=counts(450, 4800, 60)))
+                self.run_route(first)
+                client(key)
+                route = first if same_route else other
+                waiting, ready = ANSWERS[route]
+                self.serve(reply(waiting.content, headers=counts(left, 4800, 60)), ready)
+                self.run_route(route)
+                self.assertEqual(self.slept, [expected])
 
     def test_quick_checks_that_run_short_of_calls_keep_to_every_5_seconds(self):
         for route, (waiting, ready) in ANSWERS.items():
             with self.subTest(route=route):
                 start = self.now
-                short = reply(waiting.content, headers={"X-RateLimit-Remaining": "44"})
+                short = reply(waiting.content, headers=counts(44))
                 sent = self.serve(waiting, waiting, short, short, short, ready)
                 self.run_route(route)
                 self.assertEqual([t - start for t in sent], [0, 0.5, 1, 5, 10, 15])
@@ -186,9 +244,19 @@ class WaitTests(unittest.TestCase):
         self.run_route("poll")
         self.assertEqual(self.slept, [0.5, 1, 10, 2, 20, 1, 30])  # a wait of 0 s would ask again at once
 
+    def test_a_limit_with_no_wait_is_waited_out_until_its_reset(self):
+        for reset_in, wait in ((25, 25), (0, 1), (-9, 1), (60, 60), (1800, 60)):
+            for route, least in (("poll", 1), ("download", 5)):
+                with self.subTest(route=route, reset_in=reset_in):
+                    self.slept = []
+                    self.serve(reply(CAPPED, 429, counts(0, reset_in=reset_in)), ANSWERS[route][1])
+                    self.run_route(route)
+                    self.assertEqual(self.slept, [max(least, wait)])
+
     # ---- the clock
 
     def test_slow_calls_skip_the_checks_already_past(self):
+        self.next_hour()
         self.assertEqual(self.collect("poll", 4.6, latency=0.7), [0, 1, 2, 3, 4])
         sent = self.collect("poll", 60, latency=12)
         self.assertEqual(sent, [0, 17, 34, 51])
