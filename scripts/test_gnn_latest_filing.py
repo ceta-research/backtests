@@ -23,6 +23,7 @@ PATH = os.path.join(ROOT, "graham-net-net", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from campaign_fixture import graham_cache  # noqa: E402
 from lag_fixture import readable_after  # noqa: E402
 
 D = date(2020, 4, 1)
@@ -67,6 +68,7 @@ def db():
         con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(date(2020, 4, 2))])
         con.execute("INSERT INTO ccy_map VALUES (?, 'USD', FALSE)", [s])
     readable_after(con, ("metrics_cache",), 45)
+    graham_cache(con, "grahamNetNet")
     return con
 
 

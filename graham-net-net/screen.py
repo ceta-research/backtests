@@ -9,6 +9,8 @@ currency or no fresh rate, or a depositary receipt across currencies, drops out)
 must be above 0.50 and below NCAV, and market cap above the leg's net-net floor. The listing rules
 and the same-security dedup apply as in the backtest.
 
+The screen leaves out a line when its statements rule out its NCAV per share.
+
 The backtest rebalances on April 1. On another day the screen shows what a rebalance would pick from
 that day's filings. On top of the backtest's book the screen drops the picks that aren't ordinary
 shares (screen rules sr-1 on the screen day: warrants, preferreds, units, rights, funds), without
@@ -43,6 +45,7 @@ def main():
         f"Top {backtest.MAX_STOCKS} by lowest price to NCAV per share, with one line per security.",
         "Adjusted close above 0.50 and below NCAV per share in the price's units. "
         "Market cap above the leg's net-net floor.",
+        "The screen leaves out a line when its statements rule out its NCAV per share.",
         f"The backtest holds cash if fewer than {backtest.MIN_STOCKS} picks are buyable at entry.",
     ], ordinary=True)
 

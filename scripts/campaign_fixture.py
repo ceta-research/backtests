@@ -17,7 +17,7 @@ import duckdb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bulk_rows import insert_rows  # noqa: E402
-from data_utils import get_local_currency  # noqa: E402
+from data_utils import SUBUNIT_CURRENCY, _sql_list, get_local_currency  # noqa: E402
 
 
 def ep(d):
@@ -203,6 +203,42 @@ HISTORY_BARS = 100      # 52-week-high's MIN_HISTORY_ROWS: exactly enough bars
 YIELD_CAP = 0.50        # dcf-discount's FCF_YIELD_MAX: a yield of exactly this is still held
 
 
+def rows_graham(src, figure):
+    """Match both statements to the final figure, filling missing year-end bars at 50 in major units."""
+    src.execute("ALTER TABLE stock_eod ADD COLUMN IF NOT EXISTS close DOUBLE")
+    src.execute(f"""
+        CREATE TEMP TABLE graham_fy AS
+        SELECT k.symbol, k.period, k.dateEpoch, epoch_ms(k.dateEpoch::BIGINT * 1000)::DATE AS date,
+               k.reportedCurrency, CASE WHEN p.currency IN ({_sql_list(SUBUNIT_CURRENCY)}) THEN 100 ELSE 1 END AS scale,
+               coalesce(e.close, 50.0 * scale) AS px, k.marketCap * scale / px AS shares,
+               greatest(k.{figure}, 0) * shares AS amount
+        FROM key_metrics k LEFT JOIN (SELECT DISTINCT symbol, currency FROM profile) p USING (symbol)
+        LEFT JOIN stock_eod e USING (symbol, dateEpoch)
+    """)
+    src.execute("""CREATE OR REPLACE TABLE balance_sheet AS
+        SELECT symbol, period, date, dateEpoch, reportedCurrency, amount AS totalCurrentAssets, amount AS totalAssets,
+               amount AS totalStockholdersEquity FROM graham_fy""")
+    src.execute("""CREATE OR REPLACE TABLE income_statement AS
+        SELECT symbol, period, date, dateEpoch, reportedCurrency, NULL::DATE AS filingDate,
+               shares AS weightedAverageShsOut, amount / 22.5 AS netIncome FROM graham_fy""")
+    src.execute("""INSERT INTO stock_eod (symbol, date, dateEpoch, close)
+        SELECT symbol, date, dateEpoch, px FROM graham_fy ANTI JOIN stock_eod USING (symbol, dateEpoch)""")
+    src.execute("DROP TABLE graham_fy")
+    src.execute("""CREATE TABLE IF NOT EXISTS splits_calendar(symbol VARCHAR, dateEpoch BIGINT, numerator DOUBLE,
+                   denominator DOUBLE)""")
+    return src
+
+
+def graham_cache(con, figure):
+    """figure_basis for a test that builds the screen's caches directly: every figure within its bound."""
+    con.execute(f"""CREATE TABLE figure_basis AS
+        SELECT symbol, filing_epoch, reportedCurrency AS reported_ccy, 1::DOUBLE AS shares,
+               greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close,
+               NULL::DOUBLE AS year_adj, NULL::DOUBLE AS next_count,
+               NULL::STRUCT(day BIGINT, ratio DOUBLE, count DOUBLE)[] AS splits
+        FROM metrics_cache GROUP BY 1, 2, 3""")
+
+
 def rows_52wh(src, bars=HISTORY_BARS):
     """`bars` daily bars ending at D-1 with close = high: every line is at its 52-week high and ranks by the
     tie-break (larger market cap, then symbol). adjClose runs lower, by more on S29, where it also stood twice
@@ -328,7 +364,8 @@ def rows_checks(src):
 # What a screen needs that the shared fixture lacks. Each topic runs on its own source_db() plus these rows.
 WAVE3_ROWS = {"52-week-high": rows_52wh, "dcf-discount": rows_dcf, "defensive-quality": rows_defensive,
               "asset-growth": rows_asset_growth, "fcf-conversion": rows_fcf, "dividend-growth": rows_dg,
-              "rising-yield": rows_ry}
+              "rising-yield": rows_ry, "graham-net-net": functools.partial(rows_graham, figure="grahamNetNet"),
+              "graham-number": functools.partial(rows_graham, figure="grahamNumber")}
 
 
 def wave3_source(topic, rows=None):

@@ -425,7 +425,7 @@ def leg_failures(mod, topic, src, legs=tuple(LEGS)):
     for ex in legs:
         con, sqls = fetch(mod, src, ex)
         cond = LISTING.get(ex)
-        data = [s for s in sqls if "forex_prices_daily" not in s]   # an FX fetch has no listing to filter
+        data = [s for s in sqls if "forex_prices_daily" not in s or "key_metrics" in s]   # an FX fetch has no listing to filter
         if cond and not all(cond in s for s in data):
             f.append(f"{ex}: every query carries {cond}")
         if not cond and any("country IN" in s or "currency IN" in s for s in sqls):

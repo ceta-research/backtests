@@ -9,6 +9,8 @@ fresh rate, or a depositary receipt across currencies, drops out). The adjusted 
 positive and below the Graham Number, and market cap above the leg's floor. The listing rules and
 the same-security dedup apply as in the backtest.
 
+The screen leaves out a line when its statements rule out its Graham Number.
+
 The backtest rebalances on January 1. On another day the screen shows what a rebalance would pick
 from that day's filings.
 
@@ -40,6 +42,7 @@ def main():
         f"Top {backtest.MAX_STOCKS} by deepest discount to the Graham Number, with one line per security.",
         "Positive adjusted close below the Graham Number in the price's units. "
         "Market cap above the leg's floor.",
+        "The screen leaves out a line when its statements rule out its Graham Number.",
         f"The backtest holds cash if fewer than {backtest.MIN_STOCKS} picks are buyable at entry.",
     ])
 

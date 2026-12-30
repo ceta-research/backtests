@@ -766,6 +766,43 @@ moved TSX from 12.83% to 5.72% a year (2001-2006 go to cash: only
 the filing date, so these results can use a filing before it was public. The code now takes the
 latest row that is readable under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag), with the same 540-day limit.
 
+**graham-net-net and graham-number: per-share figures their own statements rule out (fixed
+2026-12, committed results not yet rerun).** On some fiscal-year rows `grahamNetNet` or
+`grahamNumber`, taken per share of the line as priced, is 3 to over 900,000 times (MSB) what
+the company's statements allow, and a screen that ranks on price over the figure puts those
+lines first. Five causes:
+- the figure doesn't follow its own balance sheet (MSB, INR and KOPN);
+- the balance sheet is wrong: LOAN's shows $60.2 billion of receivables inside $1.87 million
+  of current assets;
+- the balance sheet's cash, receivables and inventory come to more than its total current
+  assets, from a wrong entry (SOHO's $7.3 billion of inventory) or a fund's portfolio that the
+  total leaves out (DGS.TO, ENS.TO);
+- the figure and the price are on different split bases: after a reverse split the figure is
+  often exactly 10, 15 or 20 times too high (WHLR), after a forward split it stays per old
+  share (8766.T, 15 for 1 in September 2026), or the price was restated for a spin-off
+  (Altria's early rows);
+- the figure is right for the company's ordinary share but the line is a preference line or
+  another share class with its own price (Bombardier's and Intact's preferred, Swire B, Swatch
+  registered).
+
+On 2026-12-28 MSB, LOAN, INR and KOPN ranked 1, 3, 4 and 5 on the live US net-net screen.
+Both screens now leave out a line whose figure times its share count comes to more than 3
+times its limit, and count it under `figure_check` (METHODOLOGY.md, Filing and Selection
+Rules, has the rule). Of the picks the committed files name that could be checked, it rules out
+177 of 1,386 in graham-net-net (43 of them at over 100 times) and 259 of 3,430 in graham-number
+(3 at over 100 times). The figure matches its own statements to 1% in 68 and 224 of them. For
+the Graham number those are the last two causes. For net-nets 56 of the 68 are over the limit on
+the statement's own count too, nearly all of them by the third. Each topic's README has the
+counts per market. These are counts of picks, not of what they did to the returns, which only a
+rerun can show.
+
+The check can't see a figure wrong by less than its limit leaves room for. 1468.HK's NCAV is 5
+times too high on its 2018 row and stays, and so does a line that split 2 or 3 for 1 since its
+year end: on 2026-12-28 that was 14 of the 30 names on the live Japanese Graham number screen. It also
+misses a larger split that `splits_calendar` doesn't list (TATAINVEST.NS, 10 for 1 in 2025), and
+one where the vendor restated the year-end close but not the cap (ZYDUSWELL.NS, 5 for 1 in
+September 2025).
+
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
 early German and Swiss buckets held 1-5 names and drove -65% to -91% drawdowns. A bucket with
@@ -2562,8 +2599,8 @@ their committed results from their reruns): the same conversion, keys and conven
 
 `scripts/classify_chart_bug.py` only classifies topics that `topic_is_affected()`
 returns true for. That gate needs one of two things: a result carrying a
-`benchmark_name`/`benchmark` that isn't SPY, or a non-US series inside
-`exchange_comparison.json` that differs from the US one.
+`benchmark_name`/`benchmark` that isn't SPY, or a non-US series that differs from
+the US one, inside `exchange_comparison.json` or between the topic's one-market files.
 
 `revenue-surprise` had **neither**, so it printed no row at all, and a `grep` for
 it came back empty. It was not fine. Its `build_output()` never wrote a benchmark
