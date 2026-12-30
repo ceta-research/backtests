@@ -17,7 +17,9 @@ import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: befo
 
 from chart_record import ROOT, no_layout, recorded, run_topics
 from test_build_output_synthetic import load
+from test_data_checks import FakeClient
 import benchmark_yield_audit as audit
+import patch_chart_footers as footers
 import data_utils as du
 import duckdb
 import verify_floor_guard as guard
@@ -70,6 +72,9 @@ def check_local_indices():
         assert du.get_local_benchmark(exchanges) == ("SPY", "S&P 500")
     assert du.get_local_benchmark(["SHH", "SHZ"]) == ("000001.SS", "SSE Composite")
     assert audit.registry_symbol("MIL_JNB") == audit.registry_symbol("OTHER+TLV") == "SPY"
+    assert footers.resolve({}, "MIL + JNB") is None
+    assert footers.resolve({}, "PAR + TLV") is None
+    assert footers.resolve({}, "SHZ + SHH") == "SSE Composite"
     entry, exit_ = date(2021, 1, 4), date(2022, 1, 4)
     with duckdb.connect() as con:
         con.execute("""CREATE TABLE prices_cache AS SELECT * FROM (VALUES
@@ -90,6 +95,26 @@ def check_local_indices():
     other = {}
     du.record_benchmark(other, ["SET"], "^SET.BK", "SET Index")
     assert other == {}
+
+
+def check_event_calendar():
+    # One different trading day per index makes the calendar observable as well as the symbol.
+    mod = load("earnings-surprise")
+    cases = [(["MIL"], "FTSEMIB.MI", 4), (["TLV"], "^TA125.TA", 5), (["SHZ", "SHH"], "000001.SS", 6)]
+    mixed = [["MIL", "JNB"], ["JNB", "MIL"], ["PAR", "TLV"], ["MIL", "TLV"]]
+    with duckdb.connect() as src, contextlib.redirect_stdout(io.StringIO()):
+        src.execute("""CREATE TABLE profile AS SELECT ex AS symbol, ex AS exchange FROM
+                       (VALUES ('MIL'), ('TLV'), ('JNB'), ('PAR'), ('SHH'), ('SHZ')) t(ex);
+                       CREATE TABLE earnings_surprises AS
+                       SELECT symbol, DATE '2020-01-01' + i::INT AS date, 1.1 AS epsActual, 1 AS epsEstimated
+                       FROM profile CROSS JOIN range(50) t(i);
+                       CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, marketCap DOUBLE);
+                       CREATE TABLE stock_eod AS SELECT symbol, DATE '2021-01-01' + n - 1 AS date, 100 AS adjClose
+                       FROM (VALUES ('FTSEMIB.MI', 4), ('^TA125.TA', 5), ('000001.SS', 6), ('SPY', 7)) t(symbol, n)""")
+        for exchanges, symbol, day in cases + [(pair, "SPY", 7) for pair in mixed]:
+            with mod.fetch_data(FakeClient(src), exchanges, 0) as con:
+                assert con.execute("SELECT benchmark FROM config").fetchone() == (symbol,), exchanges
+                assert con.execute("SELECT trade_date FROM trading_days").fetchall() == [(date(2021, 1, day),)], exchanges
 
 
 def check_writers():
@@ -275,6 +300,64 @@ def check_charts():
         assert sum(bool(hatch) for hatch, _ in bars) == portfolios, name
 
 
+def check_local_charts():
+    no_layout()
+    topics = ("52-week-high", "earnings-consistency", "ev-ebitda", "pe-compression", "owner-earnings")
+    read = json.load
+
+    def chart_text(fig):
+        ax = fig.axes[0]
+        legend = ax.get_legend()
+        return (ax.get_title(), " ".join(t.get_text() for t in legend.get_texts()) if legend else "",
+                " ".join(t.get_text() for t in fig.texts))
+
+    def results(file, *args, **kwargs):
+        data = read(file, *args, **kwargs)
+        if Path(file.name).name == "exchange_comparison.json":
+            for key, symbol, name in (("MIL", "FTSEMIB.MI", "FTSE MIB"), ("TLV", "^TA125.TA", "TA-125")):
+                if key not in data:
+                    continue
+                leg = data[key]
+                # P/E Compression writes the symbol under benchmark, the others under benchmark_symbol.
+                field = "benchmark" if "benchmark" in leg else "benchmark_symbol"
+                leg[field] = symbol if local else "SPY"
+                leg["benchmark_name"] = name if local else "S&P 500"
+                if local:
+                    for row in leg["annual_returns"]:
+                        row["spy"] = -3.0
+        return data
+
+    for local in (False, True):
+        with patch.object(json, "load", results):
+            runs = run_topics(topics, chart_text)
+        for topic, run in runs.items():
+            assert not run["error"], (topic, run["error"])
+            israel = topic == "owner-earnings"
+            region = "israel" if israel else "italy"
+            expected = ("TA-125" if israel else "FTSE MIB") if local else "S&P 500"
+            figures = run["figures"]
+            for kind in ("cumulative_growth", "annual_returns"):
+                name, = [f for f in figures if f.endswith(f"{region}_{kind}.png")]
+                title, legend, footer = figures[name]
+                growth = kind == "cumulative_growth"
+                assert expected in title and expected in legend, (topic, name, title, legend)
+                if local:
+                    assert "S&P 500" not in title + legend and "USD" not in legend + footer, (topic, name, footer)
+                elif growth:
+                    assert "S&P 500, USD" in legend, (topic, name, legend)
+                    if topic == "earnings-consistency":
+                        assert "S&P 500 (SPY)" in title, title
+                if topic == "pe-compression" or (topic == "ev-ebitda" and growth):
+                    want = "returns and benchmark in EUR" if local else "returns in EUR, benchmark in USD"
+                    assert want in footer, (topic, name, footer)
+            if israel:
+                note = figures["1_comparison_cagr.png"][2]
+                if local:
+                    assert "TA-125 in ILS" in note and "TLV roughly" not in note, note
+                else:
+                    assert "JSE, TLV and SAU have no local index data" in note and "TLV roughly 7.0%" in note, note
+
+
 def check_roe_legend():
     # An unknown exchange comes first in both sort orders. The legend should still
     # show the normal portfolio colours used for the US row.
@@ -353,11 +436,13 @@ def check_event_files():
 
 if __name__ == "__main__":
     check_local_indices()
+    check_event_calendar()
     check_writers()
     check_legacy_proxies()
     check_rule()
     check_guard()
     check_charts()
+    check_local_charts()
     check_roe_legend()
     check_new_market()
     check_event_files()

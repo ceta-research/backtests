@@ -29,7 +29,7 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_legend, currency_prefix, money_formatter, own_index_handles,
+from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, money_formatter, own_index_handles,
                          own_index_verdict, period_end_years, style_own_index_bars)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
@@ -279,28 +279,6 @@ EXCHANGE_LABELS = {
     "KLS":              ("malaysia",    "Malaysia (KLS)"),
 }
 
-# Benchmark label per exchange key (must match what backtest.py used: local index, or
-# SPY fallback for exchanges without a local index in the dataset).
-BENCHMARK_LABELS = {
-    "NYSE_NASDAQ_AMEX": "S&P 500 (SPY)",
-    "NSE":     "Sensex",
-    "LSE":     "FTSE 100",
-    "XETRA":   "DAX",
-    "JPX":     "Nikkei 225",
-    "SHZ_SHH": "SSE Composite",
-    "HKSE":    "Hang Seng",
-    "KSC":     "KOSPI",
-    "TAI_TWO": "TAIEX",
-    "TSX":     "TSX Composite",
-    "SIX":     "SMI",
-    "STO":     "OMX Stockholm 30",
-    "SET":     "SET Index",
-    "JNB":     "S&P 500 (SPY)",
-    "OSL":     "Oslo All Share",
-    "MIL":     "S&P 500 (SPY)",
-    "KLS":     "S&P 500 (SPY)",
-}
-
 
 def main():
     os.makedirs(CHARTS_DIR, exist_ok=True)
@@ -322,7 +300,9 @@ def main():
             print(f"  Skipping {exch_key} (no results)")
             continue
 
-        bench_label = BENCHMARK_LABELS.get(exch_key, "S&P 500 (SPY)")
+        bench_label = benchmark_label(all_data, exch_key)
+        if bench_label == "S&P 500":
+            bench_label += " (SPY)"
         print(f"\n  {label}  (benchmark: {bench_label})")
         plot_cumulative(
             data, label,

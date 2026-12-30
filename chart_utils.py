@@ -444,6 +444,16 @@ def is_usd_benchmark_proxy(data, exchange_key):
     return not _has_local_index(exchange_key)
 
 
+def benchmark_currency_footer(data, exchange_key):
+    """Currency disclosure for a leg that may have used a USD proxy in an earlier run."""
+    code = currency_code(exchange_key)
+    if not code:
+        return exchange_key
+    if is_usd_benchmark_proxy(data, exchange_key):
+        return f"{exchange_key} (returns in {code}, benchmark in USD)"
+    return f"{exchange_key} (returns and benchmark in {code})"
+
+
 def benchmark_money(value, data, exchange_key, suffix="", decimals=0, prefix=None):
     """Benchmark end label: 'US$66K' for an S&P 500 proxy, else in `prefix` or the exchange's currency."""
     if is_usd_benchmark_proxy(data, exchange_key):
