@@ -17,7 +17,7 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, LOCAL_CURRENCY, get_local_benchmark
+from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, LOCAL_CURRENCY, PREVIOUSLY_SPY, get_local_benchmark
 
 # Results files key exchanges inconsistently across topics. Normalise to the
 # exchange codes used by LOCAL_INDEX_BENCHMARKS so a benchmark name can be
@@ -110,10 +110,12 @@ def benchmark_label(data, exchange_key, default="S&P 500"):
     Prefers benchmark_name, then benchmark as a string or a dict's name
     or symbol. Falls back to the exchange's local index, then to `default`.
     """
+    ex = exchange_code(exchange_key)
+    if ex in PREVIOUSLY_SPY and is_usd_benchmark_proxy(data, exchange_key):
+        return LOCAL_INDEX_NAMES["SPY"]
     names = _benchmark_names((data or {}).get(exchange_key))
     if names:
         return _clean_benchmark_name(names[0])
-    ex = exchange_code(exchange_key)
     symbol = LOCAL_INDEX_BENCHMARKS.get(ex)
     if symbol:
         return LOCAL_INDEX_NAMES.get(symbol, symbol)
@@ -340,7 +342,7 @@ def partial_note(entry):
 # ---------------------------------------------------------------------------
 # S&P 500 (USD) standing in for a missing local index.
 #
-# Exchanges with no local index (JNB, JKT, MIL, KLS, SAU, TLV, ...) ran against
+# Exchanges with no local index (JNB, JKT, KLS, SAU, ...) ran against
 # SPY, and so did some stale runs on exchanges that do have one. That line is
 # in USD while the strategy line is local, so money() would print "ZAR 66K" for
 # a US$66K value. Use benchmark_money() / benchmark_legend() for the benchmark.
@@ -424,8 +426,11 @@ def is_usd_benchmark_proxy(data, exchange_key):
     code = currency_code(exchange_key)
     if code is None or code == "USD":
         return False
-    recorded = _recorded_benchmark_is_spy((data or {}).get(exchange_key))
-    if recorded:
+    entry = (data or {}).get(exchange_key) or {}
+    recorded = _recorded_benchmark_is_spy(entry)
+    # Before the switch even a summary without yearly returns could only
+    # represent SPY. Local runs now identify their benchmark explicitly.
+    if recorded or (recorded is None and entry and exchange_code(exchange_key) in PREVIOUSLY_SPY):
         return True
     matched = _series_matches_us(data, exchange_key)
     if matched is True:
@@ -437,6 +442,16 @@ def is_usd_benchmark_proxy(data, exchange_key):
     if recorded is False:
         return False
     return not _has_local_index(exchange_key)
+
+
+def benchmark_currency_footer(data, exchange_key):
+    """Currency disclosure for a leg that may have used a USD proxy in an earlier run."""
+    code = currency_code(exchange_key)
+    if not code:
+        return exchange_key
+    if is_usd_benchmark_proxy(data, exchange_key):
+        return f"{exchange_key} (returns in {code}, benchmark in USD)"
+    return f"{exchange_key} (returns and benchmark in {code})"
 
 
 def benchmark_money(value, data, exchange_key, suffix="", decimals=0, prefix=None):

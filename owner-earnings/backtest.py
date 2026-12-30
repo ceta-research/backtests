@@ -49,6 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        record_benchmark,
                         remove_price_oscillations, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         LagRule, LAG_RULES_V3_LISTED)
@@ -621,6 +622,7 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
             for ar in annual
         ],
     }
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"lag_rule": lag.block()})
 
     if output_path:

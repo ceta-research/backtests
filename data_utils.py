@@ -60,9 +60,17 @@ FACTOR_BENCHMARKS = {
 }
 
 
+# These markets used SPY before the switch. New runs name the series they
+# priced, so a chart can still identify an older, unlabelled USD comparison.
+PREVIOUSLY_SPY = {
+    "MIL": "FTSEMIB.MI",  # FTSE MIB (EUR), stock_eod from 1997-12-31
+    "TLV": "^TA125.TA",   # TA-125 (ILS), stock_eod from 1992-10-08
+}
+
 # Local currency index benchmarks (same currency as portfolio stocks)
 # These are the correct benchmarks for measuring alpha. SPY is kept as secondary.
 LOCAL_INDEX_BENCHMARKS = {
+    **PREVIOUSLY_SPY,
     "BSE": "^BSESN", "NSE": "^BSESN",              # Sensex (INR, 1979+)
     "JPX": "^N225",                                   # Nikkei 225 (JPY, 1970+)
     "LSE": "^FTSE",                                   # FTSE 100 (GBP, 1984+)
@@ -96,6 +104,7 @@ LOCAL_INDEX_NAMES = {
     "000001.SS": "SSE Composite", "399001.SZ": "SZSE Component",
     "^OMXS30": "OMX Stockholm 30", "^SSMI": "SMI",
     "^OSEAX": "Oslo All Share", "^SET.BK": "SET Index",
+    "FTSEMIB.MI": "FTSE MIB", "^TA125.TA": "TA-125",
 }
 
 
@@ -354,9 +363,15 @@ def get_local_benchmark(exchanges):
     if not exchanges:
         return "SPY", "S&P 500"
 
+    # Neither new index covers another exchange in a combined leg. Keep
+    # established groups such as SHH + SHZ on their shared lookup below.
+    markets = set(exchanges)
+    if len(markets) > 1 and not markets.isdisjoint(PREVIOUSLY_SPY):
+        return "SPY", "S&P 500"
+
     # Collect unique benchmark symbols for all exchanges
     symbols = set()
-    for ex in exchanges:
+    for ex in markets:
         sym = LOCAL_INDEX_BENCHMARKS.get(ex)
         if sym:
             symbols.add(sym)
@@ -367,6 +382,12 @@ def get_local_benchmark(exchanges):
 
     # Mixed regions or unknown: fall back to SPY
     return "SPY", "S&P 500"
+
+
+def record_benchmark(output, exchanges, symbol, name):
+    """Keep the selected benchmark on reruns, leaving other markets' output unchanged."""
+    if any(ex in PREVIOUSLY_SPY for ex in exchanges or ()):
+        output.update(benchmark_symbol=symbol, benchmark_name=name)
 
 
 def get_benchmark_return(con, benchmark_symbol, entry_date, exit_date,

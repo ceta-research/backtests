@@ -4,19 +4,19 @@
 Checks, per non-US entry:
   1. benchmark_name AND benchmark_symbol both present (a hand-stamp has the name only)
   2. benchmark series is DISTINCT from the US entry's, year-aligned, scale-aware
-     (except exchanges with no local index, where SPY is the truth: JSE/JNB, JKT, KLS, MIL, SAU, ...)
+     (except exchanges with no local index, such as JSE/JNB, JKT, KLS and SAU)
   3. the entry key is one the topic's generate_charts.py REGION_MAP looks up
   4. headline figures vs the April per-region file (sub-0.05pp = noise)
 
-usage: check_rerun.py <topic-dir> <new.json>
+usage: python scripts/check_rerun_vintage.py <topic-dir> <new.json>
 """
 import json, re, sys, glob, os
-sys.path.insert(0, "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests")
+BT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BT)
 from data_utils import LOCAL_INDEX_BENCHMARKS  # noqa
 from chart_utils import RESULT_KEY_TO_EXCHANGE  # noqa
 
 topic, new_path = sys.argv[1], sys.argv[2]
-BT = "/Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests"
 new = json.load(open(new_path))
 US = re.compile(r"NYSE|US_MAJOR|AMEX|^US$", re.I)
 

@@ -10,7 +10,7 @@ from contextlib import closing
 
 from costs import TradeWalk, apply_costs, tiered_cost
 from data_utils import (DataChecks, LtpExits, RunWindow, campaign_listing_label, entry_buyable,
-                        entry_usable, filter_returns, with_partial_year)
+                        entry_usable, filter_returns, record_benchmark, with_partial_year)
 from metrics import compute_metrics, format_metrics
 
 
@@ -236,6 +236,7 @@ def run_leg(cr, con, exchanges, universe_name, frequency, use_costs, risk_free_r
                               frequency, periods_per_year, cash_periods, avg_stocks)
         output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
                        "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
+        record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
         output["data_checks"] = dc.block()
         output.update(blocks)
         if ur is not None:

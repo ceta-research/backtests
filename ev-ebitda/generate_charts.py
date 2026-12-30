@@ -6,7 +6,7 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, benchmark_legend, benchmark_money,
-                         localize_money_title, money, money_axis_label, money_formatter,
+                         benchmark_currency_footer, localize_money_title, money, money_axis_label, money_formatter,
                          period_end_years)
 
 results_dir = Path(__file__).parent / "results"
@@ -309,7 +309,7 @@ print("Generating charts for blogs/italy/...")
 chart_cumulative(
     ["MIL"], "italy_cumulative_growth.png",
     f"Growth of $10,000: EV/EBITDA Italy vs {benchmark_label(data, 'MIL')} (2000-2025)",
-    "MIL (returns in EUR, benchmark in USD)"
+    benchmark_currency_footer(data, "MIL")
 )
 chart_annual_bars(
     ["MIL"], "italy_annual_returns.png",

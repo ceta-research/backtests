@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
+                        record_benchmark,
                         remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
                         fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
@@ -592,6 +593,7 @@ def main():
     # Save results (backward-compatible format)
     if args.output:
         output = build_output(raw_metrics, results, universe_name, periods_per_year)
+        record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
         output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
         if ltp_block:
             output.update({"exit_method": args.exit_method, "ltp": ltp_block})

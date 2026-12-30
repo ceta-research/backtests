@@ -83,8 +83,8 @@ the topic run on ur-1's rules must fail) and its prior-year guard are checked th
 
 Shared code: against the base commit (BASE, the last one before data checks), isin_dedup_sql
 (twin_key=False) returns the same SQL, LtpExits(traded_only=False) sends the same SQL and builds
-the same temp table, filter_returns' default gives the same output, and every other function,
-class and constant of data_utils is unchanged (ast). cap_check_sql's default text is CAP_SQL_BASE's, the
+the same temp table, filter_returns' default gives the same output, and benchmark selection changes
+only for Milan and Tel Aviv. The remaining definitions are compared by AST. cap_check_sql's default text is CAP_SQL_BASE's, the
 query before its require_roe opt-in, and only require_roe=False reads an FY row with no ROE. Each "must fail"
 check is also run on a
 mutant and has to fail: clean_price_cache stubbed (KIO books +299.5%), cap_check empty (SOS and
@@ -114,6 +114,7 @@ import sys
 import tempfile
 from collections import Counter
 from datetime import date, timedelta
+from itertools import product
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 import duckdb
@@ -1777,7 +1778,8 @@ def load_base(tmp, ref, name="data_utils.py"):
     return mod, src
 
 
-CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return"}
+CHANGED = {"isin_dedup_sql", "filter_returns", "LtpExits", "get_benchmark_return",
+           "LOCAL_INDEX_BENCHMARKS", "LOCAL_INDEX_NAMES", "get_local_benchmark"}
 LTP_CHANGED = {"__init__", "fill", "_last_bars", "provenance", "results_block"}
 # query_parquet's new timeout default, the limit it no longer passes on, and their docstring lines: the only
 # edits it may carry
@@ -1792,8 +1794,8 @@ QUERY_PARQUET_EDITS = (("limit=1000000, timeout=", "limit=None, timeout="),
 
 
 def ast_failures(base_src):
-    """Every function, class and constant of BASE's data_utils is unchanged, except the four that
-    gained a default-off kwarg (and in LtpExits only the methods that carry it). get_benchmark_return's
+    """Compare BASE's definitions except the benchmark changes checked in benchmark_identity_failures
+    and four functions that gained a default-off kwarg (in LtpExits only the methods that carry it). get_benchmark_return's
     exit_offset_days and LtpExits' end_date and results_block fractions come from the run window
     (scripts/test_run_window.py checks them off). query_parquet's timeout now defaults to None
     (scripts/test_cr_client_resources.py checks it), its limit is ignored (scripts/test_cr_client_row_limit.py
@@ -1827,6 +1829,22 @@ def ast_failures(base_src):
     if not imp(old) <= imp(new):
         f.append("an import was removed")
     return f
+
+
+def benchmark_identity_failures(base):
+    """Pin every earlier symbol and name, including the lookup for single and grouped markets."""
+    added = {"MIL": "FTSEMIB.MI", "TLV": "^TA125.TA"}
+    failures = []
+    if du.PREVIOUSLY_SPY != added or du.LOCAL_INDEX_BENCHMARKS != base.LOCAL_INDEX_BENCHMARKS | added:
+        failures.append("unexpected benchmark symbols")
+    if du.LOCAL_INDEX_NAMES != base.LOCAL_INDEX_NAMES | {"FTSEMIB.MI": "FTSE MIB", "^TA125.TA": "TA-125"}:
+        failures.append("unexpected benchmark names")
+    markets = (base.LOCAL_CURRENCY.keys() | base.LOCAL_INDEX_BENCHMARKS.keys() | {"UNKNOWN"}) - added.keys()
+    for size in (1, 2):
+        for group in product(sorted(markets), repeat=size):
+            if du.get_local_benchmark(group) != base.get_local_benchmark(group):
+                failures.append(f"benchmark changed for {group}")
+    return failures
 
 
 def dedup_identity_failures(base):
@@ -5417,6 +5435,7 @@ def base_checks(expect, ref):
     with tempfile.TemporaryDirectory() as tmp:
         base, base_src = load_base(tmp, ref)
         for name, failures in (("ast identity", ast_failures(base_src)),
+                               ("benchmark selection", benchmark_identity_failures(base)),
                                ("isin_dedup_sql(twin_key=False) identity", dedup_identity_failures(base)),
                                ("filter_returns default identity (10,000 random books)", filter_identity_failures(base)),
                                ("LtpExits(traded_only=False) identity", ltp_identity_failures(base))):
