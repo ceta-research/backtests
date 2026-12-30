@@ -36,17 +36,17 @@ South Africa is the one exception: no local index in the data, so it is scored a
 
 **Execution:** next-day close after the January signal (market-on-close).
 
-**Transaction costs:** size-tiered one-way by market cap, applied round-trip: 0.1% above $10B,
-0.3% for $2-10B, 0.5% below $2B.
+**Transaction costs.** Each entry and exit costs 0.1% for a market cap of $10B or more,
+0.3% from $2B to under $10B and 0.5% below $2B. New runs convert both thresholds to the
+leg's currency at a [fixed rate per exchange](../METHODOLOGY.md#transaction-costs).
 
 **Known gaps (see the content REVIEW.md for the full audit):**
 - The universe does **not** exclude financials. EV/EBITDA does not describe a bank, whose
   liabilities are part of the operating business, and EBITDA skips net interest income. The
   live screens in `screen.py` and the published content drop the sector; the backtest never did.
-- `tiered_cost()` is called without `fx_per_usd`, so non-US holdings are tiered on
-  local-currency market caps against USD thresholds. Japan, India, Korea and Taiwan all land in
-  the cheapest tier when most of their holdings belong in the most expensive one, worth roughly
-  0.4-0.8pp of CAGR per year on those markets.
+- The committed results used `tiered_cost()` without `fx_per_usd`. Comparing local market
+  caps with dollar thresholds put many holdings in Japan, India, Korea and Taiwan in the
+  cheapest tier. That can understate round-trip costs by 0.4 to 0.8 percentage points.
 
 ## Academic Reference
 

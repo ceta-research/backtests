@@ -45,6 +45,7 @@ FX_PER_USD = {
     "MIL": 0.92, "BME": 0.92,
     "SIX": 0.88,                            # CHF
     "STO": 10.9, "OSL": 10.9,               # SEK / NOK
+    "WSE": 4.0,                             # PLN
     # Asia-Pacific
     "BSE": 83.0, "NSE": 83.0,               # INR
     "SHZ": 7.25, "SHH": 7.25,               # CNY
