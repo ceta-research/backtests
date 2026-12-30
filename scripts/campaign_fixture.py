@@ -235,7 +235,7 @@ def graham_cache(con, figure):
         SELECT symbol, filing_epoch, reportedCurrency AS reported_ccy, 1::DOUBLE AS shares,
                greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close,
                NULL::DOUBLE AS year_adj, NULL::DOUBLE AS next_count,
-               NULL::STRUCT(day BIGINT, ratio DOUBLE)[] AS splits
+               NULL::STRUCT(day BIGINT, ratio DOUBLE, count DOUBLE)[] AS splits
         FROM metrics_cache GROUP BY 1, 2, 3""")
 
 

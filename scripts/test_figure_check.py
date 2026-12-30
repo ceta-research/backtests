@@ -107,6 +107,15 @@ CASES = {
     # a second metric row of the next year whose cap is no number
     **{f"STEP{k}": ({**PRESPLIT, "splits": [("entry", 0, 4, 1)], "next": [(NEXT_FY, 125e6), (NEXT_FY, v)]}, IN)
        for k, v in (("INF", INF), ("NAN", NAN))},
+    # a next year that ended before the split can't show it; the first year to end on its day or later can
+    **{f"STEPOVER{k}": ({**PRESPLIT, "splits": [("entry", after, 4, 1)], "next": [(-21, 125e6), *third]}, want)
+       for k, after, third, want in (("", -5, (), OUT), ("4", -5, [(345, 500e6)], OUT), ("1", -5, [(345, 125e6)], IN),
+                                     ("SAME", -21, (), IN), ("ENTRY", 0, (), OUT))},
+    # a split still to come: the next year decides, whatever a later one shows
+    **{f"STEPAHEAD{k}": ({**PRESPLIT, "splits": [("entry", 1, 4, 1)], "next": [(-21, 125e6), (345, cap)]}, IN)
+       for k, cap in (("1", 125e6), ("4", 500e6))},
+    **{f"STEPAHEAD{n}": ({**PRESPLIT, "splits": [("entry", 1, 4, 1)], "next": [(days(n), 125e6)]}, want)
+       for n, want in ((540, IN), (541, OUT))},
     "STEPABSENT": ({**PRESPLIT, "splits": [("entry", 0, 4, 1)], "next": [(THIRD_FY, 125e6)]}, OUT),
     **{f"STEP{n}": ({**PRESPLIT, "splits": [("entry", 0, 4, 1)], "next": [(days(n), 125e6)]}, want)
        for n, want in ((540, IN), (541, OUT))},
@@ -253,7 +262,9 @@ class Source:
         self.fy(sym, spec, fy)
         if "older" in s:
             self.fy(sym, s["older"], OLD_FY)
-        for d, cap, *close in s.get("next", ()):
+        entry = (day or DAY[self.topic]) + timedelta(days=1)
+        for d, cap, *close in s.get("next", ()):        # d: a date, or days from the entry
+            d = entry + timedelta(days=d) if isinstance(d, int) else d
             self.fy(sym, {**spec, "cap": cap}, d)
             if close != [None]:
                 self.bar(sym, d, 5.0)
@@ -268,7 +279,6 @@ class Source:
             self.fy(sym, s["quarter"], fy, period="Q4")
         for d, close, adj in s["bars"]:
             self.bar(sym, d + (fy - FY), close, adj)
-        entry = (day or DAY[self.topic]) + timedelta(days=1)
         self.bar(sym, entry, s["price"])
         base = {"entry": entry, "fy": fy}
         for start, after, close in s.get("moves", ()):
@@ -494,18 +504,24 @@ MUTANTS = {
                          "SPLITDIV: out"),
     "a NaN or infinite adjClose": (BOTH, [("CASE WHEN isfinite(c.year_adj) THEN c.year_adj END", "c.year_adj")],
                                    "SPLITNAN: out"),
-    "the next year unread": (BOTH, [(" AND (next_count IS NULL OR next_count >= by_cap * sqrt(since))", "")], "STEP1: out"),
-    "a next year needed": (BOTH, [("(next_count IS NULL OR next_count", "(next_count")], "SPLITON: in"),
-    "a step over the root only": (BOTH, [("next_count >= by_cap", "next_count > by_cap")], "STEP2: in"),
-    "a step just under the root": (BOTH, [("next_count >= by_cap", "next_count >= 0.99 * by_cap")], "STEPUNDER: out"),
+    "the next year unread": (BOTH, [(" AND (later_count IS NULL OR later_count >= by_cap * sqrt(since))", "")], "STEP1: out"),
+    "a next year needed": (BOTH, [("(later_count IS NULL OR later_count", "(later_count")], "SPLITON: in"),
+    "a step over the root only": (BOTH, [("later_count >= by_cap", "later_count > by_cap")], "STEP2: in"),
+    "a step just under the root": (BOTH, [("later_count >= by_cap", "later_count >= 0.99 * by_cap")], "STEPUNDER: out"),
     "a next year without a cap": (BOTH, [("CASE WHEN k.marketCap > 0", "CASE WHEN k.marketCap >= 0")], "STEPNONE: in"),
-    "the year before as the next": (BOTH, [("LEAD(count)", "LAG(count)")], "STEP1: out"),
-    "the next year with a count": (BOTH, [("                  GROUP BY k.symbol, k.dateEpoch)", "                  GROUP BY"
-                                           " k.symbol, k.dateEpoch HAVING count IS NOT NULL)")], "STEPGAP: in"),
+    "the year before as the next": (BOTH, [("LEAD(count)", "LAG(count)")], "STEPAHEAD1: out"),
+    "the next year for a past split": (BOTH, [("THEN split.count ELSE next_count", "THEN next_count ELSE next_count")], "STEPOVER: in"),
+    "the year after a coming split": (BOTH, [("THEN split.count ELSE next_count", "THEN split.count ELSE split.count")],
+                                      "STEPAHEAD4: out"),
+    "a split on the entry day to come": (BOTH, [("split.day <= trade_epoch", "split.day < trade_epoch")], "STEPOVERENTRY: in"),
+    "a split the day after passed": (BOTH, [("split.day <= trade_epoch", "split.day <= trade_epoch + 86400")], "STEPAHEAD4: out"),
+    "a year ending on the split's day unread": (BOTH, [("p.day <= n.filing_epoch", "p.day < n.filing_epoch")], "STEPOVERSAME: out"),
+    "the next year with a count": (BOTH, [("WHERE k.period = 'FY' AND k.symbol IN", "WHERE k.period = 'FY' AND"
+                                           " k.marketCap > 0 AND k.symbol IN")], "STEPGAP: in"),
     "a next year at any distance": (BOTH, [("<= {FIGURE_NEXT_YEAR_DAYS * 86400}", "> 0")], "STEPABSENT: in"),
     "a next year 539 days on": (BOTH, [("FIGURE_NEXT_YEAR_DAYS = 540", "FIGURE_NEXT_YEAR_DAYS = 539")], "STEP540: out"),
     "a next year 541 days on": (BOTH, [("FIGURE_NEXT_YEAR_DAYS = 540", "FIGURE_NEXT_YEAR_DAYS = 541")], "STEP541: in"),
-    "another metric row's count": ((NET,), [("next_count >= by_cap * sqrt(since)", "next_count >= (SELECT MAX(m.cap) FROM"
+    "another metric row's count": ((NET,), [("later_count >= by_cap * sqrt(since)", "later_count >= (SELECT MAX(m.cap) FROM"
                                              " (SELECT symbol AS s, filing_epoch AS f, marketCap AS cap FROM metrics_cache) m"
                                              " WHERE m.s = symbol AND m.f = filing_epoch) / 20 * sqrt(since)")], "STEPTWIN: in"),
     "a bar between the two days": (BOTH, [("CASE WHEN isfinite(c.year_adj) THEN c.year_adj END AS year_adj",
@@ -522,7 +538,7 @@ MUTANTS = {
     "a tie to the later split": (BOTH, [("b.year_adj), u.s.day)", "b.year_adj), -u.s.day)")], "SPLITEVEN: out"),
     "a zero denominator": (BOTH, [("AND denominator > 0 AND", "AND")], "SPLITBAD0: in"),
     "an infinite numerator": (BOTH, [(" AND isfinite(numerator)", "")], "SPLITBADINF: in"),
-    "the last product": (BOTH, [("arg_min(u.s.ratio, (GREATEST(", "arg_max(u.s.ratio, (GREATEST(")], "SPLITNEXT: in"),
+    "the last product": (BOTH, [("arg_min(u.s, (GREATEST(", "arg_max(u.s, (GREATEST(")], "SPLITNEXT: in"),
     "each split alone": (BOTH, [("product(s.ratio) OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy ORDER BY s.day)",
                                  "s.ratio")], "SPLITTWO: in"),
     "a split passed at the entry only": (BOTH, [("FIGURE_SPLIT_AHEAD_DAYS = 365", "FIGURE_SPLIT_AHEAD_DAYS = 364")],
