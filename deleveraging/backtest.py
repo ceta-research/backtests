@@ -42,6 +42,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (LagRule, LAG_RULES_V3_LISTED, newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
@@ -106,7 +107,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     Populates tables:
         universe(symbol VARCHAR)
         ratios_cache(symbol, debtToEquityRatio, reportedCurrency, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
 
@@ -163,7 +164,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
               AND {sym_filter_sql}
         """, "financial ratios (D/E ratio)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -178,6 +179,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         print(f"    -> {count} rows")
 
     lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -272,7 +274,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    floor = "km.cap_used > ?"
+    floor = checked_floor_sql(target_date, "km.cap_used > ?")
     candidates = _candidates_sql(floor)
     dates = [target_epoch, oldest_epoch, target_epoch]
     filters = [DE_CURRENT_MIN, ROE_MIN, mktcap_min]
@@ -289,7 +291,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, figures=
     record_unpaired(guard, con, _candidates_sql(floor, unpaired=True), dates + filters, target_date)
     if dc is not None:
         dc.twins(con, candidates, params, target_date, offset_days, MIN_ENTRY_PRICE, [row[0] for row in rows])
-        dc.caps(con, _candidates_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min)
+        dc.caps(con, _candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), params + [mktcap_min], target_date, mktcap_min)
     return rows if figures else [row[:2] for row in rows]
 
 

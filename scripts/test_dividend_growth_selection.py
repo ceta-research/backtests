@@ -152,6 +152,7 @@ def warehouse():
                         [s, d.isoformat(), ep(d), (d + timedelta(days=lag)).isoformat()])
         for day in (D20 - timedelta(days=365), D20 + timedelta(days=1), D21 + timedelta(days=1)):
             src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 50.0, 50.0, 1e6)", [s, day.isoformat(), ep(day)])
+    src.execute("ALTER TABLE key_metrics ADD COLUMN reportedCurrency VARCHAR DEFAULT 'USD'")
     return src
 
 
@@ -223,7 +224,7 @@ MUTANTS = {
                                      "UNIVERSE_RULES = __import__('data_utils').UNIVERSE_RULES_V4"),
     "no payout cap": ("AND fr.dividendPayoutRatio <= ?", "AND ? IS NOT NULL"),
     "no FCF test": ("AND cf.freeCashFlow > ?", "AND ? IS NOT NULL"),
-    "no size floor": ('_passing_sql("km.cap_used > ?")', '_passing_sql("? IS NOT NULL")'),
+    "no size floor": ('_passing_sql(checked_floor_sql(target_date, "km.cap_used > ?"))', '_passing_sql("? IS NOT NULL")'),
     "the screen reads the vendor's verdicts": (
         'rows += [(s, y, int(v[0])) for y, v in self.lines[s]["years"].items() if v[0] is not None]',
         'rows += [(s, y, int(v[1])) for y, v in self.lines[s]["years"].items() if v[1] is not None]'),

@@ -34,6 +34,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         generate_rebalance_dates, RunWindow, filter_returns,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
@@ -150,6 +151,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
                                                 " reportedCurrency VARCHAR, filing_epoch BIGINT")
     print(f"    -> {count:,} rows")
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 3. Prices (only at rebalance dates + 11-day windows)
     print("  Fetching prices...")
@@ -213,16 +215,16 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
 
     candidates = f"""
         WITH metrics AS (
-            SELECT symbol, cashConversionCycle AS ccc, marketCap, filing_epoch, reportedCurrency
+            SELECT symbol, cashConversionCycle AS ccc, marketCap, reportedCurrency AS cap_ccy, filing_epoch, reportedCurrency
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
-        {year_chain_sql("metrics", ("marketCap", "ccc"), "marketCap DESC NULLS LAST, ccc DESC NULLS LAST", 1)}
+        {year_chain_sql("metrics", ("marketCap", "ccc", "cap_ccy"), "marketCap DESC NULLS LAST, ccc DESC NULLS LAST", 1)}
         SELECT c.symbol, c.ccc_0 AS ccc, c.ccc_1 AS ccc_prior, c.ccc_0 - c.ccc_1 AS ccc_change,
                c.marketCap_0 AS marketCap, c.prior_guard
         FROM year_chain c
         JOIN universe u ON c.symbol = u.symbol
-        WHERE c.marketCap_0 > ?
+        WHERE isfinite(c.marketCap_0) AND c.marketCap_0 > ? * floor_fx(c.cap_ccy_0, {target_epoch})
           AND c.ccc_0 IS NOT NULL
     """
     params = [target_epoch, mktcap_min]

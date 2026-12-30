@@ -45,6 +45,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
@@ -108,7 +109,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 
     Populates tables:
         universe(symbol VARCHAR)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, priceToSalesRatio, grossProfitMargin,
                      operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -168,7 +169,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     # Every FY filing, passing or not: screen_stocks tests each company's LATEST one.
     queries = [
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap, dateEpoch as filing_epoch, period
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency, dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
               AND returnOnEquity IS NOT NULL
@@ -192,6 +193,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 4. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -244,11 +246,11 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
 
     # Latest FY filing first, THEN the six tests: testing first kept a name on its last passing filing.
-    candidates = """
+    candidates = f"""
         WITH m AS (
-            SELECT symbol, returnOnEquity, marketCap, filing_epoch,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         r AS (
@@ -268,7 +270,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
           AND r.grossProfitMargin > ?
           AND r.operatingProfitMargin > ?
           AND m.returnOnEquity > ?
-          AND m.marketCap > ?
+          AND isfinite(m.marketCap) AND m.marketCap > ? * floor_fx(m.reportedCurrency, {target_epoch})
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""

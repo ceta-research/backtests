@@ -88,7 +88,8 @@ REGIONAL_RISK_FREE_RATES = {
 
 # Market cap thresholds by exchange (local currency)
 #
-# FMP stores marketCap in LOCAL CURRENCY, not USD. These thresholds are set to
+# key_metrics.marketCap uses the filing's reportedCurrency. These thresholds use
+# the exchange's currency, which can differ. The thresholds are set to
 # capture liquid mid-to-large cap stocks appropriate for each market structure.
 #
 # Target: ~$200-500M USD-equivalent for standard strategies
@@ -267,26 +268,25 @@ def floor_rules(exchanges):
 
 
 def get_mktcap_threshold(exchanges, use_low_threshold=False):
-    """Get market cap threshold (local currency) for given exchanges.
+    """Get the market cap threshold for the given exchanges.
 
-    FMP stores marketCap in local currency. Returns threshold in the
-    appropriate currency for the exchange(s) being backtested.
+    The threshold uses the exchange's major currency. A key_metrics cap
+    uses the company's reporting currency, which can differ.
 
     Args:
         exchanges: list[str] or None - exchange codes (e.g. ["BSE", "NSE"])
         use_low_threshold: bool - use low threshold map (for asset-growth, stock-split)
 
     Returns:
-        int - threshold in local currency
+        int - threshold in the exchange's major currency, or USD for the fallback
         Examples: 1_000_000_000 for NYSE ($1B USD)
                   20_000_000_000 for BSE (₹20B ≈ $240M USD)
                   10_000_000_000 for JSE (R10B ≈ $550M USD)
 
     Logic:
-        1. If global mode (exchanges=None), use $1B USD default
-        2. If single exchange, use exchange-specific threshold
-        3. If multiple exchanges, use min() (most conservative filter)
-        4. If exchange unknown, default to 1B local (assumes USD-like scale)
+        Global mode and unknown exchanges use USD 1B, or USD 500M with use_low_threshold.
+        For multiple exchanges, take the smallest amount. data_utils.floor_currency
+        resolves its currency, breaking ties by exchange code.
     """
     threshold_map = MKTCAP_THRESHOLD_MAP_LOW if use_low_threshold else MKTCAP_THRESHOLD_MAP
     default = 500_000_000 if use_low_threshold else 1_000_000_000

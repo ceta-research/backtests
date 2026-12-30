@@ -348,6 +348,75 @@ def get_local_currency(exchanges):
     return None
 
 
+def floor_currency(exchanges, thresholds=None, default=1_000_000_000):
+    """Currency of the minimum threshold, breaking ties by exchange code. The fallback floor is in USD."""
+    if thresholds is None:
+        from cli_utils import MKTCAP_THRESHOLD_MAP
+        thresholds = MKTCAP_THRESHOLD_MAP
+    if not exchanges:
+        return "USD"
+    exchange = min(exchanges, key=lambda e: (thresholds.get(e, default), e))
+    if exchange not in thresholds:
+        return "USD"
+    return {**LOCAL_CURRENCY, "HEL": "EUR", "BRU": "EUR", "MEX": "MXN", "BMV": "MXN"}[exchange]
+
+
+def load_floor_fx(client, con, exchanges, dates, verbose=False, *, thresholds=None, default=1_000_000_000):
+    """For each screen day, price one unit of the size floor in each FY reporting currency.
+
+    An exchange floor is in major units even on pence lines. Cross through USD at the last
+    close in the seven days before the screen. A missing side leaves no usable threshold.
+    Keep the cap itself in reporting units for ratios, ranking, cost inputs and check M.
+    """
+    local = floor_currency(exchanges, thresholds, default)
+    con.execute("SET VARIABLE floor_ccy = ?", [local])
+    foreign = [c for c, in con.execute("""
+        SELECT DISTINCT reportedCurrency FROM metrics_cache
+        WHERE reportedCurrency <> ? AND regexp_full_match(reportedCurrency, '[A-Z]{3}')
+        ORDER BY 1""", [local]).fetchall()]
+    con.execute("SET VARIABLE floor_reporters = ?", [foreign])
+    # No foreign rows means no FX query, even when the exchange doesn't use USD.
+    days = sorted({utc_epoch(d) for d in dates})
+    con.execute("CREATE OR REPLACE TEMP TABLE floor_rates(day_epoch BIGINT, rates MAP(VARCHAR, DOUBLE))")
+    if foreign and days:
+        pairs = _sql_list("USD" + c for c in sorted({local, *foreign} - {"USD"}))
+        week = 7 * 86400
+        windows = " OR ".join(f"(dateEpoch >= {d - week} AND dateEpoch < {d})" for d in days)
+        con.execute("DROP TABLE IF EXISTS _floor_quotes")
+        n = query_parquet(client, f"""
+            SELECT substr(symbol, 4) AS ccy, dateEpoch::BIGINT AS fx_epoch, max(close)::DOUBLE AS per_usd
+            FROM forex_prices_daily
+            WHERE symbol IN ({pairs}) AND close > 0 AND isfinite(close)
+              AND ({windows})
+            GROUP BY symbol, dateEpoch""", con, "_floor_quotes", verbose=verbose)
+        refuse_cut(client, "The plan's row cap cut the size floor's FX rates.")
+        if n:
+            con.execute(f"""
+                INSERT INTO floor_rates
+                WITH days AS (SELECT unnest(?::BIGINT[]) AS day_epoch),
+                rates AS (
+                    SELECT day_epoch, ccy, arg_max(per_usd, fx_epoch) AS rate
+                    FROM days JOIN _floor_quotes ON fx_epoch >= day_epoch - {week} AND fx_epoch < day_epoch
+                    GROUP BY day_epoch, ccy
+                    UNION ALL SELECT day_epoch, 'USD', 1.0 FROM days
+                )
+                SELECT r.day_epoch, map(list(r.ccy), list(r.rate / l.rate))
+                FROM rates r JOIN rates l ON l.day_epoch = r.day_epoch AND l.ccy = ?
+                WHERE isfinite(r.rate / l.rate) AND r.rate / l.rate > 0
+                GROUP BY r.day_epoch""", [days, local])
+        con.execute("DROP TABLE _floor_quotes")
+    con.execute("""
+        CREATE OR REPLACE TEMP MACRO floor_fx(src_ccy, decision_epoch) AS
+            CASE WHEN src_ccy = getvariable('floor_ccy') THEN 1.0
+                 ELSE (SELECT rates FROM floor_rates WHERE day_epoch = decision_epoch)[src_ccy] END""")
+
+
+def checked_floor_sql(day, clause):
+    """Every parameter in the checked cap's pass or failure clause is the same local floor."""
+    threshold = f"(? * floor_fx(km.reportedCurrency, {utc_epoch(day)}))"
+    return "isfinite(km.marketCap) AND " + clause.replace("?", threshold)
+
+
 def get_local_benchmark(exchanges):
     """Get the local currency index symbol for a set of exchanges.
 
@@ -2669,9 +2738,11 @@ def empty_cap_check(con):
     con.execute(CAP_CHECK_DDL)
 
 
-def cap_check_sql(sym_filter_sql, mktcap_min, date_ranges, cfg=DATA_CHECKS_V1, require_roe=True):
-    """Check M's server query: the inputs for every FY key_metrics row over the leg's floor, by default only the
-    rows with a returnOnEquity, as the topics ranking on ROE fetch their metrics; require_roe=False reads every row.
+def cap_check_sql(sym_filter_sql, mktcap_min, date_ranges, cfg=DATA_CHECKS_V1, require_roe=True, *, extra_floors=""):
+    """Build check M's query for FY key_metrics rows above the unconverted floor.
+
+    With floor FX enabled, extra_floors also admits every positive cap reported in a different
+    currency from the floor. Both groups require returnOnEquity unless require_roe is False.
 
     Per (symbol, FY period end): marketCap, the same FY's net income, EPS and weighted shares, the
     last `bars` stock_eod dates up to the period end, one row per date with the traded row kept
@@ -2702,10 +2773,13 @@ def cap_check_sql(sym_filter_sql, mktcap_min, date_ranges, cfg=DATA_CHECKS_V1, r
     st_lo, st_hi = (float(v) for v in c["share_step"])
     days = lambda col: " OR ".join(f"({col} >= '{a}' AND {col} <= '{b}')" for a, b in date_ranges) or "FALSE"
     roe = " AND returnOnEquity IS NOT NULL" if require_roe else ""
+    size = f"marketCap > {float(mktcap_min)}"
+    if extra_floors:
+        size = f"({size} OR {extra_floors})"
     return f"""
         WITH RECURSIVE km AS (
             SELECT symbol, CAST(dateEpoch AS BIGINT) AS fe, marketCap FROM key_metrics
-            WHERE period = 'FY'{roe} AND marketCap > {float(mktcap_min)}
+            WHERE period = 'FY'{roe} AND {size}
               AND {sym_filter_sql}
             QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, dateEpoch ORDER BY marketCap DESC) = 1),
         inc AS (
@@ -2918,6 +2992,10 @@ def apply_cap_rule(con, cfg=DATA_CHECKS_V1, inputs="cap_inputs"):
                       " GROUP BY symbol, filing_epoch HAVING COUNT(*) > 1)").fetchone()[0]
     if dup:
         raise AssertionError(f"cap_check has {dup} duplicate (symbol, filing_epoch) keys: the floors would fan out")
+    return _cap_counts(con)
+
+
+def _cap_counts(con):
     n, flagged = con.execute("SELECT COUNT(*), COUNT(*) FILTER (WHERE rule <> 'stands') FROM cap_check").fetchone()
     # an unchecked row keeps FMP's cap, so it never fails a floor and leaves no cap event: listed here
     unchecked = [{"symbol": s, "fy": utc_date(fe).isoformat(), "cap": cap, "pf": _sig(pf), "pf_source": src,
@@ -2933,14 +3011,21 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
                    metrics_table="metrics_cache", require_roe=True):
     """Check M for a leg: one server query (cap_check_sql), then apply_cap_rule() into cap_check.
 
-    metrics_table (symbol, marketCap, filing_epoch: the topic's FY key_metrics) bounds the bar scans
-    to the lookback before each FY period end over the floor. require_roe: cap_check_sql's, False for a topic
-    whose metrics keep the rows with no returnOnEquity. Returns apply_cap_rule()'s counts.
+    The bar scans look back from each known FY period end in metrics_table where the cap
+    exceeds the unconverted floor. With floor FX enabled, the scans also cover all positive
+    foreign-currency caps, even below that cutoff. The returned cap_rows_checked counts both
+    groups once per symbol and period end. Pass require_roe=False to keep rows without ROE.
     """
+    # M can borrow a factor from another year. Keep all positive foreign filings
+    # in its evidence so that adding a later FX rate can't change an earlier check.
+    # Without a floor FX cache, historical callers keep the original check.
+    foreign = con.execute("SELECT getvariable('floor_reporters')").fetchone()[0]
+    extra = f"(marketCap > 0 AND reportedCurrency IN ({_sql_list(foreign)}))" if foreign else ""
     look = timedelta(days=int(cfg["cap"]["lookback_days"]))
     ranges = []
-    for (fe,) in con.execute(f"SELECT DISTINCT filing_epoch FROM {metrics_table} WHERE marketCap > ?"
-                             " ORDER BY 1", [float(mktcap_min)]).fetchall():
+    size = "marketCap > ?" + (f" OR {extra}" if extra else "")
+    for (fe,) in con.execute(f"SELECT DISTINCT filing_epoch FROM {metrics_table}"
+                             f" WHERE filing_epoch IS NOT NULL AND ({size}) ORDER BY 1", [float(mktcap_min)]).fetchall():
         hi = utc_date(fe)
         if ranges and hi - look <= ranges[-1][1] + timedelta(days=1):
             ranges[-1][1] = max(ranges[-1][1], hi)
@@ -2949,12 +3034,24 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
     con.execute(CAP_INPUTS_DDL)
     if ranges:
         con.execute("DROP TABLE cap_inputs")
-        sql = cap_check_sql(sym_filter_sql, mktcap_min, [(a.isoformat(), b.isoformat()) for a, b in ranges], cfg,
-                            require_roe=require_roe)
+        dated = f"dateEpoch IS NOT NULL AND ({sym_filter_sql})"
+        sql = cap_check_sql(dated, mktcap_min, [(a.isoformat(), b.isoformat()) for a, b in ranges], cfg,
+                            require_roe=require_roe, extra_floors=extra)
         if not query_parquet(client, sql, con, "cap_inputs", verbose=verbose, limit=5000000, timeout=600,
                              memory_mb=16384, threads=6):
             con.execute("DROP TABLE cap_inputs")   # query_parquet's empty placeholder has no columns
             con.execute(CAP_INPUTS_DDL)
+        refuse_cut(client, "The plan's row cap cut the market-cap checks.")
+    if extra and con.execute("SELECT 1 FROM cap_inputs WHERE market_cap <= ? LIMIT 1", [mktcap_min]).fetchone():
+        # M borrows evidence across years and siblings. Keep the extra rows' own checks,
+        # then restore the historical input set for the other checks and T's sibling test.
+        apply_cap_rule(con, cfg)
+        con.execute("CREATE TEMP TABLE extra_checks AS SELECT * FROM cap_check WHERE market_cap <= ?", [mktcap_min])
+        con.execute("DELETE FROM cap_inputs WHERE market_cap <= ?", [mktcap_min])
+        apply_cap_rule(con, cfg)
+        con.execute("INSERT INTO cap_check FROM extra_checks")
+        con.execute("DROP TABLE extra_checks")
+        return _cap_counts(con)
     return apply_cap_rule(con, cfg)
 
 
@@ -5282,8 +5379,8 @@ def latest_fy_sql(table, columns, order, age=None, *, alias="", join=""):
 def checked_metrics_sql(*figures, age=None):
     """The km SELECT. Rank by raw cap then the requested figures before testing check M's cap_used."""
     cols = "".join(f"m.{name}, " for name in figures)
-    order = ", ".join(f"m.{name} DESC NULLS LAST" for name in ("marketCap", *figures))
-    return latest_fy_sql("metrics_cache", f"{cols}m.marketCap, m.filing_epoch, {cap_used_sql()} AS cap_used",
+    order = ", ".join(f"m.{name} DESC NULLS LAST" for name in ("marketCap", *figures, "reportedCurrency"))
+    return latest_fy_sql("metrics_cache", f"{cols}m.marketCap, m.reportedCurrency, m.filing_epoch, {cap_used_sql()} AS cap_used",
                          order, age, alias="m",
                          join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
 

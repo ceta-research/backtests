@@ -157,7 +157,7 @@ The two selection fixes drive the large moves, and no run isolates one change fr
 
 ## Market Cap Floors
 
-From `MKTCAP_THRESHOLD_MAP` in `cli_utils.py`. The floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
+The floors below come from `MKTCAP_THRESHOLD_MAP` in `cli_utils.py`. The committed books compared the filing's market cap directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size.
 
 | Market | Floor (local currency) |
 |--------|------------------------|

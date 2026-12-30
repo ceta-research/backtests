@@ -320,6 +320,8 @@ def july_source(topic):
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES:
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
+    if topic != DOGS:
+        src.execute("UPDATE key_metrics SET reportedCurrency = 'USD' WHERE symbol = 'XCCY'")
     trade_before(src, JULY_PRE)
     src.execute("UPDATE stock_eod SET volume = 0 WHERE symbol = 'BBB' AND date = ?", [cf.BAR])
     src.execute("UPDATE financial_ratios SET dividendYield = NULL WHERE symbol = 'NULLY'")
@@ -610,7 +612,8 @@ def rows_listed(topic, src):
         bump(src, table, col, step)
     # fy_shifted moves the row to FY_SHIFT days before the day
     src.execute("INSERT INTO key_metrics (symbol, period, date, dateEpoch, returnOnEquity, returnOnInvestedCapital,"
-                " freeCashFlowYield, cashConversionCycle, marketCap) VALUES ('LATE', 'FY', ?, ?, 0, 0, 0.1, 60, 5e9)",
+                " freeCashFlowYield, cashConversionCycle, marketCap, reportedCurrency)"
+                " VALUES ('LATE', 'FY', ?, ?, 0, 0, 0.1, 60, 5e9, 'USD')",
                 [days[0], cf.ep(days[0])])
     funds(src, "FUND")
     trade_before(src, tuple(d - timedelta(days=1) for d in days if d - timedelta(days=1) not in JULY_PRE) + OFF_BARS)
@@ -785,18 +788,25 @@ EDGE = {"EDGI": 0.999, "EDGO": 1.0}     # price / figure on every filing: EDGI i
 ODD_PX = 10.0                   # the odd lines' price: a ratio of 0.1, ahead of every plain line
 
 
+def add_euro_closes(src, days):
+    """Keep EUR filers eligible on each historical comparison date."""
+    for day in days:
+        prior = day - timedelta(days=1)
+        src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [prior, cf.ep(prior)])
+
+
 def graham_source(topic):
     """campaign_fixture's warehouse for a Graham topic, its figure 100 a share on every filing, so a 50.0 line sits
     at 0.5: BUMPS' lines' figure 10 higher a step on FY2014 only; on NYSE EURR (quoted in dollars, reporting euros:
-    USDEUR 0.9 on each compared day, so 0.45), CHFR (reporting francs, no USDCHF within a week: out), EDGE's pair,
+    USDEUR 0.9 on each compared day, so 0.45), CHFR (quoted in francs, no USDCHF within a week: out), EDGE's pair,
     UFLR (a 40M cap, under both floors), COG and the six odd lines (three on NASDAQ) at ODD_PX; GRAHAM_FUND a fund.
     Every line trades at its BAR close on each compared day (its signal bar) and on the day before (the screen's
     traded test). Its FY rows are fy_shifted."""
     src = cf.source_db()
     col, days = GRAHAM_COL[topic], GRAHAM_DAYS[topic]
-    for sym, ccy, cap in (("EURR", "EUR", 5e9), ("CHFR", "CHF", 5e9), ("EDGI", "USD", 5e9), ("EDGO", "USD", 5e9),
+    for sym, ccy, cap in (("EURR", "EUR", 5e9), ("CHFR", "USD", 5e9), ("EDGI", "USD", 5e9), ("EDGO", "USD", 5e9),
                           ("UFLR", "USD", 40e6), (COG, "USD", 5e9)):
-        add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", "USD", cap)
+        add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", "CHF" if sym == "CHFR" else "USD", cap)
         src.execute("UPDATE key_metrics SET reportedCurrency = ? WHERE symbol = ?", [ccy, sym])
     for sym, prof in cf.odd_kinds("GNET"):
         add_line(src, sym, prof.get("exchange", "NYSE"), "US", f"US00{sym.replace('-', ''):0<5}01", "USD", 5e9,
@@ -804,6 +814,7 @@ def graham_source(topic):
     for sym, ratio in EDGE.items():
         src.execute(f"UPDATE key_metrics SET {col} = ? WHERE symbol = ?", [50.0 / ratio, sym])
     bump(src, "key_metrics", col, 10.0)
+    add_euro_closes(src, days)
     for day in days:
         src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [day, cf.ep(day)])
     trade_before(src, days + tuple(d - timedelta(days=1) for d in days))
@@ -1190,6 +1201,10 @@ def priced_source(topic, mod):
     invested and not."""
     src = cf.clone(source(topic))
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
+    if topic in GRAHAM:
+        add_euro_closes(src, grid)
+    if topic == RY:   # the guard also counts early filings with no prior pair
+        add_euro_closes(src, du.generate_rebalance_dates(2000, TYPED_END, "annual", [7]))
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
     if getattr(mod, "LAG_RULES", {}).get("first_bar"):
         add_bars(src, syms, [(cf.FYS[0], 50.0)])   # listed before the first FY row is public
@@ -2316,8 +2331,8 @@ def dcf_singapore_global_failures(patch=None):
                 " ?, TRUE, 'SGD', FALSE, FALSE, FALSE, 'Co SG_OK.SI')", [sg_cap])
     src.execute("INSERT INTO cash_flow_statement (symbol, period, date, dateEpoch, freeCashFlow, reportedCurrency)"
                 " VALUES ('SG_OK.SI', 'FY', ?, ?, ?, 'SGD')", [cf.FYS[-1], cf.ep(cf.FYS[-1]), 0.30 * sg_cap])
-    src.execute("INSERT INTO key_metrics (symbol, period, date, dateEpoch, marketCap)"
-                " VALUES ('SG_OK.SI', 'FY', ?, ?, ?)", [cf.FYS[-1], cf.ep(cf.FYS[-1]), sg_cap])
+    src.execute("INSERT INTO key_metrics (symbol, period, date, dateEpoch, marketCap, reportedCurrency)"
+                " VALUES ('SG_OK.SI', 'FY', ?, ?, ?, 'SGD')", [cf.FYS[-1], cf.ep(cf.FYS[-1]), sg_cap])
     # US trades one weekday past DCF_DAY while Singapore ends on DCF_DAY, so undated --global picks DCF_DAY only
     # when Singapore participates in screen_day's common-day choice.
     add_bars(src, ["SPY", *nyse_syms],
@@ -2400,6 +2415,8 @@ def main_failures(patch=None):
         with patch(*screen_module(DELEV), screens):
             return main_failures()
     src, book = source(DELEV), live(DELEV_BOOKS[("NYSE", D)])
+    # Keep the empty leg empty after restating its one foreign cap into kronor.
+    src.execute("UPDATE key_metrics SET marketCap = 1e8 WHERE symbol = 'EEE.ST'")
     out, days, offsets = [], [], []
 
     def stub(client, legs, today=None):
@@ -2554,6 +2571,7 @@ def cyc_source():
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES + (("CAPL", 20e9, "USD", True),):
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
+    add_euro_closes(src, CYC_GRID)
     for i in range(1, 18):
         shrinker(src, f"SHR{i:02d}", "NYSE", "US", "USD")
     for i in range(1, 12):
@@ -3479,9 +3497,10 @@ MUTANTS = {
 CYC_MUTANTS = {
     "the threshold strict": cyc_text("expansion_ratio >= EXPANSION_THRESHOLD", "expansion_ratio > EXPANSION_THRESHOLD"),
     "no listing rule": cyc_text("listing_cond = campaign_listing_condition(exchanges)", 'listing_cond = ""'),
-    "the signal on the raw cap": cyc_text('floor = "km.cap_used > ?"', 'floor = "km.marketCap > ?"'),
-    "the picks on the raw cap": cyc_text('candidates = _candidates_sql("km.cap_used > ?")',
-                                         'candidates = _candidates_sql("km.marketCap > ?")'),
+    "the signal on the raw cap": cyc_text('floor = checked_floor_sql(target_date, "km.cap_used > ?")',
+                                          'floor = checked_floor_sql(target_date, "km.marketCap > ?")'),
+    "the picks on the raw cap": cyc_text('candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))',
+                                         'candidates = _candidates_sql(checked_floor_sql(target_date, "km.marketCap > ?"))'),
     "the signal a day early": functools.partial(cyc_load, then=day_off),
     "select ignoring its signal": functools.partial(cyc_load, then=blind_select),
     "run_backtest on its own gate": functools.partial(cyc_load, then=own_gate),

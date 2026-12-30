@@ -42,6 +42,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
@@ -100,7 +101,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
 
         universe(symbol VARCHAR)
         income_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
@@ -163,7 +164,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
               AND {sym_filter_sql}
         """, "income statements (revenue)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -189,6 +190,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
             con.close()
             return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 5. Prices (only at rebalance windows)
     print("  Fetching prices...")
@@ -258,9 +260,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
         ),
         {year_chain_sql("inc", ("revenue",), "revenue DESC NULLS LAST", 2)},
         met AS (
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
@@ -281,7 +283,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
         WHERE met.returnOnEquity > ?
           AND rat.debtToEquityRatio >= 0
           AND rat.debtToEquityRatio < ?
-          AND met.marketCap > ?
+          AND isfinite(met.marketCap) AND met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})
     """
     params = [target_epoch, stale_epoch, target_epoch, target_epoch, stale_epoch, ROE_MIN, DE_MAX, mktcap_min]
     picks = guarded_sql("prior_guard", candidates) + " AND growth_current > growth_prior AND growth_current > ?"

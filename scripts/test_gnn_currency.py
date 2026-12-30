@@ -151,6 +151,8 @@ E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, grahamNetNet
 
 def e2e_source():
     src = fx_source()
+    src.execute("INSERT INTO forex_prices_daily SELECT symbol, ?, ?, close FROM forex_prices_daily WHERE date = ?",
+                [D - timedelta(days=1), ep(D) - 86400, BAR])
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, grahamNetNet DOUBLE,"
@@ -247,7 +249,7 @@ def failures(mod, src):
         chk(len(sqls) == 1 and rows == [] and typed, "empty FX result leaves a typed fx_cache")
 
     def wiring():
-        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 2), ("LSE", ["UKP.L", "EXPN.L"], 0)):
+        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 1), ("LSE", ["UKP.L", "EXPN.L"], 0)):
             with contextlib.redirect_stdout(io.StringIO()):
                 con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D], lag=PeriodEndLag(45))
                 got = book(mod, con)

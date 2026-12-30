@@ -56,6 +56,7 @@ from functools import partial
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -124,7 +125,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
     Populates DuckDB tables:
         universe(symbol VARCHAR): ordinary lines only
-        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
             -- used for point-in-time market cap filter only
         prices_cache(symbol, trade_epoch, adjClose, close, high, volume)
             -- extended window: 52W lookback + entry date per rebalance date
@@ -174,7 +175,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 2. Historical market cap (from key_metrics FY filings, point-in-time)
     print("  Fetching historical market cap...")
     metrics_sql = f"""
-        SELECT symbol, marketCap, dateEpoch as filing_epoch, period
+        SELECT symbol, marketCap, reportedCurrency, dateEpoch as filing_epoch, period
         FROM key_metrics
         WHERE period = 'FY'
           AND marketCap IS NOT NULL
@@ -185,6 +186,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
                           memory_mb=FETCH_MEMORY_MB, threads=FETCH_THREADS)
     print(f"    -> {count} market cap rows")
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
     # metrics_cache keeps FY rows with no ROE, so check M reads every FY row over the floor.
@@ -399,7 +401,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False, offset_days=1, dc
     left_out = late + gone
     clips = ur.clip_days() if ur is not None else {}
     sql = partial(_candidates_sql, target_date, clips=clips)
-    candidates = without_lines_sql(sql("km.cap_used > ?"), left_out)
+    candidates = without_lines_sql(sql(checked_floor_sql(target_date, "km.cap_used > ?")), left_out)
     pool = _signaled(candidates)
     params = [cutoff_epoch, mktcap_min]
     limit = MAX_STOCKS if top_n is _DEFAULT_TOP_N else top_n
@@ -420,7 +422,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False, offset_days=1, dc
                                  params).fetchall(), target_date)
     if dc is not None:
         dc.twins(con, pool, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _, _ in picked])
-        dc.caps(con, _signaled(without_lines_sql(sql(CAP_FAIL_TEST, events=True), left_out)), params + [mktcap_min],
+        dc.caps(con, _signaled(without_lines_sql(sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out)), params + [mktcap_min],
                 target_date, mktcap_min)
     if verbose and picked:
         print(f"    Selected: {len(picked)} (prox range: {picked[-1][2]:.3f}-{picked[0][2]:.3f})")

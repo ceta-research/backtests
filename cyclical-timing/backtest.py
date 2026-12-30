@@ -47,6 +47,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (LagRule, LAG_RULES_V3_LISTED, newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired,
                         query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
@@ -107,7 +108,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
     Populates tables:
         revenue_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, filing_epoch, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, reportedCurrency, filing_epoch, avail_epoch)
         profile_cache(symbol, sector, exchange, market_cap)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
@@ -178,7 +179,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 3. Key metrics FY (for quality filter and market cap)
     print("  Fetching key metrics (ROE, market cap)...")
     metrics_sql = f"""
-        SELECT symbol, returnOnEquity, returnOnAssets, marketCap,
+        SELECT symbol, returnOnEquity, returnOnAssets, marketCap, reportedCurrency,
                dateEpoch AS filing_epoch
         FROM key_metrics
         WHERE period = 'FY'
@@ -194,6 +195,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         return None
 
     lag.load(client, con, exchanges, ["revenue_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (both floors read cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -282,11 +284,11 @@ def compute_expansion_signal(con, target_date, mktcap_min, dc=None, guard=None):
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     params = [target_epoch, oldest_epoch, target_epoch, mktcap_min]
-    floor = "km.cap_used > ?"
+    floor = checked_floor_sql(target_date, "km.cap_used > ?")
     rows = con.execute(_signal_sql(floor), params).fetchall()
     record_unpaired(guard, con, _signal_sql(floor, unpaired=True), params, target_date)
     if dc is not None:
-        dc.caps(con, _signal_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min,
+        dc.caps(con, _signal_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), params + [mktcap_min], target_date, mktcap_min,
                 check="signal_cap")
 
     if not rows:
@@ -333,7 +335,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    candidates = _candidates_sql("km.cap_used > ?")
+    candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))
     params = [target_epoch, oldest_epoch, target_epoch, mktcap_min, ROE_MIN]
     # One row per security BEFORE the top-N cut, so a collapsed twin (or a symbol the
     # profile_cache join fans out) frees its slot.
@@ -348,7 +350,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     picked = [(r[0], r[1], r[2]) for r in rows]
     if dc is not None:
         dc.twins(con, candidates, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _, _ in picked])
-        dc.caps(con, _candidates_sql(CAP_FAIL_TEST, events=True),
+        dc.caps(con, _candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True),
                 [target_epoch, oldest_epoch, target_epoch, mktcap_min, mktcap_min, ROE_MIN],
                 target_date, mktcap_min)
     return picked
