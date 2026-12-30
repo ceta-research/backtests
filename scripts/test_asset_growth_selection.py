@@ -405,11 +405,11 @@ MUTANTS = {
     # ur-2's line_starts
     "no line starts": [("late = ur.not_started(target_date) if ur is not None else []", "late = []")],
     "a line left out after the top-30 cut": [
-        ('candidates = _started(_candidates_sql("km.cap_used > ?"), late)', 'candidates = _candidates_sql("km.cap_used > ?")'),
+        ('candidates = _started(_candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?")), late)', 'candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))'),
         ("picked = [(r[0], r[1]) for r in rows]", "picked = [(r[0], r[1]) for r in rows if r[0] not in late]")],
     "check M reads a line before its first own day": [
-        ("_paired(_started(_candidates_sql(CAP_FAIL_TEST, events=True), late))",
-         "_paired(_candidates_sql(CAP_FAIL_TEST, events=True))")],
+        ("_paired(_started(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), late))",
+         "_paired(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True))")],
     # the prior row: data_utils.prior_fy_sql pairs it (test_screen_inputs.py), on asset growth's own days
     "lower gap bound 301 days": [("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 301 ")],
     "upper gap bound 429 days": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 429 ")],
@@ -436,8 +436,8 @@ MUTANTS = {
     # the universe and the tests
     "no universe semi-join": [(SEMI, "")],
     "growth band closed": [(BAND, "{growth} <= ? AND {growth} >= ?)")],
-    "no size floor": [('sql("km.cap_used > ?")', 'sql("? IS NOT NULL")')],
-    "the floor on the raw cap": [('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")')],
+    "no size floor": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("? IS NOT NULL")')],
+    "the floor on the raw cap": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("km.marketCap > ?")')],
     "same-ISIN dedup removed": [(DEDUP, "FROM ({paired})")],
     "ranking reversed": [("ORDER BY asset_growth ASC, symbol", "ORDER BY asset_growth DESC, symbol")],
 }

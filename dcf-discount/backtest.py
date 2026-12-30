@@ -49,6 +49,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
@@ -113,7 +114,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     Populates tables:
         universe(symbol VARCHAR)
         fcf_cache(symbol, freeCashFlow, ccy_ok, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
@@ -180,7 +181,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         """, "cash flow (free cash flow)"),
 
         ("metrics_cache", f"""
-            SELECT symbol, marketCap, dateEpoch AS filing_epoch, period
+            SELECT symbol, marketCap, reportedCurrency, dateEpoch AS filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
               AND {sym_filter_sql}
@@ -193,6 +194,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
                               limit=2000000, timeout=600, memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 3. Prices (only at rebalance dates, +11 day window each)
     print("  Fetching prices...")
@@ -249,7 +251,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))
 
     # Latest FY filing first, THEN the tests: testing first kept a name on its last positive-FCF filing.
-    candidates = """
+    candidates = f"""
         WITH fcf AS (
             SELECT symbol, freeCashFlow, ccy_ok, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
@@ -258,9 +260,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         km AS (
-            SELECT symbol, marketCap, filing_epoch,
+            SELECT symbol, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ? AND filing_epoch >= ?
         )
@@ -271,7 +273,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         WHERE f.rn = 1
           AND f.freeCashFlow > 0
           AND f.ccy_ok
-          AND km.marketCap >= ?
+          AND isfinite(km.marketCap) AND km.marketCap >= ? * floor_fx(km.reportedCurrency, {target_epoch})
           AND f.freeCashFlow / km.marketCap >= ?
           AND f.freeCashFlow / km.marketCap <= ?
     """

@@ -98,7 +98,7 @@ MUTANTS = {
                                 "WHERE avail_epoch <= ? AND filing_epoch >= ? AND marketCap > 1000000"),
     "no staleness bound": ("WHERE avail_epoch <= ? AND filing_epoch >= ?", "WHERE avail_epoch <= ? AND ? IS NOT NULL"),
     "FY rows cut on the period end": ("WHERE avail_epoch <= ? AND filing_epoch >= ?", "WHERE filing_epoch <= ? AND filing_epoch >= ?"),
-    "no size floor": ("WHERE rn = 1 AND grahamNetNet > 0 AND marketCap > ?", "WHERE rn = 1 AND grahamNetNet > 0 AND ? IS NOT NULL"),
+    "no size floor": ("marketCap > ? * floor_fx(reportedCurrency, {target_epoch})", "? IS NOT NULL"),
     "every FY read a day early": ("return sql, [target_epoch, earliest_epoch,",
                                   "return sql, [target_epoch + 86400, earliest_epoch,"),
     "every FY read a day late": ("return sql, [target_epoch, earliest_epoch,",

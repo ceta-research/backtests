@@ -57,7 +57,7 @@ import data_utils as du   # noqa: E402
 import screens   # noqa: E402
 from cli_utils import get_mktcap_threshold, get_risk_free_rate   # noqa: E402
 from data_utils import utc_epoch as ep   # noqa: E402
-from lag_fixture import FY_TABLES, Warehouse, fy_rows, universe   # noqa: E402
+from lag_fixture import FY_TABLES, Warehouse, fy_rows, unit_floor, universe   # noqa: E402
 from window_mutants import (ANY_CURRENCY, EARLIEST, FLIP_TIE, FLIPPED, NULLS_APART, PRIOR_WINDOW, TIE, SeenGuard,  # noqa: E402
                             chain_edit, fy_source, prior_edit)
 from shares import share   # noqa: E402
@@ -145,10 +145,11 @@ QUALITY = ("met.returnOnEquity > ?", "rat.debtToEquityRatio >= 0", "rat.debtToEq
 FLOOR_TESTS = {"garp": ("r.debtToEquityRatio >= 0", "r.debtToEquityRatio < ?", "m.marketCap > ?"),
                "small-cap": ("c.netIncome_0 > 0", "km.marketCap > ?", "km.marketCap < ?", "fr.debtToEquityRatio >= 0",
                              "fr.debtToEquityRatio < ?"),
-               "revenue-accel": QUALITY, "earnings-consistency": ("c.netIncome_0 > 0", *QUALITY),
+               "revenue-accel": (*QUALITY[:-1], "met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})"),
+               "earnings-consistency": ("c.netIncome_0 > 0", *QUALITY),
                "fcf-compounders": ("c.freeCashFlow_0 > 0", "km.returnOnInvestedCapital > ?", "fr.operatingProfitMargin > ?",
-                                   "km.marketCap > ?"),
-               "cash-conversion": ("c.marketCap_0 > ?",), "margin-expansion": ("km.marketCap > ?",),
+                                   "km.marketCap > ? * floor_fx(km.reportedCurrency, {target_epoch})"),
+               "cash-conversion": ("c.marketCap_0 > ? * floor_fx(c.cap_ccy_0, {target_epoch})",), "margin-expansion": ("km.marketCap > ?",),
                "ocf-growth": ("y.growthOCF > ?", "y.growthOCF < ?", "m.returnOnEquity > ?", "r.operatingProfitMargin > ?",
                               "m.marketCap > ?"),
                "deleveraging": ("cf.de_current >= ?", "km.returnOnEquity > ?"),
@@ -540,12 +541,14 @@ MUTANTS = [
     *[(topic, "prior_year", label, call, edited(edit)) for topic, (call, edited) in YEARS_READ.items() for label, edit in (
         ("the oldest row in the window taken as the year before", EARLIEST),
         ("a year before in any currency taken", ANY_CURRENCY), ("a year before in no currency never taken", NULLS_APART))],
-    *[(topic, "prior_year", "the newest year's currency tie-break flipped", TIE, FLIPPED) for topic in (*YEAR_PAIRS, "ocf-growth")],
+    *[(topic, "prior_year", "the newest year's currency tie-break flipped", prefix + TIE, prefix + FLIPPED)
+      for topic in (*YEAR_PAIRS, "ocf-growth")
+      for prefix in [", " if topic in ("deleveraging", "cyclical-timing") else ""]],
     *[(topic, "prior_year", "the newest year's currency tie-break flipped", "year_chain_sql(", chain_edit(FLIP_TIE))
       for topic in YEAR_CHAINS],
     *[(topic, "prior_year", "a missing last year let through", "year_chain_sql(",
        chain_edit(f""".replace("fy{years}.prior_guard || '_fy{years}'", "NULL")""")) for topic, years in YEAR_CHAINS.items() if years > 1],
-    *[(topic, "prior_year", f"the test {test} dropped", test, "? IS NOT NULL" if test.endswith("?") else "TRUE")
+    *[(topic, "prior_year", f"the test {test} dropped", test, "? IS NOT NULL" if "?" in test else "TRUE")
       for topic, tests in FLOOR_TESTS.items() for test in tests],
     *[(topic, "picks", label, text, fault) for topic, faults in PICK_FAULTS.items() for label, text, fault in faults],
     *[(topic, "prior_year", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,")
@@ -1214,6 +1217,11 @@ def leg(topic, markets, day):
     if topic in EXTRA:
         for t, rs in EXTRA[topic](LINES, day).items():
             rows.setdefault(t, []).extend(rs)
+    if len(markets) > 1 and "forex_prices_daily" not in rows:
+        # A pooled book has a USD floor. Keep the synthetic caps on their original scale.
+        prior = day - timedelta(days=1)
+        rows["forex_prices_daily"] = [{"symbol": "USD" + c, "date": prior.isoformat(), "dateEpoch": ep(prior),
+                                        "close": 1.0} for c in sorted({m[1] for m in markets} - {"USD"})]
     if topic in EVENTS:   # the benchmark's bars, which date an event study's trading days
         index = {"SPY", du.get_local_benchmark([m[0] for m in markets])[0]}
         rows["stock_eod"] += [{**r, "symbol": b} for r in rows["stock_eod"] if r["symbol"] == LINES[0] for b in index]
@@ -1506,8 +1514,14 @@ def prior_year(mod, topic):
             at, seen = screened(leg_rows)
             check((at, seen) == ([], dict.fromkeys(counted, f"{why}_fy{hop}")),
                   f"{topic}: with {why} at the year {hop} before the newest the book is {at} and the guard {seen}")
-    bare = screened(edited(lambda r: {**r, "reportedCurrency": None}))
-    check(bare == (got, {}), f"{topic}: with no currency on any row the book and guard are {bare}, not {got}")
+    missing = edited(lambda r: {**r, "reportedCurrency": None})
+    if hasattr(mod, "load_floor_fx"):
+        check(screened(missing) == ([], {}), f"{topic}: a cap with no currency cleared the floor")
+        # Isolate prior-year pairing from the size rule, including when both read key_metrics.
+        bare = screened(missing, cached=unit_floor)
+    else:
+        bare = screened(missing)
+    check(bare == (got, {}), f"{topic}: with no currency on either year the book and guard are {bare}, not {got}")
     later = with_rows(before, 330, True, 1000, reportedCurrency="EUR")
     check(later == (got, {}), f"{topic}: with a later row in the window in EUR the book and guard are {later}, not {got}")
     euro = {t: [{**r, "reportedCurrency": "EUR"} for r in rows[t] if r["date"] == newest.isoformat()] for t in FY_TABLES}
@@ -1622,6 +1636,10 @@ def guard_block(mod, topic):
          date(D.year - 1, 7, 1), guard=guard)
     check(guard.rows, f"{topic}: no line passes the tests on its newest year")
     line = guard.rows[0][0]
+    if hasattr(mod, "load_floor_fx"):
+        # Let the EUR filing reach the prior-year guard when it's the newest row.
+        rows["forex_prices_daily"] = [{"symbol": "USDEUR", "date": r["date"], "dateEpoch": r["dateEpoch"],
+                                        "close": 1.0} for r in rows["stock_eod"] if r["symbol"] == "SPY"]
     for t in FY_TABLES:
         rows[t] = [{**r, "reportedCurrency": "EUR"} if (r["symbol"], r["date"]) == (line, before) else r for r in rows[t]]
     blocks, mod.MIN_STOCKS, by_main = [], 1, topic in SHARED_AGE or not hasattr(mod, "run_single")

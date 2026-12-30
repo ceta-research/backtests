@@ -113,6 +113,7 @@ def fetch_sql(mod):
 
     mod.query_parquet = fake_query_parquet
     mod.load_isin_map = lambda *a, **k: 0
+    mod.load_floor_fx = lambda *a, **k: None
     mod.remove_price_oscillations = lambda *a, **k: None
     mod.print = lambda *a, **k: None
     mod.fetch_data_via_api(_Client(), ["NYSE"], [D], lag=Mock(spec=mod.LagRule)).close()
@@ -156,7 +157,7 @@ MUTANTS = {
                        "[earliest_epoch, target_epoch, target_epoch, earliest_epoch,"),
     "no P/S ceiling": ("          AND r.priceToSalesRatio < ?", "          AND ? IS NOT NULL"),
     "no ROE test": ("          AND m.returnOnEquity > ?", "          AND ? IS NOT NULL"),
-    "no size floor": ("          AND m.marketCap > ?", "          AND ? IS NOT NULL"),
+    "no size floor": ("m.marketCap > ? * floor_fx(m.reportedCurrency, {target_epoch})", "? IS NOT NULL"),
     "no margin test": ("          AND r.grossProfitMargin > ?", "          AND ? IS NOT NULL"),
     # the old bug's other half: only passing filings loaded into the caches
     "ROE-passing-only fetch": ("              AND returnOnEquity IS NOT NULL\n",

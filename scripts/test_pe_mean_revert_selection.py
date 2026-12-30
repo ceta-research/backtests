@@ -120,6 +120,7 @@ def warehouse():
             con.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?)", [s, ep(d), roe, mcap])
         if s not in UNPRICED:
             con.execute("INSERT INTO stock_eod VALUES (?, ?, ?, 5.0, 1e6)", [s, BAR, ep(BAR)])
+    con.execute("ALTER TABLE key_metrics ADD COLUMN reportedCurrency VARCHAR DEFAULT 'USD'")
     return con
 
 
@@ -212,7 +213,7 @@ MUTANTS = {
     "no sector minimum": [("HAVING COUNT(*) >= ?", "HAVING ? IS NOT NULL")],
     "no ROE test": [("              AND lm.returnOnEquity > ?", "              AND ? IS NOT NULL")],
     "no D/E test": [("lr.debtToEquityRatio < ?))", "? IS NOT NULL))")],
-    "no size floor": [("              AND lm.marketCap > ?", "              AND ? IS NOT NULL")],
+    "no size floor": [("lm.marketCap > ? * floor_fx(lm.reportedCurrency, {target_epoch})", "? IS NOT NULL")],
     # the campaign dedup must stay around the candidates, before the top-N cut
     "no same-security dedup": [(DEDUP, "        FROM ({candidates})\n        ORDER BY pe_ratio ASC, symbol\n"
                                        "        LIMIT ?\n")],

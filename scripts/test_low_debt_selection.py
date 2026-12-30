@@ -329,7 +329,7 @@ MUTANTS = {
                                  "FROM ({candidates})")],
     "no D/E ceiling": [("          AND debtToEquityRatio < ?\n", "          AND ? IS NOT NULL\n")],
     "a negative D/E let in": [("              AND debtToEquityRatio >= 0\n", "")],
-    "no size floor": [("              AND met.marketCap > ?\n", "              AND ? IS NOT NULL\n")],
+    "no size floor": [("met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})", "? IS NOT NULL")],
     "no F-score floor": [("+ f7_no_dilution + f8_turnover + f9_margin) >= ?",
                           "+ f7_no_dilution + f8_turnover + f9_margin) >= 0 AND ? IS NOT NULL")],
 }
