@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations,
+                        record_benchmark,
                         entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
@@ -513,6 +514,7 @@ def main():
             ],
         }
         output.update({"lag_rule": lag.block()})
+        record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
         with open(args.output, "w") as f:
             json.dump(output, f, indent=2)
         print(f"\n  Results saved to {args.output}")

@@ -3,15 +3,23 @@
 Run from the root with python3 scripts/test_unranked_benchmarks.py. Render into
 the chart recorder so a test can't replace a published PNG.
 """
+import contextlib
+import io
 import json
+from datetime import date
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 from unittest.mock import patch
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
 from chart_record import ROOT, no_layout, recorded, run_topics
+from test_build_output_synthetic import load
+import benchmark_yield_audit as audit
+import data_utils as du
+import duckdb
 import verify_floor_guard as guard
 import chart_utils as charts
 from matplotlib.colors import to_hex
@@ -21,7 +29,7 @@ def check_rule():
     leg = {"portfolio": {"cagr": 12}, "spy": {"cagr": 8}}
     for key in ("SouthAfrica", "South Africa", "France", "Saudi Arabia", "Shenzhen", "NEW", "NEW_dom"):
         assert charts.own_index_verdict({key: leg}, key) == "no_index", key
-    for key in ("JSE", "SHZ", "SAU", "MIL", "KLS", "PAR", "JKT", "TLV", "AMS", "BME", "WSE"):
+    for key in ("JSE", "SHZ", "SAU", "KLS", "PAR", "JKT", "AMS", "BME", "WSE"):
         # A stale label can't supply a missing index. This holds for either sign and for ties.
         record = dict(leg, benchmark_name="Old local label")
         for gap in (4, 0, -4):
@@ -53,6 +61,87 @@ def check_rule():
     with patch.dict(charts.LOCAL_INDEX_BENCHMARKS, {"SHZ": "LOCAL"}):
         assert charts.own_index_verdict({"SHZ": leg}, "SHZ") == "ahead"
         assert charts.own_index_verdict({"SHZ": dict(leg, benchmark="SPY")}, "SHZ") == "no_index"
+
+
+def check_local_indices():
+    cases = [("MIL", "FTSEMIB.MI", "FTSE MIB", 0.12), ("TLV", "^TA125.TA", "TA-125", -0.07)]
+    for exchanges in (None, [], ["UNKNOWN"], ["MIL", "TLV"], ["NYSE"]):
+        assert du.get_local_benchmark(exchanges) == ("SPY", "S&P 500")
+    entry, exit_ = date(2021, 1, 4), date(2022, 1, 4)
+    with duckdb.connect() as con:
+        con.execute("""CREATE TABLE prices_cache AS SELECT * FROM (VALUES
+            ('SPY', DATE '2021-01-04', 100), ('SPY', DATE '2022-01-04', 125),
+            ('FTSEMIB.MI', DATE '2021-01-04', 100), ('FTSEMIB.MI', DATE '2022-01-04', 112),
+            ('^TA125.TA', DATE '2021-01-04', 100), ('^TA125.TA', DATE '2022-01-04', 93)
+        ) t(symbol, trade_date, adjClose)""")
+        for key, symbol, name, expected in cases:
+            selected = du.get_local_benchmark([key])
+            assert selected == (symbol, name) == du.get_local_benchmark([key, key])
+            assert du.get_benchmark_return(con, selected[0], entry, exit_) == expected
+            assert du.get_benchmark_return(con, selected[0], entry, date(2023, 1, 4)) is None
+            leg = {"benchmark_symbol": None, "portfolio": {"cagr": 12}, "spy": {"cagr": 8}}
+            du.record_benchmark(leg, [key], *selected)
+            assert (leg["benchmark_symbol"], leg["benchmark_name"]) == selected
+            assert charts.benchmark_label({key: leg}, key) == name
+            assert charts.own_index_verdict({key: leg}, key) == "ahead"
+    other = {}
+    du.record_benchmark(other, ["SET"], "^SET.BK", "SET Index")
+    assert other == {}
+
+
+def check_writers():
+    # Drive each CLI through its real metrics and JSON writer, with no warehouse or strategy run.
+    cases = {"MIL": ("FTSEMIB.MI", "FTSE MIB", 12), "TLV": ("^TA125.TA", "TA-125", -7)}
+    markets = {"52-week-high": "MIL", "earnings-consistency": "MIL", "ev-ebitda": "MIL",
+               "net-debt-ebitda": "TLV", "oversold-quality": "MIL", "peg-ratio": "MIL",
+               "price-momentum": "MIL", "fcf-compounders": "TLV", "magic-formula": "TLV", "owner-earnings": "TLV"}
+    with tempfile.TemporaryDirectory() as tmp:
+        for topic, key in markets.items():
+            symbol, name, pct = cases[key]
+            mod = load(topic)
+            path = Path(tmp, topic + ".json")
+            args = [topic, "--exchange", key, "--output", str(path), "--exit-method", "drop", "--frequency", "annual"]
+            if topic == "52-week-high":
+                args += ["--end-year", "2025"]
+            rows = [{"portfolio_return": 0.0, "spy_return": pct / 100, "stocks_held": 0,
+                     "rebalance_date": f"{year}-01-01", "exit_date": f"{year + 1}-01-01"} for year in range(2015, 2020)]
+            with (patch.object(sys, "argv", args), patch.object(mod, "CetaResearch"),
+                  patch.object(mod, "fetch_data_via_api"), patch.object(mod, "run_backtest", return_value=rows) as run,
+                  contextlib.redirect_stdout(io.StringIO())):
+                mod.main()
+            assert run.call_args.kwargs["benchmark_symbol"] == symbol, topic
+            result = json.loads(path.read_text())
+            assert (result["benchmark_symbol"], result["benchmark_name"]) == (symbol, name), topic
+            assert [r["spy"] for r in result["annual_returns"]] == [pct] * 5, topic
+
+
+def check_legacy_proxies():
+    annual = [{"year": year, "spy": year % 10} for year in range(2010, 2020)]
+    old = {"annual_returns": [*annual[:-1], {"year": 2019, "spy": 8.5}], "comparison": {"excess_cagr": 1}}
+    data = {"US_MAJOR": {"annual_returns": annual}, "MIL": old, "TLV": dict(old, benchmark_name="TA-125")}
+    for key in ("MIL", "TLV"):
+        assert charts.benchmark_legend({key: old}, key) == "S&P 500, USD"
+        assert charts.benchmark_label(data, key) == "S&P 500"
+        assert charts.own_index_verdict(data, key, excess=1) == "no_index"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        results = root / "example" / "results"
+        results.mkdir(parents=True)
+        (results / "exchange_comparison.json").write_text(json.dumps(data))
+        (results / "italy.json").write_text(json.dumps(dict(old, universe="MIL")))
+        (results / "israel.json").write_text(json.dumps({"universe": "TLV", "benchmark_symbol": "SPY"}))
+        (results / "stale.json").write_text(json.dumps(dict(old, universe="TLV", benchmark_name="TA-125")))
+        fresh = dict(old, universe="TLV", benchmark_name="TA-125", annual_returns=[dict(a, spy=-3) for a in annual])
+        (results / "new.json").write_text(json.dumps(fresh))
+        assert list(audit.spy_fallbacks(root)) == [
+            "example/results/exchange_comparison.json [MIL]", "example/results/exchange_comparison.json [TLV]",
+            "example/results/israel.json [TLV]", "example/results/italy.json [MIL]", "example/results/stale.json [TLV]"]
+        rows = audit.audit(root)["example"]["rows"]
+        assert [row["benchmark"] for row in rows] == ["SPY", "SPY"]
+        (results / "exchange_comparison.json").write_text(json.dumps({"TLV": fresh}))
+        report = audit.audit(root)["example"]
+        assert not report["all_spy"] and not report["surviving_beats"]
+        assert report["rows"][0]["benchmark"] == "^TA125.TA" and report["rows"][0]["adjusted"] is None
 
 
 def check_guard():
@@ -231,6 +320,9 @@ def check_event_files():
 
 
 if __name__ == "__main__":
+    check_local_indices()
+    check_writers()
+    check_legacy_proxies()
     check_rule()
     check_guard()
     check_charts()

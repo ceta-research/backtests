@@ -619,15 +619,14 @@ net_return = raw_return - (entry_cost + exit_cost)
 
 Every backtest compares the strategy portfolio to up to three benchmarks to provide context on performance.
 
-### 1. Primary Benchmark (Always Included)
+### 1. US and Local Benchmarks
+
+Strategies that call `get_local_benchmark` use FTSE MIB (`FTSEMIB.MI`) for Milan and TA-125 (`^TA125.TA`) for Tel Aviv. The annual return field is still called `spy`. Check the recorded benchmark before comparing runs. Older files for these markets used SPY in USD, as does Quality Momentum. Run `python3 scripts/benchmark_yield_audit.py --flags` to list the remaining USD comparisons, including standalone files.
 
 **S&P 500 (SPY)**
-- Universal reference point for all strategies
+- US benchmark and fallback for markets without a local index
 - Available 1993-01-29 to present (33+ years of data)
 - USD-denominated
-- Used regardless of strategy geography
-
-**Rationale:** Provides a consistent baseline across all strategies. Even for non-US strategies, SPY represents the "do nothing, just buy US large-cap" alternative available to any investor.
 
 **Limitation:** For non-US exchanges, SPY is USD-denominated while local strategy returns are in local currency (INR, EUR, CNY, etc.). This introduces currency effects into the comparison. See [Limitations: Currency Effects](#currency-effects).
 
@@ -1195,13 +1194,13 @@ FMP's EOD price data contains phantom rows on non-trading days (exchange holiday
 
 ### Benchmark Limitations
 
-**SPY for non-US:** The S&P 500 (SPY) is used as the primary benchmark for all strategies, even those on non-US exchanges. This provides consistency but introduces two issues:
+**SPY for non-US:** Using the S&P 500 (SPY) for a non-US exchange introduces two issues:
 1. **Currency mismatch** (documented above)
 2. **Apples-to-oranges comparison:** SPY represents large-cap US growth, which may not be comparable to, say, Chinese value stocks or Indian mid-caps
 
-**Mitigation:** Regional benchmarks (EWJ, INDA, etc.) provide a more appropriate comparison for non-US strategies. Both comparisons are reported.
+**Mitigation:** Use the local index when the strategy reports one. Regional ETFs such as EWJ and INDA also trade in USD.
 
-**Dividends in local index benchmarks:** Topics that compare a market with its own index use `data_utils.LOCAL_INDEX_BENCHMARKS`. Four of those series are total return, like the portfolio's dividend-adjusted `adjClose`: SPY, the DAX (`^GDAXI`), the Ibovespa (`^BVSP`) and the Oslo All-share GR (`^OSEAX`). The rest (Sensex, FTSE 100, Nikkei 225, Hang Seng, KOSPI, TAIEX, SSE Composite, OMX Stockholm 30, SMI, SET, TSX Composite, STI, ASX 200) are price indices that leave dividends out, so excess return against them is overstated by roughly the index's dividend yield.
+**Dividends in local index benchmarks:** Topics that compare a market with its own index use `data_utils.LOCAL_INDEX_BENCHMARKS`. The audit treats SPY, the DAX (`^GDAXI`), the Ibovespa (`^BVSP`) and the Oslo All-share GR (`^OSEAX`) as total return, like the portfolio's dividend-adjusted `adjClose`. Price indices (Sensex, FTSE 100, Nikkei 225, Hang Seng, KOSPI, TAIEX, SSE Composite, OMX Stockholm 30, SMI, SET, TSX Composite, STI, ASX 200) leave dividends out, so excess return against them is overstated by roughly the index's dividend yield. The audit has no dividend assumption for FTSE MIB or TA-125. It flags their comparisons for review and leaves adjusted excess blank.
 
 ---
 

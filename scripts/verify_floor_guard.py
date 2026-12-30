@@ -1680,8 +1680,8 @@ def benchmark_style_problem():
         return "a comparison must name the unranked market"
 
 
-def benchmark_rank_problems(root):
-    count, problems = 0, []
+def benchmark_files(root, problems):
+    """Yield each file's legs and the same topic's US series for checking its benchmark."""
     for folder in sorted(root.glob("*/results")):
         # A standalone file may have no benchmark name. Keep the same topic's
         # US series available for the year-by-year check used by the charts.
@@ -1698,12 +1698,17 @@ def benchmark_rank_problems(root):
                 if chart_utils.currency_code(key) == "USD" and entry.get("annual_returns"):
                     references[key] = entry
         for path, data in files:
-            context = references | data
-            for key in data:
-                count += 1
-                problem = benchmark_rank_problem(context, key)
-                if problem:
-                    problems.append(f"{path.relative_to(root)} [{key}]: {problem}")
+            yield path, data, references | data
+
+
+def benchmark_rank_problems(root):
+    count, problems = 0, []
+    for path, data, context in benchmark_files(root, problems):
+        for key in data:
+            count += 1
+            problem = benchmark_rank_problem(context, key)
+            if problem:
+                problems.append(f"{path.relative_to(root)} [{key}]: {problem}")
     return count, problems
 
 

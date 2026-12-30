@@ -24,17 +24,21 @@ order, and anything that cannot be resolved is flagged rather than guessed:
 
 Usage:
     python3 scripts/benchmark_yield_audit.py            # summary + per-topic counts
-    python3 scripts/benchmark_yield_audit.py --flags    # unresolved entries only
+    python3 scripts/benchmark_yield_audit.py --flags    # unresolved entries and remaining MIL/TLV proxies
     python3 scripts/benchmark_yield_audit.py --json     # machine-readable
 """
 import argparse
 import glob
 import json
 import os
+from pathlib import Path
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, PREVIOUSLY_SPY  # noqa: E402
+from chart_utils import exchange_code, is_usd_benchmark_proxy  # noqa: E402
+from verify_floor_guard import benchmark_files  # noqa: E402
 
 # Series that already include dividends. No adjustment applies.
 #   SPY      dividend-adjusted ETF
@@ -92,7 +96,7 @@ def series(v):
 
 
 def resolve(key, entry, us_series):
-    """(symbol, yield_pct, how) for one result entry. yield_pct 0 means fair."""
+    """(symbol, yield_pct, how) for one result entry. None means no yield assumption."""
     s = series(entry)
     if us_series and s:
         n = min(len(s), len(us_series))
@@ -100,7 +104,7 @@ def resolve(key, entry, us_series):
             return "SPY", 0.0, "series-matches-US"
 
     stored = entry.get("benchmark_name") or entry.get("benchmark")
-    sym = NAME_TO_SYMBOL.get(stored) if stored else None
+    sym = NAME_TO_SYMBOL.get(stored) if isinstance(stored, str) else None
     how = "stored-label" if sym else "registry"
     if not sym:
         sym = registry_symbol(key)
@@ -114,12 +118,24 @@ def resolve(key, entry, us_series):
         return sym, 0.0, how
     y = PRICE_INDEX_YIELD.get(sym)
     if y is None:
+        if sym in PREVIOUSLY_SPY.values():
+            return sym, None, "AMBIGUOUS-yield-not-estimated"
         return sym, 0.0, "AMBIGUOUS-unknown-symbol"
     return sym, y, how
 
 
-def audit():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def spy_fallbacks(root):
+    """Include standalone legs, even when the topic omitted them from its comparison."""
+    problems = []
+    for path, data, context in benchmark_files(root, problems):
+        for key in data:
+            if exchange_code(key) in PREVIOUSLY_SPY and is_usd_benchmark_proxy(context, key):
+                yield f"{path.relative_to(root)} [{key}]"
+    if problems:
+        raise ValueError("\n".join(problems))
+
+
+def audit(root=ROOT):
     out = {}
     for f in sorted(glob.glob(os.path.join(root, "*/results/exchange_comparison.json"))):
         topic = os.path.relpath(f, root).split(os.sep)[0]
@@ -137,24 +153,32 @@ def audit():
             ex = (v.get("comparison") or {}).get("excess_cagr")
             if ex is None:
                 continue
-            sym, y, how = resolve(k, v, us_series if k != usk else None)
+            code = exchange_code(k)
+            if code in PREVIOUSLY_SPY:
+                # The chart check aligns years and allows a different partial final year.
+                if is_usd_benchmark_proxy(d, k):
+                    sym, y, how = "SPY", 0.0, "USD-proxy"
+                else:
+                    sym, y, how = resolve(code, v, None)
+            else:
+                sym, y, how = resolve(k, v, us_series if k != usk else None)
             rows.append({
                 "exchange": k, "excess": ex, "benchmark": sym,
                 "benchmark_name": LOCAL_INDEX_NAMES.get(sym, sym),
-                "yield": y, "adjusted": round(ex - y, 2), "resolved_by": how,
+                "yield": y, "adjusted": round(ex - y, 2) if y is not None else None, "resolved_by": how,
                 "ambiguous": how.startswith("AMBIGUOUS"),
                 "invested_periods": v.get("invested_periods"),
                 "n_periods": v.get("n_periods"),
             })
         if not rows:
             continue
-        priced = [r for r in rows if r["yield"] > 0]
+        priced = [r for r in rows if r["yield"]]
         out[topic] = {
             "n_exchanges": len(rows),
             "claimed_beats": sum(1 for r in rows if r["excess"] > 0),
-            "surviving_beats": sum(1 for r in rows if r["adjusted"] > 0),
+            "surviving_beats": sum(1 for r in rows if r["adjusted"] is not None and r["adjusted"] > 0),
             "n_price_index": len(priced),
-            "all_spy": not priced,
+            "all_spy": all(r["benchmark"] == "SPY" for r in rows),
             "ambiguous": sum(1 for r in rows if r["ambiguous"]),
             "price_index_names": sorted({r["benchmark_name"] for r in priced}),
             "rows": sorted(rows, key=lambda r: -r["excess"]),
@@ -172,6 +196,9 @@ def main():
     if a.json:
         print(json.dumps(res, indent=2))
         return
+
+    for path in spy_fallbacks(ROOT):
+        print(f"SPY in USD: {path}")
 
     if a.flags:
         for t, v in sorted(res.items()):
@@ -191,14 +218,15 @@ def main():
     for t, v in sorted(changed.items(),
                        key=lambda kv: kv[1]["claimed_beats"] - kv[1]["surviving_beats"],
                        reverse=True):
-        demoted = [r["exchange"] for r in v["rows"] if r["excess"] > 0 >= r["adjusted"]]
+        demoted = [r["exchange"] for r in v["rows"] if r["excess"] > 0
+                   and (r["adjusted"] is None or r["adjusted"] <= 0)]
         print(f"{t:<26}{v['n_exchanges']:>5}{v['claimed_beats']:>9}{v['surviving_beats']:>10}   "
               + ", ".join(demoted[:8]) + (" ..." if len(demoted) > 8 else ""))
     tot_c = sum(v["claimed_beats"] for v in res.values())
     tot_s = sum(v["surviving_beats"] for v in res.values())
     amb = sum(v["ambiguous"] for v in res.values())
     print(f"\nTOTAL positive-excess claims: {tot_c} -> {tot_s} survive "
-          f"({tot_c - tot_s} inside the dividend margin)")
+          f"({tot_c - tot_s} inside the dividend margin or missing a yield estimate)")
     print(f"entries needing a human: {amb}   (see --flags)")
     if allspy:
         print(f"\nall-SPY topics (a local-benchmark methodology line would be false here):")
