@@ -582,8 +582,8 @@ Based on empirical trading costs in liquid markets:
 
 | Market Capitalization | One-Way Cost | Round-Trip Cost | Rationale |
 |----------------------|-------------|----------------|-----------|
-| **> $10 billion** | 0.10% | 0.20% | Mega-cap stocks: tight bid-ask spreads, high liquidity, minimal market impact |
-| **$2B - $10B** | 0.30% | 0.60% | Large-cap: moderate spreads, good liquidity |
+| **$10 billion or more** | 0.10% | 0.20% | Mega-cap stocks: tight bid-ask spreads, high liquidity, minimal market impact |
+| **$2 billion to under $10 billion** | 0.30% | 0.60% | Large-cap: moderate spreads, good liquidity |
 | **< $2 billion** | 0.50% | 1.00% | Mid/small-cap: wider spreads, lower liquidity, higher impact cost |
 
 **Application:**
@@ -594,8 +594,8 @@ Based on empirical trading costs in liquid markets:
 **Net return calculation:**
 ```python
 raw_return = (exit_price - entry_price) / entry_price
-cost_rate = tiered_cost(market_cap)  # returns 0.001, 0.003, or 0.005
-net_return = raw_return - (entry_cost + exit_cost)
+cost_rate = tiered_cost(market_cap, fx_per_usd=get_fx_per_usd(exchanges))
+net_return = apply_costs(raw_return, cost_rate)
 ```
 
 **Example:** A $5B stock with +15% raw return:
@@ -603,7 +603,30 @@ net_return = raw_return - (entry_cost + exit_cost)
 - Round-trip cost: 0.60%
 - Net return: 15.00% - 0.60% = 14.40%
 
-**Currency (five migrated topics).** The breakpoints are in US dollars, while a market cap is in a local currency. sector-momentum and fcf-conversion convert the breakpoints to the leg's currency at one fixed rate per exchange (`costs.get_fx_per_usd`, from `costs.FX_PER_USD`: 150 yen or 0.79 pounds to the dollar), so a ¥1tn company pays the 0.3% tier, not 0.1%, and an £8bn one the 0.1% tier, not 0.3%. 52-week-high, dividend-growth and rising-yield convert them the same way, on each booked name's checked cap. fcf-conversion, 52-week-high, dividend-growth and rising-yield record the model in each results file as `cost_model`, `{"function": "costs.tiered_cost", "fx_per_usd": <the leg's rate>}`, to which 52-week-high, dividend-growth and rising-yield add `"turnover": "trades"` (the next paragraph); a `--no-costs` run charges nothing and records no model (`"cost_model": null`). 52-week-high, dividend-growth and rising-yield also record each booked name's one-way tier at that rebalance, as `cost_rate` in their `--full-holdings` lists ([Data Checks](#data-checks)). The rate is keyed to the listing exchange while fcf-conversion's, 52-week-high's, dividend-growth's and rising-yield's caps are in the company's reporting currency, so a Hong Kong line reporting in CNY is tiered at 7.8 for a 7.25 currency. Every other topic compares the cap with the dollar breakpoints until its own rerun (DATA_QUALITY_ISSUES.md, Cost tiers are USD but market caps are local currency).
+**Currency.** The $2 billion and $10 billion thresholds are in USD. FMP supplies market caps in local currency. A call to `tiered_cost` without `fx_per_usd` compares that local amount directly with the dollar thresholds. The default of 1.0 preserves the old calculation for those callers.
+
+| Currency of the cap | Effect of skipping conversion when the tier changes |
+|---|---|
+| More than one unit per dollar, including JPY, KRW, INR, CNY, HKD, TWD, THB, SEK, NOK and CAD | Costs are too low and net returns too high. A ¥1 trillion holding pays 0.1% each way. At ¥150 per dollar it should pay 0.3%. |
+| Less than one unit per dollar, including GBP, EUR and CHF | Costs are too high and net returns too low. An £8 billion holding pays 0.3% each way. At £0.79 per dollar it should pay 0.1%. |
+| USD | No change. |
+
+**Which runs convert the thresholds.** These topics pass `fx_per_usd` to `tiered_cost` for each exchange leg, directly or through the shared period loop.
+
+- sector-momentum, fcf-conversion and 52-week-high already use the conversion.
+- dividend-growth and rising-yield have converted the thresholds since December 2026. Their committed October 2026 results still compare local caps with dollar thresholds.
+- New exchange runs of these 21 topics also convert the thresholds. Their committed results still use the old calculation.
+  - 52-week-low, dividend-coverage, earnings-consistency, etf-concentration, etf-crowding, etf-rebalancing, etf-underowned
+  - ev-ebitda, ev-ebitda-relative, garp, magic-formula, net-debt-ebitda, oversold-quality, owner-earnings
+  - pe-compression, peg-ratio, price-momentum, price-to-book, quality-momentum, relative-strength, value-momentum
+
+`tiered_cost` multiplies both thresholds by the rate from `costs.get_fx_per_usd`. The table in `costs.FX_PER_USD` gives a fixed, approximate number of local units per dollar. For a group of exchanges the lookup uses the highest known rate. An empty list or a list with no known exchange gets 1.0. A single rate can still misclassify holdings in a mixed book or when a company reports in a different currency from its listing. For example, a Hong Kong listing reporting in CNY gets the HKD rate of 7.8 instead of 7.25.
+
+`magic-formula/backtest.py --global` builds one world portfolio without an exchange list. It keeps the 1.0 fallback, so the ¥1 trillion holding above still pays 0.1% each way. New per-market runs through `magic-formula/run_all_exchanges.py`, `--preset` or `--exchange` use the market's rate.
+
+pairs-fundamentals, pairs-multi-pair and pairs-zscore already convert market caps to USD at the formation year-end rate ([Pairs Universe](#pairs-universe-rerun-topics)). They leave the thresholds in dollars. Other size-tiered topics that pass local caps without a rate still compare them with dollar thresholds.
+
+**Cost records.** fcf-conversion, 52-week-high, dividend-growth and rising-yield record the model as `{"function": "costs.tiered_cost", "fx_per_usd": <the leg's rate>}` in `cost_model`. A `--no-costs` run writes `"cost_model": null`. The last three use each booked name's checked cap, add `"turnover": "trades"` to the model and record the one-way tier as `cost_rate` in their `--full-holdings` lists ([Data Checks](#data-checks)).
 
 **Turnover convention (52-week-high, dividend-growth, rising-yield).** The round trip above is the house rule of the topics that charge through `costs.apply_costs`: a name the book keeps still pays an exit and an entry it never traded. 52-week-high, dividend-growth and rising-yield charge only real trades, each sized to the trade (`costs.trade_costs`, walked over each series by `costs.TradeWalk`), and record `"turnover": "trades"` in `cost_model`. Each booked series keeps its own book: the main series, and under `--exit-method both` the LTP one. A book drifts over its period, so a name ends at (1 + its return) over the book's sum of (1 + return). At the next rebalance into n names, a name in the new book trades the gap between 1/n and its drifted weight, at the new period's rate, and an entry trades the whole 1/n. A name that leaves sells its drifted weight at the rate it last carried. That rate is one period old: the new book carries no rate for a name it leaves out, whether the screen didn't pick the name or the series couldn't book it, such as a picked name with no exit price under `drop`. So the trades are those of the names a series booked: a bought name it can't book pays no entry, a held name it can't book is charged as leaving, and the `drop` series' costs read the exit side as its returns do. The cost is a fraction of the portfolio and comes off the mean return of the period that starts at the rebalance. A period in cash sells the whole book, and so does a period whose series books no name. Either way the series has no book for that period, so its row stores 0.0 and the sale is charged to the series' last invested period, whose book it sells. A cash row could not carry the sale in any case: it stores one return for both series, and the two series' sales differ. A row's stored return therefore depends on whether the next period is cash or books no name, and the second of those reads the next period's exit prices. The window's end charges no sale: the book is still held, marked at the end date. A leg whose benchmark starts after its first invested period has its first buy-in on a row the metrics don't read, since they keep only the rows with a benchmark return, so its measured figures start with the book already held. The values of `turnover` are `round_trip` (the house rule, and the meaning of a `cost_model` without the key), `trades`, and `traded` (entries and exits only), which is reserved and not built. `scripts/cost_conventions.py` recomputes a leg's rows under its own convention from its `--full-holdings` file and prints its CAGR and excess under both. A topic on the house rule stays on it until its own rerun.
 
@@ -1160,7 +1183,7 @@ Returns are denominated in the local currency of the exchange:
 
 **Price:** Assumes fills at closing price on rebalance date. No slippage beyond modeled transaction costs.
 
-**Liquidity:** Does not model market impact beyond tiered transaction costs. A large portfolio ($100M+) buying 30 small-cap stocks would face additional slippage in practice. Our transaction cost tiers (0.1-0.5%) are conservative estimates for retail-scale trading.
+**Liquidity.** The tiers don't model the extra market impact a $100 million portfolio could face buying 30 small-cap stocks. Even a small portfolio can pay more than the model allows when a backtest applies dollar thresholds directly to local market caps. See [Transaction Costs](#transaction-costs).
 
 **Dividends:** Included via `adjClose` field in `historical_price_full`. Dividends are assumed reinvested at the ex-dividend date closing price (implicitly captured by the adjustment factor).
 
