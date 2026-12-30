@@ -75,6 +75,7 @@ class WaitTests(unittest.TestCase):
 
     def next_hour(self):
         self.now = 3600 * (self.now // 3600 + 1)
+        CetaResearch._most_left.clear()
 
     def count(self, route, calls):
         """Count the calls in the minute and the hour, and return the headers: the lower count's, as the API does."""
@@ -255,6 +256,13 @@ class WaitTests(unittest.TestCase):
                     self.serve(reply(waiting.content, headers=counts(430, 5000)), ready)
                     self.run_route(route)
                     self.assertEqual(self.slept, [5])
+
+    def test_a_status_call_counts_towards_the_most_calls_left(self):
+        self.serve(reply({"status": "completed"}, headers=counts(449, 5000)))
+        self.client.get_query_status("task-1")
+        self.serve(reply({"status": "executing"}, headers=counts(430, 5000)), DONE)
+        self.run_route("poll")
+        self.assertEqual(self.slept, [5])
 
     def test_quick_checks_that_run_short_of_calls_keep_to_every_5_seconds(self):
         for route, (waiting, ready) in ANSWERS.items():
