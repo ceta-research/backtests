@@ -71,9 +71,14 @@ Whether it fires on real data:
 - The pipeline (`ts-data-pipeline/configs/endpoints/fmp/analyst/grades_historical.yaml`) dedupes on
   `(symbol, dateEpoch)`, keeping the newest `fetchedAtEpoch`. That is the LAG's partition key, so
   repacked data should be unique on it.
-- **Prod is unverified.** The backtest reads prod at query time, and fetch files not yet repacked
-  (refetched every 6 days) could carry duplicates. Run this before publishing any result from this code
-  (through `cr_client` as written; the backtest uses the same unqualified table name):
+- **Verified on prod, 2026-12-30 (`2026-12-30T15:20:26Z`):** `dup_groups = 0`. In the 2019-01-01 to
+  2025-12-31 study window, `grades_historical` holds 1,479,830 rows across 1,479,830 distinct
+  `(symbol, date)` groups (40,219 symbols, 0 groups with more than one row). Across all dates
+  (2012-02-01 to 2026-12-01), it holds 1,685,544 rows across 1,685,544 distinct `(symbol, date)`
+  groups (41,566 symbols, 0 groups with more than one row, and `dup_groups = 0`). Because the backtest
+  reads prod at query time and fetch files not yet repacked (refetched every 6 days) could still carry
+  duplicates later, re-run this check before publishing any new result from this code (through
+  `cr_client` as written; the backtest uses the same unqualified table name):
 
 ```sql
 SELECT COUNT(*) AS dup_groups FROM (
