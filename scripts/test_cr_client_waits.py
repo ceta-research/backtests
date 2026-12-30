@@ -7,6 +7,7 @@ clock that moves only with a sleep or a call's latency, so no test waits or open
 import io
 import itertools
 import math
+import random
 import sys
 import tempfile
 import unittest
@@ -187,6 +188,18 @@ class WaitTests(unittest.TestCase):
                         self.assertLess(sent[-1], old_pace + 0.01)
                     self.now += between  # the submit and the file itself
 
+    def test_queries_of_mixed_lengths_stay_under_the_limit(self):
+        rng = random.Random(5)
+        for case in range(150):
+            self.minute_limit, loops = rng.choice(((30, 1), (60, 1), (60, 2), (100, 3)))
+            lengths = rng.sample((0.3, 0.9, 1.9, 4.4, 5.3), 2)
+            latency, between = rng.choice((0.02, 0.1)), rng.choice((0.1, 0.5))
+            with self.subTest(case=case, limit=self.minute_limit, loops=loops, lengths=lengths):
+                self.next_hour()
+                for _ in range(100):
+                    self.collect("poll", rng.choice(lengths), latency, loops)
+                    self.now += between
+
     def test_loops_of_short_queries_never_use_up_the_hour(self):
         self.minute_limit = 450
         for loops in (1, 2):
@@ -198,8 +211,8 @@ class WaitTests(unittest.TestCase):
                     self.now += 0.2
 
     def test_quick_checks_need_calls_to_spare(self):
-        spare = (counts(45), counts(23, 1800), counts(63, 5000), counts(1250, 5000, 1200), counts(4999, 5000, 3600))
-        short = ({}, counts(44), counts(22, 1800), counts(62, 5000), counts(1249, 5000, 1200), counts("many"),
+        spare = (counts(48), counts(24, 1800), counts(67, 5000), counts(1280, 4800, 1200), counts(4999, 5000, 3600))
+        short = ({}, counts(47), counts(23, 1800), counts(66, 5000), counts(1279, 4800, 1200), counts("many"),
                  {**counts(60), "X-RateLimit-Limit": ""}, {**counts(60), "Date": "today"},
                  {"X-RateLimit-Remaining": "60"})
         for (route, (waiting, ready)), (headers, expected) in itertools.product(
@@ -211,13 +224,13 @@ class WaitTests(unittest.TestCase):
                 self.run_route(route)
                 self.assertEqual(self.slept, [expected])
 
-    def test_quick_checks_stop_at_a_quarter_of_the_minutes_calls(self):
+    def test_quick_checks_stop_at_a_fifth_of_an_average_minute(self):
         def client(key):
             self.client, self.slept = CetaResearch(api_key=key, base_url="https://api.example.test"), []
 
         for (first, other), (left, key, same_route, expected) in itertools.product(
                 (("poll", "download"), ("download", "poll")),
-                ((430, "a", True, 0.5), (429, "a", True, 5), (429, "b", True, 0.5), (429, "a", False, 0.5))):
+                ((434, "a", True, 0.5), (433, "a", True, 5), (433, "b", True, 0.5), (433, "a", False, 0.5))):
             with self.subTest(first=first, left=left, key=key, same_route=same_route):
                 CetaResearch._most_left.clear()
                 client("a")
@@ -229,6 +242,19 @@ class WaitTests(unittest.TestCase):
                 self.serve(reply(waiting.content, headers=counts(left, 4800, 60)), ready)
                 self.run_route(route)
                 self.assertEqual(self.slept, [expected])
+
+    def test_every_answer_counts_towards_the_most_calls_left(self):
+        for route, (waiting, ready) in ANSWERS.items():
+            for left in ((420, 449), (60, 449)):  # the last on a quick check, then on a regular one
+                with self.subTest(route=route, left=left):
+                    CetaResearch._most_left.clear()
+                    *first, last = (counts(n, 5000) for n in left)
+                    self.serve(*(reply(waiting.content, headers=h) for h in first), reply(ready.content, headers=last))
+                    self.run_route(route)
+                    self.slept = []
+                    self.serve(reply(waiting.content, headers=counts(430, 5000)), ready)
+                    self.run_route(route)
+                    self.assertEqual(self.slept, [5])
 
     def test_quick_checks_that_run_short_of_calls_keep_to_every_5_seconds(self):
         for route, (waiting, ready) in ANSWERS.items():

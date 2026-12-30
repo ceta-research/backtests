@@ -55,10 +55,11 @@ import requests
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
 DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
 # A query, and then its file, is checked this many seconds after its first check, then every 5 s.
-# A key's calls to one route share a limit a minute and one an hour, both set by its plan. Quick checks
-# stop once the key has used QUICK_SHARE of its calls for the minute: checks every 5 s need the rest.
+# A key's calls to one route share a limit a minute and one an hour. X-RateLimit-Limit / 60 is what both
+# allow in any minute: quick checks stop once the key has used QUICK_SHARE of it, and the rest is for
+# checks every 5 s. At 1/4, one client at 30 calls a minute can pass its limit.
 QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
-QUICK_SHARE = 0.25
+QUICK_SHARE = 0.2
 MAX_LINK_WAIT = 120  # the longest 429 on a file's link to wait out; a daily cap's lasts hours
 LINK_WAIT_BUDGET = 600  # seconds one download waits out 429s in all
 _TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
@@ -244,10 +245,10 @@ def _limit_wait(resp):
         if "Retry-After" in resp.headers:
             wait = float(resp.headers["Retry-After"])
         else:
-            wait = min(60, max(1, _until_reset(resp)))
+            wait = min(60, _until_reset(resp))
     except (KeyError, TypeError, ValueError):
         return 60
-    return 60 if math.isnan(wait) else wait
+    return 60 if math.isnan(wait) else max(1, wait)
 
 
 def _check_parquet(size, start, end):
@@ -547,26 +548,31 @@ class CetaResearch:
         most = self._most_left[self.api_key, route] = max(left, self._most_left.get((self.api_key, route), 0))
         return left >= reserve and most - left <= quick
 
+    def _check(self, route, url):
+        """One check's answer, and whether the key can afford a quick check after it."""
+        resp = self.session.get(url)
+        return resp, self._calls_to_spare(route, resp)
+
     def _answers(self, route, url, unfinished):
         """Yield the answer the quick checks end on, then one new check's answer each time.
 
         The quick checks stay out of the caller's retry loop, where they would use up its attempts.
         """
         start = time.time()
-        resp = self.session.get(url)
-        for offset in QUICK_CHECKS if self._calls_to_spare(route, resp) else ():
+        resp, spare = self._check(route, url)
+        for offset in QUICK_CHECKS if spare else ():
             if not unfinished(resp):
                 break
-            if offset % DEFAULT_POLL_INTERVAL and not self._calls_to_spare(route, resp):
+            if offset % DEFAULT_POLL_INTERVAL and not spare:
                 continue
             delay = start + offset - time.time()
             if delay < 0:
                 continue
             time.sleep(min(delay, offset))
-            resp = self.session.get(url)
+            resp, spare = self._check(route, url)
         yield resp
         while True:
-            yield self.session.get(url)
+            yield self._check(route, url)[0]
 
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
@@ -582,7 +588,7 @@ class CetaResearch:
         while time.time() < deadline:
             resp = next(answers)
             if resp.status_code == 429:
-                wait = max(1, int(_limit_wait(resp)))
+                wait = int(_limit_wait(resp))
                 if verbose:
                     print(f"  Rate limited on poll, waiting {wait}s...")
                 time.sleep(wait)
@@ -673,7 +679,7 @@ class CetaResearch:
         for attempt in range(max_retries):
             resp = next(answers)
             if resp.status_code == 429:
-                wait = max(DEFAULT_POLL_INTERVAL, _limit_wait(resp))
+                wait = max(DEFAULT_POLL_INTERVAL, _limit_wait(resp))  # a try is worth 5 s to a slow file
                 if (attempt + 1 < max_retries and wait <= MAX_LINK_WAIT
                         and limited_for + wait < LINK_WAIT_BUDGET):
                     limited_for += wait
