@@ -20,7 +20,7 @@ import argparse
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chart_utils import add_footnotes, comparable_markets
+from chart_utils import add_footnotes, comparable_markets, coverage_label
 
 import matplotlib
 matplotlib.use("Agg")
@@ -80,12 +80,6 @@ STREAK_LABELS = {
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-def coverage_label(data, exchange_key):
-    """The exchanges and the years the charted events fall in."""
-    years = [row["year"] for row in data["yearly_stats"] if row["total"]]
-    return f"{exchange_key.replace('_', '+')}, {min(years)}–{max(years)}"
-
-
 def load_exchange_data(exchange_key="NYSE_NASDAQ_AMEX"):
     path = os.path.join(RESULTS_DIR, f"beat_streaks_{exchange_key}.json")
     if not os.path.exists(path) and exchange_key == "NYSE_NASDAQ_AMEX":
