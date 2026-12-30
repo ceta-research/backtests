@@ -62,7 +62,7 @@ END_YEAR = 2025
 # per-window returns inside DuckDB rather than as Python (symbol, entry, exit) tuples:
 #   - entry-price floor  -> applied to the entry price in event_base
 #   - single-window ceiling -> applied to each window's stock return
-MIN_ENTRY_PRICE = 1.0     # skip events with entry price < $1 (bad adjClose, penny artifacts)
+MIN_ENTRY_PRICE = 1.0     # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0   # skip events with a single-window stock return > 200% (price artifacts)
 
 # MOC execution: enter at the next close (T+1), skipping the announcement day so the

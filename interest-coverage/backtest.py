@@ -45,7 +45,7 @@ from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
 
 # --- Data quality constants ---
-MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0    # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 # --- Signal parameters ---

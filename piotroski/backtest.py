@@ -50,7 +50,7 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 PB_QUINTILE = 0.20  # Bottom 20% by P/B
 DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V3_LISTED
-MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0    # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 

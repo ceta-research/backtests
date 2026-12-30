@@ -154,6 +154,7 @@ SCOPE_ALLOW = {
     # The live screen runs high-yield-quality's own fetch and screen; its README lists it under Usage again.
     "high-yield-quality/screen.py",
     "high-yield-quality/README.md",
+    "rd-efficiency/README.md",
     # Nine live screens compared stock_eod's text date with CURRENT_DATE, which DuckDB refuses at bind;
     # pairs-multi-pair's template also broke on a brace in a comment and nested one window inside another.
     "quality-momentum/screen.py",

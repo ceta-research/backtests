@@ -305,7 +305,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 if ep and xp and ep > 0:
                     raw_data.append((sym, ep, xp, mcaps.get(sym)))
 
-            # Filter out artifacts (>200% single-period returns, penny stocks)
+            # Guard against bad entry adjClose in local quote units and returns over 200% (METHODOLOGY.md).
             return filter_returns(raw_data, verbose=verbose)
 
         clean, skipped = book(exit_ltp if exit_method == "ltp" else px_end)

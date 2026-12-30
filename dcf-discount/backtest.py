@@ -81,7 +81,7 @@ DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April (most FY filings available by then)
 LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0     # Cap individual returns at 200% (data quality)
-MIN_ENTRY_PRICE = 1.0       # Skip penny stocks / price data artifacts
+MIN_ENTRY_PRICE = 1.0       # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 GLOBAL_LEGS = [
     ("us", ["NYSE", "NASDAQ", "AMEX"]),

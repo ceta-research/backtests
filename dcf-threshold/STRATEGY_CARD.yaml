@@ -42,7 +42,7 @@ parameters:
   transaction_costs: true    # Size-tiered model from costs.py
   backtest_years: "2000-2025"
   max_single_return: 2.0     # 200% cap for data quality
-  min_entry_price: 1.0       # Skip penny stocks
+  min_entry_price: 1.0       # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 data_sources:
   - table: "cash_flow_statement (FY)"

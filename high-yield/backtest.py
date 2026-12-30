@@ -54,7 +54,7 @@ DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
-MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):

@@ -77,12 +77,17 @@ To be included in a backtest at a given rebalance date, a stock must have:
    - **Minimum:** 2 consecutive years of fiscal year statements (current year + prior year for year-over-year comparisons)
 
 2. **Price data** for return calculation:
-   - Daily EOD prices in `historical_price_full` table
-   - Adjusted for splits and dividends (`adjClose` field)
+   - Daily closing prices from `stock_eod`
+   - FMP supplies `adjClose` adjusted for splits and dividends.
    - Must have a price in a 10-day forward window from each rebalance date (15 days for exits in pairs-fundamentals), taking the first available price. Under the default next-day execution the window starts the day after the rebalance date. The exit price at the end of the period uses the same window. A held name with no price in it exits at its last traded price under the default `--exit-method ltp`, and is dropped from the period under `--exit-method drop`, the rule results produced before a topic's rerun used, and the 13 Norway legs rerun in drop mode (see [Survivorship Bias](#survivorship-bias)).
 
 3. **Price sanity filters** (applied per holding, per period, in the periodic-rebalance portfolio topics; pairs topics and event studies use their own rules):
    - **Minimum entry price** (`min_entry_price`, 1.0 in most topics, 0.50 in a few; qarp, low-pe and the topics that don't use `filter_returns` apply none). It's compared to `adjClose` in the exchange's own price units, sub-units included: most LSE lines quote in pence (GBp), JNB in cents (ZAc), TLV in agorot. It's meant as a guard against zero, near-zero and broken prices, not a US$1 rule. Company size is handled by the market-cap filter above, and price spikes by the oscillation filter ([Price Data Quality](#price-data-quality-fmp-eod-anomalies)) and the return cap below (in the data-checks topics, by the [data checks](#data-checks)). A US$1-equivalent floor was rejected because it would remove large caps in years when their shares traded below US$1, which ICBC, PetroChina and Lloyds all have. One side effect in early years: `adjClose` is back-adjusted for later splits and dividends. On 2003-01-02 the dividend part alone puts the median NYSE and NASDAQ name at 0.52-0.56x its split-adjusted close, and names that split heavily afterwards sit far lower (AAPL 0.22, NVDA 0.09, AMZN 0.98), so a 1.0 floor drops them from early rebalances. Whether a name clears the floor then depends on splits after the rebalance date, which is a look-ahead element.
+
+     The 1.0 floor rarely excludes shares quoted in pence, yen or won. In [revenue-accel's screen before the rerun](https://github.com/ceta-research/backtests/blob/fa729b76feb806c9ed9c23a1d22df84d47fc5679/DATA_QUALITY_ISSUES.md#L1276-L1283), entry `adjClose` was below 1.0 for 118 of 331 screened slots in Singapore (SES, 35.6%) and 58 of 694 in Hong Kong (HKSE, 8.4%). We didn't measure how many traded below 1.0 at the time and how many fell below it only after later adjustments.
+
+     The floor also affects the [cash rule](#position-limits). In the [Singapore rerun](revenue-accel/results/returns_SES.json), revenue-accel held cash in 19 of 25 years. In six years fewer than ten stocks passed the screen. In the other 13, fewer than ten had a usable entry price. Missing prices also count against that minimum, so the results don't tell us how many years the floor alone kept the portfolio in cash.
+
    - **Maximum single return** (`max_single_return`, 200% per rebalance period in most topics, 300% in small-cap, small-value and trending-value; qarp, low-pe and sector-correlation apply none). A holding whose period return exceeds it is dropped as a likely price artifact. It's upside-only: large losses are kept. The data-checks topics apply no cap: they check the prices and market caps a return is built from and keep every return ([Data Checks](#data-checks)). The other topics keep the cap until their own rerun.
 
 **Survivorship bias:** Not removed. The data holds almost no company that stopped trading before 2015 (US) or 2020 (other markets), so every result for 2000-2014 in the US, and for 2000-2019 elsewhere, is measured on companies that survived at least to 2015 or 2020. The counts are under [Limitations: Survivorship Bias](#survivorship-bias). Companies that were acquired or went bankrupt after those dates are in the data (how completely isn't established), and in most topics such a company can be *selected* at any rebalance date before it stopped trading. dcf-discount, defensive-quality and the three pairs topics (pairs-zscore, pairs-multi-pair, pairs-fundamentals) used to build their universe from currently active listings (`isActivelyTrading = true`), so delisted names couldn't be selected in any year. Their October 2026 reruns don't use that filter. The pairs topics now rebuild their candidates each year from the lines listed and traded in the formation year, which removes the size look-ahead of ranking on today's market cap; survivorship is reduced, not fixed. On the exit side, a holding with no price in the 10-day window after the exit date exits at its last traded price on or before the exit date (`--exit-method ltp`, the default), so a company that traded down before delisting counts its loss and an acquired one counts its last price. Because of the gap in the data, that rule can only capture a company that stopped trading from about 2015 in the US and 2020 elsewhere. Under the older rule (`--exit-method drop`) such a holding was dropped from the period, so the period return averaged the names that still traded. A holding with no bar between its entry and the exit date is dropped either way. The three pairs topics instead close a pair at the last bar both legs traded, so a pair whose leg stopped trading closes there; the same gap in the data limits that to companies that stopped trading from about 2015 in the US and 2020 elsewhere. Committed results produced before a topic's rerun used the drop rule, and so do the 13 Norway legs rerun in drop mode in October 2026. Details, and how to tell which rule a results file used, under [Limitations: Survivorship Bias](#survivorship-bias).
@@ -582,8 +587,8 @@ Based on empirical trading costs in liquid markets:
 
 | Market Capitalization | One-Way Cost | Round-Trip Cost | Rationale |
 |----------------------|-------------|----------------|-----------|
-| **> $10 billion** | 0.10% | 0.20% | Mega-cap stocks: tight bid-ask spreads, high liquidity, minimal market impact |
-| **$2B - $10B** | 0.30% | 0.60% | Large-cap: moderate spreads, good liquidity |
+| **$10 billion or more** | 0.10% | 0.20% | Mega-cap stocks: tight bid-ask spreads, high liquidity, minimal market impact |
+| **$2 billion to under $10 billion** | 0.30% | 0.60% | Large-cap: moderate spreads, good liquidity |
 | **< $2 billion** | 0.50% | 1.00% | Mid/small-cap: wider spreads, lower liquidity, higher impact cost |
 
 **Application:**
@@ -594,8 +599,8 @@ Based on empirical trading costs in liquid markets:
 **Net return calculation:**
 ```python
 raw_return = (exit_price - entry_price) / entry_price
-cost_rate = tiered_cost(market_cap)  # returns 0.001, 0.003, or 0.005
-net_return = raw_return - (entry_cost + exit_cost)
+cost_rate = tiered_cost(market_cap, fx_per_usd=get_fx_per_usd(exchanges))
+net_return = apply_costs(raw_return, cost_rate)
 ```
 
 **Example:** A $5B stock with +15% raw return:
@@ -603,7 +608,30 @@ net_return = raw_return - (entry_cost + exit_cost)
 - Round-trip cost: 0.60%
 - Net return: 15.00% - 0.60% = 14.40%
 
-**Currency (five migrated topics).** The breakpoints are in US dollars, while a market cap is in a local currency. sector-momentum and fcf-conversion convert the breakpoints to the leg's currency at one fixed rate per exchange (`costs.get_fx_per_usd`, from `costs.FX_PER_USD`: 150 yen or 0.79 pounds to the dollar), so a ¥1tn company pays the 0.3% tier, not 0.1%, and an £8bn one the 0.1% tier, not 0.3%. 52-week-high, dividend-growth and rising-yield convert them the same way, on each booked name's checked cap. fcf-conversion, 52-week-high, dividend-growth and rising-yield record the model in each results file as `cost_model`, `{"function": "costs.tiered_cost", "fx_per_usd": <the leg's rate>}`, to which 52-week-high, dividend-growth and rising-yield add `"turnover": "trades"` (the next paragraph); a `--no-costs` run charges nothing and records no model (`"cost_model": null`). 52-week-high, dividend-growth and rising-yield also record each booked name's one-way tier at that rebalance, as `cost_rate` in their `--full-holdings` lists ([Data Checks](#data-checks)). The rate is keyed to the listing exchange while fcf-conversion's, 52-week-high's, dividend-growth's and rising-yield's caps are in the company's reporting currency, so a Hong Kong line reporting in CNY is tiered at 7.8 for a 7.25 currency. Every other topic compares the cap with the dollar breakpoints until its own rerun (DATA_QUALITY_ISSUES.md, Cost tiers are USD but market caps are local currency).
+**Currency.** The $2 billion and $10 billion thresholds are in USD. FMP supplies market caps in local currency. A call to `tiered_cost` without `fx_per_usd` compares that local amount directly with the dollar thresholds. The default of 1.0 preserves the old calculation for those callers.
+
+| Currency of the cap | Effect of skipping conversion when the tier changes |
+|---|---|
+| More than one unit per dollar, including JPY, KRW, INR, CNY, HKD, TWD, THB, SEK, NOK and CAD | Costs are too low and net returns too high. A ¥1 trillion holding pays 0.1% each way. At ¥150 per dollar it should pay 0.3%. |
+| Less than one unit per dollar, including GBP, EUR and CHF | Costs are too high and net returns too low. An £8 billion holding pays 0.3% each way. At £0.79 per dollar it should pay 0.1%. |
+| USD | No change. |
+
+**Which runs convert the thresholds.** These topics pass `fx_per_usd` to `tiered_cost` for each exchange leg, directly or through the shared period loop.
+
+- sector-momentum, fcf-conversion and 52-week-high already use the conversion.
+- dividend-growth and rising-yield have converted the thresholds since December 2026. Their committed October 2026 results still compare local caps with dollar thresholds.
+- New exchange runs of these 21 topics also convert the thresholds. Their committed results still use the old calculation.
+  - 52-week-low, dividend-coverage, earnings-consistency, etf-concentration, etf-crowding, etf-rebalancing, etf-underowned
+  - ev-ebitda, ev-ebitda-relative, garp, magic-formula, net-debt-ebitda, oversold-quality, owner-earnings
+  - pe-compression, peg-ratio, price-momentum, price-to-book, quality-momentum, relative-strength, value-momentum
+
+`tiered_cost` multiplies both thresholds by the rate from `costs.get_fx_per_usd`. The table in `costs.FX_PER_USD` gives a fixed, approximate number of local units per dollar. For a group of exchanges the lookup uses the highest known rate. An empty list or a list with no known exchange gets 1.0. A single rate can still misclassify holdings in a mixed book or when a company reports in a different currency from its listing. For example, a Hong Kong listing reporting in CNY gets the HKD rate of 7.8 instead of 7.25.
+
+`magic-formula/backtest.py --global` builds one world portfolio without an exchange list. It keeps the 1.0 fallback, so the ¥1 trillion holding above still pays 0.1% each way. New per-market runs through `magic-formula/run_all_exchanges.py`, `--preset` or `--exchange` use the market's rate.
+
+pairs-fundamentals, pairs-multi-pair and pairs-zscore already convert market caps to USD at the formation year-end rate ([Pairs Universe](#pairs-universe-rerun-topics)). They leave the thresholds in dollars. Other size-tiered topics that pass local caps without a rate still compare them with dollar thresholds.
+
+**Cost records.** fcf-conversion, 52-week-high, dividend-growth and rising-yield record the model as `{"function": "costs.tiered_cost", "fx_per_usd": <the leg's rate>}` in `cost_model`. A `--no-costs` run writes `"cost_model": null`. The last three use each booked name's checked cap, add `"turnover": "trades"` to the model and record the one-way tier as `cost_rate` in their `--full-holdings` lists ([Data Checks](#data-checks)).
 
 **Turnover convention (52-week-high, dividend-growth, rising-yield).** The round trip above is the house rule of the topics that charge through `costs.apply_costs`: a name the book keeps still pays an exit and an entry it never traded. 52-week-high, dividend-growth and rising-yield charge only real trades, each sized to the trade (`costs.trade_costs`, walked over each series by `costs.TradeWalk`), and record `"turnover": "trades"` in `cost_model`. Each booked series keeps its own book: the main series, and under `--exit-method both` the LTP one. A book drifts over its period, so a name ends at (1 + its return) over the book's sum of (1 + return). At the next rebalance into n names, a name in the new book trades the gap between 1/n and its drifted weight, at the new period's rate, and an entry trades the whole 1/n. A name that leaves sells its drifted weight at the rate it last carried. That rate is one period old: the new book carries no rate for a name it leaves out, whether the screen didn't pick the name or the series couldn't book it, such as a picked name with no exit price under `drop`. So the trades are those of the names a series booked: a bought name it can't book pays no entry, a held name it can't book is charged as leaving, and the `drop` series' costs read the exit side as its returns do. The cost is a fraction of the portfolio and comes off the mean return of the period that starts at the rebalance. A period in cash sells the whole book, and so does a period whose series books no name. Either way the series has no book for that period, so its row stores 0.0 and the sale is charged to the series' last invested period, whose book it sells. A cash row could not carry the sale in any case: it stores one return for both series, and the two series' sales differ. A row's stored return therefore depends on whether the next period is cash or books no name, and the second of those reads the next period's exit prices. The window's end charges no sale: the book is still held, marked at the end date. A leg whose benchmark starts after its first invested period has its first buy-in on a row the metrics don't read, since they keep only the rows with a benchmark return, so its measured figures start with the book already held. The values of `turnover` are `round_trip` (the house rule, and the meaning of a `cost_model` without the key), `trades`, and `traded` (entries and exits only), which is reserved and not built. `scripts/cost_conventions.py` recomputes a leg's rows under its own convention from its `--full-holdings` file and prints its CAGR and excess under both. A topic on the house rule stays on it until its own rerun.
 
@@ -661,7 +689,7 @@ When testing non-US exchanges, we include the corresponding regional ETF as a th
 | **PAR, AMS, BRU, MIL, STO, OSL, CPH, HEL** (Europe) | Vanguard FTSE Europe | VGK | 2005-03-10 to present (21yr) | Broad European exposure |
 | **Global Emerging** (fallback) | iShares MSCI Emerging Markets | EEM | 2003-04-11 to present (23yr) | Emerging markets broad |
 
-All ETFs verified available in Ceta Research `historical_price_full` table (verified 2026-02-13).
+On 2026-12-30 we checked all 16 ETFs listed above in `stock_eod`. Each had a positive `adjClose` on its listed start date and on 2026-12-29. We didn't check for gaps between those dates.
 
 **Additional regional ETFs (to be verified):** EWT (Taiwan), THD (Thailand), EIDO (Indonesia), EWZ (Brazil), EWS (Singapore), EWW (Mexico), EZA (South Africa), KSA (Saudi Arabia). These will be added as we expand to additional regions.
 
@@ -1159,9 +1187,9 @@ Returns are denominated in the local currency of the exchange:
 
 **Price:** Assumes fills at closing price on rebalance date. No slippage beyond modeled transaction costs.
 
-**Liquidity:** Does not model market impact beyond tiered transaction costs. A large portfolio ($100M+) buying 30 small-cap stocks would face additional slippage in practice. Our transaction cost tiers (0.1-0.5%) are conservative estimates for retail-scale trading.
+**Liquidity.** The tiers don't model the extra market impact a $100 million portfolio could face buying 30 small-cap stocks. Even a small portfolio can pay more than the model allows when a backtest applies dollar thresholds directly to local market caps. See [Transaction Costs](#transaction-costs).
 
-**Dividends:** Included via `adjClose` field in `historical_price_full`. Dividends are assumed reinvested at the ex-dividend date closing price (implicitly captured by the adjustment factor).
+**Dividends:** Returns use the `adjClose` field that FMP supplies in `stock_eod`. We treat the dividend adjustment as reinvestment at the closing price on the ex-dividend date.
 
 **Corporate actions:** Splits, reverse splits, spinoffs handled via `adjClose` price adjustments, assuming continuity of ownership. A holding that's acquired or delisted mid-period isn't carried through: by default (`--exit-method ltp`) it exits at its last traded price, or is dropped if it has no bar to exit at; results produced before a topic's rerun, and the 13 Norway legs rerun in drop mode, dropped it from that period (see [Survivorship Bias](#survivorship-bias)).
 

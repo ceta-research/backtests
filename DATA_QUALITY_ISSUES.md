@@ -335,7 +335,7 @@ GROUP BY symbol HAVING ratio > 100 ORDER BY ratio DESC LIMIT 20
 
 **Assessment:** Not a fatal data quality issue for PEG ratio backtest because:
 - MCap > $1B filter excludes the vast majority of JSE micro-caps driving these ratios
-- `filter_returns()` (min_entry_price=$1, max_single_return=200%) catches any split artifacts that pass screening
+- `filter_returns()` drops entries with an `adjClose` below 1.0 in local quote units (one cent on JNB) and single-period gains above 200%.
 - Backtest results are clean: MaxDD -38.97% (lower than SPY -45.53%), no single-quarter return > 100%
 - Sharpe 0.457 — consistent with a functioning strategy
 
@@ -390,7 +390,7 @@ KSC had a transient parquet download error ("No magic bytes found at end of file
 
 ### Shared data quality guards (data_utils.filter_returns)
 Added 2026-03-03. `filter_returns()` in `data_utils.py` provides reusable price data quality filtering:
-- `min_entry_price=1.0`: Skips stocks with entry price < $1 (catches bad adjClose, penny stock artifacts, symbol reassignments)
+- `min_entry_price=1.0` guards against bad prices by dropping entries with an `adjClose` below 1.0 in the listing's own quote units. See [Minimum entry price in METHODOLOGY.md](METHODOLOGY.md#data-quality-requirements).
 - `max_single_return=2.0`: Skips stocks with single-period return > 200% (catches price data artifacts)
 
 Used by: asset-growth. Should be adopted by all future strategies. Existing strategies (qarp, low-pe, interest-coverage) can be retrofitted.
@@ -2519,48 +2519,37 @@ change at a time. Figures count as equal within 0.01 points, the files' rounding
 
 ## Cost tiers are USD but market caps are local currency (found 2026-08-17)
 
-**Status:** Capability added to `costs.py`; five callers migrated (sector-momentum, and fcf-conversion and 52-week-high, their committed results included, and dividend-growth's and rising-yield's code, their results from their reruns); 52-week-high, dividend-growth and rising-yield also charge trades where the others charge a round trip a period (`cost_model.turnover`); the rest not yet
-**Affects:** every backtest that calls `tiered_cost()` (77 of them)
-**Severity:** Minor. Understates costs outside the US, concentrated in Asia.
+**Status.** [Transaction Costs](METHODOLOGY.md#transaction-costs) lists the topics that convert the thresholds and distinguishes new runs from the results already on file. The examples below describe the first five conversions.
 
 `DEFAULT_TIERS` in `costs.py` is calibrated in USD ($10B / $2B breakpoints), but
-FMP reports `profile.marketCap` in each company's **local** currency, and every
-caller passes it straight through as `tiered_cost(mcap)`. The universe filter
-already handles this correctly via `cli_utils.get_mktcap_threshold()`, which
-returns a local-currency floor (₹20B for NSE, not $1B). The cost model does not.
+FMP reports market caps in local currency. A caller that passes the amount
+straight through as `tiered_cost(mcap)` skips conversion, even if its universe
+filter already uses a local floor from `cli_utils.get_mktcap_threshold()`.
 
 So a ¥1tn Japanese company (about $6.7B) reads `1e12 >= 1e10` and is charged the
 top 0.1% tier instead of 0.3%.
 
-**The effect is concentrated, not uniform:**
+**Effect of skipping conversion**
 
 | Currency scale | Exchanges | Effect |
 |---|---|---|
 | Numerically large vs USD | JPX, KSC, NSE/BSE, TAI/TWO, SET, HKSE, STO, SHH/SHZ | Under-charged, most holdings fall to 0.1% |
-| Near parity | XETRA, SIX, PAR/AMS/MIL/BME, TSX | Tiered roughly as intended |
+| Near parity | XETRA, SIX, PAR/AMS/MIL/BME, TSX | Near a breakpoint, costs can be too high in EUR and CHF or too low in CAD |
 | GBP | LSE | **Over**-charged; a £8B (~$10.1B) name gets 0.3% where USD calibration says 0.1% |
 
-**Published numbers are not wrong.** They are what the code produced, and every
-blog states costs as "size-tiered model" without quoting thresholds. The
-sector-rotation video scripts now carry the currency caveat explicitly.
-
-**Fix status.** `costs.py` gained `FX_PER_USD` and `get_fx_per_usd(exchanges)`,
-and `tiered_cost()` takes `fx_per_usd=1.0`. **The default preserves historical
-behaviour exactly** (verified against the old implementation across boundary
-cases), so nothing has changed yet. Migrating a caller is one line:
+**For the next rerun.** The default `fx_per_usd=1.0` preserves historical behaviour.
+When a topic tiers local caps, pass the leg's rate in every cost calculation at
+its next rerun, including the second series under `--exit-method both`.
+pairs-fundamentals, pairs-multi-pair and pairs-zscore already convert caps to
+USD at the formation year-end rate. Keep their thresholds in dollars to avoid
+converting twice.
 
 ```python
 fx = get_fx_per_usd(exchanges)          # resolve once, outside the loop
 cost = tiered_cost(mcap, fx_per_usd=fx)
 ```
 
-**Do this per strategy at its next scheduled rerun, not as a bulk sweep.**
-Flipping all 80 at once desyncs every published result in the corpus from the
-code in one step. Expect non-US CAGR to move down slightly when a strategy is
-migrated (more holdings at 0.3-0.5% instead of 0.1%), and LSE to move up. That
-delta is the fix landing, not data drift.
-
-**Migrated so far:** `sector-momentum` (2026-08-19), the first caller. Note the
+**First conversions.** `sector-momentum` was the first caller (2026-08-19). The
 direction is set by the currency, not by "non-US": `FX_PER_USD` is above 1 for
 INR (83), JPY (150) and KRW (1350), which scales the USD thresholds up and pushes
 holdings into more expensive tiers, but it's **below 1** for GBP (0.79) and EUR
@@ -2587,9 +2576,8 @@ convention (`"turnover": "trades"` in `cost_model`; METHODOLOGY.md, "Transaction
 charges only real trades, each sized to the trade, where the topics that charge through
 `costs.apply_costs` charge each booked name a round trip every period. So `cost_rate` is the
 rate on what the name trades at that rebalance, and on its sale at the next one if it leaves.
-`dividend-growth` and `rising-yield` are the fourth and fifth (their code since their ports, December 2026;
-their committed results from their reruns): the same conversion, keys and convention, through the same
-`costs.TradeWalk`.
+`dividend-growth` and `rising-yield` adopted the same conversion, keys and convention through
+`costs.TradeWalk` in December 2026. Their committed October results still use dollar thresholds on local caps.
 `scripts/cost_conventions.py` prints a leg's CAGR and excess under both conventions from its
 `--full-holdings` file. The same residual applies.
 
