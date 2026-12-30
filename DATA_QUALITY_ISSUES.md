@@ -2538,8 +2538,11 @@ top 0.1% tier instead of 0.3%.
 | GBP | LSE | **Over**-charged; a £8B (~$10.1B) name gets 0.3% where USD calibration says 0.1% |
 
 **For the next rerun.** The default `fx_per_usd=1.0` preserves historical behaviour.
-When a topic comes up for a rerun, pass the leg's rate in every cost calculation,
-including the second series under `--exit-method both`.
+When a topic tiers local caps, pass the leg's rate in every cost calculation at
+its next rerun, including the second series under `--exit-method both`.
+pairs-fundamentals, pairs-multi-pair and pairs-zscore already convert caps to
+USD at the formation year-end rate. Keep their thresholds in dollars to avoid
+converting twice.
 
 ```python
 fx = get_fx_per_usd(exchanges)          # resolve once, outside the loop
@@ -2573,9 +2576,8 @@ convention (`"turnover": "trades"` in `cost_model`; METHODOLOGY.md, "Transaction
 charges only real trades, each sized to the trade, where the topics that charge through
 `costs.apply_costs` charge each booked name a round trip every period. So `cost_rate` is the
 rate on what the name trades at that rebalance, and on its sale at the next one if it leaves.
-`dividend-growth` and `rising-yield` are the fourth and fifth (their code since their ports, December 2026;
-their committed results from their reruns): the same conversion, keys and convention, through the same
-`costs.TradeWalk`.
+`dividend-growth` and `rising-yield` adopted the same conversion, keys and convention through
+`costs.TradeWalk` in December 2026. Their committed October results still use dollar thresholds on local caps.
 `scripts/cost_conventions.py` prints a leg's CAGR and excess under both conventions from its
 `--full-holdings` file. The same residual applies.
 

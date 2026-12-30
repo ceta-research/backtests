@@ -611,15 +611,20 @@ net_return = apply_costs(raw_return, cost_rate)
 | Less than one unit per dollar, including GBP, EUR and CHF | Costs are too high and net returns too low. An £8 billion holding pays 0.3% each way. At £0.79 per dollar it should pay 0.1%. |
 | USD | No change. |
 
-**Which runs convert the thresholds.** The following topics pass `fx_per_usd` to `tiered_cost`, directly or through the shared period loop. Other size-tiered topics still use the dollar thresholds on local amounts.
+**Which runs convert the thresholds.** These topics pass `fx_per_usd` to `tiered_cost` for each exchange leg, directly or through the shared period loop.
 
-- sector-momentum, fcf-conversion, 52-week-high, dividend-growth and rising-yield already used the conversion.
-- New runs of these 21 topics also convert the thresholds. Their existing result files still use the old calculation.
+- sector-momentum, fcf-conversion and 52-week-high already use the conversion.
+- dividend-growth and rising-yield have converted the thresholds since December 2026. Their committed October 2026 results still compare local caps with dollar thresholds.
+- New exchange runs of these 21 topics also convert the thresholds. Their committed results still use the old calculation.
   - 52-week-low, dividend-coverage, earnings-consistency, etf-concentration, etf-crowding, etf-rebalancing, etf-underowned
   - ev-ebitda, ev-ebitda-relative, garp, magic-formula, net-debt-ebitda, oversold-quality, owner-earnings
   - pe-compression, peg-ratio, price-momentum, price-to-book, quality-momentum, relative-strength, value-momentum
 
 `tiered_cost` multiplies both thresholds by the rate from `costs.get_fx_per_usd`. The table in `costs.FX_PER_USD` gives a fixed, approximate number of local units per dollar. For a group of exchanges the lookup uses the highest known rate. An empty list or a list with no known exchange gets 1.0. A single rate can still misclassify holdings in a mixed book or when a company reports in a different currency from its listing. For example, a Hong Kong listing reporting in CNY gets the HKD rate of 7.8 instead of 7.25.
+
+`magic-formula/backtest.py --global` builds one world portfolio without an exchange list. It keeps the 1.0 fallback, so the ¥1 trillion holding above still pays 0.1% each way. New per-market runs through `magic-formula/run_all_exchanges.py`, `--preset` or `--exchange` use the market's rate.
+
+pairs-fundamentals, pairs-multi-pair and pairs-zscore already convert market caps to USD at the formation year-end rate ([Pairs Universe](#pairs-universe-rerun-topics)). They leave the thresholds in dollars. Other size-tiered topics that pass local caps without a rate still compare them with dollar thresholds.
 
 **Cost records.** fcf-conversion, 52-week-high, dividend-growth and rising-yield record the model as `{"function": "costs.tiered_cost", "fx_per_usd": <the leg's rate>}` in `cost_model`. A `--no-costs` run writes `"cost_model": null`. The last three use each booked name's checked cap, add `"turnover": "trades"` to the model and record the one-way tier as `cost_rate` in their `--full-holdings` lists ([Data Checks](#data-checks)).
 
