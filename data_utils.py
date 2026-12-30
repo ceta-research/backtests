@@ -2739,8 +2739,10 @@ def empty_cap_check(con):
 
 
 def cap_check_sql(sym_filter_sql, mktcap_min, date_ranges, cfg=DATA_CHECKS_V1, require_roe=True, *, extra_floors=""):
-    """Check M's server query: the inputs for every FY key_metrics row over the leg's floor, by default only the
-    rows with a returnOnEquity, as the topics ranking on ROE fetch their metrics; require_roe=False reads every row.
+    """Build check M's query for FY key_metrics rows above the unconverted floor.
+
+    With floor FX enabled, extra_floors also admits every positive cap reported in a different
+    currency from the floor. Both groups require returnOnEquity unless require_roe is False.
 
     Per (symbol, FY period end): marketCap, the same FY's net income, EPS and weighted shares, the
     last `bars` stock_eod dates up to the period end, one row per date with the traded row kept
@@ -3009,9 +3011,10 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
                    metrics_table="metrics_cache", require_roe=True):
     """Check M for a leg: one server query (cap_check_sql), then apply_cap_rule() into cap_check.
 
-    metrics_table (symbol, marketCap, filing_epoch: the topic's FY key_metrics) bounds the bar scans
-    to the lookback before each FY period end over the floor. require_roe: cap_check_sql's, False for a topic
-    whose metrics keep the rows with no returnOnEquity. Returns apply_cap_rule()'s counts.
+    The bar scans look back from each known FY period end in metrics_table where the cap
+    exceeds the unconverted floor. With floor FX enabled, the scans also cover all positive
+    foreign-currency caps, even below that cutoff. The returned cap_rows_checked counts both
+    groups once per symbol and period end. Pass require_roe=False to keep rows without ROE.
     """
     # M can borrow a factor from another year. Keep all positive foreign filings
     # in its evidence so that adding a later FX rate can't change an earlier check.

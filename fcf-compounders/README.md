@@ -26,7 +26,7 @@ Every filter reads the fiscal-year rows readable by the rebalance (Data lag, bel
 - **Min stocks:** 10. The portfolio holds cash for the year if fewer than 10 names pass the screen, or if fewer than 10 of those have a usable entry price (a first close within 10 days of the rebalance date, at 1.00 or more). A cash year earns 0%. The floor is checked at entry only. A name that fails a data check at exit (a return above the 200% single-stock cap, or no exit price at all) is left out of that year's average and not replaced.
 - **Max stocks:** 30
 - **Weighting:** Equal weight
-- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX and TAI/TWO, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
+- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tiers still compare the unconverted cap with dollar thresholds. In the committed books, every holding on NSE, JPX and TAI/TWO paid 0.1% each way because the size floor was at least 10 billion local units. In new runs, a cap in another currency can clear the converted floor and fall in a different cost tier.
 - **Data lag:** each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
 - **Data guards:** Entry price of at least 1.00 in the listing's quote unit (1 penny on LSE), and single-stock returns above 200% for the year left out as price artifacts.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
@@ -175,7 +175,7 @@ A rerun reads the warehouse as it is on the day, so figures can differ from the 
 
 `--preset germany`, `--preset uk` and the other presets run the same exchanges as the `--exchange` forms above. Only the `universe` label written to the file differs for the US (`US_MAJOR`), China (`China`) and South Africa (`JSE`). `--preset germany` therefore writes 25 cash years.
 
-The market-cap floor is compared with the filing's market cap in the company's reporting currency.
+The committed books compared the filing's market cap directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size.
 
 Not run: Brazil (SAO) and Australia (ASX) for split-adjustment errors in `adjClose`, and France (PAR) for a gap in annual filings.
 
