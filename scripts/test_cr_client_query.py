@@ -151,7 +151,7 @@ class QueryTests(unittest.TestCase):
         self.replies = [response({"status": "queued"}), response({}, 429, {"Retry-After": "2"}),
                         response(DONE), response(LINK), response([{"a": 1}])]
         with mock.patch("cr_client.time") as clock:
-            clock.time.side_effect = [0, 0, 32]
+            clock.time.side_effect = [0, 0, 0, 32]
             with self.assertRaises(QueryTimeoutError):
                 self.client.get_query_result(TASK, timeout=1)
         with mock.patch("time.sleep") as sleep:

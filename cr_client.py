@@ -46,13 +46,23 @@ import time
 import json
 import base64
 import warnings
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import requests
 
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
-DEFAULT_POLL_INTERVAL = 5.0  # seconds (keep low to avoid 1000 req/hr rate limit on polls)
+DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
+# A query, and then its file, is checked this many seconds after its first check, then every 5 s.
+# A key's calls to one route share a limit a minute and one an hour. X-RateLimit-Limit / 60 is what both
+# allow in any minute: quick checks stop once the key has used QUICK_SHARE of it, and the rest is for
+# checks every 5 s. At 1/4, one client at 30 calls a minute can pass its limit.
+QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
+QUICK_SHARE = 0.2
+MAX_LINK_WAIT = 120  # the longest 429 on a file's link to wait out; a daily cap's lasts hours
+LINK_WAIT_BUDGET = 600  # seconds to wait out 429s in all, each time a link is fetched
+_TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
 DEFAULT_TIMEOUT = 300  # seconds
 REQUEST_TIMEOUT = 60  # seconds per HTTP API request
 CATALOG_TIMEOUT = REQUEST_TIMEOUT  # alias kept for callers importing CATALOG_TIMEOUT
@@ -224,6 +234,23 @@ class ExecutionError(CetaResearchError):
     pass
 
 
+def _until_reset(resp):
+    """Seconds until the rate limit's count starts again, by the server's own clock."""
+    return int(resp.headers["X-RateLimit-Reset"]) - parsedate_to_datetime(resp.headers["Date"]).timestamp()
+
+
+def _limit_wait(resp, longest_reset=math.inf):
+    """Seconds a 429 asks for. One without a Retry-After, such as a key's own limit, waits for the reset."""
+    try:
+        if "Retry-After" in resp.headers:
+            wait = float(resp.headers["Retry-After"])
+        else:
+            wait = min(longest_reset, _until_reset(resp))
+    except (KeyError, TypeError, ValueError):
+        return 60
+    return 60 if math.isnan(wait) else max(1, wait)
+
+
 def _check_parquet(size, start, end):
     """Check the Parquet envelope without loading the data pages."""
     if size < 12:
@@ -283,6 +310,8 @@ class CetaResearch:
             client. Read it after query(), query_saved(), get_query_result()
             or download_parquet(). Use one client per thread.
     """
+
+    _most_left = {}  # by key, the most calls a minute's count had left on any route: scripts make many clients
 
     def __init__(self, api_key=None, base_url=None, request_timeout=None):
         self.api_key = (
@@ -367,7 +396,7 @@ class CetaResearch:
 
         This doesn't wait, download results or retry a rate-limited request.
         """
-        resp = self.session.get(self._query_status_url(task_id))
+        resp = self._check(self._query_status_url(task_id))[0]
         if resp.status_code == 429:
             raise CetaResearchError(f"Rate limited (429). Retry after {resp.headers.get('Retry-After', '60')}s")
         return self._query_status_json(resp, task_id)
@@ -458,6 +487,7 @@ class CetaResearch:
                     if key == "executionTimeoutSeconds":
                         body["options"]["timeout"] = limit
             resp = self.session.post(url, json=body)
+            self._calls_to_spare(resp)  # a new process learns from it what a whole minute allows
             refusal = _resource_limit(resp, resources)
             if refusal is None or refusal[0] in retried:
                 break
@@ -502,16 +532,65 @@ class CetaResearch:
             raise CetaResearchError("Query status returned a different task ID")
         return task
 
+    def _calls_to_spare(self, resp):
+        """Whether the key can afford quick checks. An answer that doesn't say counts as no.
+
+        The API gives the limit as calls an hour, and what's left of the minute or the hour, whichever is less.
+        It counts each route apart, against the same limits.
+        """
+        try:
+            left, limit = (int(resp.headers[f"X-RateLimit-{name}"]) for name in ("Remaining", "Limit"))
+            minutes_left = _until_reset(resp) / 60
+        except (KeyError, TypeError, ValueError):
+            return False
+        quick = QUICK_SHARE * limit / 60
+        reserve = limit / 60 - quick
+        if minutes_left > 1:  # the hour's count
+            return left >= reserve * minutes_left
+        most = self._most_left[self.api_key] = max(left, self._most_left.get(self.api_key, 0))
+        return left >= reserve and most - left <= quick
+
+    def _check(self, url):
+        """One check's answer, and whether the key can afford a quick check after it."""
+        resp = self.session.get(url)
+        return resp, self._calls_to_spare(resp)
+
+    def _answers(self, url, unfinished):
+        """Yield the answer the quick checks end on, then one new check's answer each time.
+
+        The quick checks stay out of the caller's retry loop, where they would use up its attempts.
+        """
+        start = time.time()
+        resp, spare = self._check(url)
+        for offset in QUICK_CHECKS if spare else ():
+            if not unfinished(resp):
+                break
+            if offset % DEFAULT_POLL_INTERVAL and not spare:
+                continue
+            delay = start + offset - time.time()
+            if delay < 0:
+                continue
+            time.sleep(min(delay, offset))
+            resp, spare = self._check(url)
+        yield resp
+        while True:
+            yield self._check(url)[0]
+
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
+        def unfinished(resp):
+            return (resp.status_code != 429
+                    and self._query_status_json(resp, task_id)["status"] not in _TERMINAL_STATUSES)
+
         url = self._query_status_url(task_id)
         lowered = self._lowered_by_task.pop(task_id, {})
         deadline = time.time() + timeout + 30  # extra buffer for poll overhead
         backoff = DEFAULT_POLL_INTERVAL
+        answers = self._answers(url, unfinished)
         while time.time() < deadline:
-            resp = self.session.get(url)
+            resp = next(answers)
             if resp.status_code == 429:
-                wait = int(resp.headers.get("Retry-After", 60))
+                wait = int(_limit_wait(resp, longest_reset=60))
                 if verbose:
                     print(f"  Rate limited on poll, waiting {wait}s...")
                 time.sleep(wait)
@@ -520,7 +599,7 @@ class CetaResearch:
             task = self._query_status_json(resp, task_id)
             status = task["status"]
 
-            if status in ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled"):
+            if status in _TERMINAL_STATUSES:
                 error = task.get("error") or status
                 out_of_memory = "memoryMb" in lowered and "[MEMORY_LIMIT_EXCEEDED]" in str(error)
                 if lowered and (status == "execution_timed_out" or out_of_memory):
@@ -590,9 +669,25 @@ class CetaResearch:
           - {"available": true, "url": "https://..."} - follow the presigned URL
           - {"available": false, "retryAfter": 5}     - file being prepared, retry
         """
+        def unfinished(resp):
+            if resp.status_code != 200:
+                return False
+            body = resp.json()
+            return body.get("available") is False and body.get("retryAfter", 0) <= DEFAULT_POLL_INTERVAL
+
+        answers = self._answers(url, unfinished)
         wait_time = initial_wait
+        limited_for = 0
         for attempt in range(max_retries):
-            resp = self.session.get(url)
+            resp = next(answers)
+            if resp.status_code == 429:
+                wait = max(DEFAULT_POLL_INTERVAL, _limit_wait(resp))  # a try is worth 5 s to a slow file
+                if (attempt + 1 < max_retries and wait <= MAX_LINK_WAIT
+                        and limited_for + wait < LINK_WAIT_BUDGET):
+                    limited_for += wait
+                    print(f"Rate limited on the download link, waiting {wait:g}s...", file=sys.stderr)
+                    time.sleep(wait)
+                    continue
 
             if resp.status_code != 200:
                 raise CetaResearchError(f"Download failed ({resp.status_code}): {resp.text[:500]}")
