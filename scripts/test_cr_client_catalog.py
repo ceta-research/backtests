@@ -19,7 +19,7 @@ removes dot segments and the request would reach another route.
 The client is built with a dummy key and base URL, so the CR_* and TS_* variables change nothing.
 
 Usage:
-    python scripts/test_cr_client_catalog.py [repo root]
+    python scripts/test_cr_client_catalog.py [repo root or client wheel]
 """
 
 import json
@@ -273,6 +273,8 @@ def test_dot_segments_refused():
 
 
 def main():
+    check(Path(sys.modules["cr_client"].__file__).resolve().parent == ROOT.resolve(),
+          f"cr_client didn't load from {ROOT}")
     for test in (test_requests, test_errors, test_dot_segments_refused):
         try:
             test()

@@ -388,6 +388,9 @@ SCOPE_ALLOW = {
     "pairs_universe.py",
     # The Python API client, its README and the SQL query examples.
     "cr_client.py",
+    "pyproject.toml",
+    "CLIENT.md",
+    ".gitignore",
     "examples/resume_query.py",
     "examples/query_frame.R",
     "examples/query_frame.py",

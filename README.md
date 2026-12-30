@@ -12,6 +12,9 @@ Reproducible quantitative strategy backtests. Three ways to run: local (DuckDB),
 
 ## Quick start
 
+If you only need the Python API client, [install it from a local checkout](CLIENT.md).
+The steps below set up the backtests.
+
 ```bash
 # 1. Clone
 git clone https://github.com/ceta-research/backtests.git
