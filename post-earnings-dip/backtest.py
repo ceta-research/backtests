@@ -60,7 +60,7 @@ WINSORIZE_PCT = 1.0       # Winsorize at 1st/99th percentile
 WINDOWS = [5, 10, 21, 63] # Trading day windows post-dip (from T+1)
 START_YEAR = 2000
 END_YEAR = 2025
-MIN_ENTRY_PRICE = 1.0     # skip events with T+1 entry price < 1.0 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0     # Guard against bad T+1 adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0   # skip window returns > 200% (price artifacts, symbol reassignments)
 
 

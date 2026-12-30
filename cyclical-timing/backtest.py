@@ -70,7 +70,7 @@ DEFAULT_REBALANCE_MONTHS = [7]   # July
 LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2001          # Need 2 years of FY data, first valid signal at July 2001
-MIN_ENTRY_PRICE = 1.0          # Skip penny stocks (price data artifacts)
+MIN_ENTRY_PRICE = 1.0          # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at both floors) clean
 # the inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V1

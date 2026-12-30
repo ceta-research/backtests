@@ -10,7 +10,7 @@ from pathlib import Path
 # backtests root, so sys.path[0] is the topic dir, not the repo root.
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money_axis_label, money_formatter, period_end_years)
+                         benchmark_currency_footer, money_axis_label, money_formatter, period_end_years)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -338,7 +338,7 @@ EXCHANGE_CHART_CONFIGS = [
     ("JNB", "southafrica", "JNB (returns in ZAR, benchmark in USD)"),
     ("OSL", "norway", "OSL (returns in NOK)"),
     ("SES", "singapore", "SES (returns in SGD)"),
-    ("MIL", "italy", "MIL (returns in EUR, benchmark in USD)"),
+    ("MIL", "italy", benchmark_currency_footer(data, "MIL")),
     ("KLS", "malaysia", "KLS (returns in MYR, benchmark in USD)"),
     ("WSE", "poland", "WSE (returns in PLN, benchmark in USD)"),
     ("SAU", "saudi", "SAU (returns in SAR, benchmark in USD)"),

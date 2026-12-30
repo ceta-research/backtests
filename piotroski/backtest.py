@@ -37,6 +37,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
+                        record_benchmark,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits,
                         add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
                         fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
@@ -49,7 +50,7 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 PB_QUINTILE = 0.20  # Bottom 20% by P/B
 DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V3_LISTED
-MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0    # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 
@@ -625,6 +626,7 @@ def main():
 
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if "error" in output:
         print(f"\n{universe_name}: {output['error']}")

@@ -68,7 +68,7 @@ MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (full prior year dividends + financials available)
 BACKTEST_START = 2000
-MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 # dc-4 replaces the return cap and books reviewed window exits and LTP fills by hand.
 DATA_CHECKS = DATA_CHECKS_V4
 UNIVERSE_RULES = UNIVERSE_RULES_V5

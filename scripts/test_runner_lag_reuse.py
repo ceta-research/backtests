@@ -81,9 +81,19 @@ def magic_formula():
                 got = m.run_exchange("X", ["--exchange", "X"])
             failures += ruled("magic-formula", label, rerun, calls, got == saved)
         block = {"version": current, "counts": {"rows": 3}}
+        for symbol in (None, "SPY", "^TA125.TA"):
+            calls.clear()
+            saved = {"portfolio": {"cagr": 0.1}, "lag_rule": block, "benchmark_symbol": symbol,
+                     "benchmark_name": "TA-125" if symbol == "^TA125.TA" else "S&P 500"}
+            (m.RESULTS_DIR / "magic_formula_TLV.json").write_text(json.dumps(saved))
+            with contextlib.redirect_stdout(io.StringIO()):
+                got = m.run_exchange("TLV", ["--exchange", "TLV"])
+            failures += ruled("magic-formula", f"TLV with {symbol}", symbol != "^TA125.TA", calls, got == saved)
         with contextlib.redirect_stdout(io.StringIO()):
-            m.build_comparison({"X": {"portfolio": {}, "lag_rule": block}, "Y": {"portfolio": {}}})
+            m.build_comparison({"X": {"portfolio": {}, "lag_rule": block}, "Y": {"portfolio": {}}, "TLV": saved})
         nodes = json.loads((m.RESULTS_DIR / "exchange_comparison.json").read_text())["exchanges"]
+        if (nodes["TLV"].get("benchmark_symbol"), nodes["TLV"].get("benchmark_name")) != ("^TA125.TA", "TA-125"):
+            failures.append("magic-formula: comparison lost the benchmark of TLV")
     if nodes["X"].get("lag_rule") != block or "lag_rule" in nodes["Y"]:
         failures.append(f"magic-formula: comparison lag_rule nodes X {nodes['X'].get('lag_rule')}, "
                         f"Y {nodes['Y'].get('lag_rule')}")

@@ -42,7 +42,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, LOCAL_INDEX_BENCHMARKS,
+from data_utils import (query_parquet, get_local_benchmark,
                         remove_price_oscillations, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -62,7 +62,7 @@ END_YEAR = 2025
 # per-window returns inside DuckDB rather than as Python (symbol, entry, exit) tuples:
 #   - entry-price floor  -> applied to the entry price in event_base
 #   - single-window ceiling -> applied to each window's stock return
-MIN_ENTRY_PRICE = 1.0     # skip events with entry price < $1 (bad adjClose, penny artifacts)
+MIN_ENTRY_PRICE = 1.0     # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0   # skip events with a single-window stock return > 200% (price artifacts)
 
 # MOC execution: enter at the next close (T+1), skipping the announcement day so the
@@ -204,13 +204,8 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, lag=None):
     # 5. Get all unique event symbols
     event_symbols = [r[0] for r in con.execute("SELECT DISTINCT symbol FROM unique_events").fetchall()]
 
-    # 6. Determine benchmark (local currency index — e.g. Sensex for India, Nikkei for Japan)
-    benchmark = "SPY"
-    if exchanges:
-        for ex in exchanges:
-            if ex in LOCAL_INDEX_BENCHMARKS:
-                benchmark = LOCAL_INDEX_BENCHMARKS[ex]
-                break
+    # 6. Use the same benchmark for prices and the trading calendar.
+    benchmark, _ = get_local_benchmark(exchanges)
 
     # 7. Fetch price data for event symbols + benchmark
     print(f"  Fetching prices for {len(event_symbols)} symbols + {benchmark}...")

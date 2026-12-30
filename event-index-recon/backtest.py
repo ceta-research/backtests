@@ -55,7 +55,7 @@ HOLD_WINDOW = 21               # Primary hold window for portfolio simulation
 RISK_FREE_RATE = 0.02          # US 10Y Treasury proxy
 
 # Data quality thresholds
-MIN_ENTRY_PRICE = 1.0          # skip stocks with entry price < $1 (bad adjClose)
+MIN_ENTRY_PRICE = 1.0          # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0        # cap single-event return at 200% in portfolio sim
 
 INDEX_CONFIGS = {
@@ -395,11 +395,11 @@ def simulate_removal_portfolio(results, benchmark_etf, prices, calendar,
         if p_entry is None or p_exit is None or p_entry <= 0:
             continue
 
-        # Data quality: skip penny stocks and extreme returns (M&A artifacts)
         if p_entry < MIN_ENTRY_PRICE:
             skipped_quality += 1
             continue
 
+        # A merger can distort the return even when the entry clears the floor.
         stock_ret = (p_exit - p_entry) / p_entry
         if stock_ret > MAX_SINGLE_RETURN:
             skipped_quality += 1

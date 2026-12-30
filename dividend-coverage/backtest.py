@@ -33,10 +33,11 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        record_benchmark,
                         remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
-from costs import tiered_cost, apply_costs
+from costs import tiered_cost, apply_costs, get_fx_per_usd
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
 
@@ -50,7 +51,7 @@ DEFAULT_FREQUENCY = "annual"
 LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available)
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
-MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
@@ -206,7 +207,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", fx_per_usd=1.0):
     """Run Dividend Coverage backtest. Returns list of period result dicts."""
     results = []
 
@@ -293,7 +294,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         returns = []
         for sym, raw_ret, mcap in clean:
             if use_costs:
-                cost = tiered_cost(mcap)
+                cost = tiered_cost(mcap, fx_per_usd=fx_per_usd)
                 net_ret = apply_costs(raw_ret, cost)
             else:
                 net_ret = raw_ret
@@ -315,7 +316,8 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         if exit_method == "both":
             c_ltp, _ = filter_returns(book(exit_ltp), min_entry_price=MIN_ENTRY_PRICE,
                                       max_single_return=MAX_SINGLE_RETURN)
-            r_ltp = [apply_costs(rr, tiered_cost(mc)) if use_costs else rr for _, rr, mc in c_ltp]
+            r_ltp = [apply_costs(rr, tiered_cost(mc, fx_per_usd=fx_per_usd)) if use_costs else rr
+                     for _, rr, mc in c_ltp]
             results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
                                 "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
 
@@ -431,7 +433,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method,
+                           fx_per_usd=get_fx_per_usd(exchanges))
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -476,6 +479,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})

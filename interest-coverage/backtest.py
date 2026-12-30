@@ -36,6 +36,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
+                        record_benchmark,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, entry_buyable_prices,
                         LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
@@ -44,7 +45,7 @@ from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
 
 # --- Data quality constants ---
-MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0    # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 # --- Signal parameters ---
@@ -487,6 +488,7 @@ def main():
                 for ar in annual
             ],
         }
+        record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
         output.update({"lag_rule": lag.block()})
         with open(args.output, "w") as f:
             json.dump(output, f, indent=2)
