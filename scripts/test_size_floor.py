@@ -97,6 +97,14 @@ def cap_fx_source():
     return src
 
 
+def load_checked_caps(src, con, dates):
+    client = FakeClient(src)
+    du.query_parquet(client, "SELECT symbol, marketCap, reportedCurrency, dateEpoch AS filing_epoch,"
+                     " dateEpoch AS avail_epoch FROM key_metrics", con, "metrics_cache")
+    du.load_floor_fx(client, con, ["HKSE"], dates)
+    du.load_cap_check(client, con, "1=1", 2e9)
+
+
 def check_m():
     """A USD filer over HKD 2bn must reach check M even though its raw cap is below 2bn."""
     with cap_fx_source() as src, duckdb.connect() as con:
@@ -104,17 +112,13 @@ def check_m():
         for name, cap, ccy in [("LOCAL", 3e9, "HKD"), ("SMALL", 5e8, "HKD"), ("FOREIGN", 5e8, "USD")]:
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, ?)",
                         [name, cf.FYS[-1], cf.ep(cf.FYS[-1]), cap, ccy])
-        con.execute("CREATE TABLE metrics_cache AS SELECT * FROM (VALUES "
-                    "('LOCAL', 3e9, 'HKD', ?), ('SMALL', 5e8, 'HKD', ?), ('FOREIGN', 5e8, 'USD', ?))"
-                    " m(symbol, marketCap, reportedCurrency, filing_epoch)", [cf.ep(cf.FYS[-1])] * 3)
-        client = FakeClient(src)
-        du.load_floor_fx(client, con, ["HKSE"], [DAY])
-        du.load_cap_check(client, con, "1=1", 2e9)
+        src.execute("INSERT INTO key_metrics VALUES ('UNDATED', 'FY', NULL, NULL, 0.2, 0.1, 1e8, 'USD')")
+        src.execute("INSERT INTO key_metrics VALUES ('NO_EPOCH', 'FY', ?, NULL, 0.2, 0.1, 3e9, 'HKD')", [cf.FYS[-1]])
+        load_checked_caps(src, con, [DAY])
         check(con.execute("SELECT symbol FROM cap_check ORDER BY 1").fetchall() == [("FOREIGN",), ("LOCAL",)],
-              "M checks newly eligible USD row and leaves the small local row out")
+              "M checks the eligible USD row and leaves the small local and undated foreign rows out")
         check(con.execute("SELECT symbol FROM cap_inputs").fetchall() == [("LOCAL",)], "unchanged sibling inputs")
         con.execute("UPDATE cap_check SET cap_div = 2 WHERE symbol = 'FOREIGN'")
-        con.execute("ALTER TABLE metrics_cache ADD COLUMN avail_epoch BIGINT DEFAULT 0")
         sql = f"SELECT symbol FROM ({du.checked_metrics_sql()}) km WHERE {du.checked_floor_sql(DAY, du.CAP_FAIL_TEST)}"
         check(con.execute(sql, [cf.ep(DAY), 2e9, 2e9]).fetchall() == [("FOREIGN",)], "checked floor event")
 
@@ -136,11 +140,7 @@ def check_m_horizon():
                     [fy, cf.ep(fy)])
         for dates in ([DAY], [DAY, later]):
             with duckdb.connect() as con:
-                client = FakeClient(src)
-                du.query_parquet(client, "SELECT symbol, marketCap, reportedCurrency, dateEpoch AS filing_epoch,"
-                                 " dateEpoch AS avail_epoch FROM key_metrics", con, "metrics_cache")
-                du.load_floor_fx(client, con, ["HKSE"], dates)
-                du.load_cap_check(client, con, "1=1", 2e9)
+                load_checked_caps(src, con, dates)
                 sql = f"SELECT symbol FROM ({du.checked_metrics_sql()}) km WHERE km.rn = 1 AND "
                 picks = con.execute(sql + du.checked_floor_sql(DAY, "km.cap_used > ?"), [cf.ep(DAY), 2e9]).fetchall()
                 drops = con.execute(sql + du.checked_floor_sql(DAY, du.CAP_FAIL_TEST), [cf.ep(DAY), 2e9, 2e9]).fetchall()

@@ -2999,8 +2999,9 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
     extra = f"(marketCap > 0 AND reportedCurrency IN ({_sql_list(foreign)}))" if foreign else ""
     look = timedelta(days=int(cfg["cap"]["lookback_days"]))
     ranges = []
-    for (fe,) in con.execute(f"SELECT DISTINCT filing_epoch FROM {metrics_table} WHERE marketCap > ?"
-                             + (f" OR {extra}" if extra else "") + " ORDER BY 1", [float(mktcap_min)]).fetchall():
+    size = "marketCap > ?" + (f" OR {extra}" if extra else "")
+    for (fe,) in con.execute(f"SELECT DISTINCT filing_epoch FROM {metrics_table}"
+                             f" WHERE filing_epoch IS NOT NULL AND ({size}) ORDER BY 1", [float(mktcap_min)]).fetchall():
         hi = utc_date(fe)
         if ranges and hi - look <= ranges[-1][1] + timedelta(days=1):
             ranges[-1][1] = max(ranges[-1][1], hi)
@@ -3009,7 +3010,8 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
     con.execute(CAP_INPUTS_DDL)
     if ranges:
         con.execute("DROP TABLE cap_inputs")
-        sql = cap_check_sql(sym_filter_sql, mktcap_min, [(a.isoformat(), b.isoformat()) for a, b in ranges], cfg,
+        dated = f"dateEpoch IS NOT NULL AND ({sym_filter_sql})"
+        sql = cap_check_sql(dated, mktcap_min, [(a.isoformat(), b.isoformat()) for a, b in ranges], cfg,
                             require_roe=require_roe, extra_floors=extra)
         if not query_parquet(client, sql, con, "cap_inputs", verbose=verbose, limit=5000000, timeout=600,
                              memory_mb=16384, threads=6):
