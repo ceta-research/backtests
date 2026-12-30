@@ -365,6 +365,7 @@ def load_floor_fx(client, con, exchanges, dates, verbose=False, *, thresholds=No
         SELECT DISTINCT reportedCurrency FROM metrics_cache
         WHERE reportedCurrency <> ? AND regexp_full_match(reportedCurrency, '[A-Z]{3}')
         ORDER BY 1""", [local]).fetchall()]
+    con.execute("SET VARIABLE floor_reporters = ?", [foreign])
     # No foreign rows means no FX query, even when the exchange doesn't use USD.
     days = sorted({utc_epoch(d) for d in dates})
     con.execute("CREATE OR REPLACE TEMP TABLE floor_rates(day_epoch BIGINT, rates MAP(VARCHAR, DOUBLE))")
@@ -2991,16 +2992,11 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
     to the lookback before each FY period end over the floor. require_roe: cap_check_sql's, False for a topic
     whose metrics keep the rows with no returnOnEquity. Returns apply_cap_rule()'s counts.
     """
-    # A foreign cap below the raw cutoff can still qualify. Cover the lowest threshold
-    # it could face on any screen, keeping the previous inputs for all other currencies.
-    # Older callers can still use the raw-cap check independently of a screen's FX cache.
-    floors = []
-    if con.execute("SELECT getvariable('floor_ccy')").fetchone()[0]:
-        floors = con.execute("""
-            SELECT item.key, min(item.value) * ? FROM (
-                SELECT unnest(map_entries(rates)) AS item FROM floor_rates
-            ) WHERE item.value < 1 GROUP BY item.key ORDER BY item.key""", [float(mktcap_min)]).fetchall()
-    extra = " OR ".join(f"(reportedCurrency = '{ccy}' AND marketCap > {limit})" for ccy, limit in floors)
+    # M can borrow a factor from another year. Keep all positive foreign filings
+    # in its evidence so that adding a later FX rate can't change an earlier check.
+    # Without a floor FX cache, historical callers keep the original check.
+    foreign = con.execute("SELECT getvariable('floor_reporters')").fetchone()[0]
+    extra = f"(marketCap > 0 AND reportedCurrency IN ({_sql_list(foreign)}))" if foreign else ""
     look = timedelta(days=int(cfg["cap"]["lookback_days"]))
     ranges = []
     for (fe,) in con.execute(f"SELECT DISTINCT filing_epoch FROM {metrics_table} WHERE marketCap > ?"
@@ -3020,7 +3016,7 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
             con.execute("DROP TABLE cap_inputs")   # query_parquet's empty placeholder has no columns
             con.execute(CAP_INPUTS_DDL)
         refuse_cut(client, "The plan's row cap cut the market-cap checks.")
-    if extra:
+    if extra and con.execute("SELECT 1 FROM cap_inputs WHERE market_cap <= ? LIMIT 1", [mktcap_min]).fetchone():
         # M borrows evidence across years and siblings. Keep the extra rows' own checks,
         # then restore the historical input set for the other checks and T's sibling test.
         apply_cap_rule(con, cfg)

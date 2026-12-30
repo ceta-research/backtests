@@ -22,8 +22,8 @@ TOPICS = """
 """.split()
 
 
-def quote(src, code, age, rate):
-    day = DAY - timedelta(days=age)
+def quote(src, code, age, rate, on=DAY):
+    day = on - timedelta(days=age)
     src.execute("INSERT INTO forex_prices_daily VALUES (?, ?, ?, ?)", ["USD" + code, day, cf.ep(day), rate])
 
 
@@ -90,11 +90,16 @@ def revenue():
                                   [cf.ep(DAY) + 86400] * 2).fetchone() == (None, 0.1), "rate as of next day")
 
 
+def cap_fx_source():
+    src = cap_source()
+    src.execute("ALTER TABLE key_metrics ADD COLUMN reportedCurrency VARCHAR")
+    src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date DATE, dateEpoch BIGINT, close DOUBLE)")
+    return src
+
+
 def check_m():
     """A USD filer over HKD 2bn must reach check M even though its raw cap is below 2bn."""
-    with cap_source() as src, duckdb.connect() as con:
-        src.execute("ALTER TABLE key_metrics ADD COLUMN reportedCurrency VARCHAR")
-        src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date DATE, dateEpoch BIGINT, close DOUBLE)")
+    with cap_fx_source() as src, duckdb.connect() as con:
         quote(src, "HKD", 1, 8.0)
         for name, cap, ccy in [("LOCAL", 3e9, "HKD"), ("SMALL", 5e8, "HKD"), ("FOREIGN", 5e8, "USD")]:
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, ?)",
@@ -112,6 +117,34 @@ def check_m():
         con.execute("ALTER TABLE metrics_cache ADD COLUMN avail_epoch BIGINT DEFAULT 0")
         sql = f"SELECT symbol FROM ({du.checked_metrics_sql()}) km WHERE {du.checked_floor_sql(DAY, du.CAP_FAIL_TEST)}"
         check(con.execute(sql, [cf.ep(DAY), 2e9, 2e9]).fetchall() == [("FOREIGN",)], "checked floor event")
+
+
+def check_m_horizon():
+    """A later FX quote can't add evidence to an earlier market-cap check."""
+    with cap_fx_source() as src:
+        later = DAY.replace(year=DAY.year + 1)
+        quote(src, "HKD", 1, 8.0)
+        quote(src, "HKD", 1, 8.2, on=later)
+        for fy, cap in zip(cf.FYS[-2:], (248e6, 500e6)):
+            src.execute("INSERT INTO key_metrics VALUES ('FOREIGN', 'FY', ?, ?, 0.2, 0.1, ?, 'USD')",
+                        [fy, cf.ep(fy), cap])
+            src.execute("INSERT INTO stock_eod VALUES ('FOREIGN', ?, ?, 10.0, 10.0, 1000)", [fy, cf.ep(fy)])
+        # Only the older row has a raw close. It supplies a factor of 10 even though
+        # USD 248m falls short at HKD 8 per dollar and clears the floor at 8.2.
+        fy = cf.FYS[-2]
+        src.execute("INSERT INTO stock_prices_non_split_adjusted_daily VALUES ('FOREIGN', ?, ?, 1.0, 1000)",
+                    [fy, cf.ep(fy)])
+        for dates in ([DAY], [DAY, later]):
+            with duckdb.connect() as con:
+                client = FakeClient(src)
+                du.query_parquet(client, "SELECT symbol, marketCap, reportedCurrency, dateEpoch AS filing_epoch,"
+                                 " dateEpoch AS avail_epoch FROM key_metrics", con, "metrics_cache")
+                du.load_floor_fx(client, con, ["HKSE"], dates)
+                du.load_cap_check(client, con, "1=1", 2e9)
+                sql = f"SELECT symbol FROM ({du.checked_metrics_sql()}) km WHERE km.rn = 1 AND "
+                picks = con.execute(sql + du.checked_floor_sql(DAY, "km.cap_used > ?"), [cf.ep(DAY), 2e9]).fetchall()
+                drops = con.execute(sql + du.checked_floor_sql(DAY, du.CAP_FAIL_TEST), [cf.ep(DAY), 2e9, 2e9]).fetchall()
+                check((picks, drops) == ([], [("FOREIGN",)]), f"check M for {dates}: {picks}, {drops}")
 
 
 def missing_rates():
@@ -145,6 +178,7 @@ if __name__ == "__main__":
     check(du.floor_currency(["MEX"]) == "MXN" and du.floor_currency(["BRU"]) == "EUR", "market codes")
     missing_rates()
     check_m()
+    check_m_horizon()
     revenue()
     for name in TOPICS:
         campaign(name)
