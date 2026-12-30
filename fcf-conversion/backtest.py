@@ -80,7 +80,7 @@ DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
 LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2000
-MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 PAIR_MAX_GAP_DAYS = 31        # the income row's period end within 31 days of the cash-flow row's, either way
 # No return cap: data checks dc-3 (traded bars, NVDR twins, market-cap check at the floor, the reviewed
 # hand list) clean the inputs, and every kept move over +100% or under -50% is listed in the results.

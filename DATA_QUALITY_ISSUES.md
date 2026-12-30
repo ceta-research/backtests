@@ -335,7 +335,7 @@ GROUP BY symbol HAVING ratio > 100 ORDER BY ratio DESC LIMIT 20
 
 **Assessment:** Not a fatal data quality issue for PEG ratio backtest because:
 - MCap > $1B filter excludes the vast majority of JSE micro-caps driving these ratios
-- `filter_returns()` (min_entry_price=$1, max_single_return=200%) catches any split artifacts that pass screening
+- `filter_returns()` drops entries with an `adjClose` below 1.0 in local quote units (one cent on JNB) and single-period gains above 200%.
 - Backtest results are clean: MaxDD -38.97% (lower than SPY -45.53%), no single-quarter return > 100%
 - Sharpe 0.457 — consistent with a functioning strategy
 
@@ -390,7 +390,7 @@ KSC had a transient parquet download error ("No magic bytes found at end of file
 
 ### Shared data quality guards (data_utils.filter_returns)
 Added 2026-03-03. `filter_returns()` in `data_utils.py` provides reusable price data quality filtering:
-- `min_entry_price=1.0`: Skips stocks with entry price < $1 (catches bad adjClose, penny stock artifacts, symbol reassignments)
+- `min_entry_price=1.0` guards against bad prices by dropping entries with an `adjClose` below 1.0 in the listing's own quote units. See [Minimum entry price in METHODOLOGY.md](METHODOLOGY.md#data-quality-requirements).
 - `max_single_return=2.0`: Skips stocks with single-period return > 200% (catches price data artifacts)
 
 Used by: asset-growth. Should be adopted by all future strategies. Existing strategies (qarp, low-pe, interest-coverage) can be retrofitted.

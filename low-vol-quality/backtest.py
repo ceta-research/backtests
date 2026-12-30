@@ -56,7 +56,7 @@ DEFAULT_FREQUENCY = "quarterly"
 LAG_RULES = LAG_RULES_V3_LISTED
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]
 MAX_SINGLE_RETURN = 2.0    # Cap individual returns at 200%
-MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 PRICE_FETCH_ROE_FLOOR = 0.05  # Loose filter for price fetch (below actual 10% threshold)
 
 # Epoch arithmetic: ~14 months in seconds

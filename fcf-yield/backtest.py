@@ -61,7 +61,7 @@ IC_MIN = 3.0               # Interest coverage > 3x (can service debt comfortabl
 OPM_MIN = 0.10             # Operating profit margin > 10% (genuine pricing power)
 MAX_STOCKS = 30
 MIN_STOCKS = 10
-MIN_ENTRY_PRICE = 1.0      # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0    # skip stocks with single-period return > 200% (price artifacts)
 
 # EXPERIMENTAL, opt-in via --domicile-filter. Home country per exchange, used to

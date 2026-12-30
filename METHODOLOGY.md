@@ -77,8 +77,8 @@ To be included in a backtest at a given rebalance date, a stock must have:
    - **Minimum:** 2 consecutive years of fiscal year statements (current year + prior year for year-over-year comparisons)
 
 2. **Price data** for return calculation:
-   - Daily EOD prices in `historical_price_full` table
-   - Adjusted for splits and dividends (`adjClose` field)
+   - Daily closing prices from `stock_eod`
+   - FMP supplies `adjClose` adjusted for splits and dividends.
    - Must have a price in a 10-day forward window from each rebalance date (15 days for exits in pairs-fundamentals), taking the first available price. Under the default next-day execution the window starts the day after the rebalance date. The exit price at the end of the period uses the same window. A held name with no price in it exits at its last traded price under the default `--exit-method ltp`, and is dropped from the period under `--exit-method drop`, the rule results produced before a topic's rerun used, and the 13 Norway legs rerun in drop mode (see [Survivorship Bias](#survivorship-bias)).
 
 3. **Price sanity filters** (applied per holding, per period, in the periodic-rebalance portfolio topics; pairs topics and event studies use their own rules):
@@ -690,7 +690,7 @@ When testing non-US exchanges, we include the corresponding regional ETF as a th
 | **PAR, AMS, BRU, MIL, STO, OSL, CPH, HEL** (Europe) | Vanguard FTSE Europe | VGK | 2005-03-10 to present (21yr) | Broad European exposure |
 | **Global Emerging** (fallback) | iShares MSCI Emerging Markets | EEM | 2003-04-11 to present (23yr) | Emerging markets broad |
 
-All ETFs verified available in Ceta Research `historical_price_full` table (verified 2026-02-13).
+On 2026-12-30 we checked all 16 ETFs listed above in `stock_eod`. Each had a positive `adjClose` on its listed start date and on 2026-12-29. We didn't check for gaps between those dates.
 
 **Additional regional ETFs (to be verified):** EWT (Taiwan), THD (Thailand), EIDO (Indonesia), EWZ (Brazil), EWS (Singapore), EWW (Mexico), EZA (South Africa), KSA (Saudi Arabia). These will be added as we expand to additional regions.
 
@@ -1190,7 +1190,7 @@ Returns are denominated in the local currency of the exchange:
 
 **Liquidity.** The tiers don't model the extra market impact a $100 million portfolio could face buying 30 small-cap stocks. Even a small portfolio can pay more than the model allows when a backtest applies dollar thresholds directly to local market caps. See [Transaction Costs](#transaction-costs).
 
-**Dividends:** Included via `adjClose` field in `historical_price_full`. Dividends are assumed reinvested at the ex-dividend date closing price (implicitly captured by the adjustment factor).
+**Dividends:** Returns use the `adjClose` field that FMP supplies in `stock_eod`. We treat the dividend adjustment as reinvestment at the closing price on the ex-dividend date.
 
 **Corporate actions:** Splits, reverse splits, spinoffs handled via `adjClose` price adjustments, assuming continuity of ownership. A holding that's acquired or delisted mid-period isn't carried through: by default (`--exit-method ltp`) it exits at its last traded price, or is dropped if it has no bar to exit at; results produced before a topic's rerun, and the 13 Norway legs rerun in drop mode, dropped it from that period (see [Survivorship Bias](#survivorship-bias)).
 
