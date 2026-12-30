@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from chart_utils import save_market_cagrs
 from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
                          money, money_axis_label, money_formatter, period_end_years)
 
@@ -201,42 +202,12 @@ def chart_comparison_cagr(filename):
     exchanges_with_data, cut_note = ranked_legs()
     exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
 
-    names = [k for k, v in exchanges_with_data]
-    cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
-    colors = [COLORS.get(k, "#95a5a6") for k in names]
-
-    fig, ax = plt.subplots(figsize=(10, 8))
-    market_bars(ax, data, names, cagrs, colors)
-
-    spy_cagr = data["NYSE_NASDAQ_AMEX"]["spy"]["cagr"]
-    ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
-               label=f"S&P 500 ({spy_cagr}% CAGR)")
-    ax.axvline(x=0, color="#333333", linewidth=0.8, linestyle="-")
-
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels(names, fontsize=11)
-    ax.invert_yaxis()
-    ax.set_xlabel("CAGR (%)", fontsize=12, fontweight="bold")
-    ax.set_title("52-Week Low Quality CAGR by Exchange (2002-2025)", fontsize=14,
-                 fontweight="bold", pad=15)
-    ax.legend(fontsize=10)
-    ax.grid(True, alpha=0.3, axis="x", linestyle="--")
-
-    for i, cagr in enumerate(cagrs):
-        ax.text(max(cagr, 0) + 0.2, i, f"{cagr:.1f}%", va="center", fontsize=10,
-                fontweight="bold")
-
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Price within 15% of 52w low + Piotroski F-score >= 7, quarterly rebalance",
-             ha="center", fontsize=8, color="#7f8c8d")
-    if cut_note:
-        fig.text(0.5, -0.045, cut_note, ha="center", fontsize=8, color="#555555")
-
-    plt.tight_layout()
-    out = charts_dir / filename
-    plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")
-    print(f"  Saved: {out}")
-    plt.close()
+    save_market_cagrs(
+        data, [k for k, _ in exchanges_with_data], charts_dir / filename,
+        "52-Week Low Quality CAGR by Exchange (2002-2025)",
+        footer=["Data: Ceta Research | Within 15% of the 52-week low, Piotroski F-score >= 7, quarterly rebalance.",
+                "France (PAR) is outside the comparison." if "PAR" in data else ""],
+        cut_note=cut_note, label=str, dividend_ties={"TSX", "LSE"})
 
 
 def chart_comparison_sharpe(filename):

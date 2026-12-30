@@ -7,8 +7,8 @@ Manually copy numbered PNGs to ts-content-creator/content/_current/reversion-03-
 import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
-from chart_utils import (market_bars, benchmark_legend, benchmark_money, localize_money_title, money,
-                         money_axis_label, money_formatter, period_end_years)
+from chart_utils import (benchmark_legend, benchmark_money, cagr_keys, localize_money_title, market_bars,
+                         money, money_axis_label, money_formatter, period_end_years, save_market_cagrs)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -203,47 +203,11 @@ def chart_annual_bars(exchanges, filename, title, footer_universe):
 
 
 def chart_comparison_cagr(filename):
-    """Horizontal bar chart: CAGR by exchange (all exchanges with data)."""
-    exchanges_with_data = [
-        (k, v) for k, v in data.items()
-        if isinstance(v, dict) and v.get("invested_periods", 0) >= MIN_INVESTED_FOR_CHART
-        and not v.get("window_truncated", False)
-    ]
-    exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
-
-    names = [EXCHANGE_LABELS.get(k, k) for k, v in exchanges_with_data]
-    cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
-    colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
-
-    fig, ax = plt.subplots(figsize=(12, 8))
-    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], cagrs, colors)
-
-    spy_cagr = data["NYSE_NASDAQ_AMEX"]["spy"]["cagr"]
-    ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
-               label=f"S&P 500 ({spy_cagr}% CAGR)")
-
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels(names, fontsize=10)
-    ax.invert_yaxis()
-    ax.set_xlabel("CAGR (%)", fontsize=12, fontweight="bold")
-    ax.set_title("Oversold Quality CAGR by Exchange (2000-2025)", fontsize=14, fontweight="bold", pad=15)
-    ax.legend(fontsize=10)
-    ax.grid(True, alpha=0.3, axis="x", linestyle="--")
-    ax.set_axisbelow(True)
-
-    for i, (bar, cagr) in enumerate(zip(bars, cagrs)):
-        x_pos = max(cagr, 0) + 0.3
-        ax.text(x_pos, i, f"{cagr:.1f}%", va="center", fontsize=9, fontweight="bold")
-
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Piotroski>=7 + RSI-14<30, quarterly rebalance, equal weight. Local currency returns.",
-             ha="center", fontsize=8, color="#7f8c8d")
-
-    plt.tight_layout()
-    out = charts_dir / filename
-    plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")
-    print(f"  Saved: {out}")
-    plt.close()
+    save_market_cagrs(
+        data, cagr_keys(data), charts_dir / filename,
+        "Oversold Quality CAGR by Exchange (2000-2025)",
+        footer=["Data: Ceta Research | Piotroski F-score >= 7, RSI-14 < 30, quarterly rebalance, equal weight."],
+        min_invested=MIN_INVESTED_FOR_CHART)
 
 
 def chart_comparison_drawdown(filename):
