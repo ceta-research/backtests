@@ -2562,8 +2562,8 @@ their committed results from their reruns): the same conversion, keys and conven
 
 `scripts/classify_chart_bug.py` only classifies topics that `topic_is_affected()`
 returns true for. That gate needs one of two things: a result carrying a
-`benchmark_name`/`benchmark` that isn't SPY, or a non-US series inside
-`exchange_comparison.json` that differs from the US one.
+`benchmark_name`/`benchmark` that isn't SPY, or a non-US series that differs from
+the US one, inside `exchange_comparison.json` or between the topic's one-market files.
 
 `revenue-surprise` had **neither**, so it printed no row at all, and a `grep` for
 it came back empty. It was not fine. Its `build_output()` never wrote a benchmark
