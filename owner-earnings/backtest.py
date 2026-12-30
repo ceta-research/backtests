@@ -70,7 +70,7 @@ DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-
 LAG_RULES = LAG_RULES_V3_LISTED
 
 # --- Data quality guards ---
-MIN_ENTRY_PRICE = 1.0      # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0    # skip stocks with single-period return > 200% (price artifacts)
 
 # Exchanges with known data quality issues - excluded from global run

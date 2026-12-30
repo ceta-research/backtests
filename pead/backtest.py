@@ -55,7 +55,7 @@ LAG_RULES = LAG_RULES_V3
 MIN_ESTIMATE = 0.01           # |epsEstimated| > $0.01 (avoid extreme ratios)
 MAX_SURPRISE = 2.0            # Cap surprise at 200% to reduce outlier noise
 MAX_RETURN = 2.0              # Cap individual event returns at 200%
-MIN_ENTRY_PRICE = 1.0         # Skip events with entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0         # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0       # Skip events with single-period return > 200% (price artifacts)
 WINSORIZE_PCT = 1.0           # Winsorize at 1st/99th percentile
 WINDOWS = [1, 5, 21, 63]      # Trading day windows post-event
@@ -242,7 +242,7 @@ def compute_event_returns(con, windows=WINDOWS, offset_days=1, verbose=False):
     print(f"    -> {n_mapped} events mapped to trading days")
 
     # Step 2: Get entry prices (T+offset for MOC execution)
-    # Apply MIN_ENTRY_PRICE filter: skip penny stocks and broken adjClose data.
+    # The entry floor applies to the stock. The benchmark only needs a positive price.
     entry_label = f"T+{offset_days}" if offset_days > 0 else "T+0"
     print(f"    Getting {entry_label} prices (entry)...")
     con.execute(f"""
@@ -259,7 +259,7 @@ def compute_event_returns(con, windows=WINDOWS, offset_days=1, verbose=False):
     """)
     n_priced = con.execute("SELECT COUNT(*) FROM event_base").fetchone()[0]
     n_dropped_entry = n_mapped - n_priced
-    print(f"    -> {n_priced} events with entry prices ({n_dropped_entry} dropped: missing/penny stock)")
+    print(f"    -> {n_priced} events with entry prices ({n_dropped_entry} dropped for missing or below-floor prices)")
 
     # Drop intermediate table to free memory
     con.execute("DROP TABLE event_t0")

@@ -63,7 +63,7 @@ BENCHMARK = "SPY"
 WINDOWS = [1, 5, 21, 63]          # Post-announcement windows (trading days)
 WINSORIZE_PCT = 1.0                # Clip at 1st/99th percentile
 MAX_RETURN_CAP = 3.0               # Cap extreme returns (data artifacts)
-MIN_ENTRY_PRICE = 1.0              # skip events with T+0 entry price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0              # Guard against bad T+0 adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0            # skip events with T+1 stock return > 200% (price artifacts)
 DEFAULT_START_YEAR = 2000
 DEFAULT_END_YEAR = 2025
@@ -343,9 +343,8 @@ def compute_event_returns(con, offset_days=1, verbose=False):
     skipped = n_mapped - len(results)
     print(f"    -> {len(results)} events with returns, {skipped} skipped (no price data)")
 
-    # Data quality: drop events with a bad T+0 entry price (< $1, penny/bad adjClose)
-    # or an artifact T+1 stock move (> MAX_SINGLE_RETURN). Filtering on the raw stock
-    # return (not the abnormal return) targets price-data errors, not real deal pops.
+    # Check the T+0 entry floor and cap the stock's raw T+1 return.
+    # The cap catches price artifacts before we calculate summary statistics.
     qual_input = [(str(i), r["entry_price"], r["entry_price"] * (1.0 + r["stock_ret_1d"]), None)
                   for i, r in enumerate(results)
                   if r.get("entry_price") is not None and r.get("stock_ret_1d") is not None]
