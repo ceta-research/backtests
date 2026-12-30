@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 import os as _cu_os, sys as _cu_sys
 _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspath(__file__))))
 from chart_utils import (market_bars, benchmark_legend, benchmark_money, localize_money_title, money,
-                         money_axis_label, money_formatter)
+                         money_axis_label, money_formatter, window_text)
 import matplotlib.ticker as mticker
 import json
 from pathlib import Path
@@ -166,7 +166,9 @@ def chart_annual_bars(exchanges, filename, title, footer_universe):
                label=EXCHANGE_LABELS.get(ex_key, ex_key), color=COLORS.get(ex_key, "#95a5a6"), alpha=0.85)
 
     ax.set_ylabel("Annual Return (%)", fontsize=12, fontweight="bold")
-    ax.set_title(title, fontsize=14, fontweight="bold", pad=15)
+    ax.set_xlabel("April to April, by start year", fontsize=11)
+    ax.set_title(f"{title}: Year-by-Year Returns ({window_text(ex, bars=True)})",
+                 fontsize=14, fontweight="bold", pad=15)
     ax.set_xticks(x)
     ax.set_xticklabels(years, rotation=45, ha="right", fontsize=9)
     ax.legend(fontsize=9, loc="upper left", ncol=min(n_series, 3))
@@ -287,7 +289,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["US_MAJOR"], "us_annual_returns.png",
-    "Graham Net-Net US vs S&P 500: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net US vs S&P 500",
     "NYSE + NASDAQ + AMEX, annual rebalance April, equal weight"
 )
 
@@ -299,7 +301,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["JPX"], "japan_annual_returns.png",
-    "Graham Net-Net Japan vs Nikkei 225: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net Japan vs Nikkei 225",
     "JPX (returns in JPY)"
 )
 
@@ -311,7 +313,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["NSE"], "india_annual_returns.png",
-    "Graham Net-Net India (NSE) vs Sensex: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net India (NSE) vs Sensex",
     "NSE, annual rebalance April, equal weight"
 )
 
@@ -323,7 +325,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["KSC"], "korea_annual_returns.png",
-    "Graham Net-Net Korea vs KOSPI: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net Korea vs KOSPI",
     "KSC, annual rebalance April, equal weight"
 )
 
@@ -335,7 +337,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["TSX"], "canada_annual_returns.png",
-    "Graham Net-Net Canada vs TSX Composite: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net Canada vs TSX Composite",
     "TSX, annual rebalance April, equal weight"
 )
 
@@ -347,7 +349,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["HKSE"], "hongkong_annual_returns.png",
-    "Graham Net-Net Hong Kong vs Hang Seng: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net Hong Kong vs Hang Seng",
     "HKSE, annual rebalance April, equal weight"
 )
 
@@ -359,7 +361,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["LSE"], "uk_annual_returns.png",
-    "Graham Net-Net UK vs FTSE 100: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net UK vs FTSE 100",
     "LSE, annual rebalance April, equal weight"
 )
 
@@ -371,7 +373,7 @@ chart_cumulative(
 )
 chart_annual_bars(
     ["TAI"], "taiwan_annual_returns.png",
-    "Graham Net-Net Taiwan vs TAIEX: Year-by-Year Returns (2001-2025)",
+    "Graham Net-Net Taiwan vs TAIEX",
     "TAI+TWO, annual rebalance April, equal weight"
 )
 
