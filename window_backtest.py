@@ -236,8 +236,8 @@ def run_leg(cr, con, exchanges, universe_name, frequency, use_costs, risk_free_r
                               frequency, periods_per_year, cash_periods, avg_stocks)
         output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
                        "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
-        output["data_checks"] = dc.block()
         record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+        output["data_checks"] = dc.block()
         output.update(blocks)
         if ur is not None:
             same_bars_block = dc.same_bars(con, results, ur=ur, offset_days=offset_days, isin_dedup=True)
