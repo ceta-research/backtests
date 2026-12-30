@@ -30,6 +30,7 @@ A topic on lr-3-listed runs `listed` too, on a NYSE leg: a line whose first bar 
 would be picked, scored or averaged, leaves the book as it is without those rows, in its order and with every figure,
 even with a listed twin. No cache holds a row of the line readable on D. Listed on D, its rows change the book,
 except for LONG_HISTORY topics that need an earlier price. Listing on D cannot refresh an expired row.
+For low-vol-quality, two different prices at one epoch must give the same volatility and rank in either input order.
 LAG_TOPICS' pairs_universe.py is no topic folder: test_pairs_universe.py checks its reads, on the day and a day late.
 Each mutant must fail its scenario, including age limits moved from publication to availability in `listed`.
 --no-mutants skips them. --verbose prints each book.
@@ -1699,6 +1700,35 @@ def later_profit(mod, topic):
     print(f"  {topic}: a line that has never made a profit or cash is priced and picked, and a later year of both changes nothing")
 
 
+def volatility_ties(mod):
+    """L0 and L1 fall from 100 to 95 and recover to 115. Give L1 both bars on the last day.
+    The lower price and its negative return come first, so L1 should still tie L0 down to the last bit."""
+    shape = held({"key_metrics": {"returnOnEquity": 0.2}, "financial_ratios": {"operatingProfitMargin": 0.2}})
+    rows = universe(LINES[:3], "NYSE", [date(2019, 12, 31)], lambda s, end: D, date(2019, 4, 15), D, shape=shape)
+    with Warehouse(rows).con as src:
+        src.execute("""UPDATE stock_eod SET adjClose = CASE
+            WHEN dateEpoch = ? THEN IF(symbol = 'L2', 101, 115)
+            WHEN dateEpoch = ? AND symbol <> 'L2' THEN 95 ELSE 100 END""", [ep(D), ep(D) - 86400])
+        client = FakeClient(src)
+        with contextlib.redirect_stdout(io.StringIO()), mod.fetch_data_via_api(client, ["NYSE"], [D]) as con:
+            baseline = mod.screen_stocks(con, D, 0)
+        check([r[0] for r in baseline] == ["L2", "L0", "L1"] and baseline[1][2] == baseline[2][2],
+              f"unexpected untied price series ranking: {baseline}")
+
+        src.execute("UPDATE stock_eod SET date = ?, dateEpoch = ? WHERE symbol = 'L1' AND dateEpoch = ?",
+                    [D.isoformat(), ep(D), ep(D) - 86400])
+        for prices in ("ASC", "DESC"):
+            src.execute(f"CREATE OR REPLACE TABLE stock_eod AS FROM stock_eod ORDER BY symbol, dateEpoch, adjClose {prices}")
+            with contextlib.redirect_stdout(io.StringIO()), mod.fetch_data_via_api(client, ["NYSE"], [D]) as con:
+                check(con.execute("SELECT current_setting('threads')").fetchone()[0] > 1, "expected several DuckDB threads")
+                for returns in ("ASC", "DESC"):
+                    con.execute(f"""CREATE OR REPLACE TABLE daily_returns AS FROM daily_returns
+                                    ORDER BY symbol, trade_epoch, log_return {returns}""")
+                    got = mod.screen_stocks(con, D, 0)
+                    check(got == baseline, f"prices {prices}, returns {returns}: got {got}, expected {baseline}")
+    print("  low-vol-quality: volatility and rank match for both orders of the tied prices and returns")
+
+
 def readable_rows(con, symbol, day):
     """{cache: symbol's rows readable on day} of the caches the lag rule dated."""
     dated = [t for t, in con.execute("SELECT table_name FROM information_schema.columns"
@@ -1854,6 +1884,8 @@ def main():
             negative_wc(mod, topic)
         if topic == "oversold-quality":
             later_profit(load_topic(topic), topic)
+        if topic == "low-vol-quality":
+            volatility_ties(mod)
         if topic in EVENTS:
             undated(mod, topic)
         if topic == "revenue-surprise":
