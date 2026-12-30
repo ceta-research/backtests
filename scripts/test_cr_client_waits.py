@@ -229,20 +229,25 @@ class WaitTests(unittest.TestCase):
         def client(key):
             self.client, self.slept = CetaResearch(api_key=key, base_url="https://api.example.test"), []
 
-        for (first, other), (left, key, same_route, expected) in itertools.product(
-                (("poll", "download"), ("download", "poll")),
-                ((434, "a", True, 0.5), (433, "a", True, 5), (433, "b", True, 0.5), (433, "a", False, 0.5))):
-            with self.subTest(first=first, left=left, key=key, same_route=same_route):
+        for first, route, (left, key, expected) in itertools.product(
+                ANSWERS, ANSWERS, ((434, "a", 0.5), (433, "a", 5), (433, "b", 0.5))):
+            with self.subTest(first=first, route=route, left=left, key=key):
                 CetaResearch._most_left.clear()
                 client("a")
                 self.serve(reply(ANSWERS[first][1].content, headers=counts(450, 4800, 60)))
                 self.run_route(first)
                 client(key)
-                route = first if same_route else other
                 waiting, ready = ANSWERS[route]
                 self.serve(reply(waiting.content, headers=counts(left, 4800, 60)), ready)
                 self.run_route(route)
                 self.assertEqual(self.slept, [expected])
+
+    def test_a_new_process_learns_the_minutes_limit_from_its_submit(self):
+        self.client.session.post = lambda url, **kwargs: reply({"taskId": "task-1"}, 202, counts(449, 5000))
+        self.client.submit_query("SELECT 1")
+        self.serve(reply({"status": "executing"}, headers=counts(430, 5000)), DONE)
+        self.run_route("poll")
+        self.assertEqual(self.slept, [5])
 
     def test_every_answer_counts_towards_the_most_calls_left(self):
         for route, (waiting, ready) in ANSWERS.items():
@@ -279,13 +284,14 @@ class WaitTests(unittest.TestCase):
         self.assertEqual(self.slept, [0.5, 1, 10, 2, 20, 1, 30])  # a wait of 0 s would ask again at once
 
     def test_a_limit_with_no_wait_is_waited_out_until_its_reset(self):
-        for reset_in, wait in ((25, 25), (0, 1), (-9, 1), (60, 60), (1800, 60)):
-            for route, least in (("poll", 1), ("download", 5)):
+        for route, waits in (("poll", {25: 25, 0: 1, -9: 1, 60: 60, 1800: 60}),
+                             ("download", {25: 25, 0: 5, -9: 5, 60: 60, 120: 120})):
+            for reset_in, wait in waits.items():
                 with self.subTest(route=route, reset_in=reset_in):
                     self.slept = []
                     self.serve(reply(CAPPED, 429, counts(0, reset_in=reset_in)), ANSWERS[route][1])
                     self.run_route(route)
-                    self.assertEqual(self.slept, [max(least, wait)])
+                    self.assertEqual(self.slept, [wait])
 
     # ---- the clock
 
@@ -387,9 +393,10 @@ class WaitTests(unittest.TestCase):
         self.assertLessEqual(self.now - start, 100)
 
     def test_a_long_limit_raises_what_the_server_said(self):
-        for header in ("121", "36000", "inf"):
-            with self.subTest(header=header):
-                sent = self.serve(limited(header), LINK)
+        for headers in ({"Retry-After": "121"}, {"Retry-After": "inf"}, counts(0, 5000, 121),
+                        {**counts(0, reset_in=20), "Retry-After": "36000"}):  # the last as a daily cap sends it
+            with self.subTest(headers=headers):
+                sent = self.serve(reply(CAPPED, 429, headers), LINK)
                 with self.assertRaisesRegex(CetaResearchError, r"Download failed \(429\).*DAILY_DOWNLOAD_LIMIT"):
                     self.client._fetch_with_retry(LINK_URL)
                 self.assertEqual((len(sent), self.slept), (1, []))

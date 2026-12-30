@@ -239,13 +239,13 @@ def _until_reset(resp):
     return int(resp.headers["X-RateLimit-Reset"]) - parsedate_to_datetime(resp.headers["Date"]).timestamp()
 
 
-def _limit_wait(resp):
-    """Seconds a 429 asks for. One without a Retry-After, such as a key's own limit, waits for the reset, 60 s at most."""
+def _limit_wait(resp, longest_reset=math.inf):
+    """Seconds a 429 asks for. One without a Retry-After, such as a key's own limit, waits for the reset."""
     try:
         if "Retry-After" in resp.headers:
             wait = float(resp.headers["Retry-After"])
         else:
-            wait = min(60, _until_reset(resp))
+            wait = min(longest_reset, _until_reset(resp))
     except (KeyError, TypeError, ValueError):
         return 60
     return 60 if math.isnan(wait) else max(1, wait)
@@ -311,7 +311,7 @@ class CetaResearch:
             or download_parquet(). Use one client per thread.
     """
 
-    _most_left = {}  # by key and route, the most calls a minute's count had left: shared, as scripts make many clients
+    _most_left = {}  # by key, the most calls a minute's count had left on any route: scripts make many clients
 
     def __init__(self, api_key=None, base_url=None, request_timeout=None):
         self.api_key = (
@@ -396,7 +396,7 @@ class CetaResearch:
 
         This doesn't wait, download results or retry a rate-limited request.
         """
-        resp = self._check("poll", self._query_status_url(task_id))[0]
+        resp = self._check(self._query_status_url(task_id))[0]
         if resp.status_code == 429:
             raise CetaResearchError(f"Rate limited (429). Retry after {resp.headers.get('Retry-After', '60')}s")
         return self._query_status_json(resp, task_id)
@@ -487,6 +487,7 @@ class CetaResearch:
                     if key == "executionTimeoutSeconds":
                         body["options"]["timeout"] = limit
             resp = self.session.post(url, json=body)
+            self._calls_to_spare(resp)  # a new process learns from it what a whole minute allows
             refusal = _resource_limit(resp, resources)
             if refusal is None or refusal[0] in retried:
                 break
@@ -531,10 +532,11 @@ class CetaResearch:
             raise CetaResearchError("Query status returned a different task ID")
         return task
 
-    def _calls_to_spare(self, route, resp):
-        """Whether the key can afford quick checks on the route. An answer that doesn't say counts as no.
+    def _calls_to_spare(self, resp):
+        """Whether the key can afford quick checks. An answer that doesn't say counts as no.
 
         The API gives the limit as calls an hour, and what's left of the minute or the hour, whichever is less.
+        It counts each route apart, against the same limits.
         """
         try:
             left, limit = (int(resp.headers[f"X-RateLimit-{name}"]) for name in ("Remaining", "Limit"))
@@ -545,21 +547,21 @@ class CetaResearch:
         reserve = limit / 60 - quick
         if minutes_left > 1:  # the hour's count
             return left >= reserve * minutes_left
-        most = self._most_left[self.api_key, route] = max(left, self._most_left.get((self.api_key, route), 0))
+        most = self._most_left[self.api_key] = max(left, self._most_left.get(self.api_key, 0))
         return left >= reserve and most - left <= quick
 
-    def _check(self, route, url):
+    def _check(self, url):
         """One check's answer, and whether the key can afford a quick check after it."""
         resp = self.session.get(url)
-        return resp, self._calls_to_spare(route, resp)
+        return resp, self._calls_to_spare(resp)
 
-    def _answers(self, route, url, unfinished):
+    def _answers(self, url, unfinished):
         """Yield the answer the quick checks end on, then one new check's answer each time.
 
         The quick checks stay out of the caller's retry loop, where they would use up its attempts.
         """
         start = time.time()
-        resp, spare = self._check(route, url)
+        resp, spare = self._check(url)
         for offset in QUICK_CHECKS if spare else ():
             if not unfinished(resp):
                 break
@@ -569,10 +571,10 @@ class CetaResearch:
             if delay < 0:
                 continue
             time.sleep(min(delay, offset))
-            resp, spare = self._check(route, url)
+            resp, spare = self._check(url)
         yield resp
         while True:
-            yield self._check(route, url)[0]
+            yield self._check(url)[0]
 
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
@@ -584,11 +586,11 @@ class CetaResearch:
         lowered = self._lowered_by_task.pop(task_id, {})
         deadline = time.time() + timeout + 30  # extra buffer for poll overhead
         backoff = DEFAULT_POLL_INTERVAL
-        answers = self._answers("poll", url, unfinished)
+        answers = self._answers(url, unfinished)
         while time.time() < deadline:
             resp = next(answers)
             if resp.status_code == 429:
-                wait = int(_limit_wait(resp))
+                wait = int(_limit_wait(resp, longest_reset=60))
                 if verbose:
                     print(f"  Rate limited on poll, waiting {wait}s...")
                 time.sleep(wait)
@@ -673,7 +675,7 @@ class CetaResearch:
             body = resp.json()
             return body.get("available") is False and body.get("retryAfter", 0) <= DEFAULT_POLL_INTERVAL
 
-        answers = self._answers("download", url, unfinished)
+        answers = self._answers(url, unfinished)
         wait_time = initial_wait
         limited_for = 0
         for attempt in range(max_retries):
