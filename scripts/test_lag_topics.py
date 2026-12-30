@@ -145,10 +145,11 @@ QUALITY = ("met.returnOnEquity > ?", "rat.debtToEquityRatio >= 0", "rat.debtToEq
 FLOOR_TESTS = {"garp": ("r.debtToEquityRatio >= 0", "r.debtToEquityRatio < ?", "m.marketCap > ?"),
                "small-cap": ("c.netIncome_0 > 0", "km.marketCap > ?", "km.marketCap < ?", "fr.debtToEquityRatio >= 0",
                              "fr.debtToEquityRatio < ?"),
-               "revenue-accel": QUALITY, "earnings-consistency": ("c.netIncome_0 > 0", *QUALITY),
+               "revenue-accel": (*QUALITY[:-1], "met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})"),
+               "earnings-consistency": ("c.netIncome_0 > 0", *QUALITY),
                "fcf-compounders": ("c.freeCashFlow_0 > 0", "km.returnOnInvestedCapital > ?", "fr.operatingProfitMargin > ?",
-                                   "km.marketCap > ?"),
-               "cash-conversion": ("c.marketCap_0 > ?",), "margin-expansion": ("km.marketCap > ?",),
+                                   "km.marketCap > ? * floor_fx(km.reportedCurrency, {target_epoch})"),
+               "cash-conversion": ("c.marketCap_0 > ? * floor_fx(c.cap_ccy_0, {target_epoch})",), "margin-expansion": ("km.marketCap > ?",),
                "ocf-growth": ("y.growthOCF > ?", "y.growthOCF < ?", "m.returnOnEquity > ?", "r.operatingProfitMargin > ?",
                               "m.marketCap > ?"),
                "deleveraging": ("cf.de_current >= ?", "km.returnOnEquity > ?"),
@@ -545,7 +546,7 @@ MUTANTS = [
       for topic in YEAR_CHAINS],
     *[(topic, "prior_year", "a missing last year let through", "year_chain_sql(",
        chain_edit(f""".replace("fy{years}.prior_guard || '_fy{years}'", "NULL")""")) for topic, years in YEAR_CHAINS.items() if years > 1],
-    *[(topic, "prior_year", f"the test {test} dropped", test, "? IS NOT NULL" if test.endswith("?") else "TRUE")
+    *[(topic, "prior_year", f"the test {test} dropped", test, "? IS NOT NULL" if "?" in test else "TRUE")
       for topic, tests in FLOOR_TESTS.items() for test in tests],
     *[(topic, "picks", label, text, fault) for topic, faults in PICK_FAULTS.items() for label, text, fault in faults],
     *[(topic, "prior_year", "the guard not told", "record_unpaired(guard,", "record_unpaired(None,")

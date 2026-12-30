@@ -1216,16 +1216,18 @@ Not fixed yet:
   are on the same scale, so its period return is sane, but the levels are corrupt upstream.
   `4298.T`, an LTP fill in low-debt's JPX results, has levels of the same kind: bought in
   July 2024 at about 19.3 billion and filled in June 2025 at about 28.5 billion.
-- The size floor compares a reporting-currency market cap with a listing-currency threshold
-  in every rerun topic, not only graham-net-net: the screens test the latest FY
-  `key_metrics.marketCap` against a per-exchange figure in the exchange's currency
-  (`get_mktcap_threshold`, or graham-net-net's own table). The non-US
-  legs of dogs-of-dow are the one exception since #13. Measured on revenue-accel's screen
+- The committed books for 19 rerun topics compared the latest FY `key_metrics.marketCap`
+  in the company's reporting currency with a threshold in the exchange's currency.
+  New runs convert the threshold to the filing's currency at each rebalance
+  ([market capitalization filter](METHODOLOGY.md#security-selection)).
+  Measured on revenue-accel's screen
   before the rerun (25 rebalances): 1,133 of 8,031 top-30 slots (14%) carried a cap in a
   different currency from the floor (HKSE 57%, SES 34%, LSE 27%, TSX 25%, SIX 19%, US 18%,
   STO 7%). Restating the cap changes membership both ways: 25 of 750 US slots and 20 of 725
   LSE slots went to names under the floor, while 35 STO and 29 HKSE slots belonged to names
-  the raw figure wrongly removed. In fcf-conversion's October 2026 books, at rough fixed rates,
+  the raw figure wrongly removed.
+
+  The rest of this note describes fcf-conversion's October 2026 code and books. At rough fixed rates,
   22 held line-years would sit under the floor once the cap is converted. Universe rules ur-2,
   and so ur-3, remove 9 of them (US ADRs), and the other 13 are UK 10 (EVOK.L 2010
   and 2013, BGEO.L 2014 and 2016 to 2018 in Georgian lari, PLUS.L 2014, GKP.L 2019, TBLD.L

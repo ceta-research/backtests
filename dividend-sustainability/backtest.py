@@ -38,6 +38,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
@@ -152,7 +153,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
               AND {sym_filter_sql}
         """, "cash flow statements (FCF, dividends, OCF)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -179,6 +180,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 7. Prices (at rebalance dates)
     print("  Fetching prices...")
@@ -265,9 +267,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
         ),
         -- Latest public key metrics
         km AS (
-            SELECT symbol, returnOnEquity, marketCap, filing_epoch,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache WHERE avail_epoch <= ?
         ),
         -- Current-year income (for Piotroski)
@@ -298,7 +300,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
               AND fr.dividendPayoutRatio > 0
               AND cf.commonDividendsPaid < 0
               AND fr.dividendYield > ?
-              AND km.marketCap > ?
+              AND isfinite(km.marketCap) AND km.marketCap > ? * floor_fx(km.reportedCurrency, {target_epoch})
         )
     """
     params = [target_epoch,                     # fr

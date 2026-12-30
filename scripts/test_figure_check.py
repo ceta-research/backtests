@@ -288,6 +288,10 @@ class Source:
             self.rows["splits_calendar"].append((sym, d, ep(d), new, old))
 
     def fx(self, day):
+        # Size reads the previous close. The figure's own rate still comes from the entry bar.
+        for ccy, rate in (("GBP", 0.8), ("INR", 75.0), ("TWD", 30.0), ("TRY", 20.0), ("PLN", 4.0), ("CZK", 4.0)):
+            before = day - timedelta(days=2)
+            self.rows["forex_prices_daily"].append((f"USD{ccy}", before, ep(before), rate))
         for ccy, rate, year_end, age in (("INR", 75.0, 75.0, 0), ("TWD", 30.0, 30.0, 0), ("EUR", 0.9, 0.9, 0),
                                          ("TRY", 20.0, 5.0, 0), ("PLN", 4.0, 4.0, 7), ("CZK", 4.0, 4.0, 8)):
             for d, x in ((day, rate), (days(-age), year_end)):

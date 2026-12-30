@@ -409,8 +409,8 @@ SIGNS = ("          AND cf.freeCashFlow > 0\n", "inc.netIncome > 0 AND inc.reven
 ROE_OUTER = "inc.revenue > ?))\n          AND km.returnOnEquity > ?\n"
 SEMI = "          AND cf.symbol IN (SELECT symbol FROM universe)\n"
 DAY = "target_epoch = utc_epoch(target_date)"
-CANDIDATES = 'candidates = without_lines_sql(_candidates_sql("km.cap_used > ?"), left_out)'
-CAP_LINES = "_paired(without_lines_sql(_candidates_sql(CAP_FAIL_TEST, events=True), left_out))"
+CANDIDATES = 'candidates = without_lines_sql(_candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?")), left_out)'
+CAP_LINES = "_paired(without_lines_sql(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out))"
 PICKED = "picked = [(r[0], r[1]) for r in rows]"
 TWIN_KEY = "twin_key=(dc is not None and dc.on) or bool(UNIVERSE_RULES.get(\"class_twins\")))"
 DEDUP = ("FROM ({isin_dedup_sql(pool, target_date, offset_days, MIN_ENTRY_PRICE,\n"
@@ -430,9 +430,9 @@ MUTANTS = {
     "ROE closed": [("AND km.returnOnEquity > ?", "AND km.returnOnEquity >= ?")],
     "operating margin closed": [("AND fr.operatingProfitMargin > ?", "AND fr.operatingProfitMargin >= ?")],
     # the floor
-    "no size floor": [('sql("km.cap_used > ?")', 'sql("? IS NOT NULL")')],
-    "the floor on the raw cap": [('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")')],
-    "the floor closed": [('sql("km.cap_used > ?")', 'sql("km.cap_used >= ?")')],
+    "no size floor": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("? IS NOT NULL")')],
+    "the floor on the raw cap": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("km.marketCap > ?")')],
+    "the floor closed": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("km.cap_used >= ?")')],
     "the book carries the raw cap": [("SELECT cf.symbol, km.cap_used AS marketCap",
                                       "SELECT cf.symbol, km.marketCap AS marketCap")],
     # the row window
@@ -483,13 +483,13 @@ MUTANTS = {
     "stand-ins not recorded": [("ur.stand_ins([s for s, _ in picked], target_date)", "pass")],
     "no line starts": [("late = ur.not_started(target_date) if ur is not None else []", "late = []")],
     "a line left out after the top-30 cut": [
-        (CANDIDATES, 'candidates = _candidates_sql("km.cap_used > ?")'),
+        (CANDIDATES, 'candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))'),
         (PICKED, "picked = [(r[0], r[1]) for r in rows if r[0] not in left_out]")],
     "check M reads a line before its first own day": [(CAP_LINES, CAP_LINES.replace("left_out", "gone"))],
     # ur-3's line ends
     "no line ends": [("gone = ur.ended(target_date) if ur is not None else []", "gone = []")],
     "an ended line left out after the top-30 cut": [
-        (CANDIDATES, 'candidates = without_lines_sql(_candidates_sql("km.cap_used > ?"), late)'),
+        (CANDIDATES, 'candidates = without_lines_sql(_candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?")), late)'),
         (PICKED, "picked = [(r[0], r[1]) for r in rows if r[0] not in gone]")],
     "check M reads a line after its last own day": [(CAP_LINES, CAP_LINES.replace("left_out", "late"))],
     # the sector switch

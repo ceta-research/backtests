@@ -349,6 +349,7 @@ def seed(uni, ex):
         for s, x in uni.items()))
     src.execute("INSERT INTO key_metrics VALUES "
                 + values((s, cap, ep(d), "FY") for s, x in uni.items() for d, cap in x["filings"]))
+    src.execute(f"ALTER TABLE key_metrics ADD COLUMN reportedCurrency VARCHAR DEFAULT '{du.floor_currency([ex])}'")
     src.execute("INSERT INTO stock_eod VALUES " + values(
         (s, (x["at"] + timedelta(days=k)).isoformat(), ep(x["at"] + timedelta(days=k)), adj, close, high, vol)
         for s, x in uni.items() for k, adj, close, high, vol in x["bars"]))
@@ -406,7 +407,7 @@ CUT_BY = "ORDER BY proximity_ratio DESC, marketCap DESC NULLS LAST, symbol\n"
 WRAP = "FROM ({isin_dedup_sql(pool, target_date, offset_days, MIN_ENTRY_PRICE,"
 TWIN_KEY = 'twin_key=(dc is not None and dc.on) or bool(UNIVERSE_RULES.get("class_twins")))'
 DEDUP = WRAP + "\n                              " + TWIN_KEY + "})"
-FLOOR_TEST = 'sql("km.cap_used > ?")'
+FLOOR_TEST = 'sql(checked_floor_sql(target_date, "km.cap_used > ?"))'
 FETCH_COLS = "adjClose, close, high, volume\n"                                   # the fetch SQL's, not the docstring's
 FETCH_PASS = "          AND adjClose > 0\n          AND high > 0\n"
 TRADED = "              AND volume > 0\n"                                                  # the signal bar's volume test
@@ -491,8 +492,8 @@ MUTANTS = {
     "the guard counts lines under the floor": ("_signaled(candidates, 'IS NOT NULL')",
                                                "_signaled(without_lines_sql(sql('? IS NOT NULL'), left_out), 'IS NOT NULL')"),
     "a stale line counted as short history": ("THEN 'no_traded_bar'", "THEN 'short_history'"),
-    "check M's events on unranked lines": ("_signaled(without_lines_sql(sql(CAP_FAIL_TEST, events=True), left_out))",
-                                           "without_lines_sql(sql(CAP_FAIL_TEST, events=True), left_out)"),
+    "check M's events on unranked lines": ("_signaled(without_lines_sql(sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out))",
+                                           "without_lines_sql(sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out)"),
     # the size floor: the latest readable filing first (lag rule lr-3-listed), then the test on cap_used (check M)
     "size floor inclusive": (FLOOR_TEST, 'sql("km.cap_used >= ?")'),
     "no size floor": (FLOOR_TEST, 'sql("? IS NOT NULL")'),

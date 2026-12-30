@@ -40,6 +40,7 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg, utc_epoch,
@@ -100,7 +101,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
                       longTermDebt, totalStockholdersEquity, reportedCurrency, filing_epoch, period, avail_epoch)
         cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
@@ -176,7 +177,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
               AND {sym_filter_sql}
         """, "financial ratios (D/E)"),
         ("metrics_cache", f"""
-            SELECT symbol, marketCap,
+            SELECT symbol, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -190,6 +191,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 7. Prices (only at rebalance dates + 1 day for MOC execution)
     print("  Fetching prices...")
@@ -283,8 +285,8 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
             WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         met AS (
-            SELECT symbol, marketCap, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
+            SELECT symbol, marketCap, reportedCurrency, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
@@ -294,7 +296,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, gu
             JOIN cf_curr cf ON rat.symbol = cf.symbol AND cf.rn = 1
             JOIN met ON rat.symbol = met.symbol AND met.rn = 1
             WHERE rat.rn = 1
-              AND met.marketCap > ?
+              AND isfinite(met.marketCap) AND met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})
               AND debtToEquityRatio >= 0
               AND debtToEquityRatio < ?
         )

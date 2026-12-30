@@ -130,7 +130,8 @@ def dear_lines(src, ex, sfx, country, ccy, sector, ids, cap=DEAR["marketCap"]):
     src.execute("INSERT INTO profile (symbol, exchange, country, sector, marketCap, isActivelyTrading, currency, isAdr)"
                 " SELECT unnest(?::VARCHAR[]), ?, ?, ?, ?, TRUE, ?, FALSE", [syms, ex, country, sector, cap, ccy])
     for table in ("key_metrics", "financial_ratios"):
-        insert_rows(src, table, [r for sym in syms for r in fy_values(sym, table, **{**DEAR, "marketCap": cap})])
+        values = {**DEAR, "marketCap": cap, "reportedCurrency": get_local_currency([ex])}
+        insert_rows(src, table, [r for sym in syms for r in fy_values(sym, table, **values)])
     src.execute("INSERT INTO stock_eod (symbol, date, dateEpoch) SELECT unnest(?::VARCHAR[]), ?, ?",
                 [syms, FYS[0], ep(FYS[0])])
 
@@ -170,7 +171,8 @@ def _base():
     # dogs-of-dow sizes a line reporting or quoted in another currency (the EEE twins) through USDxxx
     src.execute("CREATE TABLE forex_prices_daily(symbol VARCHAR, date DATE, dateEpoch BIGINT, close DOUBLE)")
     for pair, rate in (("USDEUR", 0.9), ("USDCHF", 0.95), ("USDSEK", 8.5), ("USDGBP", 0.65)):
-        src.execute("INSERT INTO forex_prices_daily VALUES (?, ?, ?, ?)", [pair, BAR, ep(BAR), rate])
+        for day in (D - timedelta(days=1), BAR):
+            src.execute("INSERT INTO forex_prices_daily VALUES (?, ?, ?, ?)", [pair, day, ep(day), rate])
     lines = [(*r, {}) for r in topic_lines()] + [
         (sym, SLOT_LEG, "NO", f"NO00SLOT{int(k):02d}", 50.0, True, "NOK",
          {"marketCap": 1e12 * (40 - k), "grahamNumber": 1000.0 - 10 * k, "dividendYield": 0.01 * (k + 1)})

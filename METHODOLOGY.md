@@ -63,8 +63,10 @@ Securities are sourced from the `profile` table, which contains approximately 71
 **Market capitalization filter:**
 - Strategy-specific minimum, typically $100M - $1B
 - Prevents micro-cap illiquidity and data quality issues
-- Applied at each rebalance date. In the rerun topics the figure tested is the market cap on the company's latest fiscal-year `key_metrics` row, and the threshold is set per exchange in that exchange's currency (`cli_utils.get_mktcap_threshold`; graham-net-net keeps its own lower table).
-- Known limit, not fixed: that market cap is in the company's reporting currency, so a company that reports in a different currency from its listing is tested in the wrong unit. This holds in every rerun topic except the non-US legs of dogs-of-dow, which restate size (see [Filing and Selection Rules](#filing-and-selection-rules-rerun-topics)). Measured in DATA_QUALITY_ISSUES.md.
+- At each rebalance, 19 of the 23 rerun topics test the market cap on the latest eligible fiscal-year `key_metrics` row. The three pairs topics have separate universe rules. See [Filing and Selection Rules](#filing-and-selection-rules-rerun-topics) for dogs-of-dow.
+- The floor uses the exchange's major currency (GBP on the LSE). Asset-growth uses half the standard amount in `cli_utils.get_mktcap_threshold`. Graham-net-net has its own table. When a leg spans exchanges, the smallest threshold supplies both the amount and the currency, with ties settled by exchange code. The fallback floor is in USD.
+- New runs convert that floor to the row's `reportedCurrency` before comparing. For example, with 8 HKD per USD, a USD filer on HKSE must clear USD 250 million to clear HKD 2 billion. For each currency, use the latest positive, finite `USDxxx` close in the seven calendar days **before** the rebalance, with USD at 1. Matching currencies need no rate. A missing currency or missing rate leaves the line out.
+- Only the size comparison changes. Ranking and ratios still use the filing amount. In check M's event record, the original and checked caps stay in reporting units and the floor stays in exchange units. The committed books predate this change. [Data quality issues](DATA_QUALITY_ISSUES.md) gives the measured effect of comparing the raw amounts.
 
 ### Data Quality Requirements
 

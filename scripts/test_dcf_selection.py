@@ -181,6 +181,9 @@ def warehouse():
     # quarterly rows after FY19 that would sink OK if a fetch read them
     src.execute("INSERT INTO cash_flow_statement VALUES ('OK', 'Q4', ?, ?, 'SEK')", [ep(QTR), -0.30 * MC])
     src.execute("INSERT INTO key_metrics VALUES ('OK', 'Q4', ?, 0.0)", [ep(QTR)])
+    src.execute("ALTER TABLE key_metrics ADD COLUMN reportedCurrency VARCHAR")
+    src.execute("UPDATE key_metrics k SET reportedCurrency = CASE WHEN p.exchange = 'NYSE' THEN 'CAD' ELSE p.currency END"
+                " FROM profile p WHERE p.symbol = k.symbol")
     return src
 
 
@@ -246,9 +249,9 @@ F_WHERE = "            FROM fcf_cache\n            WHERE avail_epoch <= ? AND "
 M_WHERE = "            FROM metrics_cache\n            WHERE avail_epoch <= ? AND "
 AGE, NO_AGE = "filing_epoch >= ?", "? IS NOT NULL"
 F_TIES = "freeCashFlow DESC NULLS LAST, ccy_ok DESC NULLS LAST) AS rn"
-M_TIES = "marketCap DESC NULLS LAST) AS rn"
+M_TIES = "marketCap DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn"
 T_FCF, T_CCY = "          AND f.freeCashFlow > 0\n", "          AND f.ccy_ok\n"
-T_FLOOR = "          AND km.marketCap >= ?"
+T_FLOOR = "km.marketCap >= ? * floor_fx(km.reportedCurrency, {target_epoch})"
 T_MIN, T_MAX = "          AND f.freeCashFlow / km.marketCap >= ?", "          AND f.freeCashFlow / km.marketCap <= ?"
 DAY = "target_epoch = utc_epoch(target_date)"
 MAX_AGE = "earliest_epoch = utc_epoch(target_date - timedelta(days=540))"
@@ -285,7 +288,7 @@ MUTANTS = {
     "currency flag always true": (CCY_FLAG, "ccy_ok_sql = \"TRUE\""),
     "currency flag never true on a mixed leg": (CCY_FLAG, CCY_FLAG.replace("\"TRUE\"", "\"FALSE\"")),
     "mixed leg needs a stated currency": (CCY_FLAG, CCY_FLAG.replace("\"TRUE\"", "\"reportedCurrency IS NOT NULL\"")),
-    "no size floor": (T_FLOOR, "          AND ? IS NOT NULL"),
+    "no size floor": (T_FLOOR, "? IS NOT NULL"),
     "size floor exclusive": (T_FLOOR, T_FLOOR.replace(">=", ">")),
     # the yield band, each end one step either way
     "no yield floor": (T_MIN, "          AND ? IS NOT NULL"),

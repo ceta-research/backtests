@@ -2439,7 +2439,7 @@ def synthetic_source():
                        ("income_statement", income), ("stock_eod", eod),
                        ("stock_prices_non_split_adjusted_daily", raw)):
         insert_rows(src, table, new)
-    for table in ("financial_ratios", "income_statement"):
+    for table in ("financial_ratios", "income_statement", "key_metrics"):
         src.execute(f"ALTER TABLE {table} ADD COLUMN reportedCurrency VARCHAR DEFAULT 'THB'")
     return src
 
@@ -2502,7 +2502,7 @@ def defensive_source():
             fy = date(y, 12, 31)
             src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, ?, 0.2, ?)",
                         [s, fy.isoformat(), ep(fy), opt.get("fr_ccy", "THB"), vy])
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, 'THB')", [s, fy.isoformat(), ep(fy), cap])
             if py is not None:
                 cf = fy - timedelta(days=opt.get("cf_days", 0))
                 src.execute("INSERT INTO cash_flow_statement VALUES (?, 'FY', ?, ?, ?, ?, 'THB')",
@@ -2529,7 +2529,7 @@ def ry_source(src=None):
             fy = date(y, 12, 31)
             src.execute("INSERT INTO financial_ratios (symbol, period, date, dateEpoch) VALUES (?, 'FY', ?, ?)",
                         [s, fy.isoformat(), ep(fy)])
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, 'THB')", [s, fy.isoformat(), ep(fy), cap])
         if s != AG_BR_ORD:
             window_bars(src, s)
     names = sorted(r[0] for r in src.execute("SELECT DISTINCT symbol FROM financial_ratios").fetchall()
@@ -2675,7 +2675,7 @@ def asset_growth_source():
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
             src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 'THB', 0.2)", [s, fy.isoformat(), ep(fy)])
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)",
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, 'THB')",
                         [s, fy.isoformat(), ep(fy), 6e10 + 1e7 * i])
         if s != AG_BR_ORD:
             window_bars(src, s)
@@ -2903,7 +2903,7 @@ def fcf_source():
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
             src.execute("INSERT INTO financial_ratios VALUES (?, 'FY', ?, ?, 1.0, 'THB', 0.2)", [s, fy.isoformat(), ep(fy)])
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, 'THB')", [s, fy.isoformat(), ep(fy), cap])
             src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?, 'THB')",
                         [s, fy.isoformat(), ep(fy), 1000.0 * 1.05 ** (y - 1998), (fy + timedelta(days=60)).isoformat()])
         if s != AG_BR_ORD:
@@ -3014,7 +3014,7 @@ def wh52_source(src=None):
                     " FALSE, FALSE, NULL)", [s, isin, name])
         for y in range(1998, 2025):
             fy = date(y, 12, 31)
-            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?)", [s, fy.isoformat(), ep(fy), cap])
+            src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 0.2, 0.1, ?, 'THB')", [s, fy.isoformat(), ep(fy), cap])
             src.execute("INSERT INTO income_statement VALUES (?, 'FY', ?, ?, ?, 2e9, 2.0, 1e9, ?, 'THB')",
                         [s, fy.isoformat(), ep(fy), 1000.0 * 1.05 ** (y - 1998), (fy + timedelta(days=60)).isoformat()])
     traded = {r[0] for r in src.execute("SELECT date FROM stock_eod WHERE symbol = 'A00.BK'").fetchall()}
@@ -4839,7 +4839,7 @@ def gate15_failures():
         if dc_wiring(ast.parse(src), n):
             f.append(f"gate 15 flags the real {t}: {dc_wiring(ast.parse(src), n)}")
         shared = pathlib.Path(ROOT, "window_backtest.py").read_text()
-        floor = 'floor = ' if 'floor = "km.cap_used' in src else 'sql('
+        floor = 'checked_floor_sql(target_date, '
         mutants = {
             "cap restored": ("max_single_return=None", "max_single_return=2.0"),
             "a floor on the raw cap": (f'{floor}"km.cap_used > ?"', f'{floor}"km.marketCap > ?"'),

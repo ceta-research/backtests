@@ -54,6 +54,7 @@ from functools import partial
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (LagRule, LAG_RULES_V3_LISTED, query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch,
@@ -128,7 +129,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         universe(symbol VARCHAR): ordinary lines only
         cashflow_cache(symbol, freeCashFlow, filing_epoch, period, reportedCurrency, avail_epoch)
         income_cache(symbol, netIncome, revenue, filing_epoch, period, reportedCurrency, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
@@ -194,7 +195,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
               AND {sym_filter_sql}
         """, "income statement (NI, revenue)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -218,6 +219,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
     lag.load(client, con, exchanges, ["cashflow_cache", "income_cache", "metrics_cache", "ratios_cache"],
              sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -392,7 +394,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     late = ur.not_started(target_date) if ur is not None else []
     gone = ur.ended(target_date) if ur is not None else []
     left_out = late + gone
-    candidates = without_lines_sql(_candidates_sql("km.cap_used > ?"), left_out)
+    candidates = without_lines_sql(_candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?")), left_out)
     params = [target_epoch, oldest_epoch,                      # cf
               target_epoch, oldest_epoch, pair_gap, pair_gap,  # inc_window
               target_epoch, oldest_epoch,                      # km
@@ -419,7 +421,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
         sectors.record(con, paired, params, target_date)
     if dc is not None:
         dc.twins(con, pool, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _ in picked])
-        dc.caps(con, _paired(without_lines_sql(_candidates_sql(CAP_FAIL_TEST, events=True), left_out)),
+        dc.caps(con, _paired(without_lines_sql(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out)),
                 params + [mktcap_min], target_date, mktcap_min)
     return rows if figures else picked
 

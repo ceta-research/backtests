@@ -59,6 +59,7 @@ from functools import partial
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (query_parquet, get_prices, RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch,
@@ -398,7 +399,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         universe(symbol VARCHAR): ordinary lines only; line_ccy (each line's trading currency)
         ratios_cache(symbol, dividendYield, dividendPerShare, dividendPayoutRatio, reportedCurrency, filing_epoch,
             period, avail_epoch): every FY row, paying or not (a NULL or zero-yield year breaks a rising run)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         paid_cache (data_utils.load_paid_cache: each FY row's dividends paid, for the yield rule)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
@@ -463,7 +464,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 3. Key metrics (ROE, market cap)
     print("  Fetching key metrics (ROE, market cap)...")
     count = query_parquet(client, f"""
-        SELECT symbol, returnOnEquity, marketCap, dateEpoch AS filing_epoch, period
+        SELECT symbol, returnOnEquity, marketCap, reportedCurrency, dateEpoch AS filing_epoch, period
         FROM key_metrics
         WHERE period = 'FY'
           AND marketCap IS NOT NULL
@@ -478,6 +479,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         for t in ("ratios_cache", "metrics_cache"):
             con.execute(f"DELETE FROM {t} WHERE {_before_start_sql(cut)}")
     lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 4. FY dividends paid, for the yield rule
     print("  Fetching dividends paid (cash flow statement)...")
@@ -722,7 +724,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     gone = ur.ended(target_date) if ur is not None else []
     left_out = late + gone
     sql = partial(_candidates_sql, yields=yields)
-    candidates = without_lines_sql(sql("km.cap_used > ?"), left_out)
+    candidates = without_lines_sql(sql(checked_floor_sql(target_date, "km.cap_used > ?")), left_out)
     paired = _paired(candidates)
     params = [cutoff_epoch, earliest_epoch,   # c0
               cutoff_epoch, earliest_epoch,   # km
@@ -746,7 +748,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     yields.record(con, _clean(paired, "IS NOT NULL"), params, target_date)
     if dc is not None:
         dc.twins(con, pool, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _, _ in picked])
-        dc.caps(con, _clean(_paired(without_lines_sql(sql(CAP_FAIL_TEST, events=True), left_out))),
+        dc.caps(con, _clean(_paired(without_lines_sql(sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out))),
                 params + [mktcap_min], target_date, mktcap_min)
     if verbose and picked:
         print(f"    Selected: {len(picked)} (2y yield rise {picked[-1][2]:.4f} to {picked[0][2]:.4f})")

@@ -88,7 +88,8 @@ REGIONAL_RISK_FREE_RATES = {
 
 # Market cap thresholds by exchange (local currency)
 #
-# FMP stores marketCap in LOCAL CURRENCY, not USD. These thresholds are set to
+# key_metrics.marketCap uses the filing's reportedCurrency. These thresholds use
+# the exchange's currency, which can differ. The thresholds are set to
 # capture liquid mid-to-large cap stocks appropriate for each market structure.
 #
 # Target: ~$200-500M USD-equivalent for standard strategies
@@ -269,8 +270,8 @@ def floor_rules(exchanges):
 def get_mktcap_threshold(exchanges, use_low_threshold=False):
     """Get market cap threshold (local currency) for given exchanges.
 
-    FMP stores marketCap in local currency. Returns threshold in the
-    appropriate currency for the exchange(s) being backtested.
+    The threshold uses the exchange's major currency. A key_metrics cap
+    uses the company's reporting currency, which can differ.
 
     Args:
         exchanges: list[str] or None - exchange codes (e.g. ["BSE", "NSE"])
