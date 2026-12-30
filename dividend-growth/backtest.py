@@ -45,6 +45,7 @@ from datetime import date, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (query_parquet, get_prices, RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, utc_epoch, utc_date, load_line_ccy, SUBUNIT_CURRENCY,
@@ -557,7 +558,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     for table_name, sql, label in (
         ("ratios_cache", f"SELECT symbol, dividendPayoutRatio, dateEpoch as filing_epoch, period FROM financial_ratios"
                          f" WHERE period = 'FY' AND {sym_filter_sql}", "financial ratios (payout)"),
-        ("metrics_cache", f"SELECT symbol, marketCap, dateEpoch as filing_epoch, period FROM key_metrics"
+        ("metrics_cache", f"SELECT symbol, marketCap, reportedCurrency, dateEpoch as filing_epoch, period FROM key_metrics"
                           f" WHERE period = 'FY' AND marketCap IS NOT NULL AND {sym_filter_sql}", "key metrics (cap)"),
         ("cashflow_cache", f"SELECT symbol, freeCashFlow, reportedCurrency, dateEpoch as filing_epoch, period"
                            f" FROM cash_flow_statement WHERE period = 'FY' AND freeCashFlow IS NOT NULL"
@@ -571,6 +572,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
             return None
     lag.load(client, con, exchanges, ["ratios_cache", "metrics_cache", "cashflow_cache"], sym_filter_sql,
              verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (the floor reads cap_used) when on; the splits in every mode, since the streak reads them.
     if checks:
@@ -663,7 +665,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     max_year = target_date.year - 1
     avail = utc_epoch(target_date)
     left_out = (ur.not_started(target_date) + ur.ended(target_date)) if ur is not None else []
-    passing = without_lines_sql(_passing_sql("km.cap_used > ?"), left_out)
+    passing = without_lines_sql(_passing_sql(checked_floor_sql(target_date, "km.cap_used > ?")), left_out)
     candidates = _candidates_sql(passing)
     streak_params = [max_year, max_year, MIN_STREAK, max_year]
     params = [avail, avail, avail, PAYOUT_MIN, PAYOUT_MAX, FCF_MIN, mktcap_min]
@@ -682,7 +684,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None,
     if dc is not None:
         dc.twins(con, candidates, streak_params + params, target_date, offset_days, MIN_ENTRY_PRICE,
                  [s for s, _, _ in picked])
-        dc.caps(con, _candidates_sql(without_lines_sql(_passing_sql(CAP_FAIL_TEST, events=True), left_out)),
+        dc.caps(con, _candidates_sql(without_lines_sql(_passing_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), left_out)),
                 streak_params + params + [mktcap_min], target_date, mktcap_min)
     return picked
 

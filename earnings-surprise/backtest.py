@@ -42,7 +42,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, LOCAL_INDEX_BENCHMARKS,
+from data_utils import (query_parquet, get_local_benchmark,
                         remove_price_oscillations, LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
@@ -204,13 +204,8 @@ def fetch_data(client, exchanges, mktcap_min, verbose=False, lag=None):
     # 5. Get all unique event symbols
     event_symbols = [r[0] for r in con.execute("SELECT DISTINCT symbol FROM unique_events").fetchall()]
 
-    # 6. Determine benchmark (local currency index — e.g. Sensex for India, Nikkei for Japan)
-    benchmark = "SPY"
-    if exchanges:
-        for ex in exchanges:
-            if ex in LOCAL_INDEX_BENCHMARKS:
-                benchmark = LOCAL_INDEX_BENCHMARKS[ex]
-                break
+    # 6. Use the same benchmark for prices and the trading calendar.
+    benchmark, _ = get_local_benchmark(exchanges)
 
     # 7. Fetch price data for event symbols + benchmark
     print(f"  Fetching prices for {len(event_symbols)} symbols + {benchmark}...")

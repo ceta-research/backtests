@@ -209,7 +209,7 @@ def seed(uni, ex, dates):
     src.execute("CREATE TABLE financial_ratios(symbol VARCHAR, period VARCHAR, date DATE, dateEpoch BIGINT, "
                 "dividendYield DOUBLE, dividendPerShare DOUBLE, dividendPayoutRatio DOUBLE, reportedCurrency VARCHAR)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, returnOnEquity DOUBLE, "
-                "marketCap DOUBLE)")
+                "marketCap DOUBLE, reportedCurrency VARCHAR)")
     src.execute("CREATE TABLE cash_flow_statement(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, "
                 "commonDividendsPaid DOUBLE, netDividendsPaid DOUBLE, reportedCurrency VARCHAR)")
     src.execute("CREATE TABLE income_statement(symbol VARCHAR, period VARCHAR, date VARCHAR, dateEpoch BIGINT, "
@@ -223,7 +223,7 @@ def seed(uni, ex, dates):
     src.execute("INSERT INTO financial_ratios VALUES " + values(
         (s, "FY", p, ep(p), y, d, po, c) for s, x in uni.items() for p, y, d, po, c in x["rows"]))
     src.execute("INSERT INTO key_metrics VALUES " + values(
-        (s, "FY", ep(p), roe, cap) for s, x in uni.items() for p, roe, cap in x["km"]))
+        (s, "FY", ep(p), roe, cap, du.floor_currency([ex])) for s, x in uni.items() for p, roe, cap in x["km"]))
     cfs = [(s, "FY", ep(p), paid, None, c) for s, x in uni.items() for p, (paid, c) in x["cf"].items()]
     if cfs:
         src.execute("INSERT INTO cash_flow_statement VALUES " + values(cfs))
@@ -436,7 +436,7 @@ MUTANTS = {
     "rising not tested": (RISE, "               OR TRUE)"),
     "no payout cap": ("AND c0.dividendPayoutRatio <= ?", "AND ? IS NOT NULL"),
     "no ROE test": ("AND km.returnOnEquity > ?", "AND ? IS NOT NULL"),
-    "no size floor": ('sql("km.cap_used > ?")', 'sql("? IS NOT NULL")'),
+    "no size floor": ('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("? IS NOT NULL")'),
     # the yield rule
     "the rule not applied": ("pool = _clean(paired)", "pool = paired"),
     "the rule on the current row only": ("for i in range(CONSECUTIVE_YEARS))}) AS yield_guard",

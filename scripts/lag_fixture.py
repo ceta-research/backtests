@@ -101,8 +101,16 @@ def fixture_lag(exchanges, days=45):
     return cfg
 
 
+def unit_floor(con):
+    """Direct selection fixtures hold amounts in one unit, independently of any per-share FX test."""
+    con.execute("ALTER TABLE metrics_cache ADD COLUMN IF NOT EXISTS reportedCurrency VARCHAR DEFAULT 'USD'")
+    con.execute("CREATE OR REPLACE TEMP MACRO floor_fx(src_ccy, decision_epoch) AS 1.0")
+
+
 def readable_after(con, tables, days):
     """Each FY row public and readable `days` after its period end."""
+    if "metrics_cache" in tables:
+        unit_floor(con)
     for t in tables:
         for col in ("public_epoch", "avail_epoch"):
             con.execute(f"ALTER TABLE {t} ADD COLUMN {col} BIGINT")

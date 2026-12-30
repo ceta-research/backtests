@@ -5,10 +5,8 @@ own index, denominated in the same currency as the returns, so
 "(returns in GBP, benchmark in USD)" is wrong twice over: the benchmark is the
 FTSE 100, and it is in GBP.
 
-NOT a blanket regex. Some exchanges have no local index in
-LOCAL_INDEX_BENCHMARKS and genuinely ran against SPY (JNB, MIL, WSE, SAU, KLS,
-JKT, TLV, PAR, AMS, BME). For those the footer is CORRECT and must stay, so
-each footer is resolved against what that topic's own results actually recorded.
+Keep the USD footer for SPY comparisons, including older runs from before a
+local index was added. Check each topic's recorded results first.
 
 Dry-run by default, --apply to write.
 """
@@ -21,7 +19,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from chart_utils import benchmark_label, RESULT_KEY_TO_EXCHANGE  # noqa: E402
-from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES  # noqa: E402
+from data_utils import get_local_benchmark  # noqa: E402
 
 FOOTER = re.compile(r'"([^"]*?)\s*\(returns in ([A-Z]{3}), benchmark in USD\)"')
 
@@ -51,33 +49,17 @@ def results_for(topic):
 def resolve(data, label):
     """Benchmark name for a footer's exchange label, or None if unknown.
 
-    Must mirror data_utils.get_local_benchmark, which is what the backtest
-    actually used: collect the index symbol for every exchange in the run and
-    use it only if all of them agree on exactly one. A component with no local
-    index contributes nothing rather than forcing a fallback.
-
-    That distinction is load-bearing for multi-exchange footers. "SHZ + SHH"
-    looks USD-benchmarked if you resolve SHZ alone (Shenzhen has no entry in
-    LOCAL_INDEX_BENCHMARKS), but the combined run is measured against the SSE
-    Composite because SHH supplies the only symbol. "TAI + TWO" is the same
-    shape, with both components agreeing on TAIEX.
+    Without a recorded result, resolve the whole group as the backtest does.
+    For example, SHZ + SHH uses the SSE Composite even though SHZ alone uses SPY.
     """
     # An exact key in the results wins: its recorded benchmark_name is ground truth.
     for c in (label, label.replace(" + ", "_"), label.replace(" + ", "+")):
         if c in data:
             return benchmark_label(data, c)
 
-    parts = [p.strip() for p in label.split("+")] if "+" in label else [label]
-    symbols, names = set(), {}
-    for p in parts:
-        ex = RESULT_KEY_TO_EXCHANGE.get(p, p)
-        sym = LOCAL_INDEX_BENCHMARKS.get(ex)
-        if sym:
-            symbols.add(sym)
-            names[sym] = LOCAL_INDEX_NAMES.get(sym, sym)
-    if len(symbols) == 1:
-        return names[symbols.pop()]
-    return None                            # none, or genuinely mixed -> SPY
+    parts = [p.strip() for p in label.split("+")]
+    symbol, name = get_local_benchmark([RESULT_KEY_TO_EXCHANGE.get(p, p) for p in parts])
+    return None if symbol == "SPY" else name
 
 
 def patch(topic, apply=False):

@@ -47,6 +47,7 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import window_backtest
 from cr_client import CetaResearch
+from data_utils import load_floor_fx, checked_floor_sql
 from data_utils import (LagRule, LAG_RULES_V3_LISTED, query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
@@ -113,7 +114,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     Populates tables:
         sector_map(symbol VARCHAR, sector VARCHAR, exchange VARCHAR): ordinary lines only
         line_ccy(symbol, currency): each kept line's trading currency
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, debtToEquityRatio, dividendYield,
                      reportedCurrency, filing_epoch, period, avail_epoch)
         paid_cache(symbol, filing_epoch, paid, reportedCurrency): FY dividends paid
@@ -195,7 +196,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 2. Key metrics FY (ROE, market cap)
     print("  Fetching key metrics (ROE, market cap)...")
     km_sql = f"""
-        SELECT symbol, returnOnEquity, marketCap, dateEpoch AS filing_epoch, period
+        SELECT symbol, returnOnEquity, marketCap, reportedCurrency, dateEpoch AS filing_epoch, period
         FROM key_metrics
         WHERE period = 'FY'
           AND returnOnEquity IS NOT NULL
@@ -218,6 +219,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     print(f"    -> {count} rows")
 
     lag.load(client, con, exchanges, ["metrics_cache", "ratios_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (the floor reads cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -306,7 +308,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None)
     # Keep the 540-day limit on the period end so a delisted name's last FY row expires (B041).
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))
 
-    candidates = _candidates_sql("km.cap_used > ?")
+    candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))
     params = [target_epoch, earliest_epoch, target_epoch, earliest_epoch,
               ROE_MIN, OPM_MIN, DE_MAX, DIV_YIELD_MIN, mktcap_min]
     kept = _kept(candidates)
@@ -327,7 +329,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None, ur=None)
             FROM ({_kept(candidates, "IS NOT NULL")})""", params).fetchall(), target_date)
     if dc is not None:
         dc.twins(con, kept, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _, _ in picked])
-        dc.caps(con, _kept(_candidates_sql(CAP_FAIL_TEST)), params + [mktcap_min], target_date, mktcap_min)
+        dc.caps(con, _kept(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST))), params + [mktcap_min], target_date, mktcap_min)
     return picked
 
 

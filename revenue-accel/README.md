@@ -27,7 +27,7 @@ Buys companies whose revenue growth is speeding up: this year's growth rate is h
 - **Min stocks:** 10. The portfolio holds cash for the year if fewer than 10 names pass the screen, or if fewer than 10 of those have a usable entry price (a price in the 10 days after the rebalance of at least 1.0 in local units). A cash year earns 0%. The floor is checked at entry only.
 - **Max stocks:** 30. The top 30 is ranked on acceleration alone. Before the cut, prices are read only to choose between two lines of the same security. A name with no usable entry price keeps its slot and is not replaced, so an invested year holds between 10 and 30 names. The table gives the average per market.
 - **Weighting:** Equal weight.
-- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit (0.2% to 1.0% round trip). The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX, KSC, TAI + TWO, SET and JNB, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
+- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit (0.2% to 1.0% round trip). The tiers still compare the unconverted cap with dollar thresholds. In the committed books, every holding on NSE, JPX, KSC, TAI + TWO, SET and JNB paid 0.1% each way because the size floor was at least 10 billion local units. In new runs, a cap in another currency can clear the converted floor and fall in a different cost tier.
 - **Data lag:** each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). Income and ratios rows made public five years or more before the rebalance are left out.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once.
@@ -150,7 +150,7 @@ The direction is not the same everywhere: excluding funds helps in the US and th
 ## Known limits
 
 - The committed results predate lag rule lr-3-listed and read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so an April 1 rebalance in them can use a December year-end report before it was public.
-- The size floor compares `key_metrics.marketCap`, which is in the company's reporting currency, with a floor set in the listing currency.
+- The committed books compared `key_metrics.marketCap` directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size.
 - The entry-price floor of 1.0 is in local units. It is a bad-price guard, but in Singapore dollars and Hong Kong dollars it also removes real low-priced shares.
 - In the committed results the three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.
 - Fiscal-year rows up to five years old can still be used for revenue and debt to equity.

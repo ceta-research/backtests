@@ -40,6 +40,7 @@ from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
@@ -114,7 +115,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 
     Populates tables:
         universe(symbol VARCHAR)
-        metrics_cache(symbol, freeCashFlowYield, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, freeCashFlowYield, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, interestCoverageRatio, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
@@ -174,7 +175,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     # 2-3. Financial data (FY, annual filings)
     queries = [
         ("metrics_cache", f"""
-            SELECT symbol, freeCashFlowYield, returnOnEquity, marketCap,
+            SELECT symbol, freeCashFlowYield, returnOnEquity, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -199,6 +200,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
             con.close()
             return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 11-day window, extra day for MOC execution offset)
     print("  Fetching prices...")
@@ -246,12 +248,12 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """
     target_epoch = utc_epoch(target_date)
 
-    candidates = """
+    candidates = f"""
         WITH m AS (
-            SELECT symbol, freeCashFlowYield, returnOnEquity, marketCap, filing_epoch,
+            SELECT symbol, freeCashFlowYield, returnOnEquity, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     freeCashFlowYield DESC NULLS LAST, returnOnEquity DESC NULLS LAST,
-                    marketCap DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache WHERE avail_epoch <= ?
         ),
         r AS (
@@ -269,7 +271,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
           AND m.returnOnEquity > ?
           AND r.interestCoverageRatio > ?
           AND r.operatingProfitMargin > ?
-          AND m.marketCap > ?
+          AND isfinite(m.marketCap) AND m.marketCap > ? * floor_fx(m.reportedCurrency, {target_epoch})
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""

@@ -44,6 +44,8 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
+from data_utils import record_benchmark
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
@@ -191,6 +193,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print("  No qualifying data found.")
         return None
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
     load_figure_basis(client, con, "grahamNumber", sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
@@ -263,7 +266,7 @@ def gn_lines_sql(target_date, mktcap_min):
         ),
         km AS (
             SELECT * FROM latest
-            WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ?
+            WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ? * floor_fx(reportedCurrency, {target_epoch})
         ),
         prices AS (
             SELECT symbol, adjClose, trade_epoch
@@ -645,6 +648,7 @@ def main():
                 for ar in annual
             ],
         }
+        record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
         with open(args.output, "w") as f:
             json.dump(output, f, indent=2)
         print(f"\n  Results saved to {args.output}")

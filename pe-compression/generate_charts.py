@@ -9,8 +9,9 @@ from pathlib import Path
 # This script runs as `python3 pe-compression/generate_charts.py` from the
 # backtests root, so sys.path[0] is the topic dir, not the repo root.
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, benchmark_money, cagr_keys, localize_money_title,
-                         market_bars, money_axis_label, money_formatter, period_end_years, save_market_cagrs)
+from chart_utils import (benchmark_currency_footer, benchmark_label, benchmark_legend, benchmark_money,
+                         cagr_keys, localize_money_title, market_bars, money_axis_label, money_formatter,
+                         period_end_years, save_market_cagrs)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -300,7 +301,7 @@ EXCHANGE_CHART_CONFIGS = [
     ("JNB", "southafrica", "JNB (returns in ZAR, benchmark in USD)"),
     ("OSL", "norway", "OSL (returns in NOK)"),
     ("SES", "singapore", "SES (returns in SGD)"),
-    ("MIL", "italy", "MIL (returns in EUR, benchmark in USD)"),
+    ("MIL", "italy", benchmark_currency_footer(data, "MIL")),
     ("KLS", "malaysia", "KLS (returns in MYR, benchmark in USD)"),
     ("WSE", "poland", "WSE (returns in PLN, benchmark in USD)"),
     ("SAU", "saudi", "SAU (returns in SAR, benchmark in USD)"),

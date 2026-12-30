@@ -257,29 +257,28 @@ def plot_comparison_drawdown(all_data, output_path):
     print(f"  Saved: {output_path}")
 
 
-# Exchange-to-display mapping (region_slug, region_label, benchmark_name)
+# Exchange-to-display mapping (region_slug, region_label)
 EXCHANGE_LABELS = {
-    "NYSE_NASDAQ_AMEX": ("us", "US (NYSE/NASDAQ/AMEX)", "S&P 500"),
-    "NSE": ("india", "India (NSE)", "Sensex"),
-    "LSE": ("uk", "UK (LSE)", "FTSE 100"),
-    "XETRA": ("germany", "Germany (XETRA)", "DAX"),
-    "JPX": ("japan", "Japan (JPX)", "Nikkei 225"),
-    "SHZ_SHH": ("china", "China (SHZ/SHH)", "SSE Composite"),
-    "HKSE": ("hongkong", "Hong Kong (HKSE)", "Hang Seng"),
-    "KSC": ("korea", "Korea (KSC)", "KOSPI"),
-    "TAI": ("taiwan", "Taiwan (TAI)", "TAIEX"),
-    "TSX": ("canada", "Canada (TSX)", "TSX Composite"),
-    "SIX": ("switzerland", "Switzerland (SIX)", "SMI"),
-    "STO": ("sweden", "Sweden (STO)", "OMX Stockholm 30"),
-    "SET": ("thailand", "Thailand (SET)", "SET Index"),
-    # JNB/MIL/KLS have no local index in the data; their backtests ran against SPY.
-    "JNB": ("southafrica", "South Africa (JNB)", "S&P 500"),
-    "OSL": ("norway", "Norway (OSL)", "OSEAX"),
-    "MIL": ("italy", "Italy (MIL)", "S&P 500"),
-    "KLS": ("malaysia", "Malaysia (KLS)", "S&P 500"),
-    "SES": ("singapore", "Singapore (SES)", "STI"),
-    "ASX": ("australia", "Australia (ASX)", "ASX 200"),
-    "SAO": ("brazil", "Brazil (SAO)", "Bovespa"),
+    "NYSE_NASDAQ_AMEX": ("us", "US (NYSE/NASDAQ/AMEX)"),
+    "NSE": ("india", "India (NSE)"),
+    "LSE": ("uk", "UK (LSE)"),
+    "XETRA": ("germany", "Germany (XETRA)"),
+    "JPX": ("japan", "Japan (JPX)"),
+    "SHZ_SHH": ("china", "China (SHZ/SHH)"),
+    "HKSE": ("hongkong", "Hong Kong (HKSE)"),
+    "KSC": ("korea", "Korea (KSC)"),
+    "TAI": ("taiwan", "Taiwan (TAI)"),
+    "TSX": ("canada", "Canada (TSX)"),
+    "SIX": ("switzerland", "Switzerland (SIX)"),
+    "STO": ("sweden", "Sweden (STO)"),
+    "SET": ("thailand", "Thailand (SET)"),
+    "JNB": ("southafrica", "South Africa (JNB)"),
+    "OSL": ("norway", "Norway (OSL)"),
+    "MIL": ("italy", "Italy (MIL)"),
+    "KLS": ("malaysia", "Malaysia (KLS)"),
+    "SES": ("singapore", "Singapore (SES)"),
+    "ASX": ("australia", "Australia (ASX)"),
+    "SAO": ("brazil", "Brazil (SAO)"),
 }
 
 
@@ -299,12 +298,15 @@ def main():
     print(f"Generating charts for {len(all_data)} exchanges...")
 
     # Per-exchange charts
-    for uni_key, (region_slug, region_label, benchmark_name) in EXCHANGE_LABELS.items():
+    for uni_key, (region_slug, region_label) in EXCHANGE_LABELS.items():
         data = all_data.get(uni_key)
         if not data or "error" in data or not data.get("annual_returns"):
             print(f"  Skipping {uni_key}: no data or error")
             continue
 
+        benchmark_name = benchmark_label(all_data, uni_key)
+        if benchmark_name == "Oslo All Share":
+            benchmark_name = "OSEAX"  # Keep the short label on the published charts.
         print(f"\n{region_label}")
         plot_cumulative(data, region_label, benchmark_name,
                         os.path.join(CHARTS_DIR, f"1_{region_slug}_cumulative_growth.png"), all_data, uni_key)

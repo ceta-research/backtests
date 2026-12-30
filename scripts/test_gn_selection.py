@@ -215,6 +215,8 @@ E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, [(filing date
 
 def e2e_source():
     src = fx_source()
+    src.execute("INSERT INTO forex_prices_daily SELECT symbol, ?, ?, close FROM forex_prices_daily WHERE date = ?",
+                [D - timedelta(days=1), ep(D) - 86400, BAR])
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, grahamNumber DOUBLE,"
@@ -329,7 +331,7 @@ def failures(mod, src):
 
     def wiring():
         # the fetch loads every FY filing (NULL and zero rows too), profile currency and isAdr
-        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 2), ("LSE", ["UKP.L", "EXPN.L"], 0)):
+        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 1), ("LSE", ["UKP.L", "EXPN.L"], 0)):
             with contextlib.redirect_stdout(io.StringIO()):
                 con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D], lag=PeriodEndLag(FIXTURE_LAG))
                 got = book(mod, con)
@@ -353,7 +355,7 @@ def failures(mod, src):
 # ---- every check can fail: each broken rule trips its own check ----
 L_WHERE = "WHERE avail_epoch <= ? AND filing_epoch >= ?"
 GN_PARAMS = "return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]"
-K_WHERE = "WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ?"
+K_WHERE = "WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ? * floor_fx(reportedCurrency, {target_epoch})"
 FETCH = "        WHERE period = 'FY'\n          AND {sym_filter_sql}\n"
 
 

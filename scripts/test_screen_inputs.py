@@ -327,6 +327,7 @@ def latest_failures(mod):
             ('RAW', 70,  80,  80,  500, 7), ('OLD', 69,  79,  99, 600, 4),
             ('OUT', 65,  90,  90,  900, 5), ('OUT', 85,  97,  97, 700, 1)
         ) AS m(symbol, filing_epoch, public_epoch, avail_epoch, marketCap, roe)""")
+        con.execute("ALTER TABLE metrics_cache ADD COLUMN reportedCurrency VARCHAR DEFAULT 'USD'")
         mod.empty_cap_check(con)
         con.execute("""INSERT INTO cap_check(symbol, filing_epoch, rule, cap_div) VALUES
             ('TIE', 70, 'divide', 4), ('RAW', 60, 'divide', 2), ('OUT', 85, 'ineligible', NULL)""")
@@ -363,7 +364,7 @@ MUTANTS = {
     "read before the first bar": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}public_epoch <= ?{lower}"),
     "filing age exclusive": ("{prefix}filing_epoch >= ?", "{prefix}filing_epoch > ?"),
     "oldest FY first": ("{prefix}filing_epoch DESC, {order}", "{prefix}filing_epoch ASC, {order}"),
-    "figure before cap": ('("marketCap", *figures)', '(*figures, "marketCap")'),
+    "figure before cap": ('("marketCap", *figures, "reportedCurrency")', '(*figures, "marketCap", "reportedCurrency")'),
     "lowest figure first": ('m.{name} DESC NULLS LAST', 'm.{name} ASC NULLS LAST'),
     "another FY's adjustment": ("cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch", "cc.symbol = m.symbol"),
     "unchecked rows lost": ("LEFT JOIN cap_check cc ON cc.symbol = m.symbol", "JOIN cap_check cc ON cc.symbol = m.symbol"),

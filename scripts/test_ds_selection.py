@@ -28,6 +28,7 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 from bulk_rows import insert_rows  # noqa: E402
+from lag_fixture import unit_floor  # noqa: E402
 from test_low_debt_selection import REASONS, mutant_results  # noqa: E402
 from window_mutants import (ANY_CURRENCY, EARLIEST, NULLS_APART, PRIOR_WINDOW, SeenGuard, prior_call,  # noqa: E402
                             tie_flipped)
@@ -209,6 +210,7 @@ def db(companies):
         insert_rows(con, cache[t], rows)
     insert_rows(con, "prices_cache", [(s, ep(NEXT), 5.0, 1e6) for s in companies])
     insert_rows(con, "isin_map", [(s, None, True, True) for s in companies])
+    unit_floor(con)
     return con
 
 
