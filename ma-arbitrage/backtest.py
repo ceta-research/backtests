@@ -343,8 +343,10 @@ def compute_event_returns(con, offset_days=1, verbose=False):
     skipped = n_mapped - len(results)
     print(f"    -> {len(results)} events with returns, {skipped} skipped (no price data)")
 
-    # Check the T+0 entry floor and cap the stock's raw T+1 return.
-    # The cap catches price artifacts before we calculate summary statistics.
+    # Drop the event from every window if its T+0 entry price is below the floor
+    # or the stock's raw T+1 return exceeds MAX_SINGLE_RETURN.
+    # The raw return targets price errors. Using the abnormal return could
+    # exclude a genuine deal pop because the benchmark fell.
     qual_input = [(str(i), r["entry_price"], r["entry_price"] * (1.0 + r["stock_ret_1d"]), None)
                   for i, r in enumerate(results)
                   if r.get("entry_price") is not None and r.get("stock_ret_1d") is not None]

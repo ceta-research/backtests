@@ -395,11 +395,11 @@ def simulate_removal_portfolio(results, benchmark_etf, prices, calendar,
         if p_entry is None or p_exit is None or p_entry <= 0:
             continue
 
-        # A merger can distort the return even when the entry clears the floor.
         if p_entry < MIN_ENTRY_PRICE:
             skipped_quality += 1
             continue
 
+        # A merger can distort the return even when the entry clears the floor.
         stock_ret = (p_exit - p_entry) / p_entry
         if stock_ret > MAX_SINGLE_RETURN:
             skipped_quality += 1
