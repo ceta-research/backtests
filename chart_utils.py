@@ -755,6 +755,7 @@ def portfolio_verdict(data, key, name, excess_key):
 
 MARKET_NAMES = {  # results key -> (market, exchange label) for comparison charts
     "NYSE_NASDAQ_AMEX": ("US", "NYSE+NASDAQ+AMEX"), "US_MAJOR": ("US", "NYSE+NASDAQ+AMEX"),
+    "NYSE_NASDAQ": ("US", "NYSE+NASDAQ"), "BSE_NSE": ("India", "BSE+NSE"),
     "SHH": ("China", "SHH"), "NSE": ("India", "NSE"),
     "XETRA": ("Germany", "XETRA"), "STO": ("Sweden", "STO"), "TSX": ("Canada", "TSX"),
     "SHZ_SHH": ("China", "SHZ+SHH"), "SHH_SHZ": ("China", "SHH+SHZ"), "HKSE": ("Hong Kong", "HKSE"),
@@ -804,9 +805,9 @@ def comparable_markets(data, excluded=()):
     return markets, unranked_note(proxies)
 
 
-def own_index_cagr_lines(keys, verdicts):
+def own_index_cagr_lines(keys, verdicts, *, basis="Each market in its own currency against its own index."):
     """CAGR footer with the local-currency basis and any named dividend calls."""
-    lines = ["Each market in its own currency against its own index."]
+    lines = [basis]
     for verdict, explanation in (
         ("dividend", "by less than the dividends that price indices leave out"),
         ("div_tie", "by less than the dividends that price indices leave out (a tie after dividends)"),
@@ -835,7 +836,7 @@ def usd_proxy_note(names):
     return f"; {_join_names(names)} against the S&P 500 in USD" if names else ""
 
 
-def not_ranked_lines(data, keys, verdicts):
+def not_ranked_lines(data, keys, verdicts, *, include_thin_proxies=False):
     """Footnote lines naming the unranked legs and why."""
     stand_ins, thin, stale = [], [], []
     for key, verdict in zip(keys, verdicts):
@@ -844,7 +845,8 @@ def not_ranked_lines(data, keys, verdicts):
                 stale.append(key)
             else:
                 stand_ins.append(market_name(exchange_code(key), short=True))
-        elif verdict == "thin":
+        if verdict == "thin" or (include_thin_proxies and verdict == "no_index"
+                                 and leg_is_too_thin(leg_invested(data[key]))):
             name = market_name(key, short=True)
             counts = leg_invested(data[key])
             thin.append(f"{name} ({counts[0]} of {counts[1]})" if counts else name)
@@ -994,6 +996,31 @@ def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr, data=None):
                       "July 2000 to July 2025.",
                       f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}",
                       *(not_ranked_lines(data, keys, verdicts) if data else [])])
+
+
+def save_market_cagrs(data, keys, out_path, title, *, min_invested=0, cut_note=None, label=market_name,
+                      footer=(), dividend_ties=(), not_clear_win=()):
+    """Draw the study's selected markets in order, naming short and thin histories."""
+    short = short_window_lines(data, keys) if cut_note is None else [cut_note]
+    full = [k for k in keys if not data[k].get("window_truncated") and has_cagrs(data[k])]
+    omitted = [k for k in full if (data[k].get("invested_periods") or 0) < min_invested]
+    keys = [k for k in full if k not in omitted]
+    if not keys:
+        return
+
+    calls = dict(dividend_ties=dividend_ties, not_clear_win=not_clear_win)
+    verdicts = [own_index_verdict(data, k, **calls) for k in keys]
+    lines = [*footer, *own_index_cagr_lines(keys, verdicts, basis="Ticks show comparable local indices.")]
+    # A missing index determines the hatch. The footer still reports sparse investment.
+    lines += not_ranked_lines(data, keys, verdicts, include_thin_proxies=True)
+    if omitted:
+        names = _join_names([market_name(k, short=True) for k in omitted])
+        reason = "never invested" if min_invested == 1 else f"invested in fewer than {min_invested} periods"
+        lines.append(f"Not shown, {reason}: {names}.")
+    lines += short
+    save_own_index_chart(
+        data, keys, [label(k).replace("_", "+") for k in keys], out_path, title,
+        [textwrap.fill(line, 150, break_on_hyphens=False) for line in lines if line], **calls)
 
 
 def save_own_index_chart(data, keys, names, out_path, title, footer_lines,

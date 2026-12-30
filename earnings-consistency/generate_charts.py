@@ -29,8 +29,8 @@ except ImportError:
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, money_formatter, own_index_handles,
-                         own_index_verdict, period_end_years, style_own_index_bars)
+from chart_utils import (benchmark_label, benchmark_legend, cagr_keys, currency_prefix, money_formatter,
+                         period_end_years, save_market_cagrs)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -171,52 +171,11 @@ def ranked_legs(all_data):
 
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
-    exchanges = []
-    cagrs = []
-    verdicts = []
-    # SPY (USD) reference line uses the actual US benchmark, not the first exchange's local index
-    spy_cagr = ((all_data.get("NYSE_NASDAQ_AMEX", {}) or {}).get("spy") or {}).get("cagr")
     legs, cut_note = ranked_legs(all_data)
-
-    for exch, data in sorted(legs.items(),
-                              key=lambda x: (x[1].get("portfolio") or {}).get("cagr") or -999,
-                              reverse=True):
-        cagr = data["portfolio"].get("cagr")
-        if cagr is not None:
-            exchanges.append(exch.replace("_", "+"))
-            cagrs.append(cagr)
-            verdicts.append(own_index_verdict(all_data, exch))
-
-    if not exchanges:
-        return
-
-    fig, ax = plt.subplots(figsize=(12, 6))
-    bars = ax.barh(exchanges, cagrs, alpha=0.85)
-    style_own_index_bars(bars, verdicts)
-
-    handles = own_index_handles(verdicts)
-    if spy_cagr:
-        handles.append(ax.axvline(spy_cagr, color=BENCHMARK_COLOR, linewidth=2, linestyle="--",
-                                  label=f"S&P 500, USD ({spy_cagr:.1f}%)"))
-    ax.legend(handles=handles, title="Bar colour: CAGR vs its own index", fontsize=11)
-
-    for bar, val in zip(bars, cagrs):
-        ax.text(val + 0.1, bar.get_y() + bar.get_height() / 2,
-                f"{val:.1f}%", va="center", fontsize=9)
-
-    ax.set_title("Earnings Growth Consistency: CAGR by Exchange, local currency (2000-2024)",
-                 fontsize=14, fontweight="bold", pad=12)
-    ax.set_xlabel("CAGR (%)", fontsize=12)
-    ax.xaxis.set_major_formatter(mtick.PercentFormatter())
-    ax.grid(True, alpha=0.3, linestyle=":", axis="x")
-    ax.invert_yaxis()
-
-    plt.tight_layout()
-    if cut_note:
-        fig.text(0.5, -0.01, cut_note, ha="center", va="top", fontsize=9, color="#555555")
-    plt.savefig(output_path, dpi=150, bbox_inches="tight")
-    plt.close()
-    print(f"  Saved: {output_path}")
+    save_market_cagrs(
+        all_data, cagr_keys(legs), output_path,
+        "Earnings Growth Consistency: CAGR by Exchange (2000-2024)",
+        cut_note=cut_note, label=str, dividend_ties={"STO", "HKSE", "TAI_TWO"})
 
 
 def plot_comparison_drawdown(all_data, output_path):

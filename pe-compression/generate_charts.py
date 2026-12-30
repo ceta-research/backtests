@@ -9,8 +9,9 @@ from pathlib import Path
 # This script runs as `python3 pe-compression/generate_charts.py` from the
 # backtests root, so sys.path[0] is the topic dir, not the repo root.
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         benchmark_currency_footer, money_axis_label, money_formatter, period_end_years)
+from chart_utils import (benchmark_currency_footer, benchmark_label, benchmark_legend, benchmark_money,
+                         cagr_keys, localize_money_title, market_bars, money_axis_label, money_formatter,
+                         period_end_years, save_market_cagrs)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -206,49 +207,11 @@ def chart_annual_bars(exchanges, filename, title, footer_universe):
 
 
 def chart_comparison_cagr(filename):
-    """Horizontal bar chart: CAGR by exchange (all exchanges with data)."""
-    exchanges_with_data = [
-        (k, v) for k, v in data.items()
-        if isinstance(v, dict) and v.get("invested_periods", 0) >= MIN_INVESTED_PERIODS
-        and not v.get("window_truncated", False)
-           and v.get("portfolio", {}).get("cagr") is not None
-    ]
-    exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
-
-    names = [EXCHANGE_LABELS.get(k, k) for k, v in exchanges_with_data]
-    cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
-    colors = [COLORS.get(k, "#95a5a6") for k, v in exchanges_with_data]
-
-    fig, ax = plt.subplots(figsize=(12, max(6, len(names) * 0.5)))
-    bars = market_bars(ax, data, [k for k, _ in exchanges_with_data], cagrs, colors)
-
-    ref_key = "NYSE_NASDAQ_AMEX" if "NYSE_NASDAQ_AMEX" in data else list(data.keys())[0]
-    spy_cagr = data[ref_key]["spy"]["cagr"]
-    ax.axvline(x=spy_cagr, color="#e74c3c", linewidth=1.5, linestyle="--",
-               label=f"S&P 500 ({spy_cagr}% CAGR)")
-
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels(names, fontsize=9)
-    ax.invert_yaxis()
-    ax.set_xlabel("CAGR (%)", fontsize=12, fontweight="bold")
-    ax.set_title("P/E Compression CAGR by Exchange (2000-2025)", fontsize=14, fontweight="bold", pad=15)
-    ax.legend(fontsize=10)
-    ax.grid(True, alpha=0.3, axis="x", linestyle="--")
-    ax.set_axisbelow(True)
-
-    for i, (bar, cagr) in enumerate(zip(bars, cagrs)):
-        x_pos = max(cagr, 0) + 0.3
-        ax.text(x_pos, i, f"{cagr:.1f}%", va="center", fontsize=9, fontweight="bold")
-
-    fig.text(0.5, -0.02,
-             "Data: Ceta Research | Same P/E compression screen, annual rebalance, equal weight. Local currency returns.",
-             ha="center", fontsize=8, color="#7f8c8d")
-
-    plt.tight_layout()
-    out = charts_dir / filename
-    plt.savefig(out, dpi=200, bbox_inches="tight", facecolor="white")
-    print(f"  Saved: {out}")
-    plt.close()
+    save_market_cagrs(
+        data, cagr_keys(data), charts_dir / filename,
+        "P/E Compression CAGR by Exchange (2000-2025)",
+        footer=["Data: Ceta Research | P/E compression screen, annual rebalance, equal weight."],
+        min_invested=MIN_INVESTED_PERIODS, not_clear_win={"STO", "TAI", "LSE"})
 
 
 def chart_comparison_drawdown(filename):

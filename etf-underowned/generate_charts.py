@@ -28,8 +28,7 @@ except ImportError:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, localize_money_title, money_axis_label,
-                         money_formatter, period_end_years, sp500_keys, comparison_legend,
-                         style_sp500_comparison, sp500_cagr, sp500_excess, currency_code)
+                         money_formatter, period_end_years, cagr_keys, market_name, save_market_cagrs)
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "charts")
@@ -118,34 +117,13 @@ def annual_returns_chart(results, exchange_name, output_path):
 
 
 def comparison_cagr_chart(all_results, output_path):
-    """CAGR comparison across all exchanges."""
-    names = sp500_keys(all_results)
-    if not names:
-        return
-    cagrs = [all_results[k]["portfolio"]["cagr"] for k in names]
-    fig, ax = plt.subplots(figsize=(12, 8))
-    bars = ax.barh(range(len(names)), cagrs, alpha=0.85)
-    handles = style_sp500_comparison(ax, bars, all_results, names)
-
-    spy = sp500_cagr(all_results)
-    for i, (name, cagr) in enumerate(zip(names, cagrs)):
-        label = f" {cagr:.1f}%"
-        if currency_code(name) == "USD":
-            label += f" (ex: {sp500_excess(all_results, name, spy):+.2f}%)"
-        ax.text(max(cagr + 0.3, 0.5), i, label, va="center", fontsize=8)
-
-    comparison_legend(ax, handles)
-    ax.set_yticks(range(len(names)))
-    ax.set_yticklabels(names, fontsize=9)
-    ax.set_xlabel("CAGR (%)")
-    ax.set_title(f"{STRATEGY_NAME}: CAGR by Exchange (2005-2025)",
-                 fontsize=13, fontweight="bold")
-    ax.grid(True, alpha=0.3, axis="x")
-    ax.invert_yaxis()
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-    print(f"  Saved: {output_path}")
+    """Compare only with the index in the file. Older runs used SPY outside the US."""
+    excluded = [k for k in ("HKSE", "SHZ_SHH", "ASX") if k in all_results]
+    names = ", ".join(market_name(k, short=True) for k in excluded)
+    save_market_cagrs(
+        all_results, [k for k in cagr_keys(all_results) if k not in excluded], output_path,
+        f"{STRATEGY_NAME}: CAGR by Exchange (2005-2025)",
+        min_invested=1, footer=[f"Not shown because of data quality concerns: {names}." if excluded else ""])
 
 
 def comparison_drawdown_chart(all_results, output_path):
