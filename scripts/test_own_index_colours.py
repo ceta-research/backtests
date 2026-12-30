@@ -54,8 +54,8 @@ markets that beat their index. Each generator runs from a copy in a temp dir on 
  12 MARKETS   dcf-threshold's two comparison charts draw each complete entry of exchange_comparison.json once, under
               its market name and with its figures, whatever the returns files beside it hold (stale); with no
               exchange_comparison.json, load_results() reads the returns files
- 13 TICKS     the six MARKET_CAGRS charts name excluded and thin markets, and place a tick at the measured
-              local CAGR on each ranked row, with no benchmark line through the other rows
+ 13 TICKS     the MARKET_CAGRS charts draw recorded returns, name excluded and thin markets, and place a tick at
+              the measured local CAGR on each ranked row. The footer names the markets with dividend calls.
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -79,6 +79,16 @@ MARKET_CAGRS = {  # chart name and markets omitted from the committed comparison
     "ev-ebitda-relative": ("comparison_cagr.png", {"OSL"}),
     "etf-underowned": (C1, {"HKSE", "SHZ_SHH", "ASX", "JPX", "STO", "JNB", "OSL"}),
     "earnings-consistency": (C1, {"OSL"}),
+    "equity-growth": (C1, set()),
+    "price-to-book": ("comparison_cagr.png", {"OSL"}),
+    "small-value": ("comparison_cagr.png", set()),
+    "tangible-book": (C1, set()),
+    "yield-gap": (C1, {"JNB", "OSL"}),
+    "earnings-yield": (C1, {"SAU"}),
+    "magic-formula": ("comparison_cagr.png", set()),
+    "sector-momentum": (C1, set()),
+    "price-momentum": (C1, {"OSL"}),
+    "revenue-surprise": (C1, set()),
 }
 COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     **{topic: {name: CAGR} for topic, (name, _) in MARKET_CAGRS.items()},
@@ -96,15 +106,6 @@ COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     "low-debt": {C1: PLAIN},
     "value-momentum": {C1: PLAIN},
     "net-debt-ebitda": {C1: PLAIN},
-    "equity-growth": {C1: CAGR},
-    "price-to-book": {"comparison_cagr.png": CAGR},
-    "small-value": {"comparison_cagr.png": CAGR},
-    "tangible-book": {C1: CAGR},
-    "yield-gap": {C1: CAGR},
-    "earnings-yield": {C1: CAGR},
-    "magic-formula": {"comparison_cagr.png": CAGR},
-    "sector-momentum": {C1: CAGR},
-    "price-momentum": {C1: CAGR},
     "high-yield": {C3: PLAIN},
     "etf-rebalancing": {C1: CAGR},
     "etf-concentration": {C1: CAGR},
@@ -121,7 +122,6 @@ COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     "margin-expansion": {C1: PLAIN},
     "sustained-roic": {C1: PLAIN},
     "revenue-accel": {C1: PLAIN},
-    "revenue-surprise": {C1: CAGR},
 }
 WINDOW_CHARTS = {"rising-yield@window": {C1: PLAIN}}   # rising-yield drawn from a run-window file (check 7)
 COUNT_ONLY = {"roe-dupont": (C1,)}
@@ -148,7 +148,22 @@ OTHER_PATCHES = {   # (topic, chart) -> the legend's patches besides its style m
 ONE_TEXT_COLOUR = {("relative-strength", C1)}   # its excess annotations: no sign colour beside the bar's verdict
 ROE = ("roe-dupont", C1, [("Quality ROE", "#2196f3"), ("Margin-Driven", "#4caf50"), ("Leverage-Driven", "#f44336"),
                           ("Local benchmark", "#9e9e9e")], "Bar colours mark the portfolio, not a verdict")
-DIVIDEND_TIE_TOPICS = {"earnings-yield", "magic-formula", "52-week-low", "earnings-consistency"}
+DIVIDEND_CALLS = {  # post-specific calls on the committed comparisons
+    "52-week-low": {"div_tie": {"TSX", "LSE"}},
+    "earnings-consistency": {"div_tie": {"STO", "TAI_TWO", "HKSE"}},
+    "pe-compression": {"dividend": {"STO", "TAI", "LSE"}},
+    "earnings-yield": {"div_tie": {"SET", "SIX"}, "not_called": {"NSE", "TAI", "SHZ_SHH", "TSX", "JPX"}},
+    "magic-formula": {"div_tie": {"SHH", "SET", "TSX"}, "not_called": {"TAI", "JPX", "KSC"}},
+    "equity-growth": {"dividend": {"TSX"}},
+    "price-to-book": {"dividend": {"SES", "LSE", "SHZ_SHH", "SIX", "KSC"}},
+    "small-value": {"dividend": {"HKSE"}},
+    "tangible-book": {"dividend": {"TAI_TWO", "SES", "SET"}},
+    "yield-gap": {"dividend": {"HKSE", "JPX", "SHZ_SHH", "SET", "TAI_TWO"}},
+    "sector-momentum": {"dividend": {"SHH_SHZ"}},
+    "price-momentum": {"dividend": {"SET", "JPX", "SES"}},
+    "revenue-surprise": {"dividend": {"LSE"}},
+}
+DIVIDEND_TIE_TOPICS = {topic for topic, calls in DIVIDEND_CALLS.items() if "div_tie" in calls}
 _SA, _NO, _TH = "South Africa", "no_index", "thin"
 UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched row, on the committed results
     ("asset-growth", "comparison_cagr.png"): {"SAU": _NO},
@@ -190,7 +205,7 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("relative-strength", C1): {_SA: _NO, "Italy": _NO},
     ("52-week-high", C1): {"JNB": _NO, "MIL": _NO, "KLS": _NO},
     ("income-quality", C1): {_SA: _NO},
-    ("etf-underowned", C1): dict.fromkeys(("Germany", "Switzerland", "Singapore", "Brazil", "UK", "BSE+NSE",
+    ("etf-underowned", C1): dict.fromkeys(("Germany", "Switzerland", "Singapore", "Brazil", "UK", "India (BSE+NSE)",
                                           "Korea", "Thailand", "Canada", "Taiwan"), _NO),
     ("quality-momentum", C1): {"OSL": _TH},
     ("dcf-threshold", C1): {"Singapore": _TH, _SA: _TH},
@@ -217,15 +232,7 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("industry-leader", C1, "Taiwan", "behind"),           # -0.44
     ("earnings-consistency", C1, "JPX", "ahead"),          # +3.38, under the S&P 500's 7.85%
     ("earnings-consistency", C1, "NSE", "behind"),         # -2.02, over the S&P 500's 7.85%
-    ("earnings-consistency", C1, "STO", "div_tie"),
-    ("earnings-consistency", C1, "TAI+TWO", "div_tie"),
-    ("earnings-consistency", C1, "HKSE", "div_tie"),
-    ("52-week-low", "comparison_cagr.png", "TSX", "div_tie"),
-    ("52-week-low", "comparison_cagr.png", "LSE", "div_tie"),
     ("oversold-quality", "comparison_cagr.png", "US (", "tie"),
-    ("pe-compression", "comparison_cagr.png", "Sweden", "dividend"),
-    ("pe-compression", "comparison_cagr.png", "Taiwan", "dividend"),
-    ("pe-compression", "comparison_cagr.png", "UK", "dividend"),
     ("value-momentum", C1, "KSC", "behind"),
     ("high-yield", C3, "Hong Kong", "ahead"),              # +6.29
     ("high-yield", C3, "Thailand", "ahead"),               # +0.26
@@ -246,7 +253,7 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("income-quality", C1, "India", "behind"),             # -1.18
     ("income-quality", C1, "UK", "ahead"),                 # +6.30, its high-low spread 0.05
     ("income-quality", C1, "Taiwan", "ahead"),             # +2.63, its high-low spread -0.84
-    ("etf-underowned", C1, "NYSE+NASDAQ", "behind"),
+    ("etf-underowned", C1, "US (NYSE+NASDAQ)", "behind"),
     ("etf-crowding", C1, "SAO", "cross_currency"),
     ("etf-crowding", C1, "JNB", "cross_currency"),
     ("etf-crowding", C1, "OSL", "cross_currency"),
@@ -400,6 +407,10 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
     ((13,), "chart_utils.py", 'benches = [data[k]["spy"][metric] for k in keys]', "benches = values", ("52-week-low",)),
     ((13,), "chart_utils.py", "lines.append(f\"Not shown, {reason}: {names}.\")",
      "lines.append(reason)", ("oversold-quality",)),
+    ((13,), "chart_utils.py", "ax.barh(i, val, color=colour", "ax.barh(i, val * 2, color=colour", ("small-value",)),
+    ((13,), "chart_utils.py", '*own_index_cagr_lines(keys, verdicts, basis="Ticks show comparable local indices.")',
+     '"Ticks show comparable local indices."', ("pe-compression",)),
+    ((6,), "chart_utils.py", "short_window_lines(data, keys) if cut_note", "short_window_lines(data, data) if cut_note", ()),
 ]
 FAIL = []
 
@@ -994,6 +1005,25 @@ def portfolio_failures(cu):
     return out
 
 
+def investment_failures(cu):
+    """Only India's tick changes as it crosses half the quarters. Omitted Norway isn't in this comparison."""
+    from chart_record import recorded
+
+    data = comparison_file("oversold-quality")
+    keys, out = ["XETRA", "NSE"], []
+    for invested, ranked in ((51, 1), (52, 2)):
+        data["NSE"]["invested_periods"] = invested
+        with recorded(snapshot) as figs:
+            cu.save_market_cagrs(data, keys, "selection.png", "Selected markets")
+        fig = figs["selection.png"]
+        expected = [(data[k]["spy"]["cagr"], i) for i, k in enumerate(keys[:ranked])]
+        if fig["axes"][0]["ticks"] != expected:
+            out.append(f"expected only the eligible ticks with India invested {invested} of 103 times")
+        if "Norway" in " ".join(fig["footers"]):
+            out.append("a caller-excluded market appears in the short-window note")
+    return out
+
+
 def rule_failures(cu):
     """Check 6, on the chart_utils module `cu`."""
     out = []
@@ -1011,7 +1041,7 @@ def rule_failures(cu):
         got = cu.own_index_verdict(leg, us, **kw)
         if got != want:
             out.append(f"own_index_verdict({kw}) is {got!r}, not {want!r}")
-    out += portfolio_failures(cu)
+    out += portfolio_failures(cu) + investment_failures(cu)
     sp = getattr(cu, "sp500_verdict", None)
     if sp is None:
         out.append("chart_utils has no sp500_verdict")
@@ -1083,6 +1113,21 @@ def market_failures(runs):
     return out
 
 
+def cagr_file_legs(topic):
+    """Two comparisons use per-market files in place of an earlier comparison run."""
+    import json
+    from pathlib import Path
+
+    folder = Path(ROOT, topic, "results")
+    if topic == "small-value":
+        return {p.stem.removeprefix("returns_"): json.loads(p.read_bytes()) for p in folder.glob("returns_*.json")}
+    if topic == "magic-formula":
+        markets = "us nse lse sto hkse six tai xetra jpx ksc set tsx shh jnb jkt sau".split()
+        return {("US_MAJOR" if k == "us" else k.upper()): json.loads((folder / f"factor-01_{k}.json").read_bytes())
+                for k in markets}
+    return comparison_file(topic)
+
+
 def tick_failures(runs, st, cu):
     """Check 13 against the comparison file, independently of the generator's filtering."""
     out = []
@@ -1090,16 +1135,25 @@ def tick_failures(runs, st, cu):
         fig = figure(runs, topic, name)
         if not fig:
             continue
-        data, ax = comparison_file(topic), fig["axes"][0]
+        data, ax = cagr_file_legs(topic), fig["axes"][0]
         keys = sorted((k for k in data if k not in omitted), key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
         label = str if topic in ("52-week-low", "earnings-consistency") else cu.market_name
         labels = [label(k).replace("_", "+") for k in keys]
         if [label for _, label in ax["yticks"]] != labels:
             out.append(f"{topic}: expected one row per selected market in descending CAGR")
+        if [b["w"] for b in ax["bars"]] != [data[k]["portfolio"]["cagr"] for k in keys]:
+            out.append(f"{topic}: bar lengths differ from the recorded CAGRs")
         ticks = [(data[k]["spy"]["cagr"], i) for i, k in enumerate(keys) if not unranked(topic, name, labels[i])]
         if [tuple(tick) for tick in ax["ticks"]] != ticks or ax["vlines"] != [0]:
             out.append(f"{topic}: expected only each ranked market's index tick and the zero line")
         footer = " ".join(" ".join(fig["footers"]).split())
+        for verdict, markets in DIVIDEND_CALLS.get(topic, {}).items():
+            wording = {"dividend": "by less than the dividends", "div_tie": "a tie after dividends",
+                       "not_called": "not called either way"}[verdict]
+            out += row_failures(runs, st, [(topic, name, label(k).replace("_", "+"), verdict) for k in markets])
+            if not any(wording in line and all(cu.market_name(k, short=True) in line for k in markets)
+                       for line in re.split(r"(?<=\.)\s+", footer)):
+                out.append(f"{topic}: missing {verdict} footer for {sorted(markets)}")
         for key in omitted:
             if cu.market_name(key, short=True) not in footer:
                 out.append(f"{topic}: no footer for omitted {key}")

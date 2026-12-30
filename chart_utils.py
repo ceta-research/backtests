@@ -755,6 +755,7 @@ def portfolio_verdict(data, key, name, excess_key):
 
 MARKET_NAMES = {  # results key -> (market, exchange label) for comparison charts
     "NYSE_NASDAQ_AMEX": ("US", "NYSE+NASDAQ+AMEX"), "US_MAJOR": ("US", "NYSE+NASDAQ+AMEX"),
+    "NYSE_NASDAQ": ("US", "NYSE+NASDAQ"), "BSE_NSE": ("India", "BSE+NSE"),
     "SHH": ("China", "SHH"), "NSE": ("India", "NSE"),
     "XETRA": ("Germany", "XETRA"), "STO": ("Sweden", "STO"), "TSX": ("Canada", "TSX"),
     "SHZ_SHH": ("China", "SHZ+SHH"), "SHH_SHZ": ("China", "SHH+SHZ"), "HKSE": ("Hong Kong", "HKSE"),
@@ -1000,6 +1001,7 @@ def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr, data=None):
 def save_market_cagrs(data, keys, out_path, title, *, min_invested=0, cut_note=None, label=market_name,
                       footer=(), dividend_ties=(), not_clear_win=()):
     """Draw the study's selected markets in order, naming short and thin histories."""
+    short = short_window_lines(data, keys) if cut_note is None else [cut_note]
     full = [k for k in keys if not data[k].get("window_truncated") and has_cagrs(data[k])]
     omitted = [k for k in full if (data[k].get("invested_periods") or 0) < min_invested]
     keys = [k for k in full if k not in omitted]
@@ -1015,7 +1017,7 @@ def save_market_cagrs(data, keys, out_path, title, *, min_invested=0, cut_note=N
         names = _join_names([market_name(k, short=True) for k in omitted])
         reason = "never invested" if min_invested == 1 else f"invested in fewer than {min_invested} periods"
         lines.append(f"Not shown, {reason}: {names}.")
-    lines += short_window_lines(data, data) if cut_note is None else [cut_note]
+    lines += short
     save_own_index_chart(
         data, keys, [label(k).replace("_", "+") for k in keys], out_path, title,
         [textwrap.fill(line, 150, break_on_hyphens=False) for line in lines if line], **calls)
