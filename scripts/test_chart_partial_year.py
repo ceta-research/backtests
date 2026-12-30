@@ -480,8 +480,8 @@ WH52_GC_MUTANTS = [
     ("annual title without the window", "{label}{leg_window(data, bars=True)}", "{label}"),
     ("CAGR title without the window", "Local Benchmark{run_window(all_data, list(legs))}", "Local Benchmark"),
     ("drawdown title without the window", "by Exchange{run_window(all_data, list(legs))}", "by Exchange"),
-    ("a truncated leg ranked", '        if data.get("window_truncated"):\n            cut.append',
-     '        if False:\n            cut.append'),
+    ("a truncated leg ranked", "return ranked_legs(candidates, EXCHANGE_LABELS, idle=idle)",
+     "return ranked_legs({k: dict(v, window_truncated=False) for k, v in candidates.items()}, EXCHANGE_LABELS, idle=idle)"),
 ]
 
 RY_SLUGS = {"us": US, "india": "NSE", "germany": "XETRA", "canada": "TSX", "japan": "JPX", "uk": "LSE"}

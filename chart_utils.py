@@ -846,6 +846,45 @@ def not_ranked_lines(data, keys, verdicts):
     return lines
 
 
+def measured_span(entry, *, bar_years=False, default=None):
+    """Years covered by a shortened benchmark, or None for a full window."""
+    if not entry.get("window_truncated"):
+        return None
+    fallback = entry.get("window_label", default)
+    if bar_years:
+        years = [r["year"] for r in entry.get("annual_returns") or []]
+        return f"{min(years)}-{max(years)}" if years else fallback
+    start, end = entry.get("measured_start"), entry.get("measured_end")
+    return f"{start[:4]}-{end[:4]}" if start and end else fallback
+
+
+def ranked_legs(data, labels, *, label_index=1, idle=(), bar_years=False):
+    """Return full-window legs in file order and the comparison's exclusion note.
+
+    Labels can be names or exchange tuples. Some topics also exclude idle legs
+    or date a short benchmark by its annual bars.
+    """
+    legs, cut, inactive = {}, [], []
+    for key, entry in data.items():
+        if "error" in entry or not entry.get("portfolio"):
+            continue
+        label = labels.get(key, key)
+        if isinstance(label, tuple):
+            label = label[label_index]
+        if entry.get("window_truncated"):
+            cut.append(f"{label}, measured {measured_span(entry, bar_years=bar_years)}")
+        elif key in idle:
+            inactive.append(label)
+        else:
+            legs[key] = entry
+    notes = []
+    if cut:
+        notes.append(f"Not ranked, benchmark covers only part of the window: {'; '.join(cut)}.")
+    if inactive:
+        notes.append(f"Not ranked, never invested or no benchmark CAGR: {'; '.join(inactive)}.")
+    return legs, " ".join(notes)
+
+
 def short_window_lines(data, keys):
     """Footnote naming legs measured over a shorter window, which aren't drawn."""
     parts = []
@@ -853,8 +892,7 @@ def short_window_lines(data, keys):
         entry = data[k]
         if not entry.get("window_truncated"):
             continue
-        start, end = entry.get("measured_start"), entry.get("measured_end")
-        span = f"{start[:4]}-{end[:4]}" if start and end else entry.get("window_label", "")
+        span = measured_span(entry, default="")
         parts.append(f"{market_name(k, short=True)} (measured {span} only)")
     if not parts:
         return []

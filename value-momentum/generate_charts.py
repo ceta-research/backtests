@@ -30,7 +30,7 @@ except ImportError:
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chart_utils import (benchmark_label, benchmark_legend, currency_prefix, localize_money_title,
                          money, money_axis_label, money_formatter, own_index_handles,
-                         own_index_verdict, period_end_years, style_own_index_bars)
+                         own_index_verdict, period_end_years, style_own_index_bars, ranked_legs)
 
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "results")
 CHARTS_DIR = os.path.join(os.path.dirname(__file__), "charts")
@@ -148,34 +148,6 @@ def plot_annual_returns(data, label, bench_label, output_path):
     print(f"  Saved: {output_path}")
 
 
-def measured_span(data):
-    """'2013-2025' for a leg whose benchmark priced only part of the run, else None."""
-    if not data.get("window_truncated"):
-        return None
-    start, end = data.get("measured_start"), data.get("measured_end")
-    return f"{start[:4]}-{end[:4]}" if start and end else data.get("window_label")
-
-
-def ranked_legs(all_data):
-    """Legs fit to rank across markets, plus a footnote naming the ones left out.
-
-    A leg measured over a shorter window (Norway: its index starts in 2013) does
-    not rank against full-window CAGRs and drawdowns.
-    """
-    legs, cut = {}, []
-    for exch, data in all_data.items():
-        if "error" in data or not data.get("portfolio"):
-            continue
-        if data.get("window_truncated"):
-            label = EXCHANGE_LABELS.get(exch, (None, exch))[1]
-            cut.append(f"{label}, measured {measured_span(data)}")
-        else:
-            legs[exch] = data
-    note = ("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + "."
-            if cut else "")
-    return legs, note
-
-
 def full_window(legs):
     """'2000-2025': first and last annual-return year across the ranked legs."""
     years = [ar["year"] for d in legs.values() for ar in d.get("annual_returns") or []]
@@ -191,7 +163,7 @@ def plot_comparison_cagr(all_data, output_path):
     # from the US entry explicitly: taking whichever exchange happened to sort
     # first drew that market's LOCAL benchmark under an "S&P 500" label.
     spy_cagr = ((all_data.get(US_KEY) or {}).get("spy") or {}).get("cagr")
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = ranked_legs(all_data, EXCHANGE_LABELS)
     no_bench = [k for k, d in legs.items() if (d.get("spy") or {}).get("cagr") is None]
     if no_bench:   # no own-index verdict without its index's CAGR
         legs = {k: d for k, d in legs.items() if k not in no_bench}
@@ -244,7 +216,7 @@ def plot_comparison_drawdown(all_data, output_path):
     """Max drawdown comparison chart across all exchanges."""
     exchanges = []
     drawdowns = []
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = ranked_legs(all_data, EXCHANGE_LABELS)
 
     for exch, data in sorted(legs.items(),
                               key=lambda x: (x[1].get("portfolio") or {}).get("max_drawdown") or 0):

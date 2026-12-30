@@ -24,7 +24,7 @@ _cu_sys.path.insert(0, _cu_os.path.dirname(_cu_os.path.dirname(_cu_os.path.abspa
 from chart_utils import (annual_bars, benchmark_label, benchmark_legend, currency_prefix, growth_series,
                          hatch_partial, leg_window, localize_money_title, money, money_axis_label,
                          money_formatter, partial_note, run_window, cagr_keys, own_index_handles,
-                         own_index_verdict, style_own_index_bars)
+                         measured_span, ranked_legs, own_index_verdict, style_own_index_bars)
 import os
 import sys
 
@@ -47,35 +47,13 @@ POSITIVE_COLOR = "#43A047"    # Green
 NEGATIVE_COLOR = "#E53935"    # Red
 
 
-def measured_span(data):
-    """'<start year>-<end year>' for a leg whose benchmark priced only part of the run, else None."""
-    if not data.get("window_truncated"):
-        return None
-    start, end = data.get("measured_start"), data.get("measured_end")
-    return f"{start[:4]}-{end[:4]}" if start and end else data.get("window_label")
-
-
-def ranked_legs(all_data):
-    """Legs fit to rank across markets, plus a footnote naming the ones left out (fcf-conversion's basis).
-
-    A leg measured over a shorter window (Norway: its index starts in 2013) does
-    not rank against full-window CAGRs and drawdowns, nor does a leg never
-    invested or one with no benchmark CAGR.
-    """
-    legs, cut, idle = {}, [], []
-    for uni, data in all_data.items():
-        if "error" in data or not data.get("portfolio") or data["portfolio"].get("cagr") is None:
-            continue
-        label = EXCHANGE_LABELS.get(uni, (None, uni))[1]
-        if data.get("window_truncated"):
-            cut.append(f"{label}, measured {measured_span(data)}")
-        elif data.get("invested_periods", 0) <= 0 or (data.get("spy") or {}).get("cagr") is None:
-            idle.append(label)
-        else:
-            legs[uni] = data
-    notes = [f"Not ranked, benchmark covers only part of the window: {'; '.join(cut)}." if cut else "",
-             f"Not ranked, never invested or no benchmark CAGR: {'; '.join(idle)}." if idle else ""]
-    return legs, " ".join(n for n in notes if n)
+def comparison_legs(all_data):
+    """Only legs with a strategy CAGR enter either comparison, including its footnotes."""
+    candidates = {k: v for k, v in all_data.items()
+                  if "error" not in v and (v.get("portfolio") or {}).get("cagr") is not None}
+    idle = {k for k, v in candidates.items() if not v.get("window_truncated")
+            and (v.get("invested_periods", 0) <= 0 or (v.get("spy") or {}).get("cagr") is None)}
+    return ranked_legs(candidates, EXCHANGE_LABELS, idle=idle)
 
 
 def plot_cumulative(data, label, benchmark_name, output_path, all_data, key):
@@ -171,7 +149,7 @@ def plot_annual(data, label, benchmark_name, output_path):
 
 def plot_comparison_cagr(all_data, output_path):
     """CAGR comparison bar chart across all exchanges."""
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = comparison_legs(all_data)
     keys = cagr_keys(legs)
     verdicts = [own_index_verdict(all_data, k) for k in keys]
     exchanges = []
@@ -221,7 +199,7 @@ def plot_comparison_drawdown(all_data, output_path):
     """Max drawdown comparison across all exchanges."""
     exchanges = []
     drawdowns = []
-    legs, cut_note = ranked_legs(all_data)
+    legs, cut_note = comparison_legs(all_data)
 
     for uni, data in sorted(legs.items(),
                              key=lambda x: (x[1].get("portfolio") or {}).get("max_drawdown") or 0,

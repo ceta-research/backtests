@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from chart_utils import (market_bars, benchmark_label, benchmark_legend, benchmark_money, localize_money_title,
-                         money, money_axis_label, money_formatter, period_end_years)
+                         money, money_axis_label, money_formatter, period_end_years, ranked_legs)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -179,27 +179,24 @@ def chart_annual_bars(exchange_key, filename, title, footer_universe):
 SHORT_WINDOW = {"OSL": "Norway (OSL)"}
 
 
-def ranked_legs(extra=lambda v: True):
-    """Legs fit to rank across markets (PAR and never-invested legs dropped), plus a
-    footnote naming the short-window legs left out."""
-    keep, cut = [], []
-    for k, v in data.items():
-        if k == "PAR" or v["invested_periods"] <= 0 or not extra(v):
+def comparison_rows(metric):
+    """Apply this study's filters before naming any short-window legs."""
+    candidates = {}
+    for key, leg in data.items():
+        if key == "PAR" or leg["invested_periods"] <= 0:
             continue
-        if v.get("window_truncated") or k in SHORT_WINDOW:
-            years = [ar["year"] for ar in v.get("annual_returns") or []]
-            cut.append(f"{SHORT_WINDOW.get(k, k)}, measured {min(years)}-{max(years)}")
-        else:
-            keep.append((k, v))
-    note = ("Not ranked, benchmark covers only part of the window: " + "; ".join(cut) + "."
-            if cut else "")
-    return keep, note
+        if metric == "sharpe_ratio" and leg["portfolio"][metric] is None:
+            continue
+        if key in SHORT_WINDOW and not leg.get("window_truncated"):
+            leg = {**leg, "window_truncated": True}
+        candidates[key] = leg
+    legs, note = ranked_legs(candidates, SHORT_WINDOW, bar_years=True)
+    return sorted(legs.items(), key=lambda x: x[1]["portfolio"][metric], reverse=True), note
 
 
 def chart_comparison_cagr(filename):
     """Horizontal bar chart: CAGR by exchange (excluding PAR and short-window legs)."""
-    exchanges_with_data, cut_note = ranked_legs()
-    exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["cagr"], reverse=True)
+    exchanges_with_data, cut_note = comparison_rows("cagr")
 
     names = [k for k, v in exchanges_with_data]
     cagrs = [v["portfolio"]["cagr"] for k, v in exchanges_with_data]
@@ -241,8 +238,7 @@ def chart_comparison_cagr(filename):
 
 def chart_comparison_sharpe(filename):
     """Horizontal bar chart: Sharpe ratio by exchange (excluding PAR and short-window legs)."""
-    exchanges_with_data, cut_note = ranked_legs(lambda v: v["portfolio"]["sharpe_ratio"] is not None)
-    exchanges_with_data.sort(key=lambda x: x[1]["portfolio"]["sharpe_ratio"], reverse=True)
+    exchanges_with_data, cut_note = comparison_rows("sharpe_ratio")
 
     names = [k for k, v in exchanges_with_data]
     sharpes = [v["portfolio"]["sharpe_ratio"] for k, v in exchanges_with_data]
