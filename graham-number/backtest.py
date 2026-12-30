@@ -11,6 +11,7 @@ Signal: price < Graham Number (sqrt(22.5 × EPS × BVPS)), market cap filter
   It restates the Graham Number in the price's unit (pence x100, point-in-time USDxxx FX
   across currencies). No currency, no fresh rate or a depositary receipt across currencies
   drops the line.
+  The screen leaves out a line when its statements rule out its Graham Number.
 Portfolio: Top 30 by deepest discount (price/GN ratio), equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (January), 2000-2025.
 
@@ -46,6 +47,7 @@ from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
+from data_utils import load_figure_basis, figure_check_sql, count_figures, figure_check_block
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -127,6 +129,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
         metrics_cache(symbol, grahamNumber, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
+        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, year_adj, next_count, splits)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose)
 
@@ -188,6 +191,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print("  No qualifying data found.")
         return None
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_figure_basis(client, con, "grahamNumber", sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Prices at rebalance dates
@@ -250,7 +254,7 @@ def gn_lines_sql(target_date, mktcap_min):
     # EPS or book value turned negative (Graham Number NULL) on its last positive filing, however old.
     sql = f"""
         WITH latest AS (
-            SELECT symbol, grahamNumber, marketCap, reportedCurrency,
+            SELECT symbol, grahamNumber, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, grahamNumber DESC NULLS LAST,
                     reportedCurrency DESC NULLS LAST) AS rn
@@ -268,7 +272,7 @@ def gn_lines_sql(target_date, mktcap_min):
             QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST) = 1
         ),
         base AS (
-            SELECT km.symbol, km.marketCap, km.grahamNumber, km.reportedCurrency AS rccy,
+            SELECT km.symbol, km.filing_epoch, km.marketCap, km.grahamNumber, km.reportedCurrency AS rccy,
                    prices.adjClose, prices.trade_epoch, u.currency AS tccy, {major_ccy_sql('u.currency')} AS tmaj,
                    u.adr
             FROM km
@@ -281,8 +285,8 @@ def gn_lines_sql(target_date, mktcap_min):
                ASOF LEFT JOIN fx_cache f ON f.ccy = b.tmaj AND b.trade_epoch >= f.fx_epoch),
         br AS (SELECT b.*, f.per_usd AS r_usd, f.fx_epoch AS r_ep FROM bt b
                ASOF LEFT JOIN fx_cache f ON f.ccy = b.rccy AND b.trade_epoch >= f.fx_epoch),
-        conv AS (
-            SELECT symbol, marketCap, adjClose, adr AND tmaj <> rccy AS dr,
+        priced AS (
+            SELECT symbol, filing_epoch, trade_epoch, rccy, grahamNumber, marketCap, adjClose, adr AND tmaj <> rccy AS dr,
                    grahamNumber * CASE WHEN tccy IN ({subunits}) THEN 100.0 ELSE 1.0 END
                    * CASE WHEN tmaj = rccy THEN 1.0
                           WHEN adr THEN NULL
@@ -290,7 +294,8 @@ def gn_lines_sql(target_date, mktcap_min):
                              / CASE WHEN rccy = 'USD' THEN 1.0 WHEN trade_epoch - r_ep <= {stale} THEN r_usd END
                      END AS gn_px
             FROM br
-        )
+        ),
+        conv AS ({figure_check_sql("grahamNumber")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
@@ -300,6 +305,10 @@ def ccy_excluded(con, target_date, mktcap_min, receipts=False):
     ctes, params = gn_lines_sql(target_date, mktcap_min)
     dr = " AND dr" if receipts else ""
     return con.execute(ctes + f" SELECT COUNT(*) FROM conv WHERE gn_px IS NULL{dr}", params).fetchone()[0]
+
+
+def figure_counts(con, target_date, mktcap_min):
+    return count_figures(con, gn_lines_sql(target_date, mktcap_min), "gn_px")
 
 
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
@@ -315,7 +324,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     candidates = ctes + """
         SELECT symbol, marketCap, adjClose / gn_px AS price_to_gn
         FROM conv
-        WHERE adjClose < gn_px
+        WHERE adjClose < gn_px AND NOT ruled_out
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot (1.0 = filter_returns' default floor).
     rows = con.execute(f"""
@@ -530,6 +539,7 @@ def main():
     print(f"Backtest completed in {bt_time:.0f}s")
     print(f"  Graham Number currency: {sum(ccy_excl.values())} candidate lines excluded"
           f" (no currency or fresh FX; {dr_excl} cross-currency receipts)")
+    figure_check = figure_check_block(con, rebalance_dates, mktcap_threshold, figure_counts)
 
     # Phase 3: Compute metrics
     valid = [r for r in results if r["portfolio_return"] is not None and r["spy_return"] is not None]
@@ -607,6 +617,7 @@ def main():
             "lag_rule": lag.block(),
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
+            "figure_check": figure_check,
             "gn_ccy_excluded": {"total": sum(ccy_excl.values()), "receipts": dr_excl, "by_period": ccy_excl},
             "avg_stocks_when_invested": round(avg_stocks, 1),
             "period_data": results,

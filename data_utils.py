@@ -5267,9 +5267,183 @@ def checked_metrics_sql(*figures, age=None):
                          join=" LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch")
 
 
+def refuse_cut(client, message):
+    """Raise when the plan's row cap cut the client's last query."""
+    if getattr(client, "last_query_cut", None):
+        raise RuntimeError(message)
+
+
 def largest_first(figures):
     """The ORDER BY text that takes the largest of each figure in turn, a missing one last."""
     return ", ".join(f"{c} DESC NULLS LAST" for c in figures)
+
+
+FIGURE_MAX_MULTIPLE = 3.0
+FIGURE_CLOSE_DAYS = 12
+FIGURE_FX_DAYS = 7
+FIGURE_SPLIT_AHEAD_DAYS = 365
+FIGURE_NEXT_YEAR_DAYS = 540
+FIGURE_SPLIT_RATIO = 1.5
+
+
+def _fy_statement_sql(table, figures):
+    """A CTE body: each `fy` key's one statement row, its own currency's first, with same_ccy when it is."""
+    return f"""
+            SELECT k.*, s.reportedCurrency = k.reported_ccy AS same_ccy,
+                   {", ".join(f"s.{c}::DOUBLE AS {c}" for c in figures)}
+            FROM fy k JOIN {table} s ON s.symbol = k.symbol AND s.dateEpoch = k.filing_epoch AND s.period = 'FY'
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy
+                ORDER BY same_ccy DESC NULLS LAST, {largest_first([f"s.{c}" for c in figures])}) = 1"""
+
+
+def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
+    """Load the figure's statement bound and two ways to count shares per FY metric key, including uncheckable keys:
+    the statement's shares, and the year-end close in the reporting currency at the year end's own rate. The vendor
+    writes 0 for a total it doesn't have: total assets then stand in for current assets, and zero income or equity,
+    which can't give a positive Graham number, is no bound. For a split since: splits holds each forward one of 1.5 for 1
+    or more with the product of the ratios up to it and the cap / close count of the first fiscal year ending on or after
+    it, year_adj is the adjClose of the year-end bar, and next_count is the next fiscal year's count. A count is NULL
+    when its year is missing or has none."""
+    if figure == "grahamNetNet":
+        amount, others = "totalCurrentAssets", ["totalAssets"]
+        value = """CASE WHEN b.amount > 0 THEN b.amount
+                        WHEN b.amount = 0 AND b.totalAssets > 0 AND isfinite(b.totalAssets) THEN b.totalAssets END"""
+    elif figure == "grahamNumber":
+        amount, others = "totalStockholdersEquity", []
+        value = """CASE WHEN i.same_ccy AND isfinite(i.netIncome) AND i.netIncome <> 0 AND b.amount <> 0
+                        THEN sqrt(22.5 * GREATEST(i.netIncome, 0) * GREATEST(b.amount, 0)) END"""
+    else:
+        raise ValueError(f"No statement bound for {figure}")
+
+    units = " ".join(f"WHEN '{c}' THEN 100" for c in SUBUNIT_CURRENCY)
+    sql = f"""
+        WITH fy AS (
+            SELECT DISTINCT symbol, dateEpoch::BIGINT AS filing_epoch, reportedCurrency AS reported_ccy
+            FROM key_metrics WHERE ({sym_filter_sql}) AND period = 'FY'
+        ), balances AS (
+            SELECT * RENAME ({amount} AS amount) FROM ({_fy_statement_sql("balance_sheet", [amount, *others])})
+        ), incomes AS ({_fy_statement_sql("income_statement", ["weightedAverageShsOut", "netIncome"])}
+        ), quotes AS (
+            SELECT symbol, {_ccy_sql("MAX(currency)")} AS quote, CASE MAX(currency) {units} ELSE 1 END AS units
+            FROM profile WHERE symbol IN (SELECT symbol FROM fy) GROUP BY symbol
+        ), closes AS (
+            SELECT k.*, any_value(q.quote) AS quote,
+                   arg_max({{'close': e.close, 'adj': e.adjClose}},
+                           (e.dateEpoch, e.close, CASE WHEN isfinite(e.adjClose) THEN e.adjClose ELSE 0 END)) AS bar,
+                   (bar).close::DOUBLE / any_value(q.units) AS close, (bar).adj::DOUBLE AS year_adj
+            FROM fy k JOIN quotes q ON q.symbol = k.symbol
+            JOIN stock_eod e ON e.symbol = k.symbol
+                AND e.dateEpoch BETWEEN k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400} AND k.filing_epoch
+            WHERE e.close > 0 AND isfinite(e.close)
+            GROUP BY k.symbol, k.filing_epoch, k.reported_ccy
+        ), rates AS (
+            SELECT SUBSTR(symbol, 4) AS ccy, dateEpoch::BIGINT AS fx_epoch, MAX(close)::DOUBLE AS per_usd
+            FROM forex_prices_daily WHERE symbol LIKE 'USD___' AND close > 0 AND isfinite(close)
+            GROUP BY symbol, dateEpoch
+        ), reported AS (
+            SELECT c.*, CASE WHEN c.reported_ccy = 'USD' THEN 1
+                             WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END AS r_usd
+            FROM closes c ASOF LEFT JOIN rates f ON f.ccy = c.reported_ccy AND c.filing_epoch >= f.fx_epoch
+        ), year_closes AS (
+            SELECT c.symbol, c.filing_epoch, c.reported_ccy, c.year_adj, c.close * CASE WHEN c.quote = c.reported_ccy THEN 1
+                   ELSE c.r_usd / CASE WHEN c.quote = 'USD' THEN 1
+                                       WHEN c.filing_epoch - f.fx_epoch <= {FIGURE_FX_DAYS * 86400} THEN f.per_usd END
+                   END AS year_close
+            FROM reported c ASOF LEFT JOIN rates f ON f.ccy = c.quote AND c.filing_epoch >= f.fx_epoch
+        ), counts AS (
+            SELECT k.symbol, k.dateEpoch::BIGINT AS filing_epoch,
+                   CASE WHEN k.dateEpoch::BIGINT - LAG(k.dateEpoch::BIGINT) OVER (PARTITION BY k.symbol ORDER BY k.dateEpoch)
+                             <= {FIGURE_NEXT_YEAR_DAYS * 86400}
+                        THEN MAX(CASE WHEN k.marketCap > 0 AND isfinite(k.marketCap) THEN k.marketCap / c.year_close END)
+                   END AS count
+            FROM key_metrics k LEFT JOIN year_closes c ON c.symbol = k.symbol AND c.filing_epoch = k.dateEpoch
+                AND c.reported_ccy = k.reportedCurrency
+            WHERE k.period = 'FY' AND k.symbol IN (SELECT symbol FROM fy)
+            GROUP BY k.symbol, k.dateEpoch
+        ), next_counts AS (
+            SELECT symbol, filing_epoch, LEAD(count) OVER (PARTITION BY symbol ORDER BY filing_epoch) AS next_count FROM counts
+        ), forward AS (
+            SELECT symbol, dateEpoch::BIGINT AS day, MAX(numerator / denominator)::DOUBLE AS ratio
+            FROM splits_calendar WHERE symbol IN (SELECT symbol FROM fy) AND numerator >= {FIGURE_SPLIT_RATIO} * denominator
+                AND denominator > 0 AND isfinite(numerator)
+            GROUP BY symbol, dateEpoch
+        ), products AS (
+            SELECT k.*, s.day, product(s.ratio) OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy ORDER BY s.day) AS ratio
+            FROM fy k JOIN forward s ON s.symbol = k.symbol AND s.day > k.filing_epoch
+        ), later AS (
+            SELECT p.symbol, p.filing_epoch, p.reported_ccy, list({{'day': p.day, 'ratio': p.ratio, 'count': n.count}}) AS splits
+            FROM products p ASOF LEFT JOIN counts n ON n.symbol = p.symbol AND p.day <= n.filing_epoch
+            GROUP BY p.symbol, p.filing_epoch, p.reported_ccy
+        )
+        SELECT k.*, i.weightedAverageShsOut AS shares,
+               CASE WHEN b.same_ccy AND isfinite(b.amount) THEN {value} END AS bound, c.year_close,
+               CASE WHEN isfinite(c.year_adj) THEN c.year_adj END AS year_adj, n.next_count, x.splits
+        FROM fy k
+        LEFT JOIN balances b USING (symbol, filing_epoch, reported_ccy)
+        LEFT JOIN incomes i USING (symbol, filing_epoch, reported_ccy)
+        LEFT JOIN year_closes c USING (symbol, filing_epoch, reported_ccy)
+        LEFT JOIN next_counts n USING (symbol, filing_epoch)
+        LEFT JOIN later x USING (symbol, filing_epoch, reported_ccy)
+    """
+    n = query_parquet(client, sql, con, "figure_basis", verbose=verbose)
+    refuse_cut(client, "The plan's row cap cut the figure basis result.")
+    if not n:
+        raise RuntimeError("The figure basis query returned no rows despite a nonempty metrics cache.")
+    return n
+
+
+def figure_check_sql(figure):
+    """The topic's CTE `priced` with ruled_out and unchecked. The figure, the bound, marketCap and year_close are all in
+    the reporting currency (rccy). marketCap / year_close counts shares on the price's own basis, so it decides; the
+    statement's count, which can be on another basis, serves only without it.
+
+    A split since the year end changes that when adjClose fell with it: `since` is the product of ratios nearest to the
+    fall (on a tie, the one reached first), and the fall is nearer to it than to no split. The calendar's day can be up to
+    a year after the entry, since the vendor also restates prices from before a split. The count is then multiplied by
+    `since` and the larger of the two decides, as either can still be per old share, unless a later year's count shows no
+    such step: the first year ending on or after a split up to the entry day, or the next year for a split still to come."""
+    return f"""
+        SELECT * EXCLUDE (bound, next_count, by_cap, by_statement, fell, split, since, later_count, implied),
+               COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
+               bound IS NULL OR implied IS NULL AS unchecked
+        FROM (
+            SELECT *, split.ratio AS since,
+                   CASE WHEN split.day <= trade_epoch THEN split.count ELSE next_count END AS later_count,
+                   {figure} * CASE WHEN fell >= sqrt(since) AND (later_count IS NULL OR later_count >= by_cap * sqrt(since))
+                                    THEN GREATEST(by_cap * since, by_statement)
+                                    ELSE COALESCE(by_cap, by_statement) END AS implied
+            FROM (
+                SELECT p.*, b.bound, b.next_count, b.year_adj / p.adjClose AS fell,
+                       CASE WHEN isfinite(p.marketCap) THEN p.marketCap / b.year_close END AS by_cap,
+                       CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN b.shares END AS by_statement,
+                       (SELECT arg_min(u.s, (GREATEST(b.year_adj / p.adjClose / u.s.ratio,
+                                                      u.s.ratio * p.adjClose / b.year_adj), u.s.day))
+                        FROM UNNEST(b.splits) AS u(s)
+                        WHERE u.s.day <= p.trade_epoch + {FIGURE_SPLIT_AHEAD_DAYS * 86400}) AS split
+                FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
+                    AND b.reported_ccy IS NOT DISTINCT FROM p.rccy
+            )
+        )"""
+
+
+def count_figures(con, lines, figure_px):
+    """Counts before ISIN deduplication and ranking, only where the price is below the converted figure."""
+    ctes, params = lines
+    return con.execute(ctes + f"""
+        SELECT COUNT(*) FILTER (WHERE ruled_out), COUNT(*) FILTER (WHERE unchecked)
+        FROM conv WHERE adjClose < {figure_px}
+    """, params).fetchone()
+
+
+def figure_check_block(con, rebalance_dates, mktcap_min, figure_counts):
+    """Report each entry date, including cash periods and dates with no candidates."""
+    counts = {d.isoformat(): figure_counts(con, d, mktcap_min) for d in rebalance_dates[:-1]}
+    block = {"max_multiple": FIGURE_MAX_MULTIPLE}
+    for i, flag in enumerate(("ruled_out", "unchecked")):
+        by_period = {d: pair[i] for d, pair in counts.items()}
+        block[flag] = {"total": sum(by_period.values()), "by_period": by_period}
+    print(f"  Figure check: {block['ruled_out']['total']} lines ruled out, {block['unchecked']['total']} unchecked")
+    return block
 
 
 def newest_year_sql(ranked):
@@ -5579,8 +5753,7 @@ class LagRule:
             SELECT symbol, CAST(MIN(dateEpoch) AS BIGINT) AS first_epoch
             FROM stock_eod WHERE ({sym_filter_sql}) AND dateEpoch IS NOT NULL
             GROUP BY symbol""", con, "_first_bars", verbose=verbose)
-        if getattr(client, "last_query_cut", None):
-            raise RuntimeError("The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
+        refuse_cut(client, "The plan's row cap cut the first-bar result. Missing lines would look like no bars.")
         if not n:
             raise RuntimeError("The first-bar query returned no dated bars.")
 

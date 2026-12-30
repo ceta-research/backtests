@@ -13,6 +13,7 @@ Screen: adjClose at rebalance date < grahamNetNet from the latest available FY f
   It restates NCAV in the price's unit (pence x100, point-in-time USDxxx FX across
   currencies). No currency, no fresh rate or a depositary receipt across currencies
   drops the line.
+  The screen leaves out a line when its statements rule out its NCAV per share.
 
 Portfolio: All qualifying stocks, equal weight, max 30. Cash if < 5 qualify.
 Rebalancing: Annual (April), 2001-2025.
@@ -49,6 +50,7 @@ from cr_client import CetaResearch
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
+from data_utils import load_figure_basis, figure_check_sql, count_figures, figure_check_block
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -167,6 +169,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
         metrics_cache(symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency, filing_epoch, avail_epoch)
+        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, year_adj, next_count, splits)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose) + index
 
@@ -226,6 +229,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         print("  No metrics data found.")
         return None
     lag.load(client, con, exchanges, ["metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_figure_basis(client, con, "grahamNetNet", sym_filter_sql, verbose=verbose)
     fetch_fx(client, con, rebalance_dates, verbose=verbose, win=win)
 
     # 3. Stock prices at rebalance date windows
@@ -289,9 +293,10 @@ def ncav_lines_sql(target_date, mktcap_min):
     # turned negative qualify on its last positive filing, however old (PIF.TO on FY2009 for years).
     sql = f"""
         WITH latest AS (
-            SELECT symbol, grahamNetNet, marketCap, reportedCurrency,
+            SELECT symbol, grahamNetNet, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    grahamNetNet DESC NULLS LAST, marketCap DESC NULLS LAST) AS rn
+                    grahamNetNet DESC NULLS LAST, marketCap DESC NULLS LAST,
+                    reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
@@ -306,7 +311,7 @@ def ncav_lines_sql(target_date, mktcap_min):
             QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch ASC, adjClose DESC NULLS LAST) = 1
         ),
         base AS (
-            SELECT km.symbol, km.marketCap, km.grahamNetNet, km.reportedCurrency AS rccy,
+            SELECT km.symbol, km.filing_epoch, km.marketCap, km.grahamNetNet, km.reportedCurrency AS rccy,
                    prices.adjClose, prices.trade_epoch, u.currency AS tccy, {major_ccy_sql('u.currency')} AS tmaj,
                    u.adr
             FROM km
@@ -320,8 +325,8 @@ def ncav_lines_sql(target_date, mktcap_min):
                ASOF LEFT JOIN fx_cache f ON f.ccy = b.tmaj AND b.trade_epoch >= f.fx_epoch),
         br AS (SELECT b.*, f.per_usd AS r_usd, f.fx_epoch AS r_ep FROM bt b
                ASOF LEFT JOIN fx_cache f ON f.ccy = b.rccy AND b.trade_epoch >= f.fx_epoch),
-        conv AS (
-            SELECT symbol, marketCap, adjClose, adr AND tmaj <> rccy AS dr,
+        priced AS (
+            SELECT symbol, filing_epoch, trade_epoch, rccy, grahamNetNet, marketCap, adjClose, adr AND tmaj <> rccy AS dr,
                    grahamNetNet * CASE WHEN tccy IN ({subunits}) THEN 100.0 ELSE 1.0 END
                    * CASE WHEN tmaj = rccy THEN 1.0
                           WHEN adr THEN NULL
@@ -329,7 +334,8 @@ def ncav_lines_sql(target_date, mktcap_min):
                              / CASE WHEN rccy = 'USD' THEN 1.0 WHEN trade_epoch - r_ep <= {stale} THEN r_usd END
                      END AS ncav_px
             FROM br
-        )
+        ),
+        conv AS ({figure_check_sql("grahamNetNet")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
@@ -339,6 +345,10 @@ def ccy_excluded(con, target_date, mktcap_min, receipts=False):
     ctes, params = ncav_lines_sql(target_date, mktcap_min)
     dr = " AND dr" if receipts else ""
     return con.execute(ctes + f" SELECT COUNT(*) FROM conv WHERE ncav_px IS NULL{dr}", params).fetchone()[0]
+
+
+def figure_counts(con, target_date, mktcap_min):
+    return count_figures(con, ncav_lines_sql(target_date, mktcap_min), "ncav_px")
 
 
 def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
@@ -355,7 +365,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     candidates = ctes + """
         SELECT symbol, marketCap, adjClose / ncav_px AS price_to_ncav
         FROM conv
-        WHERE adjClose < ncav_px
+        WHERE adjClose < ncav_px AND NOT ruled_out
     """
     # One row per ISIN BEFORE the top-N cut; 0.50 matches this topic's entry floor.
     rows = con.execute(f"""
@@ -577,6 +587,7 @@ def main():
     print(f"Backtest completed in {bt_time:.0f}s")
     print(f"  NCAV currency: {sum(ccy_excl.values())} candidate lines excluded"
           f" (no currency or fresh FX; {dr_excl} cross-currency receipts)")
+    figure_check = figure_check_block(con, rebalance_dates, mktcap_threshold, figure_counts)
 
     # Compute metrics
     # B006: filter on BOTH keys, as the other 66 topics do. period_accounting
@@ -663,6 +674,7 @@ def main():
             "lag_rule": lag.block(),
             "listing_filter": campaign_listing_label(exchanges),
             "isin_dedup": True,
+            "figure_check": figure_check,
             "ncav_ccy_excluded": {"total": sum(ccy_excl.values()), "receipts": dr_excl, "by_period": ccy_excl},
             "avg_stocks_when_invested": round(avg_stocks, 1),
             "period_data": results,
