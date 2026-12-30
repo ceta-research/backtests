@@ -486,8 +486,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
     record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

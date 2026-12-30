@@ -363,9 +363,15 @@ def get_local_benchmark(exchanges):
     if not exchanges:
         return "SPY", "S&P 500"
 
+    # Neither new index covers another exchange in a combined leg. Keep
+    # established groups such as SHH + SHZ on their shared lookup below.
+    markets = set(exchanges)
+    if len(markets) > 1 and not markets.isdisjoint(PREVIOUSLY_SPY):
+        return "SPY", "S&P 500"
+
     # Collect unique benchmark symbols for all exchanges
     symbols = set()
-    for ex in exchanges:
+    for ex in markets:
         sym = LOCAL_INDEX_BENCHMARKS.get(ex)
         if sym:
             symbols.add(sym)

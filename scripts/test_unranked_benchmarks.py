@@ -11,7 +11,7 @@ from pathlib import Path
 import runpy
 import sys
 import tempfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
@@ -65,8 +65,11 @@ def check_rule():
 
 def check_local_indices():
     cases = [("MIL", "FTSEMIB.MI", "FTSE MIB", 0.12), ("TLV", "^TA125.TA", "TA-125", -0.07)]
-    for exchanges in (None, [], ["UNKNOWN"], ["MIL", "TLV"], ["NYSE"]):
+    for exchanges in (None, [], ["UNKNOWN"], ["MIL", "TLV"], ["NYSE"], ["MIL", "JNB"],
+                      ["JNB", "MIL"], ["TLV", "OTHER"], ["OTHER", "TLV"]):
         assert du.get_local_benchmark(exchanges) == ("SPY", "S&P 500")
+    assert du.get_local_benchmark(["SHH", "SHZ"]) == ("000001.SS", "SSE Composite")
+    assert audit.registry_symbol("MIL_JNB") == audit.registry_symbol("OTHER+TLV") == "SPY"
     entry, exit_ = date(2021, 1, 4), date(2022, 1, 4)
     with duckdb.connect() as con:
         con.execute("""CREATE TABLE prices_cache AS SELECT * FROM (VALUES
@@ -92,26 +95,51 @@ def check_local_indices():
 def check_writers():
     # Drive each CLI through its real metrics and JSON writer, with no warehouse or strategy run.
     cases = {"MIL": ("FTSEMIB.MI", "FTSE MIB", 12), "TLV": ("^TA125.TA", "TA-125", -7)}
-    markets = {"52-week-high": "MIL", "earnings-consistency": "MIL", "ev-ebitda": "MIL",
-               "net-debt-ebitda": "TLV", "oversold-quality": "MIL", "peg-ratio": "MIL",
-               "price-momentum": "MIL", "fcf-compounders": "TLV", "magic-formula": "TLV", "owner-earnings": "TLV"}
+    topics = (
+        "52-week-high", "52-week-low", "dcf-discount", "dividend-coverage",
+        "dividend-sustainability", "earnings-consistency", "earnings-yield", "equity-growth",
+        "etf-concentration", "etf-crowding", "etf-rebalancing", "etf-underowned", "ev-ebitda",
+        "fcf-compounders", "fcf-growth", "garp", "graham-net-net", "graham-number", "high-yield",
+        "industry-leader", "interest-coverage", "low-debt", "low-pe", "low-vol-quality",
+        "magic-formula", "market-share", "net-debt-ebitda", "oversold-quality", "owner-earnings",
+        "pairs-zscore", "pe-mean-revert", "peg-ratio", "piotroski", "price-momentum",
+        "price-to-book", "price-to-sales", "qarp", "small-cap", "small-value", "tangible-book",
+        "trending-value", "working-capital",
+    )
     with tempfile.TemporaryDirectory() as tmp:
-        for topic, key in markets.items():
+        for i, topic in enumerate(topics):
+            key = "TLV" if i % 2 else "MIL"
             symbol, name, pct = cases[key]
             mod = load(topic)
             path = Path(tmp, topic + ".json")
-            args = [topic, "--exchange", key, "--output", str(path), "--exit-method", "drop", "--frequency", "annual"]
+            method = "ltp" if topic == "pairs-zscore" else "drop"
+            args = [topic, "--exchange", key, "--output", str(path), "--exit-method", method, "--frequency", "annual"]
             if topic == "52-week-high":
                 args += ["--end-year", "2025"]
             rows = [{"portfolio_return": 0.0, "spy_return": pct / 100, "stocks_held": 0,
                      "rebalance_date": f"{year}-01-01", "exit_date": f"{year + 1}-01-01"} for year in range(2015, 2020)]
             with (patch.object(sys, "argv", args), patch.object(mod, "CetaResearch"),
-                  patch.object(mod, "fetch_data_via_api"), patch.object(mod, "run_backtest", return_value=rows) as run,
+                  patch.object(mod, "fetch_data_via_api") as fetch, patch.object(mod, "run_backtest", return_value=rows) as run,
                   contextlib.redirect_stdout(io.StringIO())):
+                if topic in ("graham-net-net", "graham-number"):
+                    mod.ccy_excluded = lambda *a, **kw: 0
+                    mod.figure_check_block = lambda *a: {}
+                if topic == "piotroski":
+                    for year, row in enumerate(rows, 2015):
+                        row.update(year=year, high_return=0.1, low_return=-0.1, all_return=0,
+                                   high_count=5, low_count=5, all_count=10)
+                if topic == "pairs-zscore":
+                    for year, row in enumerate(rows, 2015):
+                        row.update(year=year, pairs_formed=0, pairs_entered=0, pairs_with_trades=0,
+                                   total_trades=0, same_company_pairs=0, pairs=[])
+                    fetch.return_value = (MagicMock(), {})
+                    mod.load_delist_bounds = lambda cr: {}
+                    run.return_value = (rows, {})
                 mod.main()
             assert run.call_args.kwargs["benchmark_symbol"] == symbol, topic
             result = json.loads(path.read_text())
-            assert (result["benchmark_symbol"], result["benchmark_name"]) == (symbol, name), topic
+            assert (result.get("benchmark_symbol"), result.get("benchmark_name")) == (symbol, name), topic
+            assert charts.benchmark_legend({key: result}, key) == name, topic
             assert [r["spy"] for r in result["annual_returns"]] == [pct] * 5, topic
 
 
@@ -120,6 +148,8 @@ def check_legacy_proxies():
     old = {"annual_returns": [*annual[:-1], {"year": 2019, "spy": 8.5}], "comparison": {"excess_cagr": 1}}
     data = {"US_MAJOR": {"annual_returns": annual}, "MIL": old, "TLV": dict(old, benchmark_name="TA-125")}
     for key in ("MIL", "TLV"):
+        short = {"US": {"annual_returns": annual[-5:]}, key: {"annual_returns": old["annual_returns"][-5:]}}
+        assert charts.own_index_verdict(short, key, excess=1) == "no_index"
         assert charts.benchmark_legend({key: old}, key) == "S&P 500, USD"
         assert charts.benchmark_label(data, key) == "S&P 500"
         assert charts.own_index_verdict(data, key, excess=1) == "no_index"
@@ -131,11 +161,13 @@ def check_legacy_proxies():
         (results / "italy.json").write_text(json.dumps(dict(old, universe="MIL")))
         (results / "israel.json").write_text(json.dumps({"universe": "TLV", "benchmark_symbol": "SPY"}))
         (results / "stale.json").write_text(json.dumps(dict(old, universe="TLV", benchmark_name="TA-125")))
+        (results / "summary.json").write_text(json.dumps({"exchanges": {"TLV": {"excess_cagr": -1}}}))
         fresh = dict(old, universe="TLV", benchmark_name="TA-125", annual_returns=[dict(a, spy=-3) for a in annual])
         (results / "new.json").write_text(json.dumps(fresh))
         assert list(audit.spy_fallbacks(root)) == [
             "example/results/exchange_comparison.json [MIL]", "example/results/exchange_comparison.json [TLV]",
-            "example/results/israel.json [TLV]", "example/results/italy.json [MIL]", "example/results/stale.json [TLV]"]
+            "example/results/israel.json [TLV]", "example/results/italy.json [MIL]", "example/results/stale.json [TLV]",
+            "example/results/summary.json [TLV]"]
         rows = audit.audit(root)["example"]["rows"]
         assert [row["benchmark"] for row in rows] == ["SPY", "SPY"]
         (results / "exchange_comparison.json").write_text(json.dumps({"TLV": fresh}))

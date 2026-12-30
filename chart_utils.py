@@ -428,7 +428,9 @@ def is_usd_benchmark_proxy(data, exchange_key):
         return False
     entry = (data or {}).get(exchange_key) or {}
     recorded = _recorded_benchmark_is_spy(entry)
-    if recorded:
+    # Before the switch even a summary without yearly returns could only
+    # represent SPY. Local runs now identify their benchmark explicitly.
+    if recorded or (recorded is None and entry and exchange_code(exchange_key) in PREVIOUSLY_SPY):
         return True
     matched = _series_matches_us(data, exchange_key)
     if matched is True:
@@ -439,10 +441,6 @@ def is_usd_benchmark_proxy(data, exchange_key):
         return False
     if recorded is False:
         return False
-    # A standalone Milan or Tel Aviv file can predate the switch and have
-    # neither a benchmark label nor a US leg to compare its returns with.
-    if exchange_code(exchange_key) in PREVIOUSLY_SPY and entry.get("annual_returns"):
-        return True
     return not _has_local_index(exchange_key)
 
 

@@ -620,8 +620,8 @@ def _run_single(args, exchanges, universe_name, frequency, use_costs,
             for ar in annual
         ],
     }
-    output.update({"lag_rule": lag.block()})
     record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"lag_rule": lag.block()})
 
     if output_path:
         with open(output_path, "w") as f:

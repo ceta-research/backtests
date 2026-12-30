@@ -36,7 +36,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
-from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, PREVIOUSLY_SPY  # noqa: E402
+from data_utils import LOCAL_INDEX_NAMES, PREVIOUSLY_SPY, get_local_benchmark  # noqa: E402
 from chart_utils import exchange_code, is_usd_benchmark_proxy  # noqa: E402
 from verify_floor_guard import benchmark_files  # noqa: E402
 
@@ -87,8 +87,7 @@ def registry_symbol(key):
     codes = []
     for part in key.replace("+", "_").split("_"):
         codes.append(KEY_ALIASES.get(part, part))
-    symbols = {LOCAL_INDEX_BENCHMARKS[c] for c in codes if c in LOCAL_INDEX_BENCHMARKS}
-    return symbols.pop() if len(symbols) == 1 else "SPY"
+    return get_local_benchmark(codes)[0]
 
 
 def series(v):

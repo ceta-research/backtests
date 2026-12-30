@@ -513,8 +513,8 @@ def main():
                 for ar in annual
             ],
         }
-        output.update({"lag_rule": lag.block()})
         record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+        output.update({"lag_rule": lag.block()})
         with open(args.output, "w") as f:
             json.dump(output, f, indent=2)
         print(f"\n  Results saved to {args.output}")
