@@ -54,6 +54,8 @@ markets that beat their index. Each generator runs from a copy in a temp dir on 
  12 MARKETS   dcf-threshold's two comparison charts draw each complete entry of exchange_comparison.json once, under
               its market name and with its figures, whatever the returns files beside it hold (stale); with no
               exchange_comparison.json, load_results() reads the returns files
+ 13 TICKS     the six MARKET_CAGRS charts name excluded and thin markets, and place a tick at the measured
+              local CAGR on each ranked row, with no benchmark line through the other rows
 
 Usage:  python scripts/test_own_index_colours.py [--topic TOPIC[,TOPIC...]]
 """
@@ -70,7 +72,16 @@ from chart_record import (CHART_UTILS, ROOT, json_hook, mutant_copy, no_layout, 
 
 CAGR, EXCESS, PLAIN, DRAWDOWN = "cagr", "excess", "plain", "drawdown"   # PLAIN: rows print no excess
 C1, C2, C3 = "1_comparison_cagr.png", "2_comparison_excess.png", "3_comparison_cagr.png"
+MARKET_CAGRS = {  # chart name and markets omitted from the committed comparison
+    "52-week-low": ("comparison_cagr.png", {"PAR", "OSL"}),
+    "oversold-quality": ("comparison_cagr.png", {"JNB", "OSL"}),
+    "pe-compression": ("comparison_cagr.png", {"JNB", "SES", "OSL"}),
+    "ev-ebitda-relative": ("comparison_cagr.png", {"OSL"}),
+    "etf-underowned": (C1, {"HKSE", "SHZ_SHH", "ASX", "JPX", "STO", "JNB", "OSL"}),
+    "earnings-consistency": (C1, {"OSL"}),
+}
 COMPARISONS = {   # topic -> {comparison chart: what its bars show}
+    **{topic: {name: CAGR} for topic, (name, _) in MARKET_CAGRS.items()},
     "deleveraging": {C1: CAGR, C2: EXCESS},
     "cyclical-timing": {C1: CAGR},
     "asset-growth": {"comparison_cagr.png": CAGR, "comparison_cagr_excess.png": CAGR},
@@ -85,7 +96,6 @@ COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     "low-debt": {C1: PLAIN},
     "value-momentum": {C1: PLAIN},
     "net-debt-ebitda": {C1: PLAIN},
-    "earnings-consistency": {C1: PLAIN},
     "equity-growth": {C1: CAGR},
     "price-to-book": {"comparison_cagr.png": CAGR},
     "small-value": {"comparison_cagr.png": CAGR},
@@ -103,7 +113,6 @@ COMPARISONS = {   # topic -> {comparison chart: what its bars show}
     "relative-strength": {C1: PLAIN},
     "52-week-high": {C1: PLAIN},
     "income-quality": {C1: PLAIN},
-    "etf-underowned": {C1: PLAIN},
     "etf-crowding": {C1: PLAIN},
     "quality-momentum": {C1: PLAIN},
     "dcf-threshold": {C1: EXCESS},
@@ -116,7 +125,7 @@ COMPARISONS = {   # topic -> {comparison chart: what its bars show}
 }
 WINDOW_CHARTS = {"rising-yield@window": {C1: PLAIN}}   # rising-yield drawn from a run-window file (check 7)
 COUNT_ONLY = {"roe-dupont": (C1,)}
-SP500 = {(t, C1) for t in ("etf-underowned", "etf-crowding", "quality-momentum", "dcf-threshold",
+SP500 = {(t, C1) for t in ("etf-crowding", "quality-momentum", "dcf-threshold",
                            "dividend-coverage", "rising-yield", "revenue-accel")}   # against the S&P 500 in USD: SP500_STYLE
 USD_EST = {"dividend-coverage", "rising-yield"}   # rough USD CAGRs against the S&P 500: own footer, no SP500_NOTE
 VERTICAL = {"low-debt", "net-debt-ebitda", "52-week-high", "dcf-threshold", "revenue-accel"}   # rows are x tick labels
@@ -139,7 +148,7 @@ OTHER_PATCHES = {   # (topic, chart) -> the legend's patches besides its style m
 ONE_TEXT_COLOUR = {("relative-strength", C1)}   # its excess annotations: no sign colour beside the bar's verdict
 ROE = ("roe-dupont", C1, [("Quality ROE", "#2196f3"), ("Margin-Driven", "#4caf50"), ("Leverage-Driven", "#f44336"),
                           ("Local benchmark", "#9e9e9e")], "Bar colours mark the portfolio, not a verdict")
-DIVIDEND_TIE_TOPICS = {"earnings-yield", "magic-formula"}
+DIVIDEND_TIE_TOPICS = {"earnings-yield", "magic-formula", "52-week-low", "earnings-consistency"}
 _SA, _NO, _TH = "South Africa", "no_index", "thin"
 UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched row, on the committed results
     ("asset-growth", "comparison_cagr.png"): {"SAU": _NO},
@@ -148,6 +157,13 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("cash-conversion", "2_comparison_drawdown.png"): {_SA: _NO},
     ("cyclical-timing", C1): {"JNB": _NO, "SAU": _NO},
     ("dcf-discount", C1): {"Saudi": _NO},
+    ("52-week-low", "comparison_cagr.png"): {"SES": _TH, "STO": _TH, "JNB": _NO},
+    ("oversold-quality", "comparison_cagr.png"): {
+        "India": _TH, "Sweden": _TH, "Korea": _TH, "Switzerland": _TH, "Taiwan": _TH, "Thailand": _TH,
+        "Indonesia": _NO, "Italy": _NO, "Malaysia": _NO},
+    ("pe-compression", "comparison_cagr.png"): {"Switzerland": _TH, "Malaysia": _NO, "Poland": _NO,
+                                                "Saudi Arabia": _NO, "Indonesia": _NO, "Italy": _NO},
+    ("ev-ebitda-relative", "comparison_cagr.png"): {_SA: _NO},
     ("earnings-consistency", C1): {"JNB": _NO, "MIL": _NO, "KLS": _NO},
     ("earnings-yield", C1): {_SA: _NO},
     ("equity-growth", C1): {_SA: _NO},
@@ -174,7 +190,8 @@ UNRANKED = {   # (topic, chart) -> {row label prefix: verdict} for every hatched
     ("relative-strength", C1): {_SA: _NO, "Italy": _NO},
     ("52-week-high", C1): {"JNB": _NO, "MIL": _NO, "KLS": _NO},
     ("income-quality", C1): {_SA: _NO},
-    ("etf-underowned", C1): {"JPX": _TH, "KSC": _TH, "STO": _TH, "SES": _TH, "JNB": _TH},
+    ("etf-underowned", C1): dict.fromkeys(("Germany", "Switzerland", "Singapore", "Brazil", "UK", "BSE+NSE",
+                                          "Korea", "Thailand", "Canada", "Taiwan"), _NO),
     ("quality-momentum", C1): {"OSL": _TH},
     ("dcf-threshold", C1): {"Singapore": _TH, _SA: _TH},
     ("margin-expansion", C1): {_SA: _NO},
@@ -200,6 +217,15 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("industry-leader", C1, "Taiwan", "behind"),           # -0.44
     ("earnings-consistency", C1, "JPX", "ahead"),          # +3.38, under the S&P 500's 7.85%
     ("earnings-consistency", C1, "NSE", "behind"),         # -2.02, over the S&P 500's 7.85%
+    ("earnings-consistency", C1, "STO", "div_tie"),
+    ("earnings-consistency", C1, "TAI+TWO", "div_tie"),
+    ("earnings-consistency", C1, "HKSE", "div_tie"),
+    ("52-week-low", "comparison_cagr.png", "TSX", "div_tie"),
+    ("52-week-low", "comparison_cagr.png", "LSE", "div_tie"),
+    ("oversold-quality", "comparison_cagr.png", "US (", "tie"),
+    ("pe-compression", "comparison_cagr.png", "Sweden", "dividend"),
+    ("pe-compression", "comparison_cagr.png", "Taiwan", "dividend"),
+    ("pe-compression", "comparison_cagr.png", "UK", "dividend"),
     ("value-momentum", C1, "KSC", "behind"),
     ("high-yield", C3, "Hong Kong", "ahead"),              # +6.29
     ("high-yield", C3, "Thailand", "ahead"),               # +0.26
@@ -220,7 +246,7 @@ ROWS = [   # (topic, chart, row label prefix, verdict): the ties the issue names
     ("income-quality", C1, "India", "behind"),             # -1.18
     ("income-quality", C1, "UK", "ahead"),                 # +6.30, its high-low spread 0.05
     ("income-quality", C1, "Taiwan", "ahead"),             # +2.63, its high-low spread -0.84
-    ("etf-underowned", C1, "XETRA", "cross_currency"),
+    ("etf-underowned", C1, "NYSE+NASDAQ", "behind"),
     ("etf-crowding", C1, "SAO", "cross_currency"),
     ("etf-crowding", C1, "JNB", "cross_currency"),
     ("etf-crowding", C1, "OSL", "cross_currency"),
@@ -367,9 +393,13 @@ MUTANTS = [   # (checks that must fail, file, anchor, replacement, topics)
      "verdicts = [own_index_verdict(data, k) for k, _ in ranked]",
      'verdicts = [__import__("chart_utils").sp500_verdict(round(usd_cagr(k, v["portfolio"]["cagr"]) '
      '- us_spy("cagr"), 2)) for k, v in ranked]', ("rising-yield",)),
-    ((3,), "etf-underowned/generate_charts.py", "handles = style_sp500_comparison(ax, bars, all_results, names)",
-     'handles = style_sp500_comparison(ax, bars, {k: {"portfolio": all_results[k]["portfolio"], '
-     '"spy": all_results[k]["spy"]} for k in names}, names)', ("etf-underowned",)),
+    ((3, 13), "etf-underowned/generate_charts.py", "all_results, [k for k in cagr_keys(all_results)",
+     '{k: {**v, "annual_returns": []} for k, v in all_results.items()}, [k for k in cagr_keys(all_results)',
+     ("etf-underowned",)),
+    ((13,), "chart_utils.py", "include_thin_proxies=True", "include_thin_proxies=False", ("earnings-consistency",)),
+    ((13,), "chart_utils.py", 'benches = [data[k]["spy"][metric] for k in keys]', "benches = values", ("52-week-low",)),
+    ((13,), "chart_utils.py", "lines.append(f\"Not shown, {reason}: {names}.\")",
+     "lines.append(reason)", ("oversold-quality",)),
 ]
 FAIL = []
 
@@ -400,6 +430,8 @@ def snapshot(fig):
                                 h.get_hatch() if patch else None))
         axes.append({
             "title": ax.get_title(),
+            "ticks": [(float(x), float(y)) for c in ax.collections for x, y in c.get_offsets()],
+            "vlines": [float(x[0]) for line in ax.lines if len(x := line.get_xdata()) == 2 and x[0] == x[1]],
             "bars": [{"x": float(p.get_x() + p.get_width() / 2), "y": float(p.get_y() + p.get_height() / 2),
                       "w": float(p.get_x() + p.get_width()), "h": float(p.get_y() + p.get_height()),
                       "colour": to_hex(p.get_facecolor()), "hatch": p.get_hatch()}
@@ -1051,6 +1083,34 @@ def market_failures(runs):
     return out
 
 
+def tick_failures(runs, st, cu):
+    """Check 13 against the comparison file, independently of the generator's filtering."""
+    out = []
+    for topic, (name, omitted) in MARKET_CAGRS.items():
+        fig = figure(runs, topic, name)
+        if not fig:
+            continue
+        data, ax = comparison_file(topic), fig["axes"][0]
+        keys = sorted((k for k in data if k not in omitted), key=lambda k: data[k]["portfolio"]["cagr"], reverse=True)
+        label = str if topic in ("52-week-low", "earnings-consistency") else cu.market_name
+        labels = [label(k).replace("_", "+") for k in keys]
+        if [label for _, label in ax["yticks"]] != labels:
+            out.append(f"{topic}: expected one row per selected market in descending CAGR")
+        ticks = [(data[k]["spy"]["cagr"], i) for i, k in enumerate(keys) if not unranked(topic, name, labels[i])]
+        if [tuple(tick) for tick in ax["ticks"]] != ticks or ax["vlines"] != [0]:
+            out.append(f"{topic}: expected only each ranked market's index tick and the zero line")
+        footer = " ".join(" ".join(fig["footers"]).split())
+        for key in omitted:
+            if cu.market_name(key, short=True) not in footer:
+                out.append(f"{topic}: no footer for omitted {key}")
+        for key in keys:
+            leg = data[key]
+            invested, total = leg["invested_periods"], leg.get("total_rebalances") or leg["n_periods"]
+            if 2 * invested < total and f"{cu.market_name(key, short=True)} ({invested} of {total})" not in footer:
+                out.append(f"{topic}: no investment count for thin {key}")
+    return out
+
+
 def fallback_failures():
     """Check 12: with no exchange_comparison.json, load_results() reads each returns file."""
     import json
@@ -1073,6 +1133,7 @@ CHECKS = {   # check -> (results mode, failures(runs, st, cu)); 6 reads only the
     11: ("truncate", lambda r, st, cu: short_failures(r, False)),
     "11f": ("fail-us", lambda r, st, cu: short_failures(r, True)),
     12: ("", lambda r, st, cu: market_failures(r)), "12s": ("stale", lambda r, st, cu: market_failures(r)),
+    13: ("", tick_failures),
 }
 
 
@@ -1131,7 +1192,8 @@ def main():
                                (11, "SHORT", short_failures(truncated, False) if short else []),
                                (11, "SHORT failed US", short_failures(failed_us, True) if short else []),
                                (12, "MARKETS", market_failures(runs) + fallback_failures() if short else []),
-                               (12, "MARKETS stale", market_failures(staled) if short else [])):
+                               (12, "MARKETS stale", market_failures(staled) if short else []),
+                               (13, "TICKS", tick_failures(runs, st, cu))):
         for what in failures:
             check(False, f"{n} {label} {what}")
     if not only:
