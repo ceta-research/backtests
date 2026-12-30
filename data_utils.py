@@ -1141,7 +1141,16 @@ class LtpExits:
                 "fills": self.fills}
 
 
-def generate_rebalance_dates(start_year, end_year, frequency, months=None):
+REBALANCE_MONTHS = {
+    "monthly": tuple(range(1, 13)),
+    "quarterly": (1, 4, 7, 10),
+    "semi-annual": (1, 7),
+    "annual": (1,),
+}
+
+
+def generate_rebalance_dates(start_year, end_year, frequency, months=None, *,
+                             default_frequency=None, end_date=None):
     """Generate rebalance dates for any frequency.
 
     Args:
@@ -1150,30 +1159,52 @@ def generate_rebalance_dates(start_year, end_year, frequency, months=None):
         frequency: str - 'monthly', 'quarterly', 'semi-annual', 'annual'
         months: list[int] or None - override specific months
                 e.g. [4] for April-only annual, [1,7] for Jan/Jul semi-annual
+        default_frequency: when supplied, use months only for this frequency.
+                Other frequencies use their standard calendar.
+        end_date: optional inclusive upper bound on the generated dates
 
     Returns:
         list[date] - sorted rebalance dates (first day of month)
     """
-    if months is None:
-        if frequency == "monthly":
-            months = list(range(1, 13))
-        elif frequency == "quarterly":
-            months = [1, 4, 7, 10]
-        elif frequency == "semi-annual":
-            months = [1, 7]
-        elif frequency == "annual":
-            months = [1]
-        else:
-            raise ValueError(f"Unknown frequency: {frequency}. "
-                             f"Use: monthly, quarterly, semi-annual, annual")
+    if default_frequency is not None and default_frequency not in REBALANCE_MONTHS:
+        raise ValueError(f"Unknown default frequency: {default_frequency}. Use: {', '.join(REBALANCE_MONTHS)}")
+    if months is None or (default_frequency is not None and frequency != default_frequency):
+        if frequency not in REBALANCE_MONTHS:
+            raise ValueError(f"Unknown frequency: {frequency}. Use: {', '.join(REBALANCE_MONTHS)}")
+        months = REBALANCE_MONTHS[frequency]
 
     dates = []
     for year in range(start_year, end_year + 1):
         for month in months:
             d = date(year, month, 1)
-            dates.append(d)
+            if end_date is None or d <= end_date:
+                dates.append(d)
 
     return sorted(dates)
+
+
+def sector_rebalance_dates(start_year, end_year, months, end_date=None, *, frequency="quarterly"):
+    """Keep the sector scripts' positional months and end_date arguments."""
+    return generate_rebalance_dates(start_year, end_year, frequency, months,
+                                    default_frequency="quarterly", end_date=end_date)
+
+
+def sector_price_sql(price_sym_filter, frequency, price_end_date, price_window_days):
+    """Fetch each rebalance month from 1999 to include the first year's 12-month lookback."""
+    months = ", ".join(map(str, REBALANCE_MONTHS[frequency]))
+    return f"""
+        SELECT symbol,
+               CAST(date AS DATE) AS trade_date,
+               adjClose
+        FROM stock_eod
+        WHERE {price_sym_filter}
+          AND EXTRACT(MONTH FROM CAST(date AS DATE)) IN ({months})
+          AND EXTRACT(DAY FROM CAST(date AS DATE)) <= {price_window_days}
+          AND CAST(date AS DATE) >= '1999-01-01'
+          AND CAST(date AS DATE) <= '{price_end_date.isoformat()}'
+          AND adjClose IS NOT NULL
+          AND adjClose > 0
+    """
 
 
 # The run window (METHODOLOGY.md, "Run Window"): a run ends on the latest close every market in it has.
