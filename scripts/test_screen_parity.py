@@ -788,6 +788,13 @@ EDGE = {"EDGI": 0.999, "EDGO": 1.0}     # price / figure on every filing: EDGI i
 ODD_PX = 10.0                   # the odd lines' price: a ratio of 0.1, ahead of every plain line
 
 
+def add_euro_closes(src, days):
+    """Keep EUR filers eligible on each historical comparison date."""
+    for day in days:
+        prior = day - timedelta(days=1)
+        src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [prior, cf.ep(prior)])
+
+
 def graham_source(topic):
     """campaign_fixture's warehouse for a Graham topic, its figure 100 a share on every filing, so a 50.0 line sits
     at 0.5: BUMPS' lines' figure 10 higher a step on FY2014 only; on NYSE EURR (quoted in dollars, reporting euros:
@@ -807,9 +814,8 @@ def graham_source(topic):
     for sym, ratio in EDGE.items():
         src.execute(f"UPDATE key_metrics SET {col} = ? WHERE symbol = ?", [50.0 / ratio, sym])
     bump(src, "key_metrics", col, 10.0)
+    add_euro_closes(src, days)
     for day in days:
-        prior = day - timedelta(days=1)
-        src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [prior, cf.ep(prior)])
         src.execute("INSERT INTO forex_prices_daily VALUES ('USDEUR', ?, ?, 0.9)", [day, cf.ep(day)])
     trade_before(src, days + tuple(d - timedelta(days=1) for d in days))
     cf.rule_columns(src)
@@ -1195,6 +1201,10 @@ def priced_source(topic, mod):
     invested and not."""
     src = cf.clone(source(topic))
     grid = du.generate_rebalance_dates(2013, 2017, mod.DEFAULT_FREQUENCY, getattr(mod, "DEFAULT_REBALANCE_MONTHS", None))
+    if topic in GRAHAM:
+        add_euro_closes(src, grid)
+    if topic == RY:   # the guard also counts early filings with no prior pair
+        add_euro_closes(src, du.generate_rebalance_dates(2000, TYPED_END, "annual", [7]))
     syms = [r[0] for r in src.execute("SELECT DISTINCT symbol FROM stock_eod").fetchall()] + list(BENCHMARKS)
     if getattr(mod, "LAG_RULES", {}).get("first_bar"):
         add_bars(src, syms, [(cf.FYS[0], 50.0)])   # listed before the first FY row is public
@@ -2561,6 +2571,7 @@ def cyc_source():
     src = cf.source_db()
     for sym, cap, ccy, live in JULY_LINES + (("CAPL", 20e9, "USD", True),):
         add_line(src, sym, "NYSE", "US", f"US00{sym:0<5}01", ccy, cap, live=live)
+    add_euro_closes(src, CYC_GRID)
     for i in range(1, 18):
         shrinker(src, f"SHR{i:02d}", "NYSE", "US", "USD")
     for i in range(1, 12):

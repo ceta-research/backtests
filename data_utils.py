@@ -2993,10 +2993,13 @@ def load_cap_check(client, con, sym_filter_sql, mktcap_min, cfg=DATA_CHECKS_V1, 
     """
     # A foreign cap below the raw cutoff can still qualify. Cover the lowest threshold
     # it could face on any screen, keeping the previous inputs for all other currencies.
-    floors = con.execute("""
-        SELECT item.key, min(item.value) * ? FROM (
-            SELECT unnest(map_entries(rates)) AS item FROM floor_rates
-        ) WHERE item.value < 1 GROUP BY item.key ORDER BY item.key""", [float(mktcap_min)]).fetchall()
+    # Older callers can still use the raw-cap check independently of a screen's FX cache.
+    floors = []
+    if con.execute("SELECT getvariable('floor_ccy')").fetchone()[0]:
+        floors = con.execute("""
+            SELECT item.key, min(item.value) * ? FROM (
+                SELECT unnest(map_entries(rates)) AS item FROM floor_rates
+            ) WHERE item.value < 1 GROUP BY item.key ORDER BY item.key""", [float(mktcap_min)]).fetchall()
     extra = " OR ".join(f"(reportedCurrency = '{ccy}' AND marketCap > {limit})" for ccy, limit in floors)
     look = timedelta(days=int(cfg["cap"]["lookback_days"]))
     ranges = []
