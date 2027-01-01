@@ -5422,7 +5422,7 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
 
     total is the amount the figure is per share of. Each forward split, a repeat of one within 30 days left out, carries
     the cumulative ratio, the first usable statement count within 400 days, stopping before the next split either way, the
-    running ratios of the changes after it, and the bars on which adjClose fell by its own ratio or rose back, each bar given to the nearest split.
+    running ratios of the changes after it, and the bars since the year end on which adjClose fell by its own ratio, each fall given to the nearest split, or rose back.
     """
     if figure == "grahamNetNet":
         amount = "totalCurrentAssets"
@@ -5496,19 +5496,27 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             WHERE symbol IN (SELECT symbol FROM changes WHERE ratio > 1) AND adjClose > 0 AND isfinite(adjClose)
             GROUP BY symbol, dateEpoch
         ), falls AS (
-            SELECT *, LAG(adj) OVER (PARTITION BY symbol ORDER BY bar) / adj AS fall FROM bars
+            SELECT symbol, bar, LAG(bar) OVER history AS before, LAG(adj) OVER history / adj AS fall
+            FROM bars WINDOW history AS (PARTITION BY symbol ORDER BY bar)
+            QUALIFY GREATEST(fall, 1 / fall) >= sqrt({FIGURE_SPLIT_RATIO}) * (1 - 1e-9)
         ), stepped AS (
-            SELECT s.symbol, s.day, f.bar, f.fall > 1 AS down FROM changes s JOIN falls f USING (symbol)
-            WHERE s.ratio > 1 AND {_figure_distance_sql("GREATEST(f.fall, 1 / f.fall)", "s.ratio")}
+            SELECT k.symbol, k.filing_epoch, k.reported_ccy, s.day, f.bar, f.fall > 1 AS down
+            FROM fy k JOIN changes s ON s.symbol = k.symbol AND s.day > k.filing_epoch AND s.ratio > 1
+                JOIN falls f ON f.symbol = k.symbol AND f.bar > k.filing_epoch
+                    AND f.before >= k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400}
+            WHERE {_figure_distance_sql("GREATEST(f.fall, 1 / f.fall)", "s.ratio")}
                 <= CASE WHEN f.fall > 1 THEN {FIGURE_STEP_ROOM} ELSE sqrt(s.ratio) END * (1 + 1e-9)
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY s.symbol, f.bar ORDER BY abs(s.day - f.bar), s.day) = 1
+            QUALIFY f.fall < 1 OR ROW_NUMBER() OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy, f.bar
+                                                     ORDER BY abs(s.day - f.bar), s.day) = 1
         ), moved AS (
-            SELECT symbol, day, list({{'bar': bar, 'down': down}}) AS moves FROM stepped GROUP BY symbol, day
+            SELECT symbol, filing_epoch, reported_ccy, day, list({{'bar': bar, 'down': down}}) AS moves
+            FROM stepped GROUP BY symbol, filing_epoch, reported_ccy, day
         ), products AS (
             SELECT k.*, s.day, s.next_day, [r / s.reached FOR r IN s.later] AS after, m.moves,
                    product(s.ratio) OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy ORDER BY s.day) AS ratio
             FROM fy k JOIN dated s ON s.symbol = k.symbol AND s.day > k.filing_epoch
-                LEFT JOIN moved m ON m.symbol = s.symbol AND m.day = s.day
+                LEFT JOIN moved m ON m.symbol = k.symbol AND m.filing_epoch = k.filing_epoch
+                    AND m.reported_ccy IS NOT DISTINCT FROM k.reported_ccy AND m.day = s.day
         ), later AS (
             SELECT p.symbol, p.filing_epoch, p.reported_ccy,
                    list({{'day': p.day, 'ratio': p.ratio, 'after': p.after, 'moves': p.moves, 'count':
@@ -5554,8 +5562,9 @@ def figure_lines_sql(figure, px):
                                 [s FOR s IN b.splits IF s.day <= p.trade_epoch + {FIGURE_SPLIT_AHEAD_DAYS * 86400}]) AS steps,
                    [s.ratio FOR s IN steps] AS ratios,
                    flatten([[a / b FOR b IN ratios] FOR a IN ratios]) AS shifts,
-                   list_max([s FOR s IN steps IF s.day <= p.trade_epoch
-                                              OR list_max([m FOR m IN s.moves IF m.bar > p.filing_epoch AND m.bar <= p.trade_epoch]).down]) AS split,
+                   list_min([s.day FOR s IN steps IF s.day > p.trade_epoch AND NOT COALESCE(
+                       list_max([m FOR m IN s.moves IF m.bar <= p.trade_epoch]).down, FALSE)]) AS waiting,
+                   list_max([s FOR s IN steps IF waiting IS NULL OR s.day < waiting]) AS split,
                    p.adjClose < p.{px} AS was_cheap
             FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
                 AND b.reported_ccy IS NOT DISTINCT FROM p.rccy
