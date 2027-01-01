@@ -49,7 +49,7 @@ from data_utils import record_benchmark
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
-from data_utils import load_figure_basis, figure_check_sql, count_figures, figure_check_block
+from data_utils import load_figure_basis, figure_lines_sql, count_figures, figure_check_block
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -298,7 +298,7 @@ def gn_lines_sql(target_date, mktcap_min):
                      END AS gn_px
             FROM br
         ),
-        conv AS ({figure_check_sql("grahamNumber", "gn_px")})
+        conv AS ({figure_lines_sql("grahamNumber", "gn_px")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
