@@ -192,7 +192,7 @@ CASES = {
     # the fall can be anywhere from the year end on, however far off the split's day is. One on the year end's bar is older
     "STEPFAR": ({**PRESPLIT, "moves": [("fy", 20, 20.0), ("fy", 21, 5.0)], "splits": [("entry", 365, 4, 1)]}, IN, 4),
     "STEPOLD": ({"fig": 20.0, "shares": 50e6, "cap": 250e6, "bars": [(days(-3), 10.0, 10.0), (FY, 5.0, 5.0)], "splits": [("entry", 9, 2, 1)],
-                 "later": [("entry", 30, 100e6)]}, IN),
+                 "later": [("entry", 30, 100e6)], "older": {}}, IN),
     # the last such move decides: a doubling earlier in the year doesn't undo a later halving
     "STEPAGAIN": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)],
                    "moves": [("fy", 20, 20.0), ("fy", 30, 15.0), ("fy", 40, 12.0), ("fy", 50, 10.0)], "splits": [("entry", 9, 2, 1)],
@@ -215,9 +215,14 @@ CASES = {
     **{f"STEPSKIP{k}": ({"fig": 60.0, "price": 10.0, "shares": 5e8 / 30, "bars": [(FY, 30.0, 30.0)],
                          "splits": [("entry", 9, new, old), ("entry", 20, 3, 1)], "later": [("entry", 30, n)]}, IN)
        for k, new, old, n in (("UP", 2, 1, 100e6), ("DOWN", 1, 2, 25e6))},
-    # a split before the year end is no candidate, however near the fall
+    # the vendor lists the year in a second currency too: the fall is each row's own, and counts once
+    "STEPTWIN": ({**PRESPLIT, "twin": "AAA", "splits": [("entry", 9, 4, 1)], "later": [("entry", 30, 100e6)]}, IN, 4),
+    # and one that has shown counts, whatever is listed behind it
+    "STEPFIRST": ({"fig": 40.0, "price": 10.0, "shares": 25e6, "bars": [(FY, 20.0, 20.0)], "splits": [("entry", 9, 2, 1), ("entry", 20, 3, 1)],
+                   "later": [("entry", 15, 50e6)]}, IN, 2),
+    # a split before the year end is no candidate, however near the fall, nor through an older fiscal year of the line
     "STEPBEFORE": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "moves": [("fy", 20, 10.0), ("fy", 21, 5.0)],
-                    "splits": [("fy", -60, 21, 10), ("entry", 9, 2, 1)], "later": [("entry", 30, 100e6)]}, IN, 2),
+                    "splits": [("fy", -60, 21, 10), ("entry", 9, 2, 1)], "later": [("entry", 30, 100e6)], "older": {}}, IN, 2),
     # a rise undoes any split's fall, also when it fits a nearer split that has none
     "STEPTRIP": ({"fig": 40.0, "price": 10.0, "shares": 25e6, "cap": 250e6, "bars": [(FY, 10.0, 10.0)], "moves": [("entry", -9, 10.0), ("entry", -5, 5.0)],
                   "splits": [("entry", -3, 5, 2), ("entry", 30, 2, 1)], "later": [("entry", 5, 62.5e6), ("entry", 40, 125e6)]}, IN, 2.5),
@@ -403,6 +408,8 @@ class Source:
         if "older" in s:
             self.fy(sym, s["older"], OLD_FY)
         entry = (day or DAY[self.topic]) + timedelta(days=1)
+        if "twin" in s:
+            self.rows["key_metrics"].append((sym, "FY", fy, ep(fy), s["fig"], s["fig"], s["cap"], 2.0, s["twin"]))
         if "second" in s:
             self.fy(sym, s["second"], fy)
             self.rows["key_metrics"].pop()
@@ -680,6 +687,7 @@ MUTANTS = {
     "the split lost without a statement": (BOTH, [("FROM products p ASOF LEFT JOIN", "FROM products p ASOF JOIN")], "SPLITON: divided by 1.0"),
     "a coming split behind one that hasn't shown": (BOTH, [("waiting IS NULL OR s.day < waiting", "waiting IS NULL OR s.day <> waiting")],
                                                     "STEPSKIPUP: divided by 6.0"),
+    "a shown split lost to one that hasn't": (BOTH, [("waiting IS NULL OR s.day < waiting", "waiting IS NULL OR s.day <= p.trade_epoch")], "STEPFIRST: divided by 1.0"),
     "a coming split behind a consolidation": (BOTH, [("waiting IS NULL OR s.day < waiting", "waiting IS NULL OR s.day <> waiting")],
                                               "STEPSKIPDOWN: divided by 1.5"),
     "a coming split without a step": (BOTH, [("waiting IS NULL OR s.day < waiting", "TRUE")], "SPLITSTILL: divided by 4.0"),
@@ -706,6 +714,10 @@ MUTANTS = {
     "a price a day older": (BOTH, [("f.before >= k.filing_epoch - {FIGURE_CLOSE_DAYS * 86400}", "f.before >= k.filing_epoch - {(FIGURE_CLOSE_DAYS + 1) * 86400}")],
                             "STEPDAY13: divided by 2.0"),
     "a split before the year end takes the fall": (BOTH, [("AND s.day > k.filing_epoch AND s.ratio > 1\n", "AND s.ratio > 1\n")], "STEPBEFORE: divided by 1.0"),
+    "a fall given to one fiscal year": (BOTH, [("PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy, f.bar", "PARTITION BY k.symbol, k.reported_ccy, f.bar")],
+                                        "STEPBEFORE: divided by 1.0"),
+    "moves of another fiscal year": (BOTH, [("m.filing_epoch = k.filing_epoch\n", "TRUE\n")], "STEPOLD: divided by 2.0"),
+    "moves of another currency's row": (BOTH, [("m.reported_ccy IS NOT DISTINCT FROM k.reported_ccy AND m.day", "TRUE AND m.day")], "STEPTWIN: divided by 1.0"),
     "a rise given to one split": (BOTH, [("QUALIFY f.fall < 1 OR ROW_NUMBER()", "QUALIFY ROW_NUMBER()")], "STEPTRIP: divided by 5.0"),
     "rises under 1.5 unread": (BOTH, [(">= sqrt({FIGURE_SPLIT_RATIO}) * (1 - 1e-9)", ">= {FIGURE_SPLIT_RATIO}")], "STEPRISE15: divided by 1.5"),
     "a step from the lower adjClose": (BOTH, [("MAX(adjClose) AS adj", "MIN(adjClose) AS adj")], "STEPBARLOW: divided by 1.0"),
