@@ -204,6 +204,10 @@ CASES = {
                    "later": [("entry", 210, 100e6)]}, IN),
     **{f"STEPRISE{k}": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "moves": [("fy", 20, 10.0), ("fy", 21, 5.0), ("fy", 22, top)],
                          "splits": [("entry", 200, 2, 1)], "later": [("entry", 210, 100e6)]}, IN, 2) for k, top in (("14", 7.0), ("80", 40.0))},
+    # a stray bar at twice the price: nearly always one the vendor left on the old basis, so the return is the split's fall
+    "STEPHIGH": ({"fig": 20.0, "price": 9.5, "shares": 50e6, "bars": [(FY, 10.0, 10.0)],
+                  "moves": [("entry", -12, 10.0), ("entry", -9, 20.0), ("entry", -5, 10.0)], "splits": [("entry", 200, 2, 1)],
+                  "later": [("entry", 210, 100e6)]}, IN, 2),
     # one fall is one split's, the nearest in time and the earlier on a tie, when two ratios are within 10% of it
     "STEPSHARED": ({"fig": 40.0, "price": 10.0, "shares": 25e6, "bars": [(FY, 20.0, 20.0)], "moves": [("fy", 8, 20.0), ("fy", 9, 10.0)],
                     "splits": [("fy", 9, 2, 1), ("entry", 9, 21, 10)], "later": [("fy", 92, 50e6), ("entry", 30, 105e6)]}, IN, 2),
@@ -696,6 +700,8 @@ MUTANTS = {
     "a rise read as closely as a fall": (BOTH, [("ELSE sqrt(s.ratio) END", "ELSE {FIGURE_STEP_ROOM} END")], "STEPSTRAY: divided by 2.0"),
     "a smaller rise": (BOTH, [("ELSE sqrt(s.ratio) END", "ELSE 1.45 END")], "STEPRISE14: divided by 1.0"),
     "any larger rise": (BOTH, [("ELSE sqrt(s.ratio) END", "ELSE CASE WHEN f.fall < 0.7 THEN 1e9 ELSE 1 END END")], "STEPRISE80: divided by 1.0"),
+    "a return from a stray bar unread": (BOTH, [("* (1 - 1e-9)\n        ), stepped", "* (1 - 1e-9)\n                AND NOT COALESCE(fall > 1 AND LAG(adj, 2) OVER history BETWEEN 0.9 * adj AND 1.1 * adj, FALSE)\n        ), stepped")],
+                                         "STEPHIGH: divided by 1.0"),
     "the first step decides": (BOTH, [("list_max([m FOR m", "list_min([m FOR m")], "STEPAGAIN: divided by 1.0"),
     "a step given to every split": (BOTH, [("ORDER BY abs(s.day - f.bar), s.day) = 1", "ORDER BY abs(s.day - f.bar), s.day) > 0")], "STEPSHARED: divided by 4.2"),
     "a step given to the later split": (BOTH, [("abs(s.day - f.bar), s.day)", "s.day DESC)")], "STEPSHARED: divided by 4.2"),

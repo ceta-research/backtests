@@ -820,7 +820,8 @@ carries a figure per old share.
   India on 2026-01-01), since the same signs are nearly always a share issue; and a split after the
   entry day whose closes are already restated, about 20 of 15,800 ranked line-years over both topics'
   markets (OIL.NS in January 2024). The opposite also stays: a figure restated for a split still to
-  come reads too dear, on 203 of those line-years (7181.T in January 2026).
+  come reads too dear, on 203 of the 215,253 line-years read, none of which ranks (7181.T in January
+  2026).
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
