@@ -5420,7 +5420,7 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
     """Load each FY figure's bound, total, shares and year-end prices, even when some are missing.
 
     total is the amount the figure is per share of. Each forward split, a repeat of one within 30 days left out, carries
-    the cumulative ratio and the first usable statement count within 400 days, stopping before the next split.
+    the cumulative ratio and the first usable statement count within 400 days, stopping before the next split either way.
     """
     if figure == "grahamNetNet":
         amount = "totalCurrentAssets"
@@ -5477,16 +5477,19 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
             FROM income_statement WHERE symbol IN (SELECT symbol FROM fy)
                 AND weightedAverageShsOut > 0 AND isfinite(weightedAverageShsOut)
             GROUP BY symbol, dateEpoch
-        ), forward AS (
+        ), changes AS (
             SELECT symbol, dateEpoch::BIGINT AS day, MAX(numerator / denominator)::DOUBLE AS ratio
-            FROM splits_calendar WHERE symbol IN (SELECT symbol FROM fy) AND numerator >= {FIGURE_SPLIT_RATIO} * denominator
-                AND denominator > 0 AND isfinite(numerator)
+            FROM splits_calendar WHERE symbol IN (SELECT symbol FROM fy)
+                AND (numerator >= {FIGURE_SPLIT_RATIO} * denominator OR denominator >= {FIGURE_SPLIT_RATIO} * numerator)
+                AND numerator > 0 AND isfinite(numerator) AND denominator > 0 AND isfinite(denominator)
             GROUP BY symbol, dateEpoch
             QUALIFY COALESCE(day - LAG(day) OVER (PARTITION BY symbol, ratio ORDER BY day) > {FIGURE_SPLIT_REPEAT_DAYS * 86400}, TRUE)
+        ), dated AS (
+            SELECT *, LEAD(day) OVER (PARTITION BY symbol ORDER BY day) AS next_day FROM changes
         ), products AS (
-            SELECT k.*, s.day, product(s.ratio) OVER history AS ratio, LEAD(s.day) OVER history AS next_day
-            FROM fy k JOIN forward s ON s.symbol = k.symbol AND s.day > k.filing_epoch
-            WINDOW history AS (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy ORDER BY s.day)
+            SELECT k.*, s.day, s.next_day,
+                   product(s.ratio) OVER (PARTITION BY k.symbol, k.filing_epoch, k.reported_ccy ORDER BY s.day) AS ratio
+            FROM fy k JOIN dated s ON s.symbol = k.symbol AND s.day > k.filing_epoch AND s.ratio > 1
         ), later AS (
             SELECT p.symbol, p.filing_epoch, p.reported_ccy,
                    list({{'day': p.day, 'ratio': p.ratio, 'count':
@@ -5520,7 +5523,7 @@ def _figure_distance_sql(a, b):
 def figure_lines_sql(figure, px):
     """Restate the figure in both currencies for splits it still omits, then test the statement bound (METHODOLOGY.md,
     the figure on the price's share basis)."""
-    # When distances tie or are all NULL, the tuple minima pick the earliest day and the smallest factor.
+    # On a tie the tuple minima pick the earliest day, the larger fall and the smaller division.
     return f"""
         WITH basis AS (
             SELECT p AS line, b.bound,
@@ -5528,11 +5531,13 @@ def figure_lines_sql(figure, px):
                    CASE WHEN b.shares > 0 AND isfinite(b.shares) THEN b.shares END AS by_statement,
                    CASE WHEN p.adjClose > 0 AND isfinite(p.adjClose) THEN b.year_adj / p.adjClose END AS fell,
                    CASE WHEN b.total > 0 AND isfinite(b.total) THEN b.total / p.{figure} END AS inferred,
-                   list_prepend({{'day': p.filing_epoch, 'ratio': 1::DOUBLE, 'count': NULL::DOUBLE}}, b.splits) AS steps,
+                   list_prepend({{'day': p.filing_epoch, 'ratio': 1::DOUBLE, 'count': NULL::DOUBLE}},
+                                [s FOR s IN b.splits IF s.day <= p.trade_epoch + {FIGURE_SPLIT_AHEAD_DAYS * 86400}]) AS steps,
                    [s.ratio FOR s IN steps] AS ratios,
+                   flatten([[a / b FOR b IN ratios] FOR a IN ratios]) AS moves,
                    list_max([s FOR s IN steps IF s.day <= p.trade_epoch]) AS passed,
-                   [s FOR s IN b.splits IF s.day > p.trade_epoch
-                                      AND s.day <= p.trade_epoch + {FIGURE_SPLIT_AHEAD_DAYS * 86400}] AS ahead
+                   [s FOR s IN steps IF s.day > p.trade_epoch] AS ahead,
+                   p.adjClose < p.{px} AS was_cheap
             FROM priced p LEFT JOIN figure_basis b ON b.symbol = p.symbol AND b.filing_epoch = p.filing_epoch
                 AND b.reported_ccy IS NOT DISTINCT FROM p.rccy
         ), matched AS (
@@ -5541,13 +5546,13 @@ def figure_lines_sql(figure, px):
                              FOR s IN list_prepend(passed, ahead)])[3] AS split,
                    CASE WHEN list_min([LEAST({_figure_distance_sql("(inferred * q)", "by_cap")},
                                              {_figure_distance_sql("(inferred * q)", "by_statement")})
-                                       FOR q IN ratios]) <= {FIGURE_COUNT_ROOM} * (1 + 1e-9)
+                                       FOR q IN moves]) <= {FIGURE_COUNT_ROOM} * (1 + 1e-9)
                         THEN inferred ELSE base_count END AS own_count
             FROM basis
         ), current_counts AS (
-            SELECT *, COALESCE(split.count, GREATEST(by_statement, by_cap *
-                       CASE WHEN isfinite(fell) AND fell >= sqrt(split.ratio) THEN split.ratio ELSE 1 END)) AS today,
-                   [split.ratio / r FOR r IN ratios IF r <= split.ratio] AS factors
+            SELECT *, [split.ratio / r FOR r IN ratios IF r <= split.ratio] AS factors,
+                   COALESCE(split.count, GREATEST(by_statement, by_cap *
+                       list_min([({_figure_distance_sql("COALESCE(fell, 1)", "r")}, -r, r) FOR r IN factors])[3])) AS today
             FROM matched
         ), adjusted AS (
             SELECT *, CASE WHEN today > 0 AND own_count > 0 THEN today / own_count END AS growth,
@@ -5556,18 +5561,18 @@ def figure_lines_sql(figure, px):
                    restated * CASE WHEN split_ratio > 1 THEN today ELSE base_count END AS implied
             FROM current_counts
         )
-        SELECT line.* REPLACE (restated AS {figure}, line.{px} / split_ratio AS {px}), split_ratio,
+        SELECT line.* REPLACE (restated AS {figure}, line.{px} / split_ratio AS {px}), split_ratio, was_cheap,
                COALESCE(implied > {FIGURE_MAX_MULTIPLE} * bound * (1 + 1e-9), FALSE) AS ruled_out,
                bound IS NULL OR implied IS NULL AS unchecked
         FROM adjusted"""
 
 
 def count_figures(con, lines, figure_px):
-    """Count discounts before deduplication, using the original figure only for the restated count."""
+    """Count discounts before deduplication; a restated line counts when its price was below the figure as it came."""
     ctes, params = lines
     return con.execute(ctes + f"""
         SELECT COUNT(*) FILTER (WHERE ruled_out), COUNT(*) FILTER (WHERE unchecked),
-               (SELECT COUNT(*) FROM conv WHERE split_ratio > 1 AND adjClose < {figure_px} * split_ratio)
+               (SELECT COUNT(*) FROM conv WHERE split_ratio > 1 AND was_cheap)
         FROM conv WHERE adjClose < {figure_px}
     """, params).fetchone()
 
