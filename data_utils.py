@@ -5431,7 +5431,7 @@ def load_figure_basis(client, con, figure, sym_filter_sql, verbose=False):
     elif figure == "grahamNumber":
         amount, others = "totalStockholdersEquity", []
         value = """CASE WHEN i.same_ccy AND isfinite(i.netIncome) AND i.netIncome <> 0 AND b.amount <> 0
-                        THEN sqrt(22.5 * GREATEST(b.amount, 0) * GREATEST(i.netIncome, 0)) END"""
+                        THEN sqrt(22.5 * GREATEST(i.netIncome, 0) * GREATEST(b.amount, 0)) END"""
         total = "bound"
     else:
         raise ValueError(f"No statement bound for {figure}")
@@ -5538,7 +5538,7 @@ def figure_check_sql(figure, px):
                              FOR s IN list_prepend(passed, ahead)])[3] AS split,
                    CASE WHEN list_min([LEAST({_figure_distance_sql("(inferred * q)", "by_cap")},
                                              {_figure_distance_sql("(inferred * q)", "by_statement")})
-                                       FOR q IN ratios]) <= {FIGURE_COUNT_ROOM}
+                                       FOR q IN ratios]) <= {FIGURE_COUNT_ROOM} * (1 + 1e-9)
                         THEN inferred ELSE base_count END AS own_count
             FROM basis
         ), current_counts AS (
