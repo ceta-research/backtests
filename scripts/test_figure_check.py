@@ -63,8 +63,8 @@ CASES = {
     # in the calendar can be up to a year after the entry, and counts then only once the price has fallen with it. With
     # no statement since, a fall from the year-end close says the count rose
     "SPLITON": ({**SPLIT4}, IN, 4),
-    "SPLITYEAR": ({**PRESPLIT, "splits": [("entry", 365, 4, 1)]}, IN, 4),
-    "SPLITOVER": ({**PRESPLIT, "splits": [("entry", 366, 4, 1)]}, IN),
+    "SPLITYEAR": ({**PRESPLIT, "moves": [("entry", -2, 20.0)], "splits": [("entry", 365, 4, 1)]}, IN, 4),
+    "SPLITOVER": ({**PRESPLIT, "moves": [("entry", -2, 20.0)], "splits": [("entry", 366, 4, 1)]}, IN),
     "SPLITLATE": ({**PRESPLIT, "price": 20.0, "splits": [("entry", 1, 4, 1)]}, IN),
     # 9104.T a year before its split: the statement already counts the new shares, the price doesn't
     "SPLITSTILL": ({**PRESPLIT, "price": 20.0, "shares": 100e6, "splits": [("entry", 1, 4, 1)],
@@ -93,6 +93,8 @@ CASES = {
     "SPLITUNDER": ({"price": 3.0, "splits": [("fy", 9, 149, 100)], "later": [("fy", 92, 149e6)]}, IN),
     "REVERSE": ({"cap": 2e9, "splits": [("fy", 9, 1, 4)]}, OUT),
     "SPLITREV": ({**PRESPLIT, "splits": [("fy", 9, 1, 4), ("entry", 0, 4, 1)]}, IN, 4),
+    # a split and then the consolidation that undoes it, both passed: nothing is left to divide by, whatever the market did
+    "UNDONE": ({**PRESPLIT, "splits": [("fy", 9, 4, 1), ("fy", 99, 1, 4)]}, IN),
     "REVAHEAD": ({**PRESPLIT, "price": 10.5, "splits": [("fy", 9, 1, 4), ("entry", 9, 4, 1)], "later": [("entry", 30, 100e6)]}, IN),
     # two splits of 2:1, one listed on two days, and a second one the price hasn't followed yet
     "SPLITTWO": ({**PRESPLIT, "splits": [("fy", 9, 2, 1), ("entry", 0, 2, 1)]}, IN, 4),
@@ -103,8 +105,6 @@ CASES = {
     "MIXED": ({"fig": 60.0, "shares": 100e6 / 6, "bars": [(FY, 30.0, 30.0)], "splits": [("fy", 9, 2, 1), ("fy", 19, 3, 1)]}, IN, 6),
     "REPEAT31": ({**PRESPLIT, "splits": [("fy", 9, 2, 1), ("fy", 40, 2, 1)]}, IN, 4),
     "SPLITNEXT": ({**PRESPLIT, "splits": [("fy", 9, 4, 1), ("entry", 99, 10, 1)]}, IN, 4),
-    # 2 and 8 are as near to a fall of 4: the split the price has passed counts, not the coming one
-    "SPLITEVEN": ({**PRESPLIT, "splits": [("fy", 9, 2, 1), ("entry", 5, 4, 1)]}, IN, 2),
     # 7846.T: one split of 3:1 listed on two days, and the count rose 2.85 times
     "SPLITLISTED": ({"fig": 30.0, "shares": 100e6 / 3, "bars": [(FY, 15.0, 15.0)],
                      "splits": [("fy", 9, 3, 1), ("fy", 10, 3, 1)], "later": [("fy", 92, 95e6)]}, IN, 3),
@@ -142,7 +142,7 @@ CASES = {
     "LATER400": ({**SPLIT4, "later": [("entry", 400, 25e6)]}, IN),
     "LATER401": ({**SPLIT4, "later": [("entry", 401, 25e6)]}, IN, 4),
     **{f"LATERPAST{k}": ({"fig": 20.0, "shares": 50e6, "price": 10.0, "bars": [(FY, 10.0, 10.0)],
-                          "splits": [("fy", 9, 2, 1), ("entry", 20, 4, 1)], "later": [("entry", after, 200e6)]}, IN, want)
+                          "splits": [("fy", 9, 2, 1), ("entry", 20, 4, 1)], "later": [("entry", after, 100e6)]}, IN, want)
        for k, after, want in (("", 20, 1), ("BEFORE", 19, 2))},
     # shares that are no number: the next statement counts
     **{f"LATER{k}": ({**AFTER_CLOSES, "splits": [("fy", 60, 4, 1)], "later": [("fy", 92, v), ("fy", 184, 100e6)]}, IN, 4)
@@ -164,6 +164,35 @@ CASES = {
     # a consolidation after the entry takes the count back: the statement past it says nothing of the split
     "THENBACK": ({**SPLIT4, "splits": [("entry", 0, 4, 1), ("entry", 20, 1, 4)], "later": [("entry", 30, 25e6)]}, IN, 4),
     "BACKHALF": ({**SPLIT4, "splits": [("entry", 0, 4, 1), ("entry", 20, 2, 3)], "later": [("entry", 30, 49e6)]}, IN, 4),
+    # the vendor restates that statement for changes of a later year too: FGR.PA's figure counts the split, DD's doesn't
+    "LATERUP": ({"splits": [("fy", 9, 3, 1), ("fy", 640, 2, 1)], "later": [("fy", 92, 200e6)]}, IN),
+    "LATERDOWN": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "splits": [("fy", 9, 2, 1), ("fy", 640, 1, 10)],
+                   "later": [("fy", 92, 10e6)]}, IN, 2),
+    # the limit reads the count without them: ten times it would be over
+    "LATERTEN": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "splits": [("fy", 9, 2, 1), ("fy", 640, 10, 1)],
+                  "later": [("fy", 92, 1e9)]}, IN, 2),
+    # a later change explains a count only when it fits: 2.6 is as near to 1 x 2 as to 2, and the split stands
+    "LATERSAME": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "splits": [("fy", 9, 2, 1), ("fy", 640, 2, 1)],
+                   "later": [("fy", 92, 130e6)]}, IN, 2),
+    # 4 is 1 x 4 as well as 2 x 2: the smaller division
+    "LATERTIE": ({"splits": [("fy", 9, 2, 1), ("fy", 640, 2, 1), ("fy", 800, 2, 1)], "later": [("fy", 92, 400e6)]}, IN),
+    # a figure that counts a consolidation still to come isn't divided: it is too high for the price, and the limit says so
+    "CONSOLAHEAD": ({"splits": [("entry", 9, 1, 10)], "cap": 1e10}, OUT),
+    # a count that fits as it is isn't explained by them: 1.2 is nearer to 2 x 2/3 than to 1
+    "LATERFITS": ({"splits": [("fy", 9, 2, 1), ("fy", 640, 2, 3)], "later": [("fy", 92, 120e6)]}, IN),
+    # a coming split counts once adjClose moves by its ratio in one step: not in a slow fall, and not when it moves back
+    "SLOWFALL": ({"fig": 20.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "moves": [("entry", -9, 7.0), ("entry", -5, 5.6)],
+                  "splits": [("entry", 200, 2, 1)]}, IN),
+    "STEPBACK": ({"fig": 20.0, "price": 10.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "moves": [("entry", -12, 10.0), ("entry", -9, 5.0), ("entry", -5, 10.0)],
+                  "splits": [("entry", 200, 2, 1)], "later": [("entry", 210, 100e6)]}, IN),
+    "STEPLATE": ({"fig": 20.0, "price": 10.0, "shares": 50e6, "bars": [(FY, 10.0, 10.0)], "moves": [("entry", 1, 5.0)],
+                  "splits": [("entry", 200, 2, 1)], "later": [("entry", 210, 100e6)]}, IN),
+    **{f"STEP{k}": ({"fig": 20.0, "shares": 50e6, "cap": c * 50e6, "bars": [(FY, c, c)], "splits": [("entry", 9, 2, 1)]}, IN, want)
+       for k, c, want in (("110", 11.0, 2), ("111", 11.1, 1), ("91", 5 * 2 / 1.1, 2), ("90", 9.0, 1))},
+    # of two bars on a day the higher adjClose that is a number, and a bar without one is no step
+    **{f"STEPBAR{k}": ({**PRESPLIT, "bars": [(FY, 20.0, v), (FY, 20.0, 20.0)], "splits": [("entry", 9, 4, 1)]}, IN, 4)
+       for k, v in (("LOW", 5.0), ("INF", INF), ("NAN", NAN))},
+    "STEPZERO": ({**PRESPLIT, "moves": [("entry", -2, 0.0)], "splits": [("entry", 9, 4, 1)]}, IN, 4),
     # a calendar row that is no split doesn't come between
     **{f"JUNK{k}": ({**SPLIT4, "splits": [("entry", 0, 4, 1), ("entry", 20, new, old)], "later": [("entry", 30, 25e6)]}, IN)
        for k, new, old in (("ZERO", 0, 1), ("INF", 1, INF), ("NAN", 1, NAN), ("TOPNAN", NAN, 1))},
@@ -605,19 +634,24 @@ MUTANTS = {
     "a statement on the next split's day": (BOTH, [("n.day < p.next_day", "n.day <= p.next_day")], "LATERPAST: divided by 2.0"),
     "no statement in the day before the next split": (BOTH, [("n.day < p.next_day", "n.day < p.next_day - 86400")], "LATERPASTBEFORE: divided by 1.0"),
     "the split lost without a statement": (BOTH, [("FROM products p ASOF LEFT JOIN", "FROM products p ASOF JOIN")], "SPLITON: divided by 1.0"),
-    "a coming split without a fall": (BOTH, [("FOR s IN list_prepend(passed, ahead)])[3]", "FOR s IN [COALESCE(list_max(ahead), passed)]])[3]")],
-                                      "SPLITSTILL: divided by 4.0"),
-    "no coming split": (BOTH, [("FOR s IN list_prepend(passed, ahead)", "FOR s IN [passed]")], "SPLITYEAR: divided by 1.0"),
+    "a coming split without a step": (BOTH, [("OR list_sum([m.down FOR m IN s.moves IF m.bar <= p.trade_epoch]) > 0", "OR TRUE")], "SPLITSTILL: divided by 4.0"),
+    "a step after the entry": (BOTH, [(" IF m.bar <= p.trade_epoch]) > 0", "]) > 0")], "STEPLATE: divided by 2.0"),
+    "a step back unread": (BOTH, [("WHEN fall > 1 THEN 1 ELSE -1 END", "WHEN fall > 1 THEN 1 ELSE 0 END")], "STEPBACK: divided by 2.0"),
+    "a step within 1.09": (BOTH, [("FIGURE_STEP_ROOM = 1.1", "FIGURE_STEP_ROOM = 1.09")], "STEP110: divided by 1.0"),
+    "a step within 1.12": (BOTH, [("FIGURE_STEP_ROOM = 1.1", "FIGURE_STEP_ROOM = 1.12")], "STEP111: divided by 2.0"),
+    "no bar before the first day": (BOTH, [("(FIGURE_SPLIT_AHEAD_DAYS + FIGURE_CLOSE_DAYS) * 86400", "FIGURE_SPLIT_AHEAD_DAYS * 86400")], "SPLITYEAR: divided by 1.0"),
+    "a step from the lower adjClose": (BOTH, [("MAX(e.adjClose) AS adj", "MIN(e.adjClose) AS adj")], "STEPBARLOW: divided by 1.0"),
+    "a step from an infinite adjClose": (BOTH, [("e.adjClose > 0 AND isfinite(e.adjClose)", "e.adjClose > 0")], "STEPBARINF: divided by 1.0"),
+    "a step from a zero adjClose": (BOTH, [("e.adjClose > 0 AND isfinite(e.adjClose)", "isfinite(e.adjClose)")], "STEPZERO: divided by 1.0"),
+    "no coming split": (BOTH, [("OR list_sum([m.down FOR m IN s.moves IF m.bar <= p.trade_epoch]) > 0", "OR FALSE")], "SPLITYEAR: divided by 1.0"),
     "the first split passed": (BOTH, [("list_max([s FOR s", "list_min([s FOR s")], "SPLITTWO: divided by 1.0"),
-    "a split on the entry day to come": (BOTH, [("IF s.day <= p.trade_epoch]", "IF s.day < p.trade_epoch]")], "CLOSESDAY: divided by 1.0"),
-    "a split the day after passed": (BOTH, [("IF s.day <= p.trade_epoch]", "IF s.day <= p.trade_epoch + 86400]")], "SPLITSTILL: divided by 4.0"),
-    "a tie to the coming split": (BOTH, [("s.day, s)", "-s.day, s)")], "SPLITEVEN: divided by"),
-    "nearness by logarithms": (BOTH, [("THEN GREATEST({a} / {b}, {b} / {a}) END", "THEN abs(ln({a}) - ln({b})) + 1 END")], "SPLITEVEN: divided by"),
+    "a split on the entry day to come": (BOTH, [("IF s.day <= p.trade_epoch\n", "IF s.day < p.trade_epoch\n")], "CLOSESDAY: divided by 1.0"),
+    "a split the day after passed": (BOTH, [("IF s.day <= p.trade_epoch\n", "IF s.day <= p.trade_epoch + 86400\n")], "SPLITSTILL: divided by 4.0"),
     "the figure's count from the cap": (BOTH, [("THEN inferred ELSE base_count END AS own_count", "THEN base_count ELSE base_count END AS own_count")],
                                         "CAPOFF: divided by 4.0"),
     "the figure's count at any distance": (BOTH, [("THEN inferred ELSE base_count END AS own_count", "THEN inferred ELSE inferred END AS own_count")],
                                            "OWN126: divided by 1.0"),
-    "the figure's count beside one of the counts": (BOTH, [("FOR q IN moves])", "FOR q IN [1::DOUBLE]])")], "FIGONLY: divided by 1.0"),
+    "the figure's count beside one of the counts": (BOTH, [("FOR q IN shifts])", "FOR q IN [1::DOUBLE]])")], "FIGONLY: divided by 1.0"),
     "the figure's count beside the cap's only": (BOTH, [('{_figure_distance_sql("(inferred * q)", "by_statement")}', "NULL")], "CAPOFF: divided by 4.0"),
     "the figure's count beside the statement's only": (BOTH, [('LEAST({_figure_distance_sql("(inferred * q)", "by_cap")},', "LEAST(NULL,")],
                                                        "CAPOWN: divided by 1.0"),
@@ -626,15 +660,23 @@ MUTANTS = {
     "receivables in full": ((NET,), [("0.75 * COALESCE(b.netReceivables", "1.0 * COALESCE(b.netReceivables")], "AMTSUM: divided by 1.0"),
     "inventory in full": ((NET,), [("0.5 * COALESCE(b.inventory", "1.0 * COALESCE(b.inventory")], "AMTSUM: divided by 1.0"),
     "debts left in": ((NET,), [(" - b.totalLiabilities END", " - 0 * b.totalLiabilities END")], "AMTSUM: divided by 1.0"),
-    "every split applied": (BOTH, [("[split.ratio / r FOR r IN ratios IF r <= split.ratio]", "[split.ratio]")],
+    "every split applied": (BOTH, [("[split.ratio / s.ratio FOR s IN steps IF s.day <= split.day AND s.ratio <= split.ratio]", "[split.ratio]")],
                             "LATER1: divided by 4.0"),
-    "products instead of the splits left": (BOTH, [("[split.ratio / r FOR r IN ratios IF r <= split.ratio]", "[r FOR r IN ratios IF r <= split.ratio]")],
+    "products instead of the splits left": (BOTH, [("[split.ratio / s.ratio FOR s IN steps IF s.day <= split.day AND s.ratio <= split.ratio]", "[s.ratio FOR s IN steps IF s.day <= split.day AND s.ratio <= split.ratio]")],
                                             "SPLITLEFT: divided by 2.0"),
-    "a tie to the larger ratio": ((NET,), [("\"r\")}, r) FOR r IN factors", "\"r\")}, -r) FOR r IN factors"), ("FOR r IN factors])[2]", "FOR r IN factors])[2] * -1")],
+    "a tie to the larger ratio": ((NET,), [('"r")}, r, 1::DOUBLE)', '"r")}, -r, 1::DOUBLE)'), ("chosen[2] AS split_ratio", "abs(chosen[2]) AS split_ratio")],
                                   "LATER2: divided by 4.0"),
+    "a tie with later changes to the larger ratio": (BOTH, [('"(r * a)")}, r, a)', '"(r * a)")}, -r, a)'), ("chosen[2] AS split_ratio", "abs(chosen[2]) AS split_ratio")],
+                                                     "LATERTIE: divided by 2.0"),
+    "later changes unread": (BOTH, [("FOR a IN split.after]", "FOR a IN [1::DOUBLE]]")], "LATERUP: divided by 3.0"),
+    "later changes that don't fit": (BOTH, [(" AND further[1] <= {FIGURE_COUNT_ROOM} * (1 + 1e-9)", "")], "LATERSAME: divided by 1.0"),
+    "a change after the split in use": (BOTH, [("IF s.day <= split.day AND s.ratio", "IF s.ratio")], "CONSOLAHEAD: in"),
+    "later changes counted from the start": (BOTH, [("[r / s.reached FOR r IN s.later]", "s.later")], "LATERUP: divided by 3.0"),
+    "later changes in a count that fits": (BOTH, [("WHEN nearest[1] > {FIGURE_COUNT_ROOM} * (1 + 1e-9)", "WHEN nearest[1] > 1")], "LATERFITS: divided by 2.0"),
+    "the limit on the count with later changes": (BOTH, [("THEN today / chosen[3] ELSE", "THEN today ELSE")], "LATERTEN: out"),
     "the limit before the division": (BOTH, [("restated * CASE WHEN split_ratio > 1", "line.{figure} * CASE WHEN split_ratio > 1")], "SPLITON: out"),
-    "the old count after the division": (BOTH, [("WHEN split_ratio > 1 THEN today ELSE base_count END AS implied", "WHEN split_ratio > 1 THEN base_count ELSE"
-                                                 " base_count END AS implied")], "BADSPLIT: in"),
+    "the old count after the division": (BOTH, [("THEN today / chosen[3] ELSE base_count END AS implied", "THEN base_count ELSE base_count END AS implied")],
+                                         "BADSPLIT: in"),
     "the price-unit figure undivided": (BOTH, [("line.{px} / split_ratio AS {px}", "line.{px} AS {px}")], "SPLITON: price over figure"),
     "the divided price test after the dedup": (BOTH, [("AS price_to_{f}\n        FROM conv", "AS price_to_{f}\n        FROM conv -- "),
                                                      ("WHERE adjClose < {f}_px AND", "\n        WHERE adjClose < {f}_px * split_ratio AND"),
@@ -651,14 +693,15 @@ MUTANTS = {
     "a split on the year end": (BOTH, [("s.day > k.filing_epoch", "s.day >= k.filing_epoch")], "SPLITFY: divided by 4.0"),
     "splits over 1.5 only": (BOTH, [("numerator >= {FIGURE_SPLIT_RATIO}", "numerator > {FIGURE_SPLIT_RATIO}")], "SPLITHALF: divided by 1.0"),
     "splits from 1.49": (BOTH, [("FIGURE_SPLIT_RATIO = 1.5", "FIGURE_SPLIT_RATIO = 1.49")], "SPLITUNDER: divided by"),
-    "a reverse split": (BOTH, [(" AND s.ratio > 1", "")], "REVAHEAD: divided by 4.0"),
+    "no consolidation in the running ratio": (BOTH, [(" AND s.day > k.filing_epoch\n", " AND s.day > k.filing_epoch AND s.ratio > 1\n")],
+                                              "UNDONE: divided by 4.0"),
     "a statement past a consolidation": (BOTH, [(" OR denominator >= {FIGURE_SPLIT_RATIO} * numerator", "")], "THENBACK: divided by 1.0"),
     "a statement past one of 1.5": (BOTH, [("OR denominator >= {", "OR denominator > {")], "BACKHALF: divided by 1.0"),
     "a zero numerator": (BOTH, [("AND numerator > 0 AND isfinite(numerator)", "AND isfinite(numerator)")], "JUNKZERO: divided by 4.0"),
     "a denominator that is no number": (BOTH, [(" AND isfinite(denominator)", "")], "JUNKNAN: divided by 4.0"),
-    "restated counts one way only": (BOTH, [("flatten([[a / b FOR b IN ratios] FOR a IN ratios]) AS moves", "ratios AS moves")], "FIGDONE: divided by 4.0"),
-    "restated counts from the year end only": (BOTH, [("flatten([[a / b FOR b IN ratios] FOR a IN ratios]) AS moves",
-                                                       "flatten([ratios, [1 / r FOR r IN ratios]]) AS moves")], "FIGPART: divided by 3.0"),
+    "restated counts one way only": (BOTH, [("flatten([[a / b FOR b IN ratios] FOR a IN ratios]) AS shifts", "ratios AS shifts")], "FIGDONE: divided by 4.0"),
+    "restated counts from the year end only": (BOTH, [("flatten([[a / b FOR b IN ratios] FOR a IN ratios]) AS shifts",
+                                                       "flatten([ratios, [1 / r FOR r IN ratios]]) AS shifts")], "FIGPART: divided by 3.0"),
     "every later split": (BOTH, [(" IF s.day <= p.trade_epoch + {FIGURE_SPLIT_AHEAD_DAYS * 86400}]", "]")], "FIGFAR: in"),
     "the lower adjClose of the day": (BOTH, [("THEN e.adjClose ELSE 0 END)) AS bar", "THEN -e.adjClose ELSE 0 END)) AS bar")], "SPLITBARS: divided by 1.0"),
     "an infinite adjClose first": (BOTH, [("CASE WHEN isfinite(e.adjClose) THEN e.adjClose ELSE 0 END", "e.adjClose")], "SPLITBARINF: divided by 1.0"),

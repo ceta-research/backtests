@@ -812,12 +812,15 @@ carries a figure per old share.
   README has them per market.
 - **Nothing in one number tells:** the closes, the cap, the statement's share count and the figure
   are restated each on its own. Japan's 2026 rows have new share counts in the statement beside an
-  old figure, cap and close. ZYDUSWELL.NS (5 for 1 in September 2025) has restated closes and an old
-  figure and cap. TATACOMM.NS in 2001 was restated in full and then fell by half in the market.
+  old figure, cap and close. A first statement after a split can carry a later split too: 8316.T's
+  count for late 2024 is doubled for its 2 for 1 of September 2026. ZYDUSWELL.NS (5 for 1 in
+  September 2025) has restated closes and an old figure and cap. TATACOMM.NS in 2001 was restated in
+  full and then fell by half in the market.
 - **Still missed:** a split `splits_calendar` doesn't list (TATAINVEST.NS, 10 for 1 in 2025, 4th in
   India on 2026-01-01), since the same signs are nearly always a share issue; and a split after the
   entry day whose closes are already restated, about 20 of 15,800 ranked line-years over both topics'
-  markets (OIL.NS in January 2024).
+  markets (OIL.NS in January 2024). The opposite also stays: a figure restated for a split still to
+  come reads too dear, on 203 of those line-years (7181.T in January 2026).
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its
