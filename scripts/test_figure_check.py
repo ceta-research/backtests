@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Offline check that graham-net-net and graham-number leave out a line whose per-share figure its own statements
-rule out (data_utils.load_figure_basis, figure_check_sql; no network).
+"""Offline check that graham-net-net and graham-number put a per-share figure on the price's share basis after a split,
+and leave out a line whose figure its own statements rule out (data_utils.load_figure_basis, figure_check_sql; no network).
+
+A figure still per old share is divided by the splits it doesn't count, before the limit, the price test and the
+ranking: the shares today (the first statement after the split, or the closes' fall without one) over the shares the
+figure was computed on, to the nearest split.
 
 A figure per share times a share count can't exceed what the statements hold: total current assets for the NCAV,
 sqrt(22.5 x net income x equity) for the Graham Number. The count is market cap over the year-end close, or
-weightedAverageShsOut without a close; after a split the price followed, the larger of the first times the split and
-the second. Over 3x rules the line out; a line with neither count stays and
-is counted as unchecked. Each case is one line of a made-up warehouse that the topic's own fetch and screen read. Every
+weightedAverageShsOut without a close; for a divided figure, the shares today. Over 3x rules the line out;
+a line with neither count stays and is counted as unchecked. Each case is one line of a made-up warehouse that the topic's own fetch and screen read. Every
 mutant of data_utils.py or of a topic must trip a check, and not by an error.
 
 Usage:
