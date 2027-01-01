@@ -778,8 +778,7 @@ lines first. Five causes:
   assets, from a wrong entry (SOHO's $7.3 billion of inventory) or a fund's portfolio that the
   total leaves out (DGS.TO, ENS.TO);
 - the figure and the price are on different split bases: after a reverse split the figure is
-  often exactly 10, 15 or 20 times too high (WHLR), after a forward split it stays per old
-  share (8766.T, 15 for 1 in September 2026), or the price was restated for a spin-off
+  often exactly 10, 15 or 20 times too high (WHLR), or the price was restated for a spin-off
   (Altria's early rows);
 - the figure is right for the company's ordinary share but the line is a preference line or
   another share class with its own price (Bombardier's and Intact's preferred, Swire B, Swatch
@@ -797,11 +796,32 @@ counts per market. These are counts of picks, not of what they did to the return
 rerun can show.
 
 The check can't see a figure wrong by less than its limit leaves room for. 1468.HK's NCAV is 5
-times too high on its 2018 row and stays, and so does a line that split 2 or 3 for 1 since its
-year end: on 2026-12-28 that was 14 of the 30 names on the live Japanese Graham number screen. It also
-misses a larger split that `splits_calendar` doesn't list (TATAINVEST.NS, 10 for 1 in 2025), and
-one where the vendor restated the year-end close but not the cap (ZYDUSWELL.NS, 5 for 1 in
-September 2025).
+times too high on its 2018 row and stays.
+
+**graham-net-net and graham-number: figures per old share after a split (fixed 2027-01, committed
+results not yet rerun).** After a forward split FMP can keep the year's `grahamNumber` and
+`grahamNetNet` per old share while the price is per new one, so the line looks cheaper by the
+split's ratio. On 2026-12-28, 14 of the 30 names on the live Japanese Graham number screen had split
+2 or 3 for 1 since their year end (7242.T, 9104.T, 1925.T), and on 2026-12-29 the Japanese net-net
+screen held 6 such lines, up to 10 for 1 (7500.T). Both screens now divide the figure by a split it
+doesn't count yet (METHODOLOGY.md, Filing and Selection Rules). On those days no name on either list
+carries a figure per old share.
+- **Mostly a defect of recent rows:** the vendor restates the figure in time. Of the picks the
+  committed files name, 26 in graham-number and 1 in graham-net-net had split by less than 4 for 1
+  between the year end and the entry day, and 4 of the 27 still had the old figure. graham-number's
+  README has them per market.
+- **Nothing in one number tells:** the closes, the cap, the statement's share count and the figure
+  are restated each on its own. Japan's 2026 rows have new share counts in the statement beside an
+  old figure, cap and close. A first statement after a split can carry a later split too: 8316.T's
+  count for late 2024 is doubled for its 2 for 1 of September 2026. ZYDUSWELL.NS (5 for 1 in
+  September 2025) has restated closes and an old figure and cap. TATACOMM.NS in 2001 was restated in
+  full and then fell by half in the market.
+- **Still missed:** a split `splits_calendar` doesn't list (TATAINVEST.NS, 10 for 1 in 2025, 4th in
+  India on 2026-01-01), since the same signs are nearly always a share issue; and a split after the
+  entry day whose closes are already restated, about 20 of 15,800 ranked line-years over both topics'
+  markets (OIL.NS in January 2024). The opposite also stays: a figure restated for a split still to
+  come reads too dear, on 203 of the 215,253 line-years read, none of which ranks (7181.T in January
+  2026).
 
 **cash-conversion: a 10-name minimum per CCC bucket (2026-10).** It had no minimum book size,
 so a bucket of 1-5 names was reported as a portfolio. After the XETRA/SIX listing rules its

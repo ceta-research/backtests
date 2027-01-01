@@ -9,7 +9,7 @@ currency or no fresh rate, or a depositary receipt across currencies, drops out)
 must be above 0.50 and below NCAV, and market cap above the leg's net-net floor. The listing rules
 and the same-security dedup apply as in the backtest.
 
-The screen leaves out a line when its statements rule out its NCAV per share.
+The screen adjusts NCAV per share if it still uses pre-split shares and drops lines the statements rule out.
 
 The backtest rebalances on April 1. On another day the screen shows what a rebalance would pick from
 that day's filings. On top of the backtest's book the screen drops the picks that aren't ordinary

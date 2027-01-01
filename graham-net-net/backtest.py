@@ -13,7 +13,7 @@ Screen: adjClose at rebalance date < grahamNetNet from the latest available FY f
   It restates NCAV in the price's unit (pence x100, point-in-time USDxxx FX across
   currencies). No currency, no fresh rate or a depositary receipt across currencies
   drops the line.
-  The screen leaves out a line when its statements rule out its NCAV per share.
+  The screen adjusts NCAV per share if it still uses pre-split shares and drops lines the statements rule out.
 
 Portfolio: All qualifying stocks, equal weight, max 30. Cash if < 5 qualify.
 Rebalancing: Annual (April), 2001-2025.
@@ -52,7 +52,7 @@ from data_utils import record_benchmark
 from data_utils import query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable_prices, get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, LtpExits, add_exit_method_arg, utc_epoch
 from data_utils import campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map
 from data_utils import RunWindow, typed_if_empty, PRICES_CACHE_COLUMNS, LagRule, LAG_RULES_V3_LISTED
-from data_utils import load_figure_basis, figure_check_sql, count_figures, figure_check_block
+from data_utils import load_figure_basis, figure_lines_sql, count_figures, figure_check_block
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -171,7 +171,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
         metrics_cache(symbol, grahamNetNet, marketCap, currentRatio, reportedCurrency, filing_epoch, avail_epoch)
-        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, year_adj, next_count, splits)
+        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, total, year_close, year_adj, splits)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose) + index
 
@@ -339,7 +339,7 @@ def ncav_lines_sql(target_date, mktcap_min):
                      END AS ncav_px
             FROM br
         ),
-        conv AS ({figure_check_sql("grahamNetNet")})
+        conv AS ({figure_lines_sql("grahamNetNet", "ncav_px")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 
