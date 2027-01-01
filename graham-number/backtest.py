@@ -11,7 +11,7 @@ Signal: price < Graham Number (sqrt(22.5 × EPS × BVPS)), market cap filter
   It restates the Graham Number in the price's unit (pence x100, point-in-time USDxxx FX
   across currencies). No currency, no fresh rate or a depositary receipt across currencies
   drops the line.
-  The screen leaves out a line when its statements rule out its Graham Number.
+  The screen adjusts the Graham Number if it still uses pre-split shares and drops lines the statements rule out.
 Portfolio: Top 30 by deepest discount (price/GN ratio), equal weight. Cash if < 10 qualify.
 Rebalancing: Annual (January), 2000-2025.
 
@@ -131,7 +131,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         universe(symbol VARCHAR)
         ccy_map(symbol, currency, is_adr)  -- profile.currency (adjClose's unit), profile.isAdr
         metrics_cache(symbol, grahamNumber, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
-        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, year_close, year_adj, next_count, splits)
+        figure_basis(symbol, filing_epoch, reported_ccy, shares, bound, total, year_close, year_adj, splits)
         fx_cache(ccy, fx_epoch, per_usd)
         prices_cache(symbol, trade_epoch, adjClose)
 
@@ -298,7 +298,7 @@ def gn_lines_sql(target_date, mktcap_min):
                      END AS gn_px
             FROM br
         ),
-        conv AS ({figure_check_sql("grahamNumber")})
+        conv AS ({figure_check_sql("grahamNumber", "gn_px")})
     """
     return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]
 

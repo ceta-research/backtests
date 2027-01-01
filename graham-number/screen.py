@@ -9,7 +9,7 @@ fresh rate, or a depositary receipt across currencies, drops out). The adjusted 
 positive and below the Graham Number, and market cap above the leg's floor. The listing rules and
 the same-security dedup apply as in the backtest.
 
-The screen leaves out a line when its statements rule out its Graham Number.
+The screen adjusts the Graham Number if it still uses pre-split shares and drops lines the statements rule out.
 
 The backtest rebalances on January 1. On another day the screen shows what a rebalance would pick
 from that day's filings.
