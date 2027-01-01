@@ -1360,7 +1360,7 @@ def graham_results_failures():
                     zeros = {p["rebalance_date"]: 0 for p in got[1]["period_data"]}
                     clean = {"total": 0, "by_period": zeros}
                     block = got[1].pop("figure_check", None)
-                    if block != {"max_multiple": 3.0, "ruled_out": clean, "unchecked": clean}:
+                    if block != {"max_multiple": 3.0, "ruled_out": clean, "unchecked": clean, "restated": clean}:
                         out.append(f"{topic} {ex}: expected a clean figure check on every entry date, got {block}")
                     if got[0] != got[1]:
                         out.append(f"{topic} {ex}: main()'s results changed from {GRAHAM_MAIN}'s")

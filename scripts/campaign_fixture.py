@@ -219,7 +219,8 @@ def rows_graham(src, figure):
     """)
     src.execute("""CREATE OR REPLACE TABLE balance_sheet AS
         SELECT symbol, period, date, dateEpoch, reportedCurrency, amount AS totalCurrentAssets, amount AS totalAssets,
-               amount AS totalStockholdersEquity FROM graham_fy""")
+               amount AS totalStockholdersEquity, amount AS cashAndShortTermInvestments, 0::DOUBLE AS netReceivables,
+               0::DOUBLE AS inventory, 0::DOUBLE AS totalLiabilities FROM graham_fy""")
     src.execute("""CREATE OR REPLACE TABLE income_statement AS
         SELECT symbol, period, date, dateEpoch, reportedCurrency, NULL::DATE AS filingDate,
                shares AS weightedAverageShsOut, amount / 22.5 AS netIncome FROM graham_fy""")
@@ -235,9 +236,8 @@ def graham_cache(con, figure):
     """figure_basis for a test that builds the screen's caches directly: every figure within its bound."""
     con.execute(f"""CREATE TABLE figure_basis AS
         SELECT symbol, filing_epoch, reportedCurrency AS reported_ccy, 1::DOUBLE AS shares,
-               greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS year_close,
-               NULL::DOUBLE AS year_adj, NULL::DOUBLE AS next_count,
-               NULL::STRUCT(day BIGINT, ratio DOUBLE, count DOUBLE)[] AS splits
+               greatest(max({figure}), 0)::DOUBLE AS bound, NULL::DOUBLE AS total, NULL::DOUBLE AS year_close,
+               NULL::DOUBLE AS year_adj, NULL::STRUCT(day BIGINT, ratio DOUBLE, count DOUBLE)[] AS splits
         FROM metrics_cache GROUP BY 1, 2, 3""")
 
 
