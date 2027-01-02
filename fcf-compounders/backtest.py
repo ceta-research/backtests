@@ -29,21 +29,25 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
+from data_utils import load_floor_fx
+from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
+                        get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        record_benchmark,
                          remove_price_oscillations, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
-                       get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
+                       get_risk_free_rate, floor_rules)
 
 # --- Signal parameters ---
 FCF_GROWTH_YEARS_MIN = 4   # At least 4 out of 5 years with FCF growth
@@ -52,35 +56,56 @@ ROIC_MIN = 0.15            # Return on invested capital > 15%
 OPM_MIN = 0.15             # Operating profit margin > 15%
 MAX_STOCKS = 30
 MIN_STOCKS = 10
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1
 
-# Exchanges with known data quality issues - excluded from global run
-EXCLUDED_PRESETS = {
-    "brazil",       # SAO: adjClose split artifacts
-    "australia",    # ASX: adjClose split artifacts
-    "france",       # PAR: pipeline gap (1 FY symbol in warehouse)
-    "nyse",         # Covered by "us" preset
-    "nasdaq",       # Covered by "us" preset
-}
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("germany", ["XETRA"]),
+    ("uk", ["LSE"]),
+    ("canada", ["TSX"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("japan", ["JPX"]),
+    ("korea", ["KSC"]),
+    ("switzerland", ["SIX"]),
+    ("sweden", ["STO"]),
+    ("norway", ["OSL"]),
+    ("taiwan", ["TAI"]),
+    ("thailand", ["SET"]),
+    ("singapore", ["SES"]),
+    ("southafrica", ["JNB"]),
+    ("saudi", ["SAU"]),
+    ("israel", ["TLV"]),
+    # ASX, SAO excluded: adjClose split artifacts
+    # PAR excluded: gap in annual filings
+]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
+leg_rules = floor_rules
+
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None, win=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         universe(symbol VARCHAR)
-        cashflow_cache(symbol, freeCashFlow, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnInvestedCapital, marketCap, filing_epoch, period, avail_epoch)
+        cashflow_cache(symbol, freeCashFlow, reportedCurrency, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnInvestedCapital, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
+    win = win if win is not None else RunWindow.typed()
     # Campaign listing rule; sym_filter_sql carries it (the screen skips `universe`).
     listing_cond = campaign_listing_condition(exchanges)
     listing_and = f" AND {listing_cond}" if listing_cond else ""
@@ -114,17 +139,17 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     # symbol -> ISIN (+ live, home-currency flags) for screen_stocks' same-security dedup, every leg.
     load_isin_map(client, con, exchanges, sym_filter_sql, verbose=verbose)
 
-    # 2. Cash flow statement (need 6+ FY filings for 5-year growth window)
+    # 2. Cash flow statement for six fiscal years in the same currency
     queries = [
         ("cashflow_cache", f"""
-            SELECT symbol, freeCashFlow, dateEpoch as filing_epoch, period
+            SELECT symbol, freeCashFlow, reportedCurrency, dateEpoch as filing_epoch, period
             FROM cash_flow_statement
             WHERE period = 'FY'
               AND freeCashFlow IS NOT NULL
               AND {sym_filter_sql}
         """, "cash flow statement (FCF history)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnInvestedCapital, marketCap,
+            SELECT symbol, returnOnInvestedCapital, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -145,13 +170,17 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 4. Prices (only at rebalance dates + 10-day window)
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -178,6 +207,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -185,56 +215,28 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, guard=None):
     """Screen for FCF compounders: consistent multi-year FCF growth + quality.
 
     Computes 5-year FCF growth consistency score from FY cash flow statements.
     Returns list of (symbol, market_cap) tuples sorted by ROIC DESC.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
+    With figures=True each tuple also includes the number of FCF growth years and ROIC.
     """
     target_epoch = utc_epoch(target_date)
 
-    candidates = """
-        WITH ranked_fcf AS (
-            SELECT symbol, freeCashFlow, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, freeCashFlow DESC NULLS LAST) AS rn
+    candidates = f"""
+        WITH cf AS (
+            SELECT symbol, freeCashFlow, filing_epoch, reportedCurrency
             FROM cashflow_cache
             WHERE avail_epoch <= ?
         ),
-        -- Get the most recent 6 filings (need 6 to compute 5 YoY changes)
-        recent_fcf AS (
-            SELECT symbol, freeCashFlow, filing_epoch, rn
-            FROM ranked_fcf
-            WHERE rn <= 6
-        ),
-        -- Compute YoY growth for each pair of consecutive filings
-        fcf_growth AS (
-            SELECT
-                curr.symbol,
-                curr.freeCashFlow AS curr_fcf,
-                prev.freeCashFlow AS prev_fcf,
-                curr.rn
-            FROM recent_fcf curr
-            JOIN recent_fcf prev ON curr.symbol = prev.symbol AND curr.rn = prev.rn - 1
-        ),
-        -- Aggregate: count growth years, check all positive
-        fcf_stats AS (
-            SELECT
-                symbol,
-                COUNT(*) AS total_pairs,
-                SUM(CASE WHEN curr_fcf > prev_fcf AND prev_fcf > 0 THEN 1 ELSE 0 END) AS growth_years,
-                MIN(curr_fcf) AS min_fcf,
-                MIN(prev_fcf) AS min_prev_fcf
-            FROM fcf_growth
-            GROUP BY symbol
-            HAVING COUNT(*) >= 5
-        ),
-        -- Quality filters from latest filings
+        {year_chain_sql("cf", ("freeCashFlow",), "freeCashFlow DESC NULLS LAST", 5)},
         km AS (
-            SELECT symbol, returnOnInvestedCapital, marketCap, filing_epoch,
+            SELECT symbol, returnOnInvestedCapital, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnInvestedCapital DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnInvestedCapital DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
@@ -244,32 +246,41 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
             FROM ratios_cache
             WHERE avail_epoch <= ?
         )
-        SELECT fs.symbol, km.marketCap, fs.growth_years,
-               km.returnOnInvestedCapital AS roic
-        FROM fcf_stats fs
-        JOIN km ON fs.symbol = km.symbol AND km.rn = 1
-        JOIN fr ON fs.symbol = fr.symbol AND fr.rn = 1
-        WHERE fs.growth_years >= ?
-          AND fs.min_fcf > 0
-          AND fs.min_prev_fcf > 0
+        SELECT c.symbol, km.marketCap, c.prior_guard, km.returnOnInvestedCapital AS roic,
+            c.freeCashFlow_1, c.freeCashFlow_2, c.freeCashFlow_3, c.freeCashFlow_4, c.freeCashFlow_5,
+            CASE WHEN c.freeCashFlow_0 > c.freeCashFlow_1 AND c.freeCashFlow_1 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_1 > c.freeCashFlow_2 AND c.freeCashFlow_2 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_2 > c.freeCashFlow_3 AND c.freeCashFlow_3 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_3 > c.freeCashFlow_4 AND c.freeCashFlow_4 > 0 THEN 1 ELSE 0 END
+          + CASE WHEN c.freeCashFlow_4 > c.freeCashFlow_5 AND c.freeCashFlow_5 > 0 THEN 1 ELSE 0 END AS growth_years
+        FROM year_chain c
+        JOIN km ON c.symbol = km.symbol AND km.rn = 1
+        JOIN fr ON c.symbol = fr.symbol AND fr.rn = 1
+        WHERE c.freeCashFlow_0 > 0
           AND km.returnOnInvestedCapital > ?
           AND fr.operatingProfitMargin > ?
-          AND km.marketCap > ?
+          AND isfinite(km.marketCap) AND km.marketCap > ? * floor_fx(km.reportedCurrency, {target_epoch})
+    """
+    params = [target_epoch, target_epoch, target_epoch, ROIC_MIN, OPM_MIN, mktcap_min]
+    picks = guarded_sql("prior_guard", candidates) + """
+        AND growth_years >= ?
+        AND freeCashFlow_1 > 0 AND freeCashFlow_2 > 0 AND freeCashFlow_3 > 0
+        AND freeCashFlow_4 > 0 AND freeCashFlow_5 > 0
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
         SELECT symbol, marketCap, growth_years, roic
-        FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
+        FROM ({isin_dedup_sql(picks, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY roic DESC, symbol
         LIMIT ?
-    """, [target_epoch, target_epoch, target_epoch,
-          FCF_GROWTH_YEARS_MIN, ROIC_MIN, OPM_MIN, mktcap_min, MAX_STOCKS]).fetchall()
+    """, params + [FCF_GROWTH_YEARS_MIN, MAX_STOCKS]).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run FCF Compounders backtest. Returns list of period result dicts."""
     results = []
 
@@ -277,7 +288,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             spy_return = get_benchmark_return(con, benchmark_symbol, entry_date, exit_date,
@@ -466,7 +477,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     """Run backtest for a single exchange set. Returns output dict or None."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
 
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
     mktcap_label = f"{mktcap_threshold/1e9:.0f}B" if mktcap_threshold >= 1e9 else f"{mktcap_threshold/1e6:.0f}M"
     signal_desc = (f"FCF grew {FCF_GROWTH_YEARS_MIN}+/5yr, all FCF>0, "
                    f"ROIC > {ROIC_MIN*100:.0f}%, OPM > {OPM_MIN*100:.0f}%, "
@@ -481,10 +492,13 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard(
+        "lines with positive FCF that pass the ROIC, operating margin and market-cap tests, "
+        "before same-security deduplication", years=5)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("  No data available. Skipping.")
@@ -499,7 +513,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                             verbose=verbose, offset_days=offset_days,
-                            benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method)
+                            benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"  Backtest completed in {bt_time:.0f}s")
 
@@ -544,7 +558,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
@@ -589,35 +604,10 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("germany", ["XETRA"]),
-            ("uk", ["LSE"]),
-            ("canada", ["TSX"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("japan", ["JPX"]),
-            ("korea", ["KSC"]),
-            ("switzerland", ["SIX"]),
-            ("sweden", ["STO"]),
-            ("norway", ["OSL"]),
-            ("taiwan", ["TAI"]),
-            ("thailand", ["SET"]),
-            ("singapore", ["SES"]),
-            ("southafrica", ["JNB"]),
-            ("saudi", ["SAU"]),
-            ("israel", ["TLV"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         offset_days = 0 if args.no_next_day else 1
 
-        for preset_name, preset_exchanges in presets_to_run:
-            if preset_name in EXCLUDED_PRESETS:
-                print(f"\nSkipping {preset_name} - excluded (data quality)")
-                continue
-
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ad-hoc: 52-week-low quality, US, quarterly. Compare portfolio sizes 10/20/30.
+"""Ad-hoc: 52-week-low quality, US, quarterly. Compare portfolio sizes 10/15/20/30.
 
 Fetches data once, re-screens at each size for an apples-to-apples comparison.
 Answers the YouTube comment: "can you do this on 10 stocks instead of 30."
@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backtest as bt
 from cr_client import CetaResearch
-from data_utils import LagRule, LtpExits, add_exit_method_arg
+from data_utils import LagRule, LtpExits, add_exit_method_arg, fiscal_year_pair_guard
 
 EXCHANGES = ["NYSE", "NASDAQ", "AMEX"]
 SIZES = [10, 15, 20, 30]
@@ -27,6 +27,7 @@ rebalance_dates = bt.generate_rebalance_dates(2002, 2025, "quarterly",
                                               months=bt.DEFAULT_REBALANCE_MONTHS)
 print("Fetching US data once...")
 lag = LagRule(bt.LAG_RULES)
+guard = fiscal_year_pair_guard(bt.COUNTED_LINES)
 con = bt.fetch_data_via_api(cr, EXCHANGES, rebalance_dates, verbose=False, lag=lag)
 mktcap = bt.get_mktcap_threshold(EXCHANGES)
 rfr = bt.get_risk_free_rate(EXCHANGES, None)
@@ -39,7 +40,7 @@ for n in SIZES:
     ltp = LtpExits(cr, con, local=True, verbose=False) if exit_method != "drop" else None
     results = bt.run_backtest(con, rebalance_dates, mktcap, use_costs=True,
                               verbose=False, offset_days=1, benchmark_symbol="SPY",
-                              ltp=ltp, exit_method=exit_method)
+                              ltp=ltp, exit_method=exit_method, guard=guard)
     valid = [r for r in results if r["portfolio_return"] is not None and r["spy_return"] is not None]
     port = [r["portfolio_return"] for r in valid]
     spy = [r["spy_return"] for r in valid]
@@ -50,6 +51,7 @@ for n in SIZES:
     final_strat = 10000 * (1 + p["total_return"])
     final_spy = 10000 * (1 + b["total_return"])
     summary[n] = {
+        "prior_year_guard": guard.block(),
         "lag_rule": lag.block(),
         "n_periods": len(valid),
         "avg_stocks": round(avg_stocks, 1),

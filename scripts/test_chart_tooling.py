@@ -8,12 +8,14 @@
               legend prints the recorded CAGR in percent, and its annual bars show the series in percent.
   5 PAIRS     pairs-screening's and pairs-cointegration's generators run from the repo alone.
   6 PATHS     pairs-cointegration's backtest, screen and charts read and write the repo's tracked files.
-  7 CLASSIFY  classify_chart_bug reads the repo it sits in and reports a hand-checked event topic as
-              NO_BENCH_LINE where it would have said NO_BENCH_LABEL, and nowhere else.
-  8 REPO      on this repo, every topic keeps the verdict BASE's classifier gives it, except the five event
-              topics, which move from NO_BENCH_LABEL to NO_BENCH_LINE.
+  7 CLASSIFY  classify_chart_bug reads the repo it sits in, on a stock Python, and gives each made-up topic in
+              FAKE_REPOS its verdict: the hand-checked topics, the US keys, a benchmark series in fractions or
+              with years missing, dict names, failed markets, stale files the charts read, and
+              files of one market each.
+  8 REPO      on this repo, every topic keeps the verdict BASE's classifier gives it, except those in MOVED, and
+              each topic in GAINED has a row.
   9 ZSCORE    pairs-cointegration's screen scores a pair at its fitted line as z = 0 and one spread_std above
-              it as z = 1, both for the committed file (residual stats, spread_mean 0) and for a fresh run's
+              it as z = 1, both for the February 2026 file (residual stats, spread_mean 0) and for a fresh run's
               (spread_mean = mean of price_a - beta * price_b, which OLS makes the intercept).
 
 Every mutant must fail a check. Offline; writes only under a temp dir. Run from the repo root:
@@ -35,10 +37,17 @@ import tempfile
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chart_record import ROOT, run_topics, use_chart_utils   # noqa: E402
+from chart_record import ROOT, run_stock_python, run_topics, use_chart_utils   # noqa: E402
 
 BASE = "b782251"   # the classifier before NO_BENCH_LINE
-CAR_TOPICS = {"beat-streaks", "earnings-surprise", "post-earnings-dip", "pre-earnings", "upgrade-cluster"}
+MOVED = {   # topic: the verdict BASE's classifier gets wrong
+    **dict.fromkeys(["beat-streaks", "earnings-surprise", "post-earnings-dip", "pre-earnings", "upgrade-cluster"],
+                    "NO_BENCH_LINE"),
+    **dict.fromkeys(["defensive-quality", "dividend-sustainability", "graham-timing", "low-debt", "pairs-zscore"],
+                    "OK"),
+}
+# BASE prints no row for these. Their verdict isn't pinned: a rerun turns STALE_RESULTS into OK.
+GAINED = {"dcf-discount", "etf-concentration", "etf-crowding", "etf-underowned", "magic-formula", "piotroski", "qarp"}
 SCREENING_CSV = os.path.join(ROOT, "pairs-screening", "results", "candidate_pairs.csv")
 COINTEGRATED_CSV = os.path.join(ROOT, "pairs-cointegration", "results", "cointegrated_pairs.csv")
 
@@ -249,9 +258,9 @@ def path_failures(sources=None):
         candidates = {(r["symbol_a"], r["symbol_b"]) for r in csv.DictReader(fh)}
     with open(COINTEGRATED_CSV) as fh:
         pairs = [(r["symbol_a"], r["symbol_b"]) for r in csv.DictReader(fh)]
-    if (len(candidates), len(pairs)) != (2579, 516) or not set(pairs) <= candidates:
+    if not pairs or not set(pairs) <= candidates:   # test_pairs_cointegration.py checks the READMEs' counts
         out.append(f"PATHS: {len(pairs)} cointegrated pairs from {len(candidates)} candidates, "
-                   f"{len(set(pairs) - candidates)} not among them; the README says 516 of 2,579")
+                   f"{len(set(pairs) - candidates)} not among them")
     return out
 
 
@@ -262,11 +271,11 @@ def zscore_failures(src=None):
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "compute_current_zscore")
     env = {}
     exec(compile(ast.Module([fn], []), SC, "exec"), env)
-    with open(COINTEGRATED_CSV) as fh:
-        pair = next(csv.DictReader(fh))
-    beta, c, sd = float(pair["hedge_ratio"]), float(pair["intercept"]), float(pair["spread_std"])
+    beta, c, sd = 1.037188, -8.1239, 0.5939
+    pair = {"symbol_a": "CNOB", "symbol_b": "UCBI", "hedge_ratio": str(beta), "intercept": str(c),
+            "spread_std": str(sd)}   # strings, as csv.DictReader gives them
     out = []
-    for name, row in (("committed", pair), ("fresh", {**pair, "spread_mean": pair["intercept"]})):
+    for name, row in (("February 2026", {**pair, "spread_mean": "0.0"}), ("fresh", {**pair, "spread_mean": str(c)})):
         for off, want in ((0.0, 0.0), (sd, 1.0)):
             con = duckdb.connect()
             con.execute("CREATE TABLE prices (symbol VARCHAR, trade_date DATE, adjClose DOUBLE)")
@@ -284,7 +293,8 @@ def zscore_failures(src=None):
 # 7, 8 -------------------------------------------------------------------------------------------------
 
 def classifier(src, root):
-    """classify_chart_bug from `src`, sitting at root/scripts/."""
+    """classify_chart_bug from `src`, sitting at root/scripts/, on this repo's chart_utils."""
+    use_chart_utils(os.path.join(ROOT, CU))
     return load(write(os.path.join(root, "scripts", "classify_chart_bug.py"), src), "classify_chart_bug_under_test")
 
 
@@ -308,30 +318,125 @@ def verdicts(src, root):
     return table
 
 
-AFFECTED = {"exchange_comparison.json": {"US_MAJOR": {"benchmark_name": "S&P 500"}, "NSE": {"benchmark_name": "Sensex"}}}
-HARDCODED = "def chart_cumulative(data):\n    return data['US_MAJOR']['spy']\n"
-FAKE_TOPICS = {   # topic: (generate_charts.py, verdict)
-    "pre-earnings": ("import matplotlib\n", "NO_BENCH_LINE"),
-    "other-event": ("import matplotlib\n", "NO_BENCH_LABEL"),
-    "upgrade-cluster": (HARDCODED, "WRONG_SERIES"),
-}
+def market(values=(), start=2000, field="spy", **more):
+    """A results entry whose benchmark returned `values` a year from `start`; `...` leaves a year's field out."""
+    rows = [{"year": start + i, "portfolio": 1.0, **({} if v is ... else {field: v})} for i, v in enumerate(values)]
+    return {"annual_returns": rows, **more}
+
+
+LOCAL = {"US_MAJOR": {"benchmark_name": "S&P 500"}, "NSE": {"benchmark_name": "Sensex"}}
+FRACTIONS = [0.10, 0.11, 0.12, 0.13, 0.14, 0.15]
+PLUS = {"AMEX+NASDAQ+NYSE": market(FRACTIONS, field="benchmark"),   # 0.4 points apart: the same to 2 dp unscaled
+        "NSE": market([v + 0.004 for v in FRACTIONS], field="benchmark")}
+STALE = {"US_MAJOR": market([2, 4, 6]), "NSE": market([4, 6], start=2001, benchmark_name="Sensex")}
+FAILED = {"US_MAJOR": market([5, 7], error="no data"), "NYSE": market(), "us": market([2, 4]), "NSE": market([5, 7]),
+          "JPX": market([2, 4], error="no data"), "LSE": market([2, 4], error="no data")}
+
+
+def one_market(universe, values, **more):
+    """A results file that holds one market."""
+    return {"universe": universe, **market(values, **more)}
+
+
+US, INDEX = [2, 4, 6], [5, 7, 9]
+US_FILE, US_RERUN = one_market("US_MAJOR", US), one_market("US_MAJOR", [2, 4, 6.02])
+NSE_ON_US, NSE_ON_INDEX = one_market("NSE", US), one_market("NSE", INDEX)
+ALL_SP500 = {"US_MAJOR": market(US), "NSE": market(US)}
+
+PLOTS = "import matplotlib\n"
+LABELLED = "from chart_utils import benchmark_label\n"
+READS = 'load("exchange_comparison.json")\n'
+SP500 = "label = 'S&P 500'\n"
+US_LINE = "def chart_cumulative(data):\n    return data['US_MAJOR']['spy']\n"
+
+# {topic: (exchange_comparison.json or {file name: contents}, generate_charts.py, verdict, None for no row)}
+FAKE_REPOS = [
+    {
+        "pre-earnings": (LOCAL, PLOTS, "NO_BENCH_LINE"),
+        "other-event": (LOCAL, PLOTS, "NO_BENCH_LABEL"),
+        "upgrade-cluster": (LOCAL, US_LINE, "WRONG_SERIES"),
+        "pairs-zscore": (LOCAL, SP500, "OK"),
+        "other-pairs": (LOCAL, SP500, "MISLABEL"),
+        "legend": (LOCAL, "from chart_utils import benchmark_legend\n" + SP500, "OK"),
+        "plus-key": (PLUS, LABELLED, "OK"),
+        "plus-key-line": (PLUS, US_LINE.replace("US_MAJOR", "AMEX+NASDAQ+NYSE"), "WRONG_SERIES"),
+        "null-year": ({"US_MAJOR": market([None, 2, 3]), "NSE": market([1.2, 2, 3])}, LABELLED, None),
+        "omitted-year": ({"US_MAJOR": market([..., 2, 3]), "NSE": market([1.2, 2, 3])}, LABELLED, None),
+        "null-year-local": ({"US_MAJOR": market([None, 2, 3]), "NSE": market([1.2, 2, 4])}, LABELLED, "OK"),
+        "zero-year": ({"US_MAJOR": market([0.0, 2, 3]), "NSE": market([1.2, 2, 3])}, LABELLED, "OK"),
+        "no-shared-year": ({"US_MAJOR": market([2, 3]), "NSE": market([4, 5], start=2010)}, LABELLED, None),
+        "dict-name": ({"NSE": {"benchmark": {"name": "Sensex"}}}, LABELLED, "OK"),
+        "dict-symbol": ({"TAI": {"benchmark": {"symbol": "^TWII"}}}, LABELLED, "OK"),
+        "dict-nameless": ({"NSE": {"benchmark": {"cagr": 7.1}}}, LABELLED, None),
+        "name-over-dict": ({"XETRA": {"benchmark_name": "DAX", "benchmark": {"name": "S&P 500"}}}, LABELLED, "OK"),
+        "spy-with-symbol": ({"PAR": {"benchmark_name": "S&P 500 (SPY)"}}, LABELLED, None),
+        "failed-name": ({"PAR": {"benchmark_name": "CAC 40", "error": "no data"}}, LABELLED, None),
+        "failed-file": ({"universe": "PAR", "benchmark_name": "CAC 40", "error": "no data"}, LABELLED, None),
+        "us-name": ({"US_MAJOR": {"benchmark": {"name": "NASDAQ 100"}}}, LABELLED, None),
+        "local-file": ({"universe": "PAR", "benchmark_name": "CAC 40"}, LABELLED, "OK"),
+        "us-file": ({"universe": "US_MAJOR", "benchmark_name": "NASDAQ 100"}, LABELLED, None),
+        "failed-markets": (FAILED, READS + LABELLED, "OK"),
+        "failed-and-stale": ({**FAILED, "US_MAJOR": market([2, 4], error="no data")}, READS + LABELLED,
+                             "OK"),
+        "unpriced-markets": ({"US_MAJOR": market([2, 4]), "NSE": market([5, 7]), "JPX": market(), "LSE": market()},
+                             READS + LABELLED, "OK"),
+        "stale": ({**STALE, "JPX": market([4, 6], start=2001)}, READS + SP500, "STALE_RESULTS"),
+        "stale-tie": ({**STALE, "JPX": market([9, 9], start=2001)}, READS.replace('"', "'") + SP500,
+                      "STALE_RESULTS"),
+        "short-local": ({"US_MAJOR": market([2, 4, 6, 8]), "NSE": market([5, 7], start=2002)}, LABELLED, "OK"),
+        "unread-stale": ({**STALE, "JPX": market([4, 6], start=2001)}, LABELLED, "OK"),
+        "comment-stale": ({**STALE, "JPX": market([4, 6], start=2001)},
+                          "# exchange_comparison.json is an old run\n" + LABELLED, "OK"),
+        "one-market-stale": ({"exchange_comparison.json": ALL_SP500, "us.json": US_FILE, "nse.json": NSE_ON_INDEX},
+                             READS + LABELLED, "STALE_RESULTS"),
+        "one-market-local": ({"us.json": US_FILE, "nse.json": NSE_ON_INDEX}, LABELLED, "OK"),
+        "one-market-spy": ({"us.json": US_FILE, "nse.json": NSE_ON_US}, LABELLED, None),
+        "one-market-short": ({"us.json": US_FILE, "nse.json": one_market("NSE", US[1:], start=2001)}, LABELLED, None),
+        "one-market-no-shared-year": ({"us.json": US_FILE, "nse.json": one_market("NSE", INDEX, start=2010)},
+                                      LABELLED, None),
+        "one-market-first-run": ({"us_a.json": US_FILE, "us_b.json": US_RERUN, "nse.json": NSE_ON_US}, LABELLED, None),
+        "one-market-second-run": ({"us_a.json": US_RERUN, "us_b.json": US_FILE, "nse.json": NSE_ON_US}, LABELLED, None),
+        "one-market-no-us": ({"nse.json": NSE_ON_INDEX}, LABELLED, None),
+        "one-market-us-failed": ({"us.json": {**US_FILE, "error": "no data"}, "nse.json": NSE_ON_INDEX},
+                                 LABELLED, None),
+        "one-market-us-empty": ({"us.json": US_FILE, "us_empty.json": one_market("US_MAJOR", []),
+                                 "nse.json": NSE_ON_INDEX}, LABELLED, "OK"),
+        "one-market-amex": ({"amex.json": one_market("AMEX", US), "us.json": US_RERUN}, LABELLED, None),
+        "one-market-global": ({"global.json": one_market("Global", US), "us.json": US_RERUN}, LABELLED, None),
+        "one-market-beside-comparison": ({"exchange_comparison.json": {"US_MAJOR": market(US)},
+                                          "nse.json": NSE_ON_INDEX}, LABELLED, None),
+        "comparison-beside-us-file": ({"exchange_comparison.json": ALL_SP500, "us.json": US_RERUN}, LABELLED, None),
+    },
+    {"pairs-zscore": (LOCAL, SP500 + US_LINE, "WRONG_SERIES")},
+]
 
 
 def classify_failures(src):
     out = []
-    with tempfile.TemporaryDirectory() as tmp:
-        root = getattr(classifier(src, tmp), "ROOT", None)
-        if os.path.normpath(str(root)) != os.path.normpath(tmp):
-            out.append(f"CLASSIFY: ROOT is {root!r}, not the repo the script sits in")
-        for topic, (charts, _) in FAKE_TOPICS.items():
-            for name, body in AFFECTED.items():
-                write(os.path.join(tmp, topic, "results", name), json.dumps(body))
-            write(os.path.join(tmp, topic, "generate_charts.py"), charts)
-        got = verdicts(src, tmp)
-    for topic, (_, want) in FAKE_TOPICS.items():
-        if got.get(topic) != want:
-            out.append(f"CLASSIFY: {topic} reports {got.get(topic)}, want {want}")
+    for topics in FAKE_REPOS:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = getattr(classifier(src, tmp), "ROOT", None)
+            if os.path.normpath(str(root)) != os.path.normpath(tmp):
+                out.append(f"CLASSIFY: ROOT is {root!r}, not the repo the script sits in")
+            for topic, (results, charts, _) in topics.items():
+                files = results if all(k.endswith(".json") for k in results) else {"exchange_comparison.json": results}
+                for name, contents in files.items():
+                    write(os.path.join(tmp, topic, "results", name), json.dumps(contents))
+                write(os.path.join(tmp, topic, "generate_charts.py"), charts)
+            got = verdicts(src, tmp)
+        out += [f"CLASSIFY: {topic} reports {got.get(topic)}, want {want}"
+                for topic, (_, _, want) in topics.items() if got.get(topic) != want]
     return out
+
+
+def stock_python_failures(src):
+    """The script runs by path on a Python with no site packages."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in (CU, "data_utils.py"):
+            os.symlink(os.path.join(ROOT, name), os.path.join(tmp, name))
+        script = write(os.path.join(tmp, "scripts", "classify_chart_bug.py"), src)
+        run = run_stock_python(script)
+    return [f"CLASSIFY: exits {run.returncode} on a stock Python: {run.stderr[-300:]}"] if run.returncode else []
 
 
 def repo_failures(src):
@@ -340,12 +445,11 @@ def repo_failures(src):
     if base.returncode:
         return [f"REPO: can't read the classifier at {BASE}: {base.stderr.strip()}"]
     before, after = verdicts(base.stdout, ROOT), verdicts(src, ROOT)
-    want = {t: ("NO_BENCH_LINE" if t in CAR_TOPICS and v == "NO_BENCH_LABEL" else v) for t, v in before.items()}
+    want = {**before, **MOVED}
     out = [f"REPO: {t} reports {after.get(t)}, want {want.get(t)} ({BASE}: {before.get(t)})"
-           for t in sorted(set(want) | set(after)) if want.get(t) != after.get(t)]
-    if sorted(t for t, v in after.items() if v == "NO_BENCH_LINE") != sorted(CAR_TOPICS):
-        out.append(f"REPO: NO_BENCH_LINE isn't the five event topics: {sorted(CAR_TOPICS)}")
-    return out
+           for t in sorted((set(want) | set(after)) - GAINED) if want.get(t) != after.get(t)]
+    return out + [f"REPO: {t} reports {after.get(t)}, want OK or STALE_RESULTS"
+                  for t in sorted(GAINED) if after.get(t) not in ("OK", "STALE_RESULTS")]
 
 
 # Mutants ----------------------------------------------------------------------------------------------
@@ -378,6 +482,9 @@ BT = "pairs-cointegration/backtest.py"
 SC = "pairs-cointegration/screen.py"
 CL = "scripts/classify_chart_bug.py"
 CASH = "cash-conversion/generate_charts.py"
+ONE_MARKET = 'market_entries({str(d["universe"]): d} if "universe" in d else d)'
+SERIES = "_benchmark_series(entry).items()"   # what the classifier's bench_series reads
+DIFFERS = "all(series_differ(bench_series(v), us) for us in references)"
 OLD_CONTENT = '"..", "ts-content-creator", "content", "_current", '
 
 MUTANTS = [   # (name, file, old, new, check of the mutated source)
@@ -451,6 +558,85 @@ MUTANTS = [   # (name, file, old, new, check of the mutated source)
     ("classifier checks its allowlist first", CL, "def classify(topic):\n",
      'def classify(topic):\n    if topic in NO_BENCH_LINE:\n        return "NO_BENCH_LINE", []\n', classify_failures),
     ("classifier drops one CAR topic", CL, '    "upgrade-cluster": CAR_BARS,\n', "", repo_failures),
+    ("classifier without the repo root on its path", CL, "sys.path.insert(0, ROOT)", "pass", stock_python_failures),
+    ("classifier has no US-only topics", CL, "US_ONLY = {", "US_ONLY = {} and {", classify_failures),
+    ("classifier reads US-only topics first", CL, "def classify(topic):\n",
+     'def classify(topic):\n    if topic in US_ONLY:\n        return "OK", []\n', classify_failures),
+    ("classifier calls every topic US-only", CL, 'return "MISLABEL", []', 'return "OK", []', classify_failures),
+    ("classifier doesn't know benchmark_legend", CL, "|benchmark_legend", "", classify_failures),
+    ("classifier without the shared US keys", CL, "{*_US_RESULT_KEYS, ", '{"US_MAJOR", "NYSE", ', classify_failures),
+    ("classifier reads a US key as a pattern", CL, "re.escape(uk)", "uk", classify_failures),
+    ("classifier reads spy alone", CL, SERIES,
+     '_benchmark_series({"annual_returns": [{k: v for k, v in a.items() if k != "benchmark"}'
+     ' for a in entry.get("annual_returns") or []]}).items()', classify_failures),
+    ("classifier rounds fractions unscaled", CL, SERIES,
+     '((a["year"], a.get("spy", a.get("benchmark"))) for a in entry.get("annual_returns") or []'
+     ' if a.get("spy", a.get("benchmark")) is not None)', classify_failures),
+    ("classifier reads a null year as 0", CL, SERIES,
+     '{**{a["year"]: 0.0 for a in entry.get("annual_returns") or [] if a.get("spy", 0) is None},'
+     ' **_benchmark_series(entry)}.items()', classify_failures),
+    ("classifier reads an omitted year as 0", CL, SERIES,
+     '{**{a["year"]: 0.0 for a in entry.get("annual_returns") or [] if "spy" not in a and "benchmark" not in a},'
+     ' **_benchmark_series(entry)}.items()', classify_failures),
+    ("classifier drops a zero year", CL, SERIES, SERIES + " if v", classify_failures),
+    ("classifier compares by position", CL, SERIES, "enumerate(_benchmark_series(entry).values())", classify_failures),
+    ("classifier calls no shared year a difference", CL, "if shared else None", "if shared else True",
+     classify_failures),
+    ("classifier takes the first US entry, priced or not", CL, "k in US_KEYS and bench_series(v)", "k in US_KEYS",
+     classify_failures),
+    ("classifier reads failed markets", CL, ' and "error" not in v', "", classify_failures),
+    ("classifier reads a failed one-market file", CL, ONE_MARKET,
+     '({str(d["universe"]): d} if "universe" in d else market_entries(d))', classify_failures),
+    ("classifier reads a one-market file under no market", CL, ONE_MARKET,
+     'market_entries({topic: d} if "universe" in d else d)', classify_failures),
+    ("classifier takes a US entry's name", CL, "for k, v in entries.items() if k not in NOT_LOCAL}",
+     "for k, v in entries.items()}", classify_failures),
+    ("classifier reads string names alone", CL, "_benchmark_names(v)",
+     '[n for n in (v.get("benchmark_name"), v.get("benchmark")) if isinstance(n, str)]', classify_failures),
+    ("classifier ignores a dict's symbol", CL, "_benchmark_names(v)",
+     '[n for n in _benchmark_names(v) if not n.startswith("^")]', classify_failures),
+    ("classifier takes any recorded S&P 500", CL, '_recorded_benchmark_is_spy({"benchmark_name": name})',
+     "_recorded_benchmark_is_spy(v)", classify_failures),
+    ("classifier spells the S&P 500 two ways", CL, '_recorded_benchmark_is_spy({"benchmark_name": name})',
+     'name in ("S&P 500", "SPY")', classify_failures),
+    ("classifier counts failed markets as stale", CL, "split_markets(market_entries(d))",
+     "split_markets({k: v for k, v in d.items() if isinstance(v, dict)})", classify_failures),
+    ("classifier counts unpriced markets as stale", CL, "elif differs is False:", "else:", classify_failures),
+    ("classifier needs a stale majority", CL, "ident >= max(local, 1)", "ident > max(local, 1)", classify_failures),
+    ("classifier calls an unread comparison file stale", CL, 'if READS_COMPARISON.search(src):', "if True:",
+     classify_failures),
+    ("classifier needs as many rows in both entries", CL, DIFFERS,
+     DIFFERS.replace("series_differ(", "len(bench_series(v)) == len(us) and series_differ("), classify_failures),
+    ("classifier compares whole series", CL, DIFFERS, "all(bench_series(v) != us for us in references)",
+     classify_failures),
+    ("classifier takes no shared year as local", CL, DIFFERS,
+     "all(series_differ(bench_series(v), us) is not False for us in references)", classify_failures),
+    ("classifier takes a market that differs from any US file", CL, DIFFERS, DIFFERS.replace("all(", "any("),
+     classify_failures),
+    ("classifier reads the first US file alone", CL, DIFFERS, DIFFERS.replace("in references", "in references[:1]"),
+     classify_failures),
+    ("classifier reads the last US file alone", CL, DIFFERS, DIFFERS.replace("in references", "in references[-1:]"),
+     classify_failures),
+    ("classifier needs no US file", CL, "if references and all(", "if all(", classify_failures),
+    ("classifier leaves one-market files out", CL, "[*groups, (single_us, single_regional)]", "groups",
+     classify_failures),
+    ("classifier keeps each one-market file apart", CL, 'if "universe" in d:\n', "if False:\n", classify_failures),
+    ("classifier lets an empty US file veto", CL, "references = [bench_series(us)] if us else []",
+     'references = [bench_series(v) for k, v in market_entries({str(d.get("universe")): d}).items() if k in US_KEYS]'
+     ' if "universe" in d else [bench_series(us)] if us else []', classify_failures),
+    ("classifier misses a double-quoted read", CL, """json["']""", "json[']", classify_failures),
+    ("classifier misses a single-quoted read", CL, """json["']""", 'json["]', classify_failures),
+    ("classifier skips a one-market file's name without a US file", CL, "(single_us, single_regional)]",
+     "(single_us, single_regional if single_us else [])]", classify_failures),
+    ("classifier takes a comment for a read", CL, "READS_COMPARISON.search(src)", '"exchange_comparison" in src',
+     classify_failures),
+    ("classifier reads Global as a local market", CL, '{*US_KEYS, "Global"}', "US_KEYS", classify_failures),
+    ("classifier reads AMEX as a local market", CL, '"NASDAQ", "AMEX"}', '"NASDAQ"}', classify_failures),
+    ("classifier holds one-market files against a comparison file", CL, "groups.append((references, regional.items()))",
+     "groups.append((references, regional.items())); single_us.extend(references)", classify_failures),
+    ("classifier holds a comparison file against a one-market US file", CL,
+     "groups.append((references, regional.items()))",
+     "groups.append((references, regional.items())); single_regional.extend(regional.items())", classify_failures),
 ]
 
 
@@ -472,6 +658,7 @@ def main():
     failures += path_failures()
     failures += zscore_failures()
     failures += classify_failures(read(CL))
+    failures += stock_python_failures(read(CL))
     failures += repo_failures(read(CL))
     for f in failures:
         print(f"FAIL {f}")

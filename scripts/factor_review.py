@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Check F's review (data checks dc-3 on): which band flags in a results file need a hand-list entry.
+"""Check F's review of window exits from dc-3 and last-traded-price fills from dc-4.
 
-A band flag needs one when swapping its holding's return to the close basis moves its leg's excess by
-review_min_pp or more. From dc-4 the flags left off the list are bounded together too: swapped all at once they
-move it by less than joint_max_pp (data_utils.DATA_CHECKS_V4["factor_hand"]). An entry records the holding as
-rebuilt, real or kept, with its evidence: in data_utils.FACTOR_HAND, or in FACTOR_HAND_V4 for one only dc-4
-books. At a topic's onboarding and at every rerun, run every leg, run this on the leg files, review each flag it
-lists, add all the entries at once, and rerun every leg, so the topic's files carry one list. Gate 15 of
-verify_floor_guard.py refuses a committed file with any of problems() below. The list to review and its joint
-swap are printed on the newest version's bars whatever the file's.
+A window band flag needs a hand-list entry when swapping its holding to the close basis moves the leg's excess
+by review_min_pp or more. From dc-4 the unlisted flags swapped together must move it by less than joint_max_pp.
+FACTOR_HAND and the dc-4 additions in FACTOR_HAND_V4 record each decision and its evidence. Fills have a
+separate list, FILL_HAND. From dc-4 each ltp or both file records the booking on the fill itself.
+A window exit on the list needs its hand booking, flagged or not. A file with a row that lists fewer
+names than it held is refused, since the rest could hold an entry's span.
+
+At onboarding and every rerun, run every leg and review the band flags listed here and the bars around each
+split in a fill's factor_check. Add the entries together and rerun every leg. Gate 15 of verify_floor_guard.py
+refuses a committed file with any of problems() below. The printed review list and joint swap use the newest
+version's thresholds regardless of the file's version.
 
 Usage: python scripts/factor_review.py RESULTS.json [RESULTS.json ...]
 """
@@ -18,7 +21,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from data_utils import DATA_CHECKS_BY_VERSION, _sig  # noqa: E402
+from data_utils import DATA_CHECKS_BY_VERSION, _fill_span, _hand_by_span, _sig  # noqa: E402
 from metrics import compute_metrics   # noqa: E402
 
 PPY = {"annual": 1, "semi-annual": 2, "quarterly": 4, "monthly": 12}
@@ -72,7 +75,7 @@ def effects(res):
 
 
 def _keys(entries):
-    return {(e["symbol"], e["rebalance_date"], e["exit_date"]) for e in entries}
+    return set(_hand_by_span(entries))
 
 
 def unlisted(res, *lists):
@@ -101,31 +104,108 @@ def next_reviews(res, flags, min_pp, max_pp):
 
 
 def terms(fh):
-    """A factor_hand block without its entries."""
+    """A hand list's rules without its entries or their hash."""
     return {k: v for k, v in fh.items() if k not in ("entries", "entries_sha256")}
+
+
+def held_symbols(row):
+    """Distinct nonempty symbols in the holdings string and any holdings_full rows."""
+    names = set((row.get("holdings") or "").split(","))
+    names.update(h.get("symbol") for h in row.get("holdings_full") or [])
+    return names - {"", None}
+
+
+def is_cut(row):
+    """Whether the row lists fewer names than it held, as cyclical-timing's do without --full-holdings."""
+    return len(held_symbols(row)) < (row.get("stocks_held") or 0)
+
+
+def _event_spans(res, *checks):
+    """The last event of the given checks on each span, keyed by symbol and both dates."""
+    exits = {r["rebalance_date"]: r["exit_date"] for r in res["period_data"]}
+    return {(e["symbol"], e["rebalance_date"], exits.get(e["rebalance_date"])): e
+            for e in res["data_checks"]["events"] if e["check"] in checks}
+
+
+def _window_spans(res, fills):
+    """Spans the file flags, records as hand or hand_stale, or holds and didn't sell as a fill."""
+    events = _event_spans(res, "factor_flag", "hand", "hand_stale")
+    held = {(s, r["rebalance_date"], r["exit_date"]) for r in res["period_data"] for s in held_symbols(r)}
+    return events.keys() | (held - {_fill_span(f) for f in fills})
+
+
+def _fill_problems(res, listed, cfg):
+    """Check both exit methods' fills against the file's list, the current list for its version and, where the file
+    lists them, the main book's holdings. A listed fill left on a window bar needs a window hand booking."""
+    code, fills = cfg.get("fill_hand"), (res.get("ltp") or {}).get("fills") or []
+    if (listed is None) != (code is None):
+        return [f"data checks {cfg['version']} {'without its' if listed is None else 'with a'} fill list"]
+    if listed is None:
+        return [f"data checks {cfg['version']} with a fill booked by hand"] if any(f.get("hand") for f in fills) else []
+    out = [] if terms(listed) == terms(code) else ["the recorded fill-list terms aren't the code's: rerun the leg"]
+    own, entries = _keys(listed["entries"]), _hand_by_span(code["entries"])
+    held = {(h["symbol"], r["rebalance_date"], r["exit_date"]): h["return"]
+            for r in res["period_data"] for h in r.get("holdings_full") or []}
+    for fill in fills:
+        span = _fill_span(fill)
+        name = f"fill {span[0]} {span[1]}"
+        hand = fill.get("hand") or {}
+        if hand.get("check") == "hand_stale":
+            out.append(f"hand_stale {name}")
+            continue
+        entry = entries.get(span)
+        if entry is None:
+            if hand:
+                out.append(f"{name} has no entry on the fill list any more: rerun the leg")
+            continue
+        if span not in own:
+            out.append(f"{name} isn't on the file's own fill list: rerun the leg")
+        raw = (fill["ltp"] - fill["entry_price"]) / fill["entry_price"]   # as filter_returns works it out
+        booked = entry["booked"] if entry["kind"] == "rebuilt" else raw
+        if hand.get("check") != "hand" or hand.get("kind") != entry["kind"] or hand.get("booked") != _sig(booked) \
+                or hand.get("listed_return_adj") != entry["return_adj"] \
+                or held.get(span, round(booked, 6)) != round(booked, 6):
+            out.append(f"{name} not booked as listed: rerun the leg")
+    unbooked = _window_spans(res, fills) - _event_spans(res, "hand").keys()
+    out += [f"fill list entry {s} {r} left on a window bar: put it on the window list and rerun the leg"
+            for s, r, _ in sorted(entries.keys() & unbooked)]
+    return out
+
+
+def _signal_counts(b):
+    """True for the block data_utils.build_signal_prices returns: whole counts whose reasons are the rows left out."""
+    keys = ("rows", "kept", "closed_day", "spike", "stale_quote", "nonpositive")
+    return (isinstance(b, dict) and isinstance(b.get("closed_dates"), list)
+            and all(type(b.get(k)) is int and b[k] >= 0 for k in keys)
+            and b["rows"] > 0 and b["rows"] - b["kept"] == sum(b[k] for k in keys[2:]))
 
 
 def problems(res):
     """Why a committed file can't stand on its hand list, [] when it can. The file's version picks the rules; a file
     with no version is read as dc-1. Refused: an unknown version, or one whose rules and the file disagree on having a
     list; a leg that doesn't reproduce; recorded terms that aren't the code's; a band flag at review_min_pp or more off
-    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more; a
-    hand_stale event; an entry of the code's list whose span the file flagged, with no matching hand event (so adding
-    one there forces the leg's rerun); and a hand event whose span the code's list no longer holds (so does removing
-    one)."""
+    the file's own list, or on it but off the code's; from dc-4, a joint move of such flags at joint_max_pp or more;
+    from dc-5, no signal_prices counts; a hand_stale event; a listed window exit with no matching hand booking, flagged
+    or not; a hand event whose span left the code's list; or a row that lists fewer names than it held. _fill_problems
+    checks the fill list and its bookings separately, including the second book of both."""
     dcb = res.get("data_checks") or {}
-    fh = (dcb.get("rules") or {}).get("factor_hand")
+    rules = dcb.get("rules") or {}
+    fh = rules.get("factor_hand")
     version = dcb.get("version", "dc-1")
     if not isinstance(version, str) or version not in DATA_CHECKS_BY_VERSION:
         return [f"unknown data checks version {version}"]
-    code = DATA_CHECKS_BY_VERSION[version].get("factor_hand")
+    cfg = DATA_CHECKS_BY_VERSION[version]
+    code = cfg.get("factor_hand")
     if (fh is None) != (code is None):
         return [f"data checks {version} {'without its' if fh is None else 'with a'} hand list"]
+    out = _fill_problems(res, rules.get("fill_hand"), cfg)
+    if "signal_prices" in cfg and not _signal_counts(dcb.get("signal_prices")):
+        out.append(f"data checks {version} without signal_prices counts that add up: the run didn't make its ranking table")
     if fh is None:
-        return []
+        return out
     if not reproduces(res):
-        return ["the leg's CAGR and excess don't reproduce from period_data"]
-    out = [] if terms(fh) == terms(code) else ["the recorded hand-list terms aren't the code's: rerun the leg"]
+        return out + ["the leg's CAGR and excess don't reproduce from period_data"]
+    out += [] if terms(fh) == terms(code) else ["the recorded hand-list terms aren't the code's: rerun the leg"]
     flags = unlisted(res, fh["entries"], code["entries"])
     out += [f"unreviewed band flag {s} {r} (excess {eff:+.3f}pp)"
             for (s, r, _), _, eff in flags if not _under(eff, fh["review_min_pp"])]
@@ -135,20 +215,21 @@ def problems(res):
         if not _under(move, bar):
             out.append(f"joint swap of {len(flags)} unlisted band flags at or over {bar}pp (excess {move:+.3f}pp)")
     out += [f"hand_stale {e['symbol']} {e['rebalance_date']}" for e in dcb["events"] if e["check"] == "hand_stale"]
-    exits = {r["rebalance_date"]: r["exit_date"] for r in res["period_data"]}
-    seen = {(e["symbol"], e["rebalance_date"]) for e in dcb["events"]
-            if e["check"] in ("factor_flag", "hand", "hand_stale")}
-    hands = {(e["symbol"], e["rebalance_date"]): e for e in dcb["events"] if e["check"] == "hand"}
-    for c in code["entries"]:
-        k = (c["symbol"], c["rebalance_date"])
-        if k not in seen or exits.get(c["rebalance_date"]) != c["exit_date"]:
+    seen = _window_spans(res, (res.get("ltp") or {}).get("fills") or [])
+    hands = _event_spans(res, "hand")
+    listed = _hand_by_span(code["entries"])
+    for span, c in listed.items():
+        if span not in seen:
             continue
-        h = hands.get(k)
+        h = hands.get(span)
         if h is None or h["kind"] != c["kind"] or (c["kind"] == "rebuilt" and h["booked"] != _sig(c["booked"])):
             out.append(f"hand list entry {c['symbol']} {c['rebalance_date']} not booked as listed: rerun the leg")
-    listed = _keys(code["entries"])   # the full span, as the check above
     out += [f"hand event {s} {r} has no entry on the list any more: rerun the leg"
-            for s, r in sorted(hands) if (s, r, exits.get(r)) not in listed]
+            for s, r, _ in sorted(hands.keys() - listed.keys())]
+    cut = [r for r in res["period_data"] if is_cut(r)]
+    if cut:
+        out.append(f"rows that list fewer names than they held: {len(cut)}, the first {cut[0]['rebalance_date']} "
+                   f"({len(held_symbols(cut[0]))} of {cut[0]['stocks_held']}): rerun the leg with --full-holdings")
     return out
 
 

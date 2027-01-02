@@ -7,10 +7,11 @@ Top 20 pairs per exchange (same sector, corr > 0.70). Spread z-score entry
 filter: only trade pairs where spread is extended (|z| > 1.5) at formation end.
 Equal-dollar weighting across active pairs. Annual rebalance.
 
-Universe (pairs_universe.py): for each trading year, the lines listed and traded
-through the formation year before it, one per security and per company, the top
-30 of each sector by that year's median daily traded value in USD. No size
-look-ahead. A line needs an FY filing of any date, a later one included: that
+Each trading year's universe (pairs_universe.py) starts with lines listed
+through the formation year with median daily traded value of at least
+100,000 USD. Keep one line per security and per company, take the top 30
+per sector by that year's traded value, then remove return-series twins
+without replacement. A line needs an FY filing of any date. That filing
 test is not point-in-time. Survivorship is reduced, not removed: the price data
 holds almost no name that stopped trading before 2015 (US) or 2020 (elsewhere).
 
@@ -21,6 +22,7 @@ Return model:
     - If z > 0: A overvalued vs B → Short A, Long B
     - Pair return = -sign(z) * (Return_A - Return_B) / 2  (equal-dollar), each
       leg's gain capped at 200%, less one size-tiered cost per leg for the round trip
+    - Both entry bars must fall on or before the pair's delisting bound
     - Portfolio return = mean(pair returns), 0% if < MIN_PAIRS_ACTIVE pairs entered
     - Exits (--exit-method): a pair without a year-end price on both legs is
       dropped (drop) or closes at the last bar both legs traded (ltp)
@@ -50,14 +52,14 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (get_local_benchmark, get_prices, LOCAL_INDEX_BENCHMARKS,
-                        add_exit_method_arg, campaign_listing_label)
+                        add_exit_method_arg, campaign_listing_label, utc_date)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate)
 from pairs_universe import (LAG_RULES, LagRule, PairLtp, build_candidates, check_pairs,
-                            fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
+                            drop_twins, fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
 
 # ─── Strategy Parameters ──────────────────────────────────────────────────────
 TOP_N_PER_SECTOR = 30      # Candidate stocks per sector (ranked by formation-year traded value)
@@ -72,32 +74,49 @@ MIN_LEG_PRICE = 1.0        # Skip pairs where either leg price < $1 (artifacts)
 START_YEAR = 2005
 END_YEAR = 2024
 
+# Exchanges eligible for pairs trading:
+# - Sufficient universe size (200+ large-cap stocks)
+# - 10+ years of price history
+# - Short-selling broadly available (note: restricted in China/India)
+GLOBAL_LEGS = [
+    ("us",          ["NYSE", "NASDAQ", "AMEX"]),
+    ("india",       ["NSE"]),
+    ("japan",       ["JPX"]),
+    ("uk",          ["LSE"]),
+    ("china",       ["SHZ", "SHH"]),
+    ("hongkong",    ["HKSE"]),
+    ("korea",       ["KSC"]),
+    ("taiwan",      ["TAI", "TWO"]),
+    ("germany",     ["XETRA"]),
+    ("canada",      ["TSX"]),
+    ("sweden",      ["STO"]),
+    ("switzerland", ["SIX"]),
+    ("thailand",    ["SET"]),
+    ("southafrica", ["JNB"]),
+    ("singapore",   ["SES"]),
+]
 
-def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None):
+
+def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None, years=None, win=None):
     """Build the per-year candidate universe (pairs_universe) and fetch daily prices into DuckDB.
 
     The connection holds pairs_universe's tables, among them:
         candidates(yr, symbol, sector, company, size_usd, cap_usd)   one list per trading year
         prices_cache(symbol VARCHAR, trade_date DATE, trade_epoch BIGINT, adjClose DOUBLE)
 
-    Returns (connection, {year: build_candidates' counts}) or None.
+    Returns (connection, {year: counts after drop_twins}) or None.
     """
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
 
     # ── Step 1: Per-year candidates (top N per sector by formation-year traded value) ──
-    years = range(START_YEAR, END_YEAR + 1)
-    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag) is None:
+    full_run = years is None
+    if full_run:
+        years = range(START_YEAR, END_YEAR + 1)
+    if fetch_universe(cr, con, exchanges, years, win=win, verbose=verbose, lag=lag) is None:
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE,
                                 TOP_N_PER_SECTOR, MIN_CORR_DAYS)
-    sizes = [c["candidates"] for c in per_year.values()]
-    print(f"  Candidates: {min(sizes)}-{max(sizes)} stocks a year "
-          f"(top {TOP_N_PER_SECTOR}/sector by formation-year traded value)")
-
-    if max(sizes) < MIN_CANDIDATES:
-        print("  Too few candidates for pairs trading.")
-        return None
 
     # ── Step 2: Fetch daily prices (2004 onward) for candidates + benchmarks ──
     print("  Fetching daily prices (2004-present)...")
@@ -107,9 +126,18 @@ def fetch_data_via_api(cr, exchanges, verbose=False, offset_days=1, lag=None):
             sym = LOCAL_INDEX_BENCHMARKS.get(ex)
             if sym:
                 bench_symbols.add(sym)
-    count = fetch_prices(cr, con, None, bench_symbols, verbose=verbose)
+    count = fetch_prices(cr, con, None, bench_symbols, verbose=verbose, win=win)
     if count == 0:
         print("  No price data found.")
+        return None
+
+    drop_twins(con, per_year, offset_days, MIN_LEG_PRICE, MIN_CORR_DAYS)
+    sizes = [c["candidates"] for c in per_year.values()]
+    print(f"  Candidates: {min(sizes)}-{max(sizes)} stocks a year "
+          f"(top {TOP_N_PER_SECTOR}/sector by formation-year traded value)")
+
+    if full_run and max(sizes) < MIN_CANDIDATES:
+        print("  Too few candidates for pairs trading.")
         return None
 
     print(f"  Price rows: {count:,}")
@@ -270,31 +298,43 @@ def get_price_at_date(con, symbol, target_date, window_days=10, offset_days=0):
     return float(row[0]) if row else None
 
 
+def formation_dates(year):
+    formation_start = date(year - 1, 1, 1)
+    formation_end   = date(year - 1, 12, 31)
+    return formation_start, formation_end
+
+
+def form_pairs(con, year):
+    """Return the year's formed pairs, correlation count and same-company count before entry."""
+    formation_start, formation_end = formation_dates(year)
+    corr_rows = compute_correlations(con, formation_start, formation_end)
+    selected  = corr_rows[:MAX_PAIRS]
+    # Two lines of one company, or a NaN correlation, stop the run.
+    same_company = check_pairs(con, year, [(p[0], p[1], p[3]) for p in selected])
+    return selected, len(corr_rows), same_company
+
+
 def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
-                 benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 benchmark_symbol="SPY", exit_method="drop", *, ltp):
     """Run annual pairs backtest (START_YEAR to END_YEAR).
 
     Reads con's candidates (one list per trading year) and prices_cache.
-    ltp: pairs_universe.PairLtp when exit_method is not "drop".
+    ltp: pairs_universe.PairLtp. Its delisting bound decides entry in every exit mode; "drop" asks it for no fill.
 
     Returns list of annual result dicts.
     """
     results = []
 
     for year in range(START_YEAR, END_YEAR + 1):
-        formation_start = date(year - 1, 1, 1)
-        formation_end   = date(year - 1, 12, 31)
+        formation_start, formation_end = formation_dates(year)
         trading_start   = date(year, 1, 1)
         trading_end     = date(year, 12, 31)
 
         t0 = time.time()
-        corr_rows = compute_correlations(con, formation_start, formation_end)
-        selected  = corr_rows[:MAX_PAIRS]
-        # Two lines of one company, or a NaN correlation, stop the run.
-        same_company = check_pairs(con, year, [(p[0], p[1], p[3]) for p in selected])
+        selected, n_corr, same_company = form_pairs(con, year)
 
         if verbose:
-            print(f"  {year}: {len(corr_rows)} eligible pairs → "
+            print(f"  {year}: {n_corr} eligible pairs → "
                   f"{len(selected)} selected  [{time.time()-t0:.1f}s corr]")
 
         # Benchmark annual return
@@ -322,6 +362,9 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             p_b0 = entry.get(sym_b, (None, None))[0]
             if not p_a0 or not p_b0 or p_a0 < MIN_LEG_PRICE or p_b0 < MIN_LEG_PRICE:
                 continue
+            bound = ltp.bound(sym_a, sym_b, trading_start, trading_end)
+            if utc_date(max(entry[sym_a][1], entry[sym_b][1])) > bound:
+                continue
 
             # Z-score at formation end: the signal is known before the entry bar trades
             z_start = (spread_end - spread_mean) / spread_std
@@ -344,7 +387,7 @@ def run_backtest(con, use_costs=True, verbose=False, offset_days=1,
             exits = {s: get_price_at_date(con, s, trading_end, window_days=15,
                                           offset_days=offset_days)
                      for s in sorted({s for p in entered for s in p[:2]})}
-            if ltp is not None:
+            if exit_method != "drop":
                 # A pair without both exit prices closes at the last bar both legs traded.
                 fills = ltp.fill(year, [(p[0], p[1]) for p in entered], entry, exits,
                                  trading_end, MIN_PAIRS_ACTIVE)
@@ -531,7 +574,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
         print("No data available. Skipping.")
         return None
     con, per_year = fetched
-    ltp = PairLtp(con, load_delist_bounds(cr), verbose=verbose) if exit_method != "drop" else None
+    ltp = PairLtp(con, load_delist_bounds(cr), verbose=verbose)
     print(f"Data fetched in {time.time()-t0:.0f}s")
 
     # Check if local benchmark has price data; fall back to SPY if not
@@ -571,7 +614,7 @@ def run_single(cr, exchanges, universe_name, use_costs, risk_free_rate, verbose,
 
     m = compute_metrics(port_returns, spy_returns, 1, risk_free_rate=risk_free_rate)
     print(format_metrics(m, "Pairs", benchmark_name))
-    ltp_block = ltp.results_block(exit_method, valid, 1, risk_free_rate) if ltp else None
+    ltp_block = ltp.results_block(exit_method, valid, 1, risk_free_rate) if exit_method != "drop" else None
 
     # B006: scope unchanged (every year the strategy ran). `executed` drops any
     # record the strategy never actually ran; this topic writes none.
@@ -629,32 +672,10 @@ def main():
         print("  GLOBAL MODE: Running all exchange presets")
         print("=" * 65)
 
-        # Exchanges eligible for pairs trading:
-        # - Sufficient universe size (200+ large-cap stocks)
-        # - 10+ years of price history
-        # - Short-selling broadly available (note: restricted in China/India)
-        presets_to_run = [
-            ("us",          ["NYSE", "NASDAQ", "AMEX"]),
-            ("india",       ["NSE"]),
-            ("japan",       ["JPX"]),
-            ("uk",          ["LSE"]),
-            ("china",       ["SHZ", "SHH"]),
-            ("hongkong",    ["HKSE"]),
-            ("korea",       ["KSC"]),
-            ("taiwan",      ["TAI", "TWO"]),
-            ("germany",     ["XETRA"]),
-            ("canada",      ["TSX"]),
-            ("sweden",      ["STO"]),
-            ("switzerland", ["SIX"]),
-            ("thailand",    ["SET"]),
-            ("southafrica", ["JNB"]),
-            ("singapore",   ["SES"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         all_results = {}
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

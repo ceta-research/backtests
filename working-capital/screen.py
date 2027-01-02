@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
+from data_utils import newest_year_sql, prior_fy_sql
 
 # Signal parameters (match backtest.py)
 WC_RATIO_MAX = 0.50
@@ -49,18 +50,18 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
               AND totalCurrentLiabilities IS NOT NULL
               AND totalCurrentAssets > totalCurrentLiabilities
         ),
-        inc_current AS (
-            SELECT symbol, revenue, dateEpoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        revenues AS (
+            SELECT symbol, revenue, CAST(dateEpoch AS BIGINT) AS filing_epoch, reportedCurrency
             FROM income_statement
             WHERE period = 'FY' AND revenue > 0
         ),
-        inc_prior AS (
-            SELECT symbol, revenue AS revenue_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
-            FROM income_statement
-            WHERE period = 'FY' AND revenue > 0
-        )
+        inc_current AS (
+            SELECT symbol, revenue, filing_epoch, reportedCurrency,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST,
+                    reportedCurrency DESC NULLS LAST) AS rn
+            FROM revenues
+        ),
+        inc_prior AS ({prior_fy_sql("revenues", newest_year_sql("inc_current"), ("revenue",), "revenue DESC NULLS LAST")})
         SELECT b.symbol, p.companyName, p.exchange, p.sector,
             ROUND(b.workingCapital / ic.revenue, 3) AS wc_to_revenue,
             ROUND(k.returnOnEquityTTM * 100, 2) AS roe_pct,
@@ -70,8 +71,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
             ROUND(b.workingCapital / 1e9, 3) AS working_capital_b
         FROM bs_latest b
         JOIN inc_current ic ON b.symbol = ic.symbol AND ic.rn = 1
-        JOIN (SELECT symbol, revenue AS revenue_prior FROM inc_prior WHERE rn = 2) ip
-            ON b.symbol = ip.symbol
+        JOIN inc_prior ip ON b.symbol = ip.symbol AND ip.prior_guard IS NULL
         JOIN profile p ON b.symbol = p.symbol
         JOIN key_metrics_ttm k ON b.symbol = k.symbol
         JOIN financial_ratios_ttm f ON b.symbol = f.symbol
@@ -79,7 +79,7 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
           AND b.workingCapital > 0
           AND ic.revenue > 0
           AND b.workingCapital / ic.revenue < {WC_RATIO_MAX}
-          AND ic.revenue > ip.revenue_prior
+          AND ic.revenue > ip.revenue
           AND k.returnOnEquityTTM > {ROE_MIN}
           AND f.operatingProfitMarginTTM > {OPM_MIN}
           AND k.marketCap > {mktcap_min}

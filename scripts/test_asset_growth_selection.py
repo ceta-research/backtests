@@ -32,6 +32,7 @@ with open(PATH) as fh:
 sys.path.insert(0, ROOT)
 from data_utils import (DataChecks, UniverseRules, UNIVERSE_RULES_V2, empty_cap_check,   # noqa: E402
                         mark_nvdr_twins, utc_epoch as ep)
+from window_mutants import fy_source  # noqa: E402
 from lag_fixture import readable_after   # noqa: E402
 
 D = date(2020, 7, 1)
@@ -387,9 +388,9 @@ def failures(src, epoch_types=("UINTEGER",)):
         return out + [f"error: {type(e).__name__}: {e}"]
 
 
-CUR_WHERE = "FROM balance_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
-KM_WHERE = "WHERE m.avail_epoch <= ? AND m.avail_epoch > ?\n"
-FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND avail_epoch > ?\n"
+CUR_WHERE = "FROM balance_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?\n"
+KM_WHERE = "WHERE m.avail_epoch <= ? AND m.public_epoch > ?\n"
+FR_WHERE = "FROM ratios_cache\n            WHERE avail_epoch <= ? AND public_epoch > ?\n"
 SEMI = "          AND bc.symbol IN (SELECT symbol FROM universe)\n"
 BAND = "{growth} < ? AND {growth} > ?)"
 DAY = "target_epoch = utc_epoch(target_date)"
@@ -404,11 +405,11 @@ MUTANTS = {
     # ur-2's line_starts
     "no line starts": [("late = ur.not_started(target_date) if ur is not None else []", "late = []")],
     "a line left out after the top-30 cut": [
-        ('candidates = _started(_candidates_sql("km.cap_used > ?"), late)', 'candidates = _candidates_sql("km.cap_used > ?")'),
+        ('candidates = _started(_candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?")), late)', 'candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))'),
         ("picked = [(r[0], r[1]) for r in rows]", "picked = [(r[0], r[1]) for r in rows if r[0] not in late]")],
     "check M reads a line before its first own day": [
-        ("_paired(_started(_candidates_sql(CAP_FAIL_TEST, events=True), late))",
-         "_paired(_candidates_sql(CAP_FAIL_TEST, events=True))")],
+        ("_paired(_started(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), late))",
+         "_paired(_candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True))")],
     # the prior row: data_utils.prior_fy_sql pairs it (test_screen_inputs.py), on asset growth's own days
     "lower gap bound 301 days": [("PRIOR_FY_MIN_DAYS = 300 ", "PRIOR_FY_MIN_DAYS = 301 ")],
     "upper gap bound 429 days": [("PRIOR_FY_MAX_DAYS = 430 ", "PRIOR_FY_MAX_DAYS = 429 ")],
@@ -423,20 +424,20 @@ MUTANTS = {
     "current rows public for 399 days": [("MAX_PUBLIC_AGE_DAYS = 400 ", "MAX_PUBLIC_AGE_DAYS = 399 ")],
     "current balance row read by its period end": [(CUR_WHERE, CUR_WHERE.replace("avail_epoch <=", "filing_epoch <="))],
     "current balance row's age counted from its period end": [
-        (CUR_WHERE, CUR_WHERE.replace("avail_epoch >", "filing_epoch >"))],
-    "balance bound inclusive": [(CUR_WHERE, CUR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
-    "no age bound on the balance row": [(CUR_WHERE, CUR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
-    "key-metrics bound inclusive": [(KM_WHERE, KM_WHERE.replace("m.avail_epoch > ?", "m.avail_epoch >= ?"))],
+        (CUR_WHERE, CUR_WHERE.replace("public_epoch >", "filing_epoch >"))],
+    "balance bound inclusive": [(CUR_WHERE, CUR_WHERE.replace("public_epoch > ?", "public_epoch >= ?"))],
+    "no age bound on the balance row": [(CUR_WHERE, CUR_WHERE.replace("AND public_epoch > ?", "AND ? IS NOT NULL"))],
+    "key-metrics bound inclusive": [(KM_WHERE, KM_WHERE.replace("m.public_epoch > ?", "m.public_epoch >= ?"))],
     "no age bound on key metrics": [(KM_WHERE, "WHERE m.avail_epoch <= ? AND ? IS NOT NULL\n")],
-    "key metrics read before they are public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.avail_epoch > ?\n")],
-    "ratios bound inclusive": [(FR_WHERE, FR_WHERE.replace("avail_epoch > ?", "avail_epoch >= ?"))],
-    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND avail_epoch > ?", "AND ? IS NOT NULL"))],
+    "key metrics read before they are public": [(KM_WHERE, "WHERE ? IS NOT NULL AND m.public_epoch > ?\n")],
+    "ratios bound inclusive": [(FR_WHERE, FR_WHERE.replace("public_epoch > ?", "public_epoch >= ?"))],
+    "no age bound on ratios": [(FR_WHERE, FR_WHERE.replace("AND public_epoch > ?", "AND ? IS NOT NULL"))],
     "ratios read before they are public": [(FR_WHERE, FR_WHERE.replace("avail_epoch <= ? AND", "? IS NOT NULL AND"))],
     # the universe and the tests
     "no universe semi-join": [(SEMI, "")],
     "growth band closed": [(BAND, "{growth} <= ? AND {growth} >= ?)")],
-    "no size floor": [('sql("km.cap_used > ?")', 'sql("? IS NOT NULL")')],
-    "the floor on the raw cap": [('sql("km.cap_used > ?")', 'sql("km.marketCap > ?")')],
+    "no size floor": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("? IS NOT NULL")')],
+    "the floor on the raw cap": [('sql(checked_floor_sql(target_date, "km.cap_used > ?"))', 'sql("km.marketCap > ?")')],
     "same-ISIN dedup removed": [(DEDUP, "FROM ({paired})")],
     "ranking reversed": [("ORDER BY asset_growth ASC, symbol", "ORDER BY asset_growth DESC, symbol")],
 }
@@ -453,10 +454,11 @@ def main():
         print("test_asset_growth_selection: FAIL (the shared ranking's class_twin term can go unnoticed)")
         sys.exit(1)
     survived, broken = [], []
+    sql = fy_source(SRC)
     for name, edits in MUTANTS.items():
-        src = SRC
+        src = sql
         for old, new in edits:
-            if SRC.count(old) != 1:
+            if sql.count(old) != 1:
                 print(f"test_asset_growth_selection: FAIL (mutant anchor not unique: {name})")
                 sys.exit(1)
             src = src.replace(old, new)

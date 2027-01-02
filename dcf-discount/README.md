@@ -28,7 +28,7 @@ DCF value ≥ 1.20 × marketCap  ⇔  discount ≥ 16.7%  ⇔  FCF / marketCap �
 
 On each rebalance date, for every company on the market's exchanges:
 
-1. Take the company's latest fiscal-year cash-flow row and its latest fiscal-year key-metrics row, each public on the rebalance date (lag rule lr-2, below) and with a fiscal year that ended at most 540 days before it.
+1. Take the company's latest fiscal-year cash-flow row and its latest fiscal-year key-metrics row, each readable on the rebalance date (lag rule lr-3-listed, below) and with a fiscal year that ended at most 540 days before it.
 2. Keep the company if that cash-flow row shows free cash flow above 0 in the market's reporting currency, the market cap is above the floor, and the FCF yield is between 8.78% and 50%. A company whose latest filing fails is out for the year, even if an older filing passed.
 3. Keep one line per ISIN.
 4. Rank by FCF yield, highest first, and hold the top 50 at equal weight.
@@ -41,7 +41,7 @@ On each rebalance date, for every company on the market's exchanges:
 - **Weighting:** Equal weight.
 - **Return cap:** A single holding's yearly return above 200% is treated as a data error and left out of that year's average.
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after the fiscal year end. No filing older than 540 days is used.
+- **Data lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after the fiscal year end. No filing older than 540 days is used.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once. Share classes, preferred lines and Thai NVDR lines have their own ISINs, so a company's two lines can both be held (see Known limits).
 - **Universe:** every listing on the market's exchanges that isn't flagged as a fund or ETF. The universe isn't restricted to companies still listed today.
@@ -200,9 +200,9 @@ python3 dcf-discount/screen.py --global                                     # ev
 ## Known limits
 
 - **Survivorship.** The price history holds almost no company that stopped trading before 2015 in the US or before 2020 elsewhere. Every result for the earlier years is measured on companies that survived at least that long, and last-traded-price exits only reach companies that stopped trading after that. See METHODOLOGY.md (Limitations: Survivorship Bias).
-- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-3-listed, and the next rerun replaces them.
 - Free cash flow and market cap are each taken from their own latest row, so they can come from different fiscal years when one table lacks the newest year.
-- The size floor compares the filing's market cap, in the company's reporting currency, with a floor set in the listing currency. See DATA_QUALITY_ISSUES.md.
+- The committed books compared the filing's market cap directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size. The separate currency test on free cash flow still applies. See [Data quality issues](../DATA_QUALITY_ISSUES.md).
 - The US market is every line on NYSE, NASDAQ and AMEX, so it holds foreign companies' depositary receipts as well as US companies.
 - **Lines that aren't ordinary shares.** Preferred lines, Thai NVDR lines and other second lines of a company have their own ISINs, so they take their own slots. Among the first ten names recorded for each invested year (the highest-yielding ten), preferred lines take 78 of 250 slots in Canada (31.2%; MFC-PB.TO and POW-PC.TO, for example), preferred lines 43 of 190 in Korea (22.6%), preference shares 20 of 190 in the UK (10.5%; AV-A.L, AV-B.L, SANB.L, RSAB.L) and preferred lines 18 of 210 in Germany (8.6%; MAN3.DE, VOW3.DE). In Thailand NVDR lines take 70 of 200 (35.0%) and foreign-board lines 3 more, often beside the ordinary line (SCB.BK and SCB-R.BK). The US holds 10 preferred or note lines in 250 (4.0%). These were identified by ticker convention (for the named US and LSE lines, by name), not by a flag in the data. Each record lists ten names only, so these are counts over the highest-yielding names and the share in the whole book isn't known. Avg stocks counts lines, not companies.
 - China's books hold Shenzhen B shares (200xxx.SZ, quoted in Hong Kong dollars) in 13 of 250 recorded slots.

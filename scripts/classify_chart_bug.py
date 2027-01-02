@@ -10,8 +10,12 @@ Two severities:
 NO_BENCH_LINE marks reviewed event studies with no regional benchmark line to label.
 
 Affected = the topic's results prove at least one non-US exchange was measured
-against a non-SPY benchmark (its stored benchmark series differs from the US
-one, or it carries an explicit non-SPY benchmark_name).
+against a non-SPY benchmark: its entry records a non-SPY benchmark name, or its
+stored benchmark series differs from the US one. A comparison file's entries
+are held against its own US entry, and a one-market file against the topic's
+one-market US files, since the two kinds can come from different runs. A failed
+market's entry proves nothing. An entry is read as the charts read it, through
+chart_utils.
 """
 import ast
 import glob
@@ -21,14 +25,21 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-US_KEYS = {"US_MAJOR", "NYSE_NASDAQ_AMEX", "US", "NYSE", "NASDAQ", "NYSE_NASDAQ"}
+sys.path.insert(0, ROOT)
+from chart_utils import (_US_RESULT_KEYS, _benchmark_names, _benchmark_series,   # noqa: E402
+                         _recorded_benchmark_is_spy)
+
+US_KEYS = {*_US_RESULT_KEYS, "NASDAQ", "AMEX"}
+NOT_LOCAL = {*US_KEYS, "Global"}   # Global: --global as one combined universe, run against SPY
+# a string that ends in the file's name: a comment can name it to say the charts don't read it
+READS_COMPARISON = re.compile(r"""exchange_comparison\.json["']""")
 # Benchmark-awareness is spelled at least eight different ways across topics.
 # Every spelling missing from this list becomes a FALSE POSITIVE: the topic is
 # already correct but gets reported MISLABEL, and "fixing" it wastes a rerun.
 # graham-net-net and earnings-consistency were both misreported for exactly
 # this reason (BENCHMARK_LABELS / bench_label were absent).
 AWARE = re.compile(
-    r"benchmark_name|benchmark_label|BENCHMARK_LABELS|bench_label"
+    r"benchmark_name|benchmark_label|benchmark_legend|BENCHMARK_LABELS|bench_label"
     r"|BENCH_NAMES|bench_name|BENCHMARK_NAMES|local_bench|benchmark_from")
 HARDCODED_LABEL = re.compile(r'["\']S&P 500|["\']SPY["\']|label\s*=\s*["\']SPY')
 
@@ -49,11 +60,30 @@ NO_BENCH_LINE = {
     "pre-earnings": CAR_BARS,
     "upgrade-cluster": CAR_BARS,
 }
+# Checked by hand: the only per-market charts are the US's, so their "S&P 500" is right.
+US_ONLY = {"pairs-zscore": "per-market charts for the US alone"}
 
 
 def bench_series(entry):
-    ar = entry.get("annual_returns") or []
-    return tuple(round(a.get("spy", 0), 2) for a in ar)
+    """{year: benchmark return in percent}, without the years that record none."""
+    return {year: round(v, 2) for year, v in _benchmark_series(entry).items()}
+
+
+def market_entries(d):
+    """A results file's market entries; a failed market's holds an `error`."""
+    return {k: v for k, v in d.items() if isinstance(v, dict) and "error" not in v}
+
+
+def split_markets(entries):
+    """(the first US entry with a benchmark series, or None; the entries of single non-US markets)."""
+    us = next((v for k, v in entries.items() if k in US_KEYS and bench_series(v)), None)
+    return us, {k: v for k, v in entries.items() if k not in NOT_LOCAL}
+
+
+def series_differ(a, b):
+    """Whether two series differ in a year both have; None when they share none."""
+    shared = a.keys() & b.keys()
+    return any(a[year] != b[year] for year in shared) if shared else None
 
 
 def comparison_is_stale(topic):
@@ -80,50 +110,52 @@ def comparison_is_stale(topic):
         return False, 0, 0
     if not isinstance(d, dict):
         return False, 0, 0
-    us = next((bench_series(v) for k, v in d.items()
-               if isinstance(v, dict) and k in US_KEYS), None)
-    if not us:
+    us, regional = split_markets(market_entries(d))
+    if us is None:
         return False, 0, 0
+    us_series = bench_series(us)
     local = ident = 0
-    for k, v in d.items():
-        if not isinstance(v, dict) or k in US_KEYS:
-            continue
-        s = bench_series(v)
-        if not s:
-            continue
-        n = min(len(s), len(us))
-        if s[:n] == us[:n]:
-            ident += 1
-        else:
+    for v in regional.values():
+        differs = series_differ(bench_series(v), us_series)
+        if differs:
             local += 1
-    return (ident >= max(local, 1) and ident > 0), local, ident
+        elif differs is False:
+            ident += 1
+    return ident >= max(local, 1), local, ident
 
 
-def topic_is_affected(topic):
-    """True if some non-US exchange was measured against a non-SPY benchmark."""
-    names, differs = set(), set()
-    for rf in glob.glob(f"{ROOT}/{topic}/results/*.json"):
+def benchmark_groups(topic):
+    """[(US series, [(market, entry)])]: one for each comparison file, and one for all the one-market files."""
+    groups, single_us, single_regional = [], [], []
+    for rf in sorted(glob.glob(f"{ROOT}/{topic}/results/*.json")):
         try:
-            d = json.load(open(rf))
+            with open(rf) as f:
+                d = json.load(f)
         except Exception:
             continue
         if not isinstance(d, dict):
             continue
-        entries = [d] if "universe" in d else [v for v in d.values() if isinstance(v, dict)]
-        for v in entries:
-            bn = v.get("benchmark_name") or v.get("benchmark")
-            if isinstance(bn, str) and bn not in ("S&P 500", "SPY"):
-                names.add(bn)
+        us, regional = split_markets(market_entries({str(d["universe"]): d} if "universe" in d else d))
+        references = [bench_series(us)] if us else []
         if "universe" in d:
-            continue
-        us = next((bench_series(v) for k, v in d.items()
-                   if isinstance(v, dict) and k in US_KEYS), None)
-        if us:
-            for k, v in d.items():
-                if isinstance(v, dict) and k not in US_KEYS:
-                    s = bench_series(v)
-                    if s and len(s) == len(us) and s != us:
-                        differs.add(k)
+            single_us.extend(references)
+            single_regional.extend(regional.items())
+        else:
+            groups.append((references, regional.items()))
+    return [*groups, (single_us, single_regional)]
+
+
+def topic_is_affected(topic):
+    """(true if some non-US exchange was measured against a non-SPY benchmark, up to four recorded names)."""
+    names, differs = set(), set()
+    for references, regional in benchmark_groups(topic):
+        for k, v in regional:
+            name = next(iter(_benchmark_names(v)), None)
+            if name and not _recorded_benchmark_is_spy({"benchmark_name": name}):
+                names.add(name)
+            # every one: a topic can keep US files of two runs, and matching either is the S&P 500
+            if references and all(series_differ(bench_series(v), us) for us in references):
+                differs.add(k)
     return names or differs, sorted(names)[:4]
 
 
@@ -137,14 +169,15 @@ def chart_functions(tree, src):
 
 
 def classify(topic):
-    # Data first. A stale comparison file means the labels are currently
-    # honest and the fix is a rerun, not an edit, whatever the code shape says.
-    stale, n_local, n_ident = comparison_is_stale(topic)
-    if stale:
-        return "STALE_RESULTS", [f"{n_ident} of {n_local + n_ident} non-US series are "
-                                 f"identical to the US one: rerun --global BEFORE relabelling"]
     path = f"{ROOT}/{topic}/generate_charts.py"
     src = open(path).read()
+    # Data first. Where the charts read a stale comparison file, the labels are currently
+    # honest and the fix is a rerun, not an edit, whatever the code shape says.
+    if READS_COMPARISON.search(src):
+        stale, n_local, n_ident = comparison_is_stale(topic)
+        if stale:
+            return "STALE_RESULTS", [f"{n_ident} of {n_local + n_ident} non-US series are "
+                                     f"identical to the US one: rerun the comparison file BEFORE relabelling"]
     try:
         tree = ast.parse(src)
     except SyntaxError:
@@ -165,7 +198,7 @@ def classify(topic):
     for name, fsrc in chart_functions(tree, src):
         hits = []
         for uk in US_KEYS:
-            if re.search(r'data\s*\[\s*["\']' + uk + r'["\']\s*\]', fsrc):
+            if re.search(r'data\s*\[\s*["\']' + re.escape(uk) + r'["\']\s*\]', fsrc):
                 hits.append(f"{name}: data['{uk}'] hardcoded")
         if re.search(r"get_spy_cumulative\(\s*\)", fsrc):
             hits.append(f"{name}: get_spy_cumulative() uses US default")
@@ -179,6 +212,8 @@ def classify(topic):
             return "OK", []
         return "REVIEW_BRANCHED", mixed
     if HARDCODED_LABEL.search(src) and not AWARE.search(src):
+        if topic in US_ONLY:
+            return "OK", [US_ONLY[topic]]
         return "MISLABEL", []
     if AWARE.search(src):
         return "OK", []
@@ -215,8 +250,8 @@ def main():
         for r in reasons[:3]:
             print(f"      {r}")
     if out["STALE_RESULTS"]:
-        print("\nDO NOT RELABEL THESE. Their charts read a pre-local-benchmark file, so")
-        print("'S&P 500' is currently TRUE. Rerun --global first; a label edit here lies:")
+        print("\nDO NOT RELABEL THESE. Their charts drawn from exchange_comparison.json read a pre-local-benchmark")
+        print("run, so 'S&P 500' is currently TRUE there. Rerun that file first; a label edit there lies:")
         for topic, _, reasons in out["STALE_RESULTS"]:
             print(f"  {topic:<24}{reasons[0] if reasons else ''}")
 

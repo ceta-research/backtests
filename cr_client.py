@@ -41,19 +41,32 @@ import math
 import os
 import re
 import sys
+import tempfile
 import time
 import json
 import base64
 import warnings
+from email.utils import parsedate_to_datetime
+from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import requests
 
 DEFAULT_BASE_URL = "https://api.cetaresearch.com/api/v1"
-DEFAULT_POLL_INTERVAL = 5.0  # seconds (keep low to avoid 1000 req/hr rate limit on polls)
+DEFAULT_POLL_INTERVAL = 5.0  # seconds between regular checks
+# A query, and then its file, is checked this many seconds after its first check, then every 5 s.
+# A key's calls to one route share a limit a minute and one an hour. X-RateLimit-Limit / 60 is what both
+# allow in any minute: quick checks stop once the key has used QUICK_SHARE of it, and the rest is for
+# checks every 5 s. At 1/4, one client at 30 calls a minute can pass its limit.
+QUICK_CHECKS = (0.5, 1, 2, 3, 4, 5, 7.5, 10)
+QUICK_SHARE = 0.2
+MAX_LINK_WAIT = 120  # the longest 429 on a file's link to wait out; a daily cap's lasts hours
+LINK_WAIT_BUDGET = 600  # seconds to wait out 429s in all, each time a link is fetched
+_TERMINAL_STATUSES = ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled")
 DEFAULT_TIMEOUT = 300  # seconds
 REQUEST_TIMEOUT = 60  # seconds per HTTP API request
 CATALOG_TIMEOUT = REQUEST_TIMEOUT  # alias kept for callers importing CATALOG_TIMEOUT
+_DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 
 def _validate_timeout(timeout):
@@ -78,6 +91,22 @@ def _warn_limit(limit):
         )
 
 
+def _validate_query_timeout(timeout):
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not 0 < timeout <= 2147483647):
+        raise ValueError("timeout must be a positive number of seconds up to 2147483647")
+
+
+def _valid_query_task_id(task_id):
+    return isinstance(task_id, str) and task_id.strip() not in ("", ".", "..")
+
+
+def _query_task_segment(task_id):
+    if not _valid_query_task_id(task_id):
+        raise ValueError("Expected a query task ID")
+    return quote(task_id, safe="")
+
+
 def _query_body(timeout, memory_mb, threads, format=None):
     """Build query options and include only explicitly requested resources."""
     options = {"timeout": DEFAULT_TIMEOUT}
@@ -85,9 +114,7 @@ def _query_body(timeout, memory_mb, threads, format=None):
         options["format"] = format
     resources = {}
     if timeout is not None:
-        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-                or not 0 < timeout <= 2147483647):
-            raise ValueError("timeout must be a positive number of seconds up to 2147483647")
+        _validate_query_timeout(timeout)
         options["timeout"] = resources["executionTimeoutSeconds"] = math.ceil(timeout)
     if memory_mb is not None:
         resources["memoryMb"] = memory_mb
@@ -207,6 +234,65 @@ class ExecutionError(CetaResearchError):
     pass
 
 
+def _until_reset(resp):
+    """Seconds until the rate limit's count starts again, by the server's own clock."""
+    return int(resp.headers["X-RateLimit-Reset"]) - parsedate_to_datetime(resp.headers["Date"]).timestamp()
+
+
+def _limit_wait(resp, longest_reset=math.inf):
+    """Seconds a 429 asks for. One without a Retry-After, such as a key's own limit, waits for the reset."""
+    try:
+        if "Retry-After" in resp.headers:
+            wait = float(resp.headers["Retry-After"])
+        else:
+            wait = min(longest_reset, _until_reset(resp))
+    except (KeyError, TypeError, ValueError):
+        return 60
+    return 60 if math.isnan(wait) else max(1, wait)
+
+
+def _check_parquet(size, start, end):
+    """Check the Parquet envelope without loading the data pages."""
+    if size < 12:
+        raise CetaResearchError(f"Corrupted parquet file: too small ({size} bytes, minimum 12 bytes required)")
+    for label, magic in (("start", start), ("end", end)):
+        if magic != b"PAR1":
+            raise CetaResearchError(
+                f"Corrupted parquet file: invalid {label} magic bytes (got {magic!r}, expected b'PAR1')"
+            )
+
+
+def _download_length(resp):
+    """Use storage byte offsets only for an unencoded response."""
+    if resp.status_code == 200 and "Content-Range" in resp.headers:
+        raise CetaResearchError("Unexpected Content-Range on a full Parquet download")
+    if resp.headers.get("Content-Encoding", "identity").lower() != "identity":
+        raise CetaResearchError("Expected an unencoded Parquet download")
+    length = resp.headers.get("Content-Length")
+    if length is None:
+        return None
+    if not re.fullmatch(r"[0-9]+", length):
+        raise CetaResearchError("Invalid Content-Length for Parquet download")
+    return int(length)
+
+
+def _write_parquet(resp, tmp, size):
+    for chunk in resp.iter_content(chunk_size=_DOWNLOAD_CHUNK_SIZE):
+        tmp.write(chunk)
+
+    written = tmp.tell()
+    if size is not None and written != size:
+        raise CetaResearchError(f"Expected {size} Parquet bytes, received {written}")
+    tmp.seek(0)
+    start = tmp.read(4)
+    tmp.seek(max(0, written - 8))
+    footer = tmp.read(8)
+    _check_parquet(written, start, footer[-4:])
+    # The four bytes before the final PAR1 give the length of the file metadata.
+    if not 0 < int.from_bytes(footer[:4], "little") <= written - 12:
+        raise CetaResearchError("Corrupted parquet file: invalid footer length")
+
+
 class CetaResearch:
     """Client for the Ceta Research platform APIs.
 
@@ -221,9 +307,11 @@ class CetaResearch:
         last_query_cut: True if the plan's row cap cut the last result.
             False if the query completed without a cut. None before the first
             query or if the latest query did not complete. This flag is per
-            client. Read it right after query() or query_saved(). Use one
-            client per thread.
+            client. Read it after query(), query_saved(), get_query_result()
+            or download_parquet(). Use one client per thread.
     """
+
+    _most_left = {}  # by key, the most calls a minute's count had left on any route: scripts make many clients
 
     def __init__(self, api_key=None, base_url=None, request_timeout=None):
         self.api_key = (
@@ -283,21 +371,90 @@ class CetaResearch:
         Returns:
             List of dicts (one per row) for JSON format.
             Raw text for CSV format.
-            Raw bytes for parquet format.
+            Raw bytes for parquet format. For large files, use submit_parquet()
+            and download_parquet() to stream the result to disk.
         """
         self.last_query_cut = None
         _warn_limit(limit)
-        task_id = self._submit(sql, timeout=timeout, format=format,
-                               memory_mb=memory_mb, threads=threads)
+        task_id = self.submit_query(sql, timeout=timeout, format=format,
+                                    memory_mb=memory_mb, threads=threads)
         if verbose:
             print(f"  Query submitted (task: {task_id[:8]}...)")
 
+        return self.get_query_result(task_id, timeout=timeout, format=format, verbose=verbose, strict=strict)
+
+    def submit_query(self, sql, *, timeout=None, format="json", memory_mb=None, threads=None):
+        """Submit SQL with query()'s execution options and return the task ID without polling.
+
+        Save this string to resume with get_query_result() on any client for the same account.
+        """
+        self.last_query_cut = None
+        return self._submit(sql, timeout=timeout, format=format, memory_mb=memory_mb, threads=threads)
+
+    def get_query_status(self, task_id):
+        """Return the task dict from one GET, including status and any error or artifactId.
+
+        This doesn't wait, download results or retry a rate-limited request.
+        """
+        resp = self._check(self._query_status_url(task_id))[0]
+        if resp.status_code == 429:
+            raise CetaResearchError(f"Rate limited (429). Retry after {resp.headers.get('Retry-After', '60')}s")
+        return self._query_status_json(resp, task_id)
+
+    def get_query_result(self, task_id, *, format="json", timeout=None, verbose=False, strict=False):
+        """Wait for an existing task and return JSON rows, CSV text or Parquet bytes as in query().
+
+        timeout controls polling only. A QueryTimeoutError doesn't cancel the task.
+        Retry with the same ID after a polling timeout or interrupted download.
+        strict=True raises RowLimitError before downloading a truncated result.
+        """
+        self.last_query_cut = None
+        task = self._completed_query(task_id, timeout, verbose, strict)
+        return self._download(task, format=format)
+
+    def cancel_query(self, task_id):
+        """Cancel a queued or assigned query. Return None on success, or raise CetaResearchError."""
+        url = f"{self.base_url}/tasks/data-query/{_query_task_segment(task_id)}"
+        resp = self._delete_with_csrf(url)
+        if resp.status_code != 204:
+            raise CetaResearchError(f"Cancel query failed ({resp.status_code}): {resp.text[:500]}")
+        self._lowered_by_task.pop(task_id, None)
+
+    def submit_parquet(self, sql, *, timeout=None, memory_mb=None, threads=None):
+        """Submit SQL with query()'s resource options. Save the returned task ID for download_parquet()."""
+        return self.submit_query(sql, timeout=timeout, format="parquet", memory_mb=memory_mb, threads=threads)
+
+    def download_parquet(self, task_id, path, *, timeout=None, verbose=False, strict=False):
+        """Wait for an existing task and save its Parquet result. Return the destination Path.
+
+        timeout sets the polling budget independently of the execution timeout.
+        strict=True rejects a result cut by the plan's row cap before downloading.
+        If the transfer fails, the destination stays unchanged. Retry this GET-only
+        operation with the same task ID to start a fresh download.
+        """
+        self.last_query_cut = None
+        path = Path(path)
+        task = self._completed_query(task_id, timeout, verbose, strict)
+        url = self._artifact_url(task, "parquet")
+        tmp = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False)
+        try:
+            with tmp:
+                self._stream_parquet(url, tmp)
+            os.replace(tmp.name, path)
+        except BaseException:
+            Path(tmp.name).unlink(missing_ok=True)
+            raise
+        return path
+
+    def _completed_query(self, task_id, timeout, verbose, strict):
+        if timeout is not None:
+            _validate_query_timeout(timeout)
         timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         task = self._poll(task_id, timeout=timeout, verbose=verbose)
 
         if task["status"] == "completed":
             self._check_row_limit(task, strict)
-            return self._download(task, format=format)
+            return task
         elif task["status"] in ("failed", "execution_timed_out", "wait_timed_out", "cancelled"):
             error_msg = task.get("error", task["status"])
             raise QueryFailedError(f"Query failed: {error_msg}")
@@ -330,6 +487,7 @@ class CetaResearch:
                     if key == "executionTimeoutSeconds":
                         body["options"]["timeout"] = limit
             resp = self.session.post(url, json=body)
+            self._calls_to_spare(resp)  # a new process learns from it what a whole minute allows
             refusal = _resource_limit(resp, resources)
             if refusal is None or refusal[0] in retried:
                 break
@@ -350,32 +508,98 @@ class CetaResearch:
             data = {}
         task_id = data.get("taskId") if isinstance(data, dict) else None
         task_id = task_id or resp.headers.get("X-Task-ID")
-        if not task_id:
+        if not _valid_query_task_id(task_id):
             raise CetaResearchError("No task ID in query submission response")
         if lowered:
             self._lowered_by_task[task_id] = lowered
         return task_id
 
+    def _query_status_url(self, task_id):
+        return f"{self.base_url}/data-explorer/tasks/{_query_task_segment(task_id)}"
+
+    @staticmethod
+    def _query_status_json(resp, task_id):
+        if resp.status_code != 200:
+            raise CetaResearchError(f"Poll failed ({resp.status_code}): {resp.text[:500]}")
+        try:
+            task = resp.json()
+        except ValueError as exc:
+            raise CetaResearchError("Invalid query status response") from exc
+        status = task.get("status") if isinstance(task, dict) else None
+        if not isinstance(status, str) or not status.strip():
+            raise CetaResearchError("Missing query status in task response")
+        if task.get("taskId", task_id) != task_id:
+            raise CetaResearchError("Query status returned a different task ID")
+        return task
+
+    def _calls_to_spare(self, resp):
+        """Whether the key can afford quick checks. An answer that doesn't say counts as no.
+
+        The API gives the limit as calls an hour, and what's left of the minute or the hour, whichever is less.
+        It counts each route apart, against the same limits.
+        """
+        try:
+            left, limit = (int(resp.headers[f"X-RateLimit-{name}"]) for name in ("Remaining", "Limit"))
+            minutes_left = _until_reset(resp) / 60
+        except (KeyError, TypeError, ValueError):
+            return False
+        quick = QUICK_SHARE * limit / 60
+        reserve = limit / 60 - quick
+        if minutes_left > 1:  # the hour's count
+            return left >= reserve * minutes_left
+        most = self._most_left[self.api_key] = max(left, self._most_left.get(self.api_key, 0))
+        return left >= reserve and most - left <= quick
+
+    def _check(self, url):
+        """One check's answer, and whether the key can afford a quick check after it."""
+        resp = self.session.get(url)
+        return resp, self._calls_to_spare(resp)
+
+    def _answers(self, url, unfinished):
+        """Yield the answer the quick checks end on, then one new check's answer each time.
+
+        The quick checks stay out of the caller's retry loop, where they would use up its attempts.
+        """
+        start = time.time()
+        resp, spare = self._check(url)
+        for offset in QUICK_CHECKS if spare else ():
+            if not unfinished(resp):
+                break
+            if offset % DEFAULT_POLL_INTERVAL and not spare:
+                continue
+            delay = start + offset - time.time()
+            if delay < 0:
+                continue
+            time.sleep(min(delay, offset))
+            resp, spare = self._check(url)
+        yield resp
+        while True:
+            yield self._check(url)[0]
+
     def _poll(self, task_id, timeout=300, verbose=False):
         """Poll task status until completion or timeout."""
+        def unfinished(resp):
+            return (resp.status_code != 429
+                    and self._query_status_json(resp, task_id)["status"] not in _TERMINAL_STATUSES)
+
+        url = self._query_status_url(task_id)
         lowered = self._lowered_by_task.pop(task_id, {})
         deadline = time.time() + timeout + 30  # extra buffer for poll overhead
         backoff = DEFAULT_POLL_INTERVAL
+        answers = self._answers(url, unfinished)
         while time.time() < deadline:
-            resp = self.session.get(f"{self.base_url}/data-explorer/tasks/{task_id}")
+            resp = next(answers)
             if resp.status_code == 429:
-                wait = int(resp.headers.get("Retry-After", 60))
+                wait = int(_limit_wait(resp, longest_reset=60))
                 if verbose:
                     print(f"  Rate limited on poll, waiting {wait}s...")
                 time.sleep(wait)
                 backoff = min(backoff * 2, 30)  # increase poll interval after rate limit
                 continue
-            if resp.status_code != 200:
-                raise CetaResearchError(f"Poll failed ({resp.status_code}): {resp.text[:500]}")
-            task = resp.json()
-            status = task.get("status", "unknown")
+            task = self._query_status_json(resp, task_id)
+            status = task["status"]
 
-            if status in ("completed", "failed", "execution_timed_out", "wait_timed_out", "cancelled"):
+            if status in _TERMINAL_STATUSES:
                 error = task.get("error") or status
                 out_of_memory = "memoryMb" in lowered and "[MEMORY_LIMIT_EXCEEDED]" in str(error)
                 if lowered and (status == "execution_timed_out" or out_of_memory):
@@ -411,27 +635,24 @@ class CetaResearch:
             raise RowLimitError(message)
         print(message, file=sys.stderr)
 
-    def _download(self, task, format="json"):
-        """Download results from a completed task.
-
-        The server stores results as parquet (native). JSON/CSV are converted
-        on demand. Uses response_type=url to get a presigned R2 URL, then
-        downloads the file directly from storage.
-        """
+    def _artifact_url(self, task, format):
         artifact_id = task.get("artifactId")
         if not artifact_id:
             raise CetaResearchError("No artifact ID in completed task")
 
         ext_map = {"json": "result.json", "csv": "result.csv", "parquet": "result.parquet"}
         filename = ext_map.get(format, "result.json")
-        url = f"{self.base_url}/data-explorer/artifacts/{artifact_id}/download/{filename}?response_type=url"
+        return f"{self.base_url}/data-explorer/artifacts/{artifact_id}/download/{filename}?response_type=url"
 
+    def _download(self, task, format="json"):
+        """Download a completed result into memory, converting to JSON or CSV on demand."""
+        url = self._artifact_url(task, format)
         # Retry on corrupted parquet downloads (transient errors)
         max_corruption_retries = 3
         for attempt in range(max_corruption_retries):
             try:
-                resp = self._fetch_with_retry(url, format)
-                return self._parse_response(resp, format)
+                with self._fetch_with_retry(url) as resp:
+                    return self._parse_response(resp, format)
             except CetaResearchError as e:
                 if format == "parquet" and "Corrupted parquet" in str(e) and attempt < max_corruption_retries - 1:
                     wait_time = 2 * (attempt + 1)
@@ -441,16 +662,32 @@ class CetaResearch:
                     continue
                 raise
 
-    def _fetch_with_retry(self, url, format, max_retries=20, initial_wait=2):
+    def _fetch_with_retry(self, url, headers=None, max_retries=20, initial_wait=2):
         """Get presigned URL from server, then download the file from R2.
 
         The server returns JSON with either:
           - {"available": true, "url": "https://..."} - follow the presigned URL
           - {"available": false, "retryAfter": 5}     - file being prepared, retry
         """
+        def unfinished(resp):
+            if resp.status_code != 200:
+                return False
+            body = resp.json()
+            return body.get("available") is False and body.get("retryAfter", 0) <= DEFAULT_POLL_INTERVAL
+
+        answers = self._answers(url, unfinished)
         wait_time = initial_wait
+        limited_for = 0
         for attempt in range(max_retries):
-            resp = self.session.get(url)
+            resp = next(answers)
+            if resp.status_code == 429:
+                wait = max(DEFAULT_POLL_INTERVAL, _limit_wait(resp))  # a try is worth 5 s to a slow file
+                if (attempt + 1 < max_retries and wait <= MAX_LINK_WAIT
+                        and limited_for + wait < LINK_WAIT_BUDGET):
+                    limited_for += wait
+                    print(f"Rate limited on the download link, waiting {wait:g}s...", file=sys.stderr)
+                    time.sleep(wait)
+                    continue
 
             if resp.status_code != 200:
                 raise CetaResearchError(f"Download failed ({resp.status_code}): {resp.text[:500]}")
@@ -458,9 +695,11 @@ class CetaResearch:
             body = resp.json()
 
             if body.get("available") and body.get("url"):
-                # Download directly from presigned R2 URL
-                file_resp = requests.get(body["url"], timeout=300)
-                if file_resp.status_code != 200:
+                # Keep the API session's credentials off the storage request.
+                file_resp = requests.get(body["url"], timeout=300, stream=True, headers=headers)
+                partial = headers and "Range" in headers and file_resp.status_code == 206
+                if file_resp.status_code != 200 and not partial:
+                    file_resp.close()
                     raise CetaResearchError(
                         f"Presigned URL fetch failed ({file_resp.status_code})"
                     )
@@ -480,6 +719,35 @@ class CetaResearch:
 
         raise CetaResearchError(f"File still preparing after {max_retries} retries (~{max_retries * initial_wait}s)")
 
+    def _stream_parquet(self, url, tmp):
+        """Resume once at the last written byte if storage can identify the same object."""
+        headers = {"Accept-Encoding": "identity"}
+        with self._fetch_with_retry(url, headers) as resp:
+            size = _download_length(resp)
+            try:
+                return _write_parquet(resp, tmp, size)
+            except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+                offset = tmp.tell()
+                etag = resp.headers.get("ETag", "")
+                if size is None or not 0 < offset < size or not re.fullmatch(r'"[^"]*"', etag):
+                    raise
+
+        headers.update({"Range": f"bytes={offset}-", "If-Range": etag})
+        with self._fetch_with_retry(url, headers) as resp:
+            length = _download_length(resp)
+            if resp.status_code == 206:
+                expected = f"bytes {offset}-{size - 1}/{size}"
+                if (resp.headers.get("Content-Range") != expected or resp.headers.get("ETag") != etag
+                        or (length is not None and length != size - offset)):
+                    raise CetaResearchError("Parquet download doesn't match the requested range")
+            else:
+                # Storage may ignore Range. Restart only for the same result.
+                if resp.headers.get("ETag", etag) != etag or (length is not None and length != size):
+                    raise CetaResearchError("Parquet result changed during download")
+                tmp.seek(0)
+                tmp.truncate()
+            _write_parquet(resp, tmp, size)
+
     def _parse_response(self, resp, format):
         """Parse the final response based on requested format."""
         if format == "json":
@@ -487,22 +755,8 @@ class CetaResearch:
         elif format == "csv":
             return resp.text
         elif format == "parquet":
-            # Validate parquet magic bytes before returning
             content = resp.content
-            if len(content) < 12:
-                raise CetaResearchError(
-                    f"Corrupted parquet file: too small ({len(content)} bytes, minimum 12 bytes required)"
-                )
-            # Check start magic bytes: "PAR1"
-            if content[:4] != b'PAR1':
-                raise CetaResearchError(
-                    f"Corrupted parquet file: invalid start magic bytes (got {content[:4]!r}, expected b'PAR1')"
-                )
-            # Check end magic bytes: "PAR1"
-            if content[-4:] != b'PAR1':
-                raise CetaResearchError(
-                    f"Corrupted parquet file: invalid end magic bytes (got {content[-4:]!r}, expected b'PAR1')"
-                )
+            _check_parquet(len(content), content[:4], content[-4:])
             return content
         else:
             return resp.content

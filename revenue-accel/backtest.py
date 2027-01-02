@@ -42,12 +42,15 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
+from data_utils import load_floor_fx
+from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
+                        get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         remove_price_oscillations, get_local_benchmark, get_benchmark_return,
                         LOCAL_INDEX_BENCHMARKS, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -62,24 +65,52 @@ MAX_STOCKS = 30            # Top 30 by acceleration magnitude, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
+
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("japan", ["JPX"]),
+    ("uk", ["LSE"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("korea", ["KSC"]),
+    ("taiwan", ["TAI", "TWO"]),
+    ("germany", ["XETRA"]),
+    ("canada", ["TSX"]),
+    ("thailand", ["SET"]),
+    ("sweden", ["STO"]),
+    ("switzerland", ["SIX"]),
+    ("singapore", ["SES"]),
+    ("southafrica", ["JNB"]),
+    # ASX excluded: adjClose split/adjustment issues
+    # SAO excluded: adjClose split/adjustment issues
+]
 
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclude_funds=False, lag=None):
-    """Fetch financial data and load into DuckDB.
+def leg_rules(exchanges, exclude_funds=False):
+    """The market cap floor and optional listing filter for this leg."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges), "exclude_funds": exclude_funds}
 
-    Populates tables:
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclude_funds=False, lag=None, win=None):
+    """Load DuckDB tables. FY caches also include public_epoch.
+
         universe(symbol VARCHAR)
-        income_cache(symbol, revenue, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        income_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
+    win = win if win is not None else RunWindow.typed()
     # Optional universe guard. Closed-end funds and ETFs report investment income as
     # "revenue", which swings with mark-to-market and dominates an acceleration ranking.
     # Off by default so the published signal is unchanged. isActivelyTrading is
@@ -125,7 +156,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
     # 2-4: Financial data
     queries = [
         ("income_cache", f"""
-            SELECT symbol, revenue, dateEpoch as filing_epoch, period
+            SELECT symbol, revenue, reportedCurrency, dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
               AND revenue IS NOT NULL
@@ -133,7 +164,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
               AND {sym_filter_sql}
         """, "income statements (revenue)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -155,14 +186,18 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
         print(f"  Fetching {label}...")
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 5. Prices (only at rebalance windows)
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
         # +1 day of slack so the MOC (next-day) entry window is fully covered
-        end = d + timedelta(days=11)
+        end = win.fetch_end(d, 11)
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -192,6 +227,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -199,48 +235,34 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, exclud
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, guard=None):
     """Screen for revenue-accelerating stocks.
 
-    Requires 3 consecutive FY revenue filings to compute:
+    Uses three fiscal years of revenue in the same currency to compute:
       - growth_current = (rev_t - rev_t1) / rev_t1
       - growth_prior   = (rev_t1 - rev_t2) / rev_t2
       - acceleration   = growth_current - growth_prior
 
     Selects top MAX_STOCKS by acceleration magnitude with quality filters.
     Returns list of (symbol, market_cap) tuples.
+    With figures=True each tuple also includes current growth, prior growth and acceleration.
     """
-    # Read each FY row from the day lag rule lr-2 makes it public.
+    # Read listed FY rows under lr-3-listed.
     target_epoch = utc_epoch(target_date)
     # Limit income and ratios to rows made public in the last five years.
     stale_epoch = utc_epoch(target_date - timedelta(days=5 * 365))
 
-    candidates = """
-        WITH
-        -- All FY revenue filings in the valid window
-        inc AS (
-            SELECT symbol, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
+    candidates = f"""
+        WITH inc AS (
+            SELECT symbol, revenue, filing_epoch, reportedCurrency
             FROM income_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        -- Compute growth rates using 3 consecutive filings
-        rev_calc AS (
-            SELECT r1.symbol,
-                (r1.revenue - r2.revenue) / NULLIF(r2.revenue, 0) AS growth_current,
-                (r2.revenue - r3.revenue) / NULLIF(r3.revenue, 0) AS growth_prior,
-                (r1.revenue - r2.revenue) / NULLIF(r2.revenue, 0)
-                  - (r2.revenue - r3.revenue) / NULLIF(r3.revenue, 0) AS acceleration
-            FROM inc r1
-            JOIN inc r2 ON r1.symbol = r2.symbol AND r2.rn = 2
-            JOIN inc r3 ON r1.symbol = r3.symbol AND r3.rn = 3
-            WHERE r1.rn = 1
-        ),
-        -- Most recent quality metrics (no prior-year requirement)
+        {year_chain_sql("inc", ("revenue",), "revenue DESC NULLS LAST", 2)},
         met AS (
-            SELECT symbol, returnOnEquity, marketCap,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
@@ -248,41 +270,37 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
             SELECT symbol, debtToEquityRatio,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         )
-        SELECT rc.symbol, met.marketCap, rc.acceleration
-        FROM rev_calc rc
-        JOIN met ON rc.symbol = met.symbol AND met.rn = 1
-        JOIN rat ON rc.symbol = rat.symbol AND rat.rn = 1
-        WHERE rc.growth_current > rc.growth_prior       -- Accelerating
-          AND rc.growth_current > ?                      -- Min current growth %
-          AND met.returnOnEquity > ?                     -- Quality: ROE filter
-          AND rat.debtToEquityRatio >= 0                 -- Must have positive equity
-          AND rat.debtToEquityRatio < ?                  -- Quality: D/E filter
-          AND met.marketCap > ?                          -- MCap filter
+        SELECT c.symbol, met.marketCap, c.prior_guard,
+            (c.revenue_0 - c.revenue_1) / NULLIF(c.revenue_1, 0) AS growth_current,
+            (c.revenue_1 - c.revenue_2) / NULLIF(c.revenue_2, 0) AS growth_prior,
+            (c.revenue_0 - c.revenue_1) / NULLIF(c.revenue_1, 0)
+              - (c.revenue_1 - c.revenue_2) / NULLIF(c.revenue_2, 0) AS acceleration
+        FROM year_chain c
+        JOIN met ON c.symbol = met.symbol AND met.rn = 1
+        JOIN rat ON c.symbol = rat.symbol AND rat.rn = 1
+        WHERE met.returnOnEquity > ?
+          AND rat.debtToEquityRatio >= 0
+          AND rat.debtToEquityRatio < ?
+          AND isfinite(met.marketCap) AND met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})
     """
+    params = [target_epoch, stale_epoch, target_epoch, target_epoch, stale_epoch, ROE_MIN, DE_MAX, mktcap_min]
+    picks = guarded_sql("prior_guard", candidates) + " AND growth_current > growth_prior AND growth_current > ?"
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
-        SELECT symbol, marketCap, acceleration
-        FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
+        SELECT symbol, marketCap, growth_current, growth_prior, acceleration
+        FROM ({isin_dedup_sql(picks, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY acceleration DESC, symbol
         LIMIT ?
-    """, [
-        target_epoch, stale_epoch,   # inc
-        target_epoch,                # met
-        target_epoch, stale_epoch,   # rat
-        REV_GROWTH_MIN,
-        ROE_MIN,
-        DE_MAX,
-        mktcap_min,
-        MAX_STOCKS,
-    ]).fetchall()
+    """, params + [REV_GROWTH_MIN, MAX_STOCKS]).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
-    return [(r[0], r[1]) for r in rows]  # (symbol, marketCap)
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run Revenue Acceleration backtest. Returns list of period result dicts.
 
     offset_days=1 executes at the next session's close (market-on-close), so the
@@ -294,7 +312,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, guard=guard)
 
         # Primary benchmark = local index (SPY for US). SPY is also always kept as a
         # secondary, cross-market comparable since it is total-return in USD.
@@ -523,7 +541,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "next-day close (MOC)" if offset_days else "same-day close"
 
-    mktcap_threshold = get_mktcap_threshold(exchanges)
+    mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
     mktcap_label = (f"{mktcap_threshold/1e9:.0f}B"
                     if mktcap_threshold >= 1e9
                     else f"{mktcap_threshold/1e6:.0f}M")
@@ -539,10 +557,12 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     print("=" * 65)
 
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard(
+        "lines above the market-cap floor that pass the ROE and D/E tests, before same-security deduplication", years=2)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              exclude_funds=exclude_funds, lag=lag)
     if con is None:
@@ -558,7 +578,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     results = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -629,7 +649,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                           execution=exec_model,
                           spy_metrics=spy_metrics,
                           spy_annual=spy_annual)
-    output.update({"lag_rule": lag.block()})
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
@@ -678,29 +698,9 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("japan", ["JPX"]),
-            ("uk", ["LSE"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("korea", ["KSC"]),
-            ("taiwan", ["TAI", "TWO"]),
-            ("germany", ["XETRA"]),
-            ("canada", ["TSX"]),
-            ("thailand", ["SET"]),
-            ("sweden", ["STO"]),
-            ("switzerland", ["SIX"]),
-            ("singapore", ["SES"]),
-            ("southafrica", ["JNB"]),
-            # ASX excluded: adjClose split/adjustment issues
-            # SAO excluded: adjClose split/adjustment issues
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             output_path = None

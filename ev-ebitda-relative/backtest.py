@@ -59,10 +59,10 @@ from data_utils import (query_parquet, get_prices, generate_rebalance_dates, fil
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                         remove_price_oscillations, domicile_sql_condition, utc_epoch,
-                        LagRule, LAG_RULES_V2, typed_if_empty)
+                        LagRule, LAG_RULES_V3_LISTED, typed_if_empty)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
-from costs import tiered_cost, apply_costs
+from costs import tiered_cost, apply_costs, get_fx_per_usd
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold)
 
@@ -76,7 +76,7 @@ MAX_STOCKS = 30                # Top 30 by sector-relative compression, equal we
 MIN_STOCKS = 10                # Hold cash if fewer qualify
 SECTOR_MIN_STOCKS = 5          # Need at least 5 stocks in sector to compute meaningful median
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 FY_COLUMNS = {"metrics_cache": "symbol VARCHAR, evToEBITDA DOUBLE, returnOnEquity DOUBLE, marketCap DOUBLE, "
                               "filing_epoch BIGINT, period VARCHAR",
               "ratios_cache": "symbol VARCHAR, debtToEquityRatio DOUBLE, filing_epoch BIGINT, period VARCHAR"}
@@ -237,7 +237,7 @@ def screen_stocks(con, target_date, mktcap_min):
     Returns list of (symbol, market_cap) tuples sorted by EV/EBITDA ratio ASC.
 
     Logic:
-    - For each symbol, use the latest FY EV/EBITDA available under lag rule lr-2
+    - For each symbol, use the latest FY EV/EBITDA available under lag rule lr-3-listed
     - Compute the sector median EV/EBITDA across all stocks in that exchange/sector at this date
     - Screen for stocks where (stock EV/EBITDA / sector median EV/EBITDA) < SECTOR_RATIO_MAX
     - Apply quality filters: ROE > 8%, D/E < 2.0, market cap threshold
@@ -317,7 +317,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", fx_per_usd=1.0):
     """Run EV/EBITDA sector-relative backtest. Returns list of period result dicts."""
     results = []
 
@@ -370,7 +370,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
             returns = []
             for sym, raw_ret, mcap in clean:
                 if use_costs:
-                    cost = tiered_cost(mcap)
+                    cost = tiered_cost(mcap, fx_per_usd=fx_per_usd)
                     net_ret = apply_costs(raw_ret, cost)
                 else:
                     net_ret = raw_ret
@@ -548,7 +548,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method,
+                           fx_per_usd=get_fx_per_usd(exchanges))
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 

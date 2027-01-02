@@ -33,7 +33,7 @@ SELECT
     denominator,
     ROUND(CAST(numerator AS FLOAT) / denominator, 1) AS split_ratio
 FROM splits_calendar
-WHERE CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '{days}' DAY
+WHERE CAST(date AS DATE) BETWEEN CURRENT_DATE - INTERVAL '{days}' DAY AND CURRENT_DATE
   AND numerator IS NOT NULL
   AND denominator IS NOT NULL
   AND denominator > 0
@@ -48,7 +48,7 @@ WITH splits AS (
            numerator, denominator,
            ROUND(CAST(numerator AS FLOAT) / denominator, 1) AS split_ratio
     FROM splits_calendar
-    WHERE CAST(date AS DATE) >= CURRENT_DATE - INTERVAL '{days}' DAY
+    WHERE CAST(date AS DATE) BETWEEN CURRENT_DATE - INTERVAL '{days}' DAY AND CURRENT_DATE
       AND numerator IS NOT NULL AND denominator IS NOT NULL AND denominator > 0
       AND numerator > denominator
       AND CAST(numerator AS FLOAT) / denominator >= {min_ratio}

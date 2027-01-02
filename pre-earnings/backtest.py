@@ -50,13 +50,13 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_local_benchmark, remove_price_oscillations, LOCAL_INDEX_BENCHMARKS,
-                        LagRule, LAG_RULES_V2,
+                        LagRule, LAG_RULES_V3,
                         EVENT_CAP_COLUMNS, typed_if_empty, undated_cap_sql)
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_mktcap_threshold, EXCHANGE_PRESETS)
 
 # --- Parameters ---
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3
 MIN_ESTIMATE = 0.01          # |epsEstimated| > $0.01 (avoid extreme ratios)
 MIN_PRIOR_REPORTS = 4        # Min prior quarters to classify beat rate
 MIN_PRIOR_FOR_HABITUAL = 8   # Min prior quarters for habitual_beater/misser label
@@ -64,7 +64,7 @@ HABITUAL_BEATER_THRESHOLD = 0.75   # Beat rate > 75% = habitual beater
 HABITUAL_MISSER_THRESHOLD = 0.25   # Beat rate < 25% = habitual misser
 WINSORIZE_PCT = 1.0          # Winsorize at 1st/99th percentile
 
-MIN_ENTRY_PRICE = 1.0        # Skip events with pre-window price < $1 (bad adjClose, penny stocks)
+MIN_ENTRY_PRICE = 1.0        # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0      # Skip events with |window return| > 200% (price data artifacts)
 
 PRE_WINDOWS = [10, 5, 1]     # Trading days before event (T-10, T-5, T-1)

@@ -7,7 +7,7 @@ Fetches data via configurable provider, caches in DuckDB, runs locally.
 
 Signal: P/S 0-1.0, Gross Margin > 20%, Operating Margin > 5%,
         ROE > 10%, Market Cap > local currency threshold
-The screen reads each FY row from the day lag rule lr-2 makes it public.
+The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
 Portfolio: Top 30 by lowest P/S, equal weight. Cash if < 10 qualify.
 Rebalancing: Quarterly (Jan/Apr/Jul/Oct), 2000-2025.
 
@@ -45,13 +45,15 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        record_benchmark,
                          remove_price_oscillations, domicile_sql_condition, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -69,7 +71,7 @@ MIN_STOCKS = 10            # Hold cash if fewer qualify
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 MAX_FILING_AGE_DAYS = 540  # a company whose latest FY filing is older drops out (as in graham-net-net)
@@ -107,7 +109,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
 
     Populates tables:
         universe(symbol VARCHAR)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, priceToSalesRatio, grossProfitMargin,
                      operatingProfitMargin, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -167,7 +169,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     # Every FY filing, passing or not: screen_stocks tests each company's LATEST one.
     queries = [
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap, dateEpoch as filing_epoch, period
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency, dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
               AND returnOnEquity IS NOT NULL
@@ -191,6 +193,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 4. Prices (only at rebalance dates)
     print("  Fetching prices...")
@@ -236,18 +239,18 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for low P/S stocks with quality filters.
 
     Returns list of (symbol, market_cap) tuples sorted by P/S ascending.
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     With figures=True each tuple also includes the P/S ratio.
     """
     target_epoch = utc_epoch(target_date)
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
 
     # Latest FY filing first, THEN the six tests: testing first kept a name on its last passing filing.
-    candidates = """
+    candidates = f"""
         WITH m AS (
-            SELECT symbol, returnOnEquity, marketCap, filing_epoch,
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         r AS (
@@ -267,7 +270,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
           AND r.grossProfitMargin > ?
           AND r.operatingProfitMargin > ?
           AND m.returnOnEquity > ?
-          AND m.marketCap > ?
+          AND isfinite(m.marketCap) AND m.marketCap > ? * floor_fx(m.reportedCurrency, {target_epoch})
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot.
     rows = con.execute(f"""
@@ -556,6 +559,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:

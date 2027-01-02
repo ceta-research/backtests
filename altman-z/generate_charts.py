@@ -28,7 +28,6 @@ from chart_utils import (market_bars, benchmark_cumulative, benchmark_label, ben
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
-charts_dir.mkdir(exist_ok=True)
 
 # Load all exchange results from per-exchange JSON files
 exchange_data = {}
@@ -294,6 +293,7 @@ def main():
     parser.add_argument("--all", action="store_true",
                         help="Generate comparison charts only")
     args = parser.parse_args()
+    charts_dir.mkdir(exist_ok=True)
 
     print(f"Found {len(exchange_data)} exchanges with result data\n")
 

@@ -62,8 +62,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 from cli_utils import EXCHANGE_PRESETS   # noqa: E402
-from data_utils import (DATA_CHECKS_V1, LOCAL_INDEX_BENCHMARKS, RunWindow, entry_usable,   # noqa: E402
-                        get_prices, utc_epoch)
+from data_utils import (DATA_CHECKS_V1, LAG_RULES_BY_VERSION, LOCAL_INDEX_BENCHMARKS, LagRule, RunWindow,   # noqa: E402
+                        entry_usable, get_prices, hand_events, utc_epoch)
 from factor_review import PPY, _cagr_excess, _rows   # noqa: E402
 from split_check import (BAR, MAX_SQL, REVERSAL_BARS, ROUND, SPLIT_DAYS, STEP, epoch,   # noqa: E402
                          grouped, invested, leg_key, plus, sql_list)
@@ -108,6 +108,16 @@ def exchanges_for(res):
     if low in _PRESET_BY_KEY:
         return list(_PRESET_BY_KEY[low])
     return uni.split("_")
+
+
+def saved_lag(res, default):
+    """The lag rule the file was made under, by its lag_rule version; `default` for a file with no block."""
+    block = res.get("lag_rule")
+    if not block:
+        return default
+    if block.get("version") not in LAG_RULES_BY_VERSION:
+        raise ValueError(f"unknown lag rule {block.get('version')!r}")
+    return LagRule(LAG_RULES_BY_VERSION[block["version"]])
 
 
 def bench_symbols(exchanges):
@@ -497,7 +507,7 @@ def _reconstructed_maps(res):
     """`(hand_rebuilt, ltp_fills)` keyed by `(symbol, rebalance_date_iso)` for reconstructing booked returns
     when a results file omits `holdings_full`."""
     hand = {}
-    for e in (res.get("data_checks") or {}).get("events", []):
+    for e in hand_events(res):
         if e.get("check") == "hand" and e.get("kind") == "rebuilt" and e.get("booked") is not None:
             hand[(e["symbol"], str(e["rebalance_date"])[:10])] = float(e["booked"])
     fills = {}
@@ -514,7 +524,7 @@ def _booked_returns(p, con, r_str, r_date, x_date, offset_days, x_off, min_entry
     if hf:
         return {h["symbol"]: h["return"] for h in hf if h.get("booked", True)}
     if invested(p):
-        syms_b = sorted(held_symbols(p) - {""})
+        syms_b = sorted(held_symbols(p))
         need = [s for s in syms_b if (s, r_str) not in hand_map and (s, r_str) not in ltp_map]
         ep_b = get_prices(con, need, r_date, offset_days=offset_days) if need else {}
         xp_b = get_prices(con, need, x_date, offset_days=x_off) if need else {}
@@ -752,7 +762,7 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
     arms["all"] = _dedup_events_by_step([e for k in ALL_ARMS for e in arms[k]])
 
     event_syms = {e["symbol"] for evs in arms.values() for e in evs}
-    clips = {s: ur.starts[s][0] for s in ur.clips} if ur is not None else {}
+    clips = ur.clip_days() if ur is not None else {}
     dates = [p["rebalance_date"][:10] for p in pdata]
     frames = lookback_frames(con, dates, event_syms, bt, closed=closed, clips=clips)
 
@@ -768,7 +778,7 @@ def scan_leg(res, con, split_rows, bt, exchanges, rules=None, offset_days=1, not
         if hf:
             listed = {h["symbol"] for h in hf if h.get("booked", True)}
         elif invested(p):
-            listed = held_symbols(p) - {""}
+            listed = held_symbols(p)
         else:
             listed = set()
         if listed and not listed <= top_set:
@@ -890,7 +900,7 @@ def main(argv=None):
 
         con = bt.fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose,
                                     mktcap_min=rules["mktcap_min"], dc=rules["dc"], ur=rules["ur"],
-                                    win=win, lag=rules["lag"])
+                                    win=win, lag=saved_lag(res, rules["lag"]))
         if con is None:
             raise RuntimeError(f"fetch_data_via_api returned no data for {path}")
         try:

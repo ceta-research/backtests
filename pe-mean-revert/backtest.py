@@ -48,12 +48,15 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
-from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
+from data_utils import load_floor_fx
+from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
+                        get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        record_benchmark,
                          remove_price_oscillations, domicile_sql_condition, utc_epoch,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -69,26 +72,51 @@ DE_MAX = 2.0               # Debt-to-equity < 2.0 (not dangerously leveraged)
 MAX_STOCKS = 30            # Top 30 by sector-relative compression, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 SECTOR_MIN_STOCKS = 5      # Need at least 5 stocks in sector to compute meaningful median
+BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [1]  # January
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 MAX_FILING_AGE_DAYS = 540  # Maximum age of the FY period end at rebalance
 
+GLOBAL_LEGS = [
+    ("us", ["NYSE", "NASDAQ", "AMEX"]),
+    ("india", ["NSE"]),
+    ("japan", ["JPX"]),
+    ("uk", ["LSE"]),
+    ("china", ["SHZ", "SHH"]),
+    ("hongkong", ["HKSE"]),
+    ("taiwan", ["TAI", "TWO"]),
+    ("thailand", ["SET"]),
+    ("germany", ["XETRA"]),
+    ("korea", ["KSC"]),
+    ("canada", ["TSX"]),
+    ("sweden", ["STO"]),
+    ("switzerland", ["SIX"]),
+]
 
-def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None):
+
+def leg_rules(exchanges, domicile=False):
+    """The market cap floor and optional listing filter for this leg."""
+    return {"mktcap_min": get_mktcap_threshold(exchanges), "domicile": domicile}
+
+
+def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domicile=False, lag=None, win=None):
     """Fetch financial data and load into DuckDB.
 
     Populates tables:
         profile_cache(symbol VARCHAR, sector VARCHAR, exchange VARCHAR)
         ratios_cache(symbol, priceToEarningsRatio, debtToEquityRatio, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
+
+    A screen passes win to cut price windows at the last completed day.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
+    win = win if win is not None else RunWindow.typed()
     # Opt-in domicile filter: restrict to companies HEADQUARTERED in the
     # exchange's country, not merely listed on it. Off by default.
     dom_cond = domicile_sql_condition(exchanges) if domicile else ""
@@ -114,10 +142,10 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     print("  Fetching exchange membership and sectors...")
     profile_sql = f"SELECT DISTINCT symbol, exchange, sector FROM profile {exchange_where}"
     profiles = client.query(profile_sql, verbose=verbose)
+    profiles = [p for p in profiles or [] if p.get("sector")]
     if not profiles:
         print("  No symbols found for these exchanges.")
         return None
-    profiles = [p for p in profiles if p.get("sector")]  # require sector
     print(f"  Universe: {len(profiles)} symbols with sector data")
 
     sym_values = ",".join(f"('{r['symbol']}','{r['exchange']}','{r['sector'].replace(chr(39), chr(39)+chr(39))}')"
@@ -149,7 +177,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
               AND {sym_filter_sql}
         """, "financial ratios (P/E, D/E)"),
         ("metrics_cache", f"""
-            SELECT symbol, returnOnEquity, marketCap, dateEpoch as filing_epoch, period
+            SELECT symbol, returnOnEquity, marketCap, reportedCurrency, dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
               AND returnOnEquity IS NOT NULL
@@ -163,13 +191,17 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
         count = query_parquet(client, sql, con, table_name, verbose=verbose,
                               memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
+        if not count:  # every pick needs a row in each table
+            con.close()
+            return None
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 3. Prices (only at rebalance dates)
     print("  Fetching prices...")
     date_conditions = []
     for d in rebalance_dates:
-        end = d + timedelta(days=11)  # covers get_prices' [d+1, d+11] with offset_days=1
+        end = win.fetch_end(d, 11)  # covers get_prices' [d+1, d+11] with offset_days=1
         date_conditions.append(f"(date >= '{d.isoformat()}' AND date <= '{end.isoformat()}')")
     date_filter = " OR ".join(date_conditions)
 
@@ -196,6 +228,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     count = query_parquet(client, price_sql, con, "prices_cache",
                           verbose=verbose, limit=5000000, timeout=600,
                           memory_mb=4096, threads=2)
+    typed_if_empty(con, "prices_cache", count, PRICES_CACHE_COLUMNS)
     con.execute("CREATE INDEX idx_prices_sym_epoch ON prices_cache(symbol, trade_epoch)")
     remove_price_oscillations(con, verbose=verbose)
     print(f"    -> {count} price rows")
@@ -203,13 +236,14 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, domici
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     """Screen for sector-relatively cheap stocks with quality fundamentals.
 
     Returns list of (symbol, market_cap) tuples sorted by sector P/E ratio ascending.
+    With figures=True each tuple also includes P/E, sector median P/E and their unrounded ratio.
 
     Logic:
-    - Read each FY row from the day lag rule lr-2 makes it public
+    - Read each FY row from the day lag rule lr-3-listed makes it readable
     - For each symbol, take the latest available period end at most MAX_FILING_AGE_DAYS before rebalance
     - Compute the sector median P/E across all in-band stocks in that exchange/sector at this date
     - Screen for stocks where (stock P/E / sector median P/E) < SECTOR_RATIO_MAX
@@ -219,7 +253,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     earliest_epoch = utc_epoch(target_date - timedelta(days=MAX_FILING_AGE_DAYS))
 
     # Latest FY filing first, THEN the P/E band: testing first kept a name on its last in-band P/E.
-    candidates = """
+    candidates = f"""
         WITH latest_ratios AS (
             -- Latest FY P/E per symbol available on the rebalance date
             SELECT
@@ -234,9 +268,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
         latest_metrics AS (
             -- Latest FY ROE and market cap per symbol available on the rebalance date
             SELECT
-                symbol, returnOnEquity, marketCap,
+                symbol, returnOnEquity, marketCap, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
@@ -257,7 +291,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
               AND lm.returnOnEquity > ?
               AND (lr.debtToEquityRatio IS NULL
                    OR (lr.debtToEquityRatio >= 0 AND lr.debtToEquityRatio < ?))
-              AND lm.marketCap > ?
+              AND isfinite(lm.marketCap) AND lm.marketCap > ? * floor_fx(lm.reportedCurrency, {target_epoch})
         ),
         sector_medians AS (
             -- Sector median P/E (requires at least SECTOR_MIN_STOCKS stocks per sector)
@@ -272,7 +306,8 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
         SELECT
             cs.symbol,
             cs.marketCap,
-            ROUND(cs.pe / sm.median_pe, 4) AS pe_ratio_to_sector,
+            cs.pe,
+            sm.median_pe,
             cs.pe / sm.median_pe AS pe_ratio
         FROM current_stocks cs
         JOIN sector_medians sm ON cs.sector = sm.sector
@@ -280,7 +315,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
     """
     # One row per ISIN BEFORE the top-N cut, so a collapsed twin frees its slot (medians still count twins).
     rows = con.execute(f"""
-        SELECT symbol, marketCap, pe_ratio_to_sector
+        SELECT symbol, marketCap, pe, median_pe, pe_ratio
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY pe_ratio ASC, symbol
         LIMIT ?
@@ -292,7 +327,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1):
           SECTOR_RATIO_MAX,
           MAX_STOCKS]).fetchall()
 
-    return [(r[0], r[1]) for r in rows]
+    return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
@@ -484,10 +519,13 @@ def build_output(metrics, annual, valid, results, universe_name, frequency, peri
 
 
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
-               risk_free_rate, mktcap_threshold, verbose, output_path=None,
+               risk_free_rate, mktcap_threshold=None, verbose=False, output_path=None,
                offset_days=1, domicile=False, exit_method="drop"):
-    """Run backtest for a single exchange set. Returns output dict or None."""
+    """Run one leg, using its market cap floor unless the caller supplies mktcap_threshold."""
     periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
+
+    if mktcap_threshold is None:
+        mktcap_threshold = leg_rules(exchanges)["mktcap_min"]
 
     benchmark_symbol, benchmark_name = get_local_benchmark(exchanges)
     exec_model = "same-day close" if offset_days == 0 else "next-day close (MOC)"
@@ -504,7 +542,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     # Phase 1: Fetch data
     print("\nPhase 1: Fetching data via API...")
-    rebalance_dates = generate_rebalance_dates(2000, 2025, frequency,
+    rebalance_dates = generate_rebalance_dates(BACKTEST_START, 2025, frequency,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
@@ -566,6 +604,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
@@ -615,28 +654,11 @@ def main():
         print("=" * 65)
 
         all_results = {}
-        presets_to_run = [
-            ("us", ["NYSE", "NASDAQ", "AMEX"]),
-            ("india", ["NSE"]),
-            ("japan", ["JPX"]),
-            ("uk", ["LSE"]),
-            ("china", ["SHZ", "SHH"]),
-            ("hongkong", ["HKSE"]),
-            ("taiwan", ["TAI", "TWO"]),
-            ("thailand", ["SET"]),
-            ("germany", ["XETRA"]),
-            ("korea", ["KSC"]),
-            ("canada", ["TSX"]),
-            ("sweden", ["STO"]),
-            ("switzerland", ["SIX"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
-            mktcap_threshold = get_mktcap_threshold(preset_exchanges)
             output_path = None
             if args.output:
                 out_dir = os.path.dirname(args.output) or "."
@@ -648,7 +670,7 @@ def main():
 
             try:
                 result = run_single(cr, preset_exchanges, uni_name, frequency,
-                                    use_costs, rfr, mktcap_threshold, args.verbose, output_path,
+                                    use_costs, rfr, verbose=args.verbose, output_path=output_path,
                                     offset_days=offset_days, domicile=args.domicile_filter,
                                     exit_method=args.exit_method)
                 if result:
@@ -707,10 +729,9 @@ def main():
 
     # Single exchange mode
     risk_free_rate = get_risk_free_rate(exchanges, args.risk_free_rate)
-    mktcap_threshold = get_mktcap_threshold(exchanges)
     cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
     run_single(cr, exchanges, universe_name, frequency, use_costs,
-               risk_free_rate, mktcap_threshold, args.verbose, args.output,
+               risk_free_rate, verbose=args.verbose, output_path=args.output,
                offset_days=offset_days, domicile=args.domicile_filter,
                exit_method=args.exit_method)
 

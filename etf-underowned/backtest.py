@@ -10,7 +10,7 @@ Signal: Quality stocks (ROE > 12%, D/E < 1, CR > 1.5, margin > 5%, P/E 0-40)
 Portfolio: Top 30 quality stocks among underowned names, equal weight.
            Cash if < 10 qualify.
 Rebalancing: Annual (July), 2005-2025.
-The screen reads each FY row from the day lag rule lr-2 makes it public.
+The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
 
 Academic basis: Piotroski (2000) showed quality F-Score returns were 13.4% among
 small-caps vs 5-6% among large-caps (2x more effective with less coverage).
@@ -44,10 +44,11 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        record_benchmark,
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
-from costs import tiered_cost, apply_costs
+from costs import tiered_cost, apply_costs, get_fx_per_usd
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
 
@@ -63,9 +64,9 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July (annual filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200%
-MIN_ENTRY_PRICE = 1.0      # Skip penny stocks
+MIN_ENTRY_PRICE = 1.0      # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
@@ -184,7 +185,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
 def screen_stocks(con, target_date, mktcap_min):
     """Screen for highest-quality stocks with low ETF ownership.
 
-    Quality filters read each FY row from the day lag rule lr-2 makes it public.
+    Quality filters read each FY row from the day lag rule lr-3-listed makes it readable.
     Ownership uses current snapshot (static across all periods).
 
     Returns list of (symbol, market_cap, etf_count) sorted by ROE DESC.
@@ -233,7 +234,7 @@ def screen_stocks(con, target_date, mktcap_min):
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", fx_per_usd=1.0):
     """Run ETF Underowned Quality backtest. Returns list of period result dicts."""
     results = []
 
@@ -327,7 +328,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         returns = []
         for sym, raw_ret, mcap in clean:
             if use_costs:
-                cost = tiered_cost(mcap)
+                cost = tiered_cost(mcap, fx_per_usd=fx_per_usd)
                 net_ret = apply_costs(raw_ret, cost)
             else:
                 net_ret = raw_ret
@@ -352,7 +353,8 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         })
         if exit_method == "both":
             c_ltp, _ = book(exit_ltp, v=False)
-            r_ltp = [apply_costs(rr, tiered_cost(mc)) if use_costs else rr for _, rr, mc in c_ltp]
+            r_ltp = [apply_costs(rr, tiered_cost(mc, fx_per_usd=fx_per_usd)) if use_costs else rr
+                     for _, rr, mc in c_ltp]
             results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
                                 "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
 
@@ -482,7 +484,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     results = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method,
+                           fx_per_usd=get_fx_per_usd(exchanges))
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -528,6 +531,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks, avg_etf)
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})

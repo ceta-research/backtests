@@ -23,6 +23,7 @@ PATH = os.path.join(ROOT, "graham-net-net", "backtest.py")
 with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
+from campaign_fixture import graham_cache  # noqa: E402
 from lag_fixture import readable_after  # noqa: E402
 
 D = date(2020, 4, 1)
@@ -67,6 +68,7 @@ def db():
         con.execute("INSERT INTO prices_cache VALUES (?, ?, 5.0, 1e6)", [s, ep(date(2020, 4, 2))])
         con.execute("INSERT INTO ccy_map VALUES (?, 'USD', FALSE)", [s])
     readable_after(con, ("metrics_cache",), 45)
+    graham_cache(con, "grahamNetNet")
     return con
 
 
@@ -96,7 +98,7 @@ MUTANTS = {
                                 "WHERE avail_epoch <= ? AND filing_epoch >= ? AND marketCap > 1000000"),
     "no staleness bound": ("WHERE avail_epoch <= ? AND filing_epoch >= ?", "WHERE avail_epoch <= ? AND ? IS NOT NULL"),
     "FY rows cut on the period end": ("WHERE avail_epoch <= ? AND filing_epoch >= ?", "WHERE filing_epoch <= ? AND filing_epoch >= ?"),
-    "no size floor": ("WHERE rn = 1 AND grahamNetNet > 0 AND marketCap > ?", "WHERE rn = 1 AND grahamNetNet > 0 AND ? IS NOT NULL"),
+    "no size floor": ("marketCap > ? * floor_fx(reportedCurrency, {target_epoch})", "? IS NOT NULL"),
     "every FY read a day early": ("return sql, [target_epoch, earliest_epoch,",
                                   "return sql, [target_epoch + 86400, earliest_epoch,"),
     "every FY read a day late": ("return sql, [target_epoch, earliest_epoch,",

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Offline check of data_utils' shared screen inputs (no network): the prior-year pairing and the yield rule's inputs.
+"""Offline check of data_utils' shared screen inputs (no network): FY rows and the yield rule's inputs.
+
+The latest readable FY row wins even when its checked cap fails. Test each age boundary,
+the raw cap and figure tie-breaks, and check M's join on both symbol and fiscal year.
 
 prior_fy_sql pairs each company's current FY row with its latest row min_days to max_days before it, in the same
 reportedCurrency (NULL matches NULL). On typed rows, with UINTEGER and BIGINT epochs: a row 300 days back pairs and one
@@ -7,7 +10,13 @@ reportedCurrency (NULL matches NULL). On typed rows, with UINTEGER and BIGINT ep
 currency doesn't stop an earlier one in the current row's currency from pairing; a window holding rows only in another
 currency is currency_switch, an empty one no_prior_in_window; a NULL currency pairs with NULL and not with USD; a tie on
 one day goes to the `order` argument; each current line gives one row, carrying the asked columns; and a second hop
-from the first hop's prior row reaches the year before it.
+from the first hop's prior row reaches the year before it. Without min_days and max_days the window is 300 to 430.
+year_chain_sql takes one such hop a year from each line's newest row: every hop is measured from the row the one before
+it paired, the first year that doesn't pair gives the reason, with its hop when there is more than one, and a line keeps its
+row and the years before the break. Two rows of one newest day go to `order`, then to USD before EUR.
+prior_year_guard names each reason per statement, in order, and states its count's population, and
+fiscal_year_pair_guard is that of an F-Score's two statements, with the balance sheet's own rule; record_unpaired writes
+the lines whose prior_guard holds a reason, once each, and does nothing without a guard.
 
 load_paid_cache reads each FY row's dividends paid (commonDividendsPaid, else netDividendsPaid when that is zero or
 null) with its reportedCurrency, and leaves a typed empty table when the query returns no bytes. load_line_ccy keeps
@@ -34,6 +43,7 @@ DU_PATH = os.path.join(ROOT, "data_utils.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import data_utils as du   # noqa: E402
 import test_data_checks as tdc   # noqa: E402  (its fake clients and topic_from_text)
+from bulk_rows import insert_rows   # noqa: E402
 
 C = date(2020, 3, 31)          # the current rows' period end
 DAY = 86400
@@ -106,6 +116,92 @@ def pair_failures(mod, epoch_type):
     two = con.execute(f"SELECT symbol, prior_epoch, v, prior_guard FROM ({hop2}) WHERE symbol = 'AT300'").fetchall()
     if two != [("AT300", ep(back(665)), 7.0, None)]:
         f.append(f"{epoch_type}: second hop {two}")
+    if mod.prior_fy_sql("fy", CURRENT, ("v",), "v DESC") != mod.prior_fy_sql("fy", CURRENT, ("v",), "v DESC", 300, 430):
+        f.append("the default window isn't 300 to 430 days")
+    return f
+
+
+# year_chain_sql over three years. symbol: ([(days back, value, currency), ...] from the newest on, the values wanted, the
+# reason wanted). One line a hop's edge, a break at each hop, and newest rows that tie.
+CHAINS = {
+    "WHOLE": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, "USD")], (9.0, 8.0, 7.0, 6.0), None),
+    "LONGEST": ([(0, 9.0, "USD"), (430, 8.0, "USD"), (860, 7.0, "USD"), (1290, 6.0, "USD")], (9.0, 8.0, 7.0, 6.0), None),
+    "SHORTEST": ([(0, 9.0, "USD"), (300, 8.0, "USD"), (600, 7.0, "USD"), (900, 6.0, "USD")], (9.0, 8.0, 7.0, 6.0), None),
+    "NULLS": ([(0, 9.0, None), (365, 8.0, None), (730, 7.0, None), (1095, 6.0, None)], (9.0, 8.0, 7.0, 6.0), None),
+    "LATER": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (670, 5.0, "USD"), (730, 7.0, "USD"), (1035, 6.0, "USD")],
+              (9.0, 8.0, 5.0, 6.0), None),
+    "BEHIND": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (700, 5.0, "EUR"), (730, 7.0, "USD"), (1095, 6.0, "USD")],
+               (9.0, 8.0, 7.0, 6.0), None),
+    "ALONE": ([(0, 9.0, "USD")], (9.0, None, None, None), "no_prior_in_window_fy1"),
+    "HOP2_299": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (664, 7.0, "USD")], (9.0, 8.0, None, None), "no_prior_in_window_fy2"),
+    "HOP2_431": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (796, 7.0, "USD")], (9.0, 8.0, None, None), "no_prior_in_window_fy2"),
+    "HOP3_NONE": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1161, 6.0, "USD")], (9.0, 8.0, 7.0, None),
+                  "no_prior_in_window_fy3"),
+    "HOP1_EUR": ([(0, 9.0, "USD"), (365, 8.0, "EUR"), (730, 7.0, "USD"), (1095, 6.0, "USD")], (9.0, None, None, None),
+                 "currency_switch_fy1"),
+    "HOP2_EUR": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "EUR"), (1095, 6.0, "USD")], (9.0, 8.0, None, None),
+                 "currency_switch_fy2"),
+    "HOP3_NULL": ([(0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, None)], (9.0, 8.0, 7.0, None),
+                  "currency_switch_fy3"),
+    "TIE_CCY": ([(0, 9.0, "EUR"), (0, 9.0, "USD"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, "USD")],
+                (9.0, 8.0, 7.0, 6.0), None),
+    "TIE_CCY_TOO": ([(0, 9.0, "USD"), (0, 9.0, "EUR"), (365, 8.0, "USD"), (730, 7.0, "USD"), (1095, 6.0, "USD")],
+                    (9.0, 8.0, 7.0, 6.0), None),
+    "TIE_VALUE": ([(0, 9.0, "USD"), (0, 9.5, "EUR"), (365, 8.0, "EUR"), (730, 7.0, "EUR"), (1095, 6.0, "EUR")],
+                  (9.5, 8.0, 7.0, 6.0), None),
+}
+
+
+def chain_failures(mod, epoch_type):
+    con, f = duckdb.connect(), []
+    con.execute(f"CREATE TABLE fy(symbol VARCHAR, filing_epoch {epoch_type}, v DOUBLE, reportedCurrency VARCHAR)")
+    insert_rows(con, "fy", [(s, ep(back(d)), v, c) for s, (rows, _, _) in CHAINS.items() for d, v, c in rows])
+    for years in (3, 1):
+        ctes = mod.year_chain_sql("src", ("v",), "v DESC NULLS LAST", years)
+        cols = ", ".join(f"v_{i}" for i in range(years + 1))
+        rows = con.execute(f"WITH src AS (SELECT * FROM fy), {ctes} SELECT symbol, {cols}, prior_guard FROM year_chain"
+                           " ORDER BY symbol").fetchall()
+        want = []
+        for s, (_, values, why) in sorted(CHAINS.items()):
+            one = why[:-4] if why and why.endswith("_fy1") else None    # one year has no hop to name
+            want.append((s, *values[:years + 1], why if years > 1 else one))
+        f += [f"{epoch_type}, {years} years: {g}, want {w}" for g, w in zip(rows, want) if g != w]
+        if len(rows) != len(want):
+            f.append(f"{epoch_type}, {years} years: {len(rows)} rows for {len(want)} lines")
+    if mod.year_chain_sql("src", ("v",), "v DESC") != mod.year_chain_sql("src", ("v",), "v DESC", 1):
+        f.append("a chain's default isn't one year")
+    return f
+
+
+def guard_failures(mod):
+    f, day = [], date(2020, 7, 1)
+    plain, both = mod.prior_year_guard("the lines POP"), mod.prior_year_guard("the lines POP", ("income", "balance"))
+    want = {"currency_switch": 0, "no_prior_in_window": 0}
+    if plain.block()["by_reason"] != want or list(both.reasons) != [f"{w}_{s}" for s in ("income", "balance") for w in want]:
+        f.append(f"guard reasons {plain.reasons} {both.reasons}")
+    for g in (plain, both):
+        rule = g.block()["rule"]
+        if any(t not in rule for t in ("the lines POP", "300", "430", "reportedCurrency", *want)):
+            f.append(f"guard rule {rule!r}")
+    one, three = mod.prior_year_guard("the lines POP", years=1), mod.prior_year_guard("the lines POP", years=3)
+    if one.block() != plain.block() or list(three.reasons) != [f"{w}_fy{h}" for h in (1, 2, 3) for w in want]:
+        f.append(f"guard reasons by year {one.reasons} {three.reasons}")
+    if any(t not in three.block()["rule"] for t in ("the lines POP", "3 earlier years", "_fy1", *want)):
+        f.append(f"guard rule {three.block()['rule']!r}")
+    pair = mod.fiscal_year_pair_guard("the lines POP")
+    if pair.reasons != both.reasons or any(t not in pair.block()["rule"] for t in ("the lines POP", "nearest", "180", *want)):
+        f.append(f"F-Score guard {pair.reasons} {pair.block()['rule']!r}")
+    con = duckdb.connect()
+    rows = "SELECT * FROM (VALUES ('A', NULL), ('B', 'currency_switch'), ('B', 'currency_switch'), " \
+           "('C', 'no_prior_in_window'), ('D', 'currency_switch')) t(symbol, prior_guard) WHERE symbol <> ?"
+    for other in ("A", "D"):   # a date screened again replaces its count: 2 switches, then 1
+        mod.record_unpaired(plain, con, rows, [other], day)
+    if plain.block()["by_period"] != [{"rebalance_date": "2020-07-01", "currency_switch": 1, "no_prior_in_window": 1}]:
+        f.append(f"record_unpaired {plain.block()['by_period']}")
+    mod.record_unpaired(plain, con, rows + " AND symbol = 'A'", ["D"], day)   # none left: a count of 0, not the old one
+    if plain.block()["by_period"] != [{"rebalance_date": "2020-07-01", "currency_switch": 0, "no_prior_in_window": 0}]:
+        f.append(f"record_unpaired with no line {plain.block()['by_period']}")
+    mod.record_unpaired(None, None, "not SQL", [], day)
     return f
 
 
@@ -220,15 +316,58 @@ def drop_failures(mod):
     return f
 
 
+def latest_failures(mod):
+    with duckdb.connect() as con:
+        # OLD became available after the age cutoff but was already public before it.
+        # TIE's newest filing is public by the rebalance and still awaits its first bar.
+        con.execute("""CREATE TABLE metrics_cache AS SELECT * FROM (VALUES
+            ('TIE', 50,  60,  60, 2000, 9), ('TIE', 95,  99, 101, 800, 8),
+            ('TIE', 70, 100, 100,  300, 6), ('TIE', 70, 100, 100, 400, NULL),
+            ('TIE', 70, 100, 100,  400, 2), ('TIE', 70, 100, 100, 400, 3),
+            ('RAW', 70,  80,  80,  500, 7), ('OLD', 69,  79,  99, 600, 4),
+            ('OUT', 65,  90,  90,  900, 5), ('OUT', 85,  97,  97, 700, 1)
+        ) AS m(symbol, filing_epoch, public_epoch, avail_epoch, marketCap, roe)""")
+        con.execute("ALTER TABLE metrics_cache ADD COLUMN reportedCurrency VARCHAR DEFAULT 'USD'")
+        mod.empty_cap_check(con)
+        con.execute("""INSERT INTO cap_check(symbol, filing_epoch, rule, cap_div) VALUES
+            ('TIE', 70, 'divide', 4), ('RAW', 60, 'divide', 2), ('OUT', 85, 'ineligible', NULL)""")
+        sql = mod.checked_metrics_sql("roe")
+        got = con.execute(f"""SELECT symbol, filing_epoch, marketCap, cap_used, roe
+                              FROM ({sql}) WHERE rn = 1 ORDER BY symbol""", [100]).fetchall()
+        f = []
+        if got != [("OLD", 69, 600, 600, 4), ("OUT", 85, 700, None, 1),
+                   ("RAW", 70, 500, 500, 7), ("TIE", 70, 400, 100, 3)]:
+            f.append(f"latest checked rows: {got}")
+        for sql, lower, want in (
+                (mod.latest_fy_sql("metrics_cache", "roe", "roe DESC", "public"), 80, ["OUT", "TIE"]),
+                (mod.checked_metrics_sql(age="public"), 80, ["OUT", "TIE"]),
+                (mod.checked_metrics_sql(age="filing"), 70, ["OUT", "RAW", "TIE"])):
+            got = con.execute(f"SELECT symbol FROM ({sql}) WHERE rn = 1 ORDER BY symbol", [100, lower]).fetchall()
+            if [s for s, in got] != want:
+                f.append(f"FY lower bound {lower}: {got}, want {want}")
+        return f
+
+
 def unit_failures(mod):
     f = []
     for t in ("UINTEGER", "BIGINT"):
-        f += pair_failures(mod, t)
-    return f + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
+        f += pair_failures(mod, t) + chain_failures(mod, t)
+    return f + guard_failures(mod) + latest_failures(mod) + paid_failures(mod) + row_failures(mod) + drop_failures(mod)
 
 
 # name: (old, new); every `old` must occur once in data_utils.py
 MUTANTS = {
+    "the cutoff day excluded": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}avail_epoch < ?{lower}"),
+    "a day of lookahead": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}avail_epoch <= ? + 1{lower}"),
+    "public age inclusive": ("{prefix}public_epoch > ?", "{prefix}public_epoch >= ?"),
+    "age measured from availability": ("{prefix}public_epoch > ?", "{prefix}avail_epoch > ?"),
+    "read before the first bar": ("WHERE {prefix}avail_epoch <= ?{lower}", "WHERE {prefix}public_epoch <= ?{lower}"),
+    "filing age exclusive": ("{prefix}filing_epoch >= ?", "{prefix}filing_epoch > ?"),
+    "oldest FY first": ("{prefix}filing_epoch DESC, {order}", "{prefix}filing_epoch ASC, {order}"),
+    "figure before cap": ('("marketCap", *figures, "reportedCurrency")', '(*figures, "marketCap", "reportedCurrency")'),
+    "lowest figure first": ('m.{name} DESC NULLS LAST', 'm.{name} ASC NULLS LAST'),
+    "another FY's adjustment": ("cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch", "cc.symbol = m.symbol"),
+    "unchecked rows lost": ("LEFT JOIN cap_check cc ON cc.symbol = m.symbol", "JOIN cap_check cc ON cc.symbol = m.symbol"),
     "lower bound 301 days": ("t.filing_epoch <= cur.curr_epoch - {lo}", "t.filing_epoch < cur.curr_epoch - {lo} - 86400"),
     "lower bound exclusive": ("t.filing_epoch <= cur.curr_epoch - {lo}", "t.filing_epoch < cur.curr_epoch - {lo}"),
     "upper bound exclusive": ("t.filing_epoch >= cur.curr_epoch - {hi}", "t.filing_epoch > cur.curr_epoch - {hi}"),
@@ -245,6 +384,16 @@ MUTANTS = {
     "the reasons swapped": ("switch, none = PRIOR_GUARD_REASONS", "none, switch = PRIOR_GUARD_REASONS"),
     "every row in the window kept": ("FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol AND p.rn = 1",
                                      "FROM cur LEFT JOIN pick p ON p.symbol = cur.symbol"),
+    "a later year measured from the newest": ('f"SELECT symbol, prior_epoch AS curr_epoch, ',
+                                             'f"SELECT symbol, (SELECT MAX(filing_epoch) FROM fy0) AS curr_epoch, '),
+    "the newest year's currency tie flipped": ("reportedCurrency DESC NULLS LAST) AS rn\n                FROM {source})",
+                                               "reportedCurrency ASC NULLS LAST) AS rn\n                FROM {source})"),
+    "the newest year's order ignored": ("ORDER BY filing_epoch DESC, {order},\n                    reportedCurrency DESC",
+                                        "ORDER BY filing_epoch DESC,\n                    reportedCurrency DESC"),
+    "a line with a break dropped": ('f"LEFT JOIN fy{h} ON', 'f"JOIN fy{h} ON'),
+    "the hop never named": ("if years > 1 else", "if years > 9 else"),
+    "the hop named for one year": ("if years > 1 else", "if years > 0 else"),
+    "the guard's hops unnamed": ('reasons = [f"{reason}_fy{hop}" for hop', 'reasons = [f"{reason}" for hop'),
     "common paid only": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
                          "commonDividendsPaid AS paid"),
     "zero common paid kept": ("COALESCE(NULLIF(commonDividendsPaid, 0), netDividendsPaid) AS paid",
@@ -297,7 +446,7 @@ def main():
         print("test_screen_inputs: FAIL (mutants survived:", survived, "; caught only by an error:", errored, ")")
         sys.exit(1)
     print(f"test_screen_inputs: PASS ({len(PAIRS)} pairing lines on two epoch types and a second hop, "
-          f"{len(PAID_ROWS)} cash-flow rows, {len(ROWS)} yield rows; {len(MUTANTS)} mutants caught)")
+          f"{len(CHAINS)} chains, {len(PAID_ROWS)} cash-flow rows, {len(ROWS)} yield rows; {len(MUTANTS)} mutants caught)")
 
 
 if __name__ == "__main__":

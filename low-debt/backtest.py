@@ -40,13 +40,16 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
+                        record_benchmark,
                          remove_price_oscillations,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED, INCOME_FIGURES, BALANCE_FIGURES, largest_first,
+                        newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -60,12 +63,10 @@ MIN_STOCKS = 10            # Hold cash if fewer qualify
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 MAX_FY_AGE_DAYS = 595      # A current FY row ends less than 595 days before the rebalance
-PRIOR_FY_MIN_DAYS = 300    # Prior FY row: 300-430 days before the company's own current row
-PRIOR_FY_MAX_DAYS = 430    # (52/53-week years and a moved year-end fit; a skipped year does not)
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
-DEFAULT_REBALANCE_MONTHS = [7]  # July — annual FY filings public under lr-2 by then
-LAG_RULES = LAG_RULES_V2
+DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows readable under lag rule lr-3-listed)
+LAG_RULES = LAG_RULES_V3_LISTED
 
 GLOBAL_LEGS = [
     ("us", ["NYSE", "NASDAQ", "AMEX"]),
@@ -96,12 +97,12 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
 
     Populates tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
+        income_cache(symbol, netIncome, grossProfit, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                      longTermDebt, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+                      longTermDebt, totalStockholdersEquity, reportedCurrency, filing_epoch, period, avail_epoch)
         cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
@@ -143,7 +144,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     # 2-6: Financial data (via parquet for bulk transfer efficiency)
     queries = [
         ("income_cache", f"""
-            SELECT symbol, netIncome, grossProfit, revenue,
+            SELECT symbol, netIncome, grossProfit, revenue, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
@@ -152,7 +153,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         """, "income statements"),
         ("balance_cache", f"""
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity,
+                   longTermDebt, totalStockholdersEquity, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM balance_sheet
             WHERE period = 'FY'
@@ -177,7 +178,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
               AND {sym_filter_sql}
         """, "financial ratios (D/E)"),
         ("metrics_cache", f"""
-            SELECT symbol, marketCap,
+            SELECT symbol, marketCap, reportedCurrency,
                    dateEpoch as filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
@@ -191,6 +192,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         count = query_parquet(client, sql, con, table_name, verbose=verbose)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 7. Prices (only at rebalance dates + 1 day for MOC execution)
     print("  Fetching prices...")
@@ -235,7 +237,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
+def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False, guard=None):
     """Screen for low D/E + high Piotroski stocks.
 
     Computes Piotroski F-Score from two consecutive FY filings.
@@ -243,55 +245,34 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples for all qualifying stocks.
     With figures=True each tuple also includes the F-score and D/E.
     """
-    # Read each FY row from the day lag rule lr-2 makes it public.
+    # Read each FY row from the day lag rule lr-3-listed makes it readable.
     target_epoch = utc_epoch(target_date)
     # Measure the current row's age from its period end.
     stale_cutoff_epoch = utc_epoch(target_date - timedelta(days=MAX_FY_AGE_DAYS))
-    # Prior FY is measured from each company's OWN current row, not from the rebalance date:
-    # a date window (410-595 days back) never matched a year-end between May 18 and Nov 13.
-    prior_gap_min, prior_gap_max = PRIOR_FY_MIN_DAYS * 86400, PRIOR_FY_MAX_DAYS * 86400
 
-    candidates = """
+    inputs = f"""
         WITH
-        -- Most recent FY public by the rebalance (current year)
+        -- Most recent FY readable by the rebalance (current year)
         inc_curr AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
+            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
+                    {largest_first(INCOME_FIGURES)}, reportedCurrency DESC NULLS LAST) AS rn
             FROM income_cache
             WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
-        -- Prior FY (for YoY comparisons): latest filing 300-430 days before the current row
-        -- No avail_epoch term: a prior FY ends 300+ days before a readable row, and no lr-2 lag passes 180 days.
-        inc_prev AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    netIncome DESC NULLS LAST, grossProfit DESC NULLS LAST, revenue DESC NULLS LAST) AS rn
-            FROM income_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM inc_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
-        ),
+        -- The year before ends at least 300 days earlier and no filing lag exceeds 180 days, so it is readable too.
+        inc_prev AS ({prior_fy_sql("income_cache", newest_year_sql("inc_curr"), INCOME_FIGURES,
+                                   largest_first(INCOME_FIGURES))}),
         bal_curr AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                longTermDebt, totalStockholdersEquity, filing_epoch,
+                longTermDebt, totalStockholdersEquity, filing_epoch, reportedCurrency,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
+                    {largest_first(BALANCE_FIGURES)}, reportedCurrency DESC NULLS LAST) AS rn
             FROM balance_cache
             WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
-        bal_prev AS (
-            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                longTermDebt, totalStockholdersEquity, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    totalAssets DESC NULLS LAST, totalCurrentAssets DESC NULLS LAST,
-                    totalCurrentLiabilities DESC NULLS LAST, longTermDebt DESC NULLS LAST,
-                    totalStockholdersEquity DESC NULLS LAST) AS rn
-            FROM balance_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM bal_curr WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - ? AND curr_epoch - ?
-        ),
+        bal_prev AS ({prior_fy_sql("balance_cache", newest_year_sql("bal_curr"), BALANCE_FIGURES,
+                                   largest_first(BALANCE_FIGURES))}),
         cf_curr AS (
             SELECT symbol, operatingCashFlow, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, operatingCashFlow DESC NULLS LAST) AS rn
@@ -305,26 +286,44 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             WHERE avail_epoch <= ? AND filing_epoch > ?
         ),
         met AS (
-            SELECT symbol, marketCap, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST) AS rn
+            SELECT symbol, marketCap, reportedCurrency, filing_epoch,
+                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ?
         ),
+        eligible AS (
+            SELECT rat.symbol, met.marketCap, rat.debtToEquityRatio, cf.operatingCashFlow
+            FROM rat
+            JOIN cf_curr cf ON rat.symbol = cf.symbol AND cf.rn = 1
+            JOIN met ON rat.symbol = met.symbol AND met.rn = 1
+            WHERE rat.rn = 1
+              AND isfinite(met.marketCap) AND met.marketCap > ? * floor_fx(met.reportedCurrency, {target_epoch})
+              AND debtToEquityRatio >= 0
+              AND debtToEquityRatio < ?
+        )
+    """
+    params = [target_epoch, stale_cutoff_epoch,  # inc_curr
+              target_epoch, stale_cutoff_epoch,  # bal_curr
+              target_epoch, stale_cutoff_epoch,  # cf_curr
+              target_epoch, stale_cutoff_epoch,  # rat
+              target_epoch, mktcap_min, DE_MAX]
+    candidates = f"""
+        {inputs},
         -- Compute Piotroski F-Score
         scored AS (
             SELECT
                 ic.symbol,
-                met.marketCap,
-                rat.debtToEquityRatio,
+                e.marketCap,
+                e.debtToEquityRatio,
                 -- F1: Positive net income
                 CASE WHEN ic.netIncome > 0 THEN 1 ELSE 0 END AS f1_ni,
                 -- F2: Positive operating cash flow
-                CASE WHEN cf.operatingCashFlow > 0 THEN 1 ELSE 0 END AS f2_ocf,
+                CASE WHEN e.operatingCashFlow > 0 THEN 1 ELSE 0 END AS f2_ocf,
                 -- F3: ROA improving (net income / total assets)
                 CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
                      AND (ic.netIncome / bc.totalAssets) > (ip.netIncome / bp.totalAssets) THEN 1 ELSE 0 END AS f3_roa,
                 -- F4: Accrual quality (OCF > net income = earnings backed by cash)
-                CASE WHEN cf.operatingCashFlow > ic.netIncome THEN 1 ELSE 0 END AS f4_accrual,
+                CASE WHEN e.operatingCashFlow > ic.netIncome THEN 1 ELSE 0 END AS f4_accrual,
                 -- F5: Leverage decreasing (long-term debt / total assets)
                 CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
                      AND (COALESCE(bc.longTermDebt, 0) / bc.totalAssets) <
@@ -345,25 +344,18 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
                      AND ic.revenue > 0 AND ip.revenue > 0
                      AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue) THEN 1 ELSE 0 END AS f9_margin
             FROM inc_curr ic
-            JOIN inc_prev ip ON ic.symbol = ip.symbol AND ip.rn = 1
+            JOIN inc_prev ip ON ic.symbol = ip.symbol AND ip.prior_guard IS NULL
             JOIN bal_curr bc ON ic.symbol = bc.symbol AND bc.rn = 1
-            JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.rn = 1
-            JOIN cf_curr cf ON ic.symbol = cf.symbol AND cf.rn = 1
-            JOIN rat ON ic.symbol = rat.symbol AND rat.rn = 1
-            JOIN met ON ic.symbol = met.symbol AND met.rn = 1
+            JOIN bal_prev bp ON ic.symbol = bp.symbol AND bp.prior_guard IS NULL
+            JOIN eligible e ON ic.symbol = e.symbol
             WHERE ic.rn = 1
-              AND bc.filing_epoch != bp.filing_epoch
-              AND met.marketCap > ?
         )
-        -- Apply D/E < 0.5 and Piotroski >= 7 filters
         SELECT symbol, marketCap,
             (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity
              + f7_no_dilution + f8_turnover + f9_margin) AS f_score,
             debtToEquityRatio
         FROM scored
-        WHERE debtToEquityRatio >= 0
-          AND debtToEquityRatio < ?
-          AND (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity
+        WHERE (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity
                + f7_no_dilution + f8_turnover + f9_margin) >= ?
     """
     # One row per ISIN BEFORE the MIN_STOCKS count and the equal-weight book (no top-N cut here).
@@ -371,24 +363,21 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         SELECT symbol, marketCap, f_score, debtToEquityRatio
         FROM ({isin_dedup_sql(candidates, target_date, offset_days, MIN_ENTRY_PRICE)})
         ORDER BY marketCap DESC, symbol
-    """, [
-        target_epoch, stale_cutoff_epoch,      # inc_curr
-        prior_gap_max, prior_gap_min,          # inc_prev
-        target_epoch, stale_cutoff_epoch,        # bal_curr
-        prior_gap_max, prior_gap_min,            # bal_prev
-        target_epoch, stale_cutoff_epoch,        # cf_curr
-        target_epoch, stale_cutoff_epoch,        # rat
-        target_epoch,                            # met
-        mktcap_min,
-        DE_MAX,
-        PIOTROSKI_MIN,
-    ]).fetchall()
+    """, params + [PIOTROSKI_MIN]).fetchall()
 
+    unpaired = f"""
+        {inputs}
+        SELECT e.symbol, COALESCE(ip.prior_guard || '_income', bp.prior_guard || '_balance') AS prior_guard
+        FROM eligible e
+        JOIN inc_prev ip ON e.symbol = ip.symbol
+        JOIN bal_prev bp ON e.symbol = bp.symbol
+    """
+    record_unpaired(guard, con, unpaired, params, target_date)
     return rows if figures else [row[:2] for row in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run Low Debt Quality backtest. Returns list of period result dicts."""
     results = []
 
@@ -396,7 +385,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, offset_days=offset_days, guard=guard)
 
         spy_return = get_benchmark_return(
             con, benchmark_symbol, entry_date, exit_date, offset_days=offset_days)
@@ -596,6 +585,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                 months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("lines with all current rows that "
+                             "pass the D/E and market-cap tests before F-scoring", ("income", "balance"))
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
@@ -610,7 +601,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method, guard=guard)
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -655,7 +646,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})

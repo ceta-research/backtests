@@ -99,7 +99,8 @@ latest close
 unless told otherwise, and an unpinned run writes the time of its check, so its gate runs are pinned.
 Every one of its legs carries `--end-date <date>` or `--end-year <year>`, before the exchange args.
 `scripts/test_gate_ltp.py` checks that. In the wave files those topics' legs carry `--end-year 2025`,
-except 52-week-high's. For the first three that reproduces their committed results. dividend-growth's
+except 52-week-high's. For the first three that is the window of their committed results, with new figures,
+since those files predate the lag rule their code now runs. dividend-growth's
 and rising-yield's wave 2 legs carry it and end with `--full-holdings`, as 52-week-high's do below, but
 their committed files come from their code before the port, so no leg reproduces them; each rerun runs
 from its own legs file. asset-growth's
@@ -110,8 +111,8 @@ run to 2026-11-19, the date its wave 3 legs and its README's commands carry. Eac
 with `--full-holdings`: its code charges trades, not a round trip a period (METHODOLOGY.md,
 "Transaction Costs"), and gate 15 recomputes every committed row from the file's `holdings_full` lists
 (`scripts/cost_conventions.py`), so it refuses a costed leg file written without the flag. A rerun for
-new figures uses its own legs file with `--end-date <date>`, and for 52-week-high, dividend-growth and
-rising-yield with `--full-holdings` last. That file names its legs, as `wave3.json` does, or in a flat list with a `leg`
+new figures uses its own legs file with `--end-date <date>`, and for 52-week-high, dividend-growth,
+rising-yield and, from data checks dc-3 on, cyclical-timing with `--full-holdings` last. That file names its legs, as `wave3.json` does, or in a flat list with a `leg`
 key on each: a leg's default name is its last arg, which here is the flag, and two legs with one name
 stop the gate. `scripts/data_end.py --legs-file <file> --topic
 <topic>` prints the date every leg traded. Save its output in the gate's out-dir, since a pinned file's
@@ -128,7 +129,7 @@ runner does, so a leg's JSON is the per-market file the global run writes:
   Neither asset-growth's nor fcf-conversion's `--global` has a singapore entry any more (their old
   `"SGX"` matched no rows and was never published; `EXCHANGE_PRESETS` singapore is `SES`), so each
   topic's 16 legs are the whole list.
-- cash-conversion: `GLOBAL_PRESETS`, as `--preset <name>` (its global loop reads `EXCHANGE_PRESETS`,
+- cash-conversion: `GLOBAL_LEGS`, as `--preset <name>` (each leg's exchanges are its `EXCHANGE_PRESETS` entry,
   so canada is TSX+TSXV and singapore is SES), minus france: France has almost no CCC data, the run
   writes an error file and nothing is published.
 - graham-net-net: `run_all_exchanges.py` `EXCHANGES` (backtest.py has no `--global`).
@@ -336,7 +337,7 @@ per period, per-track audit), `52-week-low/backtest.py` (local full price cache:
 `LtpExits(cr, con, local=True)`). `git show 419594e -- <file>` shows what the wiring added.
 
 - `drop`: no LtpExits object, no extra query, no new key in the results JSON, the same code path as
-  before the wiring.
+  before the wiring (I1 names one exception).
 - `ltp`: the published-path fields (`portfolio`, `annual_returns`, `period_data[].portfolio_return`,
   `stocks_held`, `holdings`, every metric) come from the LTP book. JSON gains `exit_method` and `ltp`.
 - `both`: the published-path fields are the DROP book (identical to a `drop` run on the same data);
@@ -357,6 +358,8 @@ mode call it a second time with the LTP exit map; attach `ltp.results_block(...)
 - **I1 default unchanged.** With `drop`: no LtpExits construction, no query, no new JSON key, and the
   arithmetic is the same as before (moving code into a closure must not change it: same order of
   symbols, same rounding, same variables captured).
+  pairs-fundamentals is the exception: its `drop` run builds `PairLtp` and sends the delisting query,
+  since the delisting bound decides entry in every mode. It still asks for no fill and writes no exit key.
 - **I2 cash decisions never read the LTP book.** Whether a period is cash is decided by the topic's
   existing entry-side guard (`entry_buyable` / `entry_buyable_prices` against MIN_STOCKS, the screen
   count, a timing signal), exactly as before. Fills are requested only for periods that pass that guard,

@@ -39,10 +39,12 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, LagRule, LAG_RULES_V2)
+                        record_benchmark,
+                        remove_price_oscillations, LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
-from costs import tiered_cost, apply_costs
+from costs import tiered_cost, apply_costs, get_fx_per_usd
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold)
 
@@ -54,18 +56,17 @@ MAX_STOCKS = 30         # Top N by ROE, equal weight
 MIN_STOCKS = 10         # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]  # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0  # Cap at 200% per stock (data quality guard)
 MIN_ENTRY_PRICE = 1.0    # Skip sub-$1 entry prices (price data artifacts)
 STALE_YEARS = 5          # Lookback from publication for income and ratios
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch all data needed for earnings-consistency backtest.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates DuckDB tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, filing_epoch, period, avail_epoch)
+        income_cache(symbol, netIncome, reportedCurrency, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, debtToEquityRatio, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
@@ -101,7 +102,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     # 2-4: Financial data — fetch all FY records for each table
     queries = [
         ("income_cache", f"""
-            SELECT symbol, netIncome, dateEpoch as filing_epoch, period
+            SELECT symbol, netIncome, reportedCurrency, dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
               AND netIncome IS NOT NULL
@@ -178,42 +179,25 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min, verbose=False):
+def screen_stocks(con, target_date, mktcap_min, verbose=False, guard=None):
     """Screen for earnings-consistent stocks at target_date.
 
-    Requires 4 consecutive FY netIncome filings (3 growth years):
-      - NI[rn=1] > NI[rn=2] > NI[rn=3] > NI[rn=4] > 0
+    Requires four profitable fiscal years in the same currency, with net income rising each year.
     Plus quality filters: ROE > 8%, D/E < 2.0, MCap > threshold.
     Returns top MAX_STOCKS by ROE descending.
 
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Read listed FY rows under lr-3-listed.
     """
     target_epoch = utc_epoch(target_date)
     stale_epoch = utc_epoch(target_date - timedelta(days=STALE_YEARS * 365))
 
-    rows = con.execute("""
-        WITH
-        -- All FY netIncome filings within the valid point-in-time window
-        inc AS (
-            SELECT symbol, netIncome, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, netIncome DESC NULLS LAST) AS rn
+    candidates = f"""
+        WITH inc AS (
+            SELECT symbol, netIncome, filing_epoch, reportedCurrency
             FROM income_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         ),
-        -- Consistent earners: 3 consecutive years of NI growth, all profitable
-        streak AS (
-            SELECT y1.symbol
-            FROM inc y1
-            JOIN inc y2 ON y1.symbol = y2.symbol AND y2.rn = 2
-            JOIN inc y3 ON y1.symbol = y3.symbol AND y3.rn = 3
-            JOIN inc y4 ON y1.symbol = y4.symbol AND y4.rn = 4
-            WHERE y1.rn = 1
-              AND y1.netIncome > y2.netIncome
-              AND y2.netIncome > y3.netIncome
-              AND y3.netIncome > y4.netIncome
-              AND y4.netIncome > 0
-        ),
-        -- Most recent ROE and MCap
+        {year_chain_sql("inc", ("netIncome",), "netIncome DESC NULLS LAST", 3)},
         met AS (
             SELECT symbol, returnOnEquity, marketCap,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, marketCap DESC NULLS LAST,
@@ -226,25 +210,29 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False):
             SELECT symbol, debtToEquityRatio,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
+            WHERE avail_epoch <= ? AND public_epoch > ?
         )
-        SELECT s.symbol, met.returnOnEquity, met.marketCap
-        FROM streak s
-        JOIN met ON s.symbol = met.symbol AND met.rn = 1
-        JOIN rat ON s.symbol = rat.symbol AND rat.rn = 1
-        WHERE met.returnOnEquity > ?
+        SELECT c.symbol, met.returnOnEquity, met.marketCap, c.prior_guard,
+               c.netIncome_0, c.netIncome_1, c.netIncome_2, c.netIncome_3
+        FROM year_chain c
+        JOIN met ON c.symbol = met.symbol AND met.rn = 1
+        JOIN rat ON c.symbol = rat.symbol AND rat.rn = 1
+        WHERE c.netIncome_0 > 0
+          AND met.returnOnEquity > ?
           AND rat.debtToEquityRatio >= 0
           AND rat.debtToEquityRatio < ?
           AND met.marketCap > ?
-        ORDER BY met.returnOnEquity DESC, s.symbol
+    """
+    params = [target_epoch, stale_epoch, target_epoch, target_epoch, stale_epoch, ROE_MIN, DE_MAX, mktcap_min]
+    rows = con.execute(guarded_sql("prior_guard", candidates) + """
+        AND netIncome_0 > netIncome_1
+        AND netIncome_1 > netIncome_2
+        AND netIncome_2 > netIncome_3
+        AND netIncome_3 > 0
+        ORDER BY returnOnEquity DESC, symbol
         LIMIT ?
-    """, [
-        target_epoch, stale_epoch,   # inc window
-        target_epoch,                # met
-        target_epoch, stale_epoch,   # rat window
-        ROE_MIN, DE_MAX, mktcap_min,
-        MAX_STOCKS,
-    ]).fetchall()
+    """, params + [MAX_STOCKS]).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     if verbose and rows:
         top_roe = rows[0][1] * 100 if rows else 0
@@ -256,7 +244,7 @@ def screen_stocks(con, target_date, mktcap_min, verbose=False):
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None, fx_per_usd=1.0):
     """Run earnings-consistency backtest. Returns list of period result dicts."""
     results = []
 
@@ -264,7 +252,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min, verbose=verbose)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, verbose=verbose, guard=guard)
 
         bench_return = get_benchmark_return(con, benchmark_symbol, entry_date, exit_date,
                                             offset_days=offset_days)
@@ -342,7 +330,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         returns = []
         for sym, raw_ret, mcap in clean:
             if use_costs and mcap:
-                cost = tiered_cost(mcap)
+                cost = tiered_cost(mcap, fx_per_usd=fx_per_usd)
                 net_ret = apply_costs(raw_ret, cost)
             else:
                 net_ret = raw_ret
@@ -364,7 +352,8 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         if exit_method == "both":
             c_ltp, _ = filter_returns(book(exit_ltp), min_entry_price=MIN_ENTRY_PRICE,
                                       max_single_return=MAX_SINGLE_RETURN)
-            r_ltp = [apply_costs(rr, tiered_cost(mc)) if use_costs and mc else rr for _, rr, mc in c_ltp]
+            r_ltp = [apply_costs(rr, tiered_cost(mc, fx_per_usd=fx_per_usd)) if use_costs and mc else rr
+                     for _, rr, mc in c_ltp]
             results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
                                 "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
 
@@ -467,6 +456,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("profitable lines above the market-cap floor that pass the ROE and D/E tests", years=3)
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
@@ -481,7 +471,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     results = run_backtest(con, rebalance_dates, mktcap_threshold,
                            use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method, guard=guard,
+                           fx_per_usd=get_fx_per_usd(exchanges))
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -525,7 +516,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

@@ -2,7 +2,7 @@
 """List the day's asset growth picks before the entry test and cash rule.
 
 The screen compares total assets from a fiscal year made public in the last 400 days
-(lag rule lr-2: METHODOLOGY.md, Filing Lag) with the prior fiscal year, which must end 300 to 430
+(lag rule lr-3-listed: METHODOLOGY.md, Filing Lag) with the prior fiscal year, which must end 300 to 430
 days earlier and use the same reporting currency. It requires asset growth above -20% and
 below +10%, ROE above 8%, ROA above 5%, operating margin above 10% and market cap above the leg's
 low floor. It selects up to 30 ordinary shares under universe rules ur-2 by lowest asset growth.

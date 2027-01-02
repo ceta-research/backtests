@@ -22,7 +22,6 @@ import os
 import pathlib
 import sys
 import tempfile
-import types
 from datetime import date, timedelta
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -32,6 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, "scripts", "instrument_scan.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
 import verify_floor_guard as guard   # noqa: E402
+from source_text import from_text   # noqa: E402
 from test_low_debt_selection import mutant_results   # noqa: E402
 from test_split_check import Warehouse   # noqa: E402
 
@@ -563,7 +563,7 @@ MUTANTS = {   # name: [(text in instrument_scan.py, its replacement), ...]
         ("fills.get((symbol, reb), end)", "{s: d for (s, _), d in fills.items()}.get(symbol, end)")],
     "the other book of both exit methods ignored": [('dict(fills) if res.get("exit_method") == "both" else {}', "{}")],
     "a line its row leaves out always held": [('dict(fills) if res.get("exit_method") == "both" else {}', "dict(fills)")],
-    "a row that lists fewer names accepted": [('len(names) < row["stocks_held"]', "False")],
+    "a row that lists fewer names accepted": [("is_cut(row)", "False")],
     "a second profile row adds shared days": [("SELECT DISTINCT a.symbol", "SELECT a.symbol")],
     "the record's folder not made": [("path.parent.mkdir(parents=True, exist_ok=True)", "pass")],
     "a file named twice recorded twice": [
@@ -607,14 +607,6 @@ MUTANTS = {   # name: [(text in instrument_scan.py, its replacement), ...]
                                     ("sha256=sha,", "sha256=hashlib.sha256(sha.read_bytes()).hexdigest(),")],
 }
 CHECKS = (find_failures, judge_failures, reviewed_failures, main_failures)
-
-
-def from_text(text, path, name):
-    """A module from source text, its __file__ the real one's."""
-    mod = types.ModuleType(name)
-    mod.__file__ = path
-    exec(compile(text, path, "exec"), mod.__dict__)
-    return mod
 
 
 def scan_failures(src):

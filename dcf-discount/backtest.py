@@ -21,7 +21,7 @@ Parameters:
     MarketCap minimum: $1B
     Portfolio: Top 50 by FCF yield (= deepest discount), equal weight
     Rebalancing: Annual (April, after most FY filings are available)
-    The screen reads each FY row from the day lag rule lr-2 makes it public.
+    The screen reads each FY row from the day lag rule lr-3-listed makes it readable.
     It tests each company's latest available FY period ending within the past 540 days
     and excludes companies without positive free cash flow in the market's reporting currency.
 
@@ -49,13 +49,15 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
+from data_utils import load_floor_fx
 from data_utils import (query_parquet, typed_if_empty, PRICES_CACHE_COLUMNS,
                         get_prices, generate_rebalance_dates, RunWindow, filter_returns,
                         entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg, utc_epoch,
                         get_local_benchmark, get_local_currency, get_benchmark_return,
+                        record_benchmark,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations,
                         campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
-                        LagRule, LAG_RULES_V2)
+                        LagRule, LAG_RULES_V3_LISTED)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
 from costs import tiered_cost, apply_costs
@@ -78,9 +80,9 @@ MIN_STOCKS = 10
 BACKTEST_START = 2000
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [4]  # April (most FY filings available by then)
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0     # Cap individual returns at 200% (data quality)
-MIN_ENTRY_PRICE = 1.0       # Skip penny stocks / price data artifacts
+MIN_ENTRY_PRICE = 1.0       # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 GLOBAL_LEGS = [
     ("us", ["NYSE", "NASDAQ", "AMEX"]),
@@ -112,7 +114,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
     Populates tables:
         universe(symbol VARCHAR)
         fcf_cache(symbol, freeCashFlow, ccy_ok, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, marketCap, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
@@ -179,7 +181,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
         """, "cash flow (free cash flow)"),
 
         ("metrics_cache", f"""
-            SELECT symbol, marketCap, dateEpoch AS filing_epoch, period
+            SELECT symbol, marketCap, reportedCurrency, dateEpoch AS filing_epoch, period
             FROM key_metrics
             WHERE period = 'FY'
               AND {sym_filter_sql}
@@ -192,6 +194,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, win=No
                               limit=2000000, timeout=600, memory_mb=4096, threads=2)
         print(f"    -> {count} rows")
     lag.load(client, con, exchanges, [table for table, _, _ in queries], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # 3. Prices (only at rebalance dates, +11 day window each)
     print("  Fetching prices...")
@@ -242,13 +245,13 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
     Returns list of (symbol, market_cap) tuples sorted by FCF yield DESC (deepest discount first).
     With figures=True each tuple also includes the FCF yield.
     """
-    # Read each FY row from the day lag rule lr-2 makes it public.
+    # Read each FY row from the day lag rule lr-3-listed makes it readable.
     target_epoch = utc_epoch(target_date)
     # Measure age from the FY period end to the rebalance date.
     earliest_epoch = utc_epoch(target_date - timedelta(days=540))
 
     # Latest FY filing first, THEN the tests: testing first kept a name on its last positive-FCF filing.
-    candidates = """
+    candidates = f"""
         WITH fcf AS (
             SELECT symbol, freeCashFlow, ccy_ok, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
@@ -257,9 +260,9 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
             WHERE avail_epoch <= ? AND filing_epoch >= ?
         ),
         km AS (
-            SELECT symbol, marketCap, filing_epoch,
+            SELECT symbol, marketCap, reportedCurrency, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
-                    marketCap DESC NULLS LAST) AS rn
+                    marketCap DESC NULLS LAST, reportedCurrency DESC NULLS LAST) AS rn
             FROM metrics_cache
             WHERE avail_epoch <= ? AND filing_epoch >= ?
         )
@@ -270,7 +273,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, figures=False):
         WHERE f.rn = 1
           AND f.freeCashFlow > 0
           AND f.ccy_ok
-          AND km.marketCap >= ?
+          AND isfinite(km.marketCap) AND km.marketCap >= ? * floor_fx(km.reportedCurrency, {target_epoch})
           AND f.freeCashFlow / km.marketCap >= ?
           AND f.freeCashFlow / km.marketCap <= ?
     """
@@ -565,6 +568,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
     output.update({"lag_rule": lag.block()})
     output.update({"listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
     if ltp_block:

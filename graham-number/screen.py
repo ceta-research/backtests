@@ -2,12 +2,14 @@
 """List the stocks below their Graham Number a rebalance would pick before the entry test and cash rule.
 
 The backtest ranks up to 30 securities by lowest price to Graham Number, from the latest annual
-figures lag rule lr-2 has made public (METHODOLOGY.md, Filing Lag), with a period end at most 540
+figures readable under lag rule lr-3-listed (METHODOLOGY.md, Filing Lag), with a period end at most 540
 days old. The Graham Number is restated in the price's unit (sub-unit quotes such
 as pence x100, a USDxxx rate at most 7 days old across currencies; a line with no currency or no
 fresh rate, or a depositary receipt across currencies, drops out). The adjusted close must be
 positive and below the Graham Number, and market cap above the leg's floor. The listing rules and
 the same-security dedup apply as in the backtest.
+
+The screen adjusts the Graham Number if it still uses pre-split shares and drops lines the statements rule out.
 
 The backtest rebalances on January 1. On another day the screen shows what a rebalance would pick
 from that day's filings.
@@ -40,6 +42,7 @@ def main():
         f"Top {backtest.MAX_STOCKS} by deepest discount to the Graham Number, with one line per security.",
         "Positive adjusted close below the Graham Number in the price's units. "
         "Market cap above the leg's floor.",
+        "The screen leaves out a line when its statements rule out its Graham Number.",
         f"The backtest holds cash if fewer than {backtest.MIN_STOCKS} picks are buyable at entry.",
     ])
 

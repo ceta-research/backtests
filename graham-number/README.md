@@ -12,12 +12,13 @@ Buy stocks trading below their Graham number, Benjamin Graham's fair-value estim
 
 On each January rebalance date, for every line FMP lists on the market's exchanges:
 
-1. Take the company's latest fiscal-year row that is public on the rebalance date (lag rule lr-2, below) and whose period ended no more than 540 days before it. A company with no such row drops out for that year.
+1. Take the company's latest fiscal-year row that is readable on the rebalance date (lag rule lr-3-listed, below) and whose period ended no more than 540 days before it. A company with no such row drops out for that year.
 2. Keep it only if that row has a positive Graham number and a market cap above the market's floor (table below).
 3. Restate the Graham number in the unit the price is quoted in: x100 for lines quoted in pence or South African cents, and the newest USD exchange rate at most 7 days old when the reporting and quote currencies differ. A line with no currency, no fresh rate, or a depositary receipt quoted in a currency other than its reporting currency is excluded. In the US this excludes 2,762 receipt lines, summed over the 25 rebalances.
-4. Require the price (the first close on or after the rebalance date, within 10 days) to be below the Graham number.
-5. Keep one line per ISIN, so a security listed under two tickers counts once.
-6. Rank by price / Graham number, cheapest first, and take up to 30 names at equal weight. If fewer than 10 pass, or fewer than 10 of those have an entry price of at least 1.0 (local units), hold cash for the year.
+4. Divide the Graham number by a split of 1.5 for 1 or more since the year end that it doesn't count yet (METHODOLOGY.md, the figure on the price's share basis). Then drop a line whose own statements rule its Graham number out: Graham number times the line's share count (market cap over its own year-end close, adjusted for a split since) comes to more than 3 times sqrt(22.5 x net income x equity). A line this can't test stays in, as one with 0 net income or equity in its statements does (METHODOLOGY.md, the figure must fit its own statements). The committed results predate this step.
+5. Require the price (the first close on or after the rebalance date, within 10 days) to be below the Graham number.
+6. Keep one line per ISIN, so a security listed under two tickers counts once.
+7. Rank by price / Graham number, cheapest first, and take up to 30 names at equal weight. If fewer than 10 pass, or fewer than 10 of those have an entry price of at least 1.0 (local units), hold cash for the year.
 
 ## Parameters
 
@@ -26,7 +27,7 @@ On each January rebalance date, for every line FMP lists on the market's exchang
 - **Max stocks:** 30
 - **Weighting:** Equal weight
 - **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit. The tier thresholds are in US dollars and market caps aren't converted.
-- **Data lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. Many companies publish annual results later than that, so those files use some rows before they were public.
+- **Data lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end. Many companies publish annual results later than that, so those files use some rows before they were public.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once.
 - **Benchmark:** Each market's own index, in local currency. The US is measured against SPY. France and South Africa have no local index configured and are measured against the S&P 500 in USD.
@@ -97,6 +98,12 @@ A cash year is one where fewer than 10 names passed the screen, or 10 or more pa
 
 Some invested years sit on the 10-name line: Japan 2000, Germany 2001, Switzerland 2002, Norway 2007, Hong Kong 2009, South Africa 2010 and Singapore 2024 each held exactly 10. In Hong Kong 2009 and Singapore 2024 that was 10 names with an entry price out of 30 screened. In Hong Kong and Singapore the 1.0 entry floor is a real price filter: of the names screened, 10 to 25 had a usable entry price in Hong Kong and 10 to 19 in Singapore in invested years.
 
+### Lines whose Graham number doesn't fit the line
+
+Of the 3,430 picks the committed files name that could be checked, step 4 rules out 259: 64 of 250 in Canada, 43 of 190 in Korea, 36 of 249 in the UK, 22 of 250 in Hong Kong, 22 of 220 in Sweden, 21 of 239 in Australia, 21 of 220 in Switzerland, 20 of 248 in the US, 7 of 176 in Brazil, 2 in Japan and 1 in Germany. In 224 of them the Graham number matches the company's statements to 1%, but it isn't per share of the line held. Of the 259, 152 aren't ordinary shares (screen rules sr-1), all 36 in the UK, 59 in Canada and 38 in Korea among them. Most of the rest are a second share class (Swire B, Swatch registered), a line whose price was restated for a spin-off (Altria), or one whose statements count shares on another basis than its price (Amcor). The next rerun replaces these results.
+
+Of the same picks, 26 had split by less than 4 for 1 between the year end and the entry day: 6 in Sweden, 3 each in the US, India, Brazil and Japan, 2 each in the UK and Singapore, and 1 each in Canada, Australia, Switzerland and Norway. In 21 the Graham number already counted the new shares, and Nobia's in 2008 was 10 times too high for another reason (step 4 rules it out). In 4 it didn't count them, so they ranked too cheap: DuPont (DD) in 2001, ONEOK in 2002, Pinetree Capital in 2008 and IAG in 2021. Step 4 also divides both Tele2 lines in 2006 (4 for 1).
+
 ### Lines that are not ordinary shares
 
 Each results file records the ten cheapest names of every invested year (`period_data[].holdings`, in rank order). A preference line, a fund share class or a second share class can carry the company's Graham number against its own, lower price, and then it has the lowest price / Graham number on the market. The same-ISIN rule doesn't remove it, because it has its own ISIN. Counts over the ten recorded names, by ticker pattern:
@@ -152,7 +159,7 @@ The two selection fixes drive the large moves, and no run isolates one change fr
 
 ## Market Cap Floors
 
-From `MKTCAP_THRESHOLD_MAP` in `cli_utils.py`. The floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
+The floors below come from `MKTCAP_THRESHOLD_MAP` in `cli_utils.py`. The committed books compared the filing's market cap directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size.
 
 | Market | Floor (local currency) |
 |--------|------------------------|

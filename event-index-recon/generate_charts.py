@@ -6,10 +6,11 @@ Reads from results/ directory (produced by backtest.py) and generates
 publication-ready PNG charts for use in blog posts.
 
 Charts produced:
-  1. car_by_window.png        - Mean CAR at T+1/T+5/T+21/T+63 for both indices
-  2. car_additions.png        - Addition drift: S&P 500 vs NASDAQ-100
-  3. car_removals.png         - Removal recovery: S&P 500 vs NASDAQ-100
-  4. removal_distribution.png - Box plot of T+21 CAR distribution (shows outlier issue)
+  1. car_by_window.png           - Mean CAR at T+1/T+5/T+21/T+63, additions beside removals
+  2. addition_car_comparison.png - Additions: S&P 500 vs NASDAQ-100
+  3. removal_car_comparison.png  - Removals: S&P 500 vs NASDAQ-100
+  4. addition_car_by_decade.png  - S&P 500 additions: T+5 and T+21 by decade
+  5. removal_distribution.png    - Box plot of T+21 CAR distribution (shows outlier issue)
 
 Usage:
     cd backtests
@@ -25,13 +26,14 @@ import argparse
 import csv
 import json
 import os
+import statistics
 import sys
+from datetime import date
 
 try:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    import matplotlib.patches as mpatches
     import numpy as np
 except ImportError:
     print("matplotlib and numpy required: pip install matplotlib numpy")
@@ -113,72 +115,142 @@ def get_car_values(results, slug, category, window):
     )
 
 
-def add_sig_label(ax, x, y, sig_5, sig_1, offset=0.05):
-    """Add *** / ** / * annotation above/below a bar."""
-    if sig_1:
-        label = "**"
-    elif sig_5:
-        label = "*"
-    else:
-        return
-    direction = 1 if y >= 0 else -1
-    ax.text(x, y + direction * offset, label, ha="center", va="bottom" if direction > 0 else "top",
-            fontsize=STYLE["fontsize_annot"] + 1, color=COLORS["sig_marker"], fontweight="bold")
+def event_days(rows):
+    """The rows' event dates. A results folder from before the reasons were quoted has rows broken over two lines."""
+    for row in rows:
+        try:
+            yield date.fromisoformat(row["event_date"])
+        except (TypeError, ValueError):
+            pass
 
 
-def chart_car_by_window(results, output_dir):
-    """Bar chart: mean CAR at each window for additions and removals, both indices."""
-    fig, axes = plt.subplots(1, 2, figsize=(STYLE["fig_width"] * 1.4, STYLE["fig_height"]),
-                             sharey=False)
-    fig.suptitle("Index Reconstitution — Mean Cumulative Abnormal Return",
-                 fontsize=STYLE["fontsize_title"], fontweight="bold", y=1.02)
-
-    for ax_idx, (category, ax) in enumerate(zip(["addition", "removal"], axes)):
-        x = np.arange(len(WINDOWS))
-        bw = STYLE["bar_width"]
-
-        sp500_vals = [get_car_values(results, "sp500", category, w) for w in WINDOWS]
-        ndx_vals = [get_car_values(results, "ndx", category, w) for w in WINDOWS]
-
-        sp500_cars = [v[0] if v[0] is not None else 0 for v in sp500_vals]
-        ndx_cars = [v[0] if v[0] is not None else 0 for v in ndx_vals]
-
-        col_sp500 = COLORS[f"sp500_{category}"]
-        col_ndx = COLORS[f"ndx_{category}"]
-
-        bars1 = ax.bar(x - bw / 2, sp500_cars, bw, color=col_sp500, alpha=0.85,
-                       label="S&P 500", edgecolor="white", linewidth=0.5)
-        bars2 = ax.bar(x + bw / 2, ndx_cars, bw, color=col_ndx, alpha=0.85,
-                       label="NASDAQ-100", edgecolor="white", linewidth=0.5)
-
-        ax.axhline(0, color=COLORS["zero"], linewidth=1.0, linestyle="--")
-
-        for i, (v, bar) in enumerate(zip(sp500_vals, bars1)):
-            add_sig_label(ax, bar.get_x() + bar.get_width() / 2, sp500_cars[i],
-                          v[2], v[3], offset=0.12)
-        for i, (v, bar) in enumerate(zip(ndx_vals, bars2)):
-            add_sig_label(ax, bar.get_x() + bar.get_width() / 2, ndx_cars[i],
-                          v[2], v[3], offset=0.12)
-
-        ax.set_xticks(x)
-        ax.set_xticklabels(WINDOWS, fontsize=STYLE["fontsize_tick"])
-        ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
-        ax.set_ylabel("Mean CAR (%)", fontsize=STYLE["fontsize_axis"])
-        label = "Additions" if category == "addition" else "Removals"
-        ax.set_title(label, fontsize=STYLE["fontsize_axis"] + 1, fontweight="semibold")
-        ax.legend(fontsize=STYLE["fontsize_tick"])
-        ax.yaxis.set_tick_params(labelsize=STYLE["fontsize_tick"])
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-
-    plt.figtext(0.5, -0.04, "* p<0.05   ** p<0.01 (two-tailed t-test). 2000-2025. Data: Ceta Research / FMP.",
+def footnote(rows, lead="* |t-stat| above 1.96   ** above 2.576."):
+    """The significance key, the days the charted events span and the source, under a chart."""
+    days = list(event_days(rows))
+    span = f" Events from {min(days):%Y} to {max(days):%B %Y}." if days else ""
+    plt.figtext(0.5, -0.04, f"{lead}{span} Data: Ceta Research / FMP.",
                 ha="center", fontsize=STYLE["fontsize_annot"] - 1, color="gray")
 
+
+def stars(cell):
+    return "**" if cell[3] else "*" if cell[2] else ""
+
+
+def paired_bars(ax, labels, series):
+    """Two bars a label, one for each (name, colour, cells), each with its significance stars.
+
+    The axis is widened so no star or count reaches its edge."""
+    x = np.arange(len(labels))
+    bw = STYLE["bar_width"]
+    means = [cell[0] or 0 for _, _, cells in series for cell in cells]
+    low, high = min(means + [0]), max(means + [0])
+    pad = (high - low) * 0.18
+    ax.set_ylim(low - pad, high + pad)
+    for side, (name, colour, cells) in zip((-0.5, 0.5), series):
+        at = x + side * bw
+        ax.bar(at, [cell[0] or 0 for cell in cells], bw, color=colour, alpha=0.85, label=name,
+               edgecolor="white", linewidth=0.5)
+        for i, cell in enumerate(cells):
+            up = (cell[0] or 0) >= 0
+            ax.annotate(stars(cell), (at[i], cell[0] or 0), xytext=(0, 3 if up else -3), textcoords="offset points",
+                        ha="center", va="bottom" if up else "top", fontsize=STYLE["fontsize_annot"] + 1,
+                        color=COLORS["sig_marker"], fontweight="bold")
+    ax.axhline(0, color=COLORS["zero"], linewidth=1.0, linestyle="--")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=STYLE["fontsize_tick"])
+    ax.set_ylabel("Mean CAR (%)", fontsize=STYLE["fontsize_axis"])
+    ax.yaxis.set_tick_params(labelsize=STYLE["fontsize_tick"])
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    return x
+
+
+def index_series(results, category):
+    """Both indices' cells for a category, as paired_bars takes them."""
+    return [(name, COLORS[f"{slug}_{category}"], [get_car_values(results, slug, category, w) for w in WINDOWS])
+            for slug, name in (("sp500", "S&P 500"), ("ndx", "NASDAQ-100"))]
+
+
+def save(fig, output_dir, name):
     fig.tight_layout()
-    path = os.path.join(output_dir, "car_by_window.png")
+    path = os.path.join(output_dir, name)
     fig.savefig(path, dpi=STYLE["dpi"], bbox_inches="tight")
     plt.close(fig)
     print(f"  Saved: {path}")
+
+
+def chart_car_by_window(results, event_data, output_dir):
+    """Bar chart: mean CAR at each window for additions and removals, both indices."""
+    fig, axes = plt.subplots(1, 2, figsize=(STYLE["fig_width"] * 1.4, STYLE["fig_height"]),
+                             sharey=False)
+    fig.suptitle("Index Changes: Mean Return Relative to the Index ETF",
+                 fontsize=STYLE["fontsize_title"], fontweight="bold", y=1.02)
+    for category, corner, ax in (("addition", "lower left", axes[0]), ("removal", "upper left", axes[1])):
+        paired_bars(ax, WINDOWS, index_series(results, category))
+        ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
+        ax.set_title(f"{category.title()}s", fontsize=STYLE["fontsize_axis"] + 1, fontweight="semibold")
+        ax.legend(fontsize=STYLE["fontsize_tick"], loc=corner)
+    footnote(sum(event_data.values(), []))
+    save(fig, output_dir, "car_by_window.png")
+
+
+def chart_car_comparison(results, event_data, output_dir, category):
+    """Side by side: S&P 500 vs NDX CAR at all windows for one category, with each bar's event count."""
+    fig, ax = plt.subplots(figsize=(STYLE["fig_width"], STYLE["fig_height"]))
+    fig.suptitle(f"Return After {category.title()}, Relative to the Index ETF",
+                 fontsize=STYLE["fontsize_title"], fontweight="bold")
+    series = index_series(results, category)
+    x = paired_bars(ax, WINDOWS, series)
+    additions = category == "addition"
+    low, high = ax.get_ylim()
+    room = (high - low) * 0.12
+    ax.set_ylim(low, high + 2 * room)   # room for the counts, or for the note over the tallest bars
+    for side, (_, _, cells) in zip((-0.5, 0.5), series):
+        for i, cell in enumerate(cells):
+            ax.text(x[i] + side * STYLE["bar_width"], high + room if additions else low,
+                    f"N={cell[4]}", ha="center", va="bottom", fontsize=STYLE["fontsize_annot"] - 1, color="gray")
+    ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
+    ax.legend(fontsize=STYLE["fontsize_tick"], loc="lower left" if additions else "upper left")
+    if not additions:
+        note = []
+        for slug, label in (("sp500", "S&P 500"), ("ndx", "NDX")):
+            median = car_cell(results, slug, category, "T+21").get("median_car_pct")
+            cell = get_car_values(results, slug, category, "T+21")
+            if cell[0] is not None and median is not None:
+                note.append(f"{label} T+21: {cell[0]:+.2f}%{stars(cell)} mean ({median:+.2f}% median)")
+        ax.text(0.98, 0.98, "\n".join(note), transform=ax.transAxes, ha="right", va="top",
+                fontsize=STYLE["fontsize_annot"], color="gray",
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="lightgray"))
+    footnote([row for rows in event_data.values() for row in rows if row["category"] == category])
+    save(fig, output_dir, f"{category}_car_comparison.png")
+
+
+def chart_addition_decades(results, event_data, output_dir):
+    """Bar chart: S&P 500 additions' mean CAR at T+5 and T+21 in each decade."""
+    shown = ("T+5", "T+21")
+    decades = {}
+    for name, summary in results.get("sp500", {}).get("car_by_decade", {}).items():
+        additions = summary.get("addition", {"windows": {}})
+        if all(w in additions["windows"] for w in shown):   # a window with under two returns has no summary
+            decades[name] = additions
+    if not decades:
+        print("  Skipping the decade chart (no decade of S&P 500 additions in the results)")
+        return
+    fig, ax = plt.subplots(figsize=(STYLE["fig_width"], STYLE["fig_height"]))
+    fig.suptitle("S&P 500 Additions: Return Relative to SPY, by Decade",
+                 fontsize=STYLE["fontsize_title"], fontweight="bold")
+    series = [(f"{w} mean CAR", colour,
+               [(c["mean_car_pct"], c["t_stat"], c["sig_5pct"], c["sig_1pct"], c["n"])
+                for c in (decades[d]["windows"][w] for d in decades)])
+              for w, colour in zip(shown, (COLORS["sp500_addition"], COLORS["ndx_removal"]))]
+    x = paired_bars(ax, [f"{d}\n({decades[d]['n_events']} events)" for d in decades], series)
+    for side, (_, _, cells) in zip((-0.5, 0.5), series):
+        for i, cell in enumerate(cells):
+            ax.text(x[i] + side * STYLE["bar_width"], cell[0] / 2, f"{cell[0]:.2f}%", ha="center", va="center",
+                    fontsize=STYLE["fontsize_annot"], color="white", fontweight="bold")
+    ax.legend(fontsize=STYLE["fontsize_tick"], loc="lower center")
+    footnote([row for row in event_data.get("sp500", []) if row["category"] == "addition"])
+    save(fig, output_dir, "addition_car_by_decade.png")
 
 
 def chart_removal_distribution(event_data, output_dir):
@@ -188,18 +260,19 @@ def chart_removal_distribution(event_data, output_dir):
     fig.suptitle("S&P 500 vs NASDAQ-100 Removals: T+21 CAR Distribution",
                  fontsize=STYLE["fontsize_title"], fontweight="bold", y=1.02)
 
+    plotted = []
     for ax, (slug, label, color) in zip(axes, [
         ("sp500", "S&P 500", COLORS["sp500_removal"]),
         ("ndx", "NASDAQ-100", COLORS["ndx_removal"]),
     ]):
-        rows = event_data.get(slug, [])
         cars = []
-        for row in rows:
+        for row in event_data.get(slug, []):
             if row.get("category") == "removal":
                 val = row.get("car_T21")
                 if val not in (None, ""):
                     try:
                         cars.append(float(val))
+                        plotted.append(row)
                     except ValueError:
                         pass
 
@@ -214,7 +287,7 @@ def chart_removal_distribution(event_data, output_dir):
                         capprops=dict(color="gray"),
                         flierprops=dict(marker="o", color=color, alpha=0.4, markersize=4))
 
-        median = sorted(cars)[len(cars) // 2]
+        median = statistics.median(cars)
         mean = sum(cars) / len(cars)
         ax.axhline(mean, color="navy", linewidth=1.5, linestyle="--", alpha=0.8, label=f"Mean: {mean:+.1f}%")
         ax.axhline(0, color=COLORS["zero"], linewidth=1.0, linestyle=":")
@@ -227,136 +300,9 @@ def chart_removal_distribution(event_data, output_dir):
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
 
-    plt.figtext(0.5, -0.04,
-                "Box: IQR. Whiskers: 1.5x IQR. Dots: outliers. 2000-2025. Data: Ceta Research / FMP.",
-                ha="center", fontsize=STYLE["fontsize_annot"] - 1, color="gray")
+    footnote(plotted, "Box: IQR. Whiskers: 1.5x IQR. Dots: outliers.")
 
-    fig.tight_layout()
-    path = os.path.join(output_dir, "removal_distribution.png")
-    fig.savefig(path, dpi=STYLE["dpi"], bbox_inches="tight")
-    plt.close(fig)
-    print(f"  Saved: {path}")
-
-
-def chart_removal_car_comparison(results, output_dir):
-    """Side-by-side: S&P 500 vs NDX removal CAR at all windows."""
-    fig, ax = plt.subplots(figsize=(STYLE["fig_width"], STYLE["fig_height"]))
-    fig.suptitle("Removal Recovery: S&P 500 vs NASDAQ-100",
-                 fontsize=STYLE["fontsize_title"], fontweight="bold")
-
-    x = np.arange(len(WINDOWS))
-    bw = STYLE["bar_width"]
-
-    sp500_vals = [get_car_values(results, "sp500", "removal", w) for w in WINDOWS]
-    ndx_vals = [get_car_values(results, "ndx", "removal", w) for w in WINDOWS]
-    sp500_cars = [v[0] if v[0] is not None else 0 for v in sp500_vals]
-    ndx_cars = [v[0] if v[0] is not None else 0 for v in ndx_vals]
-    sp500_ns = [v[4] for v in sp500_vals]
-    ndx_ns = [v[4] for v in ndx_vals]
-
-    bars1 = ax.bar(x - bw / 2, sp500_cars, bw, color=COLORS["sp500_removal"], alpha=0.85,
-                   label="S&P 500", edgecolor="white")
-    bars2 = ax.bar(x + bw / 2, ndx_cars, bw, color=COLORS["ndx_removal"], alpha=0.85,
-                   label="NASDAQ-100", edgecolor="white")
-
-    ax.axhline(0, color=COLORS["zero"], linewidth=1.0, linestyle="--")
-
-    for i, (v, bar) in enumerate(zip(sp500_vals, bars1)):
-        add_sig_label(ax, bar.get_x() + bar.get_width() / 2, sp500_cars[i], v[2], v[3], offset=0.15)
-        ax.text(bar.get_x() + bar.get_width() / 2, -0.4,
-                f"N={sp500_ns[i]}", ha="center", va="top",
-                fontsize=STYLE["fontsize_annot"] - 1, color="gray")
-    for i, (v, bar) in enumerate(zip(ndx_vals, bars2)):
-        add_sig_label(ax, bar.get_x() + bar.get_width() / 2, ndx_cars[i], v[2], v[3], offset=0.15)
-        ax.text(bar.get_x() + bar.get_width() / 2, -0.4,
-                f"N={ndx_ns[i]}", ha="center", va="top",
-                fontsize=STYLE["fontsize_annot"] - 1, color="gray")
-
-    ax.set_xticks(x)
-    ax.set_xticklabels(WINDOWS, fontsize=STYLE["fontsize_tick"])
-    ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
-    ax.set_ylabel("Mean CAR (%)", fontsize=STYLE["fontsize_axis"])
-    ax.legend(fontsize=STYLE["fontsize_tick"], loc="upper left")   # the note sits upper right
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-
-    notes = []
-    for slug, label in (("sp500", "S&P 500"), ("ndx", "NDX")):
-        car_data = car_cell(results, slug, "removal", "T+21")
-        mean = car_data.get("mean_car_pct")
-        median = car_data.get("median_car_pct")
-        if mean is None or median is None:
-            continue
-        stars = "**" if car_data.get("sig_1pct") else "*" if car_data.get("sig_5pct") else ""
-        notes.append(f"{label} T+21: {mean:+.2f}%{stars} mean ({median:+.2f}% median)")
-
-    ymin, ymax = ax.get_ylim()
-    ax.set_ylim(ymin, ymax + (ymax - ymin) * 0.2)   # room for the note above the tallest bars
-    ax.text(0.98, 0.98, "\n".join(notes),
-            transform=ax.transAxes, ha="right", va="top",
-            fontsize=STYLE["fontsize_annot"], color="gray",
-            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="lightgray"))
-
-    plt.figtext(0.5, -0.04, "* p<0.05   ** p<0.01 (two-tailed t-test). 2000-2025. Data: Ceta Research / FMP.",
-                ha="center", fontsize=STYLE["fontsize_annot"] - 1, color="gray")
-
-    fig.tight_layout()
-    path = os.path.join(output_dir, "removal_car_comparison.png")
-    fig.savefig(path, dpi=STYLE["dpi"], bbox_inches="tight")
-    plt.close(fig)
-    print(f"  Saved: {path}")
-
-
-def chart_addition_car_comparison(results, output_dir):
-    """Side-by-side: S&P 500 vs NDX addition CAR at all windows."""
-    fig, ax = plt.subplots(figsize=(STYLE["fig_width"], STYLE["fig_height"]))
-    fig.suptitle("Addition Drift: S&P 500 vs NASDAQ-100",
-                 fontsize=STYLE["fontsize_title"], fontweight="bold")
-
-    x = np.arange(len(WINDOWS))
-    bw = STYLE["bar_width"]
-
-    sp500_vals = [get_car_values(results, "sp500", "addition", w) for w in WINDOWS]
-    ndx_vals = [get_car_values(results, "ndx", "addition", w) for w in WINDOWS]
-    sp500_cars = [v[0] if v[0] is not None else 0 for v in sp500_vals]
-    ndx_cars = [v[0] if v[0] is not None else 0 for v in ndx_vals]
-    sp500_ns = [v[4] for v in sp500_vals]
-    ndx_ns = [v[4] for v in ndx_vals]
-
-    bars1 = ax.bar(x - bw / 2, sp500_cars, bw, color=COLORS["sp500_addition"], alpha=0.85,
-                   label="S&P 500", edgecolor="white")
-    bars2 = ax.bar(x + bw / 2, ndx_cars, bw, color=COLORS["ndx_addition"], alpha=0.85,
-                   label="NASDAQ-100", edgecolor="white")
-
-    ax.axhline(0, color=COLORS["zero"], linewidth=1.0, linestyle="--")
-
-    for i, (v, bar) in enumerate(zip(sp500_vals, bars1)):
-        add_sig_label(ax, bar.get_x() + bar.get_width() / 2, sp500_cars[i], v[2], v[3], offset=0.05)
-        ax.text(bar.get_x() + bar.get_width() / 2, 0.15,
-                f"N={sp500_ns[i]}", ha="center", va="bottom",
-                fontsize=STYLE["fontsize_annot"] - 1, color="gray")
-    for i, (v, bar) in enumerate(zip(ndx_vals, bars2)):
-        add_sig_label(ax, bar.get_x() + bar.get_width() / 2, ndx_cars[i], v[2], v[3], offset=0.05)
-        ax.text(bar.get_x() + bar.get_width() / 2, 0.15,
-                f"N={ndx_ns[i]}", ha="center", va="bottom",
-                fontsize=STYLE["fontsize_annot"] - 1, color="gray")
-
-    ax.set_xticks(x)
-    ax.set_xticklabels(WINDOWS, fontsize=STYLE["fontsize_tick"])
-    ax.set_xlabel("Window (trading days)", fontsize=STYLE["fontsize_axis"])
-    ax.set_ylabel("Mean CAR (%)", fontsize=STYLE["fontsize_axis"])
-    ax.legend(fontsize=STYLE["fontsize_tick"])
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-
-    plt.figtext(0.5, -0.04, "* p<0.05   ** p<0.01 (two-tailed t-test). 2000-2025. Data: Ceta Research / FMP.",
-                ha="center", fontsize=STYLE["fontsize_annot"] - 1, color="gray")
-
-    fig.tight_layout()
-    path = os.path.join(output_dir, "addition_car_comparison.png")
-    fig.savefig(path, dpi=STYLE["dpi"], bbox_inches="tight")
-    plt.close(fig)
-    print(f"  Saved: {path}")
+    save(fig, output_dir, "removal_distribution.png")
 
 
 def main():
@@ -379,14 +325,15 @@ def main():
 
     print(f"Generating charts to: {args.output_dir}\n")
 
-    chart_car_by_window(results, args.output_dir)
-    chart_addition_car_comparison(results, args.output_dir)
-    chart_removal_car_comparison(results, args.output_dir)
+    chart_car_by_window(results, event_data, args.output_dir)
+    for category in ("addition", "removal"):
+        chart_car_comparison(results, event_data, args.output_dir, category)
 
     if event_data:
         chart_removal_distribution(event_data, args.output_dir)
     else:
         print("  Skipping distribution chart (no event CSV data)")
+    chart_addition_decades(results, event_data, args.output_dir)
 
     print(f"\nDone. {len(os.listdir(args.output_dir))} files in {args.output_dir}")
 

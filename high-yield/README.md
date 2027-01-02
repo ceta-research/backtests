@@ -16,7 +16,7 @@ Screen for stocks with high dividend yields (4-15%) that pass quality filters to
 **Selection:** Top 30 by highest dividend yield, equal weight.
 **Rebalancing:** Annual (July). Cash if fewer than 10 stocks qualify.
 
-**Filing lag:** a fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
+**Filing lag:** a fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its period end.
 
 ## Academic Reference
 

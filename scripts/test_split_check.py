@@ -108,6 +108,7 @@ ROOT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
         else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PATH = os.path.join(ROOT, "scripts", "split_check.py")
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
+from bulk_rows import insert_rows   # noqa: E402
 from data_utils import utc_epoch   # noqa: E402
 from metrics import compute_metrics   # noqa: E402
 
@@ -457,6 +458,15 @@ def with_hand(fx, events=HAND_EVENTS):
     return res, bar_rows, split_rows
 
 
+def with_fill_hand(fx, symbol, reb, check, kind):
+    """A fixture whose results file, an ltp run, books the span through the hand key of its LTP fill."""
+    res, bar_rows, split_rows = fx
+    res["exit_method"] = "ltp"
+    res["ltp"]["fills"] = [{"symbol": symbol, "entry_date": reb, "hand": {
+        "check": check, "kind": kind, "booked": 0.0, "return_adj": 1.0, "listed_return_adj": 1.0, "range": None}}]
+    return res, bar_rows, split_rows
+
+
 # report_lines' word for each hand-booked kind: C's real entry reads as a person's call, as the not_artifact lines do
 REPORT_LABEL = {"rebuilt": "left out", "real": "a person's call", "kept": "a candidate"}
 
@@ -468,7 +478,8 @@ def hand_failures(mod):
     in them as any candidate; E's hand_stale span, B's event on a span B
     doesn't hold and D's on a span with no rebuild change nothing. V, the only artifact of its leg, booked
     rebuilt or real leaves the leg under the bar, and booked kept leaves it over the bar until a person calls it
-    no change. A --not-artifact key on H or C matches no candidate."""
+    no change. A --not-artifact key on H or C matches no candidate. V booked through its LTP fill's hand key counts
+    as through an event; a hand_stale fill, or a drop file's fill, changes nothing."""
     res, bar_rows, split_rows = with_hand(fixture())
     leg = mod.check_leg(res, bar_rows, split_rows, RATIO)
     out = case_failures("TEST", leg, hand=HAND_KINDS)
@@ -487,6 +498,16 @@ def hand_failures(mod):
             out.append(f"V booked {kind}: verdict {v['verdict']}, over {v['over_bar']}, rebuilds {len(v['rebuilds'])}, "
                        f"net {v['net_move']} (every candidate {v['net_move_every_candidate']}), hand_booked "
                        f"{v.get('hand_booked')}")
+    for kind, check, method in (("rebuilt", "hand", "ltp"), ("real", "hand", "ltp"), ("rebuilt", "hand_stale", "ltp"),
+                                ("rebuilt", "hand", "drop"), ("rebuilt", "hand", "both")):
+        res_v, bars_v, splits_v = with_fill_hand(fixture(V_LEG), "V", P1[0], check, kind)
+        res_v["exit_method"] = method
+        v = mod.check_leg(res_v, bars_v, splits_v, [])
+        on = check == "hand" and method == "ltp"
+        if not (v["verdict"] == ("under the bar" if on else "over the bar") and v["net_move"] == (0 if on else alone)
+                and [(e["key"], e.get("hand_kind")) for e in v["hand_booked"]] == ([(V_KEY, kind)] if on else [])):
+            out.append(f"V's fill booked {check} {kind} on a {method} file: verdict {v['verdict']}, net "
+                       f"{v['net_move']}, hand_booked {v['hand_booked']}")
     for calls in ((), {V_KEY}):
         v = mod.check_leg(*with_hand(fixture(V_LEG), [("V", P1[0], "hand", "kept")]), [], calls)
         listed = [(e["key"], e.get("hand_kind")) for e in v["not_artifact" if calls else "rebuilds"]]
@@ -535,11 +556,9 @@ class Warehouse:
                   [(r["symbol"], on(r), r["numerator"], r["denominator"]) for r in split_rows])
 
     def load(self, table, columns, rows):
-        """The table, its rows in one INSERT (a list per column, unnested side by side)."""
+        """The table and its rows."""
         self.con.execute(f"CREATE TABLE {table}({', '.join(f'{c} {t}' for c, t in columns)})")
-        if rows:
-            self.con.execute(f"INSERT INTO {table} SELECT {', '.join(f'unnest(?::{t}[])' for _, t in columns)}",
-                             [list(col) for col in zip(*rows)])
+        insert_rows(self.con, table, rows)
 
     def query(self, sql, **_kw):
         self.sqls.append(sql)
@@ -702,7 +721,9 @@ def main_failures(mod):
     return out
 
 
-def failures(src):
+def failures(src, first_only=False):
+    """What the checks find wrong with src; first_only: a mutant's, stopping once one catches it by more than an
+    error."""
     try:
         mod = types.ModuleType("split_check_under_test")
         mod.__file__ = PATH
@@ -714,6 +735,8 @@ def failures(src):
                 out += check(mod)
             except Exception as e:   # reported as an error: main() does not count it as a caught mutant
                 out.append(f"error: {check.__name__}: {type(e).__name__}: {e}")
+            if first_only and not all(f.startswith("error:") for f in out):
+                break
         return out
     except Exception as e:
         return [f"error: {type(e).__name__}: {e}"]
@@ -818,9 +841,10 @@ MUTANTS = {
         ("raise ValueError(f\"{s}'s windows alone need a query over {max_len} characters\")", "pass")],
     "a hand-booked span rebuilt": [("hand, every, booked = hand_booked(res), [], []",
                                     "hand, every, booked = {}, [], []")],
-    "a hand_stale span left out too": [('if e["check"] == "hand"}', 'if e["check"].startswith("hand")}')],
-    "a hand event matched on its symbol alone": [('{(e["symbol"], e["rebalance_date"][:10]): e["kind"]',
-                                                  '{e["symbol"]: e["kind"]'),
+    "hand bookings on fills ignored": [("hand_events(res)", '(res.get("data_checks") or {}).get("events", [])')],
+    "a hand_stale span left out too": [('hand_events(res) if e["check"] == "hand"', 'hand_events(res)')],
+    "a hand event matched on its symbol alone": [('(e["symbol"], e["rebalance_date"][:10]): e["kind"] for e in hand_events',
+                                                  'e["symbol"]: e["kind"] for e in hand_events'),
                                                  ('hand.get((i["symbol"], i["rebalance"]))', 'hand.get(i["symbol"])')],
     "a real entry left among the candidates": [('calls = set(not_artifact) | real', "calls = set(not_artifact)")],
     "a real entry left out of the every-candidate net": [('if kind != "rebuilt":', 'if kind in (None, "kept"):')],
@@ -855,7 +879,7 @@ def main():
                 print(f"test_split_check: FAIL (mutant anchor not unique: {name})")
                 sys.exit(1)
             m = m.replace(old, new)
-        got = failures(m)
+        got = failures(m, first_only=True)
         if not got:
             survived.append(name)
         elif all(f.startswith("error:") for f in got):

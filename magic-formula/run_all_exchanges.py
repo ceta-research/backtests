@@ -2,8 +2,7 @@
 """Run Magic Formula backtest across all exchanges and merge into exchange_comparison.json.
 
 Usage:
-    source /Users/swas/Desktop/Swas/Kite/ATO_SUITE/.venv/bin/activate
-    cd /Users/swas/Desktop/Swas/Kite/ATO_SUITE/backtests
+    source .venv/bin/activate
     python3 magic-formula/run_all_exchanges.py
 """
 
@@ -15,11 +14,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from data_utils import add_exit_method_arg, reusable
+from data_utils import PREVIOUSLY_SPY, add_exit_method_arg, reusable
 from backtest import LAG_RULES
 
 RESULTS_DIR = Path(__file__).parent / "results"
-RESULTS_DIR.mkdir(exist_ok=True)
 
 # Each entry: (universe_name, backtest_args)
 # universe_name matches the key in exchange_comparison.json["exchanges"]
@@ -44,7 +42,7 @@ EXCHANGES = [
 
 SCRIPT = str(Path(__file__).parent / "backtest.py")
 PYTHON = sys.executable
-_ap = argparse.ArgumentParser(add_help=False)
+_ap = argparse.ArgumentParser(description="Run the Magic Formula backtest across all exchanges.")
 add_exit_method_arg(_ap)
 EXIT_METHOD = _ap.parse_known_args()[0].exit_method
 
@@ -57,7 +55,8 @@ def run_exchange(name, args, skip_existing=True):
         try:
             with open(output_file) as f:
                 data = json.load(f)
-            if data.get("portfolio", {}).get("cagr") is not None and reusable(data, EXIT_METHOD, LAG_RULES):
+            current_index = name not in PREVIOUSLY_SPY or data.get("benchmark_symbol") == PREVIOUSLY_SPY[name]
+            if current_index and data.get("portfolio", {}).get("cagr") is not None and reusable(data, EXIT_METHOD, LAG_RULES):
                 print(f"\n  Skipping {name} (result exists)")
                 return data
         except Exception:
@@ -129,6 +128,7 @@ def build_comparison(all_results):
             # Carry the per-period array through. avg_stocks hides the minimum book
             # size, which is what a re-run population scan needs to see.
             "period_data": data.get("period_data"),
+            **{k: data[k] for k in ("benchmark_symbol", "benchmark_name") if k in data and name in PREVIOUSLY_SPY},
             **({"lag_rule": data["lag_rule"]} if "lag_rule" in data else {}),
         }
 
@@ -153,6 +153,7 @@ def build_comparison(all_results):
 
 
 def main():
+    RESULTS_DIR.mkdir(exist_ok=True)
     print("Magic Formula: Running backtests across all exchanges")
     print(f"Exchanges: {', '.join(name for name, _ in EXCHANGES)}")
     print(f"Results dir: {RESULTS_DIR}")

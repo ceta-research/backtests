@@ -37,8 +37,10 @@ from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, generate_rebalance_dates, get_local_benchmark, get_benchmark_return,
+                        record_benchmark,
                         LOCAL_INDEX_BENCHMARKS, remove_price_oscillations, filter_returns, LtpExits,
-                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2, fiscal_year_pair_sql)
+                        add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED, fiscal_year_pair_sql,
+                        fiscal_year_pair_guard, FISCAL_YEAR_ROWS, guarded_sql, record_unpaired)
 from metrics import compute_metrics as _compute_metrics
 from costs import tiered_cost, apply_costs
 from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktcap_threshold
@@ -47,19 +49,18 @@ from cli_utils import add_common_args, resolve_exchanges, print_header, get_mktc
 # MKTCAP_MIN removed - now computed per-exchange via get_mktcap_threshold()
 PB_QUINTILE = 0.20  # Bottom 20% by P/B
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
-MIN_ENTRY_PRICE = 1.0    # skip stocks with entry price < $1 (bad adjClose, penny stocks)
+LAG_RULES = LAG_RULES_V3_LISTED
+MIN_ENTRY_PRICE = 1.0    # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 MAX_SINGLE_RETURN = 2.0  # skip stocks with single-period return > 200% (price artifacts)
 
 
 def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=None):
-    """Fetch all historical financial data and load into DuckDB.
+    """Load DuckDB tables. FY caches also include public_epoch.
 
-    Populates DuckDB tables:
         universe(symbol VARCHAR)
-        income_cache(symbol, netIncome, grossProfit, revenue, filing_epoch, period, avail_epoch)
+        income_cache(symbol, netIncome, grossProfit, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
         balance_cache(symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                      longTermDebt, totalStockholdersEquity, filing_epoch, period, avail_epoch)
+                      longTermDebt, totalStockholdersEquity, reportedCurrency, filing_epoch, period, avail_epoch)
         cashflow_cache(symbol, operatingCashFlow, filing_epoch, period, avail_epoch)
         metrics_cache(symbol, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, priceToBookRatio, filing_epoch, period, avail_epoch)
@@ -102,13 +103,13 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     # 2-6: Financial data (all via parquet)
     queries = [
         ("income_cache", f"""
-            SELECT symbol, netIncome, grossProfit, revenue, dateEpoch as filing_epoch, period
+            SELECT symbol, netIncome, grossProfit, revenue, reportedCurrency, dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY' AND {sym_filter_sql}
         """, "income statements"),
         ("balance_cache", f"""
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                longTermDebt, totalStockholdersEquity, dateEpoch as filing_epoch, period
+                longTermDebt, totalStockholdersEquity, reportedCurrency, dateEpoch as filing_epoch, period
             FROM balance_sheet
             WHERE period = 'FY' AND {sym_filter_sql}
         """, "balance sheets"),
@@ -176,14 +177,14 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_and_score(con, target_date, mktcap_min):
+def screen_and_score(con, target_date, mktcap_min, guard=None):
     """Compute Piotroski scores for value universe at a given rebalance date.
 
     Returns dict: {symbol: (score, market_cap)}
     """
     target_epoch = utc_epoch(target_date)
 
-    rows = con.execute(f"""
+    candidates = f"""
         WITH
         {fiscal_year_pair_sql(target_epoch)},
         met AS (
@@ -211,7 +212,7 @@ def screen_and_score(con, target_date, mktcap_min):
             WHERE pb_pctile <= ?
         ),
         scored AS (
-            SELECT ic.symbol,
+            SELECT ic.symbol, g.prior_guard,
                 CASE WHEN ic.netIncome > 0 THEN 1 ELSE 0 END AS f1_ni,
                 CASE WHEN cf.operatingCashFlow > 0 THEN 1 ELSE 0 END AS f2_ocf,
                 CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
@@ -228,25 +229,19 @@ def screen_and_score(con, target_date, mktcap_min):
                 CASE WHEN ic.grossProfit > 0 AND ip.grossProfit > 0 AND ic.revenue > 0 AND ip.revenue > 0
                      AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue) THEN 1 ELSE 0 END AS f9_margin,
                 vs.marketCap
-            FROM value_stocks vs
-            JOIN inc_curr ic ON vs.symbol = ic.symbol AND ic.rn = 1
-            JOIN inc_prev ip ON vs.symbol = ip.symbol AND ip.rn = 1
-            JOIN bal_curr bc ON vs.symbol = bc.symbol AND bc.rn = 1
-            JOIN bal_prev bp ON vs.symbol = bp.symbol AND bp.rn = 1
-            JOIN cf_curr cf ON vs.symbol = cf.symbol AND cf.rn = 1
+            FROM {FISCAL_YEAR_ROWS}
+            JOIN value_stocks vs ON ic.symbol = vs.symbol
+            WHERE ic.rn = 1
         )
         SELECT symbol,
             (f1_ni + f2_ocf + f3_roa + f4_accrual + f5_leverage + f6_liquidity
              + f7_no_dilution + f8_turnover + f9_margin) AS f_score,
-            marketCap
+            marketCap, prior_guard
         FROM scored
-        ORDER BY symbol
-    """, [
-        target_epoch,
-        target_epoch,
-        mktcap_min,
-        PB_QUINTILE,
-    ]).fetchall()
+    """
+    params = [target_epoch, target_epoch, mktcap_min, PB_QUINTILE]
+    rows = con.execute(guarded_sql("prior_guard", candidates) + " ORDER BY symbol", params).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     return {r[0]: (r[1], r[2]) for r in rows}
 
@@ -265,7 +260,7 @@ def get_price(con, symbol, target_date, offset_days=0):
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None):
     """Run the full Piotroski backtest with three portfolio tracks."""
     print(f"Phase 2: Running annual backtest ({rebalance_dates[0].year}-{rebalance_dates[-1].year})...")
     periods = []
@@ -274,7 +269,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        scored = screen_and_score(con, entry_date, mktcap_min)
+        scored = screen_and_score(con, entry_date, mktcap_min, guard=guard)
         if not scored:
             if verbose:
                 print(f"  {entry_date.year}: No scored stocks found, skipping")
@@ -367,8 +362,8 @@ def build_output(periods, universe_name, risk_free_rate, periods_per_year):
     """Build Piotroski output with all three tracks + strategy-specific analysis."""
     valid = [p for p in periods if p["spy_return"] is not None]
     n = len(valid)
-    if n == 0:
-        return {"universe": universe_name, "error": "No valid periods"}
+    if n < 2:    # compute_metrics needs two
+        return {"universe": universe_name, "error": f"Fewer than two valid periods ({n})"}
 
     # Compute metrics for each track using shared metrics module
     spy_returns = [p["spy_return"] for p in valid]
@@ -520,13 +515,15 @@ def print_summary(m, benchmark_name="S&P 500"):
     for name, label in [("score_8_9", "Score 8-9"), ("all_value", "All Value"),
                          ("score_0_2", "Score 0-2"), ("sp500", benchmark_name)]:
         d = p[name]
+        sharpe = d.get('sharpe')
         sortino = d.get('sortino')
         calmar = d.get('calmar')
         var95 = d.get('var_95')
+        sh_str = f"{sharpe:>8.3f}" if sharpe is not None else f"{'N/A':>8}"
         s_str = f"{sortino:>8.3f}" if sortino is not None else f"{'N/A':>8}"
         c_str = f"{calmar:>8.3f}" if calmar is not None else f"{'N/A':>8}"
         v_str = f"{var95:>7.1f}%" if var95 is not None else f"{'N/A':>8}"
-        print(f"{label:<20} {d['cagr']:>7.1f}% {d['volatility']:>7.1f}% {d['sharpe']:>8.3f} "
+        print(f"{label:<20} {d['cagr']:>7.1f}% {d['volatility']:>7.1f}% {sh_str} "
               f"{s_str} {c_str} {d['max_drawdown']:>7.1f}% {v_str}")
 
     print(f"\nSpread (8-9 minus 0-2): {m['spread_cagr']:.1f}% per year")
@@ -540,8 +537,8 @@ def print_summary(m, benchmark_name="S&P 500"):
         print(f"  Excess CAGR: {hvs['excess_cagr']:+.2f}%")
         if hvs.get('information_ratio') is not None:
             print(f"  Information Ratio: {hvs['information_ratio']:.3f}")
-        if hvs.get('up_capture') is not None:
-            print(f"  Up Capture: {hvs['up_capture']:.1f}%  |  Down Capture: {hvs['down_capture']:.1f}%")
+        up, down = (f"{hvs[k]:.1f}%" if hvs.get(k) is not None else "N/A" for k in ("up_capture", "down_capture"))
+        print(f"  Up Capture: {up}  |  Down Capture: {down}")
         if hvs.get('beta') is not None:
             print(f"  Beta: {hvs['beta']:.3f}  |  Alpha: {hvs['alpha']:+.2f}%")
 
@@ -610,6 +607,8 @@ def main():
     rebalance_dates = generate_rebalance_dates(1985, 2025, "annual", months=[4])
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = fiscal_year_pair_guard(
+        "lines with every current statement in the cheapest fifth by P/B above the market-cap floor")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=args.verbose, lag=lag)
     if con is None:
         print("No data available. Exiting.")
@@ -622,12 +621,13 @@ def main():
     ltp = LtpExits(cr, con, verbose=args.verbose) if args.exit_method != "drop" else None
     periods = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs,
                           verbose=args.verbose, offset_days=offset_days,
-                          benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=args.exit_method)
+                          benchmark_symbol=benchmark_symbol, ltp=ltp, exit_method=args.exit_method, guard=guard)
     bt_time = time.time() - t1
 
     # Phase 3: Compute and display metrics
     output = build_output(periods, universe_name, risk_free_rate, periods_per_year)
-    output.update({"lag_rule": lag.block()})
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if "error" in output:
         print(f"\n{universe_name}: {output['error']}")
     else:

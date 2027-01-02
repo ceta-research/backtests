@@ -71,7 +71,7 @@ python3 earnings-consistency/generate_charts.py
 
 ## Data Notes
 
-- **Point-in-time:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public.
+- **Point-in-time:** each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. Each earlier year is the company's own latest row ending 300 to 430 days before the year after it, in the same reporting currency. A company missing one isn't picked, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test. `screen.py` pairs its four years the same way.
 - **Stale cutoff:** Income and ratios rows made public five years or more before the rebalance are ignored (avoids zombie symbols with no recent filings).
 - **Survivorship:** The price data holds almost no company that stopped trading before 2015 (US) or 2020 (other markets), so the earlier years are measured on companies that survived at least that long. The committed results use drop exits, so a holding that stopped trading during a period is left out of that period's return in any year. See METHODOLOGY.md (Limitations: Survivorship Bias).
 - **ASX/SAO excluded:** Adjusted close price artifacts per `DATA_QUALITY_ISSUES.md`.

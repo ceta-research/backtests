@@ -17,7 +17,7 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, LOCAL_CURRENCY, get_local_benchmark
+from data_utils import LOCAL_INDEX_BENCHMARKS, LOCAL_INDEX_NAMES, LOCAL_CURRENCY, PREVIOUSLY_SPY, get_local_benchmark
 
 # Results files key exchanges inconsistently across topics. Normalise to the
 # exchange codes used by LOCAL_INDEX_BENCHMARKS so a benchmark name can be
@@ -110,14 +110,22 @@ def benchmark_label(data, exchange_key, default="S&P 500"):
     Prefers benchmark_name, then benchmark as a string or a dict's name
     or symbol. Falls back to the exchange's local index, then to `default`.
     """
+    ex = exchange_code(exchange_key)
+    if ex in PREVIOUSLY_SPY and is_usd_benchmark_proxy(data, exchange_key):
+        return LOCAL_INDEX_NAMES["SPY"]
     names = _benchmark_names((data or {}).get(exchange_key))
     if names:
         return _clean_benchmark_name(names[0])
-    ex = exchange_code(exchange_key)
     symbol = LOCAL_INDEX_BENCHMARKS.get(ex)
     if symbol:
         return LOCAL_INDEX_NAMES.get(symbol, symbol)
     return default
+
+
+def coverage_label(data, exchange_key, count="total"):
+    """Return the exchanges and the first and last years with counted events."""
+    years = [row["year"] for row in data["yearly_stats"] if row[count]]
+    return f"{exchange_key.replace('_', '+')}, {min(years)}–{max(years)}"
 
 
 PERIODS_PER_YEAR = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}
@@ -334,7 +342,7 @@ def partial_note(entry):
 # ---------------------------------------------------------------------------
 # S&P 500 (USD) standing in for a missing local index.
 #
-# Exchanges with no local index (JNB, JKT, MIL, KLS, SAU, TLV, ...) ran against
+# Exchanges with no local index (JNB, JKT, KLS, SAU, ...) ran against
 # SPY, and so did some stale runs on exchanges that do have one. That line is
 # in USD while the strategy line is local, so money() would print "ZAR 66K" for
 # a US$66K value. Use benchmark_money() / benchmark_legend() for the benchmark.
@@ -418,8 +426,11 @@ def is_usd_benchmark_proxy(data, exchange_key):
     code = currency_code(exchange_key)
     if code is None or code == "USD":
         return False
-    recorded = _recorded_benchmark_is_spy((data or {}).get(exchange_key))
-    if recorded:
+    entry = (data or {}).get(exchange_key) or {}
+    recorded = _recorded_benchmark_is_spy(entry)
+    # Before the switch even a summary without yearly returns could only
+    # represent SPY. Local runs now identify their benchmark explicitly.
+    if recorded or (recorded is None and entry and exchange_code(exchange_key) in PREVIOUSLY_SPY):
         return True
     matched = _series_matches_us(data, exchange_key)
     if matched is True:
@@ -431,6 +442,16 @@ def is_usd_benchmark_proxy(data, exchange_key):
     if recorded is False:
         return False
     return not _has_local_index(exchange_key)
+
+
+def benchmark_currency_footer(data, exchange_key):
+    """Currency disclosure for a leg that may have used a USD proxy in an earlier run."""
+    code = currency_code(exchange_key)
+    if not code:
+        return exchange_key
+    if is_usd_benchmark_proxy(data, exchange_key):
+        return f"{exchange_key} (returns in {code}, benchmark in USD)"
+    return f"{exchange_key} (returns and benchmark in {code})"
 
 
 def benchmark_money(value, data, exchange_key, suffix="", decimals=0, prefix=None):
@@ -734,6 +755,7 @@ def portfolio_verdict(data, key, name, excess_key):
 
 MARKET_NAMES = {  # results key -> (market, exchange label) for comparison charts
     "NYSE_NASDAQ_AMEX": ("US", "NYSE+NASDAQ+AMEX"), "US_MAJOR": ("US", "NYSE+NASDAQ+AMEX"),
+    "NYSE_NASDAQ": ("US", "NYSE+NASDAQ"), "BSE_NSE": ("India", "BSE+NSE"),
     "SHH": ("China", "SHH"), "NSE": ("India", "NSE"),
     "XETRA": ("Germany", "XETRA"), "STO": ("Sweden", "STO"), "TSX": ("Canada", "TSX"),
     "SHZ_SHH": ("China", "SHZ+SHH"), "SHH_SHZ": ("China", "SHH+SHZ"), "HKSE": ("Hong Kong", "HKSE"),
@@ -783,9 +805,9 @@ def comparable_markets(data, excluded=()):
     return markets, unranked_note(proxies)
 
 
-def own_index_cagr_lines(keys, verdicts):
+def own_index_cagr_lines(keys, verdicts, *, basis="Each market in its own currency against its own index."):
     """CAGR footer with the local-currency basis and any named dividend calls."""
-    lines = ["Each market in its own currency against its own index."]
+    lines = [basis]
     for verdict, explanation in (
         ("dividend", "by less than the dividends that price indices leave out"),
         ("div_tie", "by less than the dividends that price indices leave out (a tie after dividends)"),
@@ -814,7 +836,7 @@ def usd_proxy_note(names):
     return f"; {_join_names(names)} against the S&P 500 in USD" if names else ""
 
 
-def not_ranked_lines(data, keys, verdicts):
+def not_ranked_lines(data, keys, verdicts, *, include_thin_proxies=False):
     """Footnote lines naming the unranked legs and why."""
     stand_ins, thin, stale = [], [], []
     for key, verdict in zip(keys, verdicts):
@@ -823,7 +845,8 @@ def not_ranked_lines(data, keys, verdicts):
                 stale.append(key)
             else:
                 stand_ins.append(market_name(exchange_code(key), short=True))
-        elif verdict == "thin":
+        if verdict == "thin" or (include_thin_proxies and verdict == "no_index"
+                                 and leg_is_too_thin(leg_invested(data[key]))):
             name = market_name(key, short=True)
             counts = leg_invested(data[key])
             thin.append(f"{name} ({counts[0]} of {counts[1]})" if counts else name)
@@ -973,6 +996,31 @@ def estimated_usd_bars(ax, keys, names, cagrs, usds, spy_cagr, data=None):
                       "July 2000 to July 2025.",
                       f"Dashed line: S&P 500 total return (SPY) in USD. {clearance}",
                       *(not_ranked_lines(data, keys, verdicts) if data else [])])
+
+
+def save_market_cagrs(data, keys, out_path, title, *, min_invested=0, cut_note=None, label=market_name,
+                      footer=(), dividend_ties=(), not_clear_win=()):
+    """Draw the study's selected markets in order, naming short and thin histories."""
+    short = short_window_lines(data, keys) if cut_note is None else [cut_note]
+    full = [k for k in keys if not data[k].get("window_truncated") and has_cagrs(data[k])]
+    omitted = [k for k in full if (data[k].get("invested_periods") or 0) < min_invested]
+    keys = [k for k in full if k not in omitted]
+    if not keys:
+        return
+
+    calls = dict(dividend_ties=dividend_ties, not_clear_win=not_clear_win)
+    verdicts = [own_index_verdict(data, k, **calls) for k in keys]
+    lines = [*footer, *own_index_cagr_lines(keys, verdicts, basis="Ticks show comparable local indices.")]
+    # A missing index determines the hatch. The footer still reports sparse investment.
+    lines += not_ranked_lines(data, keys, verdicts, include_thin_proxies=True)
+    if omitted:
+        names = _join_names([market_name(k, short=True) for k in omitted])
+        reason = "never invested" if min_invested == 1 else f"invested in fewer than {min_invested} periods"
+        lines.append(f"Not shown, {reason}: {names}.")
+    lines += short
+    save_own_index_chart(
+        data, keys, [label(k).replace("_", "+") for k in keys], out_path, title,
+        [textwrap.fill(line, 150, break_on_hyphens=False) for line in lines if line], **calls)
 
 
 def save_own_index_chart(data, keys, names, out_path, title, footer_lines,

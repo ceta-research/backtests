@@ -16,7 +16,7 @@ Kenneth Fisher popularized the ratio in *Super Stocks* (1984). Barbee et al. (19
 
 **Sorting:** lowest P/S first, ties broken on the symbol. Top 30.
 
-**Which filing is tested:** each company's latest fiscal-year filing that is public on the rebalance date and no more than 540 days old. A fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each filing 45 days after its period end. The latest filing has to pass every test. A company whose latest filing fails is out, even if an older filing passed, and a company with no filing inside the 540 days is out. P/S and the two margins come from `financial_ratios`; ROE and market cap come from `key_metrics`.
+**Which filing is tested:** each company's latest fiscal-year filing that is readable on the rebalance date and no more than 540 days old. A fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each filing 45 days after its period end. The latest filing has to pass every test. A company whose latest filing fails is out, even if an older filing passed, and a company with no filing inside the 540 days is out. P/S and the two margins come from `financial_ratios`; ROE and market cap come from `key_metrics`.
 
 ## Parameters
 
@@ -229,11 +229,11 @@ python3 price-to-sales/screen.py --global                                     # 
 
 ## Known Limits
 
-- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-2, and the next rerun replaces them.
+- The committed results read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so those files use some rows before they were public. The code now reads under lr-3-listed, and the next rerun replaces them.
 - Funds are not excluded from the published results. The US book holds mutual-fund share classes in 38 of 103 quarters. One ungated run without funds and ETFs gives 13.72% a year against 14.41% (see Funds-excluded diagnostic); the other markets weren't run that way.
 - Share classes and preference shares of one issuer are separate ISINs and are all held. Whether a preference line belongs in a price-to-sales book is an open question; the results above include them.
-- The size floor compares the filing's market cap, in the company's reporting currency, with a threshold set in the listing currency.
-- The cost tiers are in US dollars and are applied to local-currency market caps.
+- The committed books compared the filing's market cap directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size.
+- The cost tiers are in US dollars and are applied to market caps in each filing's reporting currency.
 - `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its latest-filing test, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so funds stay in and `--exclude-funds` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each quarter, so on another day the list is what a rebalance on that day's filings would pick, not the book held since the quarter began. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its P/S. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Files

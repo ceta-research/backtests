@@ -36,13 +36,13 @@ parameters:
   min_stocks: 10
   max_stocks: 30
   weighting: "equal"
-  filing_lag: "lr-2 (METHODOLOGY.md, Filing Lag); the committed results: 45 days after the fiscal year end"
+  filing_lag: "lr-3-listed (METHODOLOGY.md, Filing Lag); the committed results: 45 days after the fiscal year end"
   staleness_months: 18
   min_market_cap: "Exchange-specific via get_mktcap_threshold()"
   transaction_costs: true    # Size-tiered model from costs.py
   backtest_years: "2000-2025"
   max_single_return: 2.0     # 200% cap for data quality
-  min_entry_price: 1.0       # Skip penny stocks
+  min_entry_price: 1.0       # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 
 data_sources:
   - table: "cash_flow_statement (FY)"

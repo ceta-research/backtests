@@ -7,10 +7,11 @@ of 5, 10, 15, and 20 simultaneous pairs with two allocation methods:
 equal-weight and inverse-volatility. Shows the diversification curve: how
 adding more pairs improves risk-adjusted returns up to a saturation point.
 
-Universe (pairs_universe.py): for each trading year, the lines listed and traded
-through the formation year before it, one per security and per company, the top
-30 of each sector by that year's median daily traded value in USD. No size
-look-ahead. A line needs an FY filing of any date, a later one included: that
+Each trading year's universe (pairs_universe.py) starts with lines listed
+through the formation year with median daily traded value of at least
+100,000 USD. Keep one line per security and per company, take the top 30
+per sector by that year's traded value, then remove return-series twins
+without replacement. A line needs an FY filing of any date. That filing
 test is not point-in-time. Survivorship is reduced, not removed: the price data
 holds almost no name that stopped trading before 2015 (US) or 2020 (elsewhere).
 
@@ -69,7 +70,7 @@ from costs import tiered_cost
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate)
 from pairs_universe import (ENTRY_WINDOW_DAYS, LAG_RULES, LagRule, PairLtp, build_candidates,
-                            check_pairs, fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
+                            check_pairs, drop_twins, fetch_prices, fetch_universe, load_delist_bounds, results_blocks)
 
 # ── Strategy Parameters ────────────────────────────────────────────────────────
 TOP_N_PER_SECTOR  = 30       # Candidate stocks per sector (ranked by formation-year traded value)
@@ -95,38 +96,58 @@ PORTFOLIO_SIZES   = [5, 10, 15, 20]
 # Maximum candidates to evaluate (cap to avoid O(n^2) blowup beyond top-20)
 _MAX_CANDIDATES   = 20 * 10   # Only look at top 200 correlation candidates
 
+GLOBAL_LEGS = [
+    ("us",          ["NYSE", "NASDAQ", "AMEX"]),
+    ("japan",       ["JPX"]),
+    ("canada",      ["TSX"]),
+    ("hongkong",    ["HKSE"]),
+    ("china",       ["SHZ", "SHH"]),
+    ("korea",       ["KSC"]),
+    ("taiwan",      ["TAI", "TWO"]),
+    ("sweden",      ["STO"]),
+    ("southafrica", ["JNB"]),
+    ("india",       ["NSE"]),
+    ("uk",          ["LSE"]),
+    ("germany",     ["XETRA"]),
+]
 
-def fetch_data_via_api(cr, exchanges, verbose=False, benchmark_symbol="SPY", offset_days=1, lag=None):
+
+def fetch_data_via_api(cr, exchanges, verbose=False, benchmark_symbol="SPY", offset_days=1, lag=None,
+                       years=None, win=None):
     """Build the per-year candidate universe (pairs_universe) and fetch daily prices into DuckDB.
 
     The connection holds pairs_universe's tables, among them:
         candidates(yr, symbol, sector, company, size_usd, cap_usd)   one list per trading year
         prices_cache(symbol, trade_date DATE, trade_epoch BIGINT, adjClose DOUBLE)
 
-    Returns (connection, {year: build_candidates' counts}) or None.
+    Returns (connection, {year: counts after drop_twins}) or None.
     """
     con = duckdb.connect(":memory:")
     con.execute("SET memory_limit='4GB'")
 
-    years = range(START_YEAR, END_YEAR + 1)
-    if fetch_universe(cr, con, exchanges, years, verbose=verbose, lag=lag) is None:
+    full_run = years is None
+    if full_run:
+        years = range(START_YEAR, END_YEAR + 1)
+    if fetch_universe(cr, con, exchanges, years, win=win, verbose=verbose, lag=lag) is None:
         return None
     per_year = build_candidates(con, years, offset_days, MIN_LEG_PRICE,
                                 TOP_N_PER_SECTOR, MIN_CORR_DAYS)
-    sizes = [c["candidates"] for c in per_year.values()]
-    print(f"  Candidates: {min(sizes)}-{max(sizes)} stocks a year "
-          f"(top {TOP_N_PER_SECTOR}/sector by formation-year traded value)")
-
-    if max(sizes) < MIN_CANDIDATES:
-        print("  Too few candidates for pairs trading.")
-        return None
 
     # ── Fetch daily prices (2004 onward) ──────────────────────────────────────
     # Extra year (2004) provides warmup for z-score lookback on first trading year
     print("  Fetching daily prices (2004-present)...")
-    count = fetch_prices(cr, con, None, [benchmark_symbol], verbose=verbose)
+    count = fetch_prices(cr, con, None, [benchmark_symbol], verbose=verbose, win=win)
     if count == 0:
         print("  No price data found.")
+        return None
+
+    drop_twins(con, per_year, offset_days, MIN_LEG_PRICE, MIN_CORR_DAYS)
+    sizes = [c["candidates"] for c in per_year.values()]
+    print(f"  Candidates: {min(sizes)}-{max(sizes)} stocks a year "
+          f"(top {TOP_N_PER_SECTOR}/sector by formation-year traded value)")
+
+    if full_run and max(sizes) < MIN_CANDIDATES:
+        print("  Too few candidates for pairs trading.")
         return None
 
     print(f"  Price rows: {count:,}")
@@ -353,37 +374,11 @@ def compute_spread_vol_during_formation(con, sym_a, sym_b, beta,
     return vol if math.isfinite(vol) and vol > 0 else None
 
 
-def simulate_pair_trades(con, sym_a, sym_b, beta,
-                          trading_start, trading_end,
-                          mc_a, mc_b, use_costs=True, offset_days=1, ltp=None):
-    """Simulate active z-score trading for one pair during the trading year.
-
-    Fetches daily z-scores for the pair, then iterates day by day tracking
-    entry/exit events. One position open per pair at a time.
-
-    Entry: |z| crosses Z_ENTRY (2.0) from below
-    Exit: |z| < Z_EXIT (0.5)  →  convergence
-          holding_days >= MAX_HOLD_DAYS  →  time stop
-          pair P&L <= LOSS_STOP (-5%)    →  loss stop
-          last common bar                →  forced close
-
-    mc_a, mc_b: each leg's market cap in USD (None: the smallest-cap cost tier).
-    ltp: pairs_universe.PairLtp. It bounds the bars by a leg's delisting and labels
-    the forced close 'last_bar' or 'year_end'.
-
-    Returns list of trade dicts, or None if no prices available.
-    Each trade dict:
-        entry_date, exit_date, entry_z, exit_z,
-        exit_type ('convergence'|'time_stop'|'loss_stop'|'last_bar'|'year_end'),
-        holding_days, pair_return (after costs)
-    """
+def daily_z(con, sym_a, sym_b, beta, trading_start, last_day):
+    """Daily prices and full-window z-scores from trading_start through last_day."""
     # Warmup: twice Z_LOOKBACK in calendar days, so weekday bars fill the window by trading_start
     warmup_start = trading_start - timedelta(days=Z_LOOKBACK * 2)
-    last_day = ltp.bound(sym_a, sym_b, trading_start, trading_end) if ltp is not None else trading_end
-    # Half the pair's capital sits in each leg, so a round trip costs each leg's one-way rate once.
-    cost = (tiered_cost(mc_a) + tiered_cost(mc_b)) if use_costs else 0.0
-
-    rows = con.execute(f"""
+    return con.execute(f"""
         WITH log_prices AS (
             SELECT symbol, trade_date, LN(adjClose) AS lp, adjClose
             FROM prices_cache
@@ -421,6 +416,36 @@ def simulate_pair_trades(con, sym_a, sym_b, beta,
         ORDER BY trade_date
     """).fetchall()
 
+
+def simulate_pair_trades(con, sym_a, sym_b, beta,
+                          trading_start, trading_end,
+                          mc_a, mc_b, use_costs=True, offset_days=1, ltp=None):
+    """Simulate active z-score trading for one pair during the trading year.
+
+    Fetches daily z-scores for the pair, then iterates day by day tracking
+    entry/exit events. One position open per pair at a time.
+
+    Entry: |z| crosses Z_ENTRY (2.0) from below
+    Exit: |z| < Z_EXIT (0.5)  →  convergence
+          holding_days >= MAX_HOLD_DAYS  →  time stop
+          pair P&L <= LOSS_STOP (-5%)    →  loss stop
+          last common bar                →  forced close
+
+    mc_a, mc_b: each leg's market cap in USD (None: the smallest-cap cost tier).
+    ltp: pairs_universe.PairLtp. It bounds the bars by a leg's delisting and labels
+    the forced close 'last_bar' or 'year_end'.
+
+    Returns list of trade dicts, or None if no prices available.
+    Each trade dict:
+        entry_date, exit_date, entry_z, exit_z,
+        exit_type ('convergence'|'time_stop'|'loss_stop'|'last_bar'|'year_end'),
+        holding_days, pair_return (after costs)
+    """
+    last_day = ltp.bound(sym_a, sym_b, trading_start, trading_end) if ltp is not None else trading_end
+    # Half the pair's capital sits in each leg, so a round trip costs each leg's one-way rate once.
+    cost = (tiered_cost(mc_a) + tiered_cost(mc_b)) if use_costs else 0.0
+
+    rows = daily_z(con, sym_a, sym_b, beta, trading_start, last_day)
     if not rows:
         return None
 
@@ -543,6 +568,40 @@ def simulate_pair_trades(con, sym_a, sym_b, beta,
     return trades if trades else None
 
 
+def formation_dates(year):
+    return date(year - 1, 1, 1), date(year - 1, 12, 31)
+
+
+def form_pairs(con, year):
+    """Return the year's formed pairs, correlation count and same-company count before entry."""
+    formation_start, formation_end = formation_dates(year)
+
+    # ── Step 1: Find correlated same-sector pairs ─────────────────────────
+    candidates = compute_pair_candidates(con, formation_start, formation_end)
+
+    # ── Step 2: Apply half-life filter (cointegration proxy) ──────────────
+    # We need up to max(PORTFOLIO_SIZES) pairs that pass the filter.
+    # Candidates are already sorted by correlation desc, so we stop early.
+    max_n = max(PORTFOLIO_SIZES)
+    filtered_pairs = []
+
+    for (sym_a, sym_b, sector, corr, common_days) in candidates:
+        params = estimate_spread_params(con, sym_a, sym_b,
+                                        formation_start, formation_end)
+        if params is not None:
+            beta, spread_mean, spread_std, half_life = params
+            filtered_pairs.append((sym_a, sym_b, sector, corr, beta,
+                                   spread_mean, spread_std, half_life))
+        if len(filtered_pairs) >= max_n:
+            break
+
+    # Select the top max_n pairs (already ordered by correlation)
+    selected = filtered_pairs[:max_n]
+    # Two lines of one company, or a NaN correlation, stop the run.
+    same_company = check_pairs(con, year, [(p[0], p[1], p[3]) for p in selected])
+    return selected, len(candidates), same_company
+
+
 def run_backtest_multi(con, use_costs=True, verbose=False,
                        benchmark_symbol="SPY", offset_days=1, ltp=None):
     """Run annual multi-pair backtest (START_YEAR to END_YEAR).
@@ -582,39 +641,15 @@ def run_backtest_multi(con, use_costs=True, verbose=False,
     all_trades    = []
 
     for year in range(START_YEAR, END_YEAR + 1):
-        formation_start = date(year - 1, 1, 1)
-        formation_end   = date(year - 1, 12, 31)
+        formation_start, formation_end = formation_dates(year)
         trading_start   = date(year, 1, 1)
         trading_end     = date(year, 12, 31)
 
         t0 = time.time()
-
-        # ── Step 1: Find correlated same-sector pairs ─────────────────────────
-        candidates = compute_pair_candidates(con, formation_start, formation_end)
-
-        # ── Step 2: Apply half-life filter (cointegration proxy) ──────────────
-        # We need up to max(PORTFOLIO_SIZES) pairs that pass the filter.
-        # Candidates are already sorted by correlation desc, so we stop early.
-        max_n = max(PORTFOLIO_SIZES)
-        filtered_pairs = []
-
-        for (sym_a, sym_b, sector, corr, common_days) in candidates:
-            params = estimate_spread_params(con, sym_a, sym_b,
-                                            formation_start, formation_end)
-            if params is not None:
-                beta, spread_mean, spread_std, half_life = params
-                filtered_pairs.append((sym_a, sym_b, sector, corr, beta,
-                                       spread_mean, spread_std, half_life))
-            if len(filtered_pairs) >= max_n:
-                break
-
-        # Select the top max_n pairs (already ordered by correlation)
-        selected = filtered_pairs[:max_n]
-        # Two lines of one company, or a NaN correlation, stop the run.
-        same_company = check_pairs(con, year, [(p[0], p[1], p[3]) for p in selected])
+        selected, n_corr, same_company = form_pairs(con, year)
 
         if verbose:
-            print(f"  {year}: {len(candidates)} corr candidates → "
+            print(f"  {year}: {n_corr} corr candidates → "
                   f"{len(selected)} with valid half-life  [{time.time()-t0:.1f}s]")
 
         # ── Step 3: Benchmark return ───────────────────────────────────────────
@@ -1142,25 +1177,10 @@ def main():
         print("  Excluded: SET, SES — insufficient correlated pairs")
         print()
 
-        presets_to_run = [
-            ("us",          ["NYSE", "NASDAQ", "AMEX"]),
-            ("japan",       ["JPX"]),
-            ("canada",      ["TSX"]),
-            ("hongkong",    ["HKSE"]),
-            ("china",       ["SHZ", "SHH"]),
-            ("korea",       ["KSC"]),
-            ("taiwan",      ["TAI", "TWO"]),
-            ("sweden",      ["STO"]),
-            ("southafrica", ["JNB"]),
-            ("india",       ["NSE"]),
-            ("uk",          ["LSE"]),
-            ("germany",     ["XETRA"]),
-        ]
-
         cr = CetaResearch(api_key=args.api_key, base_url=args.base_url)
         all_results = {}
 
-        for preset_name, preset_exchanges in presets_to_run:
+        for preset_name, preset_exchanges in GLOBAL_LEGS:
             uni_name = "_".join(preset_exchanges)
             rfr      = get_risk_free_rate(preset_exchanges, args.risk_free_rate)
             bench_sym, bench_name = get_local_benchmark(preset_exchanges)

@@ -42,10 +42,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns, entry_buyable,
                         get_local_benchmark, get_benchmark_return, remove_price_oscillations, entry_buyable_prices,
-                        LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V2)
+                        record_benchmark,
+                        LtpExits, add_exit_method_arg, utc_epoch, LagRule, LAG_RULES_V3_LISTED,
+                        year_chain_sql, guarded_sql, prior_year_guard, record_unpaired)
 from metrics import (compute_metrics, compute_annual_returns, format_metrics,
                      period_accounting)
-from costs import tiered_cost, apply_costs
+from costs import tiered_cost, apply_costs, get_fx_per_usd
 from cli_utils import (add_common_args, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold)
 
@@ -61,7 +63,7 @@ MAX_STOCKS = 30            # Top 30 by lowest PEG, equal weight
 MIN_STOCKS = 10            # Hold cash if fewer qualify
 DEFAULT_FREQUENCY = "quarterly"
 DEFAULT_REBALANCE_MONTHS = [1, 4, 7, 10]  # Jan/Apr/Jul/Oct
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_SINGLE_RETURN = 2.0    # Cap individual stock returns at 200% (data quality guard)
 MIN_ENTRY_PRICE = 1.0      # Skip stocks with entry price < $1 (price data artifact)
 
@@ -74,7 +76,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
         metrics_cache(symbol, returnOnEquity, marketCap, filing_epoch, period, avail_epoch)
         ratios_cache(symbol, priceToEarningsGrowthRatio, priceToEarningsRatio,
                      debtToEquityRatio, filing_epoch, period, avail_epoch)
-        income_cache(symbol, revenue, filing_epoch, period, avail_epoch)
+        income_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
         prices_cache(symbol, trade_epoch, adjClose)
 
     Returns DuckDB connection or None.
@@ -130,7 +132,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
               AND {sym_filter_sql}
         """, "financial ratios (PEG, P/E, D/E)"),
         ("income_cache", f"""
-            SELECT symbol, revenue, dateEpoch as filing_epoch, period
+            SELECT symbol, revenue, reportedCurrency, dateEpoch as filing_epoch, period
             FROM income_statement
             WHERE period = 'FY'
               AND revenue IS NOT NULL
@@ -185,16 +187,21 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     return con
 
 
-def screen_stocks(con, target_date, mktcap_min):
+def screen_stocks(con, target_date, mktcap_min, guard=None):
     """Screen for GARP stocks: PEG < 1.5, revenue growth > 15%, quality filters.
 
     Returns list of (symbol, market_cap) tuples sorted by PEG ascending.
-    Reads each FY row from the day lag rule lr-2 makes it public.
+    Reads each FY row from the day lag rule lr-3-listed makes it readable.
     """
     target_epoch = utc_epoch(target_date)
 
-    rows = con.execute("""
-        WITH m AS (
+    candidates = f"""
+        WITH inc AS (
+            SELECT symbol, revenue, filing_epoch, reportedCurrency
+            FROM income_cache WHERE avail_epoch <= ?
+        ),
+        {year_chain_sql("inc", ("revenue",), "revenue DESC NULLS LAST", 1)},
+        m AS (
             SELECT symbol, returnOnEquity, marketCap, filing_epoch,
                 ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC,
                     marketCap DESC NULLS LAST, returnOnEquity DESC NULLS LAST) AS rn
@@ -207,32 +214,13 @@ def screen_stocks(con, target_date, mktcap_min):
                     priceToEarningsGrowthRatio DESC NULLS LAST, priceToEarningsRatio DESC NULLS LAST,
                     debtToEquityRatio DESC NULLS LAST) AS rn
             FROM ratios_cache WHERE avail_epoch <= ?
-        ),
-        -- Current FY revenue
-        inc_curr AS (
-            SELECT symbol, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE avail_epoch <= ?
-        ),
-        -- Prior FY revenue (second-latest filing)
-        inc_prev AS (
-            SELECT symbol, revenue, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM income_cache WHERE avail_epoch <= ?
-        ),
-        rev_growth AS (
-            SELECT c.symbol,
-                   (c.revenue - p.revenue) / ABS(p.revenue) AS growth_rate
-            FROM inc_curr c
-            JOIN inc_prev p ON c.symbol = p.symbol AND c.rn = 1 AND p.rn = 2
-            WHERE p.revenue > 0
         )
-        SELECT m.symbol, m.marketCap
-        FROM m
-        JOIN r ON m.symbol = r.symbol AND r.rn = 1
-        JOIN rev_growth g ON m.symbol = g.symbol
-        WHERE m.rn = 1
-          AND r.priceToEarningsGrowthRatio > ?
+        SELECT c.symbol, m.marketCap, c.prior_guard, r.priceToEarningsGrowthRatio, c.revenue_1,
+               (c.revenue_0 - c.revenue_1) / ABS(c.revenue_1) AS growth_rate
+        FROM year_chain c
+        JOIN m ON c.symbol = m.symbol AND m.rn = 1
+        JOIN r ON c.symbol = r.symbol AND r.rn = 1
+        WHERE r.priceToEarningsGrowthRatio > ?
           AND r.priceToEarningsGrowthRatio < ?
           AND r.priceToEarningsRatio > ?
           AND r.priceToEarningsRatio < ?
@@ -240,18 +228,20 @@ def screen_stocks(con, target_date, mktcap_min):
           AND r.debtToEquityRatio >= 0
           AND r.debtToEquityRatio < ?
           AND m.marketCap > ?
-          AND g.growth_rate > ?
-        ORDER BY r.priceToEarningsGrowthRatio ASC, m.symbol
+    """
+    params = [target_epoch, target_epoch, target_epoch, PEG_MIN, PEG_MAX, PE_MIN, PE_MAX, ROE_MIN, DE_MAX, mktcap_min]
+    rows = con.execute(guarded_sql("prior_guard", candidates) + """
+        AND revenue_1 > 0 AND growth_rate > ?
+        ORDER BY priceToEarningsGrowthRatio ASC, symbol
         LIMIT ?
-    """, [target_epoch, target_epoch, target_epoch, target_epoch,
-          PEG_MIN, PEG_MAX, PE_MIN, PE_MAX, ROE_MIN, DE_MAX, mktcap_min,
-          REV_GROWTH_MIN, MAX_STOCKS]).fetchall()
+    """, params + [REV_GROWTH_MIN, MAX_STOCKS]).fetchall()
+    record_unpaired(guard, con, candidates, params, target_date)
 
     return [(r[0], r[1]) for r in rows]
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop"):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", guard=None, fx_per_usd=1.0):
     """Run GARP backtest. Returns list of period result dicts."""
     results = []
 
@@ -259,7 +249,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         entry_date = rebalance_dates[i]
         exit_date = rebalance_dates[i + 1]
 
-        portfolio = screen_stocks(con, entry_date, mktcap_min)
+        portfolio = screen_stocks(con, entry_date, mktcap_min, guard=guard)
 
         if len(portfolio) < MIN_STOCKS:
             spy_return = get_benchmark_return(
@@ -340,7 +330,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         returns = []
         for sym, raw_ret, mcap in clean:
             if use_costs:
-                cost = tiered_cost(mcap)
+                cost = tiered_cost(mcap, fx_per_usd=fx_per_usd)
                 net_ret = apply_costs(raw_ret, cost)
             else:
                 net_ret = raw_ret
@@ -365,7 +355,8 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
         if exit_method == "both":
             c_ltp, _ = filter_returns(book(exit_ltp), min_entry_price=MIN_ENTRY_PRICE,
                                       max_single_return=MAX_SINGLE_RETURN)
-            r_ltp = [apply_costs(rr, tiered_cost(mc)) if use_costs else rr for _, rr, mc in c_ltp]
+            r_ltp = [apply_costs(rr, tiered_cost(mc, fx_per_usd=fx_per_usd)) if use_costs else rr
+                     for _, rr, mc in c_ltp]
             results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
                                 "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
 
@@ -466,6 +457,7 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
                                                months=DEFAULT_REBALANCE_MONTHS)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("lines above the market-cap floor that pass the PEG, P/E, ROE and D/E tests")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose, lag=lag)
     if con is None:
         print("No data available. Skipping.")
@@ -479,7 +471,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     ltp = LtpExits(cr, con, verbose=verbose) if exit_method != "drop" else None
     results = run_backtest(con, rebalance_dates, mktcap_threshold, use_costs=use_costs, verbose=verbose,
                            offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, exit_method=exit_method)
+                           ltp=ltp, exit_method=exit_method, guard=guard,
+                           fx_per_usd=get_fx_per_usd(exchanges))
     bt_time = time.time() - t1
     print(f"Backtest completed in {bt_time:.0f}s")
 
@@ -530,7 +523,8 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
 
     output = build_output(metrics, annual, valid, results, universe_name,
                           frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({"lag_rule": lag.block()})
+    record_benchmark(output, exchanges, benchmark_symbol, benchmark_name)
+    output.update({"prior_year_guard": guard.block(), "lag_rule": lag.block()})
     if ltp_block:
         output.update({"exit_method": exit_method, "ltp": ltp_block})
 

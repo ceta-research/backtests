@@ -3,11 +3,11 @@
 52-Week Low Quality - Current Stock Screen
 
 Screens for quality stocks near their 52-week lows using live data.
-Uses TTM (trailing twelve months) financial data + recent price history.
+Uses annual statements, TTM metrics and recent prices.
 
 Signal:
   - Price within 15% of 52-week low: (price - low_52w) / low_52w <= 0.15
-  - Piotroski F-score >= 7 (from TTM/latest annual data)
+  - Piotroski F-score >= 7 (from two fiscal years)
   - Market cap > exchange-specific threshold
 
 Usage:
@@ -25,7 +25,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cr_client import CetaResearch
 from cli_utils import add_common_args, resolve_exchanges, get_mktcap_threshold, EXCHANGE_PRESETS
-from data_utils import screen_ordinary_sql, screen_traded_sql
+from data_utils import FISCAL_YEAR_ROWS, fiscal_year_pair_sql, screen_ordinary_sql, screen_traded_sql
 
 # Signal parameters (match backtest.py)
 PROXIMITY_THRESHOLD = 0.15   # Within 15% of 52-week low
@@ -34,11 +34,7 @@ MAX_STOCKS = 30
 
 
 def run_screen(client, exchanges, mktcap_min, verbose=False):
-    """Run live screen using TTM data + recent prices. Returns list of dicts.
-
-    Note: Piotroski uses TTM/latest annual data; price uses last 252 trading days
-    from stock_eod. This matches the backtest logic but uses most recent data.
-    """
+    """Score paired fiscal years and rank stocks by proximity to their 52-week low."""
     if exchanges:
         ex_filter = ", ".join(f"'{e}'" for e in exchanges)
         exchange_filter = f"AND p.exchange IN ({ex_filter})"
@@ -47,58 +43,33 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
 
     sql = f"""
         WITH
-        -- Latest annual financial data per stock
-        inc AS (
-            SELECT symbol, netIncome, grossProfit, revenue, dateEpoch as filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn_curr,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        income_cache AS (
+            SELECT symbol, netIncome, grossProfit, revenue, reportedCurrency, CAST(dateEpoch AS BIGINT) AS filing_epoch
             FROM income_statement
             WHERE period = 'FY' AND netIncome IS NOT NULL
         ),
-        inc_prev AS (
-            SELECT symbol, netIncome, grossProfit, revenue
-            FROM inc WHERE rn = 2
-        ),
-        inc_curr AS (
-            SELECT symbol, netIncome, grossProfit, revenue, filing_epoch
-            FROM inc WHERE rn = 1
-        ),
-        bal AS (
+        balance_cache AS (
             SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity, dateEpoch as filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+                   longTermDebt, totalStockholdersEquity, reportedCurrency, CAST(dateEpoch AS BIGINT) AS filing_epoch
             FROM balance_sheet
             WHERE period = 'FY' AND totalAssets IS NOT NULL AND totalAssets > 0
         ),
-        bal_prev AS (
-            SELECT symbol, totalAssets, longTermDebt, totalCurrentAssets,
-                   totalCurrentLiabilities, totalStockholdersEquity
-            FROM bal WHERE rn = 2
-        ),
-        bal_curr AS (
-            SELECT symbol, totalAssets, totalCurrentAssets, totalCurrentLiabilities,
-                   longTermDebt, totalStockholdersEquity
-            FROM bal WHERE rn = 1
-        ),
-        cf AS (
-            SELECT symbol, operatingCashFlow,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY dateEpoch DESC) AS rn
+        cashflow_cache AS (
+            SELECT symbol, operatingCashFlow, CAST(dateEpoch AS BIGINT) AS filing_epoch
             FROM cash_flow_statement
             WHERE period = 'FY' AND operatingCashFlow IS NOT NULL
         ),
-        cf_curr AS (
-            SELECT symbol, operatingCashFlow FROM cf WHERE rn = 1
-        ),
+        {fiscal_year_pair_sql(None)},
         -- Piotroski F-score (0-9)
         piotroski AS (
             SELECT ic.symbol,
                 CASE WHEN ic.netIncome > 0 THEN 1 ELSE 0 END
-                + CASE WHEN cfc.operatingCashFlow > 0 THEN 1 ELSE 0 END
+                + CASE WHEN cf.operatingCashFlow > 0 THEN 1 ELSE 0 END
                 + CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
                        AND (ic.netIncome / bc.totalAssets) > (ip.netIncome / bp.totalAssets)
                        THEN 1 ELSE 0 END
                 + CASE WHEN bc.totalAssets > 0
-                       AND cfc.operatingCashFlow / bc.totalAssets > ic.netIncome / bc.totalAssets
+                       AND cf.operatingCashFlow / bc.totalAssets > ic.netIncome / bc.totalAssets
                        THEN 1 ELSE 0 END
                 + CASE WHEN bc.totalAssets > 0 AND bp.totalAssets > 0
                        AND (COALESCE(bc.longTermDebt,0) / bc.totalAssets)
@@ -119,11 +90,8 @@ def run_screen(client, exchanges, mktcap_min, verbose=False):
                        AND (ic.grossProfit / ic.revenue) > (ip.grossProfit / ip.revenue)
                        THEN 1 ELSE 0 END
                 AS f_score
-            FROM inc_curr ic
-            JOIN inc_prev ip ON ic.symbol = ip.symbol
-            JOIN bal_curr bc ON ic.symbol = bc.symbol
-            JOIN bal_prev bp ON ic.symbol = bp.symbol
-            JOIN cf_curr cfc ON ic.symbol = cfc.symbol
+            FROM {FISCAL_YEAR_ROWS}
+            WHERE ic.rn = 1 AND g.prior_guard IS NULL
         ),
         -- Current price and 52-week low from recent EOD data
         recent_prices AS (

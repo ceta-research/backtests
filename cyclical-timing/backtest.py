@@ -41,21 +41,21 @@ import json
 import os
 import sys
 import time
+from functools import partial
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import window_backtest
 from cr_client import CetaResearch
-from data_utils import (LagRule, LAG_RULES_V2, PRIOR_FY_MIN_DAYS, PRIOR_FY_MAX_DAYS,
-                        query_parquet, get_prices, RunWindow, with_partial_year, filter_returns,
-                        entry_buyable, entry_buyable_prices, LtpExits, add_exit_method_arg,
+from data_utils import load_floor_fx, checked_floor_sql
+from data_utils import (LagRule, LAG_RULES_V3_LISTED, newest_year_sql, prior_fy_sql, prior_year_guard, record_unpaired,
+                        query_parquet, get_prices, RunWindow, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
                          remove_price_oscillations, utc_epoch,
-                        campaign_listing_condition, campaign_listing_label, isin_dedup_sql, load_isin_map,
+                        campaign_listing_condition, isin_dedup_sql, load_isin_map,
                         DATA_CHECKS_V1, DataChecks, clean_price_cache, mark_nvdr_twins, load_cap_check,
-                        load_splits, empty_cap_check, cap_used_sql, CAP_FAIL_TEST)
-from metrics import (compute_metrics, format_metrics,
-                     period_accounting)
-from costs import tiered_cost, apply_costs
+                        load_splits, empty_cap_check, checked_metrics_sql, latest_fy_sql, CAP_FAIL_TEST)
+from metrics import period_accounting
 from cli_utils import (add_common_args, add_end_date_arg, resolve_exchanges, print_header,
                        get_risk_free_rate, get_mktcap_threshold, EXCHANGE_PRESETS)
 
@@ -67,10 +67,10 @@ MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
 DEFAULT_REBALANCE_MONTHS = [7]   # July
-LAG_RULES = LAG_RULES_V2
+LAG_RULES = LAG_RULES_V3_LISTED
 MAX_PUBLIC_AGE_DAYS = 400  # Exclude current FY rows made public this many days ago or earlier.
 BACKTEST_START = 2001          # Need 2 years of FY data, first valid signal at July 2001
-MIN_ENTRY_PRICE = 1.0          # Skip penny stocks (price data artifacts)
+MIN_ENTRY_PRICE = 1.0          # Guard against bad adjClose in local quote units (METHODOLOGY.md).
 # No return cap: data checks dc-1 (traded bars, NVDR twins, market-cap check at both floors) clean
 # the inputs, and every kept move over +100% or under -50% is listed in the results.
 DATA_CHECKS = DATA_CHECKS_V1
@@ -107,15 +107,15 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     """Fetch income statement, key metrics, and prices into DuckDB.
 
     Populates tables:
-        revenue_cache(symbol, revenue, filing_epoch, period, avail_epoch)
-        metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, filing_epoch, avail_epoch)
+        revenue_cache(symbol, revenue, reportedCurrency, filing_epoch, period, avail_epoch)
+        metrics_cache(symbol, returnOnEquity, returnOnAssets, marketCap, reportedCurrency, filing_epoch, avail_epoch)
         profile_cache(symbol, sector, exchange, market_cap)
         prices_cache(symbol, trade_epoch, adjClose, close, volume)
         cap_check (empty unless dc is on), and with dc on: splits, prices_dropped
 
     dc: a data_utils.DataChecks; when on, the fetch runs checks T, N and M (mktcap_min is the floor).
     win: the leg's data_utils.RunWindow; its fetch_end cuts the price windows at the run's end date.
-    lag: the leg's data_utils.LagRule (LAG_RULES), which dates the FY rows (avail_epoch).
+    lag: LagRule adds avail_epoch and public_epoch.
     Returns DuckDB connection or None.
     """
     lag = lag if lag is not None else LagRule(LAG_RULES)
@@ -160,7 +160,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 2. Income statement FY (revenue for timing signal)
     print("  Fetching income statement (FY revenue)...")
     revenue_sql = f"""
-        SELECT symbol, revenue, dateEpoch AS filing_epoch, period
+        SELECT symbol, revenue, reportedCurrency, dateEpoch AS filing_epoch, period
         FROM income_statement
         WHERE period = 'FY'
           AND revenue IS NOT NULL
@@ -179,7 +179,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
     # 3. Key metrics FY (for quality filter and market cap)
     print("  Fetching key metrics (ROE, market cap)...")
     metrics_sql = f"""
-        SELECT symbol, returnOnEquity, returnOnAssets, marketCap,
+        SELECT symbol, returnOnEquity, returnOnAssets, marketCap, reportedCurrency,
                dateEpoch AS filing_epoch
         FROM key_metrics
         WHERE period = 'FY'
@@ -195,6 +195,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
         return None
 
     lag.load(client, con, exchanges, ["revenue_cache", "metrics_cache"], sym_filter_sql, verbose=verbose)
+    load_floor_fx(client, con, exchanges, rebalance_dates, verbose=verbose)
 
     # Check M (both floors read cap_used) and the splits check F flags; cap_check stays empty when off.
     if checks:
@@ -242,49 +243,37 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, mktcap
 
 
 # The signal and the picks compare each line's newest public year with its own prior fiscal year.
-REVENUE_YEARS = f"""rev_current AS (
-            SELECT symbol, revenue AS rev_current, filing_epoch,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            WHERE avail_epoch <= ? AND avail_epoch > ?
-        ),
-        rev_prior AS (
-            SELECT symbol, revenue AS rev_prior,
-                ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY filing_epoch DESC, revenue DESC NULLS LAST) AS rn
-            FROM revenue_cache
-            JOIN (SELECT symbol AS sym, filing_epoch AS curr_epoch FROM rev_current WHERE rn = 1) c ON c.sym = symbol
-            WHERE filing_epoch BETWEEN curr_epoch - {PRIOR_FY_MAX_DAYS * 86400} AND curr_epoch - {PRIOR_FY_MIN_DAYS * 86400}
-        )"""
+REVENUE_YEARS = f"""
+        rev_current AS ({latest_fy_sql("revenue_cache", "revenue AS rev_current, filing_epoch, reportedCurrency",
+                        "revenue DESC NULLS LAST, reportedCurrency DESC NULLS LAST", "public")}),
+        rev_prior AS ({prior_fy_sql("revenue_cache", newest_year_sql("rev_current"), ("revenue",), "revenue DESC NULLS LAST")})"""
 
 
-def _signal_sql(cap_test, events=False):
-    """The expansion signal's SELECT. Its market-cap floor reads cap_used (check M); cap_test is
-    "km.cap_used > ?", or CAP_FAIL_TEST for M's events (which also need km_epoch and raw_cap)."""
-    cols = ("rc.symbol, km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else
-            "rc.symbol,\n            (rc.rev_current - rp.rev_prior) / rp.rev_prior AS rev_growth_yoy")
+def _signal_sql(cap_test, events=False, unpaired=False):
+    """Read the signal's growth rates, check M events or lines with no prior revenue."""
+    growth = "(rc.rev_current - rp.revenue) / rp.revenue"
+    if unpaired:
+        cols = "rc.symbol, rp.prior_guard"
+        prior_test = "rp.prior_guard IS NOT NULL"
+    else:
+        cols = ("rc.symbol, km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else
+                f"rc.symbol, {growth} AS rev_growth_yoy")
+        prior_test = f"rp.prior_guard IS NULL AND {growth} BETWEEN -0.99 AND 10.0"
     return f"""
         WITH {REVENUE_YEARS},
-        km AS (
-            SELECT m.symbol, m.marketCap, m.filing_epoch,
-                {cap_used_sql()} AS cap_used,
-                ROW_NUMBER() OVER (PARTITION BY m.symbol ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST) AS rn
-            FROM metrics_cache m
-            LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.avail_epoch <= ?
-        )
+        km AS ({checked_metrics_sql()})
         SELECT
             {cols}
         FROM rev_current rc
-        JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.rn = 1
+        JOIN rev_prior rp ON rc.symbol = rp.symbol AND {prior_test}
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
         JOIN profile_cache pc ON rc.symbol = pc.symbol
         WHERE rc.rn = 1
           AND {cap_test}
-          AND (rc.rev_current - rp.rev_prior) / rp.rev_prior BETWEEN -0.99 AND 10.0
     """
 
 
-def compute_expansion_signal(con, target_date, mktcap_min, dc=None):
+def compute_expansion_signal(con, target_date, mktcap_min, dc=None, guard=None):
     """Check if cyclical expansion signal is active at target_date.
 
     Returns (is_expanding: bool, expansion_ratio: float, n_qualifying: int)
@@ -295,9 +284,11 @@ def compute_expansion_signal(con, target_date, mktcap_min, dc=None):
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
     params = [target_epoch, oldest_epoch, target_epoch, mktcap_min]
-    rows = con.execute(_signal_sql("km.cap_used > ?"), params).fetchall()
+    floor = checked_floor_sql(target_date, "km.cap_used > ?")
+    rows = con.execute(_signal_sql(floor), params).fetchall()
+    record_unpaired(guard, con, _signal_sql(floor, unpaired=True), params, target_date)
     if dc is not None:
-        dc.caps(con, _signal_sql(CAP_FAIL_TEST, events=True), params + [mktcap_min], target_date, mktcap_min,
+        dc.caps(con, _signal_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True), params + [mktcap_min], target_date, mktcap_min,
                 check="signal_cap")
 
     if not rows:
@@ -318,22 +309,15 @@ def _candidates_sql(cap_test, events=False):
     extra = ", km.filing_epoch AS km_epoch, km.marketCap AS raw_cap" if events else ""
     return f"""
         WITH {REVENUE_YEARS},
-        km AS (
-            SELECT m.symbol, m.returnOnEquity, m.marketCap, m.filing_epoch,
-                {cap_used_sql()} AS cap_used,
-                ROW_NUMBER() OVER (PARTITION BY m.symbol ORDER BY m.filing_epoch DESC, m.marketCap DESC NULLS LAST, m.returnOnEquity DESC NULLS LAST) AS rn
-            FROM metrics_cache m
-            LEFT JOIN cap_check cc ON cc.symbol = m.symbol AND cc.filing_epoch = m.filing_epoch
-            WHERE m.avail_epoch <= ?
-        )
+        km AS ({checked_metrics_sql("returnOnEquity")})
         SELECT rc.symbol, km.cap_used AS marketCap, km.returnOnEquity{extra}
         FROM rev_current rc
-        JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.rn = 1
+        JOIN rev_prior rp ON rc.symbol = rp.symbol AND rp.prior_guard IS NULL
         JOIN km ON rc.symbol = km.symbol AND km.rn = 1
         JOIN profile_cache pc ON rc.symbol = pc.symbol
         WHERE rc.rn = 1
           AND {cap_test}
-          AND (rc.rev_current - rp.rev_prior) / rp.rev_prior > 0
+          AND (rc.rev_current - rp.revenue) / rp.revenue > 0
           AND km.returnOnEquity >= ?
     """
 
@@ -351,7 +335,7 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     target_epoch = utc_epoch(target_date)
     oldest_epoch = utc_epoch(target_date - timedelta(days=MAX_PUBLIC_AGE_DAYS))
 
-    candidates = _candidates_sql("km.cap_used > ?")
+    candidates = _candidates_sql(checked_floor_sql(target_date, "km.cap_used > ?"))
     params = [target_epoch, oldest_epoch, target_epoch, mktcap_min, ROE_MIN]
     # One row per security BEFORE the top-N cut, so a collapsed twin (or a symbol the
     # profile_cache join fans out) frees its slot.
@@ -366,200 +350,33 @@ def screen_stocks(con, target_date, mktcap_min, offset_days=1, dc=None):
     picked = [(r[0], r[1], r[2]) for r in rows]
     if dc is not None:
         dc.twins(con, candidates, params, target_date, offset_days, MIN_ENTRY_PRICE, [s for s, _, _ in picked])
-        dc.caps(con, _candidates_sql(CAP_FAIL_TEST, events=True),
+        dc.caps(con, _candidates_sql(checked_floor_sql(target_date, CAP_FAIL_TEST), events=True),
                 [target_epoch, oldest_epoch, target_epoch, mktcap_min, mktcap_min, ROE_MIN],
                 target_date, mktcap_min)
     return picked
 
 
-def select(con, target_date, mktcap_min, offset_days=1, dc=None):
+def select(con, target_date, mktcap_min, offset_days=1, dc=None, guard=None):
     """Return the expansion signal and, only during expansion, the top cyclicals by ROE."""
-    active, ratio, n = compute_expansion_signal(con, target_date, mktcap_min, dc=dc)
+    active, ratio, n = compute_expansion_signal(con, target_date, mktcap_min, dc=dc, guard=guard)
     signal = {"signal_active": active, "expansion_ratio": ratio, "n_signal_stocks": n}
     picks = screen_stocks(con, target_date, mktcap_min, offset_days=offset_days, dc=dc) if active else []
     return signal, picks
 
 
 def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False,
-                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None):
+                 offset_days=1, benchmark_symbol="SPY", ltp=None, exit_method="drop", dc=None, win=None, guard=None):
     """Run Cyclical Timing backtest. Returns list of period result dicts.
 
     dc: the leg's data_utils.DataChecks. Without one, no check runs (the "uncapped" mode); either
     way there is no return cap. win: the leg's data_utils.RunWindow (its grid made rebalance_dates):
     the partial exit is priced at the close on the end date (the caller marks the rows: RunWindow.mark)."""
-    results = []
-    dc = dc if dc is not None else DataChecks("uncapped", DATA_CHECKS)
-    win = win if win is not None else RunWindow.typed()
-
-    for i in range(len(rebalance_dates) - 1):
-        entry_date = rebalance_dates[i]
-        exit_date = rebalance_dates[i + 1]
-        x_off = win.exit_offset(exit_date, offset_days)
-
-        signal, portfolio = select(con, entry_date, mktcap_min, offset_days=offset_days, dc=dc)
-        exp_ratio = signal["expansion_ratio"]
-        n_qualifying = signal["n_signal_stocks"]
-
-        # Benchmark return (local index for non-US, SPY for US)
-        spy_return = get_benchmark_return(
-            con, benchmark_symbol, entry_date, exit_date, offset_days=offset_days, exit_offset_days=x_off)
-
-        # Cash when signal is off
-        if not signal["signal_active"]:
-            results.append({
-                "rebalance_date": entry_date.isoformat(),
-                "exit_date": exit_date.isoformat(),
-                "portfolio_return": 0.0,
-                "spy_return": spy_return,
-                "stocks_held": 0,
-                # The signal was off, so `screen_stocks` never ran on this
-                # rebalance and nothing was priced. Both counts are null
-                # because they were never MEASURED, not because they were zero.
-                "screened": None,
-                "entry_buyable": None,
-                "min_stocks": MIN_STOCKS,
-                "signal_active": False,
-                "expansion_ratio": round(exp_ratio, 3),
-                "n_signal_stocks": n_qualifying,
-                **dc.row(entry_date, screened=False, priced=False, signal=True),
-                "holdings": f"CASH (exp_ratio={exp_ratio:.1%})",
-            })
-            if verbose:
-                print(f"    {entry_date}: CASH (expansion={exp_ratio:.1%}, n={n_qualifying})")
-            continue
-
-        if len(portfolio) < MIN_STOCKS:
-            results.append({
-                "rebalance_date": entry_date.isoformat(),
-                "exit_date": exit_date.isoformat(),
-                "portfolio_return": 0.0,
-                "spy_return": spy_return,
-                "stocks_held": 0,
-                "screened": len(portfolio),
-                "entry_buyable": None,
-                "min_stocks": MIN_STOCKS,
-                "signal_active": True,
-                "expansion_ratio": round(exp_ratio, 3),
-                "n_signal_stocks": n_qualifying,
-                **dc.row(entry_date, screened=True, priced=False, signal=True),
-                "holdings": f"CASH (only {len(portfolio)} qualified with revenue growth > 0)",
-            })
-            if verbose:
-                print(f"    {entry_date}: CASH ({len(portfolio)} < {MIN_STOCKS} min)")
-            continue
-
-        symbols = [s for s, _, _ in portfolio]
-        mcaps = {s: mc for s, mc, _ in portfolio}
-
-        entry_prices = get_prices(con, symbols, entry_date, offset_days=offset_days)
-        exit_prices = get_prices(con, symbols, exit_date, offset_days=x_off)
-        # LTP fills only for periods that clear the entry-side cash guard below.
-        ltp_fill = (ltp.fill(symbols, entry_prices, exit_prices, entry_date, exit_date,
-                             offset_days=offset_days, min_entry_price=MIN_ENTRY_PRICE)
-                    if ltp and entry_buyable_prices(symbols, entry_prices, MIN_ENTRY_PRICE) >= MIN_STOCKS else {})
-        exit_ltp = {**exit_prices, **ltp_fill}
-
-        def book(xmap):
-            return [(sym, entry_prices.get(sym), xmap.get(sym), mcaps.get(sym))
-                    for sym in symbols]
-
-        # symbol_data keeps the DROP exits so the entry-only cash guard below reads it unchanged.
-        symbol_data = book(exit_prices)
-        # no return cap (data checks dc-1)
-        clean, skipped = filter_returns(book(exit_ltp) if exit_method == "ltp" else symbol_data,
-                                        min_entry_price=MIN_ENTRY_PRICE,
-                                        max_single_return=None,
-                                        verbose=verbose)
-        clean = dc.hand(clean, entry_date, exit_date, filled=ltp_fill)   # dc-3's hand list
-
-        # The cash rule has to be re-checked HERE, not just on the screen count.
-        # Screening can pass 30 names while only a handful of them have a usable
-        # ENTRY price, and averaging 1-4 survivors reports a single stock's year
-        # as a diversified portfolio return.
-        #
-        # Checked on `buyable`, NOT on len(clean). filter_returns also drops a
-        # name for a missing EXIT price, which is not knowable on the rebalance
-        # date (this topic sets no return cap; a cap would be a second such drop).
-        # Deciding cash from those is look-ahead and it flatters: a period the
-        # strategy really held and really lost gets rewritten as a flat 0.0%. If
-        # the book cleared the floor at entry the strategy ENTERED, so the
-        # exit-side survivors are averaged below exactly as they were before this
-        # guard existed. That survivor-averaging has its own known weakness; it
-        # is pre-existing, logged in DATA_QUALITY_ISSUES.md, and deliberately
-        # not changed here.
-        buyable = entry_buyable(symbol_data, min_entry_price=MIN_ENTRY_PRICE)
-        if buyable < MIN_STOCKS:
-            # window bars only: T's bar events, no book to flag
-            dc.prices(con, entry_date, exit_date, symbol_data, offset_days, MIN_ENTRY_PRICE, held=False,
-                      exit_offset_days=x_off)
-            results.append({
-                "rebalance_date": entry_date.isoformat(),
-                "exit_date": exit_date.isoformat(),
-                "portfolio_return": 0.0,
-                "spy_return": spy_return,
-                "stocks_held": 0,
-                "screened": len(portfolio),
-                "entry_buyable": buyable,
-                "min_stocks": MIN_STOCKS,
-                "signal_active": True,
-                "expansion_ratio": round(exp_ratio, 3),
-                "n_signal_stocks": n_qualifying,
-                **dc.row(entry_date, screened=True, priced=True, signal=True),
-                "holdings": f"CASH ({buyable} buyable at entry of {len(portfolio)} screened)",
-            })
-            if verbose:
-                print(f"    {entry_date}: only {buyable} of {len(portfolio)} screened "
-                      f"names were buyable at entry (< {MIN_STOCKS}), CASH")
-            continue
-
-        returns = []
-        for sym, raw_ret, mcap in clean:
-            if use_costs:
-                cost = tiered_cost(mcap)
-                net_ret = apply_costs(raw_ret, cost)
-            else:
-                net_ret = raw_ret
-            returns.append(net_ret)
-
-        port_return = sum(returns) / len(returns) if returns else 0.0
-        # window bars only (never the LTP fills): T's bar events, L and F's flags
-        dc.prices(con, entry_date, exit_date, symbol_data, offset_days, MIN_ENTRY_PRICE, held=True,
-                  exit_offset_days=x_off)
-
-        results.append({
-            "rebalance_date": entry_date.isoformat(),
-            "exit_date": exit_date.isoformat(),
-            "portfolio_return": round(port_return, 6),
-            "spy_return": round(spy_return, 6) if spy_return is not None else None,
-            "stocks_held": len(returns),
-            "screened": len(portfolio),
-            "entry_buyable": buyable,
-            "min_stocks": MIN_STOCKS,
-            "signal_active": True,
-            "expansion_ratio": round(exp_ratio, 3),
-            "n_signal_stocks": n_qualifying,
-            **dc.row(entry_date, screened=True, priced=True, signal=True),
-            "holdings": ",".join(sym for sym, _, _ in clean[:10]),
-            **dc.holdings_full(con, clean, entry_prices, exit_ltp if exit_method == "ltp" else exit_prices,
-                               ltp_fill if exit_method == "ltp" else {}, entry_date, exit_date, offset_days, ltp,
-                               exit_offset_days=x_off),
-        })
-        if exit_method == "both":
-            c_ltp, _ = filter_returns(book(exit_ltp), min_entry_price=MIN_ENTRY_PRICE,
-                                      max_single_return=None)
-            c_ltp = dc.hand(c_ltp, entry_date, exit_date, filled=ltp_fill, record=False)
-            r_ltp = [apply_costs(rr, tiered_cost(mc)) if use_costs else rr for _, rr, mc in c_ltp]
-            results[-1].update({"portfolio_return_ltp": round(sum(r_ltp) / len(r_ltp), 6) if r_ltp else 0.0,
-                                "stocks_held_ltp": len(r_ltp), "ltp_filled": sum(1 for s, _, _ in c_ltp if s in ltp_fill)})
-
-        if verbose:
-            excess = ""
-            if spy_return is not None:
-                excess = f"  ex={((port_return - spy_return) * 100):+.1f}%"
-            print(f"    {entry_date}: {len(returns)} stocks (exp={exp_ratio:.1%}), "
-                  f"port={port_return * 100:.1f}%, spy={spy_return * 100 if spy_return else 0:.1f}%{excess}")
-
-    return results
+    return window_backtest.run_periods(
+        con, rebalance_dates, mktcap_min, use_costs, verbose, offset_days, benchmark_symbol, ltp, win,
+        exit_method=exit_method, dc=dc, select=partial(select, guard=guard),
+        get_prices=get_prices, get_benchmark_return=get_benchmark_return, cfg=DATA_CHECKS,
+        MIN_STOCKS=MIN_STOCKS, MIN_ENTRY_PRICE=MIN_ENTRY_PRICE,
+        unpriced_names=False, expansion=True, benchmark_label="spy")
 
 
 def build_output(metrics, annual, valid, results, universe_name, frequency,
@@ -636,6 +453,10 @@ def build_output(metrics, annual, valid, results, universe_name, frequency,
     }
 
 
+def _report(guard, lag):
+    return {"prior_year_guard": guard.block(), "lag_rule": lag.block()}
+
+
 def run_single(cr, exchanges, universe_name, frequency, use_costs,
                risk_free_rate, verbose, output_path=None, offset_days=1, exit_method="drop",
                data_checks="on", full_holdings=False, *, win):
@@ -646,7 +467,6 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     holdings string keeps its first 10). win: the run's data_utils.RunWindow (main builds it from
     --end-date or --end-year)."""
     win = win.for_leg(universe_name)
-    periods_per_year = {"monthly": 12, "quarterly": 4, "semi-annual": 2, "annual": 1}[frequency]
     rules = leg_rules(exchanges, data_checks, full_holdings)
     dc = rules["dc"]
     mktcap_threshold = rules["mktcap_min"]
@@ -670,100 +490,16 @@ def run_single(cr, exchanges, universe_name, frequency, use_costs,
     rebalance_dates = win.grid(BACKTEST_START, frequency, months=DEFAULT_REBALANCE_MONTHS, offset_days=offset_days)
     t0 = time.time()
     lag = LagRule(LAG_RULES)
+    guard = prior_year_guard("cyclical lines whose cap_used passes the signal floor")
     con = fetch_data_via_api(cr, exchanges, rebalance_dates, verbose=verbose,
                              mktcap_min=mktcap_threshold, dc=dc, win=win, lag=lag)
-    if con is None:
-        print("No data available. Skipping.")
-        return None
-    fetch_time = time.time() - t0
-    print(f"\nData fetched in {fetch_time:.0f}s")
-
-    # Phase 2: Run backtest
-    print(f"\nPhase 2: Running {frequency} backtest ({rebalance_dates[0]} to {rebalance_dates[-1]})...")
-    t1 = time.time()
-    # Price cache is [d, d+11] per rebalance date only, so LTP reads remote stock_eod.
-    ltp = (LtpExits(cr, con, verbose=verbose, traded_only=dc.on, end_date=win.end_date, cfg=dc.cfg)
-           if exit_method != "drop" else None)
-    results = run_backtest(con, rebalance_dates, mktcap_threshold,
-                           use_costs=use_costs, verbose=verbose,
-                           offset_days=offset_days, benchmark_symbol=benchmark_symbol,
-                           ltp=ltp, win=win, exit_method=exit_method, dc=dc)
-    win.mark(results)
-    bt_time = time.time() - t1
-    print(f"Backtest completed in {bt_time:.0f}s")
-    print(f"  {dc.summary()}")
-
-    # Phase 3: Compute metrics
-    valid = [r for r in results
-             if r["portfolio_return"] is not None and r["spy_return"] is not None]
-    if not valid:
-        print("No valid periods. Skipping.")
-        con.close()
-        return None
-
-    port_returns = [r["portfolio_return"] for r in valid]
-    spy_returns = [r["spy_return"] for r in valid]
-
-    fractions = win.fractions(valid)
-    metrics = compute_metrics(port_returns, spy_returns, periods_per_year,
-                              risk_free_rate=risk_free_rate, fractions=fractions)
-    print(format_metrics(metrics, "Cyclical Timing", benchmark_name))
-    ltp_block = (ltp.results_block(exit_method, valid, periods_per_year, risk_free_rate, fractions=fractions)
-                 if ltp else None)
-    if ltp_block:
-        dc.annotate_ltp(con, ltp, ltp_block)   # F's flags on the fills, inside the ltp block
-
-    # B006: count over `executed` (every rebalance the strategy actually ran),
-    # not `valid` (only those the benchmark can also price). Keeps the honest
-    # full-window cash rate: an OSL leg that sat in cash before ^OSEAX starts
-    # still sat in cash. invested_periods is derived in period_accounting.
-    executed = [r for r in results if r["portfolio_return"] is not None]
-    cash_periods = sum(1 for r in executed if r["stocks_held"] == 0)
-    invested = [r["stocks_held"] for r in executed if r["stocks_held"] > 0]
-    avg_stocks = sum(invested) / len(invested) if invested else 0
-
-    signal_off = sum(1 for r in executed if not r.get("signal_active", True))
-    print(f"\n  Cash periods: {cash_periods} / {len(executed)}")
-    print(f"  Signal OFF (contraction) periods: {signal_off}")
-    print(f"  Avg stocks (invested): {avg_stocks:.1f}")
-
-    # Show expansion ratio history
-    print("\n  Expansion signal by period:")
-    for r in results:
-        if r.get("n_signal_stocks", 0) > 0:
-            status = "IN" if r.get("signal_active") and r["stocks_held"] > 0 else "CASH"
-            print(f"    {r['rebalance_date']}: {status} "
-                  f"(exp={r.get('expansion_ratio', 0):.1%}, n={r.get('n_signal_stocks', 0)})")
-
-    annual, partial_year = win.annual(valid, periods_per_year)
-    if annual:
-        print(f"\n  {'Year':<8} {'CyclicalT':>12} {benchmark_name:>10} {'Excess':>10}")
-        print("  " + "-" * 42)
-        for ar in with_partial_year(annual, partial_year):
-            print(f"  {ar['year']:<8} {ar['portfolio']*100:>11.1f}% "
-                  f"{ar['benchmark']*100:>9.1f}% {ar['excess']*100:>+9.1f}%")
-
-    total_time = time.time() - t0
-    print(f"\n  Total time: {total_time:.0f}s (fetch: {fetch_time:.0f}s, backtest: {bt_time:.0f}s)")
-
-    output = build_output(metrics, annual, valid, results, universe_name,
-                          frequency, periods_per_year, cash_periods, avg_stocks)
-    output.update({**win.fields(con, benchmark_symbol, valid, periods_per_year, partial_year, offset_days),
-                   "listing_filter": campaign_listing_label(exchanges), "isin_dedup": True})
-    output["data_checks"] = dc.block()   # window bars and the screen only: equal in drop, ltp and both
-    output.update({"lag_rule": lag.block()})   # the screen's FY reads: equal in drop, ltp and both
-    if ltp_block:
-        output.update({"exit_method": exit_method, "ltp": ltp_block})
-
-    if output_path:
-        os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".",
-                    exist_ok=True)
-        with open(output_path, "w") as f:
-            json.dump(output, f, indent=2)
-        print(f"\n  Results saved to {output_path}")
-
-    con.close()
-    return output
+    return window_backtest.run_leg(
+        cr, con, exchanges, universe_name, frequency, use_costs, risk_free_rate, verbose, output_path,
+        offset_days, exit_method, win, rebalance_dates, mktcap_threshold, benchmark_symbol, benchmark_name, t0,
+        dc=dc, build_output=build_output,
+        run_backtest=partial(run_backtest, guard=guard),
+        report=partial(_report, guard, lag),
+        title="Cyclical Timing", table=dict(label="CyclicalT", limit=None))
 
 
 def main():

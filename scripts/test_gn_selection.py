@@ -39,6 +39,7 @@ with open(PATH) as fh:
     SRC = fh.read()
 sys.path.insert(0, ROOT)
 from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from campaign_fixture import graham_cache, rows_graham  # noqa: E402
 from lag_fixture import PeriodEndLag, readable_after  # noqa: E402
 
 D, BAR = date(2020, 1, 1), date(2020, 1, 2)
@@ -140,6 +141,7 @@ def filing_db(isin=()):
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
     readable_after(con, ("metrics_cache",), FIXTURE_LAG)
+    graham_cache(con, "grahamNumber")
     return con
 
 
@@ -155,6 +157,7 @@ def ccy_db(lines=LINES, fx=FX, isin=()):
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
     readable_after(con, ("metrics_cache",), FIXTURE_LAG)
+    graham_cache(con, "grahamNumber")
     return con
 
 
@@ -195,7 +198,7 @@ def fx_source():
     return src
 
 
-# profile + key_metrics + stock_eod + forex_prices_daily: what fetch_data_via_api reads.
+# rows_graham adds the statements and year-end closes for the full fetch.
 E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, [(filing date, grahamNumber, marketCap)]
     ("INFY", "NYSE", "USD", "INR", 15.0, [(FY_LAST, 300.0, MC)]),
     ("WIT", "NYSE", "USD", "INR", 2.8, [(FY_LAST, 300.0, MC)]),
@@ -212,6 +215,8 @@ E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, [(filing date
 
 def e2e_source():
     src = fx_source()
+    src.execute("INSERT INTO forex_prices_daily SELECT symbol, ?, ?, close FROM forex_prices_daily WHERE date = ?",
+                [D - timedelta(days=1), ep(D) - 86400, BAR])
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, grahamNumber DOUBLE,"
@@ -222,7 +227,7 @@ def e2e_source():
         for d, g, m in rows:
             src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, ?, ?)", [s, ep(d), g, m, r])
         src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6)", [s, BAR, ep(BAR), px])
-    return src
+    return rows_graham(src, "grahamNumber")
 
 
 def failures(mod, src):
@@ -326,7 +331,7 @@ def failures(mod, src):
 
     def wiring():
         # the fetch loads every FY filing (NULL and zero rows too), profile currency and isAdr
-        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 2), ("LSE", ["UKP.L", "EXPN.L"], 0)):
+        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 1), ("LSE", ["UKP.L", "EXPN.L"], 0)):
             with contextlib.redirect_stdout(io.StringIO()):
                 con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D], lag=PeriodEndLag(FIXTURE_LAG))
                 got = book(mod, con)
@@ -350,7 +355,7 @@ def failures(mod, src):
 # ---- every check can fail: each broken rule trips its own check ----
 L_WHERE = "WHERE avail_epoch <= ? AND filing_epoch >= ?"
 GN_PARAMS = "return sql, [target_epoch, earliest_epoch, mktcap_min, target_epoch, end_epoch]"
-K_WHERE = "WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ?"
+K_WHERE = "WHERE rn = 1 AND grahamNumber > 0 AND marketCap > ? * floor_fx(reportedCurrency, {target_epoch})"
 FETCH = "        WHERE period = 'FY'\n          AND {sym_filter_sql}\n"
 
 
@@ -427,7 +432,7 @@ MUTANTS = {
         [("km.reportedCurrency AS rccy", "COALESCE(km.reportedCurrency, {major_ccy_sql('u.currency')}) AS rccy")],
         "NULL reportedCurrency: dropped"),
     "screen filter after the dedup": (
-        [("FROM conv\n        WHERE adjClose < gn_px", "FROM conv"),
+        [("FROM conv\n        WHERE adjClose < gn_px AND NOT ruled_out", "FROM conv WHERE NOT ruled_out"),
          ("ORDER BY price_to_gn ASC, symbol", "WHERE price_to_gn < 1 ORDER BY price_to_gn ASC, symbol")],
         "dedup sees converted candidates"),
     "count misses lines without a currency": (

@@ -27,6 +27,7 @@ import duckdb
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from data_utils import LOCAL_CURRENCY, QUOTE_CURRENCY  # noqa: E402
+from campaign_fixture import graham_cache, rows_graham  # noqa: E402
 from lag_fixture import PeriodEndLag, readable_after  # noqa: E402
 
 PATH = os.path.join(ROOT, "graham-net-net", "backtest.py")
@@ -97,6 +98,7 @@ def screen_db(lines=LINES, fx=FX, isin=()):
     for s, i in isin:
         con.execute("INSERT INTO isin_map VALUES (?, ?, TRUE, NULL)", [s, i])
     readable_after(con, ("metrics_cache",), 45)
+    graham_cache(con, "grahamNetNet")
     return con
 
 
@@ -137,7 +139,7 @@ def fx_source():
     return src
 
 
-# profile + key_metrics + stock_eod + forex_prices_daily: what fetch_data_via_api reads.
+# rows_graham adds the statements and year-end closes for the full fetch.
 E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, grahamNetNet
     ("INFY", "NYSE", "USD", "INR", 15.0, 300.0), ("WIT", "NYSE", "USD", "INR", 2.8, 300.0),
     ("AAA", "NYSE", "USD", "USD", 4.0, 5.0), ("NULLR", "NYSE", "USD", None, 1.0, 5.0),
@@ -149,6 +151,8 @@ E2E = [  # symbol, exchange, trading ccy, reporting ccy, adjClose, grahamNetNet
 
 def e2e_source():
     src = fx_source()
+    src.execute("INSERT INTO forex_prices_daily SELECT symbol, ?, ?, close FROM forex_prices_daily WHERE date = ?",
+                [D - timedelta(days=1), ep(D) - 86400, BAR])
     src.execute("CREATE TABLE profile(symbol VARCHAR, exchange VARCHAR, country VARCHAR, isin VARCHAR,"
                 " isActivelyTrading BOOLEAN, currency VARCHAR, isAdr BOOLEAN)")
     src.execute("CREATE TABLE key_metrics(symbol VARCHAR, period VARCHAR, dateEpoch BIGINT, grahamNetNet DOUBLE,"
@@ -158,7 +162,7 @@ def e2e_source():
         src.execute("INSERT INTO profile VALUES (?, ?, 'XX', ?, TRUE, ?, ?)", [s, ex, f"XX{i:010d}", t, s in ADR])
         src.execute("INSERT INTO key_metrics VALUES (?, 'FY', ?, ?, 1e12, 2.0, ?)", [s, ep(FY), g, r])
         src.execute("INSERT INTO stock_eod VALUES (?, ?, ?, ?, 1e6)", [s, BAR, ep(BAR), px])
-    return src
+    return rows_graham(src, "grahamNetNet")
 
 
 def failures(mod, src):
@@ -245,7 +249,7 @@ def failures(mod, src):
         chk(len(sqls) == 1 and rows == [] and typed, "empty FX result leaves a typed fx_cache")
 
     def wiring():
-        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 2), ("LSE", ["UKP.L", "EXPN.L"], 0)):
+        for ex, want, n_excl in (("NYSE", ["WIT", "AAA"], 1), ("LSE", ["UKP.L", "EXPN.L"], 0)):
             with contextlib.redirect_stdout(io.StringIO()):
                 con = mod.fetch_data_via_api(FakeClient(e2e_source()), [ex], [D], lag=PeriodEndLag(45))
                 got = book(mod, con)
@@ -301,7 +305,7 @@ MUTANTS = {
         [("km.reportedCurrency AS rccy", "COALESCE(km.reportedCurrency, {major_ccy_sql('u.currency')}) AS rccy")],
         "NULL reportedCurrency: dropped"),
     "screen filter after the dedup": (
-        [("FROM conv\n        WHERE adjClose < ncav_px", "FROM conv"),
+        [("FROM conv\n        WHERE adjClose < ncav_px AND NOT ruled_out", "FROM conv WHERE NOT ruled_out"),
          ("ORDER BY price_to_ncav ASC, symbol", "WHERE price_to_ncav < 1 ORDER BY price_to_ncav ASC, symbol")],
         "dedup sees converted candidates"),
     "count misses lines without a currency": (

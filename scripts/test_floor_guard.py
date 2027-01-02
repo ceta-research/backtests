@@ -103,10 +103,6 @@ FLOOR_NAMES = ("MIN_STOCKS", "MIN_PORTFOLIO_STOCKS")
 # gate 3 checks construction-site provenance as a second line.
 STATIC_ONLY = set()
 
-SCREEN_FN = {           # topics whose screen function is not named screen_stocks
-    "dogs-of-dow": "screen_dogs",
-}
-
 # S5 is VACUOUS for these two and must be reported n/a, never PASS. Neither
 # calls filter_returns; their inline filter is `if ep and xp and ep > 0` with no
 # return cap at all, so a +1000% name is simply kept, the book stays at n_screen
@@ -276,7 +272,7 @@ def attempt(topic, n_screen, n_priced, arity, verbose=False, drop_first=False,
                       exit_px=exit_px)
     stubs._shaped = shape(symbols, arity)
 
-    setattr(mod, SCREEN_FN.get(topic, "screen_stocks"), stubs.screen)
+    mod.screen_stocks = stubs.screen
     for name in ("get_prices", "get_prices_at", "get_benchmark_return",
                  "screen_sectors"):
         if hasattr(mod, name):
@@ -946,8 +942,8 @@ def main():
     # the crash the correction made reachable. S7 joins them: the funnel is the
     # only thing that makes a committed cash period attributable, and a field
     # that quietly stops describing its period is worse than no field, because a
-    # scan would then report a confident wrong answer. This repo has no CI, and
-    # a test nobody's exit status depends on is a comment.
+    # scan would then report a confident wrong answer. A test
+    # nobody's exit status depends on is a comment.
     return 0 if not (s1_fail or s2_fail or s4_fail or s5_fail or s6_fail
                      or s7_fail or tie_bad) else 1
 

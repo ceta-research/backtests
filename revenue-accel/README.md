@@ -19,7 +19,7 @@ Buys companies whose revenue growth is speeding up: this year's growth rate is h
 
 **Sorting:** Largest acceleration first. Top 30.
 
-**Acceleration** = growth_current - growth_prior, where growth_current is the latest fiscal year's revenue against the year before, and growth_prior is that year against the one before it. A company needs three fiscal-year revenue rows.
+**Acceleration** = growth_current - growth_prior, where growth_current is the latest fiscal year's revenue against the year before, and growth_prior is that year against the one before it. Each earlier year is the company's own latest row ending 300 to 430 days before the year after it, in the same reporting currency. A company missing one isn't picked, and the results count it in `prior_year_guard` (METHODOLOGY.md, The year before, in one currency); the committed results predate that test.
 
 ## Parameters
 
@@ -27,8 +27,8 @@ Buys companies whose revenue growth is speeding up: this year's growth rate is h
 - **Min stocks:** 10. The portfolio holds cash for the year if fewer than 10 names pass the screen, or if fewer than 10 of those have a usable entry price (a price in the 10 days after the rebalance of at least 1.0 in local units). A cash year earns 0%. The floor is checked at entry only.
 - **Max stocks:** 30. The top 30 is ranked on acceleration alone. Before the cut, prices are read only to choose between two lines of the same security. A name with no usable entry price keeps its slot and is not replaced, so an invested year holds between 10 and 30 names. The table gives the average per market.
 - **Weighting:** Equal weight.
-- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit (0.2% to 1.0% round trip). The tier thresholds are in US dollars and market caps aren't converted, so on NSE, JPX, KSC, TAI + TWO, SET and JNB, where the market-cap floor is at least 10 billion local units, every holding pays the 0.1% tier.
-- **Data lag:** each fiscal-year row is read from the day lag rule lr-2 makes it public: its US filing date, or its market's deadline elsewhere (METHODOLOGY.md, Filing Lag). Income and ratios rows made public five years or more before the rebalance are left out.
+- **Transaction costs:** Size-tiered, one-way: 0.1% above $10B market cap, 0.3% for $2-10B, 0.5% below $2B, charged on entry and on exit (0.2% to 1.0% round trip). The tiers still compare the unconverted cap with dollar thresholds. In the committed books, every holding on NSE, JPX, KSC, TAI + TWO, SET and JNB paid 0.1% each way because the size floor was at least 10 billion local units. In new runs, a cap in another currency can clear the converted floor and fall in a different cost tier.
+- **Data lag:** each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). Income and ratios rows made public five years or more before the rebalance are left out.
 - **Exits:** A holding with no price in the 10-day window after the exit date exits at its last traded price (`--exit-method ltp`, the default).
 - **Listing rules:** XETRA holds Germany-domiciled companies only, SIX Switzerland-domiciled companies only, and LSE pence-quoted (GBp) lines only. On every market, a security listed under more than one ticker (same ISIN) is held once.
 - **Data checks:** Price rows where the adjusted close spikes and reverts within one or two days are dropped. A position is left out of the year's average if it enters below 1.0 in local units or posts a single-year return above 200%.
@@ -149,12 +149,13 @@ The direction is not the same everywhere: excluding funds helps in the US and th
 
 ## Known limits
 
-- The committed results predate lag rule lr-2 and read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so an April 1 rebalance in them can use a December year-end report before it was public.
-- The size floor compares `key_metrics.marketCap`, which is in the company's reporting currency, with a floor set in the listing currency.
+- The committed results predate lag rule lr-3-listed and read each row 45 days after its fiscal year end. Many companies publish annual results later than that, so an April 1 rebalance in them can use a December year-end report before it was public.
+- The committed books compared `key_metrics.marketCap` directly with the exchange floor even when the currencies differed. New runs [convert the floor](../METHODOLOGY.md#security-selection) to the filing's reporting currency before testing size.
 - The entry-price floor of 1.0 is in local units. It is a bad-price guard, but in Singapore dollars and Hong Kong dollars it also removes real low-priced shares.
-- The three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.
+- In the committed results the three revenue rows are the three most recent in the window. Their spacing is not checked, so a stub period can produce a large growth rate.
 - Fiscal-year rows up to five years old can still be used for revenue and debt to equity.
 - ASX and SAO are not run: their adjusted closes carry split and consolidation artifacts. See `DATA_QUALITY_ISSUES.md`.
+- `screen.py` lists the up to 30 names the backtest's own fetch and screen pick on one day (through the shared `screens.py`), with its filing lag, listing rules and dedup, before the entry test and the cash rule, which need an entry bar the day doesn't have yet. It runs the published settings, so funds stay in and `--exclude-funds` isn't offered. In the entry test's place it drops a pick with no traded bar on the 14 days to the day, without a replacement. The backtest rebalances each April, so on another day the list is what a rebalance on that day's filings would pick, not the book held since April. Its day is the market's latest good day unless `--date` names one before today, and its picks are marked provisional when it chose the day or the day's entry window isn't over. It reads no bar from today. Each pick carries its revenue growth, the year before's and the acceleration. The old screen tested trailing-twelve-month figures. `scripts/test_screen_parity.py` checks its picks against the backtest's own run. What can still differ from a run on a live day: METHODOLOGY.md, [Universe Rules](../METHODOLOGY.md#universe-rules).
 
 ## Usage
 
@@ -179,6 +180,11 @@ python3 revenue-accel/generate_charts.py
 
 # The old exit rule (doesn't reproduce old results: the listing rules, dedup and entry-side cash rule still apply)
 python3 revenue-accel/backtest.py --exchange LSE --exit-method drop
+
+# Live screen (see Known limits)
+python3 revenue-accel/screen.py --preset india
+python3 revenue-accel/screen.py --exchange NYSE --date 2026-04-01 --csv    # a given day; --json, --output FILE
+python3 revenue-accel/screen.py --global                                   # every market of --global, one table each
 ```
 
 Per-market runs that reproduce the committed files, each with `--output revenue-accel/results/<output file>`:
@@ -218,7 +224,7 @@ Use `--exchange` as shown. `--preset canada` adds TSXV, and `--preset us`, `--pr
 | File | Purpose |
 |------|---------|
 | `backtest.py` | Historical backtest (2000-2025) |
-| `screen.py` | Current stock screen. Not maintained with this rerun: it has no listing rules or dedup |
+| `screen.py` | The names a rebalance on a day would pick, on the backtest's own fetch and screen (through the shared `screens.py`), before its entry test and cash rule |
 | `generate_charts.py` | Charts from `results/exchange_comparison.json`. Markets that are too thin to test are left off the comparison charts and named in their footer |
 | `README.md` | This file |
 | `results/` | `returns_<market>.json` per market and `exchange_comparison.json` |

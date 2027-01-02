@@ -40,7 +40,7 @@ from cr_client import CetaResearch
 from data_utils import (query_parquet, get_prices, generate_rebalance_dates, filter_returns,
                         entry_buyable_prices, LtpExits, add_exit_method_arg,
                         get_local_benchmark, get_benchmark_return, LOCAL_INDEX_BENCHMARKS,
-                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V2)
+                        remove_price_oscillations, utc_epoch, LagRule, LAG_RULES_V3_LISTED)
 from metrics import compute_metrics, compute_annual_returns, format_metrics, period_accounting
 from costs import tiered_cost, apply_costs
 from cli_utils import (add_common_args, resolve_exchanges, save_results,
@@ -54,8 +54,8 @@ OPM_MIN = 0.15                 # Operating profit margin > 15% (pricing power)
 MAX_STOCKS = 30
 MIN_STOCKS = 10
 DEFAULT_FREQUENCY = "annual"
-LAG_RULES = LAG_RULES_V2
-DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-2)
+LAG_RULES = LAG_RULES_V3_LISTED
+DEFAULT_REBALANCE_MONTHS = [7]  # July (use FY rows available under lag rule lr-3-listed)
 
 # Presets to skip in global mode (data quality or covered by broader preset)
 EXCLUDED_PRESETS = {
@@ -305,7 +305,7 @@ def run_backtest(con, rebalance_dates, mktcap_min, use_costs=True, verbose=False
                 if ep and xp and ep > 0:
                     raw_data.append((sym, ep, xp, mcaps.get(sym)))
 
-            # Filter out artifacts (>200% single-period returns, penny stocks)
+            # Guard against bad entry adjClose in local quote units and returns over 200% (METHODOLOGY.md).
             return filter_returns(raw_data, verbose=verbose)
 
         clean, skipped = book(exit_ltp if exit_method == "ltp" else px_end)

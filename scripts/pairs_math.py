@@ -21,6 +21,15 @@ def pearson(xs, ys):
     return cov(xs, ys) / den if den else float("nan")
 
 
+def correlated_returns(rho, r):
+    """Returns whose sample correlation with the returns `r` is exactly rho, with r's mean and variance."""
+    e = [math.sin(1.7 * i) for i in range(len(r))]
+    rc, ec = [x - mean(r) for x in r], [x - mean(e) for x in e]
+    ec = [y - cov(e, r) / cov(r, r) * x for x, y in zip(rc, ec)]            # orthogonal to r
+    scale = math.sqrt(cov(r, r) / sum(y * y for y in ec))
+    return [mean(r) + rho * x + math.sqrt(1.0 - rho * rho) * scale * y for x, y in zip(rc, ec)]
+
+
 def zscore(window):
     m = mean(window)
     return (window[-1] - m) / math.sqrt(sum((x - m) ** 2 for x in window) / (len(window) - 1))

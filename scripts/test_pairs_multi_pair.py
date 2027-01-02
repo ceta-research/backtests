@@ -101,7 +101,7 @@ RFR = 0.03                    # not the 0.02 default: the leg's own rate must re
 D = date
 
 # --- lines this file adds to the made-up market ------------------------------------------------------
-# Pair k of a leg forms on 2019 at spread amplitude 0.010 + 0.002 k, so k is its correlation rank.
+# Pair k of a leg forms on 2019 at spread amplitude Z.AMP + 0.002 k, so k is its correlation rank.
 # The entry window of 2020: 2 to 12 January at next-bar execution, 1 to 11 January at same-bar.
 MARCH = Z.ev(D(2020, 3, 10), D(2020, 3, 12), Z.HI)        # a round trip in March
 APRIL = Z.ev(D(2020, 4, 10), D(2020, 4, 12), Z.HI)        # one in April
@@ -142,7 +142,7 @@ _market, _marks = set(Z.PX), [len(rows) for rows in (Z.PROFILE, Z.METRICS, Z.EOD
 _exchanges = {row[1] for row in Z.PROFILE}
 for _leg, _pairs in ADDED.items():
     for _k, (_name, _kw, _dip) in enumerate(_pairs):
-        _legs = dict(zip("AB", Z.formed(2019, 0.010 + 0.002 * _k, **_kw)))
+        _legs = dict(zip("AB", Z.formed(2019, Z.AMP + 0.002 * _k, **_kw)))
         if _dip:
             _legs[_dip][JAN2] = 0.99
         if _leg == "MPEDGE":
@@ -281,6 +281,7 @@ def leg3():
     pairs_universe.fetch_universe(Z.WH, con, Z.MAIN, YEARS3)
     counts = pairs_universe.build_candidates(con, YEARS3, 1, 1.0, 30, 200)
     pairs_universe.fetch_prices(Z.WH, con, None, [Z.BENCH])
+    pairs_universe.drop_twins(con, counts, 1, 1.0, 200)
     return con, counts
 
 
@@ -684,6 +685,8 @@ def two_exchange_checks(mod):
         yield f"a leg of two exchanges: {got and got[1][2020]}"
     if got:
         got[0].close()
+    if mod.fetch_data_via_api(Z.WH, ["ZG20TWIN"], benchmark_symbol="SPY") is not None:
+        yield "a leg of 20 candidates, two of them one series, ran"
 
 
 def edge_wanted(first=Z.T19, last=Z.Y19_END):
@@ -1191,7 +1194,7 @@ BENCH_FROM = "WHERE symbol = '{benchmark_symbol}'\n              AND trade_date 
 SIM_TAIL = "offset_days=offset_days, ltp=ltp\n            ) if invested else None"
 CASH = "if n_entered < MIN_PAIRS_ACTIVE or not pairs:"
 SLICE = 'pairs   = yd["pairs"][:n_pairs]'
-VOL = ("def compute_spread_vol_during_formation", "def simulate_pair_trades")
+VOL = ("def compute_spread_vol_during_formation", "def daily_z")
 VOL_WINDOW = "WHERE trade_date >= '{fs}' AND trade_date <= '{fe}'"
 VOL_MIN = "if not row or row[0] is None or row[1] < 100:"
 TABLE_MIN = "if len(port_returns) < 3:"

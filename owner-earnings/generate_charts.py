@@ -6,9 +6,9 @@ from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from chart_utils import (market_bars, benchmark_cagr, benchmark_cumulative, benchmark_label, benchmark_legend,
-                         benchmark_money, benchmark_tick, localize_money_title, money, money_axis_label,
-                         money_formatter, own_index_handles, own_index_verdict, period_end_years,
-                         style_own_index_bars)
+                         benchmark_money, benchmark_tick, is_usd_benchmark_proxy, localize_money_title,
+                         money, money_axis_label, money_formatter, own_index_handles, own_index_verdict, period_end_years,
+                         style_own_index_bars, unranked_note)
 
 results_dir = Path(__file__).parent / "results"
 charts_dir = Path(__file__).parent / "charts"
@@ -75,10 +75,22 @@ COMPARISON_NAMES = {
     "SIX": "Switzerland (SIX)", "SAU": "Saudi (SAU)",
 }
 # USD conversions over the backtest window (USDZAR 6.8055 -> 17.5786, USDILS 4.063 -> 3.3765, Jul 2000-Jul 2025)
-COMPARISON_NOTE = ("Each exchange in local currency vs its own local index. JSE, TLV and SAU have no local index data, "
-                   "so their local returns sit against the S&P 500 in USD.\n"
-                   "Converted to USD (Jul 2000-Jul 2025): JSE roughly 4.6% (USD/ZAR +3.9%/yr), TLV roughly 7.0%, "
-                   "SAU 3.6% (riyal pegged).")
+LEGACY_COMPARISON_NOTE = (
+    "Each exchange in local currency vs its own local index. JSE, TLV and SAU have no local index data, "
+    "so their local returns sit against the S&P 500 in USD.\n"
+    "Converted to USD (Jul 2000-Jul 2025): JSE roughly 4.6% (USD/ZAR +3.9%/yr), TLV roughly 7.0%, "
+    "SAU 3.6% (riyal pegged)."
+)
+
+
+def comparison_note(keys):
+    proxies = [key for key in keys if is_usd_benchmark_proxy(data, key)]
+    if "TLV" in proxies:
+        return LEGACY_COMPARISON_NOTE
+    note = unranked_note(proxies)
+    if "TLV" in keys:
+        return f"TLV uses {benchmark_label(data, 'TLV')} in ILS.\n{note}".rstrip()
+    return note
 
 
 def comparison_exchanges(extra=lambda v: True):
@@ -240,7 +252,7 @@ def chart_comparison_cagr(filename):
     ax.grid(True, alpha=0.3, axis="x", linestyle="--")
     ax.set_axisbelow(True)
 
-    fig.text(0.01, -0.02, COMPARISON_NOTE, fontsize=8, color="#555555", ha="left")
+    fig.text(0.01, -0.02, comparison_note(keys), fontsize=8, color="#555555", ha="left")
     fig.text(0.5, -0.06, FOOTER, ha="center", fontsize=8, color="#7f8c8d")
 
     plt.tight_layout()

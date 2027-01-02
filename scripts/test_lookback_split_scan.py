@@ -483,7 +483,7 @@ def check_lookback_clip_and_duplicates(mod, bt):
     con.executemany("INSERT INTO prices_cache VALUES (?, ?, ?, ?, ?, ?)", rows)
     ur = du.UniverseRules(bt.UNIVERSE_RULES)
     ur.sector_rows([{"symbol": "GETY", "non_ordinary": None, "cik": None}])
-    clips = {s: ur.starts[s][0] for s in ur.clips}
+    clips = ur.clip_days()
     frames = mod.lookback_frames(con, [reb.isoformat()], ["GETY", "DUP_END"], bt, clips=clips)
     dup_seqs = mod.daily_sequences(con, ["DUP_SPLIT"], set())
     dup_tested = mod.test_split_rows(dup_seqs, [{"symbol": "DUP_SPLIT", "date": split_d, "numerator": 2, "denominator": 1}])
@@ -537,7 +537,8 @@ def check_lookback_and_rebuild_units(mod):
 
 def check_no_full_holdings_and_baseline_mismatch(mod, con, res, splits, bt, rules):
     """Findings 1 & 2:
-      1. Without holdings_full, departing LTP-filled and hand-rebuilt names reconstruct their true booked returns.
+      1. Without holdings_full, departing LTP-filled and hand-rebuilt names reconstruct their true booked returns,
+         a fill its hand key rebuilt included.
       2. When saved book already contains an entrant (baseline mismatch), the entrant is never double-counted."""
     out = []
     # 1. Strip holdings_full on P1, make K30 an LTP fill (-40%, window price missing? no, ltp_map overrides window!)
@@ -559,6 +560,11 @@ def check_no_full_holdings_and_baseline_mismatch(mod, con, res, splits, bt, rule
             out.append(f"no-holdings_full LTP leave_booked K30={q1_flat['leave_booked'].get('K30')}, want -0.4")
         if abs(q1_flat["d_return_pp"] - round(100 * (0.40 - (-0.40)) / 30, 3)) > 1e-6:
             out.append(f"no-holdings_full LTP d_return_pp={q1_flat['d_return_pp']}, want {round(100 * 0.8 / 30, 3)}")
+    no_hf["ltp"]["fills"][0]["hand"] = {"check": "hand", "kind": "rebuilt", "booked": -0.1}
+    fill_leg = mod.scan_leg(no_hf, con, splits, bt, [EX], rules=rules)
+    fill_flat = (fill_leg["quarters"][3].get("step_adj_flat") or {}).get("priced") or {}
+    if (fill_flat.get("leave_booked") or {}).get("K30") != -0.1:
+        out.append(f"no-holdings_full rebuilt fill leave_booked {fill_flat.get('leave_booked')}, want K30 at -0.1")
     q1_cal = (leg_nh["quarters"][3].get("calendar_unabsorbed") or {}).get("priced")
     if not q1_cal or q1_cal["leave_booked"].get("K29") != -0.5:
         out.append(f"no-holdings_full hand leave_booked K29={(q1_cal or {}).get('leave_booked', {}).get('K29')}, want -0.5")
@@ -813,7 +819,7 @@ def check_queries_and_main(mod, src, res, splits, bt, run_cli_checks=True):
     if not run_cli_checks:
         return out
 
-    def run_cli(flags=(), max_sql=None):
+    def run_cli(flags=(), max_sql=None, res=res):
         client = tdc.FakeClient(src)
         keep = mod.MAX_SQL
         if max_sql is not None:
@@ -840,6 +846,16 @@ def check_queries_and_main(mod, src, res, splits, bt, run_cli_checks=True):
     leg_base = base["legs"][EX]
     if "OVER THE BAR:" not in stdout:
         out.append("report_lines: missing OVER THE BAR line")
+
+    for version, first_bar in (("lr-1", False), ("lr-3-listed", True)):   # replayed under the file's own lag rule
+        _, code, _, sqls = run_cli(res={**res, "lag_rule": {"version": version}})
+        if code is not None or any("AS first_epoch" in q for q in sqls) != first_bar:
+            out.append(f"a file made under {version} was replayed under another lag rule (exit {code})")
+    try:
+        run_cli(res={**res, "lag_rule": {"version": "lr-x"}})
+        out.append("a file with an unknown lag rule version was replayed")
+    except ValueError:
+        pass
 
     grouped_rec, gcode, _, gsqls = run_cli(max_sql=lone)
     if gcode is not None or grouped_rec is None:
@@ -1057,6 +1073,7 @@ MUTANTS = {
     "closed_day keeps benchmarks": [("WHERE {keep}", "WHERE TRUE")],
     "closed days ignored in scan_leg": [("closed = closed_days(con, exclude_symbols=bench)", "closed = set()")],
     "exchanges_for ignores lag_rule.markets": [("if isinstance(markets, dict) and markets:", "if False:")],
+    "the topic's lag rule for a file made under another": [('lag=saved_lag(res, rules["lag"])', 'lag=rules["lag"]')],
     "exchanges_for ignores EXCHANGE_PRESETS": [("if low in _PRESET_BY_NAME:", "if False:")],
     "min_pf_log lowered": [("MIN_PF_LOG = 0.05", "MIN_PF_LOG = 0.03")],
     "clear_pf_log lowered": [("CLEAR_PF_LOG = 0.18", "CLEAR_PF_LOG = 0.08")],
@@ -1134,6 +1151,8 @@ MUTANTS = {
         ('elif (s, r_str) in ltp_map:', "elif False:")],
     "no-holdings_full ignores hand rebuilt events": [
         ('if (s, r_str) in hand_map:', "if False:")],
+    "no-holdings_full ignores hand bookings on fills": [
+        ("hand_events(res)", '(res.get("data_checks") or {}).get("events", [])')],
     "open_daily_sql drops volume/high tie-break": [
         ("ORDER BY adjClose DESC, close DESC, volume DESC NULLS LAST, high DESC",
          "ORDER BY adjClose DESC, close DESC")],
@@ -1173,7 +1192,7 @@ MUTANTS = {
                                         "return [build([(s,) for s in syms])[0]]")],
 }
 
-CLI_MUTANTS = {"unmatched --not-artifact accepted"}
+CLI_MUTANTS = {"unmatched --not-artifact accepted", "the topic's lag rule for a file made under another"}
 
 
 def main():

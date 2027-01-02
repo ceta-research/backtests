@@ -32,7 +32,7 @@ with --not-artifact and the key its rebuild prints (SYMBOL:REBALANCE:DATE, the s
 bar): it then leaves the rebuilds, the net and the verdict, and the leg's not_artifact lists it. The record keeps
 the every-candidate net beside the confirmed one. A key that matches no candidate is refused. A leg over the bar
 lists why in over_bar; the script exits 0 either way.
-A span the file books through a hand event (data_checks.events: check F's hand list reviewed it) has its rebuilds
+A span booked by hand (in data_checks.events or on a fill when ltp is the main book) has its rebuilds
 listed in the leg's hand_booked, each with its key, its returns (r_booked stays the bars' adjClose return) and its
 entry's kind, hand_kind. A rebuilt entry booked a corrected return (a range books its midpoint), so a rebuild
 would correct it twice: its span's rebuilds leave the rebuilds, both nets and the verdict. A real entry booked
@@ -59,7 +59,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "scripts")]
-from data_utils import _sql_list, utc_epoch   # noqa: E402
+from data_utils import _sql_list, hand_events, utc_epoch   # noqa: E402
 from factor_review import PPY, _rows, moved   # noqa: E402
 from verify_floor_guard import held_symbols   # noqa: E402
 
@@ -106,7 +106,7 @@ def spans(res):
         if invested(p):
             xd = p["exit_date"][:10]
             end = xd if p.get("partial") else plus(xd, WINDOW_DAYS)
-            out += [(s, p["rebalance_date"][:10], xd, p["stocks_held"], end) for s in sorted(held_symbols(p) - {""})]
+            out += [(s, p["rebalance_date"][:10], xd, p["stocks_held"], end) for s in sorted(held_symbols(p))]
     return out
 
 
@@ -328,8 +328,7 @@ def _rounded(x, nd=6):
 
 def hand_booked(res):
     """{(symbol, rebalance date): its entry's kind} for each span res books through a hand event."""
-    return {(e["symbol"], e["rebalance_date"][:10]): e["kind"]
-            for e in (res.get("data_checks") or {}).get("events", []) if e["check"] == "hand"}
+    return {(e["symbol"], e["rebalance_date"][:10]): e["kind"] for e in hand_events(res) if e["check"] == "hand"}
 
 
 def check_leg(res, bars, splits, ratio, not_artifact=()):
