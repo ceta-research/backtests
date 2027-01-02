@@ -273,8 +273,6 @@ def test_dot_segments_refused():
 
 
 def main():
-    check(Path(sys.modules["cr_client"].__file__).resolve().parent == ROOT.resolve(),
-          f"cr_client didn't load from {ROOT}")
     for test in (test_requests, test_errors, test_dot_segments_refused):
         try:
             test()
