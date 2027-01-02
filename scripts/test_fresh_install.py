@@ -42,6 +42,7 @@ if __name__ == "__main__":
         print(*sys.argv[1:], file=f)
 """
 TIMEOUT = 120
+TEST_ONLY = ("scripts/test_cr_client_package.py", "setuptools")
 TRACKED = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
 SOURCES = {p: (ROOT / p).read_text(encoding="utf-8") for p in TRACKED}
 REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8")
@@ -56,7 +57,7 @@ def check(ok, msg):
 # ---------------------------------------------------------------- requirements.txt
 
 def third_party(sources):
-    """{module: a file importing it}, for each import that is neither the standard library's nor the repo's own."""
+    """{module: a file importing it}, for each import not the standard library's, the repo's own or TEST_ONLY."""
     own = {part for p in sources for part in (pathlib.Path(p).stem, p.split("/")[0])}
     found = {}
     for path, src in sources.items():
@@ -68,12 +69,12 @@ def third_party(sources):
             else:
                 continue
             for top in (n.split(".")[0] for n in names):
-                if top not in sys.stdlib_module_names and top not in own:
+                if top not in sys.stdlib_module_names and top not in own and (path, top) != TEST_ONLY:
                     found.setdefault(top, path)
     return found
 
 
-USED = third_party({p: src for p, src in SOURCES.items() if p != "scripts/test_cr_client_package.py"})
+USED = third_party(SOURCES)
 
 
 def requirement(line):
@@ -208,6 +209,9 @@ def main():
         check(any(f"imports {module}," in f for f in requirement_failures(text)), f"a missing {module} is not caught")
     check(requirement_failures(REQUIREMENTS + "\n# a note\n\nunused[extra]>=1  # why\n")
           == ["requirements.txt lists unused, which nothing imports"], "an unused requirement is not caught alone")
+    test, module = TEST_ONLY
+    check("unlisted" in third_party({test: f"import {module}, unlisted"}), "the package test's other imports go unread")
+    check(module in third_party({"qarp/screen.py": f"import {module}"}), f"{module} passes outside the package test")
 
     fails = cointegration_failures()
     check(not fails, "; ".join(fails))
@@ -235,7 +239,7 @@ def main():
             mutant_caught(copy, name, f"{topic}/run_all_exchanges.py", old, new, expect,
                           lambda: runner_failures(copy, topic))
     print(f"test_fresh_install: PASS ({len(USED)} requirements, --help on {len(scripts)} scripts, "
-          f"{len(HELP_MUTANTS) + len(RUNNER_MUTANTS) + 4} mutants caught)")
+          f"{len(HELP_MUTANTS) + len(RUNNER_MUTANTS) + 6} mutants caught)")
 
 
 if __name__ == "__main__":
