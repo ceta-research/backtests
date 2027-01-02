@@ -3,7 +3,7 @@
 Primary client for the Ceta Research platform. Used by default in backtest
 scripts. Provides access to:
   - SQL execution API (data queries, backtests)
-  - Data catalog API (find schemas, tables, columns and table groups; compact schema context for LLM prompts)
+  - Data catalog API (schemas, tables, columns, code labels, table groups and compact schema context for LLM prompts)
   - Code Execution API (run code on cloud compute)
   - Projects API (manage multi-file projects, run on cloud)
 
@@ -23,6 +23,7 @@ Usage:
     schemas = cr.list_schemas()
     matches = cr.search_tables("stock_prices", schema="fmp")
     table = cr.get_table("fmp", "profile")
+    codes = cr.get_table_codes("eurostat", "namq_10_gdp")
     groups = cr.list_groups("fmp")
     context = cr.get_llm_context(["fmp.profile", "fmp.stock_eod"])
 
@@ -849,6 +850,23 @@ class CetaResearch:
             CetaResearchError: If the response status is other than 200.
         """
         return self._catalog_get("Get table", schema, table)
+
+    def get_table_codes(self, schema, table):
+        """Look up code labels with GET /data-explorer/catalog/{schema}/{table}/codes.
+
+        Args:
+            schema: Schema name.
+            table: Table name.
+
+        Returns:
+            The server's JSON unchanged, including raw codes, labels and version
+            information. A missing code retains its `found: false` flag.
+
+        Raises:
+            ValueError: If either name is empty, "." or "..".
+            CetaResearchError: If the response status is other than 200.
+        """
+        return self._catalog_get("Get table codes", schema, table, "codes")
 
     def batch_columns(self, tables):
         """Fetch columns for multiple tables with POST /data-explorer/catalog/columns.

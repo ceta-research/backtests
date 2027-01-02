@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Offline check of cr_client's data catalog methods (no network).
 
-list_schemas, list_tables, get_table, batch_columns, search_tables, list_groups and get_llm_context
-each send one request to their catalog route and return its JSON unchanged. A fake transport adapter on the client's requests session
-records each prepared request and answers from FIXTURES, hand-made in the routes' shapes; sockets are
-blocked, so a request sent any other way fails its check. Covered: each method's host (the configured
+list_schemas, list_tables, get_table, get_table_codes, batch_columns, search_tables, list_groups and
+get_llm_context each send one request to their catalog route and return its JSON unchanged, including
+codes with found=false. A fake transport adapter on the client's requests session records each
+prepared request and answers from synthetic FIXTURES. Sockets are blocked, so a request sent any
+other way fails its check. Covered: each method's host (the configured
 base URL's), HTTP method, path, query string, body, X-API-Key header and timeout (CATALOG_TIMEOUT);
 one request per call, so a page of tables is one GET and 51 pairs from a one-shot iterator are one
 POST, in order; subcategory's three states (left out, empty, a value); list_groups' category, page and
@@ -58,6 +59,12 @@ FIXTURES = {
                      "ordinalPosition": 1}],
         "columnCount": 1,
     },
+    "codes": {
+        "version": "test-v1",
+        "codes": [{"code": "001", "label": "Example area", "found": True},
+                  {"code": "ZZ", "label": None, "found": False}],
+        "extra": {"count": 0, "note": ""},
+    },
     "columns": {
         "tables": {"fmp.stock_prices_daily": {"columns": [{"columnId": 10, "columnName": "date",
                                                            "dataType": "VARCHAR", "ordinalPosition": 1}],
@@ -92,6 +99,12 @@ CASES = [
     ("get_table", "table", lambda cr: cr.get_table("fmp", "stock_prices_daily"),
      "GET", f"{CATALOG}/fmp/stock_prices_daily", {}),
     ("get_table('a/b c')", "table", lambda cr: cr.get_table("fmp", "a/b c"), "GET", f"{CATALOG}/fmp/a%2Fb%20c", {}),
+    ("get_table_codes", "codes", lambda cr: cr.get_table_codes("eurostat", "namq_10_gdp"),
+     "GET", f"{CATALOG}/eurostat/namq_10_gdp/codes", {}),
+    ("get_table_codes(encoded)", "codes", lambda cr: cr.get_table_codes("a/b?", "c d/#"),
+     "GET", f"{CATALOG}/a%2Fb%3F/c%20d%2F%23/codes", {}),
+    ("get_table_codes(None, 0)", "codes", lambda cr: cr.get_table_codes(None, 0),
+     "GET", f"{CATALOG}/None/0/codes", {}),
     ("list_tables('x/y')", "tables", lambda cr: cr.list_tables("x/y"), "GET", f"{CATALOG}/x%2Fy", {}),
     ("batch_columns", "columns", lambda cr: cr.batch_columns(PAIRS), "POST", f"{CATALOG}/columns", {}),
     ("batch_columns(iterator)", "columns", lambda cr: cr.batch_columns(iter(PAIRS)),
@@ -146,17 +159,20 @@ socket.getaddrinfo = refuse_network
 
 
 class FakeAdapter(BaseAdapter):
-    """Records each prepared request and answers with one status and body."""
+    """Records each prepared request and returns a fixed response or raises a transport error."""
 
-    def __init__(self, body=None, status=200, text=None):
+    def __init__(self, body=None, status=200, text=None, error=None):
         super().__init__()
         self.sent = []
+        self.error = error
         self.status = status
         self.content = (json.dumps(body) if text is None else text).encode()
 
     def send(self, request, **kwargs):
         request.timeout_given = kwargs.get("timeout")
         self.sent.append(request)
+        if self.error is not None:
+            raise self.error
         resp = requests.Response()
         resp.status_code = self.status
         resp._content = self.content
@@ -187,6 +203,7 @@ def run(name, fn, adapter, expect=None, base=BASE):
 
 def client(adapter, base):
     cr = CetaResearch(api_key=KEY, base_url=base)
+    cr.session.trust_env = False
     cr.session.mount("https://", adapter)
     cr.session.mount("http://", adapter)
     return cr
@@ -208,7 +225,10 @@ def test_requests():
     for name, key, fn, method, path, query, *base in CASES:
         a = FakeAdapter(FIXTURES[key])
         out = run(name, fn, a, base=base[0] if base else BASE)
-        check(out == FIXTURES[key], f"{name}: returned {out!r:.200}")
+        unchanged = out == FIXTURES[key]
+        check(unchanged, f"{name}: returned {out!r:.200}")
+        if key == "codes" and unchanged:
+            check(out["codes"][1]["found"] is False, f"{name}: missing code lost its boolean flag")
         req = only_request(name, a)
         if req is None:
             continue
@@ -220,6 +240,8 @@ def test_requests():
         check(req.timeout_given == CATALOG_TIMEOUT, f"{name}: timeout {req.timeout_given!r}")
         if method == "POST":
             check_body(name, req, PAIRS)
+        else:
+            check(req.body is None, f"{name}: GET sent a body")
 
 
 def expect_error(name, fn, status, text, held=None):
@@ -241,11 +263,16 @@ def test_errors():
                  '{"error": "page must be >= 1"}')
     long_body = "y" * 500
     for name, label, status, text, held in (
+            ("get_table_codes", "Get table codes", 401, "unauthorized", None),
+            ("get_table_codes", "Get table codes", 404, "table not found", None),
+            ("get_table_codes", "Get table codes", 500, long_body + "TAIL", long_body),
+            ("get_table_codes", "Get table codes", 204, "", None),
             ("list_groups", "List catalog groups", 404, '{"error": "Catalog resource not found"}', None),
             ("list_groups", "List catalog groups", 500, "engine unavailable", None),
             ("get_llm_context(201)", "Get LLM context", 400, long_body + "TAIL", long_body),
             ("get_llm_context", "Get LLM context", 500, "engine unavailable", None)):
-        _, e = expect_error(name, CALLS[name], status, text, held=held)
+        a, e = expect_error(name, CALLS[name], status, text, held=held)
+        only_request(name, a)
         want = f"{label} failed ({status}): {held or text}"
         check(e is None or str(e) == want, f"{name} on {status}: message {e!s:.200}")
 
@@ -261,11 +288,21 @@ def test_errors():
         check_body("batch_columns(51)", req, pairs)
 
 
+def test_codes_failures():
+    for a, error in ((FakeAdapter(text="{"), requests.exceptions.JSONDecodeError),
+                     (FakeAdapter(error=requests.Timeout()), requests.Timeout)):
+        name = f"get_table_codes({error.__name__})"
+        run(name, CALLS["get_table_codes"], a, expect=error)
+        only_request(name, a)
+
+
 def test_dot_segments_refused():
     for bad in ("", ".", ".."):
         for name, fn in ((f"list_tables({bad!r})", lambda cr: cr.list_tables(bad)),
                          (f"get_table('fmp', {bad!r})", lambda cr: cr.get_table("fmp", bad)),
                          (f"get_table({bad!r}, 'profile')", lambda cr: cr.get_table(bad, "profile")),
+                         (f"get_table_codes('fmp', {bad!r})", lambda cr: cr.get_table_codes("fmp", bad)),
+                         (f"get_table_codes({bad!r}, 'profile')", lambda cr: cr.get_table_codes(bad, "profile")),
                          (f"list_groups({bad!r})", lambda cr: cr.list_groups(bad))):
             a = FakeAdapter(FIXTURES["table"])
             run(name, fn, a, expect=ValueError)
@@ -273,7 +310,7 @@ def test_dot_segments_refused():
 
 
 def main():
-    for test in (test_requests, test_errors, test_dot_segments_refused):
+    for test in (test_requests, test_errors, test_codes_failures, test_dot_segments_refused):
         try:
             test()
         except Exception as e:  # noqa: BLE001
