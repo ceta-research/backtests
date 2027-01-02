@@ -236,7 +236,7 @@ def fetch_data_via_api(client, exchanges, rebalance_dates, verbose=False, lag=No
     con.execute("""
         CREATE TABLE daily_returns AS
         SELECT symbol, trade_epoch,
-            LN(adjClose / LAG(adjClose) OVER (PARTITION BY symbol ORDER BY trade_epoch))
+            LN(adjClose / LAG(adjClose) OVER (PARTITION BY symbol ORDER BY trade_epoch, adjClose))
                 AS log_return
         FROM prices_cache
     """)
@@ -287,8 +287,8 @@ def screen_stocks(con, target_date, mktcap_min):
         ),
         vol AS (
             SELECT symbol,
-                -- ordered so twins tie exactly: an unordered parallel STDDEV varies in its last bits run to run
-                STDDEV(log_return ORDER BY trade_epoch) * SQRT(252) AS ann_vol,
+                -- Even within one epoch, changing the order can move the last bit and break a tie.
+                STDDEV(log_return ORDER BY trade_epoch, log_return) * SQRT(252) AS ann_vol,
                 COUNT(*) AS trading_days
             FROM daily_returns
             WHERE trade_epoch <= ?
