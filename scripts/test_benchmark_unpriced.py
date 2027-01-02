@@ -29,10 +29,12 @@ Usage:  python scripts/test_benchmark_unpriced.py
 """
 import ast
 import contextlib
+import csv
 import importlib.util
 import io
 import pathlib
 import sys
+import tempfile
 from datetime import date, timedelta
 
 import duckdb_threads  # noqa: F401  (caps DuckDB's and OpenBLAS's threads: before any import outside the stdlib)
@@ -463,6 +465,17 @@ def t_capex_all_four_branches_and_truncation():
         assert period_results[i]["spy_return"] is None, f"branch {i} wrote {period_results[i]['spy_return']!r}"
     for i in range(4, 7):
         assert period_results[i]["spy_return"] is not None
+
+    # Only invested periods carry the extra columns in --exit-method both.
+    with tempfile.TemporaryDirectory() as output_dir:
+        mod.save_results(metrics, period_results, output_dir, "OSL", strategy_name="capex-efficiency")
+        with (pathlib.Path(output_dir) / "returns_OSL.csv").open(newline="") as f:
+            header, *rows = csv.reader(f)
+    ltp_columns = ["return_ltp", "stocks_held_ltp", "ltp_filled"]
+    assert header == [*period_results[0], *ltp_columns], header
+    for row, period in zip(rows, period_results, strict=True):
+        expected = [str(period[k]) for k in ltp_columns] if period["msg"] == "invested" else ["", "", ""]
+        assert row[-3:] == expected, row
 
     assert acct["total_rebalances"] == 7
     assert acct["n_periods"] == 3

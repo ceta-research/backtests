@@ -330,7 +330,7 @@ def save_results(metrics, period_results, output_dir, universe_name,
     # Save period-level CSV
     csv_path = os.path.join(output_dir, f"returns_{universe_name}.csv")
     if period_results:
-        headers = list(period_results[0].keys())
+        headers = list(dict.fromkeys(key for row in period_results for key in row))
         with open(csv_path, "w") as f:
             f.write(",".join(headers) + "\n")
             for row in period_results:
