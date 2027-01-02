@@ -371,6 +371,8 @@ SCOPE_ALLOW = {
     # results file is modified. Gate 6 flagged it correctly before this entry
     # existed -- that is the gate working, and the exemption is deliberate.
     "volume-confirmed-momentum/results/vcm_osl.json",
+    # Domicile split of the frozen London and Frankfurt event samples.
+    "post-earnings-dip/results/domicile_analysis.md",
     # The published India run etf-crowding's chart generator reads (etf-rebalancing's is in scope as a rerun topic's).
     "etf-crowding/results/returns_NSE.json",
     # The published runs' market files that pead's and beat-streaks' chart generators read.
