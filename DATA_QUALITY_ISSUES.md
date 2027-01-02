@@ -1382,12 +1382,12 @@ cover them all, and their effect on the committed results hasn't been measured:
   median traded value is 0.26 USD a day in the UK in 2005 and 2.04 USD in 2024, and 216 USD in
   Canada in 2020. The floor is now 100,000 USD a day.
 
+In 52-week-high, an untraded duplicate could set the high, push the oldest day out of the
+252-bar window or let 99 days pass the 100-bar minimum. The backtest and screen now use
+[one bar per day](METHODOLOGY.md#filing-and-selection-rules-rerun-topics). The November 2026
+results predate the fix. Its effect on those results hasn't been measured.
+
 Not fixed yet, found in the third wave:
-- 52-week-high: an untraded same-day duplicate bar can still take one of the 252 rows of the
-  high's window. The window orders a day's rows by close, then high (both lowest first), then
-  volume (highest first), so a duplicate with a lower close than the traded bar, or the same
-  close and a lower high, sorts before it and its high counts. It can't be the signal bar,
-  which needs volume above zero.
 - The pairs topics' Taiwan leg runs TAI and TWO, but no formed pair holds a TWO line in any
   year (0 of 296 formed pairs in pairs-fundamentals, 0 of 115 lines in pairs-multi-pair).
   `profile` holds 1,158 TWO lines (checked in December 2026) and none has a fiscal-year

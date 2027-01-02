@@ -425,12 +425,13 @@ def rebuilt_ratio(frame, events):
 
 def lookback_frames(con, dates, symbols, bt, closed=(), clips=None):
     """`{(rebalance_iso, symbol): {frame_start, signal_epoch, close, bars}}` matching the topic's exact
-    row-ordered 252-bar signal frame. `bars` holds only the open-day `(trade_epoch, high)` rows belonging to
-    that selected 252-row frame (excluding duplicate rows outside the frame's row bounds)."""
+    252-bar signal frame. Apply the topic's daily bar rule, if any, before numbering rows. `bars`
+    holds only the open-day `(trade_epoch, high)` rows from that frame."""
     syms = sorted(set(symbols))
     if not syms or not dates:
         return {}
     clip_sql = bt._frame_start_sql(clips) if clips and hasattr(bt, "_frame_start_sql") else "TRUE"
+    daily_rule = getattr(bt, "DAILY_BAR_QUALIFY", "")
     closed_set = set(closed)
     out = {}
     for r_str in dates:
@@ -439,17 +440,22 @@ def lookback_frames(con, dates, symbols, bt, closed=(), clips=None):
         target = utc_epoch(r_date)
         floor = utc_epoch(r_date - dt.timedelta(days=bt.SIGNAL_TOLERANCE_DAYS))
         rows = con.execute(f"""
-            WITH ord AS (
-                SELECT symbol, CAST(trade_epoch AS BIGINT) AS trade_epoch, close, high, volume,
-                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST) AS rn,
-                       MAX(high) OVER w AS high_52w,
-                       COUNT(*) OVER w AS row_count,
-                       CAST(MIN(trade_epoch) OVER w AS BIGINT) AS frame_start
+            WITH daily AS (
+                SELECT *
                 FROM prices_cache
                 WHERE symbol IN (SELECT UNNEST(?::VARCHAR[]))
                   AND trade_epoch >= {start}
                   AND trade_epoch <= {target}
                   AND {clip_sql}
+                {daily_rule}
+            ),
+            ord AS (
+                SELECT symbol, CAST(trade_epoch AS BIGINT) AS trade_epoch, close, high, volume,
+                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST) AS rn,
+                       MAX(high) OVER w AS high_52w,
+                       COUNT(*) OVER w AS row_count,
+                       CAST(MIN(trade_epoch) OVER w AS BIGINT) AS frame_start
+                FROM daily
                 WINDOW w AS (PARTITION BY symbol ORDER BY trade_epoch, close, high, volume DESC NULLS LAST
                              ROWS BETWEEN 251 PRECEDING AND CURRENT ROW)
             ),

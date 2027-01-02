@@ -14,7 +14,7 @@ Buys the 30 stocks trading closest to their 52-week high, every quarter, at equa
 proximity_ratio = close / MAX(high over the 252 bars ending at the signal bar)
 ```
 
-- **Signal bar:** the latest bar on or up to 10 days before the rebalance date with volume above 0. A line with no traded bar in those 10 days is not ranked. The 52-week high is the highest `high` over the 252 bars ending at the signal bar, untraded (zero or NULL volume) bars included, and a line needs at least 100 of them. A line on ur-4's lookback-clip list counts its bars from its first own day (Universe, below).
+- The **signal bar** is the latest bar with positive volume on the rebalance date or up to 10 days earlier. A line needs a signal bar and at least 100 daily bars to rank. The high covers up to 252 bars ending at the signal bar. Each day contributes [one bar](../METHODOLOGY.md#filing-and-selection-rules-rerun-topics), including days with no trades. The November 2026 results predate this rule. A line on ur-4's lookback-clip list counts its bars from its first own day (Universe, below).
 - **Price basis:** `close` and `high` are both split-adjusted and neither is dividend-adjusted, so the ratio compares like with like. A ratio of 1.0 means the stock closed at its 52-week high; 0.95 means 5% below it. The ratio has no cap.
 - **Ranking:** highest ratio first. Exact ties at the cut (names sitting on their high, such as Chinese limit-up closes) go to the larger checked market cap, then to the symbol.
 

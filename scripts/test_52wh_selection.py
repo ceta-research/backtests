@@ -7,9 +7,9 @@ dividend, so adjClose / MAX(high) ranked a name by how little it paid out after 
 date: KO on its high on 2003-01-02 scored 0.51. Exact ties (names closing on their high) rank
 by the larger latest eligible market cap, then symbol. The signal bar is the last bar in
 [R - 10d, R] with volume > 0, never a later one (entry is the first bar from R + 1); a line with
-no such bar is not ranked, and a signal bar without a close drops the name. Untraded (zero or NULL
-volume) bars are never the signal but count in the 252-bar window that ends at it, toward its high
-and the 100-bar floor; an untraded twin of the signal bar sorts after it and takes no slot. The signal guard
+no such bar is not ranked, and a signal bar without a close drops the name. Each day counts once
+toward the high and the 100-bar floor. An untraded (zero or NULL volume) bar counts only on a day
+with no traded bar and can never be the signal. The signal guard
 counts, per rebalance, the lines over the floor it leaves unranked, by reason (no traded bar in the span: STALE and
 TV_STALE; fewer than 100 bars: H99), never a line under the floor, and check M's events read ranked lines only.
 There is no proximity cap: a close over the window's high ranks as it reads. The
@@ -176,6 +176,13 @@ def line(bars, cap=1e10, isin=None, filings=None, after=((1, 5.0),), dup=(), at=
             "profile": profile}
 
 
+def with_untraded_twins(cap, volume):
+    """A spurious high both inside the window and on the signal day. Falling back a day changes the close."""
+    bars = bar(bar(flat(252), -251, high=200.0), -1, close=90.0)
+    return line(bars, cap=cap, dup=[(0, 100.0, 100.0, 100.0, volume), (0, 99.0, 99.0, 250.0, volume),
+                                    (-30, 99.0, 99.0, 250.0, volume)])
+
+
 SIGNAL = {
     # the defect: a payer on its high (adjClose half its close) against a non-payer 8% under an intraday high
     "PAYER": line({k: [50.0, 100.0, 100.0, 1e6] for k in range(-119, 1)}, cap=9e10),
@@ -189,8 +196,8 @@ SIGNAL = {
     # a signal bar with no usable close drops the name: no falling back to the bar before
     "ZERO_CLOSE": line(bar(flat(120), 0, close=0.0)),
     "NULL_CLOSE": line(bar(flat(120), 0, close=None)),
-    # two bars on R: the larger close is read
-    "DUP": line(bar(flat(120), 0, adj=90.0, close=90.0, high=90.0), dup=[(0, 99.0, 99.0, 99.0, 1e6)]),
+    # The larger traded close wins even when the other bar has the larger adjusted close and high.
+    "DUP": line(bar(flat(120), 0, adj=110.0, close=90.0, high=250.0), dup=[(0, 99.0, 99.0, 99.0, 1e6)]),
     # the signal bar is the latest bar with volume > 0: a zero-volume bar on R falls back to R-1, not R-2
     "ZV_ON_R": line(bar(bar(untraded(flat(120), [0], adj=80.0, close=80.0), -1, adj=96.0, close=96.0),
                         -2, adj=90.0, close=90.0)),
@@ -210,9 +217,8 @@ SIGNAL = {
     # every bar counts in the window: an untraded bar's high, and untraded bars toward the 100-bar floor
     "ZV_HIGH": line(untraded(flat(120), [-60], high=160.0)),
     "ZV_FLOOR": line(untraded(flat(100), range(-99, 0)), cap=5.5e10),
-    # an untraded twin of the signal bar, zero or NULL volume, sorts after it and takes no frame slot
-    "DUP_ZV": line(bar(flat(252), -251, high=200.0), cap=7.5e10, dup=[(0, 100.0, 100.0, 100.0, 0.0)]),
-    "DUP_NV": line(bar(flat(252), -251, high=200.0), cap=6.5e10, dup=[(0, 100.0, 100.0, 100.0, None)]),
+    "DUP_ZV": with_untraded_twins(7.5e10, 0.0),
+    "DUP_NV": with_untraded_twins(6.5e10, None),
     # a locked limit-up on one share closes on its high: 1.0, ranked among the 1.0s by cap
     "LIMIT_UP": line(bar(bar(flat(120), -60, high=105.0), 0, adj=110.0, close=110.0, high=110.0, vol=1.0),
                      cap=8.5e10),
@@ -411,12 +417,10 @@ FLOOR_TEST = 'sql(checked_floor_sql(target_date, "km.cap_used > ?"))'
 FETCH_COLS = "adjClose, close, high, volume\n"                                   # the fetch SQL's, not the docstring's
 FETCH_PASS = "          AND adjClose > 0\n          AND high > 0\n"
 TRADED = "              AND volume > 0\n"                                                  # the signal bar's volume test
-PICK = TRADED + ("            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch DESC, close DESC NULLS LAST,\n"
-                 "                                       high_52w DESC NULLS LAST, row_count DESC) = 1\n")
+PICK = TRADED + "            QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_epoch DESC) = 1\n"
 LATEST = "            SELECT symbol, close, high_52w, row_count\n            FROM windowed\n"
-VOL_BY = "volume DESC NULLS LAST"                                                       # same-day twins: traded first
-FRAMES_BY = (f"high, {VOL_BY}\n                    " + FRAME + ",\n                COUNT(*) OVER (\n"
-             f"                    PARTITION BY symbol ORDER BY trade_epoch, close, high, {VOL_BY}\n")
+TRADE_PRIORITY = "CASE WHEN volume > 0 THEN 1 ELSE 0 END DESC"
+TRADED_CLOSE = "CASE WHEN volume > 0 THEN close END DESC NULLS LAST"
 # The traded-signal-bar rule's mutants: each must trip a check on a wrong book, not on an error.
 TRADED_MUTANTS = {
     "no volume test (the zero-volume bar is read)": (TRADED, ""),
@@ -426,7 +430,7 @@ TRADED_MUTANTS = {
     "a close on the high is no signal": (TRADED, TRADED.replace("\n", " AND close < high\n")),
     "the latest bar must have traded (naive)": (PICK, PICK.replace(TRADED, "").replace(") = 1\n", ") = 1 AND volume > 0\n")),
     "untraded bar read when nothing in the span traded": (PICK, PICK.replace(TRADED, "").replace(
-        "ORDER BY trade_epoch DESC,", "ORDER BY volume > 0 DESC, trade_epoch DESC,")),
+        "ORDER BY trade_epoch DESC", "ORDER BY volume > 0 DESC, trade_epoch DESC")),
     "window ends at R, not the signal bar": (LATEST, LATEST.replace("high_52w,", "(SELECT arg_max(w.high_52w, w.trade_epoch)"
                                          " FROM windowed w WHERE w.symbol = windowed.symbol) AS high_52w,")),
     "window ends a bar after the signal bar": (FRAME, FRAME.replace("251 PRECEDING AND CURRENT ROW", "250 PRECEDING AND 1 FOLLOWING")),
@@ -435,8 +439,11 @@ TRADED_MUTANTS = {
     "rows counted over traded bars only": ("COUNT(*) OVER (", "COUNT(*) FILTER (WHERE volume > 0) OVER ("),
     "window over traded bars only": (FROM, FROM + " AND volume > 0"),
     "traded-only fetch": (FETCH_PASS, FETCH_PASS + "          AND volume > 0\n"),
-    "zero-volume duplicate sorts before the traded bar (ascending volume)": (FRAMES_BY, FRAMES_BY.replace(" DESC NULLS LAST", "")),
-    "NULL-volume duplicate sorts before the traded bar": (FRAMES_BY, FRAMES_BY.replace("NULLS LAST", "NULLS FIRST")),
+    "duplicate days count twice": ("{DAILY_BAR_QUALIFY}", ""),
+    "zero-volume duplicate wins": (TRADE_PRIORITY, TRADE_PRIORITY.replace("CASE", "CASE WHEN volume = 0 THEN 2")),
+    "NULL-volume duplicate wins": (TRADE_PRIORITY, TRADE_PRIORITY.replace("CASE", "CASE WHEN volume IS NULL THEN 2")),
+    "adjusted close picks the traded bar": (TRADED_CLOSE, TRADED_CLOSE.replace("close", "adjClose")),
+    "smaller close of two bars on R": (TRADED_CLOSE, TRADED_CLOSE.replace("DESC", "ASC")),
 }
 # Lag rule lr-3-listed's mutants: each must trip a check on a wrong book, not an error.
 LAG_MUTANTS = {
@@ -470,8 +477,6 @@ MUTANTS = {
     "close tested before the latest bar": (FLOOR_BAR, FLOOR_BAR + "              AND close > 0\n"),
     "close-passing-only fetch": (FETCH_PASS, FETCH_PASS + "          AND close > 0\n"),
     "no close test": ("AND s.close > 0)", "AND TRUE)"),
-    "smaller close of two bars on R": ("ORDER BY trade_epoch DESC, close DESC NULLS LAST",
-                                       "ORDER BY trade_epoch DESC, close ASC NULLS LAST"),
     # the window and the history floor, each one unit either side
     "window a bar short": (FRAME, FRAME.replace("251", "250")),
     "window a bar long": (FRAME, FRAME.replace("251", "252")),
