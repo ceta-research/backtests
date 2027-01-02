@@ -31,17 +31,31 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt 'setuptools>=77.0.3'
       - run: python scripts/run_tests.py --timeout 1800 --part ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The installable client on the oldest Python it promises
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - run: pip install .
+      - run: python -I -c "from cr_client import CetaResearch"
 
   # The check a ruleset on main requires by this name. always(): a skipped required check counts as passed
   tests:
     name: tests
-    needs: part
+    needs: [part, client]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RESULT" = success
+      - run: test "$RESULT" = "success success"
         env:
-          RESULT: ${{ needs.part.result }}
+          RESULT: ${{ needs.part.result }} ${{ needs.client.result }}

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Offline check that a fresh install runs every script's --help (no network, no key).
 
-requirements.txt names each third-party module a tracked .py imports, and nothing else, and pairs-cointegration's
-statistics, which turn any error into "no pair", work on the installed ones. --help on every backtest.py, screen.py
+requirements.txt names each third-party module a tracked .py imports, and nothing else (the package test's setuptools
+stays out: a cloud project refuses a requirements.txt that lists it), and pairs-cointegration's statistics, which turn
+any error into "no pair", work on the installed ones. --help on every backtest.py, screen.py
 and run_all_exchanges.py, and on every other script that uses argparse, exits 0, prints its usage first and makes no
 file or folder, with no API key set. The scripts run from a temp copy of the tracked .py files, so one that runs in
 place of helping can't touch the committed results. A script with no parser isn't covered: most generate_charts.py,
@@ -72,7 +73,7 @@ def third_party(sources):
     return found
 
 
-USED = third_party(SOURCES)
+USED = third_party({p: src for p, src in SOURCES.items() if p != "scripts/test_cr_client_package.py"})
 
 
 def requirement(line):

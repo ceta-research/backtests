@@ -56,19 +56,19 @@ git clone https://github.com/ceta-research/backtests.git
 cd backtests
 python3.12 -m venv .venv
 echo .venv/ >> .git/info/exclude    # local only: scripts/CLAUDE.md, Scanners (gate 6)
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt 'setuptools>=77.0.3'    # setuptools: the client's package test alone
 source .venv/bin/activate    # python3 in these files means the venv's Python; where activation doesn't persist, call .venv/bin/python
 export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; the offline tests don't
 ```
 
 - No Python version is pinned. Use 3.12 or later: `volume-confirmed-momentum/generate_charts.py` uses 3.12 f-string syntax, and `scripts/verify_floor_guard.py` parses it.
-- `requirements.txt` names every package a tracked `.py` imports (`scripts/test_fresh_install.py` checks it).
+- `requirements.txt` names every package a tracked `.py` imports, except the package test's `setuptools` (`scripts/test_fresh_install.py` checks it). A cloud project that carries the file installs it, and the platform refuses a package off its allowed list, `setuptools` among them.
 - Key lookup: `--api-key`, then `CR_API_KEY`, then `TS_API_KEY`. `--base-url`, `CR_BASE_URL` or `TS_BASE_URL` override `cr_client.DEFAULT_BASE_URL`.
 - The checkout is about 380 MB: `*/results/` hold 299 MB and `*/charts/` 75 MB.
 
 ## Tests and CI gates
 
-`.github/workflows/tests.yml` runs every offline test and the static gates on each pull request, in four parts on GitHub's machines, about 22 minutes. Its check `tests` is green only when all four parts pass. A commit message with a CI skip directive or a merge conflict leaves the check missing: push a new commit. There is no Makefile or pre-commit hook. The same run from the root, with no key and no network:
+`.github/workflows/tests.yml` runs every offline test and the static gates on each pull request, in four parts on GitHub's machines, about 22 minutes, and installs the client on Python 3.10, the oldest it promises. Its check `tests` is green only when all four parts and that install pass. A commit message with a CI skip directive or a merge conflict leaves the check missing: push a new commit. There is no Makefile or pre-commit hook. The same run from the root, with no key and no network:
 
 ```bash
 .venv/bin/python scripts/run_tests.py                    # every offline test and the static gates, 8 at a time, about 25 minutes
