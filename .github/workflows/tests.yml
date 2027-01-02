@@ -45,3 +45,115 @@ jobs:
       - run: test "$RESULT" = success
         env:
           RESULT: ${{ needs.part.result }}
+
+  unused-python:
+    name: Unused Python imports and variables (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: 'python -I -m pip --isolated install --no-cache-dir --only-binary=:all: ruff==0.17.8'
+      # Keep the reporter here so the checkout supplies only data, including on its first run.
+      - name: Report unused names on added and changed lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: python -I {0}
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          import textwrap
+
+          def log_value(value):
+              # Keep errors on one line and escape the runner's legacy command prefix.
+              return ascii(value).replace("##[", "#\\x23[")
+
+          def run(args, data=None, allowed=(0,)):
+              result = subprocess.run(args, input=data, capture_output=True)
+              if result.returncode not in allowed:
+                  name = " ".join(args[:2])
+                  raise SystemExit(f"{name} failed (exit {result.returncode}): {log_value(result.stderr)}")
+              return result
+
+          def git(*args):
+              return run(["git", *args]).stdout
+
+          def changed_files(base, head):
+              common = git("merge-base", base, head).decode().strip()
+              diff = git("diff", "--raw", "-z", "--no-abbrev", "--find-renames",
+                         "--diff-filter=AMRT", common, head, "--")
+              fields = iter(diff.split(b"\0")[:-1])
+              for entry in fields:
+                  old_mode, mode, old, new, status = entry.decode().split()
+                  path = next(fields)
+                  if status.startswith("R"):
+                      path = next(fields)
+                  if not mode.startswith("100") or old == new or not path.endswith((b".py", b".pyi")):
+                      continue
+                  ranges = None  # All lines are new for an addition or a change to a regular file.
+                  if old_mode.startswith(":100"):
+                      patch = git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "-U0", old, new)
+                      hunks = re.findall(rb"^@@ -[0-9,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)
+                      ranges = [range(int(row), int(row) + int(count or 1))
+                                for row, count in hunks if count != b"0"]
+                      if not ranges:
+                          continue
+                  yield os.fsdecode(path), new, ranges
+
+          def diagnostics(path, source):
+              result = run(["ruff", "check", "--isolated", "--no-cache", "--target-version=py312",
+                            "--select=F401,F841", "--output-format=json", f"--stdin-filename={path}", "-"],
+                           source, (0, 1))
+              try:
+                  items = json.loads(result.stdout)
+                  if not isinstance(items, list) or bool(items) != bool(result.returncode):
+                      raise ValueError
+                  for item in items:
+                      code, message = item["code"], item["message"]
+                      row, col = item["location"]["row"], item["location"]["column"]
+                      if item["filename"] != os.path.abspath(path) or not isinstance(message, str):
+                          raise ValueError
+                      if any(type(n) is not int or n < 1 for n in (row, col)):
+                          raise ValueError
+                      if code not in ("F401", "F841", "invalid-syntax"):
+                          raise SystemExit(f"Unexpected Ruff code {log_value(code)} in {log_value(path)}:{row}")
+                      yield code, row, f"{path!a}:{row}:{col}: {code} {message}"
+              except (ValueError, TypeError, KeyError):
+                  raise SystemExit(f"Malformed Ruff report for {log_value(path)}") from None
+
+          def report(base, head):
+              run(["ruff", "--version"])
+              findings, errors = [], []
+              for path, blob, ranges in changed_files(base, head):
+                  source = git("cat-file", "blob", blob)
+                  for code, row, line in diagnostics(path, source):
+                      if code == "invalid-syntax":
+                          errors.append(line)
+                      elif ranges is None or any(row in span for span in ranges):
+                          findings.append(line)
+              return findings, errors
+
+          def section(summary, title, lines):
+              print(f"### {title} ({len(lines)})\n", file=summary)
+              for line in lines:
+                  print(textwrap.indent(line, "    "), file=summary)
+
+          def main():
+              findings, errors = report(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  section(summary, "Unused Python names on changed lines", findings)
+                  if errors:
+                      print(file=summary)
+                      section(summary, "Syntax errors in changed Python files", errors)
+
+          if __name__ == "__main__":
+              main()
