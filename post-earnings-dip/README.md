@@ -79,6 +79,8 @@ python3 post-earnings-dip/backtest.py --cloud
 ## Data Notes
 
 - **LSE (UK):** Earnings data sparse before 2022. Results reflect 2022-2025 data primarily.
+  Most London events belong to foreign companies: `results/domicile_analysis.md` splits them from
+  the UK companies, whose 21-day return isn't significant at 5% on its own.
 - **China (SHZ/SHH):** Beat rate (32-36%) lower than other markets (41-60%). Results included
   with caveat about data coverage.
 - **Excluded:** Australia (8yr history), Thailand/Norway/Switzerland (<100 events each).
@@ -90,7 +92,7 @@ python3 post-earnings-dip/backtest.py --cloud
 | `backtest.py` | Event study: 2000-2025, all exchanges |
 | `screen.py` | Live screen: recent beat+dip candidates |
 | `generate_charts.py` | Chart generation from results |
-| `results/` | JSON and CSV output files |
+| `results/` | JSON and CSV output files, and the London and Frankfurt split by company domicile (`domicile_analysis.md`) |
 
 ## Academic Context
 

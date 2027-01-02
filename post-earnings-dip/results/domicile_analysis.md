@@ -16,8 +16,8 @@ relative to the FTSE 100 for London and the DAX for Frankfurt.
 | Exchange | Domicile | Events | 21-day n | Mean CAR | t | p | 63-day n | Mean CAR | t | p |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | LSE | All | 610 | 563 | +1.5140% | 3.505 | 0.0005 | 590 | -0.9518% | -1.221 | 0.2224 |
-| LSE | Home | 110 | 108 | +1.4013% | 1.616 | 0.1090 | 109 | -1.1714% | -0.767 | 0.4449 |
-| LSE | Foreign | 500 | 455 | +1.5143% | 3.055 | 0.0024 | 481 | -0.8629% | -0.970 | 0.3324 |
+| LSE | Home | 109 | 108 | +1.4013% | 1.616 | 0.1090 | 108 | -0.7849% | -0.526 | 0.6003 |
+| LSE | Foreign | 501 | 455 | +1.5143% | 3.055 | 0.0024 | 482 | -0.9850% | -1.100 | 0.2720 |
 | XETRA | All | 295 | 295 | -0.0474% | -0.085 | 0.9321 | 292 | -1.8965% | -1.728 | 0.0851 |
 | XETRA | Home | 134 | 134 | +0.3404% | 0.423 | 0.6731 | 132 | -3.3249% | -2.108 | 0.0370 |
 | XETRA | Foreign | 161 | 161 | -0.3865% | -0.513 | 0.6088 | 160 | -0.7313% | -0.486 | 0.6279 |
@@ -27,11 +27,14 @@ relative to the FTSE 100 for London and the DAX for Frankfurt.
 Home means `fmp.profile.country` was `GB` on LSE or `DE` on XETRA in the
 27 December 2026 snapshot. All 403 LSE and 189 XETRA symbols matched one
 profile each with a known country, leaving zero unclassified events.
+The one exception is `SSA.L`, the London line of Sistema, a Moscow company.
+Its profile says `GB`, but those of the company's three other lines say `RU`
+(read on 2 January 2027), so its one event counts as foreign.
 The snapshot can differ from the country at the event date. It doesn't
 establish where a company had its primary listing.
 
 Quote currency gives a different split. Of 130 LSE events on lines quoted
-in pence (`profile.currency = 'GBp'`), 24 were foreign. Four UK events had
+in pence (`profile.currency = 'GBp'`), 24 were foreign. Three UK events had
 other quote currencies. The study compares each line's return with the
 local index without converting currencies, even when the currencies differ.
 
@@ -60,15 +63,15 @@ The p-values have no adjustment for multiple comparisons.
 <details>
 <summary>Home symbols in the frozen events</summary>
 
-**LSE (69 symbols)**
+**LSE (68 symbols)**
 
 ```text
-0OHK.L 0Z1Q.L ABDN.L ABF.L AJB.L ASC.L AUTO.L BARC.L BBOX.L BEZ.L BGEO.L
-BKG.L BOO.L BP.L BRBY.L BT-A.L BYG.L BYIT.L CCL.L CHG.L CNA.L CWR.L DARK.L
-DGE.L DLN.L DOTD.L ENOG.L FDEV.L GRG.L GSK.L HIK.L HL.L HMSO.L HOC.L IAG.L
-IDS.L IHP.L ITV.L JD.L JDW.L KGF.L LLOY.L LSEG.L MGAM.L MRO.L MTRO.L NWG.L
-OCDO.L ONT.L OSB.L PHLL.L PHNX.L PRSR.L PZC.L QLT.L RTO.L RWI.L SAFE.L SDR.L
-SGRO.L SHEL.L SMWH.L SPT.L SSA.L UTG.L VOD.L WISE.L WKP.L WTB.L
+0OHK.L 0Z1Q.L ABDN.L ABF.L AJB.L ASC.L AUTO.L BARC.L BBOX.L BEZ.L BGEO.L BKG.L
+BOO.L BP.L BRBY.L BT-A.L BYG.L BYIT.L CCL.L CHG.L CNA.L CWR.L DARK.L DGE.L
+DLN.L DOTD.L ENOG.L FDEV.L GRG.L GSK.L HIK.L HL.L HMSO.L HOC.L IAG.L IDS.L
+IHP.L ITV.L JD.L JDW.L KGF.L LLOY.L LSEG.L MGAM.L MRO.L MTRO.L NWG.L OCDO.L
+ONT.L OSB.L PHLL.L PHNX.L PRSR.L PZC.L QLT.L RTO.L RWI.L SAFE.L SDR.L SGRO.L
+SHEL.L SMWH.L SPT.L UTG.L VOD.L WISE.L WKP.L WTB.L
 ```
 
 **XETRA (82 symbols)**
