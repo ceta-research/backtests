@@ -1,105 +1,41 @@
-# S&P 500 Survivorship Bias Analysis
+# S&P 500 survivorship bias
 
-Measures how much survivorship bias inflates backtest returns. Compares two identical low P/E screens run against different universes: today's S&P 500 members (biased) vs the actual S&P 500 membership at each historical rebalance date (unbiased, point-in-time).
+This study applies the same quarterly low P/E screen to two universes. One holds membership fixed at the latest available snapshot. The other reconstructs membership at each selection date, so companies that left the index can still qualify during earlier quarters.
 
-**Academic basis:** Elton, Gruber & Blake (1996), Garcia & Norli (2001), Rohleder, Scholz & Wilkens (2011)
+**The saved results and charts are superseded.** The earlier code included current members before their recorded admission and missed some former members. It also read financial statements 45 days after year end, sometimes before filing. The files in `results/` and `charts/` come from that earlier method. A new performance estimate awaits a verified rerun. The gap for a particular portfolio depends on the screen, dates and coverage.
 
-## Signal
+## Membership
 
-Same screen applied to both universes:
+The backtest freezes the newest dated batch in `sp500_constituent_history` and checks it against its predecessor and the change log. The output's `membership` block records the fetch time in UTC epoch seconds, the symbol count and how often the raw calendar dates disagreed with the date epochs. A snapshot can lag the market.
 
-| Filter | Threshold | Purpose |
-|--------|-----------|---------|
-| P/E Ratio | 0 < P/E < 15 | Classic value: cheap relative to earnings |
-| Selection | Top 100 by lowest P/E | Concentrated value portfolio |
-| Market Cap | S&P 500 members | Large-cap universe |
+The historical universe uses the vendor's `dateAdded` in `historical_sp500_constituent`. A removal takes effect on that date. A genuine same-day add wins, while a row that repeats its removed ticker in the add field records only a removal. The code uses raw date text because epochs can wrap before 1970 or lose digits. A vendor change date can differ from the index's effective date.
 
-**Portfolio construction:** Top 100 stocks by lowest P/E. Equal weight. Quarterly rebalance (Jan/Apr/Jul/Oct).
+A snapshot's first-add date can establish an initial spell. A later revision can't reopen a closed spell. When the first known event is a removal and there's no earlier start, the study infers membership before the removal. Each quarter reports how many such symbols it includes under `pit_inferred`. The start dates of those spells remain uncertain.
 
-**Filing lag:** each fiscal-year row is read from the day lag rule lr-3-listed makes it readable: its US filing date, or its market's deadline elsewhere, and never before the line's first bar (METHODOLOGY.md, Filing Lag). The committed results predate the rule and read each row 45 days after its fiscal year end, which can be before it was public. A member, past or current, whose line trades on an exchange lr-3-listed has no entry for can't be dated, so neither book buys it: 8 of the 991 members with P/E rows in December 2026 (5 on CBOE, 1 on OTC, 2 with no exchange). Each run counts their rows under `unread` in its `lag_rule` block.
+Symbols are vendor labels. The history preserves concurrent share classes, including [Alphabet's two lines](https://press.spglobal.com/2014-03-11-S-P-Dow-Jones-Indices-Announces-Changes-in-Treatment-of-Multiple-Share-Classes-in-U-S-Indices-and-Revises-Previously-Announced-Treatment-of-Google-Stock-Split). It labels the earlier Class A history GOOGL even though that class [traded as GOOG until April 2014](https://www.sec.gov/Archives/edgar/data/1652044/000130817925000513/goog012714-ars.pdf#page=32).
 
-**Two universes tested:**
-- **Biased (current S&P 500):** Screens today's ~500 members across all historical dates. This is what most retail screeners and many academic papers do.
-- **Unbiased (point-in-time):** Reconstructs S&P 500 membership at each rebalance date using historical constituent change data. Includes companies that were later removed (bankruptcies, mergers, demotions).
+For Fiserv the code follows the company's [2023](https://investors.fiserv.com/news-releases/news-release-details/fiserv-completes-listing-transfer-new-york-stock-exchange) and [2025](https://investors.fiserv.com/static-files/8398ca9a-e313-4fc2-8590-a98da642999e#page=40) ticker changes. [Paramount Global's merger](https://www.sec.gov/Archives/edgar/data/813828/000119312525175027/d52142d8k.htm) created a different parent. The code waits for an observed PSKY index membership record and rejects selections in the intervening gap. For a one-for-one ticker switch bounded only by successive snapshots with the same company identifier, the code likewise stops if a selection falls between those observations.
 
-## Results
+## Selection and returns
 
-| Metric | Biased (Current) | Unbiased (PIT) | SPY | Bias Gap |
-|--------|-------------------|-----------------|-----|----------|
-| CAGR | 13.83% | 11.81% | 8.01% | +2.02% |
-| Sharpe | 0.609 | 0.465 | 0.354 | +0.144 |
-| Sortino | 0.941 | 0.701 | 0.523 | +0.240 |
-| Max Drawdown | -44.0% | -51.8% | -45.5% | +7.8pp |
-| Volatility | 19.43% | 21.11% | 16.97% | -1.68pp |
+1. Select on January 1, April 1, July 1 and October 1. The grid runs from January 2000 to October 2025, so the final year contributes three holding periods.
+2. Use the latest readable fiscal year in `financial_ratios` and require `0 < P/E < 15`. Market cap for cost tiers comes separately from `key_metrics`. [Filing lag rule lr-3-listed](../METHODOLOGY.md#filing-lag) dates both inputs by US filing dates or local reporting deadlines and waits until the line's first dated bar in `stock_eod`. Both screens skip rows from unsupported exchanges and count them under `lag_rule.counts.unread`.
+3. Require a finite positive adjusted close in `stock_eod` by that fiscal year end. This guards against a later first price being applied to earlier earnings. A price under the same ticker can't establish that the issuer owned both the earnings and the traded security.
+4. Sort by unrounded P/E, then ticker. Keep the first eligible line per company before taking up to 100. Both screens use the latest nonzero numeric CIK observed by selection during that membership spell. A profile CIK can fill a gap unless a later admission or a conflicting observation makes it unreliable. Any remaining unknowns stay separate by symbol. A profile alone can't establish historical ownership.
+5. Equal-weight the contributors, net of size-tiered costs, and compare with SPY. Execution looks for the first available close from the next calendar day through ten days later. The same selection date applies even when the first trade comes later.
 
-Survivorship bias inflated CAGR by 2.02 percentage points and Sharpe by 0.144. The biased portfolio also showed shallower drawdowns (-44.0% vs -51.8%) because it excluded companies that experienced the worst declines before being removed from the index.
+The JSON retains `biased` for the fixed snapshot and `unbiased` for the historical estimate. Each quarterly book records the screen size, usable entries, unusable entries, missing exits, rejected returns and ordered holdings. Only the holdings contribute to the mean. Their net returns are fractions. The quarterly summary gives percentages. The legacy `survivorship_victims_per_period` field counts companies selected only by the historical screen. A selection alone establishes neither a trade nor a loss.
 
-**Portfolio characteristics:** Average 92 stocks in both portfolios. Average 665 point-in-time S&P 500 members (vs 500 current). Average 25.6 "survivorship victims" per period (stocks in unbiased screen but not biased).
+The default `ltp` exit method tries the last traded price when an exit is missing. A fill can still fail the return filter. `drop` excludes missing exits and `both` keeps the drop results as primary with separate last-price books and audits.
 
 ## Usage
 
+Run the offline checks from the repository root with `python3 scripts/test_sp500_survivorship.py`.
+
+The backtest needs a [Ceta Research](https://cetaresearch.com) API key in `CR_API_KEY`. Save an independent comparison with the following command.
+
 ```bash
-# Set your API key
-export CR_API_KEY="your_key"
-
-# Run the full backtest (2000-2025, ~5 min)
-python3 sp500-survivorship/backtest.py
-
-# Run with verbose output
-python3 sp500-survivorship/backtest.py --verbose
-
-# Save results to JSON
-python3 sp500-survivorship/backtest.py --output results/summary.json
-
-# Run without transaction costs
-python3 sp500-survivorship/backtest.py --no-costs
-
-# Screen current stocks (biased vs unbiased comparison)
-python3 sp500-survivorship/screen.py
-
-# Generate charts from saved results
-python3 sp500-survivorship/generate_charts.py
+python3 sp500-survivorship/backtest.py --exit-method both --output /tmp/sp500-comparison.json
 ```
 
-## Files
-
-| File | Description |
-|------|-------------|
-| `backtest.py` | Historical backtest (2000-2025). Reconstructs S&P 500 membership at each date using constituent change data. |
-| `screen.py` | Live screen comparing biased vs unbiased universes using current TTM data. |
-| `generate_charts.py` | Generates cumulative growth and annual returns charts from `results/summary.json`. |
-| `results/` | Pre-computed backtest results (summary JSON with quarterly returns). |
-| `charts/` | Generated charts (PNG, 200 DPI). |
-
-## How the backtest works
-
-1. **Fetch** constituent changes from `historical_sp500_constituent` and current members from `sp500_constituent`
-2. **Reconstruct** S&P 500 membership at each quarterly rebalance date by replaying add/remove events
-3. **Screen** both universes (current members vs point-in-time members) with the same low P/E filter
-4. **Compute** equal-weight returns for each portfolio, net of size-tiered transaction costs
-5. **Compare** cumulative returns, risk metrics, and the gap attributable to survivorship bias
-
-## Why it matters
-
-Most backtesting platforms screen today's index members across historical dates. This introduces survivorship bias: companies that went bankrupt, were acquired, or were demoted from the index are excluded from the historical universe. The biased approach only holds "winners" -- stocks that survived to the present day.
-
-This backtest quantifies that bias at +2.02% CAGR. Any S&P 500-based backtest that doesn't use point-in-time membership data is overstating returns by roughly this amount.
-
-## Data Source
-
-Scripts use the [Ceta Research](https://cetaresearch.com) SQL API. Tables used:
-- `sp500_constituent` -- current S&P 500 members
-- `historical_sp500_constituent` -- all historical add/remove events
-- `financial_ratios` -- P/E ratios (FY)
-- `key_metrics` -- market cap (FY)
-- `stock_eod` -- adjusted close prices
-
-Configure the data source by setting `CR_API_KEY` or passing `--api-key`.
-
-## References
-
-- Elton, E. J., Gruber, M. J., & Blake, C. R. (1996). "Survivorship Bias and Mutual Fund Performance." *Review of Financial Studies*
-- Garcia, C. B., & Norli, O. (2001). "The Impact of Survivorship Bias on S&P 500 Index Returns." Working Paper
-- Rohleder, M., Scholz, H., & Wilkens, M. (2011). "Survivorship Bias and Mutual Fund Performance: Relevance, Significance, and Methodical Differences." *Review of Finance*
-
-See [METHODOLOGY.md](../METHODOLOGY.md) for complete backtesting methodology.
+Use `--verbose` for period details or `--no-costs` for gross returns. `screen.py` is a separate live screen using trailing data. `generate_charts.py` reads the saved `results/summary.json` in this folder.

@@ -751,6 +751,16 @@ def sp500(lines, day):
                                               "addedSecurity": lines[0], "removedSecurity": "Gone"}]}
 
 
+def sp500_history(lines, day):
+    rows = sp500(lines, day)
+    rows["historical_sp500_constituent"][0]["dateAdded"] = day.strftime("%B %d, %Y")
+    first = day - timedelta(days=5 * 365)
+    rows["sp500_constituent_history"] = [
+        {"symbol": s, "cik": str(i + 1), "dateFirstAdded": first.isoformat(),
+         "dateFirstAddedEpoch": ep(first), "fetchedAtEpoch": ep(day)} for i, s in enumerate(lines)]
+    return rows
+
+
 def etf_holders(lines, day):
     """Each line held by five to eight ETFs (etf_holder, a weight and a value per ETF that differ by line) and a TTM
     cap (key_metrics_ttm) that keeps each line's ETF ownership under one."""
@@ -945,7 +955,7 @@ F_SCORE_OFFS = {"income_statement": {"netIncome": -1e9},
 # columns its profile lines need.
 EXTRA = {**dict.fromkeys(EVENTS, events),
          "dividend-growth": rising_dividends, "dogs-of-dow": dow_and_fx, **{t: etf_holders for t in ETF_TOPICS},
-         "revenue-surprise": quarters, "sector-pe-compression": sp500, "sp500-survivorship": sp500}
+         "revenue-surprise": quarters, "sector-pe-compression": sp500, "sp500-survivorship": sp500_history}
 PROFILE = {t: {"sector": "Industrials"} for t in ("ev-ebitda-relative", "pe-mean-revert", "relative-strength",
                                                   "market-share", "cyclical-timing")}
 PROFILE["defensive-quality"] = {"sector": "Utilities"}
@@ -1175,7 +1185,7 @@ def picks_and_signal(mod):
 
 # Topics whose picks need a price from long before the day: a line listed that day can't enter the book.
 LONG_HISTORY = {"52-week-high", "low-vol-quality", "price-momentum", "quality-momentum", "relative-strength",
-                "value-momentum", "volume-confirmed-momentum"}
+                "sp500-survivorship", "value-momentum", "volume-confirmed-momentum"}
 
 
 SELECT["cyclical-timing"] = lambda mod, exchanges: (picks_and_signal(mod), {})
