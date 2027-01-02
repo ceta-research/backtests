@@ -20,6 +20,7 @@ Ceta Research's reproducible quantitative strategy backtests (MIT). Each topic f
 ## Layout
 
 - `cr_client.py`: the API client `CetaResearch`, with Data Explorer SQL (`query()`, formats json, csv, parquet), the data catalog (`list_schemas()`, `get_table()`, `search_tables()`, `list_groups()`, `get_llm_context()`), Code Execution (`execute_code()`) and Projects (`create_project()`, `upsert_file()`, `run_project()`). The README's "API surface" table lists the main methods; `cr_client.py` holds the rest and the endpoint paths.
+- `pyproject.toml` and `CLIENT.md`: the installable client, `ceta-research-client` (import name `cr_client`), built from the root `cr_client.py` and nothing else. It isn't on PyPI. The version is in `pyproject.toml`, and the changelog and install steps are in `CLIENT.md`: a change to `cr_client.py` that a caller can see adds a changelog line there. `scripts/test_cr_client_package.py` checks the built package.
 - `data_utils.py` (300 KB, search it): data loading, prices, rebalance dates and the run window (`RunWindow`), benchmarks, `DEFAULT_EXIT_METHOD`, `LtpExits`, the data checks (`DataChecks`, and `DataChecks.rank_table`, dc-5's point-in-time price table for a topic that ranks on price levels) and the universe rules (`UniverseRules`: ur-1 for defensive-quality, ur-2 for asset-growth, ur-3 for fcf-conversion, ur-4 for 52-week-high, ur-5 for dividend-growth, ur-6 for rising-yield, ur-7 for the next reruns and the pairs-screening screen; each is frozen once its topic's committed results store it, so a new list entry goes in a new version: METHODOLOGY.md, "Universe Rules"), and screen rules sr-1 (`SCREEN_RULES_V1`, pasted through `screen_ordinary_sql`), which seven live screens apply where their backtests have no ordinary-share rule, the shell and P/B-band terms price-to-book's and small-value's screens paste (`screen_not_shell_sql`, `screen_pb_band_sql`; METHODOLOGY.md, "sr-1"), and the lag rules (`LagRule`: lr-1 dates a leg's FY rows with one count, lr-2 each row by its line's exchange, lr-3 takes no US filing date under 7 days after the period end, and lr-3-listed reads no row before its line's first bar; a screen cuts on `avail_epoch` and limits age on `public_epoch`; METHODOLOGY.md, "Filing Lag" and "Listing Date").
 - `metrics.py` (`compute_metrics`, stdlib only), `costs.py` (transaction costs), `cli_utils.py` (shared flags, `EXCHANGE_PRESETS`, `save_results`), `cloud_runner.py` (`--cloud` through the Projects API), `chart_utils.py` (chart benchmark helpers, the growth axis, which `period_end_years` and `growth_x` end at a short final year's last period when given the entry, and the partial-year helpers that read a run-window topic's window from its results).
 - `dividend_yield.py`: why a fiscal-year vendor `dividendYield` is wrong (`fy_sql`), and the handling of each cause that a yield topic opts into at its rerun (`YieldHandling`; METHODOLOGY.md, "Dividend Yield Handling").
@@ -55,19 +56,19 @@ git clone https://github.com/ceta-research/backtests.git
 cd backtests
 python3.12 -m venv .venv
 echo .venv/ >> .git/info/exclude    # local only: scripts/CLAUDE.md, Scanners (gate 6)
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt 'setuptools>=77.0.3'    # setuptools: the client's package test alone
 source .venv/bin/activate    # python3 in these files means the venv's Python; where activation doesn't persist, call .venv/bin/python
 export CR_API_KEY=...    # every backtest, screen and nse_arena run needs it; the offline tests don't
 ```
 
 - No Python version is pinned. Use 3.12 or later: `volume-confirmed-momentum/generate_charts.py` uses 3.12 f-string syntax, and `scripts/verify_floor_guard.py` parses it.
-- `requirements.txt` names every package a tracked `.py` imports (`scripts/test_fresh_install.py` checks it).
+- `requirements.txt` names every package a tracked `.py` imports, except the package test's `setuptools` (`scripts/test_fresh_install.py` checks it). A cloud project that carries the file installs it, and the platform refuses a package off its allowed list, `setuptools` among them.
 - Key lookup: `--api-key`, then `CR_API_KEY`, then `TS_API_KEY`. `--base-url`, `CR_BASE_URL` or `TS_BASE_URL` override `cr_client.DEFAULT_BASE_URL`.
 - The checkout is about 380 MB: `*/results/` hold 299 MB and `*/charts/` 75 MB.
 
 ## Tests and CI gates
 
-`.github/workflows/tests.yml` runs every offline test and the static gates on each pull request, in four parts on GitHub's machines, about 22 minutes. Its check `tests` is green only when all four parts pass. A commit message with a CI skip directive or a merge conflict leaves the check missing: push a new commit. There is no Makefile or pre-commit hook. The same run from the root, with no key and no network:
+`.github/workflows/tests.yml` runs every offline test and the static gates on each pull request, in four parts on GitHub's machines, about 22 minutes, and installs the client on Python 3.10, the oldest it promises. Its check `tests` is green only when all four parts and that install pass. A commit message with a CI skip directive or a merge conflict leaves the check missing: push a new commit. There is no Makefile or pre-commit hook. The same run from the root, with no key and no network:
 
 ```bash
 .venv/bin/python scripts/run_tests.py                    # every offline test and the static gates, 8 at a time, about 25 minutes

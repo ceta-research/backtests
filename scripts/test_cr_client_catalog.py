@@ -19,7 +19,7 @@ removes dot segments and the request would reach another route.
 The client is built with a dummy key and base URL, so the CR_* and TS_* variables change nothing.
 
 Usage:
-    python scripts/test_cr_client_catalog.py [repo root]
+    python scripts/test_cr_client_catalog.py [repo root or client wheel]
 """
 
 import json
