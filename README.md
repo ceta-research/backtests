@@ -90,7 +90,7 @@ The `cr_client.py` client provides four API groups:
 | API | Methods | Use case |
 |-----|---------|----------|
 | **Data Explorer** | `query()`, `query_saved()`, `submit_query()`, `get_query_status()`, `get_query_result()`, `cancel_query()`, `submit_parquet()`, `download_parquet()` | SQL queries against financial data warehouse |
-| **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()` | Find schemas, tables, columns and table groups without downloading the whole catalog; compact table schemas for LLM prompts |
+| **Data Catalog** | `list_schemas()`, `list_tables()`, `get_table()`, `batch_columns()`, `search_tables()`, `list_groups()`, `get_llm_context()`, `list_joins()`, `list_changes()` | Find schemas, tables, columns, groups, joins and change history. Get compact table schemas for LLM prompts |
 | **Code Execution** | `execute_code()`, `execute_from_repo()`, `get_execution_status()`, `get_execution_files()`, `cancel_execution()`, `get_execution_limits()` | Run single scripts on cloud compute |
 | **Projects** | `create_project()`, `upsert_file()`, `run_project()`, `list_projects()`, `get_run()`, `import_project_from_git()` | Multi-file project management and execution |
 
@@ -110,6 +110,20 @@ stderr. With `strict=True`, they raise `RowLimitError` instead. Read
 `True`, `False`, or `None` when no query has run or the last one didn't complete.
 Use one client per thread. The `limit` argument does nothing and will be removed. Use
 `LIMIT` in the SQL.
+
+### Catalog joins and changes
+
+`list_joins(table=None)` takes one optional filter, a `schema.table` name.
+`list_changes(table=None, since=None)` also accepts an inclusive release date
+in `YYYY-MM-DD` format. You can use either filter alone or both together.
+Both methods return the complete JSON response, including `count`, any
+`warnings` and the `joins` or `events` array in server order.
+
+Each change event includes `table`, `version`, `kind`, `before`, `after`,
+`replacement`, `note` and `source`. For an added column, `before` is `null`.
+For a removed column, `after` is `null`. The server derives `source` from the
+validated `version`. For example, version `2026-10-11` has the source
+`pipeline release 2026-10-11`.
 
 ### Read a query into an R data frame
 
